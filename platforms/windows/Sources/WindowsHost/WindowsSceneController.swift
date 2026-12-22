@@ -25,6 +25,7 @@ import WinSDK
     private let textInput: WindowsTextInput
     private let accessibility: WindowsAccessibilityTree
     private var dropTarget: WindowsDropTarget?
+    private var isShown = false
     private var isClosed = false
 
     init(
@@ -96,7 +97,12 @@ import WinSDK
             Point(x: Double(client.x) / scale, y: Double(client.y) / scale), in: window)
     }
 
+    /// Show the window once its first frame is on its swapchain. Until then
+    /// the window stays hidden: opening the device and compiling pipelines
+    /// can take seconds, and an earlier window would show nothing drawn.
     func show() {
+        guard !isShown, !isClosed else { return }
+        isShown = true
         _ = unsafe ShowWindow(handle, SW_SHOWNORMAL)
         _ = unsafe SetForegroundWindow(handle)
     }

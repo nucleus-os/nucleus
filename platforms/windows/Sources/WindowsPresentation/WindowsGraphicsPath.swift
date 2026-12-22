@@ -35,6 +35,8 @@ protocol WindowsGraphicsDevice: AnyObject {
     associatedtype Swapchain: WindowsSwapchain where Swapchain.DrawingTarget == GPU.FrameTarget
 
     var core: RenderCore<GPU> { get }
+    /// Have submissions report how long the GPU took over them.
+    func timeSubmissions()
     /// Let go of the lost device and bring up another, once no swapchain is
     /// left on the lost one. False when none comes up; the core stays stopped.
     func replaceLostDevice() -> Bool
@@ -77,6 +79,9 @@ final class WindowsVulkanDevice: WindowsGraphicsDevice {
         self.bootstrap = bootstrap
         self.core = core
     }
+
+    /// Vulkan frames always do.
+    func timeSubmissions() {}
 
     func replaceLostDevice() -> Bool {
         guard let (replacement, qualification) = Self.makeBootstrap(),
@@ -139,6 +144,8 @@ final class WindowsDirect3D12Device: WindowsGraphicsDevice {
         }
         self.core = core
     }
+
+    func timeSubmissions() { core.gpu.timesSubmissions = true }
 
     func replaceLostDevice() -> Bool {
         core.gpu.releaseLostDevice()

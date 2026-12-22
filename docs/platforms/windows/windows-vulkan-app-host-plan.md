@@ -166,7 +166,8 @@ person's actions reach the window by, closes its window once its check
 passes, and the lane passes only on exit 0 within its bound:
 
 - `--press-check` clicks the button through `SendInput`;
-- `--presentation-check` grows the window a step a frame, minimizes it for a
+- `--presentation-check` requires the window to stay hidden until its first
+  frame is drawn, grows it a step a frame, minimizes it for a
   second and restores it, and requires every frame's size to match the
   client area at the window's scale, the restored size to match, and no more
   than two frames while minimized. The lane runs it at 96 and at 144 DPI,

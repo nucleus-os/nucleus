@@ -1,10 +1,11 @@
 # D3D12 backend plan
 
-Status: active. Phases 1 to 3 are complete; Phase 4 has its frame costs left.
+Status: complete. The application runs on Direct3D 12 under Proton with the
+same checks as on Vulkan.
 [Graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
 runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
-waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
-supply feasibility evidence. No production D3D12 path is qualified.
+builds on it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
+supply feasibility evidence.
 Windows execution means Proton on the development GPU and the hosted
 Windows runner for work that needs no GPU.
 
@@ -198,8 +199,7 @@ whole frame and not only the copy.
 
 ## Phase 4 — Qualify the application
 
-Status: active. The application runs unchanged on Direct3D 12; warmed and
-cold frame costs on the physical display are unmeasured.
+Status: complete.
 
 `RendererD3D12` gives the renderer a GPU over Dawn's device and a presenter
 for each window. The Windows host's render thread is generic over its
@@ -227,7 +227,33 @@ animation and recovery.
   152 MiB on Vulkan. Neither grew over 700 frames. How much of the
   difference is VKD3D-Proton's is not known.
 
-What remains is to compare warmed and cold frame costs with the native
-qualification rules, with Graphite's turns drawing a real interface, and
-return the result to graphics Phase 2. Graphics Phase 3 adds launch selection, and the first Windows
-SDK slice ships both paths.
+`collider proton WindowsHostFixtureApp -- --frame-timing` measures frame
+costs on the physical display; no lane runs it. It launches the application
+on each path without compiled pipelines, then on each with them, and scrolls
+100 rows of text a pixel a frame. On 2026-12-21 it drew an 1884×1948 window
+on the 3840×2160, 120 Hz output of the RTX 4090 that rendered it, through
+Xwayland and niri at scale 1.5, with driver 620.73.04 at its default clocks,
+2535 MHz graphics and 10251 MHz memory. The desktop session ran beside it
+and no other build or test did. Three rounds measured 600 frames for each
+launch, and the table gives the lowest and highest round:
+
+| Median of a round | Vulkan cold | Direct3D 12 cold | Vulkan warm | Direct3D 12 warm |
+| --- | --- | --- | --- | --- |
+| Launch to first frame, ms | 2,518–2,760 | 2,886–3,014 | 472–519 | 709–749 |
+| Graphite's work, GPU µs | 85–86 | 88 | 85–86 | 88 |
+| Render thread, mean CPU ms a frame | 8.2–9.6 | 7.5–8.7 | 7.5–9.6 | 7.7–9.8 |
+| Whole process, mean CPU ms a frame | 9.3–10.5 | 8.9–10.2 | 8.5–10.6 | 9.1–11.4 |
+| Frame interval, ms | 9.5–10.8 | 8.9–10.0 | 9.1–10.4 | 9.0–10.8 |
+| Late frames of 599 | 117–134 | 89–101 | 115–121 | 93–104 |
+
+Graphite's GPU time excludes the copy to the swap chain's image, which
+Phase 3 measured at about 16 microseconds. Direct3D 12 opens a warm
+application about a quarter of a second later and costs a frame no more than
+Vulkan beyond the rounds' own spread. The cost both paths share is the
+larger one: the render thread takes about as long as the 8.3 milliseconds
+between refreshes on this scene, so neither holds 120 Hz, while the GPU is
+busy for a tenth of a millisecond. These are Proton's costs; no other
+Direct3D 12 driver was measured.
+
+The result returns to graphics Phase 2. Graphics Phase 3 adds launch
+selection, and the first Windows SDK slice ships both paths.

@@ -1542,7 +1542,8 @@ Recorder GraphiteContext::makePipelineWarmupRecorder() const noexcept {
 }
 
 SubmissionResult GraphiteContext::submitAsync(
-    const Recording &recording, uint64_t submissionSerial) const noexcept {
+    const Recording &recording, uint64_t submissionSerial,
+    bool requestGpuTiming) const noexcept {
     return interopOr(SubmissionResult{
         .status = Status::submitFailed,
         .contextUsable = false,
@@ -1562,7 +1563,7 @@ SubmissionResult GraphiteContext::submitAsync(
     skgpu::graphite::InsertRecordingInfo info;
     info.fRecording = rec->recording.get();
     attachSubmissionCompletion(
-        info, impl_->submissionCompletion, submissionSerial, false);
+        info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
     auto result = insert(*impl_, info);
     if (!result.isOk()) return result;
 #if !defined(__APPLE__)
@@ -1775,6 +1776,9 @@ uint64_t GraphiteContext::takeCompletedSubmissionGpuElapsedNs(
         const uint64_t elapsed = sample.elapsedNs;
         sample.valid = false;
         --state.timingCount;
+#if defined(_WIN32)
+        if (impl_->dawn) return impl_->dawn->nanoseconds(elapsed);
+#endif
         return elapsed;
     }
     return uint64_t{0};

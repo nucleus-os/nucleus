@@ -73,7 +73,6 @@ import WinSDK
         controllers[request.id] = controller
         controller.apply(colorScheme)
         scene.transition(to: .active)
-        controller.show()
     }
 
     /// Run the application's message loop. Returns when its last window
@@ -106,6 +105,7 @@ import WinSDK
                 return
             }
             for controller in Array(controllers.values) {
+                if replies.drawn.contains(controller.outputID) { controller.show() }
                 if let tick = replies.ticks[controller.outputID] { controller.renderFrame(tick) }
             }
             services.publish()
@@ -149,25 +149,19 @@ import WinSDK
 @MainActor
 package enum WindowsApplicationAssembly {
     package static func makeHost() -> (any PlatformAppHost)? {
-        makeHost(observing: nil)
+        makeHost(path: .vulkan, probe: WindowsFrameProbe())
     }
 
-    /// Observe frame selection and the submitted revision, presentation target
-    /// and retained sampling decision, and lose the device before a frame when
-    /// `losingDevice` says so. The callbacks run on the device thread.
+    /// Draw and present through `path`, with a fixture's `probe` on the
+    /// render thread.
     package static func makeHost(
-        path: WindowsGraphicsPath = .vulkan,
-        beforeRecording: (@Sendable () -> Void)? = nil,
-        losingDevice: (@Sendable () -> Bool)? = nil,
-        observing: (@Sendable (UInt64, UInt64, Bool) -> Void)?
+        path: WindowsGraphicsPath, probe: WindowsFrameProbe
     ) -> (any PlatformAppHost)? {
         // Windows reports sizes in each monitor's own pixels, and the host
         // scales its content by the monitor's DPI.
         _ = unsafe SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
         guard
-            let services = WindowsApplicationServices(
-                path: path, beforeRecording: beforeRecording, losesDevice: losingDevice,
-                observe: observing)
+            let services = WindowsApplicationServices(path: path, probe: probe)
         else { return nil }
         return NucleusWindowsHost(services: services)
     }

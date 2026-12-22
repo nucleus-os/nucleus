@@ -8,7 +8,8 @@
 //
 // An argument names a check of the host that the fixture runs on itself;
 // see SelfCheck. `--direct3d12` draws and presents through Direct3D 12
-// instead of Vulkan, and changes nothing else.
+// instead of Vulkan, and changes nothing else. `--frame-timing` measures
+// both instead; see FrameTiming.
 
 import Foundation
 import Nucleus
@@ -21,18 +22,23 @@ let windowTitle = "Nucleus on Windows"
 @main
 enum FixtureEntry {
     @MainActor static func main() {
+        if CommandLine.arguments.contains("--frame-timing") { FrameTiming.launchEach() }
         let retained = CommandLine.arguments.contains("--retained-check")
         let path: WindowsGraphicsPath =
             CommandLine.arguments.contains("--direct3d12") ? .direct3D12 : .vulkan
         let recovering = CommandLine.arguments.contains("--recovery-check")
-        if retained || recovering || path != .vulkan {
-            guard
-                let host = WindowsApplicationAssembly.makeHost(
-                    path: path,
-                    beforeRecording: retained ? SubmissionCheck.beforeRecording : nil,
-                    losingDevice: recovering ? RecoveryCheck.takeLoss : nil,
-                    observing: retained
-                        ? SubmissionCheck.record : recovering ? RecoveryCheck.record : nil)
+        var probe = WindowsFrameProbe()
+        if retained {
+            probe.beforeRecording = SubmissionCheck.beforeRecording
+            probe.accepted = SubmissionCheck.record
+        } else if recovering {
+            probe.losesDevice = RecoveryCheck.takeLoss
+            probe.accepted = RecoveryCheck.record
+        } else if FrameTiming.measures {
+            probe = FrameTiming.probe
+        }
+        if retained || recovering || FrameTiming.measures || path != .vulkan {
+            guard let host = WindowsApplicationAssembly.makeHost(path: path, probe: probe)
             else { exit(1) }
             NucleusAppRuntime.installHost(host)
         }
@@ -96,6 +102,7 @@ final class FixtureRootView: View {
         let content = View()
         content.backgroundColor = Color(0.16, 0.18, 0.24, 1)
         content.frame = Rect(x: 0, y: 0, width: 240, height: 1000)
+        if FrameTiming.measures { FrameTiming.fill(content) }
         scrollView.documentView = content
         addSubview(scrollView)
         requestFrames { [weak self] time in
@@ -113,13 +120,22 @@ final class FixtureRootView: View {
         button.frame = Rect(x: 16, y: 176, width: 120, height: 36)
         field.frame = Rect(x: 16, y: 228, width: 240, height: 28)
         dropZone.frame = Rect(x: 16, y: 272, width: 240, height: 64)
-        scrollView.frame = Rect(x: 280, y: 96, width: 240, height: 240)
+        scrollView.frame =
+            FrameTiming.measures
+            ? Rect(
+                x: 280, y: 96, width: max(0, bounds.size.width - 296),
+                height: max(0, bounds.size.height - 112))
+            : Rect(x: 280, y: 96, width: 240, height: 240)
     }
 
     private func frameDidArrive(at time: FrameTime) {
         frames += 1
         // Moving content keeps frames coming, as an animating app would.
         setNeedsLayout()
+        if FrameTiming.measures {
+            FrameTiming.frameArrived(scrollView, frame: frames)
+            return
+        }
         let size = bounds.size
         let scale = Double(window?.surfaceAssociation?.transform.backingScaleFactor.value ?? 0)
         let thread = Thread.isMainThread ? "main" : "worker"

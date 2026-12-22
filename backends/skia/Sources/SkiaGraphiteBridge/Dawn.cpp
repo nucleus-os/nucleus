@@ -50,12 +50,15 @@ constexpr wgpu::FeatureName sharingFeatures[] = {
 // Dawn keeps its own features, and textures it did not make, behind this.
 constexpr const char *instanceToggles[] = {"allow_unsafe_apis"};
 // Graphite's shaders are its own, so the bounds checks robustness adds
-// guard nothing.
-constexpr const char *enabledAdapterToggles[] = {"disable_robustness"};
+// guard nothing. Timestamps stay in the queue's ticks at full precision:
+// Dawn converts and quantizes them with a shader that Proton's FXC refuses,
+// which loses the device.
+constexpr const char *enabledAdapterToggles[] = {
+    "disable_robustness", "disable_timestamp_query_conversion"};
 // A Nucleus program ships no DXC, and one Windows installation may hold it
 // where another does not: every program compiles with the FXC Windows
 // holds.
-constexpr const char *disabledAdapterToggles[] = {"use_dxc"};
+constexpr const char *disabledAdapterToggles[] = {"use_dxc", "timestamp_quantization"};
 
 wgpu::DawnTogglesDescriptor adapterToggles() {
     wgpu::DawnTogglesDescriptor toggles;
@@ -197,6 +200,23 @@ void *DawnDevice::d3d12Device() const noexcept {
 
 bool DawnDevice::isLost() const noexcept {
     return !impl_ || impl_->lost.load(std::memory_order_relaxed);
+}
+
+uint64_t DawnDevice::Impl::nanoseconds(uint64_t ticks) {
+    if (ticksPerSecond == 0) {
+        D3D12_COMMAND_QUEUE_DESC description{};
+        description.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+        UINT64 frequency = 0;
+        if (FAILED(dawn::native::d3d12::GetD3D12Device(device.Get())
+                       ->CreateCommandQueue(&description, IID_PPV_ARGS(&queue))) ||
+            FAILED(queue->GetTimestampFrequency(&frequency)) || frequency == 0) {
+            return 0;
+        }
+        ticksPerSecond = frequency;
+    }
+    return static_cast<uint64_t>(
+        static_cast<double>(ticks) * 1e9 / static_cast<double>(ticksPerSecond));
 }
 
 void DawnDevice::reset() noexcept { impl_.reset(); }

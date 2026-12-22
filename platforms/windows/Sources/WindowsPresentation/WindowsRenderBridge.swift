@@ -5,6 +5,23 @@ import NucleusSynchronization
 import RenderModel
 import WinSDK
 
+/// What a fixture sees of the render thread, and does to it. Every closure
+/// runs on that thread.
+package struct WindowsFrameProbe: Sendable {
+    /// A frame was selected and is about to be recorded.
+    package var beforeRecording: (@Sendable () -> Void)?
+    /// Whether to lose the device before the frame is recorded.
+    package var losesDevice: (@Sendable () -> Bool)?
+    /// The display accepted a frame: its scene revision, its presentation
+    /// target, and whether it sampled a retained animation.
+    package var accepted: (@Sendable (UInt64, UInt64, Bool) -> Void)?
+    /// The GPU finished one of Graphite's submissions, which took this many
+    /// nanoseconds.
+    package var gpuFinished: (@Sendable (UInt64) -> Void)?
+
+    package init() {}
+}
+
 // HWND and HINSTANCE are opaque tokens. Only the UI may destroy an HWND,
 // after retirement or the final device shutdown acknowledgement.
 struct WindowsGeometry: Sendable, Equatable {
@@ -23,6 +40,8 @@ package struct WindowsTick: Sendable {
 package struct WindowsReplies: Sendable {
     package var ticks: [UInt64: WindowsTick] = [:]
     package var retired: Set<UInt64> = []
+    /// Windows whose first frame the display has accepted.
+    package var drawn: Set<UInt64> = []
     package var stopped = false
     var settled: UInt64?
 }
@@ -55,19 +74,10 @@ struct WindowsBatch: Sendable {
     let delivery: HANDLE
     let uiThread = GetCurrentThreadId()
 
-    let beforeRecording: (@Sendable () -> Void)?
-    /// Whether a fault fixture loses the device before the next frame.
-    let losesDevice: (@Sendable () -> Bool)?
-    let observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?
+    let probe: WindowsFrameProbe
 
-    init?(
-        beforeRecording: (@Sendable () -> Void)?,
-        losesDevice: (@Sendable () -> Bool)?,
-        observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?
-    ) {
-        self.beforeRecording = beforeRecording
-        self.losesDevice = losesDevice
-        self.observe = observe
+    init?(probe: WindowsFrameProbe) {
+        self.probe = probe
         guard let wake = unsafe CreateEventW(nil, false, false, nil) else { return nil }
         guard let delivery = unsafe CreateEventW(nil, false, false, nil) else {
             _ = unsafe CloseHandle(wake)
@@ -173,6 +183,12 @@ struct WindowsBatch: Sendable {
 
     func retire(_ id: UInt64) {
         _ = state.withLock { $0.replies.retired.insert(id) }
+        deliver()
+    }
+
+    /// The display accepted the first frame of an output.
+    func drew(_ id: UInt64) {
+        _ = state.withLock { $0.replies.drawn.insert(id) }
         deliver()
     }
 

@@ -18,6 +18,8 @@ import SkiaGraphiteBridge
     package typealias FrameTarget = D3D12FrameTarget
 
     private(set) var dawn: nucleus.skia.DawnDevice
+    /// Whether submissions report how long the GPU took over them.
+    package var timesSubmissions = false
     package private(set) var graphiteContext: nucleus.skia.GraphiteContext
 
     /// Opens the fastest Direct3D 12 GPU, or nil when none draws with
@@ -111,7 +113,8 @@ import SkiaGraphiteBridge
     ) -> nucleus.skia.SubmissionResult {
         precondition(clientSurfaceIDs.isEmpty, "Direct3D 12 imports no client surfaces")
         defer { reportErrors() }
-        return unsafe graphiteContext.submitAsync(recording, submissionSerial)
+        return unsafe graphiteContext.submitAsync(
+            recording, submissionSerial, timesSubmissions)
     }
 
     package func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64] { [] }

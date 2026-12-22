@@ -15,6 +15,8 @@ import WinSDK
     private let timer: HANDLE
     private var outputs: [UInt64: WindowsSwapchainOutput<Device.Swapchain>] = [:]
     private var latest: ScenePublication?
+    /// The newest submission whose GPU time the probe has seen.
+    private var timedSubmission: UInt64 = 0
     private let log = NucleusLogger(subsystem: "windows-render")
 
     init?(bridge: WindowsRenderBridge, device: Device) {
@@ -39,6 +41,7 @@ import WinSDK
     }
 
     func run() {
+        if bridge.probe.gpuFinished != nil { device.timeSubmissions() }
         while true {
             precondition(thread == GetCurrentThreadId())
             if core.checkForDeviceLoss(), !recover() {
@@ -132,6 +135,7 @@ import WinSDK
                 }
             }
             core.releaseRetiredGpuResources()
+            reportGpuTime()
             if let deadline {
                 let now = WindowsTime.nanoseconds()
                 if deadline <= now { continue }
@@ -143,6 +147,18 @@ import WinSDK
                 }
             }
             unsafe bridge.wait(timer: timer, armed: deadline != nil)
+        }
+    }
+
+    /// Tell the probe how long the GPU took over what it has finished since.
+    private func reportGpuTime() {
+        guard let gpuFinished = bridge.probe.gpuFinished, !core.isDeviceLost else { return }
+        let completed = core.pollCompletedSubmissionSerial()
+        while timedSubmission < completed {
+            timedSubmission += 1
+            if let elapsed = core.takeCompletedSubmissionGpuElapsedNs(timedSubmission) {
+                gpuFinished(elapsed)
+            }
         }
     }
 
@@ -174,12 +190,17 @@ import WinSDK
         output.swapchain.targetPresentationNanoseconds = target.presentationNanoseconds
         defer { output.swapchain.targetPresentationNanoseconds = nil }
         var outcome = OutputRenderOutcome.failed(.unavailable)
-        bridge.beforeRecording?()
-        if bridge.losesDevice?() == true { unsafe core.gpu.graphiteContext.loseDevice() }
+        bridge.probe.beforeRecording?()
+        if bridge.probe.losesDevice?() == true { unsafe core.gpu.graphiteContext.loseDevice() }
         core.renderReady(backend: output, adopted: frame) { outcome = $0.outcome }
         if outcome == .submitted {
             output.lastSubmission = target.presentationNanoseconds
-            bridge.observe?(frame.scene.revision, target.presentationNanoseconds, sample != nil)
+            if !output.drawn {
+                output.drawn = true
+                bridge.drew(output.id)
+            }
+            bridge.probe.accepted?(
+                frame.scene.revision, target.presentationNanoseconds, sample != nil)
         }
         switch outcome {
         case .submitted, .unchanged:
@@ -193,7 +214,7 @@ import WinSDK
     private func makeOutput(
         _ id: UInt64, _ geometry: WindowsGeometry
     ) -> WindowsSwapchainOutput<Device.Swapchain>? {
-        device.makeSwapchain(output: id, on: geometry, audited: bridge.observe != nil).map {
+        device.makeSwapchain(output: id, on: geometry, audited: bridge.probe.accepted != nil).map {
             WindowsSwapchainOutput(swapchain: $0, id: id, bridge: bridge)
         }
     }

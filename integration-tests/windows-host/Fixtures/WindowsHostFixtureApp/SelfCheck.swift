@@ -5,8 +5,9 @@
 //
 // - `--press-check` clicks the button through the system's input queue and
 //   passes when the press arrives.
-// - `--presentation-check` resizes the window a step a frame, minimizes it,
-//   restores it, and passes when every frame's size matches the client area
+// - `--presentation-check` requires the window to stay hidden until a frame
+//   is drawn, resizes it a step a frame, minimizes it, restores it, and
+//   passes when every frame's size matches the client area
 //   at the window's scale and nothing rendered while it was minimized.
 
 // - `--retained-check` holds a UI reply, then closes during GPU retirement.
@@ -410,7 +411,15 @@ final class SelfCheck {
         case (.press, .settling) where frames == Self.settlingFrames:
             click(button, scale: scale)
             step = .finished
+        case (.presentation, .settling) where frames == 1:
+            // Nothing is drawn yet, so nothing may show.
+            guard unsafe !IsWindowVisible(Self.window) else {
+                Self.fail("the window showed before its first frame")
+            }
         case (.presentation, .settling) where frames == Self.settlingFrames:
+            guard unsafe IsWindowVisible(Self.window) else {
+                Self.fail("the window stayed hidden after its first frames")
+            }
             step = .resizing(remaining: Self.resizeSteps)
         case (.presentation, .resizing(let remaining)):
             grow(by: Self.resizeStep)
@@ -699,7 +708,7 @@ final class SelfCheck {
     }
 
     /// The fixture's one window.
-    private static var window: HWND {
+    static var window: HWND {
         let found = windowTitle.withCString(encodedAs: UTF16.self) { unsafe FindWindowW(nil, $0) }
         guard let found = unsafe found else { fail("the fixture has no window") }
         return unsafe found

@@ -84,6 +84,11 @@ struct DawnDevice::Impl {
     // Whether the adapter shares textures and fences by Direct3D 12.
     bool shares = false;
     DawnFences fences;
+    // The queue's timestamp frequency, once a submission was timed.
+    uint64_t ticksPerSecond = 0;
+
+    // A duration the queue timed; 0 when its frequency cannot be read.
+    uint64_t nanoseconds(uint64_t ticks);
 };
 
 struct DawnSharedTexture::Impl {

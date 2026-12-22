@@ -1058,9 +1058,15 @@ public:
 #endif
     /// Submit ordinary Graphite work without a CPU wait. Completion advances the
     /// same monotonically increasing serial observed by
-    /// `pollCompletedSubmissionSerial`.
+    /// `pollCompletedSubmissionSerial`. With `requestGpuTiming` it also
+    /// reports what `takeCompletedSubmissionGpuElapsedNs` reads.
     SubmissionResult submitAsync(
-        const Recording &recording, uint64_t submissionSerial) const noexcept;
+        const Recording &recording, uint64_t submissionSerial,
+        bool requestGpuTiming) const noexcept;
+    SubmissionResult submitAsync(
+        const Recording &recording, uint64_t submissionSerial) const noexcept {
+        return submitAsync(recording, submissionSerial, false);
+    }
     /// Make the next insertion of any submission fail with `status` instead of
     /// inserting its recording, through Skia's own simulated-status path, as a
     /// failing context would. A fault fixture arms it; nothing else does.

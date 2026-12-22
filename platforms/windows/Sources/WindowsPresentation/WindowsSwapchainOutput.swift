@@ -12,6 +12,7 @@ final class WindowsSwapchainOutput<Swapchain: WindowsSwapchain>: PresentationBac
     var generation: UInt64 = 0
     var sampling = false
     var published = false
+    var drawn = false
     var requested = false
     var retry = false
     var lastSubmission: UInt64 = 0

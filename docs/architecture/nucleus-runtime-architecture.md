@@ -1308,7 +1308,8 @@ owns the graphics device, swapchains and a high-resolution waitable timer.
 Its [graphics path](../../platforms/windows/Sources/WindowsPresentation/WindowsGraphicsPath.swift)
 is Vulkan, or Direct3D 12 with Graphite on Dawn's device. When the device is
 lost, the render thread releases every swapchain, replaces the device on the
-same path and draws the latest scene in full.
+same path and draws the latest scene in full. A window stays hidden until
+the display accepts its first frame, so it never shows undrawn.
 The window thread reports each monitor’s refresh interval and revokes
 obsolete geometry. The [bridge](../../platforms/windows/Sources/WindowsPresentation/WindowsRenderBridge.swift)
 keeps the latest target per window and one immutable application scene.
