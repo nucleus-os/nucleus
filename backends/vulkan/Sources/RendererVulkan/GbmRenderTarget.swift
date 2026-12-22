@@ -48,10 +48,13 @@ import Glibc
     }
 
     /// The image as one frame's target, signaling `completion` when its
-    /// rendering ends. A fresh image and one the compositor last sampled both
-    /// start undefined: the frame redraws all of it. Only for an image
-    /// allocated as a render target.
-    package func frameTarget(signaling completion: RenderCompletionSemaphore)
+    /// rendering ends. An image `holdingFrame` comes back from the compositor
+    /// with the pixels of the last frame rendered into it; any other starts
+    /// undefined and is drawn whole. Only for an image allocated as a render
+    /// target.
+    package func frameTarget(
+        signaling completion: RenderCompletionSemaphore, holdingFrame: Bool
+    )
         -> VulkanFrameTarget
     {
         var target = VulkanFrameTarget(
@@ -60,9 +63,9 @@ import Glibc
             height: Int32(height),
             format: vulkanFormatForDrm(drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            initialLayout: holdingFrame ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamily: queueFamily,
+            queueFamily: holdingFrame ? VK_QUEUE_FAMILY_FOREIGN_EXT : queueFamily,
             hasAlpha: true,
             kind: .clientBackingStore,
             signalSemaphore: completion.semaphore)
@@ -72,9 +75,11 @@ import Glibc
 
     /// The image as one frame's target that a copy then reads into memory
     /// another device samples: the frame ends with the image ready for the
-    /// copy, on this device's queue, and signals `rendered`. Each frame
-    /// redraws all of it.
-    package func copiedFrameTarget(signaling rendered: RenderCompletionSemaphore)
+    /// copy, on this device's queue, and signals `rendered`. An image
+    /// `holdingFrame` keeps the pixels of the last one.
+    package func copiedFrameTarget(
+        signaling rendered: RenderCompletionSemaphore, holdingFrame: Bool
+    )
         -> VulkanFrameTarget
     {
         VulkanFrameTarget(
@@ -83,7 +88,8 @@ import Glibc
             height: Int32(height),
             format: vulkanFormatForDrm(drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            initialLayout: holdingFrame
+                ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: queueFamily,
             hasAlpha: true,

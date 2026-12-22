@@ -98,6 +98,20 @@ struct RenderResult {
         return (drawn, backdropDraws)
     }
 
+    /// Run `body` with `canvas` drawing inside `rect` alone.
+    static func clipped<T>(
+        _ canvas: nucleus.skia.Canvas, to rect: RegionRect, _ body: () -> T
+    ) -> T {
+        unsafe canvas.save()
+        defer { unsafe canvas.restore() }
+        unsafe canvas.clipRect(
+            rectF(
+                PlanRect(
+                    x: Float(rect.x), y: Float(rect.y), w: Float(rect.width),
+                    h: Float(rect.height))), false)
+        return body()
+    }
+
     /// Draw `ops` again inside `repair` alone, over `background`, leaving
     /// every other pixel of `surface` as it is.
     ///
@@ -111,17 +125,9 @@ struct RenderResult {
         resolveShadow: (UInt64) -> nucleus.skia.Image?
     ) -> (drawn: Int, backdropDraws: Int) {
         let canvas = unsafe surface.getCanvas()
-        func clipped(to rect: RegionRect, _ body: () -> Void) {
-            unsafe canvas.save()
-            unsafe canvas.clipRect(
-                rectF(
-                    PlanRect(
-                        x: Float(rect.x), y: Float(rect.y), w: Float(rect.width),
-                        h: Float(rect.height))), false)
-            body()
-            unsafe canvas.restore()
+        for rect in repair.rectangles {
+            unsafe clipped(canvas, to: rect) { unsafe canvas.clear(background) }
         }
-        for rect in repair.rectangles { clipped(to: rect) { unsafe canvas.clear(background) } }
         var drawn = 0
         var backdropDraws = 0
         for op in ops {
@@ -145,7 +151,7 @@ struct RenderResult {
                         op: op, onto: canvas, resolveTexture: resolveTexture,
                         resolveShadow: resolveShadow)
                 } else {
-                    clipped(to: rect) {
+                    unsafe clipped(canvas, to: rect) {
                         count = unsafe composite(
                             op: op, onto: canvas, resolveTexture: resolveTexture,
                             resolveShadow: resolveShadow)

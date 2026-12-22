@@ -106,6 +106,10 @@ func elapsedNanoseconds(
     var timings: RenderFrameTimings
     fileprivate let outputID: UInt64
     fileprivate let layers: [LayerAppearance: DrawnAppearance]
+    /// What differs from the frame before; nil when all of it may.
+    let changed: Region?
+    /// What was written into the target; nil when it was drawn whole.
+    let written: Region?
     fileprivate let finalPassTarget: FinalPassHistory.Target?
 }
 
@@ -645,16 +649,22 @@ func elapsedNanoseconds(
                     input, onto: scanout, outputID: target.outputId,
                     pipeline: colorPipeline, repair: repair) ?? false
         } else {
-            presented = unsafe accumulator.present(onto: scanout)
-            if presented, let image = cursor.image {
-                guard
-                    unsafe drawCursor(
-                        image, onto: scanout, source: nil,
-                        sourceWidth: scanout.width(), sourceHeight: scanout.height())
-                else {
-                    discardRecording()
-                    return nil
+            // The cursor blends, so it too draws only where the composition
+            // under it was written again.
+            func write() -> Bool {
+                guard unsafe accumulator.present(onto: scanout) else { return false }
+                guard let image = cursor.image else { return true }
+                return unsafe drawCursor(
+                    image, onto: scanout, source: nil,
+                    sourceWidth: scanout.width(), sourceHeight: scanout.height())
+            }
+            if let repair {
+                let canvas = unsafe scanout.getCanvas()
+                presented = repair.rectangles.allSatisfy { rect in
+                    unsafe FramePlanRenderer.clipped(canvas, to: rect, write)
                 }
+            } else {
+                presented = write()
             }
         }
         // Copies of the composed frame draw in the same recording, knowing
@@ -684,6 +694,7 @@ func elapsedNanoseconds(
             referencedSurfaceIDs: referencedSurfaceIDs, contributions: contributions,
             opsDrawn: drawn, backdropDraws: backdropDraws, timings: timings,
             outputID: target.outputId, layers: plan.drawn,
+            changed: damage.full ? nil : damage.presented, written: repair,
             finalPassTarget: finalPassTarget)
     }
 

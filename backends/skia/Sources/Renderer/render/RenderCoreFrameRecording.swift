@@ -242,7 +242,8 @@ extension RenderCore {
                 offer: FrameOffer(
                     outputID: outputID, serial: serial, revision: prepared.generations.scene),
                 contributions: contributions,
-                acquiredClientSurfaceIDs: encoded.acquiredSurfaceIDs),
+                acquiredClientSurfaceIDs: encoded.acquiredSurfaceIDs,
+                changed: encoded.changed, written: encoded.written),
             copies: trackFrameCopies(recordedCopies, serial: serial),
             damage: copiedDamage, referencedCommitInstants: referenced)
         return (composed, telemetry)

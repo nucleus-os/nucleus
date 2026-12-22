@@ -2,11 +2,17 @@ import SkiaGraphiteBridge
 internal import FramePlanning
 internal import RenderModel
 
-/// One fixed pool per output generation. An absent slot needs a full draw.
-/// Each image keeps what it lacks as a bounded region, however long it stays
-/// reserved.
+/// What each image of an output's pool lacks of its composition, as a bounded
+/// region, however long the image stays reserved. An absent slot needs a full
+/// draw.
 package final class FinalPassHistory {
-    private var pipeline: OutputColorPipeline?
+    /// How the pixels the images hold were made from the composition.
+    private enum Conversion: Equatable {
+        case none
+        case pipeline(OutputColorPipeline)
+    }
+
+    private var conversion: Conversion?
     private var pending: [ObjectIdentifier: Region] = [:]
 
     package init() {}
@@ -18,13 +24,10 @@ package final class FinalPassHistory {
         /// Consume the old contents before recording. Only a successful
         /// submission makes the new contents reusable.
         func begin(pipeline: OutputColorPipeline?, damage: Region?) -> Region? {
-            guard let pipeline else {
+            let conversion = pipeline.map(Conversion.pipeline) ?? .none
+            guard conversion == history.conversion, let damage else {
                 history.invalidate()
-                return nil
-            }
-            guard pipeline == history.pipeline, let damage else {
-                history.invalidate()
-                history.pipeline = pipeline
+                history.conversion = conversion
                 return nil
             }
             if !damage.isEmpty {
@@ -41,7 +44,7 @@ package final class FinalPassHistory {
         }
 
         func submitted() {
-            if history.pipeline != nil { history.pending[slot] = Region() }
+            if history.conversion != nil { history.pending[slot] = Region() }
         }
     }
 
@@ -50,9 +53,13 @@ package final class FinalPassHistory {
     }
 
     package func invalidate() {
-        pipeline = nil
+        conversion = nil
         pending.removeAll(keepingCapacity: true)
     }
+
+    /// Forget an image that leaves the pool, before another can take its
+    /// identity.
+    package func forget(_ slot: AnyObject) { pending[ObjectIdentifier(slot)] = nil }
 }
 
 /// The final pass: one shader per output that converts its composition, in

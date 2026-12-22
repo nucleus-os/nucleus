@@ -221,6 +221,7 @@ func roundtrip(_ connection: NucleusDesktopConnection) -> Int32 {
 @MainActor
 func run() async -> Int32 {
     if let role = ProcessInfo.processInfo.environment["NUCLEUS_RENDER_ROLE"] {
+        if role == "sparse" { return await presentSparseEdits() }
         return await qualifyRendering(layer: role == "layer", still: role == "still")
     }
     guard let order = ProcessInfo.processInfo.environment["NUCLEUS_RELEASE_ORDER"] else {

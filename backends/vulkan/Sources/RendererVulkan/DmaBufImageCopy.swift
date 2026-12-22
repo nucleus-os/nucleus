@@ -7,6 +7,7 @@
 
 #if os(Linux)
 import Glibc
+package import RenderModel
 package import Vulkan
 internal import VulkanC
 
@@ -83,14 +84,15 @@ internal import VulkanC
         return result == VK_SUCCESS
     }
 
-    /// Record and submit the copy of `source` into `destination`, whose
-    /// contents it replaces, and signal `signal` once the copy completes.
+    /// Record and submit the copy of `source` into `destination`. `areas` limits
+    /// it to those pixels of a destination an earlier copy filled, which keeps
+    /// the others; nil replaces everything. Signal `signal` once the copy completes.
     /// Returns the copy's ticket for ``hasCompleted(_:)``, or nil when Vulkan
     /// refuses any step; nothing is then submitted. A client source's acquire
     /// fence is consumed either way.
     package func submit(
         _ source: Source, into destination: VkOwnedImageBox, width: UInt32, height: UInt32,
-        signal: RenderCompletionSemaphore
+        areas: Region? = nil, signal: RenderCompletionSemaphore
     ) -> Submission? {
         let image: VkOwnedImageBox
         var waitSemaphore: VK.Semaphore?
@@ -156,11 +158,12 @@ internal import VulkanC
         }
 
         let recorded = storage.record(with: encoding) { recording in
-            // Acquire the destination from the device that reads it. Its
-            // contents are replaced, so its layout before does not matter. A
-            // client's image comes from its client's device with its contents.
+            // Acquire the destination from the device that reads it, with its
+            // contents unless the copy replaces them all. A client's image
+            // comes from its client's device with its contents.
             let toDestination = unsafe acquire(
-                destination, from: VK_IMAGE_LAYOUT_UNDEFINED,
+                destination,
+                from: areas == nil ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL,
                 to: VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, for: .transferWriteBit)
             if fromClient {
                 let barriers: [2 of VkImageMemoryBarrier2] = unsafe [
@@ -178,11 +181,18 @@ internal import VulkanC
             let layers = VkImageSubresourceLayers(
                 aspectMask: VK.ImageAspectFlags.colorBit.rawValue,
                 mipLevel: 0, baseArrayLayer: 0, layerCount: 1)
-            var region = VkImageCopy()
-            region.srcSubresource = layers
-            region.dstSubresource = layers
-            region.extent = VkExtent3D(width: width, height: height, depth: 1)
-            let regions: [1 of VkImageCopy] = [region]
+            let whole = RegionRect(
+                x: 0, y: 0, width: Int32(width), height: Int32(height))
+            let regions = (areas?.rectangles ?? [whole]).map { area in
+                var region = VkImageCopy()
+                region.srcSubresource = layers
+                region.dstSubresource = layers
+                region.srcOffset = VkOffset3D(x: area.x, y: area.y, z: 0)
+                region.dstOffset = region.srcOffset
+                region.extent = VkExtent3D(
+                    width: UInt32(area.width), height: UInt32(area.height), depth: 1)
+                return region
+            }
             unsafe recording.copyImage(
                 srcImage: image.borrowed.handle,
                 srcImageLayout: VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,

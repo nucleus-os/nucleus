@@ -1,6 +1,6 @@
 package import FramePlanning
 package import NucleusRendering
-internal import RenderModel
+package import RenderModel
 import SkiaGraphiteBridge
 
 /// One frame given to an output's display: the token by which the display
@@ -22,6 +22,12 @@ package struct RecordedFrame: Sendable {
     package let contributions: [FrameContribution]
     /// The client surfaces whose acquire fence this submission consumed.
     package let acquiredClientSurfaceIDs: [UInt64]
+    /// The pixels that differ from the output's frame before; nil when all of
+    /// them may.
+    package let changed: Region?
+    /// The pixels the frame wrote into its target, which already held the
+    /// rest; nil when it was drawn whole.
+    package let written: Region?
 
     package var outputID: UInt64 { offer.outputID }
     package var serial: UInt64 { offer.serial }

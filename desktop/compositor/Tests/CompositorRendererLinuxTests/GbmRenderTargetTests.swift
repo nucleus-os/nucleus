@@ -56,7 +56,7 @@ import VulkanC
                 // The frame draws into it and signals its completion fence.
                 let completion = try requireValue(
                     RenderCompletionSemaphore(device: device), "no completion semaphore")
-                let target = image.frameTarget(signaling: completion)
+                let target = image.frameTarget(signaling: completion, holdingFrame: false)
                 #expect(target.signalSemaphore == completion.semaphore)
                 let params = unsafe ScanoutImageParams(
                     image: target.image.handle.raw, memory: nil, allocSize: 0,

@@ -465,7 +465,7 @@ internal import VulkanC
 
     func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target? {
         guard let swapchain = swapchains[outputID],
-            let slot = swapchain.recording?.reservation.buffer, slot.destination == nil
+            let slot = swapchain.recording?.reservation.buffer
         else { return nil }
         return swapchain.finalPassHistory.target(for: slot)
     }
@@ -474,6 +474,9 @@ internal import VulkanC
         for swapchain: ScanoutSwapchain, frame: CompositeFrame
     ) -> VulkanFrameTarget {
         let slot = frame.reservation.buffer
+        let held =
+            slot.destination == nil
+            ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
         // A copied frame signals its copy, which signals the fence KMS waits on.
         return VulkanFrameTarget(
             image: slot.imageHandle,
@@ -482,8 +485,7 @@ internal import VulkanC
             format: swapchain.format,
             tiling:
                 VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: frame.drawing.hasSubmitted
-                ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
+            initialLayout: frame.drawing.hasSubmitted ? held : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: swapchain.queueFamily,
             hasAlpha: false,
@@ -496,20 +498,21 @@ internal import VulkanC
             return false
         }
         return finalize(
-            swapchain, frame: frame, serial: recorded.serial,
+            swapchain, frame: frame, serial: recorded.serial, written: recorded.written,
             clientSurfaces: recorded.acquiredClientSurfaceIDs)
     }
 
-    /// `frame` was submitted to the GPU at `serial`.
+    /// `frame` was submitted to the GPU at `serial`, having `written` those
+    /// pixels of its buffer; all of them when nil.
     private func finalize(
         _ swapchain: ScanoutSwapchain, frame: CompositeFrame, serial: UInt64,
-        clientSurfaces: [UInt64]
+        written: Region?, clientSurfaces: [UInt64]
     ) -> Bool {
         let sync = frame.sync
         let slot = frame.reservation.buffer
         precondition(sync.submissionSerial == 0 && serial != 0)
         sync.submissionSerial = serial
-        frame.drawing.hasSubmitted = slot.destination == nil
+        frame.drawing.hasSubmitted = true
         framesAwaitingGpuCompletion.append(frame)
         plotFramesAwaitingGpu()
         var copied = true
@@ -519,12 +522,16 @@ internal import VulkanC
             let submission = copy.submit(
                 .rendered(slot.buffer.image, wait), into: destination,
                 width: UInt32(swapchain.width), height: UInt32(swapchain.height),
-                signal: sync.completion)
+                areas: written, signal: sync.completion)
             sync.copy = submission.map { (copy, $0) }
             copied = submission != nil
             // The render signaled a binary semaphore that no copy waited on.
             // Keep it in this frame, never signal it on the next one.
-            if !copied { frame.drawing.copyWait = nil }
+            // The destination lacks what the slot now holds.
+            if !copied {
+                frame.drawing.copyWait = nil
+                swapchain.finalPassHistory.invalidate()
+            }
         }
         let clientAcquires = renderer.takeClientAcquires(for: clientSurfaces)
         guard copied, sync.exportFence() else {
@@ -716,7 +723,7 @@ internal import VulkanC
             let frame = CompositeFrame(
                 swapchain: swapchain, reservation: buffers.first, device: core.gpu.device),
             let serial = core.clearForModeset(target(for: swapchain, frame: frame)),
-            finalize(swapchain, frame: frame, serial: serial, clientSurfaces: [])
+            finalize(swapchain, frame: frame, serial: serial, written: nil, clientSurfaces: [])
         else { return nil }
         return frame.sync.fence
     }

@@ -105,6 +105,45 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
+    /// A window that repairs its reused buffers shows what one drawn whole
+    /// would: the last square and none of those before it.
+    @Test func gpuDRM_repairedBuffersKeepNoEarlierFrame() throws {
+        let app = try LaunchedApp(
+            test: self, executable: "WindowClientReleaseFixture",
+            environment: ["NUCLEUS_RENDER_ROLE=sparse"])
+        app.run(until: {
+            app.exitStatus != nil || app.transcript.contains("sparse edits shown")
+        }) { app.serve() }
+        // Let the last commit reach the output.
+        let settled = monotonicNanoseconds() + 500_000_000
+        app.run(until: { app.exitStatus != nil || monotonicNanoseconds() > settled }) {
+            app.serve()
+        }
+        let window = app.fixture.desktop.server.windows.windows.first {
+            $0.title == "Sparse edits"
+        }
+        let rect = window.map { $0.contentRect(forFrameRect: $0.frame) }
+        let capture = app.fixture.capture(outputID: 7)
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        let transcript = app.finish()
+        let area = try #require(rect, "no window:\n\(transcript)")
+        let shown = try #require(capture)
+        // The output's scale is 1.5. Sample the middle of each cell.
+        var stale: [String] = []
+        for row in 0..<10 {
+            for column in 0..<13 {
+                let x = Int(((Double(area.x) + Double(column * 24 + 12)) * 1.5).rounded())
+                let y = Int(((Double(area.y) + Double(row * 24 + 12)) * 1.5).rounded())
+                let value = Int(shown.pixels[(y * shown.width + x) * 4])
+                let expected = column == 12 && row == 9 ? 89 : 64
+                if abs(value - expected) > 2 { stale.append("(\(column), \(row)): \(value)") }
+            }
+        }
+        #expect(stale.isEmpty, "cells not as last drawn: \(stale)\n\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
     private func checkListNavigation(_ app: LaunchedApp) {
         guard
             let window = app.fixture.desktop.server.windows.windows.first(where: {

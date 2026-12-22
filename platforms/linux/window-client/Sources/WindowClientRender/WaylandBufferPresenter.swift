@@ -24,6 +24,8 @@ import Dispatch
 internal import NucleusPresentation
 import Glibc
 internal import NucleusRendering
+internal import FramePlanning
+internal import RenderModel
 import NucleusDiagnostics
 internal import Drm
 internal import Gbm
@@ -76,6 +78,8 @@ import WaylandProtocolTypes
         /// buffer; nil until the buffer is first committed.
         var releasePoint: DrmSyncPoint?
         var use: NucleusSurfaceUse?
+        /// Whether a frame was rendered into it, whose pixels it keeps.
+        var holdsFrame = false
         private var lastPoint: UInt64 = 0
 
         init(
@@ -219,6 +223,11 @@ import WaylandProtocolTypes
     /// Buffers of replaced pools the compositor still holds.
     private var retiring: [PoolBuffer] = []
     private var frame: Frame?
+    /// What each buffer of the pool lacks.
+    private let history = FinalPassHistory()
+    /// What changed since the last frame the compositor received; nil when
+    /// everything may have.
+    private var unreported: Region?
     /// One watch per held buffer while no buffer is free; the first release
     /// wakes the run loop and cancels them all.
     private var releaseWatches: [any DispatchSourceRead] = []
@@ -329,9 +338,16 @@ import WaylandProtocolTypes
         releaseWatches = []
         frame = Frame(buffer: buffer, permit: permit, description: targetDescription)
         if let handover = buffer.handover {
-            return buffer.image.copiedFrameTarget(signaling: handover.rendered)
+            return buffer.image.copiedFrameTarget(
+                signaling: handover.rendered, holdingFrame: buffer.holdsFrame)
         }
-        return buffer.image.frameTarget(signaling: buffer.completion)
+        return buffer.image.frameTarget(
+            signaling: buffer.completion, holdingFrame: buffer.holdsFrame)
+    }
+
+    func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target? {
+        guard outputID == self.outputID, let frame else { return nil }
+        return history.target(for: frame.buffer)
     }
 
     /// The frame's rendering is submitted: its completion fence becomes the
@@ -339,12 +355,14 @@ import WaylandProtocolTypes
     /// compositor reads.
     func didSubmitTarget(_ recorded: RecordedFrame) -> Bool {
         guard recorded.outputID == outputID, var frame else { return false }
+        frame.buffer.holdsFrame = true
         if let handover = frame.buffer.handover {
             let image = frame.buffer.image
             guard
                 handover.copy.submit(
                     .rendered(image.copySource, handover.rendered), into: handover.image,
-                    width: image.width, height: image.height, signal: frame.buffer.completion)
+                    width: image.width, height: image.height,
+                    areas: recorded.written, signal: frame.buffer.completion)
                     != nil
             else {
                 log.error("output \(outputID): the frame's copy for the compositor failed")
@@ -388,7 +406,17 @@ import WaylandProtocolTypes
         let target = frameTarget
         frameTarget = nil
         let release = frame.buffer.nextPoint()
+        // The compositor may refuse this commit after it was sent, and then
+        // still lacks what it changed.
+        if let changed = recorded.changed {
+            unreported = unreported?.union(changed).bounded(to: FrameDamage.maximumRectangles)
+        } else {
+            unreported = nil
+        }
         let image = frame.buffer.image
+        let damage =
+            unreported?.rectangles
+            ?? [RegionRect(x: 0, y: 0, width: Int32(image.width), height: Int32(image.height))]
         let use = NucleusSurfaceUse(
             bufferID: frame.buffer.buffer.identity, releasePoint: release.point)
         if let check = launchCheck {
@@ -405,6 +433,7 @@ import WaylandProtocolTypes
                 frame.permit, use: use, target: target,
                 completion: {
                     [weak self, weak buffer = frame.buffer] outcome in
+                    if outcome == .committed { self?.unreported = Region() }
                     guard outcome != .committed, let buffer, buffer.use === use else { return }
                     buffer.releasePoint = acquire
                     buffer.use = nil
@@ -442,8 +471,10 @@ import WaylandProtocolTypes
                     }
                 }
                 try surface.attach(buffer: frame.buffer.buffer, x: 0, y: 0)
-                try surface.damageBuffer(
-                    x: 0, y: 0, width: Int32(image.width), height: Int32(image.height))
+                for area in damage {
+                    try surface.damageBuffer(
+                        x: area.x, y: area.y, width: area.width, height: area.height)
+                }
             }
         } catch {
             frame.buffer.releasePoint = acquire
@@ -574,6 +605,7 @@ import WaylandProtocolTypes
         for buffer in pool where !accepts(buffer) && !buffer.isReleased {
             retiring.append(buffer)
         }
+        for buffer in pool where !accepts(buffer) { history.forget(buffer) }
         pool.removeAll { !accepts($0) }
         self.layout = layout
     }

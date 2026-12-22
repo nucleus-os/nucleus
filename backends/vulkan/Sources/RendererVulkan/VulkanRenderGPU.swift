@@ -471,7 +471,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             #if os(Linux)
             // The compositor can sample or scan out the exclusive DMA-BUF.
             // Release ownership before signaling the exported sync file.
-            // Each reuse discards all pixels, starting from UNDEFINED.
+            // A reuse that keeps the pixels acquires it back from there.
             if let backing = target.clientBacking {
                 result = unsafe graphiteContext.submitTransitioningTarget(
                     surface, recording, waits.span, signal,

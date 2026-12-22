@@ -84,7 +84,8 @@ final class SlotDrawing {
     private(set) var copy: DmaBufImageCopy?
     /// The slot's `destination` as the render device writes it.
     private(set) var copyDestination: VkOwnedImageBox?
-    /// Same-device submits leave the image in GENERAL before signaling KMS.
+    /// Whether the slot's buffer holds a frame: in GENERAL for the display to
+    /// scan out, in TRANSFER_SRC_OPTIMAL once its copy read it.
     var hasSubmitted = false
     /// Reusable only after a copy accepted the wait on this signal and
     /// the slot became writable again. A refused copy consumes no signal.

@@ -207,6 +207,66 @@ import Testing
         await shutDown(presenter)
     }
 
+    /// Each buffer the display scans out is a copy that takes only what its
+    /// frame wrote. Two squares move at once, far apart, and every frame shows
+    /// them where they are and nowhere they were.
+    @Test func gpuDRM_aCopiedFrameKeepsWhatItsBufferAlreadyHeld() async throws {
+        let (presenter, store, output) = try await virtualDisplay()
+        let cell = 32
+        let columns = Int(output.preferredMode.pixelWidth) / cell
+        let rows = Int(output.preferredMode.pixelHeight) / cell
+        func cells(_ step: Int) -> [(column: Int, row: Int)] {
+            let first = (step * 5 % (columns / 2), step * 3 % rows)
+            return [first, (columns - 1 - first.0, rows - 1 - first.1)]
+        }
+        for step in 0..<12 {
+            var transaction = Transaction(contextId: compositorContextId)
+            for (index, at) in cells(step).enumerated() {
+                let id = UInt64(index + 1)
+                let position = Point2D(x: Float(at.column * cell), y: Float(at.row * cell))
+                if step == 0 {
+                    var square = LayerCreated(
+                        nodeId: id, kind: .container, position: position,
+                        anchorPoint: Point2D(x: 0, y: 0),
+                        bounds: Bounds(w: Float(cell), h: Float(cell)))
+                    square.visualStyle = VisualStyle(backgroundColor: Color(1, 0, 0, 1))
+                    transaction.created.append(square)
+                    transaction.inserted.append(
+                        LayerInserted(nodeId: id, parentId: 0, index: UInt32(index)))
+                } else {
+                    var move = LayerPropertyUpdate(nodeId: id)
+                    move.position = position
+                    transaction.propertyUpdates.append(move)
+                }
+            }
+            guard case .success = store.ingest(transaction) else {
+                throw VulkanLaneTestFailure.requirement("the scene change was rejected")
+            }
+            var captured: WritebackFrame??
+            try requireTrue(
+                presenter.captureNextScannedOutFrame(outputID: output.id) {
+                    captured = .some($0)
+                }, "no writeback")
+            #expect(try show(output.id, of: store, on: presenter).outcome == .submitted)
+            serve { captured != nil }
+            let image = try requireValue(captured ?? nil, "frame \(step) was not written back")
+            let squares = cells(step)
+            var wrong: [String] = []
+            for row in 0..<rows {
+                for column in 0..<columns {
+                    let isSquare = squares.contains { $0.column == column && $0.row == row }
+                    let pixel = image.rgb(
+                        x: UInt32(column * cell + cell / 2), y: UInt32(row * cell + cell / 2))
+                    if pixel != (isSquare ? 0xFF0000 : 0) {
+                        wrong.append("(\(column), \(row)): \(String(pixel, radix: 16))")
+                    }
+                }
+            }
+            #expect(wrong.isEmpty, "frame \(step) shows \(wrong)")
+        }
+        await shutDown(presenter)
+    }
+
     @Test func gpuDRM_framesRenderedOnTheGPUScanOutOnAVirtualDisplay() async throws {
         let (presenter, store, output) = try await virtualDisplay()
         let id = output.id
