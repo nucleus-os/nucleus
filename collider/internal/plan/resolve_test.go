@@ -522,6 +522,43 @@ func TestAwaitedDependenciesComeFromTheRepository(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no job published product") || p.results["consumer"].State != StateBlocked {
 		t.Fatalf("want the await to fail and block the consumer, got %v", err)
 	}
+
+	// A producing job that ended without the product, as one that never got
+	// a runner does, ends the wait long before its limit. A job still
+	// running does not, and neither does a service that does not answer.
+	ending := func(limit time.Duration, ended map[string]string, unanswered error) *planner {
+		p := testPlanner(t, root, baseline, role.Linux, Options{Await: limit,
+			Producers: map[string]string{"producer": "macos-arm64"},
+			Ended:     func(context.Context) (map[string]string, error) { return ended, unanswered }})
+		p.named["consumer"], p.poll = true, time.Millisecond
+		return p
+	}
+	cancelled := map[string]string{"macos-arm64": "cancelled"}
+	p = ending(time.Hour, cancelled, nil)
+	err = p.resolveAll(t.Context(), catalog, selected)
+	if err == nil || !strings.Contains(err.Error(), "job macos-arm64 ended (cancelled)") || p.results["consumer"].State != StateBlocked {
+		t.Fatalf("want the ended job to end the wait, got %v", err)
+	}
+	for _, p := range []*planner{
+		ending(10*time.Millisecond, map[string]string{"windows-x86_64": "cancelled"}, nil),
+		ending(10*time.Millisecond, nil, errors.New("the service is away")),
+	} {
+		if err := p.resolveAll(t.Context(), catalog, selected); err == nil || !strings.Contains(err.Error(), "no job published product") {
+			t.Fatalf("want the wait to last to its limit, got %v", err)
+		}
+	}
+	// What the job published before it ended still arrives.
+	p = ending(time.Hour, map[string]string{"macos-arm64": "failure"}, nil)
+	p.lookup = func(_ context.Context, key string) (product.VerifiedProduct, error) {
+		if p.results["producer"].Key != key || p.endedAt.IsZero() {
+			return product.VerifiedProduct{}, product.ErrMissing
+		}
+		return product.VerifiedProduct{Metadata: product.Metadata{TaskKey: key,
+			Outputs: map[string]oci.Descriptor{"out": {Digest: digest.FromString("published")}}}}, nil
+	}
+	if err := p.resolveAll(t.Context(), catalog, selected); err != nil || p.results["producer"].State != StateHit {
+		t.Fatalf("want the ended job's product, got %s, %v", p.results["producer"].State, err)
+	}
 }
 
 // A reproduction that rebuilds a task differently fails that task alone. Both

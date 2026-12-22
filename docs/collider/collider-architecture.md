@@ -1260,7 +1260,11 @@ awaiting job stages a shared payload only after checking it against the
 digests its descriptor names. Sharing, publication, reproduction and
 fetch-only exclude one another, so shared bytes never reach the product
 store. A failure recorded by the producing job ends the wait
-at the next observation. Poll with jitter around an increasing interval
+at the next observation. A job that never got a runner records none, so
+each waiting job also asks GitHub every two minutes which jobs of the
+attempt have ended, and stops waiting for a product whose job ended
+without it. The plan's `producers` output, in `COLLIDER_PRODUCERS`, names
+each task's job. Without an answer the wait lasts to its limit. Poll with jitter around an increasing interval
 starting at five seconds and settling around twenty. The first unproven
 manifest shortens the next wait to about a second. At the deadline or
 when a watched producer finishes, perform a final verified lookup.

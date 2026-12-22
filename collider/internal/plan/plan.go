@@ -91,6 +91,11 @@ type Options struct {
 	// the work. A job that cannot produce a task it names records the
 	// failure for the attempt, and a job awaiting that product stops.
 	Attempt string
+	// Producers names the attempt's job that produces each task, and Ended
+	// answers how each job that ended did. A job that never starts records
+	// no failure, so a wait also stops once the task's producer has ended.
+	Producers map[string]string
+	Ended     func(ctx context.Context) (map[string]string, error)
 	// Job names this run among the attempt's jobs, in its record.
 	Job string
 	// Image names a hosted runner's image and its version, in the run's
@@ -280,6 +285,11 @@ type planner struct {
 	once      sync.Once
 	ci        cirun.Run
 	building  bool
+	// ended is the last answer of Ended, which every wait reads, and
+	// endedAt when it was asked.
+	endedMu sync.Mutex
+	ended   map[string]string
+	endedAt time.Time
 	// activity measures the time the run waited for other jobs with
 	// nothing of its own executing.
 	activity activity
@@ -1398,6 +1408,9 @@ func (p *planner) pollProduct(ctx context.Context, t task.Task, key string, limi
 			return product.VerifiedProduct{}, err
 		}
 		final := !time.Now().Before(deadline)
+		// Ask before the lookup: what a job published before it ended is
+		// then found.
+		producer, conclusion := p.producerEnded(ctx, t.Name)
 		*polls++
 		verified, err := p.lookup(ctx, key)
 		if err == nil || !(errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven)) {
@@ -1437,6 +1450,9 @@ func (p *planner) pollProduct(ctx context.Context, t task.Task, key string, limi
 				return verified, fmt.Errorf("CI run %d finished without publishing product %s: %s", run.ID, key, run.URL)
 			}
 		}
+		if conclusion != "" {
+			return verified, fmt.Errorf("job %s ended (%s) without publishing product %s (%v)", producer, conclusion, key, err)
+		}
 		if final {
 			return verified, fmt.Errorf("no job published product %s within %s (%v)", key, limit, err)
 		}
@@ -1456,6 +1472,32 @@ func (p *planner) pollProduct(ctx context.Context, t task.Task, key string, limi
 			return verified, ctx.Err()
 		}
 	}
+}
+
+// endedInterval spaces the questions about the attempt's jobs: every waiting
+// job of every run asks the service within one hourly allowance.
+const endedInterval = 2 * time.Minute
+
+// producerEnded names the attempt's job that produces a task, with its
+// conclusion once it ended and none before. A question the service does not
+// answer leaves the wait to its limit.
+func (p *planner) producerEnded(ctx context.Context, name string) (job, conclusion string) {
+	job = p.Producers[name]
+	if job == "" || p.Ended == nil {
+		return job, ""
+	}
+	p.endedMu.Lock()
+	defer p.endedMu.Unlock()
+	if p.endedAt.IsZero() || time.Since(p.endedAt) >= endedInterval {
+		ended, err := p.Ended(ctx)
+		p.endedAt = time.Now()
+		if err == nil {
+			p.ended = ended
+		} else if ctx.Err() == nil {
+			fmt.Fprintf(p.Log, "cannot tell which jobs of the run have ended: %v\n", err)
+		}
+	}
+	return job, p.ended[job]
 }
 
 // inputs completes a task's own inputs with its recipe identity and the

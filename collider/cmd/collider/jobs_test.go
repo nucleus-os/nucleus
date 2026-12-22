@@ -1,11 +1,8 @@
 package main
 
 import (
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -106,6 +103,12 @@ func TestThePlanOutputsNameChecksProbesAndFetches(t *testing.T) {
 			t.Errorf("%s=%s, want %s", name, outputs[name], want)
 		}
 	}
+	// A waiting job learns which job to watch for each task: the one that
+	// builds it, never one that repeats it.
+	var owner map[string]string
+	if err := unpack(outputs["producers"], &owner); err != nil || !maps.Equal(owner, map[string]string{"library": "linux-x86_64"}) {
+		t.Errorf("producers names %v: %v", owner, err)
+	}
 	if (hostedPlan{Releases: []cijobs.Release{{Name: "notes"}}}).partial() {
 		t.Fatal("a plan with nothing outstanding is partial")
 	}
@@ -166,17 +169,13 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 	if err := writeOutputs(&output, hostedPlan{Keys: keys}); err != nil {
 		t.Fatal(err)
 	}
-	line, ok := strings.CutPrefix(output.String(), "shares={}\nsweep=[]\nchecks=[]\nprobes=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\njobs-windows-x86_64=[]\nreproduce-linux-x86_64=[]\nreproduce-macos-arm64=\nreproduce-windows-x86_64=\nkeys=")
-	if !ok || strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
+	before, line, ok := strings.Cut(output.String(), "\nkeys=")
+	if !ok || !strings.HasPrefix(before, "shares={}\nsweep=[]\nchecks=[]\nprobes=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\njobs-windows-x86_64=[]\nreproduce-linux-x86_64=[]\nreproduce-macos-arm64=\nreproduce-windows-x86_64=\nproducers=") ||
+		strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}
-	reader, err := gzip.NewReader(base64.NewDecoder(base64.StdEncoding, strings.NewReader(line)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
 	var got map[string]string
-	if err := json.NewDecoder(reader).Decode(&got); err != nil || !maps.Equal(keys, got) {
+	if err := unpack(line, &got); err != nil || !maps.Equal(keys, got) {
 		t.Fatalf("key map did not round trip: %v", err)
 	}
 }

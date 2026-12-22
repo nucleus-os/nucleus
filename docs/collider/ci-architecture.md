@@ -170,7 +170,9 @@ within one. The product jobs name no task: `plan` gives each its
 selection. A job that cannot produce a task it names records the failure
 for the run's attempt, on the store in a protected run and among the
 run's artifacts in a pull request, and the jobs awaiting that task stop
-with its reason. A retried attempt waits afresh.
+with its reason. A job that ends without recording one, as when GitHub
+never gives it a runner, stops them too: they watch the job the plan names
+for the task. A retried attempt waits afresh.
 
 Each role's work is a chain of jobs of its own: its Collider check, its
 product jobs and its reproduction. A job waits only for jobs of its own

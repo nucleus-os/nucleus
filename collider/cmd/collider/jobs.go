@@ -1,9 +1,7 @@
 package main
 
 import (
-	"compress/gzip"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -44,8 +42,8 @@ func jobsCommand() *cobra.Command {
 			"the closed list of what it requires, the gates, checks and inputs that " +
 			"follow from its targets, and why the run holds it, and fetches the " +
 			"releases each available role retrieves in a sweep. With --github-output, " +
-			"also write the step outputs shares, sweep, checks, probes, fetches and " +
-			"keys, and for each role its jobs and the tasks its " +
+			"also write the step outputs shares, sweep, checks, probes, fetches, " +
+			"producers and keys, and for each role its jobs and the tasks its " +
 			"reproduction job repeats. With --inventory, protected main records the " +
 			"plan in the product store as an inventory of the attempt: opened, by a " +
 			"push's plan before any job publishes, or swept, by a sweep whose jobs all " +
@@ -348,7 +346,8 @@ func listed(jobs []cijobs.Job) []cijobs.Job {
 // writeOutputs writes the plan as a step's outputs, each a matrix or a list
 // a workflow reads: each role's jobs, every job's registry share, the sweep
 // jobs, the roles whose own checks run, the suspended roles to probe, the
-// releases a sweep fetches, and the keys. What each role reproduces is
+// releases a sweep fetches, the job that produces each task, and the keys.
+// What each role reproduces is
 // the task names its reproduction job resolves, separated by spaces and
 // empty for a role with nothing to repeat: that job starts beside the
 // role's product jobs, so it reads its share from the plan. The products
@@ -417,16 +416,12 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 		}
 		text.WriteString(cijobs.ReproduceJob(host) + "=" + tasks + "\n")
 	}
-	text.WriteString("keys=")
-	encoded := base64.NewEncoder(base64.StdEncoding, &text)
-	compressed := gzip.NewWriter(encoded)
-	if err := json.NewEncoder(compressed).Encode(decided.Keys); err != nil {
+	text.WriteString("producers=")
+	if err := pack(&text, producers(decided.Jobs)); err != nil {
 		return err
 	}
-	if err := compressed.Close(); err != nil {
-		return err
-	}
-	if err := encoded.Close(); err != nil {
+	text.WriteString("\nkeys=")
+	if err := pack(&text, decided.Keys); err != nil {
 		return err
 	}
 	text.WriteByte('\n')

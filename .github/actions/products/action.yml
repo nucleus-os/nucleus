@@ -143,6 +143,8 @@ runs:
       env:
         TASKS: ${{ inputs.tasks }}
         AWAIT: ${{ inputs.await }}
+        # Reads which jobs of the run have ended.
+        COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
         COLLIDER_REGISTRY_USER: ${{ github.actor }}
         COLLIDER_REGISTRY_TOKEN: ${{ inputs.token }}
       run: |
@@ -160,6 +162,8 @@ runs:
         COLLIDER_REGISTRY_USER: ${{ github.actor }}
         COLLIDER_REGISTRY_TOKEN: ${{ inputs.token }}
         AWAIT: ${{ inputs.await }}
+        # Reads which jobs of the run have ended.
+        COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
       run: |
         set -f
         # shellcheck disable=SC2086
@@ -177,6 +181,8 @@ runs:
       env:
         TASKS: ${{ inputs.tasks }}
         AWAIT: ${{ inputs.await }}
+        # Reads which jobs of the run have ended.
+        COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
       run: |
         set -f
         # shellcheck disable=SC2086

@@ -140,6 +140,7 @@ jobs:
       jobs-windows-x86_64: ${{ steps.plan.outputs.jobs-windows-x86_64 }}
       keys: ${{ steps.plan.outputs.keys }}
       shares: ${{ steps.plan.outputs.shares }}
+      producers: ${{ steps.plan.outputs.producers }}
       reproduce-linux-x86_64: ${{ steps.plan.outputs.reproduce-linux-x86_64 }}
       reproduce-macos-arm64: ${{ steps.plan.outputs.reproduce-macos-arm64 }}
       reproduce-windows-x86_64: ${{ steps.plan.outputs.reproduce-windows-x86_64 }}
@@ -202,6 +203,7 @@ jobs:
     env:
       COLLIDER_SHARED_TASKS: ${{ matrix.shared }}
       COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
+      COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -237,6 +239,7 @@ jobs:
     env:
       COLLIDER_SHARED_TASKS: ${{ matrix.shared }}
       COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
+      COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -272,6 +275,7 @@ jobs:
     env:
       COLLIDER_SHARED_TASKS: ${{ matrix.shared }}
       COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
+      COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -310,9 +314,13 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.reproduce-linux-x86_64) }}
-    # The record is written to the product store and signed.
+    # The record is written to the product store and signed, and the run's
+    # jobs are read while waiting for one.
+    env:
+      COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
     permissions:
       contents: read
+      actions: read
       packages: write
       id-token: write
     runs-on: ubuntu-26.04
@@ -354,9 +362,13 @@ jobs:
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
       needs.plan.outputs.reproduce-macos-arm64 != ''
     name: reproduce-macos-arm64
-    # The record is written to the product store and signed.
+    # The record is written to the product store and signed, and the run's
+    # jobs are read while waiting for one.
+    env:
+      COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
     permissions:
       contents: read
+      actions: read
       packages: write
       id-token: write
     runs-on: xcode-27
@@ -398,9 +410,13 @@ jobs:
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
       needs.plan.outputs.reproduce-windows-x86_64 != ''
     name: reproduce-windows-x86_64
-    # The record is written to the product store and signed.
+    # The record is written to the product store and signed, and the run's
+    # jobs are read while waiting for one.
+    env:
+      COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
     permissions:
       contents: read
+      actions: read
       packages: write
       id-token: write
     runs-on: windows-2025-vs2026

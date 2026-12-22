@@ -126,6 +126,9 @@ func resolveCommand(mode mode) *cobra.Command {
 		}
 		if options.Await > 0 && os.Getenv("GITHUB_RUN_ID") != "" {
 			options.Attempt = os.Getenv("GITHUB_RUN_ID") + "-" + os.Getenv("GITHUB_RUN_ATTEMPT")
+			if err := watchProducers(&options, os.Getenv("COLLIDER_PRODUCERS")); err != nil {
+				return err
+			}
 		}
 		options.Job = os.Getenv("COLLIDER_JOB")
 		// A hosted runner names its image; a run's record keeps it beside
