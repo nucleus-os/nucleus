@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -133,12 +131,6 @@ func (m Modules) Task(name string) task.Task {
 				for i, path := range files {
 					files[i] = "/repo" + strings.TrimPrefix(path, env.Workspace)
 				}
-				if n == "NucleusUI" {
-					files, err = adaptUI(w, files)
-					if err != nil {
-						return nil, err
-					}
-				}
 				args := slices.Concat(flags, m.Arguments(n), files)
 				if err = w.Run(task.Compile, "/work/modules", Compiler, args...); err != nil {
 					return nil, fmt.Errorf("%s: %w", n, err)
@@ -163,30 +155,4 @@ func (m Modules) compileBridges(w *webtools.Workspace) error {
 		return err
 	}
 	return w.Run(task.Compile, "/work/modules", em+"em++", "-std=c++20", "-O2", "-I"+trace+"/include", "-c", trace+"/TraceBridge.cpp", trace+"/SystemTraceMarkers.cpp")
-}
-
-// The current SDK lacks Observation. Omit it only in the browser copy.
-func adaptUI(w *webtools.Workspace, files []string) ([]string, error) {
-	omit := regexp.MustCompile(`(?m)^.*(ownedObservationTokens|cancelOwnedObservations\(\)).*\n`)
-	var inputs []string
-	for _, file := range files {
-		name := filepath.Base(file)
-		if name == "RetainedObservation.swift" {
-			continue
-		}
-		source := w.Root + strings.TrimPrefix(file, "/repo")
-		data, err := os.ReadFile(source)
-		if err != nil {
-			return nil, err
-		}
-		if !omit.Match(data) {
-			inputs = append(inputs, file)
-			continue
-		}
-		if err = os.WriteFile(w.Dir+"/"+name, omit.ReplaceAll(data, nil), 0644); err != nil {
-			return nil, err
-		}
-		inputs = append(inputs, "/work/"+name)
-	}
-	return inputs, nil
 }

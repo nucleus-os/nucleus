@@ -1,3 +1,4 @@
+#if canImport(Observation)
 import Observation
 import Synchronization
 
@@ -253,3 +254,4 @@ extension ViewController {
         }
     }
 }
+#endif
