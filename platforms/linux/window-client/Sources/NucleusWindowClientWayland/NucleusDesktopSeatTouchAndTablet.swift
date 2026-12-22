@@ -34,7 +34,9 @@ final class WindowClientTouchListener: WlTouchEvents {
         let location = Point(x: x, y: y)
         let sequence = seat.beginTouchSequence()
         seat.touchPoints[id] = (surface.identity, sequence, location)
-        emit(.touchDown, seat: seat, surface: surface.identity, sequence: sequence, at: location)
+        emit(
+            .touchDown, at: time, seat: seat, surface: surface.identity, sequence: sequence,
+            at: location)
     }
 
     func up(
@@ -42,7 +44,7 @@ final class WindowClientTouchListener: WlTouchEvents {
     ) {
         guard let seat, let point = seat.touchPoints.removeValue(forKey: id) else { return }
         emit(
-            .touchUp, seat: seat, surface: point.surface, sequence: point.sequence,
+            .touchUp, at: time, seat: seat, surface: point.surface, sequence: point.sequence,
             at: point.location)
     }
 
@@ -54,7 +56,7 @@ final class WindowClientTouchListener: WlTouchEvents {
         point.location = Point(x: x, y: y)
         seat.touchPoints[id] = point
         emit(
-            .touchMotion, seat: seat, surface: point.surface, sequence: point.sequence,
+            .touchMotion, at: time, seat: seat, surface: point.surface, sequence: point.sequence,
             at: point.location)
     }
 
@@ -73,10 +75,10 @@ final class WindowClientTouchListener: WlTouchEvents {
     ) {}
 
     private func emit(
-        _ kind: InputEventKind, seat: NucleusDesktopSeat, surface: UInt, sequence: UInt64,
-        at location: Point
+        _ kind: InputEventKind, at time: UInt32, seat: NucleusDesktopSeat, surface: UInt,
+        sequence: UInt64, at location: Point
     ) {
-        var event = seat.makeEvent(kind)
+        var event = seat.makeEvent(kind, at: time)
         event.surfaceID = seat.surfaceID(surface)
         event.sequenceID = InputSequenceID(rawValue: sequence)
         event.location = location
@@ -106,7 +108,7 @@ final class WindowClientGestureListener: ZwpPointerGesturePinchV1Events,
     ) {
         pinchSurface = surface.identity
         pinchScale = 1
-        emitPinch(.began, magnification: 0, rotation: 0)
+        emitPinch(.began, at: time, magnification: 0, rotation: 0)
     }
 
     /// `scale` is relative to the pinch's beginning and `rotation` a change
@@ -119,14 +121,14 @@ final class WindowClientGestureListener: ZwpPointerGesturePinchV1Events,
         guard scale > 0, scale.isFinite else { return }
         let magnification = scale / pinchScale - 1
         pinchScale = scale
-        emitPinch(.changed, magnification: magnification, rotation: -rotation)
+        emitPinch(.changed, at: time, magnification: magnification, rotation: -rotation)
     }
 
     func end(
         _ proxy: WaylandBorrowedProxy<ZwpPointerGesturePinchV1Client>, serial: UInt32,
         time: UInt32, cancelled: Int32
     ) {
-        emitPinch(cancelled != 0 ? .cancelled : .ended, magnification: 0, rotation: 0)
+        emitPinch(cancelled != 0 ? .cancelled : .ended, at: time, magnification: 0, rotation: 0)
         pinchSurface = 0
     }
 
@@ -135,7 +137,7 @@ final class WindowClientGestureListener: ZwpPointerGesturePinchV1Events,
         time: UInt32, surface: WaylandBorrowedProxy<WlSurfaceClient>, fingers: UInt32
     ) {
         guard let seat else { return }
-        var event = seat.makeEvent(.pointerAxis)
+        var event = seat.makeEvent(.pointerAxis, at: time)
         event.surfaceID = seat.surfaceID(surface.identity)
         event.location = Point(x: seat.pointerPosition.x, y: seat.pointerPosition.y)
         event.scrollSource = .finger
@@ -151,9 +153,11 @@ final class WindowClientGestureListener: ZwpPointerGesturePinchV1Events,
         time: UInt32, cancelled: Int32
     ) {}
 
-    private func emitPinch(_ phase: InputScrollPhase, magnification: Double, rotation: Double) {
+    private func emitPinch(
+        _ phase: InputScrollPhase, at time: UInt32, magnification: Double, rotation: Double
+    ) {
         guard let seat, pinchSurface != 0 else { return }
-        var event = seat.makeEvent(.pinch)
+        var event = seat.makeEvent(.pinch, at: time)
         event.surfaceID = seat.surfaceID(pinchSurface)
         event.location = Point(x: seat.pointerPosition.x, y: seat.pointerPosition.y)
         event.scrollPhase = phase
@@ -334,11 +338,13 @@ final class WindowClientTabletToolListener: ZwpTabletToolV2Events {
             if !isDown && buttons.isEmpty && surface == 0 { pressure = 0 }
         }
         guard let seat, surface != 0 else { return }
-        if entered { emit(.tabletToolEnter, seat: seat) }
-        if moved { emit(.tabletToolMotion, seat: seat) }
+        if entered { emit(.tabletToolEnter, at: time, seat: seat) }
+        if moved { emit(.tabletToolMotion, at: time, seat: seat) }
         if let tip, tip != isDown {
             isDown = tip
-            emit(tip ? .tabletToolButtonDown : .tabletToolButtonUp, seat: seat, button: .left)
+            emit(
+                tip ? .tabletToolButtonDown : .tabletToolButtonUp, at: time, seat: seat,
+                button: .left)
         }
         for change in buttonChanges where buttons.contains(change.code) != change.pressed {
             if change.pressed {
@@ -347,19 +353,19 @@ final class WindowClientTabletToolListener: ZwpTabletToolV2Events {
                 buttons.remove(change.code)
             }
             emit(
-                change.pressed ? .tabletToolButtonDown : .tabletToolButtonUp, seat: seat,
+                change.pressed ? .tabletToolButtonDown : .tabletToolButtonUp, at: time, seat: seat,
                 button: Self.button(change.code))
         }
         if left {
             if isDown {
                 isDown = false
-                emit(.tabletToolButtonUp, seat: seat, button: .left)
+                emit(.tabletToolButtonUp, at: time, seat: seat, button: .left)
             }
             for code in buttons.sorted() {
                 buttons.remove(code)
-                emit(.tabletToolButtonUp, seat: seat, button: Self.button(code))
+                emit(.tabletToolButtonUp, at: time, seat: seat, button: Self.button(code))
             }
-            emit(.tabletToolLeave, seat: seat)
+            emit(.tabletToolLeave, at: time, seat: seat)
             surface = 0
         }
     }
@@ -375,9 +381,10 @@ final class WindowClientTabletToolListener: ZwpTabletToolV2Events {
     }
 
     private func emit(
-        _ kind: InputEventKind, seat: NucleusDesktopSeat, button: PointerButtonCode = .left
+        _ kind: InputEventKind, at time: UInt32, seat: NucleusDesktopSeat,
+        button: PointerButtonCode = .left
     ) {
-        var event = seat.makeEvent(kind)
+        var event = seat.makeEvent(kind, at: time)
         event.surfaceID = seat.surfaceID(surface)
         event.location = location
         event.pointerTool = tool

@@ -224,6 +224,7 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
     private var heldKeycode: UInt32?
     private var heldEvent: ApplicationInputEvent?
     private var nextRepeatNs: UInt64 = 0
+    private var eventClock = SeatEventClock()
 
     /// The cursor-shape manager, captured at bring-up. `nil` when the compositor
     /// does not offer the protocol, which the cursor path treats as "leave the
@@ -438,10 +439,13 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
         return grouped
     }
 
-    func makeEvent(_ kind: InputEventKind) -> ApplicationInputEvent {
-        ApplicationInputEvent(
+    /// An event of `kind` at `time`, the compositor's own time for it. An
+    /// event the protocol gives no time happens when it is read.
+    func makeEvent(_ kind: InputEventKind, at time: UInt32? = nil) -> ApplicationInputEvent {
+        let now = nowNanoseconds()
+        return ApplicationInputEvent(
             kind: kind,
-            timestampNanoseconds: nowNanoseconds(),
+            timestampNanoseconds: time.map { eventClock.nanoseconds(of: $0, readAt: now) } ?? now,
             modifiers: modifiers)
     }
 
@@ -640,8 +644,8 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
     /// event they belong to; the compositor sends both for one wheel movement.
     var pendingAxisDetents: (x: Double, y: Double) = (0, 0)
 
-    func handleKey(keycode: UInt32, pressed: Bool) {
-        var event = makeEvent(pressed ? .keyDown : .keyUp)
+    func handleKey(keycode: UInt32, pressed: Bool, at time: UInt32) {
+        var event = makeEvent(pressed ? .keyDown : .keyUp, at: time)
         event.surfaceID = surfaceID(keyboardSurface)
         event.key = PhysicalKey(linuxEvdevCode: keycode)
         // Press only: a release commits nothing.
@@ -766,7 +770,7 @@ final class WindowClientPointerListener: WlPointerEvents {
     ) {
         guard let seat else { return }
         seat.notePointerPosition(x: surface_x, y: surface_y)
-        var event = seat.makeEvent(.pointerMotion)
+        var event = seat.makeEvent(.pointerMotion, at: time)
         event.surfaceID = seat.surfaceID(seat.currentPointerSurface)
         event.location = Point(x: surface_x, y: surface_y)
         event.activeButtons = seat.pointerButtons(seat.currentPointerButtons)
@@ -805,7 +809,7 @@ final class WindowClientPointerListener: WlPointerEvents {
             seat.noteInputSerial(serial)
         }
         var event = seat.makeEvent(
-            pressed ? .pointerButtonDown : .pointerButtonUp)
+            pressed ? .pointerButtonDown : .pointerButtonUp, at: time)
         event.surfaceID = seat.surfaceID(seat.currentPointerSurface)
         event.button = seat.pointerButton(button)
         event.location = Point(
@@ -821,7 +825,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         axis: WlPointerAxis, value: Double
     ) {
         guard let seat else { return }
-        var event = seat.makeEvent(.pointerAxis)
+        var event = seat.makeEvent(.pointerAxis, at: time)
         event.surfaceID = seat.surfaceID(seat.currentPointerSurface)
         event.location = Point(
             x: seat.pointerPosition.x,
@@ -860,7 +864,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         axis: WlPointerAxis
     ) {
         guard let seat else { return }
-        var event = seat.makeEvent(.pointerAxis)
+        var event = seat.makeEvent(.pointerAxis, at: time)
         event.surfaceID = seat.surfaceID(seat.currentPointerSurface)
         event.location = Point(
             x: seat.pointerPosition.x,
@@ -952,7 +956,7 @@ final class WindowClientKeyboardListener: WlKeyboardEvents {
         if state == .pressed { seat.noteInputSerial(serial) }
         seat.handleKey(
             keycode: key,
-            pressed: state == .pressed)
+            pressed: state == .pressed, at: time)
     }
 
     func modifiers(
