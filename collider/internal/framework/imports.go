@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	digest "github.com/opencontainers/go-digest"
 )
@@ -53,8 +54,15 @@ func (c compilation) headerReads(directory string, count int) error {
 		if err != nil {
 			return err
 		}
+		paths := string(data)
+		if c.Role == role.Windows {
+			// Clang on Windows can write native separators in its Make
+			// depfiles, optionally escaped. Task names contain neither
+			// whitespace nor backslashes.
+			paths = strings.NewReplacer(`\\`, "/", `\`, "/").Replace(paths)
+		}
 		for _, dep := range c.Dependencies {
-			if strings.Contains(string(data), "/imports/"+c.compileTask(dep.Module)+"/") {
+			if strings.Contains(paths, "/imports/"+c.compileTask(dep.Module)+"/") {
 				names = append(names, dep.Module)
 			}
 		}

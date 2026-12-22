@@ -119,6 +119,43 @@ import Inactive
 	}
 }
 
+func TestHeaderImportEvidenceWithWindowsPaths(t *testing.T) {
+	c := compilation{
+		variant: variant{Role: role.Windows, Configuration: "sdk"},
+		Module:  "Loader",
+		Dependencies: []dependency{
+			{Module: "VulkanC", Kind: SystemLibrary},
+			{Module: "Trace", Kind: CLibrary},
+			{Module: "Unused", Kind: CLibrary},
+		},
+	}
+	// A native separator, a Make-escaped separator, and a forward slash
+	// are all valid in Clang's output. Include a path with a space and
+	// an unrelated header whose name resembles another module.
+	for _, separator := range []string{`\`, `\\`, "/"} {
+		t.Run(separator, func(t *testing.T) {
+			dir := t.TempDir()
+			header := func(module string) string {
+				return strings.Join([]string{"C:", "nucleus build", "imports", c.compileTask(module), "include", "bridge.h"}, separator)
+			}
+			data := "Loader.o: " + header("VulkanC") + " \\\n " + header("Trace") + " " + header("UnusedExtra")
+			if err := os.WriteFile(filepath.Join(dir, "headers-0.d"), []byte(data), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.headerReads(dir, 1); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join(dir, "header-imports"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(strings.Fields(string(got)), []string{"VulkanC", "Trace"}) {
+				t.Fatalf("header imports = %q; expected VulkanC and Trace", got)
+			}
+		})
+	}
+}
+
 func TestDirectImportsOnCachedEvidence(t *testing.T) {
 	d := Declarations{Modules: []Module{
 		{Name: "Base"}, {Name: "Middle", Imports: Imports("Base")}, {Name: "Native", Kind: CLibrary},
