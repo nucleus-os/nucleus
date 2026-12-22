@@ -141,6 +141,13 @@ final class RenderServiceSpy: CompositorRenderService {
         shmPixels = (upload.staging as? SpyStaging)?.bytes(upload.stride * Int(upload.height))
     }
 
+    /// The uploads replayed to a GPU that joined, in the order asked.
+    var replays: [(id: UInt32, content: UInt64, rows: [Range<Int>]?, place: Int)] = []
+
+    func replayShm(_ id: UInt32, upload: ClientUpload, content: UInt64, on place: Int) {
+        replays.append((id, content, upload.rows, place))
+    }
+
     func importDmabuf(
         _ request: RenderDmabufImport, refused: @escaping @MainActor () -> Void,
         retired: @escaping @MainActor () -> Void
@@ -222,14 +229,15 @@ final class RenderServiceSpy: CompositorRenderService {
     /// The place of the GPU that draws each output; the first draws the rest.
     var drawingPlaces: [UInt64: Int] = [:]
 
-    /// The images carried to GPUs that do not sample a buffer, in the order
-    /// asked.
-    var carries: [(id: UInt32, content: UInt64, places: Set<Int>)] = []
+    /// The images carried to GPUs that hold nothing of a buffer, in the
+    /// order asked, and the GPUs that heard of it.
+    var carries: [(id: UInt32, content: UInt64, sources: Set<Int>, places: Set<Int>)] = []
 
     func carryDmabuf(
-        _ id: UInt32, layout: RenderDmabufFormat, content: UInt64, to places: Set<Int>
+        _ id: UInt32, layout: RenderDmabufFormat, content: UInt64, from sources: Set<Int>,
+        to places: Set<Int>
     ) {
-        carries.append((id, content, places))
+        carries.append((id, content, sources, places))
     }
 
     func renderDevice(drawing outputID: UInt64) -> Int? { drawingPlaces[outputID] ?? 0 }
@@ -346,7 +354,7 @@ final class RenderServiceSpy: CompositorRenderService {
             RenderDmabufFormat(format: 0x3432_5258, modifier: 0),
         ],
         prepareColorSpace: { $0.preparedForRendering() })
-    server.renderDevices = [RenderServiceSpy.deviceFacts, second]
+    server.renderDevices = [0: RenderServiceSpy.deviceFacts, 1: second]
 
     // New clients allocate for the GPU of the primary output, and a buffer
     // may take a layout either GPU samples.

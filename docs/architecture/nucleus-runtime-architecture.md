@@ -1912,16 +1912,33 @@ a connected display. Each such GPU has a render owner of its own, a thread
 named `nucleus-render` on the primary GPU and `nucleus-render<N>` on the
 others, with its own device, Graphite context and imports. It drives
 every display device it renders for, its own and those that copy from it.
-A GPU that renders for no connected display stays idle, and the session
-logs it.
+A GPU that renders for no connected display stays idle.
+
+The primary GPU's render owner stays for the session. Any other GPU's
+joins when a display device it renders for opens, and leaves when the last
+of them closes, taking its imports, caches and device with it so the GPU
+can suspend. Render owners have places that follow the order they joined
+in and are never reused; the server keeps each one's device facts by its
+place, and feedback names a GPU only while its render owner runs. A GPU
+whose render node udev removes, or whose device is lost beyond the
+replacements [renderer loss](../desktop/compositor/display-composition-plan.md#phase-3--restore-idle-windows-after-renderer-loss)
+allows, is gone: the desktop
+asks its render owner nothing more, every display device it renders for
+goes with its outputs, and the render owner ends once they closed without
+waiting for the GPU. A request that owed an answer from it is answered by
+another GPU or refused. Losing the primary GPU ends the compositor, and
+the session starts it again.
 
 Every scene publication goes to each render owner, and a render owner
 holds a client surface's content only while its own outputs draw it. It
 imports a DMA-BUF in a layout it samples and uploads SHM content from
 staging in the primary GPU's memory, which every GPU imports. A client
 buffer goes back to its client once, after the last render owner lets go
-of it. The server keeps each GPU's device facts. A new buffer must take a
-layout some GPU samples, and one no GPU samples is refused at once.
+of it. A new buffer must take a layout some GPU samples, and one no GPU
+samples is refused at once. A render owner that joins holds nothing any
+client committed before: the desktop replays it each surface's newest SHM
+image, and a surface's newest DMA-BUF reaches it as a carried image once
+the surface shows on its outputs.
 
 A surface's [DMA-BUF feedback](../../desktop/compositor/Sources/CompositorWaylandRuntime/Dmabuf.swift)
 names as main device the GPU of the output that shows most of it. A
@@ -1930,12 +1947,13 @@ the main GPU's layouts every other GPU also samples. The default feedback
 names the primary output's GPU, so a new client renders there. Feedback
 is resent only when it changes, and a window in motion keeps the GPUs it
 had, so crossing another GPU's output costs its client no pool. A GPU
-whose outputs show a surface but sample neither its newest buffer nor an
+whose outputs show a surface but hold nothing of its newest buffer,
+because it does not sample the buffer or joined after its commit, and no
 image carried to it earlier gets a
 [carried image](../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfaceCarriage.swift):
-a GPU that samples the buffer copies its image once into linear host
-memory every GPU imports, after the client's acquire fence, and the GPU
-shows it until the client commits a buffer it samples. A surface that
+a GPU that heard of the buffer and samples it copies its image once into
+linear host memory every GPU imports, after the client's acquire fence,
+and the GPU shows it until the client commits a buffer it samples. A surface that
 reaches another GPU's outputs carries one image, though its client never
 commits again, and an image that arrives after newer content is dropped.
 A client that keeps drawing in a layout a GPU showing it does not sample

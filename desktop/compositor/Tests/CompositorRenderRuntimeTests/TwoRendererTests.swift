@@ -51,6 +51,9 @@ import Testing
         /// Allocates clients' tiled buffers on the GPU.
         let gbm: GbmDeviceLifetime
         let flips: Flips
+        /// The second renderer's display device and render node.
+        let secondCard: String
+        let secondRender: String
     }
 
     /// What a renderer imported and uploaded.
@@ -84,8 +87,13 @@ import Testing
     }
 
     /// Run `body` on the two renderers and their displays, and end them
-    /// however it ends.
-    private func withFixture(_ body: @MainActor (Fixture) async throws -> Void) async throws {
+    /// however it ends. The second renderer reaches the GPU by another path,
+    /// as a second GPU has a render node of its own. When `secondArrives`,
+    /// the first renderer and its display come up alone, and the second's
+    /// display device waits closed on the seat for a display to connect.
+    private func withFixture(
+        secondArrives: Bool = false, _ body: @MainActor (Fixture) async throws -> Void
+    ) async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let renderNode = environment["NUCLEUS_TEST_DRM_RENDER_NODE"], !renderNode.isEmpty
         else {
@@ -101,21 +109,39 @@ import Testing
         let card = try require(
             cards.first { $0.hasPrefix("card") },
             "vkms has no default device; tools/session-testing/install loads it with one")
+        let secondCard = "/dev/dri/\(card)"
+        let secondRender = try alias(of: renderNode)
         func open(_ path: String) throws -> DisplayNode {
             let descriptor = path.withCString { unsafe Glibc.open($0, O_RDWR | O_CLOEXEC) }
             try require(descriptor >= 0, "could not open \(path)")
             return DisplayNode(path: path, fileDescriptor: descriptor)
         }
         let first = DisplayGPU(renderPath: renderNode, displays: [try open(laneNode)])
-        var narrowed = DisplayGPU(renderPath: renderNode, displays: [try open("/dev/dri/\(card)")])
-        narrowed.samplesLinearOnly = true
+        let gpus: [DisplayGPU]
+        let seat: SeatDisplays
+        if secondArrives {
+            gpus = [first]
+            seat = SeatDisplays(
+                name: "seat0",
+                closed: [
+                    ClosedDisplay(
+                        path: secondCard, renderPath: secondRender, mayShowDisplays: false)
+                ],
+                open: { path in path.withCString { unsafe Glibc.open($0, O_RDWR | O_CLOEXEC) } })
+        } else {
+            var narrowed = DisplayGPU(renderPath: secondRender, displays: [try open(secondCard)])
+            narrowed.samplesLinearOnly = true
+            gpus = [first, narrowed]
+            seat = SeatDisplays(name: "seat0")
+        }
         let resourceHost = SwiftResourceHost()
         let presenter = try await DRMScanoutPresenter.create(
-            gpus: [first, narrowed], seat: SeatDisplays(name: "seat0"), enableValidation: true,
-            resourceHost: resourceHost, asyncRenderWakeSink: WakeSink(), answers: answers,
-            close: { _ = Glibc.close($0) })
+            gpus: gpus, seat: seat, enableValidation: true, resourceHost: resourceHost,
+            asyncRenderWakeSink: WakeSink(), answers: answers, close: { _ = Glibc.close($0) })
         do {
-            let fixture = try await attach(presenter, resourceHost: resourceHost, on: renderNode)
+            let fixture = try await attach(
+                presenter, resourceHost: resourceHost, on: renderNode, second: secondCard,
+                renderedBy: secondRender)
             try await body(fixture)
         } catch {
             _ = await end(presenter)
@@ -124,34 +150,43 @@ import Testing
         #expect(await end(presenter) == .complete, "the virtual displays' outputs did not retire")
     }
 
-    /// Put each renderer's output beside the other's and show one layer.
+    /// The path udev gives `renderNode` under /dev/dri/by-path, which names
+    /// the same GPU.
+    private func alias(of renderNode: String) throws -> String {
+        let directory = "/dev/dri/by-path"
+        let target = URL(fileURLWithPath: renderNode).resolvingSymlinksInPath().path
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
+        let alias = names.map { "\(directory)/\($0)" }.first {
+            $0.hasSuffix("-render")
+                && URL(fileURLWithPath: $0).resolvingSymlinksInPath().path == target
+        }
+        return try require(alias, "udev names \(renderNode) by no path under \(directory)")
+    }
+
+    /// Put each open display device's output beside the one before and show
+    /// one layer.
     private func attach(
         _ presenter: DRMScanoutPresenter, resourceHost: SwiftResourceHost,
-        on renderNode: String
+        on renderNode: String, second secondCard: String, renderedBy secondRender: String
     ) async throws -> Fixture {
-        try require(presenter.identities.count == 2, "two renderers did not come up")
+        let devices = presenter.displays.keys.sorted()
+        try require(
+            presenter.renderDevices.keys.sorted() == devices, "a renderer for each GPU came up")
         let proposal = try require(
             await presenter.proposeTopology(), "the virtual displays proposed no topology")
         var outputs: [ConnectedOutput] = []
         var x = 0.0
-        for device in 0..<2 {
+        for device in devices {
             let output = try require(
                 proposal.outputs.first { DeviceConnector(outputID: $0.id).device == device },
                 "display device \(device) has no output")
-            let mode = output.preferredMode
-            try await presenter.attach(
-                output,
-                OutputAttachment(
-                    mode: .listed(mode), logicalX: x, logicalY: 0,
-                    logicalWidth: Double(mode.pixelWidth),
-                    logicalHeight: Double(mode.pixelHeight), fractionalScale: 1,
-                    adaptiveSync: nil, color: .sRGBDefault))
+            try await presenter.attach(output, Self.attachment(of: output, at: x))
             outputs.append(output)
-            x += Double(mode.pixelWidth)
+            x += Double(output.preferredMode.pixelWidth)
         }
         presenter.commitTopology(
             generation: proposal.generation, appliedOutputIDs: Set(outputs.map(\.id)))
-        #expect(outputs.map { presenter.rendererPlace(of: $0.id) } == [0, 1])
+        #expect(outputs.map { presenter.rendererPlace(of: $0.id) } == devices)
 
         let flips = Flips()
         presenter.onOutputFlipped = { flips.count[$0.outputID, default: 0] += 1 }
@@ -172,7 +207,31 @@ import Testing
             presenter: presenter,
             service: DesktopRenderService(requests: presenter, answers: answers),
             store: store, resourceHost: resourceHost, outputs: outputs,
-            boundary: Float(outputs[0].preferredMode.pixelWidth), gbm: gbm, flips: flips)
+            boundary: Float(outputs[0].preferredMode.pixelWidth), gbm: gbm, flips: flips,
+            secondCard: secondCard, secondRender: secondRender)
+    }
+
+    /// `output` at its preferred mode, `x` from the left.
+    private static func attachment(of output: ConnectedOutput, at x: Double) -> OutputAttachment {
+        let mode = output.preferredMode
+        return OutputAttachment(
+            mode: .listed(mode), logicalX: x, logicalY: 0, logicalWidth: Double(mode.pixelWidth),
+            logicalHeight: Double(mode.pixelHeight), fractionalScale: 1, adaptiveSync: nil,
+            color: .sRGBDefault)
+    }
+
+    /// Reconcile as the desktop does once a device changed: read the
+    /// devices, retire the outputs the proposal lacks, apply `kept` and
+    /// close the display devices left empty.
+    private func reconcile(_ fixture: Fixture, keeping kept: [ConnectedOutput]) async throws {
+        let proposal = try require(
+            await fixture.presenter.proposeTopology(), "the displays proposed no topology")
+        let present = Set(proposal.outputs.map(\.id))
+        let gone = Set(fixture.presenter.bindingGenerations.keys).subtracting(present)
+        #expect(await fixture.presenter.retireOutputs(gone) == .complete)
+        fixture.presenter.commitTopology(
+            generation: proposal.generation, appliedOutputIDs: Set(kept.map(\.id)))
+        await fixture.presenter.closeEmptyDisplays()
     }
 
     /// Retire the outputs and end every thread, so the devices close with
@@ -202,16 +261,17 @@ import Testing
         at place: Int, of fixture: Fixture, _ work: @Sendable (ScanoutRenderer) -> Answer
     ) async throws -> Answer {
         try require(
-            await fixture.presenter.renderers[place].owner.run(work), "the renderer ended")
+            await fixture.presenter.renderers[place]?.owner.run(work), "the renderer ended")
     }
 
-    /// Draw a frame on each output, and wait for each that drew something
-    /// new to flip. Returns, by output, the DMA-BUF surface's content the
-    /// frame read: nil where it read none.
+    /// Draw a frame on each of `outputs`, every output of the fixture when
+    /// nil, and wait for each that drew something new to flip. Returns, by
+    /// output, the DMA-BUF surface's content the frame read: nil where it
+    /// read none.
     @discardableResult
-    private func draw(_ fixture: Fixture) throws -> [UInt64?] {
+    private func draw(_ fixture: Fixture, outputs: [ConnectedOutput]? = nil) throws -> [UInt64?] {
         var read: [UInt64?] = []
-        for output in fixture.outputs {
+        for output in outputs ?? fixture.outputs {
             let publication = try require(
                 fixture.store.publishScene(), "the store had no room for the scene")
             let generation = try require(
@@ -256,10 +316,10 @@ import Testing
     }
     private static func onNarrowed(_ fixture: Fixture) -> Float { fixture.boundary + 8 }
 
-    /// What each renderer imported and uploaded so far.
-    private func holdings(_ fixture: Fixture) async throws -> [Held] {
+    /// What each renderer at `places` imported and uploaded so far.
+    private func holdings(_ fixture: Fixture, at places: [Int] = [0, 1]) async throws -> [Held] {
         var held: [Held] = []
-        for place in 0..<2 {
+        for place in places {
             held.append(
                 try await onRenderer(at: place, of: fixture) { frames in
                     Held(
@@ -272,7 +332,8 @@ import Testing
 
     /// The layouts of `fixture`'s first renderer samples that are tiled.
     private func tiledLayouts(_ fixture: Fixture) throws -> [UInt64] {
-        let tiled = fixture.presenter.identities[0].sampledFormats.filter {
+        let first = try require(fixture.presenter.renderDevices[0], "no first renderer")
+        let tiled = first.sampledFormats.filter {
             $0.format == DrmFourcc.argb8888 && $0.modifier != drmFormatModLinear
         }.map(\.modifier)
         try require(!tiled.isEmpty, "the GPU samples no tiled layout")
@@ -360,7 +421,8 @@ import Testing
     }
 
     /// Send the SHM surface an image as its content `content`, shown at `x`.
-    private func upload(content: UInt64, at x: Float, in fixture: Fixture) throws {
+    @discardableResult
+    private func upload(content: UInt64, at x: Float, in fixture: Fixture) throws -> ClientUpload {
         let side = Int(Self.side)
         var granted: (any ClientStaging)??
         fixture.service.requestClientStaging(byteCount: side * side * 4) { granted = .some($0) }
@@ -373,6 +435,7 @@ import Testing
             "could not describe the upload")
         fixture.service.importShm(Self.shmSurface, upload: upload, content: content)
         try show(Self.shmSurface, at: x, in: fixture)
+        return upload
     }
 
     /// Each renderer imports a buffer when its own outputs show it, and
@@ -383,7 +446,8 @@ import Testing
     /// other imports alone.
     @Test func gpuDRM_eachRendererHoldsWhatItsOwnOutputsShow() async throws {
         try await withFixture { fixture in
-            let narrowed = fixture.presenter.identities[1].sampledFormats
+            let narrowed = try require(fixture.presenter.renderDevices[1], "no narrowed renderer")
+                .sampledFormats
             #expect(!narrowed.isEmpty && narrowed.allSatisfy { $0.modifier == drmFormatModLinear })
             let tiledLayouts = try tiledLayouts(fixture)
             var kept: [AnyObject] = []
@@ -524,7 +588,7 @@ import Testing
                 fixture.service.carryDmabuf(
                     surface,
                     layout: RenderDmabufFormat(format: buffer.drmFormat, modifier: buffer.modifier),
-                    content: content, to: [1])
+                    content: content, from: [0, 1], to: [1])
             }
             /// Let the first renderer copy, and the narrowed one hear of it.
             @MainActor func settle() async throws {
@@ -605,6 +669,127 @@ import Testing
             #expect(log.released.isEmpty, "the refusal came inside the call that asked")
             serve { log.released.count == 2 }
             #expect(log.released == ["refused", "retired"])
+        }
+    }
+
+    /// A GPU's renderer leaves with the last display device it draws for,
+    /// letting go of everything it held so the GPU can suspend: a client's
+    /// buffer goes back once, when the renderer that stays lets go of it
+    /// too. The other GPU's output presents throughout, and the renderer
+    /// that stays answers what the desktop asks.
+    @Test func gpuDRM_aGPUWhoseLastDisplayLeavesReleasesItsRenderer() async throws {
+        try await withFixture { fixture in
+            var kept: [AnyObject] = []
+            defer { withExtendedLifetime(kept) {} }
+            var left: [Int] = []
+            fixture.presenter.onRendererLeft = { left.append($0) }
+            let first = [fixture.outputs[0]]
+            let shown = try attach(
+                try await linear(in: fixture, keeping: &kept), content: 1,
+                at: Self.spanning(fixture), in: fixture)
+            try draw(fixture)
+            #expect(try await holdings(fixture).map(\.imports) == [1, 1])
+
+            let removed = DrmNodeEvent(action: .removed, path: fixture.secondCard, seat: "seat0")
+            #expect(fixture.presenter.hear([removed]))
+            try await reconcile(fixture, keeping: first)
+            #expect(left == [1])
+            #expect(fixture.presenter.renderers.keys.sorted() == [0])
+            #expect(fixture.presenter.renderDevices.keys.sorted() == [0])
+
+            try draw(fixture, outputs: first)
+            #expect(shown.released.isEmpty)
+            var importable: Bool?
+            fixture.service.probeDmabuf(try await linear(in: fixture, keeping: &kept)) {
+                importable = $0
+            }
+            serve { importable != nil }
+            #expect(importable == true)
+            _ = try attach(
+                try await linear(in: fixture, keeping: &kept), content: 2, at: Self.onFirst,
+                in: fixture)
+            try draw(fixture, outputs: first)
+            serve { shown.released == ["retired"] }
+            #expect(shown.released == ["retired"])
+            #expect(fixture.service.failure == nil)
+        }
+    }
+
+    /// A GPU that goes takes its displays with it. The desktop asks its
+    /// renderer nothing more, and the renderer leaves once its display
+    /// device closed, without waiting for the GPU, while the other GPU's
+    /// output presents.
+    @Test func gpuDRM_aGPUThatGoesLeavesTheOtherPresenting() async throws {
+        try await withFixture { fixture in
+            var kept: [AnyObject] = []
+            defer { withExtendedLifetime(kept) {} }
+            var left: [Int] = []
+            fixture.presenter.onRendererLeft = { left.append($0) }
+            let first = [fixture.outputs[0]]
+            let shown = try attach(
+                try await linear(in: fixture, keeping: &kept), content: 1,
+                at: Self.spanning(fixture), in: fixture)
+            try draw(fixture)
+
+            let removed = DrmNodeEvent(action: .removed, path: fixture.secondRender, seat: "seat0")
+            #expect(fixture.presenter.hear([removed]))
+            #expect(left == [1])
+            #expect(fixture.presenter.renderDevices.keys.sorted() == [0])
+            #expect(!fixture.presenter.post(to: 1) { _ in })
+            try await reconcile(fixture, keeping: first)
+            #expect(fixture.presenter.renderers.keys.sorted() == [0])
+            #expect(left == [1])
+
+            try draw(fixture, outputs: first)
+            fixture.service.releaseClientSurface(Self.dmabufSurface)
+            _ = try await holdings(fixture, at: [0])
+            serve { shown.released == ["retired"] }
+            #expect(shown.released == ["retired"])
+            #expect(fixture.service.failure == nil)
+        }
+    }
+
+    /// A GPU that arrives joins without disturbing the output that runs: a
+    /// display connecting to its display device opens the device and starts
+    /// its renderer, which every request of the desktop reaches from then
+    /// on. It holds nothing a client committed before, so the desktop
+    /// replays it the surface's newest SHM image, which it uploads once its
+    /// output shows the surface.
+    @Test func gpuDRM_aGPUThatArrivesJoinsWithoutDisturbingTheOther() async throws {
+        try await withFixture(secondArrives: true) { fixture in
+            var joined: [Int] = []
+            fixture.presenter.onRendererJoined = { place in
+                joined.append(place)
+                fixture.service.rendererJoined(place)
+            }
+            let running = fixture.outputs[0]
+            let upload = try upload(content: 1, at: Self.onFirst, in: fixture)
+            try draw(fixture)
+            let generation = fixture.presenter.bindingGenerations[running.id]
+            #expect(fixture.presenter.renderDevices.keys.sorted() == [0])
+
+            let connected = DrmNodeEvent(action: .hotplug, path: fixture.secondCard, seat: "seat0")
+            #expect(fixture.presenter.hear([connected]))
+            let proposal = try require(
+                await fixture.presenter.proposeTopology(), "the displays proposed no topology")
+            #expect(joined == [1])
+            #expect(fixture.presenter.renderDevices.keys.sorted() == [0, 1])
+            let arrived = try require(
+                proposal.outputs.first { DeviceConnector(outputID: $0.id).device == 1 },
+                "the arriving display device has no output")
+            try await fixture.presenter.attach(
+                arrived, Self.attachment(of: arrived, at: Double(fixture.boundary)))
+            fixture.presenter.commitTopology(
+                generation: proposal.generation, appliedOutputIDs: [running.id, arrived.id])
+            await fixture.presenter.closeEmptyDisplays()
+            #expect(fixture.presenter.bindingGenerations[running.id] == generation)
+            #expect(fixture.presenter.rendererPlace(of: arrived.id) == 1)
+
+            fixture.service.replayShm(Self.shmSurface, upload: upload, content: 1, on: 1)
+            try show(Self.shmSurface, at: Self.onNarrowed(fixture), in: fixture)
+            try draw(fixture, outputs: [running, arrived])
+            #expect(try await holdings(fixture, at: [1]).map(\.uploads) == [1])
+            #expect(fixture.service.failure == nil)
         }
     }
 }

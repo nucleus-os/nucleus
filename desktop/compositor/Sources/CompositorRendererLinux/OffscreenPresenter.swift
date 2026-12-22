@@ -248,15 +248,21 @@ extension OffscreenPresenter: RendererPresenter {
 /// request runs at once, and one that finds the device lost has it replaced
 /// before returning.
 extension OffscreenPresenter: RendererRequestQueue {
-    package var renderDevices: [RenderDeviceIdentity] { [renderer.identity] }
-
-    package func renderer(drawing outputID: UInt64) -> Int? {
-        targets[outputID] == nil ? nil : 0
+    package var renderDevices: [Int: RenderDeviceIdentity] {
+        [primaryRenderPlace: renderer.identity]
     }
 
-    package func post(to place: Int, _ request: @escaping @Sendable (CompositorRenderer) -> Void) {
-        precondition(place == 0, "virtual outputs draw on one renderer")
+    package func renderer(drawing outputID: UInt64) -> Int? {
+        targets[outputID] == nil ? nil : primaryRenderPlace
+    }
+
+    @discardableResult
+    package func post(to place: Int, _ request: @escaping @Sendable (CompositorRenderer) -> Void)
+        -> Bool
+    {
+        precondition(place == primaryRenderPlace, "virtual outputs draw on one renderer")
         request(renderer)
         renderer.recoverIfLost()
+        return true
     }
 }

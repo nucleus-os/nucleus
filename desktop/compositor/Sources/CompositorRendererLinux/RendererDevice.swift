@@ -292,13 +292,13 @@ extension DRMScanoutPresenter {
         }
         guard let prober = await ProbeOwner.start(named: "display-probe", { DisplayProbe() })
         else { throw .noThread }
+        let settings = RendererSettings(
+            enableValidation: enableValidation, resourceHost: resourceHost,
+            asyncRenderWakeSink: asyncRenderWakeSink)
         var renderers: [PresentedRenderer] = []
         do throws(DisplayBringUpFailure) {
             for (place, gpu) in gpus.enumerated() {
-                renderers.append(
-                    try await startRenderer(
-                        gpu, at: place, enableValidation: enableValidation,
-                        resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink))
+                renderers.append(try await startRenderer(gpu, at: place, settings: settings))
             }
         } catch {
             for renderer in renderers { await renderer.owner.end() }
@@ -306,7 +306,8 @@ extension DRMScanoutPresenter {
             throw error
         }
         let presenter = DRMScanoutPresenter(
-            renderers: renderers, seat: seat, prober: prober, answers: answers, close: close)
+            renderers: renderers, settings: settings, seat: seat, prober: prober,
+            answers: answers, close: close)
         do throws(DisplayBringUpFailure) {
             for (place, gpu) in gpus.enumerated() {
                 for (node, device) in zip(gpu.displays, devices[place]) {
@@ -321,9 +322,8 @@ extension DRMScanoutPresenter {
     }
 
     /// Start the renderer of `gpu`, at `place` among the presenter's.
-    private static func startRenderer(
-        _ gpu: DisplayGPU, at place: Int, enableValidation: Bool,
-        resourceHost: SwiftResourceHost, asyncRenderWakeSink: any AsyncRenderWakeSink
+    static func startRenderer(
+        _ gpu: DisplayGPU, at place: Int, settings: RendererSettings
     ) async throws(DisplayBringUpFailure) -> PresentedRenderer {
         let renderPath = gpu.renderPath
         let samplesLinearOnly = gpu.samplesLinearOnly
@@ -331,9 +331,9 @@ extension DRMScanoutPresenter {
             () throws(DisplayBringUpFailure) in
             guard
                 let renderer = CompositorRenderer.create(
-                    renderNode: renderPath, enableValidation: enableValidation,
-                    samplesLinearOnly: samplesLinearOnly, resourceHost: resourceHost,
-                    asyncRenderWakeSink: asyncRenderWakeSink)
+                    renderNode: renderPath, enableValidation: settings.enableValidation,
+                    samplesLinearOnly: samplesLinearOnly, resourceHost: settings.resourceHost,
+                    asyncRenderWakeSink: settings.asyncRenderWakeSink)
             else { throw .noRenderer(renderNode: renderPath) }
             let frames = ScanoutRenderer(renderer: renderer)
             renderer.presenter = frames

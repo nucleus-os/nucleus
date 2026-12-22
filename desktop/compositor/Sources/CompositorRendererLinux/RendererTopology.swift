@@ -215,7 +215,9 @@ extension DRMScanoutPresenter {
         for presented in displays.values {
             presented.display.post { $0.discardPrepared(keeping: kept) }
         }
-        for renderer in renderers { renderer.owner.post { $0.discardPrepared(keeping: kept) } }
+        for renderer in renderers.values {
+            renderer.owner.post { $0.discardPrepared(keeping: kept) }
+        }
     }
 
     /// Attach one output of the current proposal, whose first frame is its

@@ -64,7 +64,7 @@ extension VirtualDisplayTests {
         let report: @MainActor (ScanoutFlip, CompositionCost?) -> Void = { flipped = ($0, $1) }
         // The renderer tells a frame's cost once, to the first who asks.
         try requireValue(presenter.displays[0], "the virtual display is not open").display.post {
-            [answers, renderer = presenter.renderers[0].owner] device in
+            [answers, renderer = presenter.renderer(at: 0).owner] device in
             device.report = { [goOn = device.report] said in
                 if case .flipped(let flip) = said {
                     renderer.post { frames in

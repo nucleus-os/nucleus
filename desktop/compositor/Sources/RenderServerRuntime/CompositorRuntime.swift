@@ -164,6 +164,9 @@ final class CompositorRuntime {
             guard let self, !paused, !exitRequested else { return }
             self.desktop.changeOutputs { await $0.reconcile() }
         }
+        desktop.backend.onRendererJoined = { [weak self] place in
+            self?.desktop.wayland.rendererJoined(place)
+        }
     }
 
     deinit {

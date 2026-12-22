@@ -22,8 +22,12 @@ package final class DRMOutputBackend: OutputBackend {
     package private(set) var renderService: DesktopRenderService?
     package weak var presentationSink: (any OutputPresentationSink)?
     /// A display device came, changed or went without udev saying so first,
-    /// as one that stops answering does: the outputs need reconciling.
+    /// as one that stops answering does, or a GPU's device was lost for good:
+    /// the outputs need reconciling.
     package var onDevicesChanged: (@MainActor () -> Void)?
+    /// A GPU's renderer joined at the place given in the server's
+    /// `renderDevices`, which holds nothing any client committed before.
+    package var onRendererJoined: (@MainActor (Int) -> Void)?
     private var readiness = OutputReadiness()
     private let wake: @Sendable () -> Void
     /// udev's reports of the DRM nodes, heard from before the session reads
@@ -77,7 +81,7 @@ package final class DRMOutputBackend: OutputBackend {
         presenter = runtime
         let service = DesktopRenderService(requests: runtime, answers: answers)
         renderService = service
-        server.install(service, on: runtime.identities, synchronization: synchronization)
+        server.install(service, on: runtime.renderDevices, synchronization: synchronization)
         installPresentationReports(runtime)
     }
 
@@ -100,7 +104,8 @@ package final class DRMOutputBackend: OutputBackend {
     /// Each render device and its driver, the primary GPU's first, once
     /// brought up.
     package var renderDeviceDescription: String? {
-        presenter?.identities.map(\.description).joined(separator: "; ")
+        presenter?.renderDevices.sorted { $0.key < $1.key }.map(\.value.description)
+            .joined(separator: "; ")
     }
 
     /// Readable while udev has a report of a DRM node; -1 when udev cannot
@@ -262,15 +267,30 @@ package final class DRMOutputBackend: OutputBackend {
 
     package func releaseSceneBaseline() {
         guard let presenter else { return }
-        for place in presenter.identities.indices {
+        for place in presenter.renderDevices.keys {
             presenter.post(to: place) { $0.releaseSceneBaseline() }
         }
     }
 
+    /// The renderer at `place` joined: the desktop learns what its device can
+    /// do, and the service hears when it fails.
+    private func rendererJoined(_ place: Int) {
+        guard let presenter, let identity = presenter.renderDevices[place] else { return }
+        server.renderDevices[place] = RenderDeviceFacts(identity)
+        renderService?.rendererJoined(place)
+        onRendererJoined?(place)
+    }
+
     /// Route the presenter's page flips and discarded flips to the
-    /// presentation sink.
+    /// presentation sink, and its renderers' comings and goings to the
+    /// desktop.
     private func installPresentationReports(_ runtime: DRMScanoutPresenter) {
         runtime.onDevicesChanged = { [weak self] in self?.onDevicesChanged?() }
+        runtime.onRendererJoined = { [weak self] place in self?.rendererJoined(place) }
+        runtime.onRendererLeft = { [weak self] place in self?.server.renderDevices[place] = nil }
+        renderService?.onRendererLost = { [weak self, weak runtime] place in
+            if runtime?.loseRenderer(at: place) == true { self?.onDevicesChanged?() }
+        }
         runtime.onOutputReady = { [weak self] outputID, generation in
             guard let self, let request = readiness.ready(outputID, generation: generation)
             else { return }

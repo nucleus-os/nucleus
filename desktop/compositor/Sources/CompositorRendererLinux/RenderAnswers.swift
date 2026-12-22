@@ -6,15 +6,21 @@ internal import NucleusSynchronization
 /// at all.
 @MainActor
 package protocol RendererRequestQueue: AnyObject {
-    /// The renderers' devices by their places, the primary GPU's first. Never
-    /// empty.
-    var renderDevices: [RenderDeviceIdentity] { get }
+    /// The renderers' devices by their places. The primary GPU's is at
+    /// `primaryRenderPlace` for the whole session; another GPU's renderer
+    /// comes and goes with its displays, and its place is never reused.
+    var renderDevices: [Int: RenderDeviceIdentity] { get }
     /// The place of the renderer that draws `outputID`; nil for an output
     /// none draws.
     func renderer(drawing outputID: UInt64) -> Int?
-    /// Run `request` on the renderer at `place`.
-    func post(to place: Int, _ request: @escaping @Sendable (CompositorRenderer) -> Void)
+    /// Run `request` on the renderer at `place`. Returns false, running
+    /// nothing, when no renderer is there any more.
+    @discardableResult
+    func post(to place: Int, _ request: @escaping @Sendable (CompositorRenderer) -> Void) -> Bool
 }
+
+/// The place of the primary GPU's renderer, which stays for the session.
+package let primaryRenderPlace = 0
 
 /// What the renderer and the display tell the desktop, oldest first. Any
 /// thread adds to it, and the desktop hears it in a turn of its own, never

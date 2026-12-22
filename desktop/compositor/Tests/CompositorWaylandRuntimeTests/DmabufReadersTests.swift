@@ -48,7 +48,7 @@ private final class TwoGPUDesktop {
         for id in [Self.left, Self.right] { show(id, primary: id == primary) }
         service.drawingPlaces = [Self.left: 0, Self.right: 1]
         server.renderService = service
-        server.renderDevices = [Self.leftGPU, Self.rightGPU]
+        server.renderDevices = [0: Self.leftGPU, 1: Self.rightGPU]
         driver.compositor = runtime.compositor
         driver.feeder = runtime.feeder
         let globals = client.globals()
@@ -259,6 +259,28 @@ private final class RunningCommitSink: CommitSink {
     try desktop.commit(TwoGPUDesktop.linear, to: surface)
     desktop.drag(window, to: 700)
     try desktop.commit(TwoGPUDesktop.rightTiled, to: surface)
+    #expect(desktop.carried == [[1]])
+}
+
+/// A GPU that joins after a client committed its newest buffer holds nothing
+/// of it, though it samples the buffer: the image is carried to it once,
+/// from a GPU that heard of the buffer, when the window reaches its output.
+/// The next commit reaches it too, and nothing more is carried.
+@MainActor
+@Test func aGPUThatJoinsHasTheNewestImageCarriedToIt() throws {
+    let desktop = try TwoGPUDesktop()
+    desktop.server.renderDevices[1] = nil
+    let (surface, window) = try desktop.window(at: 0, id: 9_006)
+    try desktop.commit(TwoGPUDesktop.linear, to: surface)
+
+    desktop.server.renderDevices[1] = TwoGPUDesktop.rightGPU
+    desktop.drag(window, to: 700)
+    #expect(desktop.carried == [[1]])
+    #expect(desktop.service.carries.last?.sources == [0])
+
+    desktop.drag(window, to: 0)
+    try desktop.commit(TwoGPUDesktop.linear, to: surface)
+    desktop.drag(window, to: 700)
     #expect(desktop.carried == [[1]])
 }
 

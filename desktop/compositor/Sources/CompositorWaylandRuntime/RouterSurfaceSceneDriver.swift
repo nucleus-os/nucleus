@@ -275,7 +275,8 @@ final class RouterSurfaceSceneDriver {
     ) {
         var carriage = surface.carriage ?? SurfaceCarriage(layout: layout, content: content)
         carriage.committed(
-            layout, content: content, showing: renderPlaces(showing: surface), samples: samples)
+            layout, content: content, heard: Set(server.renderDevices.keys),
+            showing: renderPlaces(showing: surface), samples: samples)
         surface.carriage = carriage
         if carriage.staleCommits == Self.staleCommitsReported {
             NucleusLogger(subsystem: "surface-scene").warning(
@@ -288,8 +289,8 @@ final class RouterSurfaceSceneDriver {
     }
 
     /// Carry `surface`'s newest buffer, once, to each GPU whose outputs show
-    /// the surface that neither samples the buffer nor shows an image carried
-    /// to it.
+    /// the surface that holds nothing of the buffer, having joined after its
+    /// commit or not sampling it, and shows no image carried to it.
     func carryContent(of surface: WlSurface) {
         guard var carriage = surface.carriage, surface.renderClientSurfaceID != 0,
             let renderService = server.renderService
@@ -299,7 +300,7 @@ final class RouterSurfaceSceneDriver {
         guard !places.isEmpty else { return }
         renderService.carryDmabuf(
             surface.renderClientSurfaceID, layout: carriage.layout, content: carriage.content,
-            to: places)
+            from: carriage.heard, to: places)
         diagnostic(
             "surface=\(surface.objectId) carried content=\(carriage.content) to GPUs \(places.sorted())"
         )
@@ -313,8 +314,24 @@ final class RouterSurfaceSceneDriver {
 
     /// Whether the GPU at `place` samples `layout`.
     private func samples(_ place: Int, _ layout: RenderDmabufFormat) -> Bool {
-        server.renderDevices.indices.contains(place)
-            && server.renderDevices[place].sampledFormats.contains(layout)
+        server.renderDevices[place]?.sampledFormats.contains(layout) ?? false
+    }
+
+    /// Have the GPU at `place`, which just joined, hold every surface's
+    /// newest image in staging every GPU reads: the GPUs before it heard of
+    /// each when its client committed it. A surface whose newest buffer is a
+    /// client's DMA-BUF has it carried once the surface shows on the GPU's
+    /// outputs.
+    func rendererJoined(_ place: Int) {
+        guard let renderService = server.renderService else { return }
+        for surface in compositor.surfacesShowingContent() {
+            guard let snapshot = surface.currentShmSnapshot,
+                let upload = snapshot.renderUpload(since: nil, receipt: ClientUploadReceipt())
+            else { continue }
+            renderService.replayShm(
+                surface.renderClientSurfaceID, upload: upload,
+                content: surface.renderContentGeneration, on: place)
+        }
     }
 
     /// The name the renderer knows `surface`'s content by, made with its first

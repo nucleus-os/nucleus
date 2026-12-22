@@ -474,9 +474,17 @@ package final class NucleusCompositorServer {
     /// The names of the snapshots the scene's layers show, which the render
     /// service fills in.
     package let snapshots: SnapshotService
-    /// What each render device can do, the primary GPU's first, installed with
-    /// the render service: one per GPU that drives a display.
-    package var renderDevices: [RenderDeviceFacts] = []
+    /// What each render device can do, by its renderer's place, installed
+    /// with the render service: one per GPU that renders for a display. Places
+    /// follow the order GPUs joined in and are never reused. The primary GPU's
+    /// is the first, and it stays for the session; any other GPU's comes and
+    /// goes with its displays.
+    package var renderDevices: [Int: RenderDeviceFacts] = [:]
+
+    /// What the primary GPU's render device can do; nil without a renderer.
+    package var primaryRenderDevice: RenderDeviceFacts? {
+        renderDevices.min { $0.key < $1.key }?.value
+    }
     /// Client synchronization on the render node, installed with the render
     /// service and independent of it.
     package var clientSynchronization: (any ClientSynchronization)?
@@ -525,11 +533,11 @@ package final class NucleusCompositorServer {
     /// `outputID` is nil or no renderer draws it; nil without a renderer.
     package func renderDevice(drawing outputID: UInt64?) -> RenderDeviceFacts? {
         if let outputID, let place = renderService?.renderDevice(drawing: outputID),
-            renderDevices.indices.contains(place)
+            let device = renderDevices[place]
         {
-            return renderDevices[place]
+            return device
         }
-        return renderDevices.first
+        return primaryRenderDevice
     }
 
     private var lastCursorCommit: UInt64 = 0

@@ -31,7 +31,7 @@ final class ClientBufferSession {
 
     init() throws {
         graph.server.renderService = renderer
-        graph.server.renderDevices = [RenderServiceSpy.deviceFacts]
+        graph.server.renderDevices = [0: RenderServiceSpy.deviceFacts]
         graph.server.clientSynchronization = synchronization
         let author = WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() })
         runtime = try #require(graph.routerRuntime(author: author))

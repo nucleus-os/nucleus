@@ -109,7 +109,7 @@ import Testing
                     cursor: .hidden, takesCursorFromImage: false, clientFillsOutput: false))
         }
         let isAccepted = if case .accepted = answer { true } else { false }
-        presenter.renderers[0].owner.post { $0.settle(offer, accepted: isAccepted) }
+        presenter.renderer(at: 0).owner.post { $0.settle(offer, accepted: isAccepted) }
         return answer
     }
 

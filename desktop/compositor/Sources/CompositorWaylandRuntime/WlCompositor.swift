@@ -530,6 +530,15 @@ final class WlCompositor {
         }
     }
 
+    /// The live surfaces whose content the renderers know by a client
+    /// surface ID.
+    func surfacesShowingContent() -> [WlSurface] {
+        surfacesByRenderClientSurfaceID.values.compactMap { box in
+            guard let surface = box.surface, surface.renderClientSurfaceID != 0 else { return nil }
+            return surface
+        }
+    }
+
     /// The live surface with this process-unique compositor identity.
     func surface(id: UInt32) -> WlSurface? {
         guard let box = surfacesByObjectId[id] else { return nil }

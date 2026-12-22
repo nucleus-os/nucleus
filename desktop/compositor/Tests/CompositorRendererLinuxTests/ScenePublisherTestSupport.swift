@@ -29,7 +29,8 @@ extension DRMScanoutPresenter {
     func onRenderer<Answer: Sendable>(
         at place: Int = 0, _ work: @Sendable (ScanoutRenderer) throws -> Answer
     ) async throws -> Answer {
-        let answer = try await renderers[place].owner.run(work)
+        let renderer = try requireValue(renderers[place], "no renderer at \(place)")
+        let answer = try await renderer.owner.run(work)
         return try requireValue(answer, "the renderer ended")
     }
 

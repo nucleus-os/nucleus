@@ -272,7 +272,7 @@ struct LinuxHostPresentationTests {
         #expect(!allocated.isEmpty, "\(transcript)")
         let perSize = Dictionary(grouping: allocated, by: \.size).mapValues(\.count)
         #expect(perSize.values.allSatisfy { $0 <= 3 }, "\(perSize)")
-        let advertised = try #require(launched.fixture.desktop.server.renderDevices.first)
+        let advertised = try #require(launched.fixture.desktop.server.primaryRenderDevice)
             .sampledFormats
         for allocation in allocated {
             #expect(

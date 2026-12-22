@@ -51,7 +51,7 @@ extension RouterRenderDriver: DmabufDelegate {
     func dmabufSupportedFormats() -> [DmabufFormat] {
         var formats: [DmabufFormat] = []
         var seen: Set<DmabufFormat> = []
-        for device in server.renderDevices {
+        for (_, device) in server.renderDevices.sorted(by: { $0.key < $1.key }) {
             for sampled in device.sampledFormats {
                 let format = DmabufFormat(format: sampled.format, modifier: sampled.modifier)
                 if seen.insert(format).inserted { formats.append(format) }
@@ -86,7 +86,7 @@ extension RouterRenderDriver: DmabufDelegate {
         let window = server.windows.window(bySurfaceObjectId: root.objectId)
         if !current.isEmpty, let window, feeder?.isMoving(window) == true {
             let kept = current.compactMap { device in
-                devices.first { $0.mainDevice == device }
+                devices.values.first { $0.mainDevice == device }
             }
             if kept.count == current.count { return kept.map(tranche) }
         }
@@ -106,10 +106,7 @@ extension RouterRenderDriver: DmabufDelegate {
         }
         // An output no renderer draws yet adds no reader.
         func drawing(_ outputID: UInt64) -> RenderDeviceFacts? {
-            guard let place = server.renderService?.renderDevice(drawing: outputID),
-                devices.indices.contains(place)
-            else { return nil }
-            return devices[place]
+            server.renderService?.renderDevice(drawing: outputID).flatMap { devices[$0] }
         }
         guard let first = main.flatMap(drawing) ?? server.renderDevice(drawing: nil) else {
             return []

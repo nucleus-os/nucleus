@@ -249,6 +249,10 @@ package protocol CompositorRenderService: AnyObject {
     /// `content` is the surface's generation of the image, which a frame that
     /// reads it reports with its contribution.
     func importShm(_ id: UInt32, upload: ClientUpload, content: UInt64)
+    /// Show `upload` on client surface `id` on the GPU at `place` in
+    /// `renderDevices` alone, which joined after the surface's newest commit
+    /// went to every other GPU: the image of that commit, every row of it.
+    func replayShm(_ id: UInt32, upload: ClientUpload, content: UInt64, on place: Int)
     /// Show `request`'s buffer from the next frame. `refused` reports that the
     /// renderer cannot, at once or after the buffer showed, when a device
     /// that replaced a lost one cannot import it again; the content has
@@ -259,13 +263,15 @@ package protocol CompositorRenderService: AnyObject {
         _ request: RenderDmabufImport, refused: @escaping @MainActor () -> Void,
         retired: @escaping @MainActor () -> Void)
     /// Show client surface `id`'s newest buffer, of generation `content` and
-    /// in `layout`, on the GPUs at `places` in `renderDevices`, which do not
-    /// sample that layout: a GPU that samples it copies its image once into
-    /// memory they read, and they show that until the client commits a
-    /// buffer they sample. They show nothing of the surface when no GPU that
-    /// samples it can copy it.
+    /// in `layout`, on the GPUs at `places` in `renderDevices`, which have
+    /// nothing of it to show: they do not sample that layout, or joined after
+    /// the client committed the buffer. A GPU among `sources`, which heard of
+    /// the buffer, that samples it copies its image once into memory they
+    /// read, and they show that until the client commits a buffer they
+    /// sample. They show nothing of the surface when no such GPU can copy it.
     func carryDmabuf(
-        _ id: UInt32, layout: RenderDmabufFormat, content: UInt64, to places: Set<Int>)
+        _ id: UInt32, layout: RenderDmabufFormat, content: UInt64, from sources: Set<Int>,
+        to places: Set<Int>)
     /// Forget client surface `id` and what it shows.
     func releaseClientSurface(_ id: UInt32)
     /// Read `id`'s buffers in `space`, from the one it shows now on. Nil, or

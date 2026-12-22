@@ -452,6 +452,14 @@ package final class WaylandRuntime {
         host.model.sessionLockGate.invalidateCoverage()
     }
 
+    /// The GPU at `place` in the server's `renderDevices` joined, holding
+    /// nothing any client committed before: give it every surface's newest
+    /// image that every GPU reads. Each feedback names it from the next frame
+    /// on where its outputs show the feedback's surface.
+    package func rendererJoined(_ place: Int) {
+        host.runtime.windowDriver.sceneDriver.rendererJoined(place)
+    }
+
     /// The session-lock composition the render core enforces this frame: per output, the layer-context
     /// ids of the mapped ext-session-lock surfaces to composite over the opaque ground. `nil` when no
     /// lock is active (the render core composes normally); a locked output with no lock surface yet
