@@ -274,13 +274,14 @@ delivery starts here and has no NitroUI or engine dependency.
 1. [Android SDK and samples](distribution/android-sdk-and-samples-plan.md)
    Phase 1 qualified two in-tree applications with displayed pixel checks.
    [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md) Phase 1
-   still needs a first-frame report for arbitrary applications.
+   still needs desktop first-frame reporting.
 2. The isolated APK passed the [navigation host boundary](frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary)
    on the emulator and Pixel 7 Pro. Android SDK Phase 2 passed artifact
    checks, bundled resources, text editing and cold restoration. Android SDK
    Phase 3 extracted [shared Go operations](distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
-   from Collider. The CLI builds against a locked local SDK candidate
-   and checks Android launch. Qualify published tools and SDK delivery.
+   from Collider. The CLI verifies and installs a local Android archive,
+   builds and checks presentation across updates. Provision the required
+   tools and qualify published SDK delivery before migrating the sample.
 3. Move Cape Solis to the samples repository in Phase 4. Keep the
    internal qualification fixture independent. Qualify the shared app
    and extend public sample checks in Phases 5 and 6. Add Windows and

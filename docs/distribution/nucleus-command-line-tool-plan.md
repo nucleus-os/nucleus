@@ -109,7 +109,8 @@ command only where SwiftPM has none.
 ## Android application workflow
 
 On Linux x86_64 run `nucleus build --platform android --json` at the
-Swift package root. The development CLI implements `build`, `devices` and `run` for Android.
+Swift package root. The development CLI implements `sdk install`,
+`build`, `devices` and `run` for Android.
 The [build](../../collider/internal/nucleusbuild/) requires an official
 nucleus-sdk version and revision in Package.resolved satisfying
 Package.swift. It leaves the lockfile unchanged.
@@ -124,11 +125,14 @@ remain outside this build path.
 
 Provision these inputs before building offline.
 
-- Set `NUCLEUS_ANDROID_SDKS` to a trusted installation root. Its
-  `index.json` maps each version to the matching revision and manifest
-  SHA-256. Each version directory contains `android-sdk.json`,
-  `nucleus.aar` and `arm64-v8a/`. Checksums detect changes relative to
-  this index. Distribution must authenticate the index separately.
+- Set `NUCLEUS_ANDROID_SDKS` to an absolute, trusted installation root.
+  For an SDK commit carrying the [Android descriptor](swift-sdk-distribution.md#publication-contract),
+  resolve SwiftPM dependencies into the default `.build/checkouts` directory.
+  Run `nucleus sdk install --platform android --archive NucleusAndroid-arm64-v8a.zip`.
+  The CLI needs Git and a local ZIP. It reads the locked commit even when
+  the working tree differs. Each version has an `installation.json` receipt
+  binding the revision and manifest digest. Reinstalling checks the existing
+  version. A conflict leaves it intact. Published versions lack the descriptor.
 - Set `NUCLEUS_SWIFT_SDKS` to the directory containing
   `swift-6.4.4-RELEASE_android.artifactbundle`. Set `ANDROID_NDK_ROOT`,
   `ANDROID_HOME` and `JAVA_HOME` to absolute tool roots. Use Swift 6.4.4,
@@ -159,6 +163,7 @@ standalone screenshots and profiling remain planned.
 
 | Command | Observable result |
 |---|---|
+| `nucleus sdk install --platform android --archive FILE` | Install a verified local release ZIP. JSON returns the SDK version, revision and installation path. |
 | `nucleus doctor --platform android` | Check the selected SDK's toolchain requirements, ADB access and target capabilities. Explain missing or incompatible components. |
 | `nucleus devices` | List connected devices and emulators by serial, authorization, ABI, Android version and available capabilities. |
 | `nucleus build --platform android` | Compile the consumer and return the signed APK path, application ID, selected SDK and build identity. No device is required. |

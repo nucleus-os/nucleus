@@ -35,6 +35,7 @@ func main() {
 
 const usage = `Usage:
   nucleus devices [--json]
+  nucleus sdk install --platform android --archive FILE [--json]
   nucleus build --platform android [--json]
   nucleus run --platform android [--device SERIAL] [--check] [--capture FILE] [--json]`
 
@@ -141,10 +142,41 @@ func devices(ctx context.Context, machine bool) error {
 	return nil
 }
 
+func installSDK(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("sdk install", flag.ContinueOnError)
+	platform := flags.String("platform", "", "target platform (android)")
+	asset := flags.String("archive", "", "local Android SDK release ZIP")
+	machine := flags.Bool("json", false, "print the installed selection as JSON")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *platform != "android" || *asset == "" {
+		return fmt.Errorf("%s", usage)
+	}
+	project, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	sdk, err := nucleusbuild.InstallArchive(ctx, project, os.Getenv("NUCLEUS_ANDROID_SDKS"), *asset)
+	if err != nil {
+		return err
+	}
+	if *machine {
+		return json.NewEncoder(os.Stdout).Encode(map[string]string{"sdk": sdk.Version, "revision": sdk.Revision, "path": filepath.Dir(sdk.Native)})
+	}
+	fmt.Printf("Installed Android SDK %s at %s\n", sdk.Version, filepath.Dir(sdk.Native))
+	return nil
+}
+
 func execute(args []string) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println(usage)
 		return nil
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if len(args) >= 2 && args[0] == "sdk" && args[1] == "install" {
+		return installSDK(ctx, args[2:])
 	}
 	if len(args) == 0 || !slices.Contains([]string{"build", "run", "devices"}, args[0]) {
 		return fmt.Errorf("%s", usage)
@@ -171,8 +203,6 @@ func execute(args []string) error {
 	if flags.NArg() != 0 || command != "devices" && platform != "android" {
 		return fmt.Errorf("%s", usage)
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	if command == "devices" {
 		return devices(ctx, *machine)
 	}

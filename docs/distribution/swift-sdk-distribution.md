@@ -136,6 +136,22 @@ Test the candidate with an isolated consumer before publication and the
 published set from the samples repository afterward. Preserve the
 macOS and Linux release requirements while Android qualifies separately.
 
+The [Android distribution candidate](../../collider/internal/android/bundle.go)
+has two outputs. The SDK commit carries `NucleusAndroid.json` at its root.
+The corresponding release carries `NucleusAndroid-arm64-v8a.zip`. Its
+single `NucleusAndroid-arm64-v8a/` directory contains `android-sdk.json`,
+`nucleus.aar` and the `arm64-v8a/` tree with the native SDK, Gradle
+integration, default activity and notices. The descriptor names the
+asset in `asset`, its SHA-256 in `sha256` and the manifest SHA-256 in
+`manifestSHA256`. Both digests use lowercase hexadecimal.
+
+SwiftPM supplies the version and commit. Neither belongs inside the ZIP
+or descriptor. The installer reads the descriptor from that exact Git
+object. It verifies the ZIP before extraction, then the manifest, the
+complete native file set and the AAR before making the version visible.
+The local installation receipt and Beacon's synthetic pin stay outside
+the release. Current delivery does not yet publish these outputs.
+
 - The version's package is `sdk.release`: each platform's tested package,
   `sdk.package.linux` and `sdk.package.macos`, joined
   under one manifest, with the documentation. Collider assembles it from

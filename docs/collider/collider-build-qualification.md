@@ -1231,8 +1231,10 @@ A CLI entry point or Beacon edit invalidates the standalone build,
 `android-cli-emulator.linux-x86_64` and `android-cli-device.linux-x86_64`.
 Reuse the installation bundle,
 native SDK, AAR and SDK probe APK.
-An SDK Gradle template edit rebuilds the bundle and SDK probe APK
+An SDK Gradle template edit rebuilds the distribution, bundle and SDK probe APK
 without relinking the probe or rebuilding the AAR.
+Check that `android.bundle` consumes both the ZIP and descriptor from
+`android.distribution`. A CLI entry point edit reuses both outputs.
 
 Run `collider build android.project android.sdk-project` to exercise
 both application assemblies in one graph. Inspect the two products'

@@ -113,7 +113,11 @@ let package = Package(
 ## An app
 
 Android builds currently require a separately installed SDK candidate
-and the development CLI. Keep one executable target under `Sources/`
+and the development CLI. For a candidate carrying `NucleusAndroid.json`,
+resolve SwiftPM dependencies, set `NUCLEUS_ANDROID_SDKS` to an absolute
+installation root and use `nucleus sdk install --platform android --archive FILE`
+with the matching ZIP. The CLI reads the descriptor from the pinned
+commit under `.build/checkouts/nucleus-sdk`. Keep one executable target under `Sources/`
 depending only on Nucleus. With a matching SwiftPM lockfile, supply
 `Android/application.json` (for example
 `{"applicationId":"dev.nucleus.beacon","target":"Beacon","entry":"BeaconApp"}`)

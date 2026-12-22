@@ -57,7 +57,7 @@ func TestResolveExactPin(t *testing.T) {
 	}
 	dir := filepath.Join(store, "1.2.3")
 	native := filepath.Join(dir, "arm64-v8a")
-	for _, file := range []string{"libNucleus.a", "Modules/Nucleus.swiftinterface", "JNI.ld", "JNI.exports", "libSwiftJava.so", "gradle/settings.gradle.kts"} {
+	for _, file := range append([]string{"libNucleus.a", "Modules/Nucleus.swiftinterface", "JNI.ld", "JNI.exports", "libSwiftJava.so"}, requiredSupport...) {
 		write(filepath.Join(native, file), []byte(file))
 	}
 	aar := filepath.Join(dir, "nucleus.aar")
@@ -69,8 +69,9 @@ func TestResolveExactPin(t *testing.T) {
 	manifest := encode(androidapp.Manifest{Requirements: androidapp.Requirements{ABI: "arm64-v8a", Target: "aarch64-unknown-linux-android33", MinSDK: "33", Swift: "swift-6.4.4-RELEASE"}, SHA256: sums})
 	path := filepath.Join(dir, "android-sdk.json")
 	write(path, manifest)
-	index := func(revision string) {
-		write(filepath.Join(store, "index.json"), encode(map[string]androidapp.Installation{"1.2.3": {Revision: revision, ManifestSHA256: fmt.Sprintf("%x", sha256.Sum256(manifest))}, "2.0.0": {}}))
+	write(filepath.Join(store, "2.0.0", receipt), encode(androidapp.Installation{}))
+	install := func(revision string) {
+		write(filepath.Join(dir, receipt), encode(androidapp.Installation{Revision: revision, ManifestSHA256: fmt.Sprintf("%x", sha256.Sum256(manifest))}))
 	}
 	reject := func(want string) {
 		t.Helper()
@@ -78,7 +79,7 @@ func TestResolveExactPin(t *testing.T) {
 			t.Fatalf("wanted %q, got %v", want, err)
 		}
 	}
-	index(rev)
+	install(rev)
 	raw := selectPin("1.2.1")
 	reject("installed versions: [1.2.3 2.0.0]")
 	if got, err := os.ReadFile(lock); err != nil || !bytes.Equal(got, raw) {
@@ -91,9 +92,9 @@ func TestResolveExactPin(t *testing.T) {
 	if err != nil || sdk.Native != native || sdk.Revision != rev {
 		t.Fatalf("%+v %v", sdk, err)
 	}
-	index(strings.Repeat("d", 40))
+	install(strings.Repeat("d", 40))
 	reject("revision mismatch")
-	index(rev)
+	install(rev)
 	write(path, []byte("{}"))
 	reject("manifest checksum mismatch")
 	write(path, manifest)

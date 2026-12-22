@@ -10,7 +10,7 @@ import (
 )
 
 // Installation binds a trusted SDK package revision to the SHA-256 of its
-// Android manifest. The index is provisioned independently of the app.
+// Android manifest. Each installed version carries its own receipt.
 type Installation struct {
 	Revision       string `json:"revision"`
 	ManifestSHA256 string `json:"manifestSHA256"`

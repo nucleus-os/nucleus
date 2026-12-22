@@ -49,6 +49,17 @@ exercise a missing transitive library and conflicting providers.
 Run `collider test android-standalone.linux-x86_64` to build Beacon
 against an installed candidate without network or repository access.
 Require a verified APK signature and the packaged Beacon asset.
+Export the distribution candidate independently of the fixture.
+
+```sh
+collider build android.distribution \
+  --output android.distribution:zip=.nucleus/NucleusAndroid-arm64-v8a.zip \
+  --output android.distribution:descriptor=.nucleus/NucleusAndroid.json
+```
+
+Compare the ZIP and inner manifest digests with the descriptor. Require
+the same verified files to feed the isolated build. The release ZIP
+contains neither an installation receipt nor a fixture pin.
 To inspect the installation, export the tar with
 `collider build android.bundle --output android.bundle:tree=.nucleus/android-bundle.tar`.
 Extract it into an empty directory for `NUCLEUS_ANDROID_SDKS`.

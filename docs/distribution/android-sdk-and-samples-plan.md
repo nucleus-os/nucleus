@@ -1,6 +1,6 @@
 # Android SDK and samples plan
 
-Status: active. Phase 3 builds and launches debug APKs from local SDK candidates.
+Status: active. Phase 3 installs verified Android SDK archives and launches debug APKs.
 The emulator and Pixel passed. Published-tool qualification remains open. The
 published Swift SDK serves macOS and Linux today.
 
@@ -222,6 +222,14 @@ manifest and files. The [Beacon fixture](../../collider/internal/android/testdat
 builds offline on Linux x86_64 with the SDK launcher and a bundled asset.
 The isolated test verifies the signed APK without mounting the checkout
 or Collider. The candidate uses a synthetic pin for qualification only.
+
+**Distribution candidate.** [The release contract](swift-sdk-distribution.md#publication-contract)
+separates immutable archive bytes from the SwiftPM selection. Beacon
+installs the ZIP with the same verifier as the CLI. Local Git tests cover
+a modified checkout, conflicting revisions, artifact substitution and
+side-by-side versions. Next, provision the selected archive and toolchain
+through the CLI, distribute the executable and exercise a fresh consumer
+before moving Cape Solis. Keep SDK publication an explicit operation.
 
 **Standalone launch.** The CLI discovers authorized Android 17 arm64
 targets, checks ownership before replacement and verifies the installed

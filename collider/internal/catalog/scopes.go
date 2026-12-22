@@ -52,6 +52,7 @@ var scopes = map[string]task.Scope{
 	"test.android-cli-device.linux-x86_64":   forAndroid,
 	"test.android-cli-emulator.linux-x86_64": forAndroid,
 	"test.android-standalone.linux-x86_64":   forAndroid,
+	"android.distribution":                   forAndroid,
 	"android.bundle":                         forAndroid,
 	"android.candidate":                      forAndroid,
 	"android.sdk-project":                    forAndroid,

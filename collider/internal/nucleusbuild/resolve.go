@@ -6,11 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"golang.org/x/mod/semver"
@@ -106,18 +104,38 @@ func Resolve(project, root string) (SDK, error) {
 	if root == "" || !filepath.IsAbs(root) {
 		return SDK{}, fmt.Errorf("set NUCLEUS_ANDROID_SDKS to the absolute installed SDK directory")
 	}
-	var index map[string]androidapp.Installation
-	if err := read(filepath.Join(root, "index.json"), &index); err != nil {
-		return SDK{}, err
+	dir := filepath.Join(root, pin.Version)
+	var entry androidapp.Installation
+	if err := read(filepath.Join(dir, receipt), &entry); err != nil {
+		if !os.IsNotExist(err) {
+			return SDK{}, err
+		}
+		var versions []string
+		entries, listErr := os.ReadDir(root)
+		if listErr != nil && !os.IsNotExist(listErr) {
+			return SDK{}, listErr
+		}
+		for _, d := range entries {
+			if d.IsDir() && validVersion(d.Name()) {
+				versions = append(versions, d.Name())
+			}
+		}
+		return SDK{}, fmt.Errorf("no installed Android SDK for nucleus-sdk %s (installed versions: %v)", pin.Version, versions)
 	}
-	entry, ok := index[pin.Version]
-	if !ok {
-		return SDK{}, fmt.Errorf("no installed Android SDK for nucleus-sdk %s (installed versions: %v)", pin.Version, slices.Sorted(maps.Keys(index)))
-	}
+	return verify(dir, pin, entry)
+}
+
+var requiredSupport = []string{
+	"default/AndroidManifest.xml", "default/kotlin/dev/nucleus/launcher/NucleusActivity.kt",
+	"gradle/app/build.gradle.kts", "gradle/settings.gradle.kts", "gradle/gradle/libs.versions.toml",
+	"gradle/gradle/verification-metadata.xml", "gradle/gradle.properties",
+	"notices/Nucleus.txt", "notices/SwiftJava.txt", "notices/SwiftJavaJNICore.txt",
+}
+
+func verify(dir string, pin Pin, entry androidapp.Installation) (SDK, error) {
 	if entry.Revision != pin.Revision {
 		return SDK{}, fmt.Errorf("nucleus-sdk %s revision mismatch: package selects %s, installed %s", pin.Version, pin.Revision, entry.Revision)
 	}
-	dir := filepath.Join(root, pin.Version)
 	data, err := os.ReadFile(filepath.Join(dir, "android-sdk.json"))
 	if err != nil {
 		return SDK{}, err
@@ -135,6 +153,11 @@ func Resolve(project, root string) (SDK, error) {
 	}
 	if r.Swift != "swift-6.4.4-RELEASE" {
 		return SDK{}, fmt.Errorf("unsupported Swift toolchain %q", r.Swift)
+	}
+	for _, path := range requiredSupport {
+		if !digest.MatchString(m.SHA256[r.ABI+"/"+path]) {
+			return SDK{}, fmt.Errorf("missing Android build support %s", path)
+		}
 	}
 	sdk := SDK{pin, filepath.Join(dir, r.ABI), filepath.Join(dir, "nucleus.aar"), r}
 	if err := androidapp.Verify(data, r, sdk.Native, sdk.AAR); err != nil {
