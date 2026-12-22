@@ -6,8 +6,9 @@ import Glibc
 /// libinput on the test seat reads it as it reads a physical device; the
 /// desktop on `seat0` never sees it. Removed with this object.
 @safe package final class TestSeatInputDevice {
-    /// The prefix of every name the test seat's udev rule matches.
-    package static let namePrefix = "nucleus-test-"
+    /// The prefix of every name the udev rule of this process's test seat
+    /// matches.
+    package static let namePrefix = "nucleus-test-\(TestSession.seatNumber)-"
     /// The prefix of a device for a session on the machine's own seat,
     /// which the test seat's rule leaves on `seat0`.
     package static let ownSeatNamePrefix = "nucleus-seat-test-"
@@ -214,7 +215,7 @@ import Glibc
         self.vt = vt
     }
 
-    /// The names of the test seat's input devices that exist now.
+    /// The names of this test seat's input devices that exist now.
     package static var existing: [String] {
         let classes = "/sys/class/input"
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: classes)) ?? []

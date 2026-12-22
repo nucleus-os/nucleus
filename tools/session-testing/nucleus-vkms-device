@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Build or remove a vkms device for Nucleus session tests: CONNECTORS
 # connectors, each with its own CRTC and writeback connector, and a primary,
-# a cursor, and an overlay plane. The device is named nucleus-test-CONNECTORS,
-# so the test seat's udev rule assigns its card to seat-nucleus-test.
+# a cursor, and an overlay plane. The device is named
+# nucleus-test-SEAT-CONNECTORS, so the test seats' udev rule assigns its card
+# to seat-nucleus-test-SEAT.
 #
-# unplug and plug take CONNECTORS-INDEX and set that device's connector
+# unplug and plug take SEAT-CONNECTORS-INDEX and set that device's connector
 # INDEX disconnected or connected while it runs, which the kernel announces
 # as a hotplug.
 #
@@ -13,22 +14,22 @@
 # start and stop; setup installs a root-owned copy.
 set -euo pipefail
 
-usage="usage: nucleus-vkms-device create|remove CONNECTORS | unplug|plug CONNECTORS-INDEX"
+usage="usage: nucleus-vkms-device create|remove SEAT-CONNECTORS | unplug|plug SEAT-CONNECTORS-INDEX"
 verb=${1:?$usage}
 target=${2:?$usage}
-connectors=${target%%-*}
-[[ "$connectors" =~ ^[1-4]$ ]] || { echo "CONNECTORS must be 1 to 4" >&2; exit 2; }
+[[ "$target" =~ ^([1-4])-([1-4])(-([0-3]))?$ ]] || { echo "$usage" >&2; exit 2; }
+connectors=${BASH_REMATCH[2]}
+index=${BASH_REMATCH[4]}
 root=/sys/kernel/config/vkms
-device="$root/nucleus-test-$connectors"
+device="$root/nucleus-test-${BASH_REMATCH[1]}-$connectors"
 
 # Set connector INDEX of the running device to drm_connector_status STATUS:
 # 1 connected, 2 disconnected.
 set_status() {
-	local index=${target#*-}
-	[[ "$target" == *-* && "$index" =~ ^[0-3]$ && "$index" -lt "$connectors" ]] \
+	[[ -n "$index" && "$index" -lt "$connectors" ]] \
 		|| { echo "INDEX must name one of the device's $connectors connectors" >&2; exit 2; }
 	local connector="$device/connectors/connector$index"
-	[[ -d "$connector" ]] || { echo "nucleus-test-$connectors is not running" >&2; exit 1; }
+	[[ -d "$connector" ]] || { echo "$device is not running" >&2; exit 1; }
 	echo "$1" > "$connector/status"
 }
 

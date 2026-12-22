@@ -255,7 +255,7 @@ func setupCommand() *cobra.Command {
 const testSeatPieces = `It holds the virtual displays and input devices the gpu-drm and session-kms
 lanes run on, apart from the desktop on seat0:
   - vkms, loaded at boot with no default device (/etc/modules-load.d, /etc/modprobe.d)
-  - the test seat's udev rule (/etc/udev/rules.d/72-nucleus-test-seat.rules)
+  - the test seats' udev rule (/etc/udev/rules.d/72-nucleus-test-seat.rules)
   - the vkms device helper and its unit template (nucleus-vkms@.service)
   - the unit template that unplugs one of a device's connectors
   - a polkit rule letting this user start and stop those templates only`

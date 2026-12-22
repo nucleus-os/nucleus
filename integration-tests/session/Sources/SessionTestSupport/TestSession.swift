@@ -50,8 +50,13 @@ package enum TestSessionTier: String, Sendable {
 /// whether the body returned or threw; a failure prints the session's log.
 @MainActor
 package final class TestSession {
-    /// The test seat, which the KMS tier's session and devices belong to.
-    nonisolated package static let seat = "seat-nucleus-test"
+    /// The test seat this process has, which the KMS tier's session and
+    /// devices belong to. A lane runs one process on each.
+    nonisolated package static let seat =
+        ProcessInfo.processInfo.environment["NUCLEUS_TEST_SEAT"] ?? "seat-nucleus-test-1"
+
+    /// The seat's number, which starts the names of its devices.
+    nonisolated static var seatNumber: Substring { seat.dropFirst("seat-nucleus-test-".count) }
 
     /// The tier the lane runs.
     nonisolated package static var tier: TestSessionTier {
@@ -1069,11 +1074,14 @@ package final class TestSession {
 
     // MARK: The virtual display
 
-    private static func unit(_ connectors: Int) -> String { "nucleus-vkms@\(connectors).service" }
+    private static func unit(_ connectors: Int) -> String {
+        "nucleus-vkms@\(seatNumber)-\(connectors).service"
+    }
 
     /// The configfs device the unit builds.
     package static func virtualDisplayExists(connectors: Int) -> Bool {
-        FileManager.default.fileExists(atPath: "/sys/kernel/config/vkms/nucleus-test-\(connectors)")
+        FileManager.default.fileExists(
+            atPath: "/sys/kernel/config/vkms/nucleus-test-\(seatNumber)-\(connectors)")
     }
 
     /// The connectors of the device at `node`, but its writeback ones, in
@@ -1092,7 +1100,7 @@ package final class TestSession {
 
     private static func startVirtualDisplay(connectors: Int) async throws -> String {
         try await systemctl("start", unit(connectors))
-        let pattern = "/sys/devices/faux/nucleus-test-\(connectors)/drm"
+        let pattern = "/sys/devices/faux/nucleus-test-\(seatNumber)-\(connectors)/drm"
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
             if let card = (try? FileManager.default.contentsOfDirectory(atPath: pattern))?
@@ -1115,11 +1123,13 @@ package final class TestSession {
     private static func stopVirtualDisplay(connectors: Int) async throws {
         // An unplugged connector's unit outlives the device it unplugged.
         for index in 0..<connectors {
-            try await systemctl("stop", "nucleus-vkms-unplug@\(connectors)-\(index).service")
+            try await systemctl(
+                "stop", "nucleus-vkms-unplug@\(seatNumber)-\(connectors)-\(index).service")
         }
         try await systemctl("stop", unit(connectors))
         if virtualDisplayExists(connectors: connectors) {
-            throw TestSessionFailure("the vkms device nucleus-test-\(connectors) remains")
+            throw TestSessionFailure(
+                "the vkms device nucleus-test-\(seatNumber)-\(connectors) remains")
         }
     }
 
@@ -1159,7 +1169,9 @@ package final class TestSession {
     private static func unplugUnit(_ index: Int, devices: [Int]) throws -> String {
         var local = index
         for connectors in devices {
-            if local < connectors { return "nucleus-vkms-unplug@\(connectors)-\(local).service" }
+            if local < connectors {
+                return "nucleus-vkms-unplug@\(seatNumber)-\(connectors)-\(local).service"
+            }
             local -= connectors
         }
         throw TestSessionFailure("the session has no connector \(index)")

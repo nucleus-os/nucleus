@@ -1,5 +1,5 @@
-# Connector INDEX of the running nucleus-test-CONNECTORS vkms device, as
-# instance CONNECTORS-INDEX, unplugged for Nucleus session tests. Starting it
+# Connector INDEX of the running nucleus-test-SEAT-CONNECTORS vkms device, as
+# instance SEAT-CONNECTORS-INDEX, unplugged for Nucleus session tests. Starting it
 # disconnects the connector; stopping it connects it again.
 [Unit]
 Description=Unplugged connector of a vkms device for Nucleus session tests (%i)

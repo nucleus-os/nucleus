@@ -47,8 +47,8 @@ type Lane struct {
 	// seat to them; 0 builds none. The count names the device.
 	VirtualDisplay int
 	// Runtime is a development runtime task whose prefix the runs read from
-	// NUCLEUS_TEST_SESSION_RUNTIME; it also opens the test seat to them, on
-	// which they build their own virtual displays. Their sessions hear
+	// NUCLEUS_TEST_SESSION_RUNTIME; it also opens the test seats to them,
+	// where they build their own virtual displays and share out the tests. Their sessions hear
 	// udev's device events, as a session on a seat does, so they stay off
 	// the network through a socket filter rather than a network namespace.
 	Runtime string
@@ -218,11 +218,11 @@ func (lane Lane) Task() task.Task {
 	if lane.Measure {
 		outputs = append(outputs, "results")
 	}
-	// Lanes on the test seat share its virtual displays and input devices,
-	// so they take turns.
+	// Lanes on the test seats share their virtual displays and input
+	// devices, so they take turns.
 	holds, interrupts := "", ""
 	if lane.VirtualDisplay > 0 || lane.Runtime != "" {
-		holds = testSeat
+		holds = "the test seats"
 	}
 	if lane.OwnSeat {
 		holds, interrupts = ownSeat, "the display and input of this machine's own seat"
@@ -338,8 +338,7 @@ func (lane Lane) Task() task.Task {
 						variables = append(variables, "NUCLEUS_TEST_ATTENDED=1")
 					}
 				} else {
-					variables = append(variables, "NUCLEUS_TEST_SESSION_TIER=kms",
-						"NUCLEUS_TEST_SEAT="+testSeat, "LIBSEAT_BACKEND=noop")
+					variables = append(variables, "NUCLEUS_TEST_SESSION_TIER=kms", "LIBSEAT_BACKEND=noop")
 				}
 			}
 			if lane.VirtualDisplay > 0 {
@@ -351,7 +350,7 @@ func (lane Lane) Task() task.Task {
 				// The test seat has no logind seat: its devices open through
 				// libseat's noop backend, as a session on it opens them.
 				variables = append(variables, "NUCLEUS_TEST_DRM_DISPLAY_NODE="+card,
-					"NUCLEUS_TEST_SEAT="+testSeat, "LIBSEAT_BACKEND=noop")
+					"NUCLEUS_TEST_SEAT="+testSeat(1), "LIBSEAT_BACKEND=noop")
 			}
 			// A product fetched rather than linked here finds its libraries
 			// only once their trees are extracted where its run paths look.
@@ -441,10 +440,19 @@ func (lane Lane) Task() task.Task {
 				if private {
 					command.Mounts = testMounts(command)
 				}
-				actions = append(actions, task.Action{
-					Name: lane.Name + "." + root, After: previous, Class: task.Test, Command: command,
-				})
-				previous = []string{lane.Name + "." + root}
+				runs := []task.Action{{Name: lane.Name + "." + root, After: previous, Class: task.Test, Command: command}}
+				if lane.Runtime != "" && !lane.OwnSeat {
+					claims := filepath.Join(directory, "claims", root)
+					if err := os.MkdirAll(claims, 0755); err != nil {
+						return nil, err
+					}
+					runs = acrossSeats(runs[0], claims)
+				}
+				previous = nil
+				for _, run := range runs {
+					previous = append(previous, run.Name)
+				}
+				actions = append(actions, runs...)
 			}
 			if lane.Measure {
 				for _, root := range lane.Roots() {
@@ -577,9 +585,28 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain framework.R
 	return variables, nil
 }
 
-// testSeat is the seat tools/session-testing assigns virtual displays and
-// test input devices to.
-const testSeat = "seat-nucleus-test"
+// testSeats is how many seats tools/session-testing assigns virtual displays
+// and test input devices to.
+const testSeats = 4
+
+// testSeat names a test seat, counted from 1.
+func testSeat(number int) string { return fmt.Sprintf("seat-nucleus-test-%d", number) }
+
+// acrossSeats runs a session suite once on each test seat at the same time.
+// Each run goes through the whole suite one test at a time and claims a test
+// in claims before running it, so every test runs on whichever seat is free
+// first, and on one alone.
+func acrossSeats(run task.Action, claims string) []task.Action {
+	var runs []task.Action
+	for number := 1; number <= testSeats; number++ {
+		seat := run
+		seat.Name = fmt.Sprintf("%s.seat-%d", run.Name, number)
+		seat.Command.Env = append(slices.Clone(run.Command.Env),
+			"NUCLEUS_TEST_SEAT="+testSeat(number), "NUCLEUS_TEST_CLAIMS="+claims)
+		runs = append(runs, seat)
+	}
+	return runs
+}
 
 // ownSeat is what an OwnSeat lane holds: the machine's own seat.
 const ownSeat = "seat0"
@@ -635,12 +662,12 @@ func TestSeatReady(workspace string) error {
 	return nil
 }
 
-// virtualDisplay builds the vkms device nucleus-test-<connectors> through
+// virtualDisplay builds the first test seat's vkms device through
 // the nucleus-vkms@ unit tools/session-testing/install provides, and returns
 // its primary node once udev has granted it, and a function that removes the
 // device.
 func virtualDisplay(ctx context.Context, connectors int) (string, func(), error) {
-	unit := fmt.Sprintf("nucleus-vkms@%d.service", connectors)
+	unit := fmt.Sprintf("nucleus-vkms@1-%d.service", connectors)
 	systemctl := func(ctx context.Context, verb string) error {
 		output, err := exec.CommandContext(ctx, "systemctl", "--no-ask-password", verb, unit).CombinedOutput()
 		if err != nil {
@@ -656,7 +683,7 @@ func virtualDisplay(ctx context.Context, connectors int) (string, func(), error)
 		defer cancel()
 		_ = systemctl(ctx, "stop")
 	}
-	pattern := fmt.Sprintf("/sys/devices/faux/nucleus-test-%d/drm/card*", connectors)
+	pattern := fmt.Sprintf("/sys/devices/faux/nucleus-test-1-%d/drm/card*", connectors)
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		cards, _ := filepath.Glob(pattern)
 		if len(cards) != 1 {

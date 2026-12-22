@@ -7,7 +7,7 @@ polkit.addRule(function (action, subject) {
         return polkit.Result.NOT_HANDLED;
     }
     if (action.id == "org.freedesktop.systemd1.manage-units" &&
-        /^(nucleus-vkms(@[1-4]|-unplug@[1-4]-[0-3])|nucleus-test-session@([89]|[1-5][0-9]|6[0-3]))\.service$/.test(action.lookup("unit") || "") &&
+        /^(nucleus-vkms(@[1-4]-[1-4]|-unplug@[1-4]-[1-4]-[0-3])|nucleus-test-session@([89]|[1-5][0-9]|6[0-3]))\.service$/.test(action.lookup("unit") || "") &&
         ["start", "stop", "restart"].indexOf(action.lookup("verb")) >= 0) {
         return polkit.Result.YES;
     }

@@ -2,7 +2,7 @@
 # Install, as root, what Nucleus session tests need on a developer machine:
 # vkms loaded with its default device, the one whose planes carry the
 # kernel's color pipeline, which devices made through configfs lack; the
-# test seat's udev rule, which keeps every vkms device off seat0; the vkms
+# test seats' udev rule, which keeps every vkms device off seat0; the vkms
 # device helper and its unit templates, the seat-tier session unit template
 # and its launcher, and the polkit rule that lets USER start and stop those
 # templates.

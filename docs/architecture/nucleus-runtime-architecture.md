@@ -2100,12 +2100,12 @@ devices keep presenting. A session named its display devices with
 `tools/session-testing/install` sets a machine up once, as root, and
 `collider setup --install` runs it:
 
-- `nucleus-vkms@N.service` builds the configfs vkms device `nucleus-test-N`
-  with N connectors, each with a writeback connector, and stopping it removes
+- `nucleus-vkms@S-N.service` builds the configfs vkms device
+  `nucleus-test-S-N` for test seat S with N connectors, each with a writeback connector, and stopping it removes
   the device. A polkit rule lets the developer start and stop that template
   and nothing else, since configfs makes every item root-owned.
-- `72-nucleus-test-seat.rules` puts vkms cards and `nucleus-test-*` input
-  devices on `seat-nucleus-test` and takes back the `seat` and
+- `72-nucleus-test-seat.rules` puts the vkms cards and input devices named
+  `nucleus-test-S-*` on `seat-nucleus-test-S`, one of four, and takes back the `seat` and
   `master-of-seat` tags systemd adds, so logind makes no seat of it and no
   greeter or desktop on `seat0` opens its devices. The first process to open
   the vkms card becomes DRM master without a logind session.
@@ -2129,6 +2129,10 @@ than `tools/session-testing`, fails naming it.
   caches the last session that stopped cleanly left, as a login starts with
   the caches of the login before it; a session with none compiles for
   about four seconds before it is ready.
+- **Seats.** The KMS lane runs one test process on each test seat at once.
+  Each goes through the suite one test at a time and claims a test before it
+  runs it, so four sessions run side by side and a slow test holds up its own
+  seat alone. A test meets only its own seat's devices.
 - **Stop.** Whether the test body returns or throws, send the supervisor
   SIGTERM, then require that nothing the session started survives and remove
   its display and input devices. A survivor or a remaining device fails the
