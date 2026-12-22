@@ -20,6 +20,7 @@ public struct D3D12Device: RenderDevice, ~Copyable {
     public let adapterName: String
     let context: Context
     let queue: Queue
+    var timer: FrameTimer?
     let shaders: [String: [UInt8]]
     let uniforms: [Int: Int]
     let storage: Set<Int>
@@ -167,6 +168,7 @@ public struct D3D12Device: RenderDevice, ~Copyable {
     /// Open a frame and retire completed resources.
     public mutating func beginFrame() {
         queue.begin()
+        timer?.record(0, queue)
         retirement.beginFrame(queue.serial)
         collect()
     }

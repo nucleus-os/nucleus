@@ -86,14 +86,15 @@ func protonCommand() *cobra.Command {
 			}
 			sandbox := winproton.Sandbox(lease.Path, filepath.Join(tree, "bin"))
 			sandbox = append(append(sandbox, gpu...), winproton.HostDisplay(display, os.Getenv("XAUTHORITY"))...)
-			sandbox = append(append(sandbox, winproton.Run(executable+".exe", false, settings)...), arguments...)
+			bindings, overrides := winproton.Direct3D12(lease.Path)
+			sandbox = append(append(append(sandbox, bindings...), winproton.Run(executable+".exe", false, settings)...), arguments...)
 			run := exec.CommandContext(cmd.Context(), "bwrap", sandbox...)
 			// Wine's own reports stay quiet unless WINEDEBUG asks for them.
 			winedebug, set := os.LookupEnv("WINEDEBUG")
 			if !set {
 				winedebug = "-all"
 			}
-			run.Env = winproton.Environment(winedebug)
+			run.Env = append(winproton.Environment(winedebug), overrides...)
 			run.Stdin, run.Stdout, run.Stderr = os.Stdin, cmd.OutOrStdout(), cmd.ErrOrStderr()
 			fmt.Fprintf(cmd.ErrOrStderr(), "running %s under Proton on %s, rendering on %s\n", executable, display, node)
 			err = run.Run()

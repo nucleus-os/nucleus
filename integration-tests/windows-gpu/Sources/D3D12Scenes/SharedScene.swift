@@ -107,6 +107,32 @@ package struct SharedScene: ~Copyable {
         }
     }
 
+    /// Clears the shared texture to `color` in one frame.
+    package mutating func clear(_ color: SIMD4<Float>) { clear(handle, color) }
+
+    /// Clears the surface's image to `color` and presents it, with no
+    /// shared texture between.
+    package mutating func presentDirectly(_ color: SIMD4<Float>) throws {
+        window?.pump()
+        guard let image = device.acquireSurface(generation: generation) else {
+            throw GPUError.deviceUnavailable("the window handed out no image")
+        }
+        clear(image, color)
+        if let loss = device.presentation?.loss { throw loss }
+    }
+
+    private mutating func clear(_ target: TextureHandle, _ color: SIMD4<Float>) {
+        let (width, height) = (width, height)
+        device.frame { frame in
+            frame.render(
+                "clear",
+                RenderPassDescriptor(
+                    width: width, height: height,
+                    colors: [ColorAttachment(target, load: .clear(color))])
+            ) { _ in }
+        }
+    }
+
     private var drawsTriangle: Bool { width == TriangleScene.size && height == TriangleScene.size }
 
     /// Presents a copy of the shared texture, and returns the image DXGI

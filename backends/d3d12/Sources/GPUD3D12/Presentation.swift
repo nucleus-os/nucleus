@@ -53,6 +53,8 @@ public struct D3D12PresentationStatus: Sendable {
     var acquired: Int?
     /// The texture the open frame's image is copied from when it ends.
     var source: Target?
+    /// DXGI can take the next frame, and no image was handed out for it yet.
+    var ready = false
     /// Nothing of the window showed at the last present.
     var hidden = false
     var status = D3D12PresentationStatus()
@@ -233,16 +235,26 @@ extension D3D12Device {
         guard let surface, surface.generation == generation, surface.acquired == nil,
             surface.status.loss == nil, !surface.empty, surface.showing(queue: queue)
         else { return nil }
+        waitForSurface()
+        surface.ready = false
+        let index = Int(surface.swapchain.getCurrentBackBufferIndex())
+        surface.acquired = index
+        targets[surface.handle] = surface.buffers[index]
+        return surface.handle
+    }
+
+    /// Waits until DXGI can take another frame. A frame drawn over several
+    /// submissions waits here before the first and acquires its image
+    /// before the last; acquiring then waits no more.
+    package mutating func waitForSurface() {
+        guard let surface, !surface.ready else { return }
         // The object signals once DXGI holds fewer than its latency of
         // frames; a second without it means the display stopped taking
         // them, and the frame goes ahead.
         if unsafe WaitForSingleObjectEx(surface.latency, 1000, true) != WAIT_OBJECT_0 {
             surface.lateWaits += 1
         }
-        let index = Int(surface.swapchain.getCurrentBackBufferIndex())
-        surface.acquired = index
-        targets[surface.handle] = surface.buffers[index]
-        return surface.handle
+        surface.ready = true
     }
 
     /// Resizes the surface to `width` × `height` pixels at `scale` pixels
@@ -312,7 +324,9 @@ extension D3D12Device {
     /// Ends the open frame: moves an acquired image to the present state,
     /// submits the frame and presents the image.
     mutating func finishFrame() {
+        timer?.record(1, queue)
         guard let surface, let index = surface.acquired else {
+            timer?.record(2, queue)
             queue.submit()
             return
         }
@@ -331,6 +345,7 @@ extension D3D12Device {
             surface.readback = try? Readback(buffer, queue: queue)
             surface.capture = false
         }
+        timer?.record(2, queue)
         queue.transition(buffer, to: D3D12_RESOURCE_STATE_PRESENT)
         queue.submit { surface.present(queue: queue) }
         targets[surface.handle] = nil

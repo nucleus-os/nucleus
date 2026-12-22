@@ -1,6 +1,6 @@
 # D3D12 backend plan
 
-Status: active. Phases 1 and 2 are complete; Phase 3 is under way.
+Status: active. Phases 1 to 3 are complete; Phase 4 is next.
 [Graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
 runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
 waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
@@ -121,8 +121,11 @@ Keep offscreen execution independent of Win32.
 
 ## Phase 3 — Decide the UI drawing path
 
-Status: active. Graphite draws through Dawn's D3D12 device under Proton on
-the development GPU. `test.dawn.proton.linux-x86_64` compares shapes, a
+Status: complete. The UI draws through Graphite on Dawn's D3D12 device, and
+shares each frame with `GPUD3D12` on that device.
+
+Graphite draws through Dawn's D3D12 device under Proton on the development
+GPU. `test.dawn.proton.linux-x86_64` compares shapes, a
 path and text with Skia's CPU rasterizer, draws an uploaded image, checks
 completion order and Dawn's validation, and proves that a submission on a
 lost device fails. Dawn accepts and drops work for a lost device, so the
@@ -159,33 +162,39 @@ waits for neither. The same Proton lane proves:
 
 Sharing needs no copy between the drawers. Showing the frame needs one: a
 swap chain's buffers do not allow simultaneous access, which Dawn requires,
-so `GPUD3D12` copies the shared texture to the swap chain's image. Two
-limits remain. Direct3D 12 gives every device a process opens on one
-adapter the same `ID3D12Device`, so the refusal of a resource from another
-adapter is unexercised with one GPU in the sandbox. The time the copy and
-the queue handoffs take is unmeasured until a run on the physical display,
-and the drawing decision waits for it.
+so `GPUD3D12` copies the shared texture to the swap chain's image. Direct3D
+12 gives every device a process opens on one adapter the same
+`ID3D12Device`, so the refusal of a resource from another adapter is
+unexercised with one GPU in the sandbox.
 
-Build the pinned Skia with Graphite and its matching Dawn dependency
-for the Windows target in isolation. The [Dawn context](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/include/gpu/graphite/dawn/DawnBackendContext.h)
-takes an instance, device and queue. First submit a real Graphite
-recording with text, paths and images to a Dawn-owned offscreen texture.
-Check pixels, shader translation, pipeline caching, memory and completion
-against the native reference. Keep the browser WebGPU decision independent.
+`collider proton DawnGraphiteFixtureApp -- --shared-timing` measures the
+costs on the physical display; no lane runs it. On 2026-12-21 it presented
+2560×1440 frames to the 3840×2160, 120 Hz output of the RTX 4090 that
+rendered them, through Xwayland and niri. The driver was 620.73.04, the
+clocks stayed under the default policy at 2535 MHz graphics and 10251 MHz
+memory, and the desktop session with an idle Blender ran beside it. Six
+blocks of each kind of frame alternated, 600 measured frames of each:
 
-Then test direct D3D12 and Graphite drawing into the same frame.
-The pinned [Dawn import interface](https://dawn.googlesource.com/dawn/+/afdeef949122882257993ac2d154b64095949386/include/dawn/native/D3D12Backend.h)
-requires an imported D3D12 texture resource to come from the same device.
-Repeat the [translated handoff](native-render-qualification.md#windows-graphite-execution-under-proton)
-on Windows using Dawn's native device. Verify feature availability,
-format and usage compatibility, begin and end access, state transitions,
-fences in both directions and final release. Reject a foreign device and
-stale generation. Test cancellation and loss with work in flight.
-Measure copies and stalls. Do not infer sharing from two independent draws.
+| Microseconds, median (99th percentile) | No sharing, no copy | Copy only | Shared with Graphite |
+| --- | --- | --- | --- |
+| Copy to the swap chain's image, GPU | none | 17 (18) | 15 (16) |
+| From first work to last, GPU | under 1 (1) | 43 (54) | 369 (589) |
+| Whole frame, CPU | 29 (124) | 72 (224) | 207 (394) |
+| Graphite's turn, CPU | none | none | 84 (232) |
+| Frame interval | 8,330 (9,357) | 8,337 (9,380) | 8,329 (9,355) |
 
-Record the drawing decision and costs. If shared access fails, measure an
-explicit copy or another implementation before accepting it. Do not claim
-zero-copy composition or choose a production path from header inspection.
+No frame of any kind came late, where late is one and a half intervals.
+Graphite drew 40 rectangles in its turn, so the 326 microseconds it adds
+include that drawing and any wait of the GPU for the CPU to submit it.
+Holding the whole frame until it was submitted did not shorten it: 702
+(1,095). A turn that draws little thus still costs a few hundred of the
+8,333 microseconds between refreshes, so a frame should take one turn.
+Phase 4 measures turns that draw a real interface.
+These are VKD3D-Proton's costs; no other Direct3D 12 driver was measured.
+
+A frame drawn over several submissions waits for DXGI before its first and
+acquires the swap chain's image before its last, so the display paces the
+whole frame and not only the copy.
 
 ## Phase 4 — Qualify the application
 

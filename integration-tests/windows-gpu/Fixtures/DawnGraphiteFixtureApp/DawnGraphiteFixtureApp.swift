@@ -11,7 +11,8 @@ import ucrt
 /// a second device compiles nothing the first one stored, and that a damaged
 /// file costs only the compiles. `--memory` checks that repeated frames
 /// allocate nothing more. The `--shared` checks draw one frame with
-/// Direct3D 12 and Graphite in turns; see ``SharedFrames``.
+/// Direct3D 12 and Graphite in turns; see ``SharedFrames``. No lane runs
+/// `--shared-timing [rounds]`, which measures those turns on a physical display.
 @main
 enum DawnGraphiteFixture {
     static func main() {
@@ -25,6 +26,9 @@ enum DawnGraphiteFixture {
         case "--shared-refusals": finish(sharing(SharedFrames.refusals))
         case "--shared-cancel": finish(sharing(SharedFrames.cancel))
         case "--shared-loss": finish(sharing(SharedFrames.loss))
+        case "--shared-timing":
+            let rounds = CommandLine.arguments.dropFirst(2).first.flatMap { Int($0) } ?? 6
+            finish(sharing { try SharedTiming.measure(rounds: rounds) })
         case let argument?: finish(["unknown argument \(argument)"])
         }
     }
