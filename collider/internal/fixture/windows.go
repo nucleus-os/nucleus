@@ -51,7 +51,12 @@ func WindowsConsumer(name, pkg string) task.Task {
 				return nil, err
 			}
 			state := filepath.Join(directory, "swiftpm-state")
-			cache := filepath.Join(state, "cache")
+			// SwiftPM locks a cached download with a file in the temporary
+			// directory named by the download's whole path, address and all.
+			// Windows refuses it past 260 characters, which a cache as deep
+			// as the other state here reaches. An application's own cache,
+			// in the account's directory, does not.
+			cache := filepath.Join(directory, "c")
 			staged, err := sdkrepo.Stage(ctx, finished, filepath.Join(directory, "sdk"), cache)
 			if err != nil {
 				return nil, err
