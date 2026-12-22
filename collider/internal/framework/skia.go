@@ -26,10 +26,11 @@ var skiaThirdParty = []string{
 }
 
 // skiaWindowsThirdParty are the third-party libraries of the Windows
-// prebuilt, which reads raw images without the DNG SDK.
+// prebuilt, which reads raw images without the DNG SDK, and draws through
+// Dawn on D3D12 beside Vulkan.
 var skiaWindowsThirdParty = []string{
 	"harfbuzz", "icu", "libpng", "libjpeg", "libjpeg12", "libjpeg16", "libwebp", "libwebp_sse41",
-	"expat", "zlib", "wuffs",
+	"expat", "zlib", "wuffs", "webgpu_dawn",
 }
 
 func libraries(names []string) []string {

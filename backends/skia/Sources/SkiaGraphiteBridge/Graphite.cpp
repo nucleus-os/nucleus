@@ -104,6 +104,10 @@
 #include "src/gpu/vk/VulkanInterface.h"
 #include "src/gpu/vk/vulkanmemoryallocator/VulkanAMDMemoryAllocator.h"
 #endif
+#if defined(_WIN32)
+#include "DawnPriv.hpp"
+#include "include/gpu/graphite/dawn/DawnBackendContext.h"
+#endif
 
 namespace nucleus::skia {
 
@@ -492,6 +496,11 @@ private:
 }  // namespace
 
 struct GraphiteContext::Impl {
+#if defined(_WIN32)
+    // Declared first, so it is destroyed last: the Dawn device outlives the
+    // context.
+    std::shared_ptr<DawnDevice::Impl> dawn;
+#endif
 #if !defined(__APPLE__)
     // Declared first, so it is destroyed last: the device outlives the
     // context, its allocator, and its interface.
@@ -2212,6 +2221,25 @@ GraphiteContext makeGraphiteVulkanContext(
         return GraphiteContext(nullptr);
     }
 
+        return GraphiteContext(std::move(impl));
+    });
+}
+#endif
+
+#if defined(_WIN32)
+GraphiteContext makeGraphiteDawnContext(const DawnDevice &device) noexcept {
+    if (!device.isValid() || device.isLost()) return GraphiteContext(nullptr);
+    return interopOr(GraphiteContext(nullptr), [&] {
+        auto impl = std::make_shared<GraphiteContext::Impl>();
+        impl->dawn = GraphiteInternalAccess::shared(device);
+        skgpu::graphite::DawnBackendContext backend;
+        backend.fInstance = wgpu::Instance(impl->dawn->instance->Get());
+        backend.fDevice = impl->dawn->device;
+        backend.fQueue = impl->dawn->device.GetQueue();
+        skgpu::graphite::ContextOptions options;
+        countOnDemandPipelines(options, *impl);
+        impl->context = skgpu::graphite::ContextFactory::MakeDawn(backend, options);
+        if (!impl->context) return GraphiteContext(nullptr);
         return GraphiteContext(std::move(impl));
     });
 }

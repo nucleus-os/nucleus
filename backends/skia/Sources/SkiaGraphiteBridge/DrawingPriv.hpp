@@ -86,6 +86,9 @@ struct GraphiteInternalAccess final {
     static Surface::Impl *get(const Surface &value) { return value.impl_.get(); }
     static Recording::Impl *get(const Recording &value) { return value.impl_.get(); }
     static Recorder::Impl *get(const Recorder &value) { return value.impl_.get(); }
+#if defined(_WIN32)
+    static std::shared_ptr<DawnDevice::Impl> shared(const DawnDevice &value) { return value.impl_; }
+#endif
 };
 
 }  // namespace nucleus::skia

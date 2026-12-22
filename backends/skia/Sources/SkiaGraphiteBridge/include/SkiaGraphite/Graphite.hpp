@@ -1,5 +1,6 @@
 // SkiaGraphite exposes drawing independently of device creation.
-// The native context factories here support Metal and Vulkan.
+// The native context factories here support Metal, Vulkan and, on Windows,
+// Dawn on D3D12.
 //
 // The surface is concrete typed classes. `sk_sp`, `std::unique_ptr`, Skia templates, and
 // raw graphics headers stay private to the implementation. This header exposes
@@ -863,8 +864,51 @@ private:
     std::shared_ptr<Impl> impl_;
 };
 
-/// The Graphite context bound to a borrowed Swift-owned Vulkan device. Owns the
-/// Skia Vulkan interface/allocator/context; never destroys the Vulkan handles.
+#if defined(_WIN32)
+/// The D3D12 adapter a Dawn device draws on.
+enum class DawnAdapter : int32_t {
+    /// The highest-performance hardware adapter.
+    hardware = 0,
+    /// WARP, the software rasterizer every Windows installation holds.
+    software = 1,
+};
+
+/// A Dawn device on one D3D12 adapter, through which Graphite draws on
+/// D3D12. Its D3D12 device is the one D3D12 drawing beside Graphite
+/// borrows, so the two share resources. Every Graphite context made on it
+/// keeps it alive.
+class DawnDevice {
+public:
+    struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(DawnDevice)
+    explicit DawnDevice(std::shared_ptr<Impl> impl) noexcept;
+    bool isValid() const noexcept;
+    /// The device's `ID3D12Device`, borrowed for as long as this value
+    /// lives.
+    void *d3d12Device() const noexcept;
+    /// Whether the device is lost: the driver lost it, or `loseDevice` did.
+    bool isLost() const noexcept;
+    /// Lose the device as the driver would. A fault fixture calls it;
+    /// nothing else does.
+    void loseDevice() const noexcept;
+    /// The errors Dawn's validation reported since the last call, which no
+    /// error scope caught.
+    std::vector<std::string> takeErrors() const noexcept;
+
+private:
+    friend struct GraphiteInternalAccess;
+    std::shared_ptr<Impl> impl_;
+};
+
+/// Create a Dawn device on `adapter`, with validation, compiling shaders
+/// with FXC: no DXC ships with a Nucleus program. Invalid when the adapter
+/// is absent or Dawn cannot use it.
+DawnDevice makeDawnDevice(DawnAdapter adapter) noexcept;
+#endif
+
+/// The Graphite context bound to a borrowed render device: a Swift-owned
+/// Vulkan device, a Metal device, or on Windows a Dawn device. Owns Skia's
+/// state for the device and never destroys the device.
 class GraphiteContext {
 public:
     struct Impl;
@@ -985,6 +1029,11 @@ GraphiteContext makeGraphiteMetalContext(
 /// is thrown.
 GraphiteContext makeGraphiteVulkanContext(
     const VulkanContextDescriptor &descriptor) noexcept;
+#endif
+#if defined(_WIN32)
+/// Create a Graphite context that draws through `device`, which it keeps
+/// alive. Invalid if creation failed or the device is lost.
+GraphiteContext makeGraphiteDawnContext(const DawnDevice &device) noexcept;
 #endif
 
 #undef NUCLEUS_SKIA_OWNED_VALUE
