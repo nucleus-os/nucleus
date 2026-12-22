@@ -29,11 +29,11 @@ import (
 // extracted on the host that holds them. A role installed on the host
 // never counted against the budget, and a tree every build reads is never
 // the least recently used, so without that share the trees would take it
-// from the products.
-const Budget int64 = 32<<30 + environments
+// from the products. The Android emulator has a share for the same reason.
+const Budget int64 = 32<<30 + environments + emulator
 
 // Sections are the cache's content stores.
-var Sections = []string{"downloads", "environments", "git", "module-cache", "products", "results", "swift-android-sdk"}
+var Sections = []string{"android-tools", "downloads", "environments", "git", "module-cache", "products", "results", "swift-android-sdk"}
 
 // lockSuffix names an entry's lock file. The file lasts as long as the entry,
 // its staging or a holder does: whoever holds it alone and finds neither

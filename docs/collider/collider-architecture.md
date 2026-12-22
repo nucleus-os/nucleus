@@ -1050,10 +1050,12 @@ again. The results follow the same budget as the payloads they name.
 
 After every command that
 fills the cache, idle entries are reclaimed least recently used first toward
-a 32 GiB budget. A Linux host's budget is 10 GiB larger, the size of the
-environment's trees extracted: a role installed on the host never counted
-against it, and a tree every build reads is never the least recently used,
-so the trees would otherwise take their room from the products. An
+a 32 GiB budget. A Linux host's budget is 20 GiB larger. Half is the size
+of the environment's trees extracted: a role installed on the host never
+counted against it, and a tree every build reads is never the least
+recently used, so the trees would otherwise take their room from the
+products. The other half holds the Android emulator and its system image,
+which every checkout's emulator lanes share. An
 assembled tree's fetched files leave the downloads at once, since the tree
 holds their bytes. There is no `clean`: `collider cache usage` lists the
 entries, and `collider cache prune` reclaims on request, toward that budget

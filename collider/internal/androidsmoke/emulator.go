@@ -111,7 +111,10 @@ func boot(ctx context.Context, dir, apk string, verify func(context.Context, gue
 	} else {
 		f.Close()
 	}
-	store := cache.At(filepath.Join(filepath.Dir(filepath.Dir(dir)), "android-tools"))
+	store, err := cache.Open("android-tools")
+	if err != nil {
+		return err
+	}
 	return androiddevice.WithSDK(ctx, dir, store, tools, acquire.Fetch, func(sdk string) error {
 		ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 		defer cancel()
