@@ -1,19 +1,21 @@
 //
 // The display devices of the session's seat, and the GPUs that render for
-// them, as they come, change and go. A device is open while a display is
-// connected to it, and a GPU other than the primary one renders while a
-// device it draws for is open, so a GPU none of whose displays is connected
-// is not kept awake by the session. udev names the device a hotplug
-// concerns, and the probe reads that device's connectors on a thread of its
-// own: a driver may take a long time to read a display, as nvidia-drm's
-// firmware path did for up to about 110 ms, and neither the main thread nor
-// any display's own waits for it.
+// them, as they come, change and go. A device is open while it shows a
+// display, and a GPU other than the primary one renders while a device it
+// draws for is open, so a GPU none of whose displays shows, because none is
+// connected or the desktop turned them off, is not kept awake by the
+// session. A closed device keeps what it offered when last read, so its
+// displays are still proposed, and showing one opens it. udev names the
+// device a hotplug concerns, and the probe reads that device's connectors on
+// a thread of its own: a driver may take a long time to read a display, as
+// nvidia-drm's firmware path did for up to about 110 ms, and neither the main
+// thread nor any display's own waits for it.
 
 import Drm
 import Glibc
 
 /// A display device of the session's seat, open or not.
-struct SeatDisplay: Sendable, Equatable {
+struct SeatDisplay: Sendable {
     /// Its primary node.
     let path: String
     /// The render node of the GPU that renders for it.
@@ -21,6 +23,18 @@ struct SeatDisplay: Sendable, Equatable {
     /// udev reported a hotplug of it, or the session resumed, since it was
     /// last read.
     var isStale: Bool
+    /// What it offered when last read while closed, or when it closed: its
+    /// pipelines and the displays connected to it. Nil while it is open, and
+    /// when it could not be read.
+    var inventory: DrmTopologyInventory?
+    /// What the pending proposal planned for it while closed.
+    var pendingTopology: (inventory: DrmTopologyInventory, result: DrmTopologyPlanningResult)?
+
+    init(path: String, renderPath: String, isStale: Bool) {
+        self.path = path
+        self.renderPath = renderPath
+        self.isStale = isStale
+    }
 }
 
 /// A display device of the session's seat that bring-up left closed.
@@ -185,8 +199,8 @@ extension DRMScanoutPresenter {
     // MARK: - Reading
 
     /// Read every display device of the seat that changed since it was last
-    /// read. A closed one is opened to read it and shown if a display is
-    /// connected to it; otherwise it closes again.
+    /// read. A closed one is opened to read it and closes again: showing one
+    /// of its displays opens it.
     func readStaleDisplays() async {
         let stale = seatDisplays.filter(\.isStale)
         for index in seatDisplays.indices { seatDisplays[index].isStale = false }
@@ -211,45 +225,81 @@ extension DRMScanoutPresenter {
                 }
                 displays[place]?.inventory = inventory
             } else {
-                await openIfShowing(entry)
+                await readClosed(entry)
             }
         }
     }
 
-    /// Open the closed display device `entry` names and show it if a display
-    /// is connected to it, starting a renderer on its GPU when none runs.
-    private func openIfShowing(_ entry: SeatDisplay) async {
+    /// Read the closed display device `entry` names: open its node, read what
+    /// it offers and close it again. The displays connected to it are
+    /// proposed from what it offered, and showing one opens it.
+    private func readClosed(_ entry: SeatDisplay) async {
+        let descriptor = openNode(entry.path)
+        var inventory: DrmTopologyInventory?
+        if descriptor >= 0 {
+            let device = DrmDeviceLifetime(adopting: descriptor, close: closeNode)
+            inventory = await prober.run { $0.read(device) } ?? nil
+            if inventory == nil {
+                rendererDrmLog.error("display device \(entry.path) could not be read")
+            }
+        } else {
+            rendererDrmLog.error(
+                "display device \(entry.path) could not be opened through the seat")
+        }
+        guard let index = seatDisplays.firstIndex(where: { $0.path == entry.path }) else {
+            return
+        }
+        guard state.admitsChanges else {
+            markStale(entry.path)
+            return
+        }
+        seatDisplays[index].inventory = inventory
+        if inventory?.connectors.isEmpty == false, places[entry.path] == nil {
+            places[entry.path] = places.count
+        }
+    }
+
+    /// Open the closed display device at `place` to show a display of it,
+    /// which the pending proposal `generation` planned, and start a renderer
+    /// on its GPU when none runs.
+    func show(_ place: Int, for generation: UInt64) async throws(OutputAttachFailure) {
+        guard state.admitsChanges else { throw .backendInactive }
+        guard
+            let index = seatDisplays.firstIndex(where: { places[$0.path] == place }),
+            let pending = seatDisplays[index].pendingTopology,
+            pending.result.snapshot.generation == generation
+        else { throw .staleProposal }
+        let entry = seatDisplays[index]
         let descriptor = openNode(entry.path)
         guard descriptor >= 0 else {
             rendererDrmLog.error(
                 "display device \(entry.path) could not be opened through the seat")
-            return
+            throw .displayUnavailable
         }
         let device = DrmDeviceLifetime(adopting: descriptor, close: closeNode)
-        guard let inventory = await prober.run({ $0.read(device) }) ?? nil else {
-            rendererDrmLog.error("display device \(entry.path) could not be read; it stays closed")
-            return
-        }
-        guard !inventory.connectors.isEmpty else {
-            rendererDrmLog.info("display device \(entry.path) shows no display; it stays closed")
-            return
-        }
-        guard state.admitsChanges, seatDisplays.contains(where: { $0.path == entry.path }) else {
-            markStale(entry.path)
-            return
+        // The client capabilities belong to the open file, so the one the
+        // device was read through took them with it.
+        guard DrmCapabilities.enableAtomicModesetting(fd: device.fileDescriptor) else {
+            rendererDrmLog.error("display device \(entry.path) refused atomic modesetting")
+            throw .displayUnavailable
         }
         var running = rendererPlace(rendering: entry.renderPath)
         if running == nil { running = await joinRenderer(entry.renderPath) }
         guard let renderer = running else {
-            // The next reconcile tries again once the session resumed.
-            if !state.admitsChanges { markStale(entry.path) }
-            return
+            throw state.admitsChanges ? .displayUnavailable : .backendInactive
         }
         do {
-            try await join(device, path: entry.path, renderer: renderer, inventory: inventory)
+            try await join(
+                device, path: entry.path, renderer: renderer, inventory: pending.inventory)
         } catch {
             rendererDrmLog.error("display device \(entry.path) could not be shown: \(error)")
             await releaseIfIdle(renderer)
+            throw .displayUnavailable
+        }
+        displays[place]?.pendingTopology = pending
+        if let index = seatDisplays.firstIndex(where: { $0.path == entry.path }) {
+            seatDisplays[index].inventory = nil
+            seatDisplays[index].pendingTopology = nil
         }
     }
 
@@ -335,13 +385,14 @@ extension DRMScanoutPresenter {
                 + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
     }
 
-    /// Close every open display device that is gone or that no display is
-    /// connected to any more, once it shows no output. A device that came
-    /// back meanwhile is read in another reconcile.
+    /// Close every open display device that shows no output: one that is
+    /// gone, one no display is connected to any more, and one whose displays
+    /// the desktop turned off. One whose displays are still connected keeps
+    /// what it offered, so they are still proposed. A device that came back
+    /// meanwhile is read in another reconcile.
     package func closeEmptyDisplays() async {
-        let leaving = displays.filter { place, presented in
-            (presented.isGone || presented.inventory?.connectors.isEmpty == true)
-                && !outputs.keys.contains { DeviceConnector(outputID: $0).device == place }
+        let leaving = displays.filter { place, _ in
+            !outputs.keys.contains { DeviceConnector(outputID: $0).device == place }
         }
         for place in leaving.keys.sorted() { await leave(place) }
         if !leaving.isEmpty, seatDisplays.contains(where: \.isStale) { onDevicesChanged?() }
@@ -357,6 +408,11 @@ extension DRMScanoutPresenter {
         // A GPU that is gone finishes nothing more.
         if !renderer.isGone { _ = await renderer.owner.run { $0.leave(place) } }
         await presented.display.end()
+        if !presented.isGone,
+            let index = seatDisplays.firstIndex(where: { $0.path == presented.path })
+        {
+            seatDisplays[index].inventory = presented.inventory
+        }
         rendererDrmLog.info("display device \(presented.path) closed")
         await releaseIfIdle(presented.renderer)
     }

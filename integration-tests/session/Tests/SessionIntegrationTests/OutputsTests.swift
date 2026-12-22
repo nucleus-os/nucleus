@@ -311,6 +311,63 @@ extension SessionTests {
             }
         }
 
+        /// The configuration of `twoDevices`, with the second device's
+        /// displays off.
+        private static let secondDeviceOff = """
+            {"config_version": 1,
+             "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}},
+             "outputs": [
+                {"name": "@CONNECTOR-1@", "position": {"x": 0, "y": 0}},
+                {"name": "@CONNECTOR-2@", "enabled": false},
+                {"name": "@CONNECTOR-3@", "enabled": false}
+             ]}
+            """
+
+        /// A display device is open only while it shows a display: one whose
+        /// displays are all off closes its node though they stay connected and
+        /// listed, and another display connecting to it, also off, is read
+        /// and listed but leaves it closed.
+        @Test func aDisplayDeviceWhoseDisplaysAreOffClosesItsNode() async throws {
+            try await TestSession.run(
+                connectors: 1, secondDeviceConnectors: 2, configuration: Self.secondDeviceOff,
+                unplugged: [2]
+            ) { session in
+                let names = session.connectorNames
+                try #require(names.count == 3 && session.displayNodes.count == 2)
+                let node = session.displayNodes[1]
+                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                @MainActor func open() -> Bool {
+                    TestSession.holders(of: node).contains { $0.hasPrefix("\(compositor) ") }
+                }
+                let listed = try await Self.awaitOutputs(Array(names.prefix(2)), in: session)
+                let lit = listed.filter(\.enabled)
+                try #require(lit.map(\.name) == [names[0]])
+                let deadline = Date().addingTimeInterval(10)
+                while open(), Date() < deadline {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                #expect(!open(), "a display device whose displays are off is open")
+
+                let before = try #require(
+                    try session.frames().first { $0.output == lit[0].id }
+                ).presentedFrames
+                try await session.plug(connector: 2)
+                // The hotplug is read through a node opened for it alone.
+                let replugged = try await Self.awaitOutputs(names, in: session)
+                #expect(replugged.filter(\.enabled).map(\.name) == [names[0]])
+                let settled = Date().addingTimeInterval(10)
+                while open(), Date() < settled {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                #expect(!open(), "a display that connected off opened its device")
+                for _ in 0..<4 {
+                    session.pointer.move(dx: 8, dy: 8)
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                try await Self.awaitPresented(lit[0], since: before, in: session)
+            }
+        }
+
         // MARK: Helpers
 
         /// Wait up to 10 s for the session's outputs to be those named.

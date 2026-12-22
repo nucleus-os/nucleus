@@ -643,12 +643,27 @@ connected display stays idle, and the log names it. For vkms, also
 record the host desktop's GPU and activity. Both workloads can compete
 for the same link even on separate seats.
 
-[Multi-GPU sessions](multi-gpu-session-plan.md#testing-without-a-laptop)
-check their correctness on vkms, fixtures and a second GPU with a monitor
-or display emulator plug. These cases stay open until hardware runs them:
+Multi-GPU sessions check their correctness without a laptop, from four
+kinds of evidence. A virtual or emulated display judges correctness
+only; measure on the physical displays each GPU drives.
 
-- On a hybrid laptop, the discrete GPU suspends once its last display
-  leaves and wakes for a hotplug on its port, which it hears while asleep.
+| Evidence | Stands in for |
+| --- | --- |
+| Synthetic device lists in `DisplayTopologyTests` | Every placement of displays on GPUs, for discovery and its refusals |
+| vkms devices in the KMS tier | A display device without a GPU, such as a dock, its connectors arriving and leaving, and a device closing while its displays are off |
+| Two Vulkan devices on one GPU in the `gpu-drm` lane's `TwoRendererTests`, one narrowed to linear layouts and reached through another path | Two GPUs that share only buffers, one refusing the other's tiled layouts as a discrete GPU refuses an integrated GPU's, and a GPU that leaves, is lost, sleeps or arrives |
+| Output topology fixtures with an `eDP-1` output | The panel under a lid, which vkms cannot name |
+
+These cases stay open until hardware runs them:
+
+- With a display emulator plug on a second GPU, pulling it leaves no
+  compositor descriptor on that GPU's nodes, and plugging it back lights
+  the display while every output animates. Open descriptors and GPU
+  memory return to their baseline.
+- On a hybrid laptop, the discrete GPU's `power/runtime_status` reaches
+  `suspended` once its last display leaves or the lid turns its panel
+  off, and a display connecting wakes it. Record whether its driver
+  reports a hotplug while asleep, and what staying awake for it costs.
 - An integrated GPU of another vendor renders the panel while the
   discrete GPU drives an external monitor. Windows and games rendering
   on either GPU move between them without going blank.
@@ -662,7 +677,8 @@ or display emulator plug. These cases stay open until hardware runs them:
   most one image, and steady state carries none and refuses no import.
   Measure the client's added copy and the carried image's delay on both
   displays.
-- An external GPU leaves and returns while the other outputs present.
+- An external GPU leaves and returns while every output animates. The
+  other outputs miss no flip the removal causes.
 
 ## Evidence record
 
@@ -809,6 +825,35 @@ deadline misses across the fullscreen transitions and none during the
 measured steady or changing workloads. No feedback was discarded.
 The original desktop resumed at 120 Hz. The unit again exited 143 on
 stop and no test login remained.
+
+### Multi-GPU sessions without a second display on 2026-12-21
+
+The RTX 4090 ran NVIDIA 620.73.04 on Linux 7.3.0-15-generic, and the
+second GPU drove no display. Every run judged correctness only.
+
+- `gpu-drm` run `20261222T003013.304Z-4158272664` passed its 104 tests.
+  In the two-renderer fixture, a GPU whose last display leaves releases
+  its renderer and the other keeps presenting. A lost GPU's imports are
+  dropped without waiting for it, and every buffer goes back to its
+  client. A GPU that arrives is read and proposed without opening, and
+  its renderer joins once a display of it is shown, receiving the
+  newest SHM image. Turning off the only display of a GPU closes its
+  device and releases it, and turning it on reopens the device in the
+  place it had. Neither renderer reported a Vulkan validation error.
+- The KMS tier's run `20261222T003229.293Z-3438741327` passed 98 of its
+  99 tests. A vkms device whose connectors start disconnected lights when
+  one connects. It closes its node when the last one leaves, and reopens
+  it at the next connection. Two vkms devices present independently. The
+  new test expected a display that is off to go unlisted; corrected, it
+  passed in run `20261222T003950.718Z-3558408753`. A device whose displays
+  are all off closes its node, and one connecting to it while off is read
+  through a node opened for that read alone.
+- Output topology fixtures in run `20261222T002954.060Z-2648955475`
+  close the lid over an `eDP-1` panel. The panel turns off and its
+  windows move while an external display shows, and a display tool
+  cannot turn it back on. With no other display the panel stays on.
+  Opening the lid restores the panel at its home. Seat input reports a
+  lid closed from either of two switches until both open or go.
 
 ## Cursor and presentation independence
 

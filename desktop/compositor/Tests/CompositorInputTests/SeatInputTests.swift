@@ -334,6 +334,43 @@ private final class RecordingRouting: InputRouting {
         #expect(routing.delivered == [.keyDown, .keyUp])
     }
 
+    /// The lid is closed while any lid switch reports closed, and opens when
+    /// the last one opens or goes. A pause forgets it, since libinput reports
+    /// a closed lid again when it adds the device anew and nothing for an
+    /// open one.
+    @Test func followsTheLidSwitches() {
+        let routing = RecordingRouting()
+        let seat = SeatInput(routing: routing, limits: limits)
+        var heard: [Bool] = []
+        seat.onLidChanged = { heard.append($0) }
+        let source = ScriptedSource()
+        let lid = InputDeviceID(rawValue: 4)
+        let dockLid = InputDeviceID(rawValue: 5)
+        source.device = lid
+        source.pending = [added([]), .lid(closed: true), .lid(closed: true)]
+        while seat.serve(source) {}
+        #expect(seat.lidClosed)
+        source.device = dockLid
+        source.pending = [added([]), .lid(closed: true)]
+        while seat.serve(source) {}
+        source.device = lid
+        source.pending = [.lid(closed: false)]
+        while seat.serve(source) {}
+        #expect(seat.lidClosed)
+        source.device = dockLid
+        source.pending = [.removed]
+        while seat.serve(source) {}
+        #expect(!seat.lidClosed)
+
+        source.device = lid
+        source.pending = [.lid(closed: true)]
+        while seat.serve(source) {}
+        seat.forgetDevices()
+        #expect(!seat.lidClosed)
+        #expect(heard == [true, false, true, false])
+        #expect(routing.delivered.isEmpty)
+    }
+
     @Test func stopsServingOnceTheSessionExits() {
         let routing = RecordingRouting()
         routing.exitOn = .keyDown

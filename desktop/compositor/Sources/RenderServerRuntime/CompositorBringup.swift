@@ -52,7 +52,8 @@ extension CompositorRuntime {
         // ── libseat session + DRM primary node (Swift-owned) ──────────────
         guard
             desktop.wayland.openSeat(
-                configuration.seat, configuration: sessionConfiguration.input)
+                configuration.seat, configuration: sessionConfiguration.input,
+                onLidChanged: { [weak self] in self?.lidChanged(closed: $0) })
         else {
             logRuntime("session: failed to open Swift-owned seat")
             return false

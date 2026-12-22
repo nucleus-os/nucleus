@@ -355,7 +355,7 @@ clients. Both hosts' descriptors record this change, and their NucleusUI
 declarations match. On 2026-12-19 the macOS release check, package and
 staged consumer passed against them.
 
-[Multi-GPU sessions Phase 1](../desktop/compositor/multi-gpu-session-plan.md#phase-1--describe-every-display-device-the-seat-offers)
+Resolving the seat's [display topology](nucleus-runtime-architecture.md#devices-and-seats)
 replaces `SessionConfiguration.displayDevicePath` with the list
 `displayDevicePaths`, in the property and the initializer's label. Only
 the Linux descriptors change, since `NucleusSessionProtocol` is Linux's

@@ -118,22 +118,20 @@ import Testing
         }
         let first = DisplayGPU(renderPath: renderNode, displays: [try open(laneNode)])
         let gpus: [DisplayGPU]
-        let seat: SeatDisplays
+        var closed: [ClosedDisplay] = []
         if secondArrives {
             gpus = [first]
-            seat = SeatDisplays(
-                name: "seat0",
-                closed: [
-                    ClosedDisplay(
-                        path: secondCard, renderPath: secondRender, mayShowDisplays: false)
-                ],
-                open: { path in path.withCString { unsafe Glibc.open($0, O_RDWR | O_CLOEXEC) } })
+            closed = [
+                ClosedDisplay(path: secondCard, renderPath: secondRender, mayShowDisplays: false)
+            ]
         } else {
             var narrowed = DisplayGPU(renderPath: secondRender, displays: [try open(secondCard)])
             narrowed.samplesLinearOnly = true
             gpus = [first, narrowed]
-            seat = SeatDisplays(name: "seat0")
         }
+        let seat = SeatDisplays(
+            name: "seat0", closed: closed,
+            open: { path in path.withCString { unsafe Glibc.open($0, O_RDWR | O_CLOEXEC) } })
         let resourceHost = SwiftResourceHost()
         let presenter = try await DRMScanoutPresenter.create(
             gpus: gpus, seat: seat, enableValidation: true, resourceHost: resourceHost,
@@ -221,14 +219,15 @@ import Testing
     }
 
     /// Reconcile as the desktop does once a device changed: read the
-    /// devices, retire the outputs the proposal lacks, apply `kept` and
-    /// close the display devices left empty.
+    /// devices, retire every output but `kept`, whether it left or the
+    /// desktop turns it off, apply `kept` and close the display devices left
+    /// empty.
     private func reconcile(_ fixture: Fixture, keeping kept: [ConnectedOutput]) async throws {
         let proposal = try require(
             await fixture.presenter.proposeTopology(), "the displays proposed no topology")
-        let present = Set(proposal.outputs.map(\.id))
-        let gone = Set(fixture.presenter.bindingGenerations.keys).subtracting(present)
-        #expect(await fixture.presenter.retireOutputs(gone) == .complete)
+        let retiring = Set(fixture.presenter.bindingGenerations.keys)
+            .subtracting(kept.map(\.id))
+        #expect(await fixture.presenter.retireOutputs(retiring) == .complete)
         fixture.presenter.commitTopology(
             generation: proposal.generation, appliedOutputIDs: Set(kept.map(\.id)))
         await fixture.presenter.closeEmptyDisplays()
@@ -715,6 +714,49 @@ import Testing
         }
     }
 
+    /// A display device is open only while it shows a display: turning off
+    /// the last display a GPU shows closes its device and releases the GPU,
+    /// as a lid closing over its panel does, though the display stays
+    /// connected and proposed. Turning it on opens the device again under
+    /// its own output ID, and the GPU joins once more.
+    @Test func gpuDRM_aGPUWhoseDisplaysAreOffSleeps() async throws {
+        try await withFixture { fixture in
+            var joined: [Int] = []
+            var left: [Int] = []
+            fixture.presenter.onRendererJoined = { place in
+                joined.append(place)
+                fixture.service.rendererJoined(place)
+            }
+            fixture.presenter.onRendererLeft = { left.append($0) }
+            let first = fixture.outputs[0]
+            let second = fixture.outputs[1]
+            try draw(fixture)
+
+            try await reconcile(fixture, keeping: [first])
+            #expect(fixture.presenter.displays.keys.sorted() == [0])
+            #expect(left == [1])
+            #expect(fixture.presenter.renderDevices.keys.sorted() == [0])
+            try draw(fixture, outputs: [first])
+
+            let proposal = try require(
+                await fixture.presenter.proposeTopology(), "the displays proposed no topology")
+            let off = try require(
+                proposal.outputs.first { $0.id == second.id }, "the display that is off left")
+            #expect(!off.driven)
+            #expect(fixture.presenter.displays.keys.sorted() == [0])
+            try await fixture.presenter.attach(
+                off, Self.attachment(of: off, at: Double(fixture.boundary)))
+            fixture.presenter.commitTopology(
+                generation: proposal.generation, appliedOutputIDs: [first.id, second.id])
+            await fixture.presenter.closeEmptyDisplays()
+            #expect(joined == [2])
+            #expect(fixture.presenter.rendererPlace(of: second.id) == 2)
+            #expect(fixture.presenter.renderDevices.keys.sorted() == [0, 2])
+            try draw(fixture)
+            #expect(fixture.service.failure == nil)
+        }
+    }
+
     /// A GPU that goes takes its displays with it. The desktop asks its
     /// renderer nothing more, and the renderer leaves once its display
     /// device closed, without waiting for the GPU, while the other GPU's
@@ -750,11 +792,11 @@ import Testing
     }
 
     /// A GPU that arrives joins without disturbing the output that runs: a
-    /// display connecting to its display device opens the device and starts
-    /// its renderer, which every request of the desktop reaches from then
-    /// on. It holds nothing a client committed before, so the desktop
-    /// replays it the surface's newest SHM image, which it uploads once its
-    /// output shows the surface.
+    /// display connecting to its display device is read and proposed, and
+    /// showing it opens the device and starts its renderer, which every
+    /// request of the desktop reaches from then on. It holds nothing a client
+    /// committed before, so the desktop replays it the surface's newest SHM
+    /// image, which it uploads once its output shows the surface.
     @Test func gpuDRM_aGPUThatArrivesJoinsWithoutDisturbingTheOther() async throws {
         try await withFixture(secondArrives: true) { fixture in
             var joined: [Int] = []
@@ -772,13 +814,17 @@ import Testing
             #expect(fixture.presenter.hear([connected]))
             let proposal = try require(
                 await fixture.presenter.proposeTopology(), "the displays proposed no topology")
-            #expect(joined == [1])
-            #expect(fixture.presenter.renderDevices.keys.sorted() == [0, 1])
+            // Reading it opened nothing.
+            #expect(joined.isEmpty)
+            #expect(fixture.presenter.displays.keys.sorted() == [0])
             let arrived = try require(
                 proposal.outputs.first { DeviceConnector(outputID: $0.id).device == 1 },
                 "the arriving display device has no output")
+            #expect(!arrived.driven)
             try await fixture.presenter.attach(
                 arrived, Self.attachment(of: arrived, at: Double(fixture.boundary)))
+            #expect(joined == [1])
+            #expect(fixture.presenter.renderDevices.keys.sorted() == [0, 1])
             fixture.presenter.commitTopology(
                 generation: proposal.generation, appliedOutputIDs: [running.id, arrived.id])
             await fixture.presenter.closeEmptyDisplays()

@@ -115,6 +115,8 @@ package final class OutputTopology {
     /// A change ended, perhaps long after whatever asked for it: the outputs
     /// it held back can take frames.
     package var onChangeEnded: (() -> Void)?
+    /// Whether the seat's lid is closed, which the next reconcile applies.
+    package var lidClosed = false
 
     init(
         defaultScale: Double,
@@ -189,7 +191,18 @@ package final class OutputTopology {
                 enabled.remove(request.outputID)
             }
         }
-        return enabled.isEmpty && !records.isEmpty ? .lastEnabledOutput : nil
+        if enabled.isEmpty && !records.isEmpty { return .lastEnabledOutput }
+        func isPanel(_ id: DisplayID) -> Bool {
+            records[id].map { Self.isInternalPanel($0.hardware) } ?? false
+        }
+        if lidClosed, enabled.contains(where: { !isPanel($0) }),
+            requests.contains(where: {
+                $0.enabled && isPanel($0.outputID) && records[$0.outputID]?.state.enabled == false
+            })
+        {
+            return .lidClosed
+        }
+        return nil
     }
 
     // MARK: One change at a time
@@ -569,7 +582,10 @@ package final class OutputTopology {
 
     /// What each connected output should be: a display tool's change, else
     /// the configuration file, else the session defaults and the output's
-    /// home. The last enabled output stays enabled.
+    /// home. A closed lid turns the internal panels off while another output
+    /// shows, which outranks a display tool, since nothing on a closed panel
+    /// can be seen; with no other output, the lid is logind's to act on. The
+    /// last enabled output stays enabled.
     private func desiredStates(for outputs: [ConnectedOutput]) -> [DisplayID: Desired] {
         var desired: [DisplayID: Desired] = [:]
         for output in outputs {
@@ -590,6 +606,15 @@ package final class OutputTopology {
                 hdrSDRWhite: configured?.hdr == true
                     ? configured?.sdrWhite ?? OutputConfig.defaultSDRWhite : nil)
         }
+        let panels = outputs.filter(Self.isInternalPanel)
+        if lidClosed, !panels.isEmpty,
+            outputs.contains(where: { !Self.isInternalPanel($0) && desired[$0.id]!.enabled })
+        {
+            for panel in panels { desired[panel.id]?.enabled = false }
+            if panels.contains(where: { records[$0.id]?.isShown == true }) {
+                logRuntime("output topology: the lid closed; turning the internal panels off")
+            }
+        }
         if !outputs.isEmpty, !desired.values.contains(where: \.enabled) {
             let kept =
                 records.values.first(where: \.state.enabled)?.state.id
@@ -598,6 +623,12 @@ package final class OutputTopology {
             logRuntime("output topology: keeping output \(kept) enabled; it is the last one")
         }
         return desired
+    }
+
+    /// Whether `output` is a laptop's built-in panel, which its lid covers:
+    /// an eDP, LVDS or DSI connector.
+    static func isInternalPanel(_ output: ConnectedOutput) -> Bool {
+        ["eDP-", "LVDS-", "DSI-"].contains { output.name.hasPrefix($0) }
     }
 
     /// The timing `output` runs at when asked for `requested`: its preferred

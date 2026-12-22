@@ -340,6 +340,9 @@ private let dp1 = VirtualOutputBackend.Output(
     id: 1, name: "DP-1", pixelWidth: 2560, pixelHeight: 1440)
 private let hdmi = VirtualOutputBackend.Output(
     id: 2, name: "HDMI-A-1", pixelWidth: 1920, pixelHeight: 1080)
+/// A laptop's built-in panel.
+private let panel = VirtualOutputBackend.Output(
+    id: 3, name: "eDP-1", pixelWidth: 1920, pixelHeight: 1200)
 
 /// One value per output: configuration, display tools, and hotplug all
 /// change an output through its `OutputState`, and everything that shows it
@@ -550,6 +553,63 @@ private let hdmi = VirtualOutputBackend.Output(
         #expect(topology.policy.outputsWillRemove == [2])
         #expect(window.currentOutputID == 1)
         #expect(topology.owner.states.map(\.id) == [1])
+    }
+
+    /// Closing the lid while another display shows turns the internal panel
+    /// off and moves its windows, and a display tool cannot turn it back on
+    /// under the lid. Opening the lid restores it where it was.
+    @Test func aClosedLidTurnsThePanelOffWhileAnotherDisplayShows() async {
+        let topology = Topology()
+        topology.backend.connect(panel)
+        topology.backend.connect(hdmi)
+        #expect(await topology.owner.adoptConfiguration([]))
+        let homes = [2, 3].map { topology.display($0)?.logicalRect.x }
+        let window = topology.server.createWindow(source: .xdg)
+        window.currentOutputID = 3
+        window.preferredOutputID = 3
+
+        topology.owner.lidClosed = true
+        #expect(await topology.owner.reconcile())
+        #expect(topology.displayIDs == [2])
+        #expect(topology.backend.appliedOutputIDs == [2])
+        #expect(topology.state(3)?.enabled == false)
+        #expect(topology.owner.states.map(\.id) == [2, 3])
+        #expect(topology.policy.outputsWillRemove == [3])
+        #expect(window.currentOutputID == 2)
+        #expect(topology.owner.rejection([request(3)]) == .lidClosed)
+        #expect(await topology.owner.apply([request(3)]) == .failed)
+        #expect(topology.displayIDs == [2])
+
+        topology.owner.lidClosed = false
+        #expect(await topology.owner.reconcile())
+        #expect(topology.displayIDs == [2, 3])
+        #expect(topology.state(3)?.enabled == true)
+        #expect([2, 3].map { topology.display($0)?.logicalRect.x } == homes)
+    }
+
+    /// With no other display, the lid is logind's: the panel stays on under
+    /// a closed lid, turns off once a display connects and turns on again
+    /// once that display leaves.
+    @Test func aClosedLidLeavesThePanelOnWithNoOtherDisplay() async {
+        let topology = Topology()
+        topology.backend.connect(panel)
+        topology.owner.lidClosed = true
+        #expect(await topology.owner.adoptConfiguration([]))
+        #expect(topology.displayIDs == [3])
+
+        topology.backend.connect(hdmi)
+        #expect(await topology.owner.reconcile())
+        #expect(topology.displayIDs == [2])
+        #expect(topology.state(3)?.enabled == false)
+
+        // A display tool may turn the other display off, which brings the
+        // panel back rather than leaving nothing on.
+        #expect(topology.owner.rejection([request(2, enabled: false), request(3)]) == nil)
+
+        topology.backend.disconnect(2)
+        #expect(await topology.owner.reconcile())
+        #expect(topology.displayIDs == [3])
+        #expect(topology.state(3)?.enabled == true)
     }
 
     @Test func anOutputThatFailsToAttachIsListedDisabledWithItsReason() async {

@@ -250,7 +250,7 @@ enum InputEventNormalize {
                     kind: .touchFrame, snapshot: snapshot, timestampNs: time,
                     x: snapshot.cursorX, y: snapshot.cursorY))
 
-        case .added, .removed, .gesture, .tablet:
+        case .added, .removed, .gesture, .tablet, .lid:
             break
         }
         return batch

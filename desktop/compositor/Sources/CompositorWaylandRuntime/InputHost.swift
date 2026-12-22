@@ -63,9 +63,11 @@ extension WaylandRuntime {
     /// Open the udev seat `seatName` and wait until it is active: libinput
     /// takes that seat's input devices, and display devices open through it.
     /// `limits` bound the input queue and what each turn of the loop serves.
+    /// `onLidChanged` hears whether a lid of the seat is closed change.
     package func openSeat(
         _ seatName: String, configuration: InputConfig = .defaults,
-        limits: InputServiceLimits = .standard
+        limits: InputServiceLimits = .standard,
+        onLidChanged: (@MainActor (Bool) -> Void)? = nil
     ) -> Bool {
         guard host.input != nil || configureInput(configuration),
             let dispatch = host.input,
@@ -73,6 +75,7 @@ extension WaylandRuntime {
                 seatName: seatName, dispatch: dispatch, configuration: configuration,
                 limits: limits)
         else { return false }
+        inputHost.onLidChanged = onLidChanged
         host.attach(inputHost: inputHost)
         inputHost.waitForActivation()
         return inputHost.active

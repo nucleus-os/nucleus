@@ -63,6 +63,14 @@ package final class InputHost {
 
     package var deviceOperations: SeatDeviceOperations { SeatDeviceOperations(seat: seat) }
 
+    /// Hears whether a lid of the seat is closed change, in the turn that
+    /// read the switch. A lid closed when its device arrives reports so, and
+    /// one that opens or goes no longer counts.
+    package var onLidChanged: (@MainActor (Bool) -> Void)? {
+        get { seatInput.onLidChanged }
+        set { seatInput.onLidChanged = newValue }
+    }
+
     private init(
         seat: SeatSession,
         seatName: String,

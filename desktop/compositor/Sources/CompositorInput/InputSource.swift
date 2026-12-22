@@ -117,6 +117,15 @@ import NucleusDiagnostics
         {
             return record(device.id, timestampNs: sample.timestampNs, .tablet(sample))
         }
+        if type == LIBINPUT_EVENT_SWITCH_TOGGLE,
+            let toggle = unsafe libinput_event_get_switch_event(event),
+            unsafe libinput_event_switch_get_switch(toggle) == LIBINPUT_SWITCH_LID
+        {
+            let closed = unsafe libinput_event_switch_get_switch_state(toggle)
+            return record(
+                device.id, timestampNs: unsafe libinput_event_switch_get_time_usec(toggle) &* 1_000,
+                .lid(closed: closed == LIBINPUT_SWITCH_STATE_ON))
+        }
         return nil
     }
 

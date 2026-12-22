@@ -70,6 +70,9 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
     case transformUnsupported
     case lastEnabledOutput
     case unknownHead
+    /// An internal panel was asked to turn on under a closed lid while
+    /// another output shows.
+    case lidClosed
 
     package var reason: String {
         switch self {
@@ -81,6 +84,8 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
             "the last enabled output cannot be disabled"
         case .unknownHead:
             "head is no longer attached"
+        case .lidClosed:
+            "the lid is closed over the internal panel"
         }
     }
 }

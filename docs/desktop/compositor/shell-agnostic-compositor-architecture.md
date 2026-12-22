@@ -181,7 +181,16 @@ owns the per-window relay and its first consumer.
   profile is a configuration error naming the file, and the output keeps its EDID's
   state. An output's home is
   fixed when it first joins and a replug returns there. A request that would disable every
-  output, or names an unknown head, is refused.
+  output, names an unknown head, or turns on an internal panel under a closed lid while
+  another output shows, is refused.
+- **The lid.** The seat's [lid switch](../../../desktop/compositor/Sources/CompositorInput/SeatInput.swift)
+  outranks every other source. While a lid is closed and an output other than an internal
+  panel, an eDP, LVDS or DSI connector, is to show, the internal panels are off and their
+  windows move as from a removed output. With no other output the panel stays on, and
+  logind acts on the lid. Opening it restores the panels at their homes. A lid counts as
+  closed from libinput's report, which comes as its device arrives, until it opens or its
+  device goes, and a paused session applies a change with its resume. A panel that was
+  the last display its GPU showed releases that GPU.
 - **Pending changes.** [Output management](../../../desktop/compositor/Sources/CompositorWaylandRuntime/OutputManagement.swift)
   requires every head and the published serial. [Topology](../../../desktop/compositor/Sources/RenderServerRuntime/OutputTopology.swift)
   stages the edits separately from applied overrides. A test validates
@@ -197,8 +206,11 @@ owns the per-window relay and its first consumer.
   joint assignment and commits the modesets together with safe black
   fronts. Failure leaves the previous bindings and layout in place.
   On success publish overrides, destination displays, window moves
-  and heads in the same turn and reply once. Nucleus drives one DRM
-  device. This guarantee applies within that device.
+  and heads in the same turn and reply once. No commit spans two display
+  devices: each tests its part before any applies its own, and a device
+  that fails after another applied leaves that one's new outputs stale
+  for the discovery that follows. Turning on a display of a closed
+  device opens it first.
 - **Modes.** An output runs one progressive timing. No configured mode means the display's
   preferred one. A configured size without a refresh takes the fastest timing listed at that
   size; with a refresh, the listed one nearest it within 1 Hz. A timing the display does not

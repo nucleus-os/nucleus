@@ -24,6 +24,13 @@ final class SeatInput {
     private var gestureNormalizer = GestureSequenceNormalizer()
     private var tabletNormalizer = TabletSequenceNormalizer()
     private var advertised: InputDeviceCapabilities = []
+    /// The lid switches that reported closed.
+    private var closedLids: Set<InputDeviceID> = []
+    /// Whether a lid of the seat is closed: one reported closed, and has
+    /// neither opened nor gone since.
+    private(set) var lidClosed = false
+    /// Hears `lidClosed` change.
+    var onLidChanged: (@MainActor (Bool) -> Void)?
 
     init(routing: any InputRouting, limits: InputServiceLimits) {
         self.routing = routing
@@ -56,6 +63,9 @@ final class SeatInput {
         routing.cancelTablets()
         boundary.forgetSourceDevices()
         publishCapabilities()
+        // A lid closed now reports so again when its device is added anew.
+        closedLids.removeAll()
+        publishLid()
     }
 
     /// Interpret one record. Returns false once the session exits.
@@ -91,6 +101,14 @@ final class SeatInput {
             for event in tabletNormalizer.normalize(sample) {
                 routing.handle(TabletCoordinateSpace.place(event, in: space))
             }
+            return true
+        case .lid(let closed):
+            if closed {
+                closedLids.insert(record.device)
+            } else {
+                closedLids.remove(record.device)
+            }
+            publishLid()
             return true
         case .motion, .scroll, .touchMotion, .touchFrame, .added, .removed:
             break
@@ -130,6 +148,7 @@ final class SeatInput {
     /// Forget a removed device and release what it held. Returns false once
     /// the session exits.
     private func remove(_ device: InputDeviceID, at timestampNs: UInt64) -> Bool {
+        if closedLids.remove(device) != nil { publishLid() }
         guard let release = boundary.remove(device) else { return true }
         if let cancellation = gestureNormalizer.deviceRemoved(device.gestureDevice) {
             routing.dispatch(cancellation)
@@ -146,6 +165,14 @@ final class SeatInput {
         }
         publishCapabilities()
         return true
+    }
+
+    private func publishLid() {
+        let closed = !closedLids.isEmpty
+        guard closed != lidClosed else { return }
+        lidClosed = closed
+        NucleusLogger(subsystem: "input").info("lid \(closed ? "closed" : "open")")
+        onLidChanged?(closed)
     }
 
     private func publishCapabilities() {

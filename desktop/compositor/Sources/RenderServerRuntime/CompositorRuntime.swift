@@ -216,6 +216,16 @@ final class CompositorRuntime {
         return true
     }
 
+    /// The seat's lid closed or opened. A paused session takes the change
+    /// with its resume.
+    func lidChanged(closed: Bool) {
+        desktop.changeOutputs { [weak self] outputs in
+            outputs.lidClosed = closed
+            guard let self, !self.paused, !self.exitRequested else { return }
+            await outputs.reconcile()
+        }
+    }
+
     func sessionPause() {
         desktop.wayland.invalidateLockCoverage()
         suspendOutputs { runtime, result in

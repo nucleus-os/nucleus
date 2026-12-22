@@ -8,10 +8,12 @@ extension DRMScanoutPresenter {
 
     /// Discover and globally allocate the connected outputs of every display
     /// device without mutating live KMS bindings. The probe reads each device
-    /// that changed since it was last read, opening a closed one a display
-    /// connected to, and each open device plans its own connectors, CRTCs and
-    /// planes from what it offered then. The proposal stands for all of them
-    /// or for none. The composition root applies this immutable proposal.
+    /// that changed since it was last read, and each device plans its own
+    /// connectors, CRTCs and planes from what it offered then: an open one
+    /// as it was last read, a closed one as it offered when it closed or was
+    /// last read closed, so its displays are proposed though it shows none.
+    /// The proposal stands for all of them or for none. The composition root
+    /// applies this immutable proposal.
     package func proposeTopology() async -> OutputTopologyProposal? {
         guard state.admitsChanges else { return nil }
         await readStaleDisplays()
@@ -20,19 +22,37 @@ extension DRMScanoutPresenter {
         nextTopologyGeneration += 1
         var planned: [Int: (inventory: DrmTopologyInventory, result: DrmTopologyPlanningResult)] =
             [:]
-        var proposed: [ConnectedOutput] = []
+        var sources: [(device: Int, path: String, inventory: DrmTopologyInventory)] = []
         for (device, presented) in displays.sorted(by: { $0.key < $1.key })
         where !presented.isGone {
             guard let inventory = presented.inventory else {
                 rendererDrmLog.error("\(presented.path): its connectors could not be read")
                 return nil
             }
+            sources.append((device, presented.path, inventory))
+        }
+        var closed: [Int: Int] = [:]
+        for (index, entry) in seatDisplays.enumerated() {
+            seatDisplays[index].pendingTopology = nil
+            guard let place = places[entry.path], displays[place] == nil,
+                let inventory = entry.inventory, !inventory.connectors.isEmpty
+            else { continue }
+            closed[place] = index
+            sources.append((place, entry.path, inventory))
+        }
+        var proposed: [ConnectedOutput] = []
+        for (device, path, inventory) in sources.sorted(by: { $0.device < $1.device }) {
             let plan = DrmTopologyPlanner.plan(
-                inventory, generation: generation, preserving: presented.appliedTopology)
+                inventory, generation: generation,
+                preserving: displays[device]?.appliedTopology)
             for diagnostic in plan.diagnostics {
-                rendererDrmLog.info("\(presented.path): \(diagnostic)")
+                rendererDrmLog.info("\(path): \(diagnostic)")
             }
-            planned[device] = (inventory, plan)
+            if let index = closed[device] {
+                seatDisplays[index].pendingTopology = (inventory, plan)
+            } else {
+                planned[device] = (inventory, plan)
+            }
             for assignment in plan.snapshot.assignments {
                 guard
                     let connector = inventory.connectors.first(where: {
@@ -41,7 +61,7 @@ extension DRMScanoutPresenter {
                 else { continue }
                 let connectorID = assignment.connectorID.rawValue
                 rendererDrmLog.info(
-                    "\(presented.path) connector \(connectorID): proposed mode "
+                    "\(path) connector \(connectorID): proposed mode "
                         + "\(assignment.mode.hdisplay)x\(assignment.mode.vdisplay)@"
                         + "\(Double(assignment.mode.refreshMilliHz) / 1_000.0)Hz")
                 let outputID = DeviceConnector(device: device, connector: connectorID).outputID
@@ -226,6 +246,8 @@ extension DRMScanoutPresenter {
         _ proposed: ConnectedOutput, _ attachment: OutputAttachment
     ) async throws(OutputAttachFailure) {
         defer { discardPrepared() }
+        let device = DeviceConnector(outputID: proposed.id).device
+        if displays[device] == nil { try await show(device, for: proposed.topologyGeneration) }
         let prepared = try await prepare(proposed, attachment)
         let generation = prepared.binding.generation
         let owner = display(of: proposed.id).display
@@ -251,6 +273,32 @@ extension DRMScanoutPresenter {
         _ changes: OutputDeviceChanges, testing: Bool
     ) async -> RendererRetirementResult {
         if let refusal = refusal(of: changes, testing: testing) { return refusal }
+        // Turning on a display of a closed device opens the device. One
+        // opened only for a test, or for a change that does not apply,
+        // closes again.
+        var opened = false
+        var result = RendererRetirementResult.complete
+        for (device, part) in parts(of: changes)
+        where !part.replace.isEmpty && displays[device] == nil {
+            do {
+                try await show(device, for: changes.generation)
+                opened = true
+            } catch {
+                rendererDrmLog.error("output change: a display device cannot open: \(error)")
+                result = .failed
+                break
+            }
+        }
+        if result == .complete { result = await apply(changes, testing: testing) }
+        if opened, testing || result != .complete { await closeEmptyDisplays() }
+        return result
+    }
+
+    /// Validate `changes`, which the displays they concern can take, and
+    /// apply them unless `testing`.
+    private func apply(
+        _ changes: OutputDeviceChanges, testing: Bool
+    ) async -> RendererRetirementResult {
         defer { discardPrepared() }
         if !changes.retiring.isEmpty {
             var modesets: [(device: Int, part: OutputDeviceChanges, outputs: [PreparedOutput])] =

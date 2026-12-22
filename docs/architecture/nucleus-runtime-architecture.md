@@ -1893,7 +1893,20 @@ The GPU that drives a display renders for it. Rendering on one GPU for a
 display another GPU drives is not supported: the compositor refuses the
 pair before it takes the seat, naming the GPU that drives the display. A
 display device with no GPU of its own, such as vkms or a USB dock, takes
-copies from one GPU.
+copies from one GPU. One session drives every display of its seat, and a
+composed frame never crosses from one GPU to another: client content
+crosses only as a buffer both GPUs read, or as the one image carried
+when a window moves. A window shown on two GPUs costs both. A GPU that
+shows no display holds no compositor state, so it can suspend.
+
+| Placement | Session |
+| --- | --- |
+| The integrated GPU drives the panel and every port | One GPU renders everything. |
+| Panel on the integrated GPU, HDMI on the discrete GPU | Each GPU renders its own displays. The discrete GPU suspends while its port is empty. |
+| A switch moves the panel between GPUs | The panel leaves one GPU and arrives on the other, as a moved cable does. |
+| An external GPU with its own monitor | It renders that monitor and leaves with its cable. |
+| A DisplayLink dock beside the panel | The dock copies frames from the boot GPU, or from the GPU named with `--render-device`. |
+| A GPU named to render for another GPU's display | Refused at startup. |
 
 Before it takes the seat, a session resolves the
 [display topology](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DisplayTopology.swift)
@@ -1912,7 +1925,8 @@ a connected display. Each such GPU has a render owner of its own, a thread
 named `nucleus-render` on the primary GPU and `nucleus-render<N>` on the
 others, with its own device, Graphite context and imports. It drives
 every display device it renders for, its own and those that copy from it.
-A GPU that renders for no connected display stays idle.
+A GPU none of whose displays shows, because none is connected or the
+desktop turned them off, stays idle.
 
 The primary GPU's render owner stays for the session. Any other GPU's
 joins when a display device it renders for opens, and leaves when the last
@@ -1982,22 +1996,25 @@ that cannot import it fails bring-up naming both devices. Off `seat0`,
 devices open through libseat's `noop` backend and libinput binds the named
 seat.
 
-A display device is open while a display is connected to it. The DRM
+A display device is open while it shows a display. The DRM
 backend keeps a [udev monitor](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmNodeMonitor.swift)
 of its own on the DRM nodes, created before the session reads its
 devices. A hotplug names its device, and only that device is read
 again, on the `display-probe` thread, so no driver's probe holds the main
-thread or a display owner. Another seat's devices are never read. A
-device a display connects to opens through the seat, takes a display
-owner, and its outputs attach in the reconcile that read it. Once its
-last display has left and its outputs are retired, its render owner lets
-go of its scanout buffers after the GPU finished every frame, its display
-owner ends, and the seat releases and closes its node. A device that
-opens again takes the place it had, so its outputs keep their IDs. A
-device that is removed or stops answering is gone: its outputs are let go
-of without asking it, and the other devices keep presenting. A session
-named its display devices with `--display-device` takes no device that
-arrives later.
+thread or a display owner and no sleeping GPU is polled; a closed device
+is opened to be read and closes again. Another seat's devices are never
+read. A closed device's displays are proposed from what it offered when
+last read or when it closed, so the desktop lists a display that is off,
+and showing one opens the device through the seat, gives it a display
+owner and starts its GPU's render owner when none runs. Once a device
+shows no output, because its last display left or the desktop turned its
+displays off, its render owner lets go of its scanout buffers after the
+GPU finished every frame, its display owner ends, and the seat releases
+and closes its node. A device that opens again takes the place it had, so
+its outputs keep their IDs. A device that is removed or stops answering
+is gone: its outputs are let go of without asking it, and the other
+devices keep presenting. A session named its display devices with
+`--display-device` takes no device that arrives later.
 
 `tools/session-testing/install` sets a machine up once, as root, and
 `collider setup --install` runs it:

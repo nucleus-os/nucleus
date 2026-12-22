@@ -159,16 +159,16 @@ verification below.
    on them. Display composition Phase 2 stabilized allocation feedback
    and keeps client imports, and its Phase 3 restores idle windows across
    renderer replacement. Preserve display diagnostics.
-8. Complete [multi-GPU sessions](desktop/compositor/multi-gpu-session-plan.md).
-   Phase 1 resolves the seat's display topology, Phase 2 drives every
-   display device of one GPU, each on its own display owner, Phase 3
-   renders on every GPU that drives a display, and Phase 4 gives each
-   client feedback for the GPUs that show it and carries its image to one
-   that does not sample it. Phase 5 opens display devices as displays
-   connect, reads them off the main thread, and follows GPUs and the lid.
-   Every display on the seat lights, each GPU renders its own displays,
-   and a GPU without one sleeps. Keep physical cases open where the
-   hardware is unavailable.
+8. Multi-GPU sessions are complete. Every display on the seat lights,
+   each GPU renders its own displays on its own owners, which join and
+   leave with them, and a GPU that shows none holds nothing and can
+   suspend. Each client gets feedback for the GPUs that show it, and a
+   window that reaches a GPU that cannot read its buffer carries one
+   image there. Hotplug reads only the device it names, off the main
+   thread, and the lid turns the panel off under another display.
+   Preserve the [device rules](architecture/nucleus-runtime-architecture.md#devices-and-seats)
+   and keep the [physical cases](desktop/compositor/compositor-hardware-qualification.md#gpu-placement)
+   open until hardware runs them.
 9. Complete desktop concurrency Phase 5. Phase 4 bounds input
    acquisition. Qualify the cursor plane independently of frame recording
    and repeat the software fallback checks.

@@ -110,6 +110,9 @@ package enum AcquiredInputEvent: Equatable, Sendable {
     case touchFrame
     case gesture(GestureInputSample)
     case tablet(TabletInputSample)
+    /// A lid switch closed or opened. libinput reports a lid closed when its
+    /// device arrives, and nothing for one open.
+    case lid(closed: Bool)
 
     /// Whether the event begins, ends or changes a state the seat holds: a
     /// press or release, a device's arrival or removal, a touch, gesture or
@@ -128,7 +131,8 @@ package enum AcquiredInputEvent: Equatable, Sendable {
             case .axes, .padRing, .padStrip, .padDial: return false
             case .proximity, .tip, .toolButton, .padButton: return true
             }
-        case .added, .removed, .key, .button, .touchDown, .touchUp, .touchCancel, .touchFrame:
+        case .added, .removed, .key, .button, .touchDown, .touchUp, .touchCancel, .touchFrame,
+            .lid:
             return true
         }
     }

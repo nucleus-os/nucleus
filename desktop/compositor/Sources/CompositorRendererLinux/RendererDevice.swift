@@ -136,10 +136,14 @@ package enum OutputAttachFailure: Error, Sendable, Equatable, CustomStringConver
     /// HDR10 was asked for, but the connector cannot signal it or no
     /// ten-bit layout is both scanned out and rendered to.
     case hdrUnavailable(String)
+    /// The output's display device, closed while it showed no display, could
+    /// not be opened, or its GPU could not render for it.
+    case displayUnavailable
 
     package var description: String {
         switch self {
         case .backendInactive: "the output backend is not active"
+        case .displayUnavailable: "its display device could not be opened"
         case .staleProposal: "the output is not in the current topology proposal"
         case .modeRejected: "the kernel refused the mode"
         case .missingAtomicProperties: "required atomic properties are unavailable"

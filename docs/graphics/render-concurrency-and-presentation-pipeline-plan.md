@@ -777,9 +777,10 @@ That build is the baseline for desktop concurrency Phases 4 and 5.
 
 ## Phase 4 — Schedule outputs independently and split frame stages
 
-The [multi-GPU session](../desktop/compositor/multi-gpu-session-plan.md)
-gives each GPU with displays its own render and display owners first.
-The graph schedules each GPU's outputs on that GPU's owner.
+Each GPU that shows a display has its own render owner and each display
+device its own display owner, which [join and leave with the displays](../architecture/nucleus-runtime-architecture.md#devices-and-seats).
+The graph schedules each GPU's outputs on that GPU's owner, and a graph
+starts and ends with its owner.
 
 First complete [Swift Vulkan Phase 5](swift-vulkan-bindings-plan.md#phase-5--prove-command-encoding-on-a-real-copy)
 on the existing copy into a display without a GPU and refresh the
