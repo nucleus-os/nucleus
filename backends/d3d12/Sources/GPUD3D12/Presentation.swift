@@ -243,6 +243,19 @@ extension D3D12Device {
         return surface.handle
     }
 
+    /// Whether a frame begun now is presented without a wait: something of
+    /// the window shows and DXGI can take the frame.
+    package mutating func canPresent() -> Bool {
+        guard let surface, surface.status.loss == nil, removal == nil, !surface.empty,
+            surface.showing(queue: queue)
+        else { return false }
+        if !surface.ready {
+            surface.ready =
+                unsafe WaitForSingleObjectEx(surface.latency, 0, true) == WAIT_OBJECT_0
+        }
+        return surface.ready
+    }
+
     /// Waits until DXGI can take another frame. A frame drawn over several
     /// submissions waits here before the first and acquires its image
     /// before the last; acquiring then waits no more.

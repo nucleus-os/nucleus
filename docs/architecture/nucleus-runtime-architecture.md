@@ -1304,7 +1304,11 @@ The render looper retires its device without joining from the UI. A close
 completion runs on the UI looper after the render arena has closed.
 
 On Windows the [render thread](../../platforms/windows/Sources/WindowsPresentation/WindowsRenderOwner.swift)
-owns the Vulkan device, swapchains and a high-resolution waitable timer.
+owns the graphics device, swapchains and a high-resolution waitable timer.
+Its [graphics path](../../platforms/windows/Sources/WindowsPresentation/WindowsGraphicsPath.swift)
+is Vulkan, or Direct3D 12 with Graphite on Dawn's device. When the device is
+lost, the render thread releases every swapchain, replaces the device on the
+same path and draws the latest scene in full.
 The window thread reports each monitor’s refresh interval and revokes
 obsolete geometry. The [bridge](../../platforms/windows/Sources/WindowsPresentation/WindowsRenderBridge.swift)
 keeps the latest target per window and one immutable application scene.

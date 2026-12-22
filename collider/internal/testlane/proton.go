@@ -2,12 +2,14 @@ package testlane
 
 import (
 	"context"
+	"debug/pe"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
@@ -29,7 +31,9 @@ type ProtonLane struct {
 	Runs       []ProtonRun
 	// Seconds bounds each run: a program that hangs fails the lane.
 	Seconds int
-	// Direct3D12 runs the program over the runner's VKD3D-Proton and DXVK.
+	// Direct3D12 runs the program over the runner's VKD3D-Proton and DXVK,
+	// and refuses one Windows could not start without a Vulkan loader. A run
+	// cannot tell: VKD3D-Proton loads the loader itself.
 	Direct3D12 bool `json:",omitempty"`
 }
 
@@ -92,6 +96,11 @@ func (lane ProtonLane) Task() task.Task {
 			if err != nil {
 				return nil, err
 			}
+			if lane.Direct3D12 {
+				if err := startsWithout(filepath.Join(tree, "bin", lane.Executable+".exe"), "vulkan-1.dll"); err != nil {
+					return nil, err
+				}
+			}
 			bwrap, err := exec.LookPath("bwrap")
 			if err != nil {
 				return nil, err
@@ -130,4 +139,27 @@ func (lane ProtonLane) Task() task.Task {
 			return outputs, os.WriteFile(outputs["record"], data, 0644)
 		},
 	}
+}
+
+// startsWithout reports an error when Windows loads library to start
+// program. A library program loads on first use is not one of them.
+func startsWithout(program, library string) error {
+	file, err := pe.Open(program)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	symbols, err := file.ImportedSymbols()
+	if err != nil {
+		return fmt.Errorf("%s: %w", program, err)
+	}
+	if len(symbols) == 0 {
+		return fmt.Errorf("%s: no imports to read", program)
+	}
+	for _, symbol := range symbols {
+		if name, from, _ := strings.Cut(symbol, ":"); strings.EqualFold(from, library) {
+			return fmt.Errorf("%s needs %s to start: it imports %s", filepath.Base(program), library, name)
+		}
+	}
+	return nil
 }

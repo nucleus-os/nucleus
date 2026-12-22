@@ -1,6 +1,9 @@
 #if os(Linux) || os(Android) || os(Windows)
 package import Vulkan
 package import VulkanC
+#if os(Windows)
+import WinSDK
+#endif
 
 /// Borrow the resolved properties query and physical device only during
 /// selection. The owner keeps the instance alive until the probe returns.
@@ -66,6 +69,14 @@ package final class VulkanBootstrap {
         presentation: VkRequirements.PresentationMode,
         enableValidation: Bool = false
     ) -> VulkanBootstrap? {
+        #if os(Windows)
+        // A program loads the loader at its first Vulkan call, which fails
+        // the program where Windows has none.
+        let loader = "vulkan-1.dll".withCString(encodedAs: UTF16.self) {
+            unsafe LoadLibraryExW($0, nil, DWORD(LOAD_LIBRARY_SEARCH_SYSTEM32))
+        }
+        guard unsafe loader != nil else { return nil }
+        #endif
         let contract = VkRequirements.contract(for: presentation)
         guard
             let instance = unsafe VulkanInstanceLifetime.create(

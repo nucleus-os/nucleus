@@ -1,6 +1,6 @@
 # D3D12 backend plan
 
-Status: active. Phases 1 to 3 are complete; Phase 4 is next.
+Status: active. Phases 1 to 3 are complete; Phase 4 has its frame costs left.
 [Graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
 runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
 waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
@@ -198,12 +198,36 @@ whole frame and not only the copy.
 
 ## Phase 4 — Qualify the application
 
-Run the Windows Vulkan application unchanged with the selected D3D12
-drawing path. Require the same layout, text, accessibility, input,
-capture, color and presentation contracts. Compare warmed and cold frame
-costs, memory, diagnostics and recovery using the native qualification
-rules. Prove no Vulkan loader is required: Graphite's bridge links the
-loader into every Windows program that draws, so a program must load it
-only when it opens a Vulkan device. Return the result to graphics
-Phase 2. Graphics Phase 3 adds launch selection, and the first Windows
+Status: active. The application runs unchanged on Direct3D 12; warmed and
+cold frame costs on the physical display are unmeasured.
+
+`RendererD3D12` gives the renderer a GPU over Dawn's device and a presenter
+for each window. The Windows host's render thread is generic over its
+graphics device, so both paths share the window, frame and scene code.
+`test.windows-host-d3d12.proton.linux-x86_64` runs the same twelve checks
+as the Vulkan lane: input, live resizing at 96 and 144 DPI, clipboard, text
+composition, accessibility, drops, scrolling, appearance, retained
+animation and recovery.
+
+- **Pixels.** The fixture's window captured on both paths at 96 and 144 DPI
+  differs by one level of 255 in 163 and 253 pixels. The only other
+  difference is its animated marker, captured at a different time.
+- **Loader.** `vulkan-1.dll` is delay-loaded, and opening a Vulkan device
+  first checks that the system has it. Every Direct3D 12 lane reads its
+  program's imports and refuses one that needs the loader to start. A run
+  cannot prove this under Proton, because VKD3D-Proton loads it.
+- **Recovery.** Either path replaces a lost device and shows new frames,
+  twice in one run and after a resize. Direct3D 12 keeps one device for each
+  adapter in a process, so the host lets go of the lost one before it opens
+  another. Opening first made VKD3D-Proton stall on the third device, and
+  would return the removed device on a driver that reports removal. The
+  fault is injected through Dawn; no driver's own removal is exercised.
+- **Memory.** The fixture's 792×566 window holds 197 MiB of GPU memory and
+  398 MiB of proportional resident memory on Direct3D 12, against 37 and
+  152 MiB on Vulkan. Neither grew over 700 frames. How much of the
+  difference is VKD3D-Proton's is not known.
+
+What remains is to compare warmed and cold frame costs with the native
+qualification rules, with Graphite's turns drawing a real interface, and
+return the result to graphics Phase 2. Graphics Phase 3 adds launch selection, and the first Windows
 SDK slice ships both paths.

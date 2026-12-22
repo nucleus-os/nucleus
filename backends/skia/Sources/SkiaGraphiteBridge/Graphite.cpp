@@ -1578,6 +1578,8 @@ void GraphiteContext::failNextInsertion(RecordingInsertStatus status) const noex
     impl_->failingInsertion.store(static_cast<int32_t>(status), std::memory_order_relaxed);
 }
 
+void GraphiteContext::reset() noexcept { impl_.reset(); }
+
 bool GraphiteContext::isDeviceLost() const noexcept {
     return isValid() && isLost(*impl_);
 }
@@ -1585,6 +1587,9 @@ bool GraphiteContext::isDeviceLost() const noexcept {
 void GraphiteContext::loseDevice() const noexcept {
     if (!isValid()) return;
     impl_->deviceLost.store(true, std::memory_order_relaxed);
+#if defined(_WIN32)
+    if (impl_->dawn) DawnDevice(impl_->dawn).loseDevice();
+#endif
 }
 
 #if defined(__APPLE__)

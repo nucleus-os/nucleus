@@ -1,47 +1,25 @@
 #if os(Windows)
 import NucleusDiagnostics
-import NucleusRendering
 import NucleusPresentation
+import NucleusRendering
 import RenderModel
 import Renderer
-import RendererVulkan
-import Vulkan
-import VulkanC
+import SkiaGraphiteBridge
 import WinSDK
 
-@safe final class WindowsRenderOwner {
+@safe final class WindowsRenderOwner<Device: WindowsGraphicsDevice> {
     private let bridge: WindowsRenderBridge
     private let thread = GetCurrentThreadId()
-    private let bootstrap: VulkanBootstrap
-    private let core: RenderCore<VulkanRenderGPU>
+    private let device: Device
+    private var core: RenderCore<Device.GPU> { device.core }
     private let timer: HANDLE
-    private var outputs: [UInt64: WindowsSwapchainOutput] = [:]
+    private var outputs: [UInt64: WindowsSwapchainOutput<Device.Swapchain>] = [:]
     private var latest: ScenePublication?
     private let log = NucleusLogger(subsystem: "windows-render")
 
-    init?(bridge: WindowsRenderBridge, resourceHost: SwiftResourceHost) {
+    init?(bridge: WindowsRenderBridge, device: Device) {
         self.bridge = bridge
-        guard
-            let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus", pipelineCache: .user(), presentation: .swapchain)
-        else {
-            log.error("no Vulkan 1.4 instance with Win32 presentation")
-            return nil
-        }
-        guard let qualification = bootstrap.win32Presentation() else {
-            log.error("the Vulkan instance cannot query Win32 presentation")
-            return nil
-        }
-        guard
-            let core = RenderCore<VulkanRenderGPU>.create(
-                bootstrap: bootstrap, qualification: qualification,
-                resourceHost: resourceHost, asyncRenderWakeSink: bridge)
-        else {
-            log.error("no Vulkan device presents to Win32 windows and records with Graphite")
-            return nil
-        }
-        self.bootstrap = bootstrap
-        self.core = core
+        self.device = device
         guard
             let timer = unsafe CreateWaitableTimerExW(
                 nil, nil, DWORD(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION),
@@ -63,6 +41,10 @@ import WinSDK
     func run() {
         while true {
             precondition(thread == GetCurrentThreadId())
+            if core.checkForDeviceLoss(), !recover() {
+                log.error("the graphics device was lost and none replaces it")
+                return
+            }
             let batch = bridge.take()
             if batch.stopping { return }
             for id in batch.removed {
@@ -90,7 +72,7 @@ import WinSDK
                 }
                 if outputs[id] == nil { outputs[id] = makeOutput(id, window.geometry) }
                 guard let output = outputs[id] else {
-                    log.error("cannot create Win32 surface for output \(id)")
+                    log.error("cannot create a swapchain for output \(id)")
                     return
                 }
                 let size = window.geometry
@@ -164,8 +146,27 @@ import WinSDK
         }
     }
 
+    /// Replace the lost device, then draw every window again on swapchains
+    /// of the new one. A driver that restarted may need a moment before it
+    /// opens a device.
+    private func recover() -> Bool {
+        for id in outputs.keys { core.detachOutputGeometry(outputID: id) }
+        outputs.removeAll()
+        for attempt in 0..<20 {
+            if bridge.stopping { return true }
+            if attempt > 0 { Sleep(250) }
+            if device.replaceLostDevice() {
+                if let latest { core.adopt(latest) }
+                bridge.signalRenderWork()
+                return true
+            }
+        }
+        return false
+    }
+
     private func draw(
-        _ output: WindowsSwapchainOutput, publication: ScenePublication, target: FrameTarget
+        _ output: WindowsSwapchainOutput<Device.Swapchain>, publication: ScenePublication,
+        target: FrameTarget
     ) {
         let sample = publication.scene.samplingAnimations(at: target.presentationNanoseconds)
         let frame = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? publication
@@ -174,6 +175,7 @@ import WinSDK
         defer { output.swapchain.targetPresentationNanoseconds = nil }
         var outcome = OutputRenderOutcome.failed(.unavailable)
         bridge.beforeRecording?()
+        if bridge.losesDevice?() == true { unsafe core.gpu.graphiteContext.loseDevice() }
         core.renderReady(backend: output, adopted: frame) { outcome = $0.outcome }
         if outcome == .submitted {
             output.lastSubmission = target.presentationNanoseconds
@@ -188,40 +190,12 @@ import WinSDK
         }
     }
 
-    private func makeOutput(_ id: UInt64, _ geometry: WindowsGeometry) -> WindowsSwapchainOutput? {
-        guard let window = unsafe HWND(bitPattern: geometry.window),
-            let instance = unsafe HINSTANCE(bitPattern: geometry.instance)
-        else { return nil }
-        guard
-            let surface = unsafe bootstrap.createSurface(
-                over: WindowsWindowReference(window),
-                { vulkan, dispatch in
-                    guard let create = unsafe dispatch.vkCreateWin32SurfaceKHR else {
-                        return nil
-                    }
-                    var info = unsafe VkWin32SurfaceCreateInfoKHR()
-                    unsafe info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR
-                    unsafe info.hinstance = instance
-                    unsafe info.hwnd = window
-                    var surface: VkSurfaceKHR?
-                    guard unsafe create(vulkan, &info, nil, &surface) == VK_SUCCESS else {
-                        return nil
-                    }
-                    return unsafe surface
-                })
-        else { return nil }
-
-        return WindowsSwapchainOutput(gpu: core.gpu, id: id, surface: surface, bridge: bridge)
-    }
-}
-
-/// The window a Vulkan surface presents to. The host destroys the window
-/// only after its output, and with it the surface, is released.
-@safe private final class WindowsWindowReference {
-    let window: HWND
-
-    init(_ window: HWND) {
-        unsafe self.window = window
+    private func makeOutput(
+        _ id: UInt64, _ geometry: WindowsGeometry
+    ) -> WindowsSwapchainOutput<Device.Swapchain>? {
+        device.makeSwapchain(output: id, on: geometry, audited: bridge.observe != nil).map {
+            WindowsSwapchainOutput(swapchain: $0, id: id, bridge: bridge)
+        }
     }
 }
 

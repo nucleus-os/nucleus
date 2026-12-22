@@ -7,23 +7,32 @@
 // background's brightness, so nothing flashes on a display someone watches.
 //
 // An argument names a check of the host that the fixture runs on itself;
-// see SelfCheck.
+// see SelfCheck. `--direct3d12` draws and presents through Direct3D 12
+// instead of Vulkan, and changes nothing else.
 
 import Foundation
 import Nucleus
 import NucleusApp
 import WindowsHost
+import WindowsPresentation
 
 let windowTitle = "Nucleus on Windows"
 
 @main
 enum FixtureEntry {
     @MainActor static func main() {
-        if CommandLine.arguments.contains("--retained-check") {
+        let retained = CommandLine.arguments.contains("--retained-check")
+        let path: WindowsGraphicsPath =
+            CommandLine.arguments.contains("--direct3d12") ? .direct3D12 : .vulkan
+        let recovering = CommandLine.arguments.contains("--recovery-check")
+        if retained || recovering || path != .vulkan {
             guard
                 let host = WindowsApplicationAssembly.makeHost(
-                    beforeRecording: SubmissionCheck.beforeRecording,
-                    observing: SubmissionCheck.record)
+                    path: path,
+                    beforeRecording: retained ? SubmissionCheck.beforeRecording : nil,
+                    losingDevice: recovering ? RecoveryCheck.takeLoss : nil,
+                    observing: retained
+                        ? SubmissionCheck.record : recovering ? RecoveryCheck.record : nil)
             else { exit(1) }
             NucleusAppRuntime.installHost(host)
         }

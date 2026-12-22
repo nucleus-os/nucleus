@@ -10,6 +10,9 @@
 //   at the window's scale and nothing rendered while it was minimized.
 
 // - `--retained-check` holds a UI reply, then closes during GPU retirement.
+// - `--recovery-check` loses the graphics device twice, and passes when
+//   the display accepts new frames after each loss, and after a resize on
+//   the replacement.
 // - `--appearance-check` starts in a prefix whose user chose dark
 //   applications and an orange accent, passes when the scene shows both,
 //   and when it shows light after the user's choice changes.
@@ -38,7 +41,7 @@ import WindowsCOM
 import WindowsUI
 
 /// Count distinct targets of one immutable revision only during a withheld
-/// UI response. The render owner calls this after Vulkan accepts the frame.
+/// UI response. The render owner calls this after the display accepts the frame.
 enum SubmissionCheck {
     private struct State: Sendable {
         var onRecording: (@MainActor @Sendable () -> Void)?
@@ -112,11 +115,45 @@ enum SubmissionCheck {
     }
 }
 
+/// Loses the device when asked, and counts the frames accepted since.
+enum RecoveryCheck {
+    private struct State: Sendable {
+        var asked = false
+        var losses = 0
+        var accepted = 0
+    }
+    private static let state = Lock(State())
+
+    static func lose() { state.withLock { $0.asked = true } }
+
+    /// The render thread asks before each frame; one request loses one
+    /// device.
+    static func takeLoss() -> Bool {
+        state.withLock {
+            guard $0.asked else { return false }
+            $0.asked = false
+            $0.losses += 1
+            $0.accepted = 0
+            return true
+        }
+    }
+
+    static func record(_ revision: UInt64, _ target: UInt64, _ sampled: Bool) {
+        state.withLock { $0.accepted += 1 }
+    }
+
+    /// Frames accepted since loss number `loss`, 0 before it.
+    static func accepted(since loss: Int) -> Int {
+        state.withLock { $0.losses == loss ? $0.accepted : 0 }
+    }
+}
+
 @MainActor
 final class SelfCheck {
     private enum Kind: String {
         case press = "--press-check"
         case retained = "--retained-check"
+        case recovery = "--recovery-check"
         case presentation = "--presentation-check"
         case appearance = "--appearance-check"
         case clipboard = "--clipboard-check"
@@ -138,6 +175,8 @@ final class SelfCheck {
         case restored(until: Int)
         case holding
         case resumed(UInt64)
+        /// The device was lost, for the numbered time.
+        case lost(Int)
         /// Frames follow a change of the user's settings.
         case restyled(until: Int)
         /// A UI Automation client works on another thread.
@@ -241,6 +280,18 @@ final class SelfCheck {
                     Self.outstanding = false
                     report("--retained-check: passed")
                 }
+            }
+        case (.recovery, .settling) where frames == Self.settlingFrames:
+            RecoveryCheck.lose()
+            step = .lost(1)
+        case (.recovery, .lost(let loss))
+        where RecoveryCheck.accepted(since: loss) >= Self.settlingFrames:
+            if loss == 1 {
+                grow(by: Self.resizeStep)
+                RecoveryCheck.lose()
+                step = .lost(2)
+            } else {
+                finish()
             }
         case (.appearance, .settling) where frames == Self.settlingFrames:
             // The lane's prefix holds Settings' orange, #FF8C00.

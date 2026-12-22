@@ -175,6 +175,8 @@ passes, and the lane passes only on exit 0 within its bound:
   requires another application to read it with CRLF line endings, then
   copies text as another application does and requires the pasteboard to
   read it with LF;
+- `--recovery-check` loses the graphics device twice, the second time after
+  a resize, and requires the display to accept new frames after each;
 - `--composition-check` focuses the fixture's text field, composes text
   through the window's input context as an input method does, and requires
   the field to show it as marked text and then hold it once committed;

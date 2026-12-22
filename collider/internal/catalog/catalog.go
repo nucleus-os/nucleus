@@ -110,26 +110,38 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	// scale of 1 and of 1.5, and its scenes show the user's light or dark
 	// choice and accent, and follow a change of them, and text copied in
 	// either direction arrives as the other side writes it.
+	hostRuns := []testlane.ProtonRun{
+		{Name: "press", Args: []string{"--press-check"}},
+		{Name: "presentation", Args: []string{"--presentation-check"}},
+		{Name: "presentation-144dpi", Args: []string{"--presentation-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
+		{Name: "clipboard", Args: []string{"--clipboard-check"}},
+		{Name: "composition", Args: []string{"--composition-check"}},
+		{Name: "accessibility", Args: []string{"--accessibility-check"}},
+		{Name: "accessibility-144dpi", Args: []string{"--accessibility-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
+		{Name: "drop", Args: []string{"--drop-check"}},
+		{Name: "scroll", Args: []string{"--scroll-check"}},
+		{Name: "appearance", Args: []string{"--appearance-check"}, Settings: []winproton.Setting{
+			{Key: `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, Name: "AppsUseLightTheme", Value: 0},
+			// Settings' orange, #FF8C00, as Windows stores it.
+			{Key: `Software\Microsoft\Windows\DWM`, Name: "AccentColor", Value: 0xFF008CFF},
+		}},
+		{Name: "retained", Args: []string{"--retained-check"}},
+		{Name: "recovery", Args: []string{"--recovery-check"}},
+	}
 	local = append(local, testlane.ProtonLane{
 		Name: "test.windows-host.proton." + role.Linux, Build: Windows(graph),
-		Executable: "WindowsHostFixtureApp", Seconds: 120,
-		Runs: []testlane.ProtonRun{
-			{Name: "press", Args: []string{"--press-check"}},
-			{Name: "presentation", Args: []string{"--presentation-check"}},
-			{Name: "presentation-144dpi", Args: []string{"--presentation-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
-			{Name: "clipboard", Args: []string{"--clipboard-check"}},
-			{Name: "composition", Args: []string{"--composition-check"}},
-			{Name: "accessibility", Args: []string{"--accessibility-check"}},
-			{Name: "accessibility-144dpi", Args: []string{"--accessibility-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
-			{Name: "drop", Args: []string{"--drop-check"}},
-			{Name: "scroll", Args: []string{"--scroll-check"}},
-			{Name: "appearance", Args: []string{"--appearance-check"}, Settings: []winproton.Setting{
-				{Key: `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, Name: "AppsUseLightTheme", Value: 0},
-				// Settings' orange, #FF8C00, as Windows stores it.
-				{Key: `Software\Microsoft\Windows\DWM`, Name: "AccentColor", Value: 0xFF008CFF},
-			}},
-			{Name: "retained", Args: []string{"--retained-check"}},
-		},
+		Executable: "WindowsHostFixtureApp", Seconds: 120, Runs: hostRuns,
+	}.Task())
+	// The same application and checks, drawn and presented through Direct3D
+	// 12: Graphite on Dawn's device, with a DXGI swap chain.
+	var direct3D12Runs []testlane.ProtonRun
+	for _, run := range hostRuns {
+		run.Args = append(slices.Clone(run.Args), "--direct3d12")
+		direct3D12Runs = append(direct3D12Runs, run)
+	}
+	local = append(local, testlane.ProtonLane{
+		Name: "test.windows-host-d3d12.proton." + role.Linux, Build: Windows(graph),
+		Executable: "WindowsHostFixtureApp", Seconds: 120, Direct3D12: true, Runs: direct3D12Runs,
 	}.Task())
 	// GPUD3D12 on the tests' GPU under Proton's VKD3D-Proton: the triangle
 	// scene's pixels match its geometry with its front face in front and

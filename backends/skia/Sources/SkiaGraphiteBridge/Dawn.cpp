@@ -199,9 +199,20 @@ bool DawnDevice::isLost() const noexcept {
     return !impl_ || impl_->lost.load(std::memory_order_relaxed);
 }
 
+void DawnDevice::reset() noexcept { impl_.reset(); }
+
 void DawnDevice::loseDevice() const noexcept {
     if (!isValid()) return;
     impl_->device.ForceLoss(wgpu::DeviceLostReason::Unknown, "A fault fixture lost the device.");
+}
+
+void DawnDevice::waitForIdle() const noexcept {
+    interopVoid([&] {
+        if (!isValid()) return;
+        const wgpu::Future done = impl_->device.GetQueue().OnSubmittedWorkDone(
+            wgpu::CallbackMode::WaitAnyOnly, [](wgpu::QueueWorkDoneStatus, wgpu::StringView) {});
+        wgpu::Instance(impl_->instance->Get()).WaitAny(done, UINT64_MAX);
+    });
 }
 
 std::vector<std::string> DawnDevice::takeErrors() const noexcept {

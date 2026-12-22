@@ -18,18 +18,24 @@ package final class WindowsApplicationServices {
     private let hostBundle: NucleusAppHostBundle
     private let textSystem = TextSystem()
     let bridge: WindowsRenderBridge
+    private let path: WindowsGraphicsPath
     private var contexts: [UInt64: [RenderModel.ContextID]] = [:]
     private var roots: [UInt64: [UInt64]] = [:]
     private var frames: [UInt64: WindowsTick] = [:]
 
     package init?(
+        path: WindowsGraphicsPath,
         beforeRecording: (@Sendable () -> Void)?,
+        losesDevice: (@Sendable () -> Bool)?,
         observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?
     ) {
-        guard let bridge = WindowsRenderBridge(beforeRecording: beforeRecording, observe: observe),
+        guard
+            let bridge = WindowsRenderBridge(
+                beforeRecording: beforeRecording, losesDevice: losesDevice, observe: observe),
             SkiaTextLayoutBackend.install(in: textSystem)
         else { return nil }
         self.bridge = bridge
+        self.path = path
         store = RetainedTreeStore(resourceHost: resourceHost)
         store.publicationWake = { bridge.signalRenderWork() }
         hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
@@ -41,7 +47,7 @@ package final class WindowsApplicationServices {
 
     package var delivery: HANDLE { unsafe bridge.delivery }
 
-    package func start() -> Bool { bridge.start(resources: resourceHost) }
+    package func start() -> Bool { bridge.start(resources: resourceHost, path: path) }
     package func stop() { bridge.stop() }
 
     package func receive() -> WindowsReplies {

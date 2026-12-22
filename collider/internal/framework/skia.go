@@ -76,7 +76,9 @@ func SkiaSystemLink(platform Platform) []string {
 		for _, name := range []string{"vulkan", "dwrite", "user32", "gdi32", "ole32", "advapi32"} {
 			flags = append(flags, "-Xlinker", "/defaultlib:"+name+".lib")
 		}
-		return flags
+		// Only a program that opens a Vulkan device needs the Vulkan loader,
+		// so it loads at the first call.
+		return append(flags, "-Xlinker", "/defaultlib:delayimp.lib", "-Xlinker", "/delayload:vulkan-1.dll")
 	}
 	if platform == MacOS {
 		return []string{"-framework", "Metal", "-framework", "Foundation", "-framework", "CoreFoundation",

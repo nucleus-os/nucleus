@@ -1,5 +1,6 @@
 #if os(Linux) || os(Android) || os(Windows)
 import NucleusDiagnostics
+import Renderer
 
 #if canImport(Glibc)
 import Glibc
@@ -24,25 +25,10 @@ package struct VulkanPipelineCache: Sendable, Equatable {
         self.directory = directory
     }
 
-    /// The user's cache directory: `$XDG_CACHE_HOME/nucleus/pipelines`, or
-    /// `~/.cache/nucleus/pipelines` without it, and
-    /// `%LOCALAPPDATA%/nucleus/pipelines` on Windows. Nil when no variable
-    /// names the directory.
+    /// The user's pipeline cache directory, or nil when the environment
+    /// names none.
     package static func user() -> VulkanPipelineCache? {
-        #if os(Windows)
-        if let local = environment("LOCALAPPDATA") {
-            return VulkanPipelineCache(directory: local + "/nucleus/pipelines")
-        }
-        return nil
-        #else
-        if let cache = environment("XDG_CACHE_HOME"), cache.hasPrefix("/") {
-            return VulkanPipelineCache(directory: cache + "/nucleus/pipelines")
-        }
-        if let home = environment("HOME"), home.hasPrefix("/") {
-            return VulkanPipelineCache(directory: home + "/.cache/nucleus/pipelines")
-        }
-        return nil
-        #endif
+        PipelineCacheDirectory.user().map(VulkanPipelineCache.init(directory:))
     }
 
     /// The cache file for this program on `device`, after creating the
@@ -50,17 +36,12 @@ package struct VulkanPipelineCache: Sendable, Equatable {
     /// discards a cache another driver version wrote, so the name carries
     /// only what selects the GPU.
     func path(for device: VulkanDeviceIdentity) -> String? {
-        guard Self.makeDirectories(directory) else {
+        guard PipelineCacheDirectory.make(directory) else {
             NucleusLogger(subsystem: "vulkan-device").warning(
                 "no pipeline cache: cannot create \(directory)")
             return nil
         }
-        let program =
-            CommandLine.arguments.first
-            .flatMap { $0.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last }
-            .map(String.init) ?? ""
-        let name = program.isEmpty ? "renderer" : program
-        return directory + "/" + name + Self.suffix(for: device)
+        return directory + "/" + PipelineCacheDirectory.program + Self.suffix(for: device)
     }
 
     /// The cache a new context on `device` loads: this program's own when
@@ -145,30 +126,6 @@ package struct VulkanPipelineCache: Sendable, Equatable {
         return UInt64(stored.dwHighDateTime) << 32 | UInt64(stored.dwLowDateTime)
     }
 
-    /// Create `path` and its parents. Creating a drive or a directory that
-    /// exists fails, so only the result decides.
-    private static func makeDirectories(_ path: String) -> Bool {
-        var prefix = ""
-        for component in path.split(whereSeparator: { $0 == "/" || $0 == "\\" }) {
-            prefix += prefix.isEmpty ? String(component) : "/" + component
-            _ = unsafe wide(prefix) { unsafe CreateDirectoryW($0, nil) }
-        }
-        let attributes = unsafe wide(path) { unsafe GetFileAttributesW($0) }
-        return attributes != INVALID_FILE_ATTRIBUTES
-            && attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
-    }
-
-    private static func environment(_ name: String) -> String? {
-        unsafe wide(name) { name in
-            let capacity = unsafe GetEnvironmentVariableW(name, nil, 0)
-            guard capacity > 1 else { return nil }
-            var value = [UInt16](repeating: 0, count: Int(capacity))
-            let count = unsafe GetEnvironmentVariableW(name, &value, capacity)
-            guard count > 0, count < capacity else { return nil }
-            return String(decoding: value[..<Int(count)], as: UTF16.self)
-        }
-    }
-
     /// Call `body` with `string` as a NUL-terminated UTF-16 path.
     private static func wide<Result>(
         _ string: String, _ body: (UnsafePointer<UInt16>) -> Result
@@ -193,20 +150,6 @@ package struct VulkanPipelineCache: Sendable, Equatable {
         return status.st_mtim
     }
 
-    private static func makeDirectories(_ path: String) -> Bool {
-        var prefix = ""
-        for component in path.split(separator: "/") {
-            prefix += "/" + component
-            if unsafe mkdir(prefix, 0o700) != 0, errno != EEXIST { return false }
-        }
-        return true
-    }
-
-    private static func environment(_ name: String) -> String? {
-        guard let value = unsafe getenv(name) else { return nil }
-        let string = unsafe String(cString: value)
-        return string.isEmpty ? nil : string
-    }
     #endif
 
     /// Whether `header`, a cache file's first 32 bytes, says `device`'s

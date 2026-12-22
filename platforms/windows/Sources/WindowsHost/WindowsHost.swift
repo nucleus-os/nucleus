@@ -1,12 +1,12 @@
 // The Win32 loop owns input, window lifetime and scene publication.
-// It continues dispatching messages until Vulkan releases the last HWND.
+// It continues dispatching messages until the renderer releases the last HWND.
 #if os(Windows)
 import Layers
 package import NucleusApp
 import NucleusDiagnostics
 import NucleusUI
 import WindowsHostC
-import WindowsPresentation
+package import WindowsPresentation
 import WindowsTranslation
 import WinSDK
 
@@ -153,9 +153,12 @@ package enum WindowsApplicationAssembly {
     }
 
     /// Observe frame selection and the submitted revision, presentation target
-    /// and retained sampling decision. Both callbacks run on the device thread.
+    /// and retained sampling decision, and lose the device before a frame when
+    /// `losingDevice` says so. The callbacks run on the device thread.
     package static func makeHost(
+        path: WindowsGraphicsPath = .vulkan,
         beforeRecording: (@Sendable () -> Void)? = nil,
+        losingDevice: (@Sendable () -> Bool)? = nil,
         observing: (@Sendable (UInt64, UInt64, Bool) -> Void)?
     ) -> (any PlatformAppHost)? {
         // Windows reports sizes in each monitor's own pixels, and the host
@@ -163,7 +166,8 @@ package enum WindowsApplicationAssembly {
         _ = unsafe SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
         guard
             let services = WindowsApplicationServices(
-                beforeRecording: beforeRecording, observe: observing)
+                path: path, beforeRecording: beforeRecording, losesDevice: losingDevice,
+                observe: observing)
         else { return nil }
         return NucleusWindowsHost(services: services)
     }

@@ -895,6 +895,9 @@ public:
     NUCLEUS_SKIA_OWNED_VALUE(DawnDevice)
     explicit DawnDevice(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
+    /// Let go of the device, which leaves this value invalid. The device
+    /// goes with its last user.
+    void reset() noexcept;
     /// The device's `ID3D12Device`, borrowed for as long as this value
     /// lives.
     void *d3d12Device() const noexcept;
@@ -903,6 +906,8 @@ public:
     /// Lose the device as the driver would. A fault fixture calls it;
     /// nothing else does.
     void loseDevice() const noexcept;
+    /// Block until every submission has completed, or the device is lost.
+    void waitForIdle() const noexcept;
     /// The errors Dawn's validation reported since the last call, which no
     /// error scope caught.
     std::vector<std::string> takeErrors() const noexcept;
@@ -988,6 +993,9 @@ public:
     NUCLEUS_SKIA_OWNED_VALUE(GraphiteContext)
     explicit GraphiteContext(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
+    /// Let go of the context, which leaves this value invalid. The context
+    /// goes with its last user.
+    void reset() noexcept;
     Recorder makeRecorder() const noexcept;
     /// A recorder whose recordings only warm the pipeline cache: their compiles
     /// are not counted by `onDemandPipelineCount`. Made on the context's

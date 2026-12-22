@@ -56,13 +56,17 @@ struct WindowsBatch: Sendable {
     let uiThread = GetCurrentThreadId()
 
     let beforeRecording: (@Sendable () -> Void)?
+    /// Whether a fault fixture loses the device before the next frame.
+    let losesDevice: (@Sendable () -> Bool)?
     let observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?
 
     init?(
         beforeRecording: (@Sendable () -> Void)?,
+        losesDevice: (@Sendable () -> Bool)?,
         observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?
     ) {
         self.beforeRecording = beforeRecording
+        self.losesDevice = losesDevice
         self.observe = observe
         guard let wake = unsafe CreateEventW(nil, false, false, nil) else { return nil }
         guard let delivery = unsafe CreateEventW(nil, false, false, nil) else {
@@ -108,6 +112,8 @@ struct WindowsBatch: Sendable {
         }
         notify()
     }
+
+    var stopping: Bool { state.withLock { $0.batch.stopping } }
 
     func current(_ id: UInt64, _ generation: UInt64) -> Bool {
         state.withLock { !$0.batch.stopping && $0.batch.windows[id]?.generation == generation }
@@ -193,14 +199,34 @@ struct WindowsBatch: Sendable {
     private final class Entry: Sendable {
         let bridge: WindowsRenderBridge
         let resources: SwiftResourceHost
-        init(bridge: WindowsRenderBridge, resources: SwiftResourceHost) {
+        let path: WindowsGraphicsPath
+        init(
+            bridge: WindowsRenderBridge, resources: SwiftResourceHost, path: WindowsGraphicsPath
+        ) {
             self.bridge = bridge
             self.resources = resources
+            self.path = path
+        }
+
+        /// Draw until the host stops, on a device this thread makes.
+        func run() {
+            switch path {
+            case .vulkan:
+                run(WindowsVulkanDevice(resourceHost: resources, wake: bridge))
+            case .direct3D12:
+                run(WindowsDirect3D12Device(resourceHost: resources, wake: bridge))
+            }
+        }
+
+        private func run<Device: WindowsGraphicsDevice>(_ device: Device?) {
+            guard let device else { return }
+            WindowsRenderOwner(bridge: bridge, device: device)?.run()
         }
     }
 
-    func start(resources: SwiftResourceHost) -> Bool {
-        let entry = unsafe Unmanaged.passRetained(Entry(bridge: self, resources: resources))
+    func start(resources: SwiftResourceHost, path: WindowsGraphicsPath) -> Bool {
+        let entry = unsafe Unmanaged.passRetained(
+            Entry(bridge: self, resources: resources, path: path))
         guard
             let thread = unsafe CreateThread(
                 nil, 0,
@@ -208,7 +234,7 @@ struct WindowsBatch: Sendable {
                     let start = unsafe Unmanaged<Entry>.fromOpaque(pointer!).takeRetainedValue()
                     let bridge = start.bridge
                     precondition(GetCurrentThreadId() != bridge.uiThread)
-                    WindowsRenderOwner(bridge: bridge, resourceHost: start.resources)?.run()
+                    start.run()
                     bridge.stop()
                     bridge.state.withLock { $0.replies.stopped = true }
                     bridge.deliver()
