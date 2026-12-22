@@ -158,6 +158,11 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		run.Args = append(slices.Clone(run.Args), "--direct3d12")
 		direct3D12Runs = append(direct3D12Runs, run)
 	}
+	// A view the application draws with Direct3D 12, in a window on either
+	// path. The Vulkan path's own lane has no Direct3D 12 to draw it with.
+	direct3D12Runs = append(direct3D12Runs,
+		testlane.ProtonRun{Name: "gpu-view", Args: []string{"--gpu-view-check", "--direct3d12"}},
+		testlane.ProtonRun{Name: "gpu-view-vulkan", Args: []string{"--gpu-view-check"}})
 	local = append(local, testlane.ProtonLane{
 		Name: "test.windows-launch.proton." + role.Linux, Build: Windows(graph),
 		Executable: "WindowsHostFixtureApp", Seconds: 120, Direct3D12: true,
@@ -217,7 +222,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	local = append(local, testlane.ProtonLane{
 		Name: "test.gpu-view.proton." + role.Linux, Build: windowsTests,
 		Executable: "WindowsGPUViewTests", Suite: true, Seconds: 120, Direct3D12: true,
-		Runs: []testlane.ProtonRun{{Name: "direct3d12"}},
+		Runs: []testlane.ProtonRun{{Name: "suite"}},
 	}.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})

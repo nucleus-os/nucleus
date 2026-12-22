@@ -48,6 +48,34 @@ package enum VkRequirements {
             return selected
         }
 
+        /// What imports an image an application drew. Windows shows no such
+        /// image where they are absent.
+        #if os(Windows)
+        private static let lentImages = [
+            VK.Ext.khrExternalMemoryWin32, VK.Ext.khrExternalSemaphoreWin32,
+        ]
+        private static let lentImageCommands: [VK.DeviceDispatch.Command] = [
+            .vkGetMemoryWin32HandlePropertiesKHR, .vkImportSemaphoreWin32HandleKHR,
+        ]
+        #else
+        private static let lentImages: [String] = []
+        private static let lentImageCommands: [VK.DeviceDispatch.Command] = []
+        #endif
+
+        package var showsLentImages: Bool {
+            !Self.lentImages.isEmpty && Self.lentImages.allSatisfy(deviceExtensions.contains)
+        }
+
+        func selectingLentImages(available: Set<String>) -> Self {
+            guard !Self.lentImages.isEmpty, !showsLentImages,
+                Self.lentImages.allSatisfy(available.contains)
+            else { return self }
+            var selected = self
+            selected.deviceExtensions += Self.lentImages
+            selected.deviceCommands += Self.lentImageCommands
+            return selected
+        }
+
         let instanceCommands: [VK.InstanceDispatch.Command]
         private(set) var deviceCommands: [VK.DeviceDispatch.Command]
         let requested: Set<Feature>

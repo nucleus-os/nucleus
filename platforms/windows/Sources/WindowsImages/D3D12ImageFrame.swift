@@ -48,6 +48,8 @@ package struct D3D12WindowDevice: Equatable, Sendable {
 /// An external-image service whose renderer takes Direct3D 12 textures.
 @MainActor
 package protocol D3D12ExternalImageService: ExternalImageService {
+    /// False once the host knows its windows cannot show these textures.
+    var isSupported: Bool { get }
     /// Nil until the host has chosen a device, and while it replaces one.
     var device: D3D12WindowDevice? { get }
     /// Run `action` each time `device` changes, until it returns false. The

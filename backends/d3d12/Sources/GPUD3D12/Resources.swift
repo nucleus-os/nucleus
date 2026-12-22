@@ -216,7 +216,8 @@ extension TextureFormat {
         do {
             resource = unsafe try context.device.createCommittedResource(
                 heapProperties: D3D12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT),
-                heapFlags: D3D12_HEAP_FLAG_NONE, desc: desc,
+                // A window that draws with Vulkan imports a shared one.
+                heapFlags: shared ? D3D12_HEAP_FLAG_SHARED : D3D12_HEAP_FLAG_NONE, desc: desc,
                 initialResourceState: D3D12_RESOURCE_STATE_COMMON, optimizedClearValue: nil)
         } catch {
             throw .allocationFailed(

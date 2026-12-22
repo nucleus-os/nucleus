@@ -192,7 +192,10 @@ import WindowsImages
 
     /// Tell the UI which device to draw on, when windows can show its images.
     private func announceDevice() {
-        guard let adapter = device.imageAdapter else { return }
+        guard let adapter = device.imageAdapter else {
+            bridge.deviceChanged(.unsupported)
+            return
+        }
         generation += 1
         let opened = D3D12WindowDevice(adapter: adapter, generation: generation)
         shared = opened

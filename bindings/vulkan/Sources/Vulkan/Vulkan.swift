@@ -11311,6 +11311,22 @@ package enum VK {
         }
     }
     package static func withInput<R>(
+        _ n0: inout VkImageCreateInfo,
+        _ n1: inout VkExternalMemoryImageCreateInfo,
+        _ body: (borrowing VulkanBorrow<UnsafePointer<VkImageCreateInfo>>) throws -> R
+    ) rethrows -> R {
+        unsafe n0.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
+        unsafe n1.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO
+        unsafe n1.pNext = nil
+        return try withUnsafePointer(to: &n1) { p1 in
+            unsafe n0.pNext = UnsafeRawPointer(p1)
+            defer { unsafe n0.pNext = nil }
+            return try withUnsafePointer(to: &n0) { p0 in
+                return try unsafe body(VulkanBorrow(p0))
+            }
+        }
+    }
+    package static func withInput<R>(
         _ n0: inout VkMemoryAllocateInfo,
         _ n1: inout VkImportMemoryFdInfoKHR,
         _ n2: inout VkMemoryDedicatedAllocateInfo,
@@ -11546,6 +11562,23 @@ package enum VK {
         }
     }
     package static func withOutput<R>(
+        _ n0: inout VkPhysicalDeviceProperties2,
+        _ n1: inout VkPhysicalDeviceIDProperties,
+        _ body: (borrowing VulkanBorrow<UnsafeMutablePointer<VkPhysicalDeviceProperties2>>) throws
+            -> R
+    ) rethrows -> R {
+        unsafe n0.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
+        unsafe n1.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES
+        unsafe n1.pNext = nil
+        return try withUnsafeMutablePointer(to: &n1) { p1 in
+            unsafe n0.pNext = UnsafeMutableRawPointer(p1)
+            defer { unsafe n0.pNext = nil }
+            return try withUnsafeMutablePointer(to: &n0) { p0 in
+                return try unsafe body(VulkanBorrow(p0))
+            }
+        }
+    }
+    package static func withOutput<R>(
         _ n0: inout VkSurfaceCapabilities2KHR,
         _ n1: inout VkPresentTimingSurfaceCapabilitiesEXT,
         _ n2: inout VkSurfaceCapabilitiesPresentId2KHR,
@@ -11682,6 +11715,54 @@ package enum VK {
             }
         }
     }
+    #if os(Windows)
+    package static func withInput<R>(
+        _ n0: inout VkMemoryAllocateInfo,
+        _ n1: inout VkImportMemoryWin32HandleInfoKHR,
+        _ n2: inout VkMemoryDedicatedAllocateInfo,
+        _ body: (borrowing VulkanBorrow<UnsafePointer<VkMemoryAllocateInfo>>) throws -> R
+    ) rethrows -> R {
+        unsafe n0.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
+        unsafe n1.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR
+        unsafe n2.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO
+        unsafe n2.pNext = nil
+        return try withUnsafePointer(to: &n2) { p2 in
+            unsafe n1.pNext = UnsafeRawPointer(p2)
+            defer { unsafe n1.pNext = nil }
+            return try withUnsafePointer(to: &n1) { p1 in
+                unsafe n0.pNext = UnsafeRawPointer(p1)
+                defer { unsafe n0.pNext = nil }
+                return try withUnsafePointer(to: &n0) { p0 in
+                    return try unsafe body(VulkanBorrow(p0))
+                }
+            }
+        }
+    }
+    #endif
+    #if os(Android)
+    package static func withInput<R>(
+        _ n0: inout VkMemoryAllocateInfo,
+        _ n1: inout VkImportAndroidHardwareBufferInfoANDROID,
+        _ n2: inout VkMemoryDedicatedAllocateInfo,
+        _ body: (borrowing VulkanBorrow<UnsafePointer<VkMemoryAllocateInfo>>) throws -> R
+    ) rethrows -> R {
+        unsafe n0.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
+        unsafe n1.sType = VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID
+        unsafe n2.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO
+        unsafe n2.pNext = nil
+        return try withUnsafePointer(to: &n2) { p2 in
+            unsafe n1.pNext = UnsafeRawPointer(p2)
+            defer { unsafe n1.pNext = nil }
+            return try withUnsafePointer(to: &n1) { p1 in
+                unsafe n0.pNext = UnsafeRawPointer(p1)
+                defer { unsafe n0.pNext = nil }
+                return try withUnsafePointer(to: &n0) { p0 in
+                    return try unsafe body(VulkanBorrow(p0))
+                }
+            }
+        }
+    }
+    #endif
 }
 extension VkPhysicalDevicePresentId2FeaturesKHR: VulkanFeatureNode {
     package static var featureTag: VkStructureType {

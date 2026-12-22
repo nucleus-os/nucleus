@@ -76,6 +76,8 @@ struct Image::Impl {
     // A borrowed image the foreign queue family lends for each submission
     // that samples it; invalid for every other image.
     skgpu::graphite::BackendTexture lentTexture;
+    /// The queue family it returns to.
+    uint32_t lender = 0;
 };
 
 struct GraphiteInternalAccess final {

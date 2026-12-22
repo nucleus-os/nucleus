@@ -71,12 +71,15 @@ where GPU: GraphiteImageExchange, GPU.ClientImage == D3D12ClientImage {
             clientSurfaceID: surface, image: image, width: UInt32(image.width),
             height: UInt32(image.height), contentGeneration: core.freshContentGeneration())
     }
+}
 
+extension WindowsGraphicsDevice where GPU: GraphiteImageExchange {
     func releaseImages(of surface: UInt64) { core.releaseSurfaceTexture(clientSurfaceID: surface) }
 }
 
 final class WindowsVulkanDevice: WindowsGraphicsDevice {
     let core: RenderCore<VulkanRenderGPU>
+    private var images = VulkanD3D12Images()
     private var bootstrap: VulkanBootstrap
 
     /// An instance and how it judges which device presents to windows.
@@ -111,9 +114,13 @@ final class WindowsVulkanDevice: WindowsGraphicsDevice {
         self.core = core
     }
 
-    var imageAdapter: UInt64? { nil }
-    func show(_ image: D3D12ClientImage, on surface: UInt64) -> Bool { false }
-    func releaseImages(of surface: UInt64) {}
+    var imageAdapter: UInt64? { core.gpu.lentImageAdapter }
+
+    func show(_ image: D3D12ClientImage, on surface: UInt64) -> Bool {
+        core.registerClientSurfaceImage(
+            clientSurfaceID: surface, image: images.client(image), width: UInt32(image.width),
+            height: UInt32(image.height), contentGeneration: core.freshContentGeneration())
+    }
 
     /// Vulkan frames always do.
     func timeSubmissions() {}
@@ -123,6 +130,7 @@ final class WindowsVulkanDevice: WindowsGraphicsDevice {
             core.replaceLostDevice(bootstrap: replacement, qualification: qualification)
         else { return false }
         bootstrap = replacement
+        images = VulkanD3D12Images()
         return true
     }
 

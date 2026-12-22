@@ -1,3 +1,4 @@
+import GPUViewScenes
 import GPUViewTestSupport
 import Metal
 import NucleusGPU

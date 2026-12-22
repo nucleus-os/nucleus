@@ -7,14 +7,9 @@ import RenderModel
 import Renderer
 import RendererD3D12
 import SkiaGraphiteBridge
-import WindowsImages
 
-private struct IgnoredWake: AsyncRenderWakeSink {
+struct IgnoredWake: AsyncRenderWakeSink {
     nonisolated func signalRenderWork() {}
-}
-
-private struct Unavailable: Error {
-    let what: String
 }
 
 /// The Windows host's Direct3D 12 renderer, composing offscreen.
@@ -36,7 +31,14 @@ final class Direct3D12Renderer: GPUViewTestRenderer {
         scene = ScenePublisher(
             store: RetainedTreeStore(resourceHost: host), core: core, wake: IgnoredWake())
         presenter = try OffscreenPresenter(gpu: gpu)
-        service = Images(core: core, device: D3D12WindowDevice(adapter: adapter, generation: 1))
+        service = Images(
+            adapter: adapter,
+            show: { surface, image in
+                core.registerClientSurfaceImage(
+                    clientSurfaceID: surface, image: image, width: UInt32(image.width),
+                    height: UInt32(image.height),
+                    contentGeneration: core.freshContentGeneration())
+            }, release: { core.releaseSurfaceTexture(clientSurfaceID: $0) })
     }
 
     var images: any ExternalImageService { service }
@@ -59,42 +61,6 @@ final class Direct3D12Renderer: GPUViewTestRenderer {
     func shutDown() {
         core.waitForGpuIdle()
         core.releaseRetiredGpuResources()
-    }
-}
-
-/// The host's image service without its render thread.
-@MainActor
-private final class Images: D3D12ExternalImageService {
-    private let core: RenderCore<D3D12RenderGPU>
-    private var nextID: UInt64 = 1
-    let device: D3D12WindowDevice?
-
-    init(core: RenderCore<D3D12RenderGPU>, device: D3D12WindowDevice) {
-        self.core = core
-        self.device = device
-    }
-
-    func makeSurface() -> UInt64 {
-        defer { nextID += 1 }
-        return nextID
-    }
-
-    func releaseSurface(_ surfaceID: UInt64) {
-        core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
-    }
-
-    func whenDeviceChanges(_ action: @escaping @MainActor () -> Bool) {}
-
-    func present(_ frame: D3D12ImageFrame, from device: D3D12WindowDevice, on surfaceID: UInt64)
-        -> Bool
-    {
-        let image = unsafe D3D12ClientImage(
-            width: frame.width, height: frame.height, texture: frame.texture,
-            ready: .init(fence: frame.drawn.fence, value: frame.drawn.value),
-            returned: .init(fence: frame.returned.fence, value: frame.returned.value))
-        return core.registerClientSurfaceImage(
-            clientSurfaceID: surfaceID, image: image, width: UInt32(image.width),
-            height: UInt32(image.height), contentGeneration: core.freshContentGeneration())
     }
 }
 

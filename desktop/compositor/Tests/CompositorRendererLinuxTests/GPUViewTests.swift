@@ -1,5 +1,6 @@
 internal import DmaBufLayout
 import Drm
+import GPUViewScenes
 import GPUViewTestSupport
 import NucleusGPUView
 import NucleusUI

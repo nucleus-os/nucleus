@@ -69,7 +69,7 @@ final class GPUViewLoan {
 extension ExternalImageView {
     /// Where this view's window takes frames.
     var gpuViewHost: GPUViewHost<GPUViewTarget> {
-        guard let service = d3d12Service else { return .unavailable }
+        guard let service = d3d12Service, service.isSupported else { return .unavailable }
         // The render thread chooses the device once the first window shows.
         guard let device = service.device, window?.surfaceAssociation != nil else {
             return .pending

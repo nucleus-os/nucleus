@@ -422,7 +422,7 @@ extension VulkanDeviceLifetime {
                 else { break }
                 let selected = contract.selectingTiming(available: offered) {
                     unsafe supportsAbsoluteTiming(physicalDevice: device, getFeatures: getFeatures)
-                }
+                }.selectingLentImages(available: offered)
                 return unsafe PhysicalSelection(
                     instance: owner, contract: selected,
                     physicalDevice: device, graphicsQueueFamily: familyIndex,

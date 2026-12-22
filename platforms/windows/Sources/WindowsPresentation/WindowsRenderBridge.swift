@@ -62,6 +62,8 @@ package struct WindowsReplies: Sendable {
     enum DeviceChange: Sendable {
         case lost
         case opened(D3D12WindowDevice)
+        /// Windows cannot show what applications draw.
+        case unsupported
     }
 }
 

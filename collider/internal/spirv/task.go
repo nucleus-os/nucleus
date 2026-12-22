@@ -40,7 +40,7 @@ type Set struct {
 // GPUView are the shaders of the GPU view's tests. They include the header
 // the SDK ships.
 var GPUView = Set{
-	Output:  "integration-tests/gpu-view/Support/GPUViewTestSupport/GPUViewShaderModules.swift",
+	Output:  "integration-tests/gpu-view/Sources/GPUViewScenes/GPUViewShaderModules.swift",
 	Type:    "GPUViewShaderModules",
 	Source:  "integration-tests/gpu-view/Shaders/view.slang",
 	Entries: []string{"fillVertex", "fillFragment"},

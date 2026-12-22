@@ -14,6 +14,9 @@
 // - `--recovery-check` loses the graphics device twice, and passes when
 //   the display accepts new frames after each loss, and after a resize on
 //   the replacement.
+// - `--gpu-view-check` shows a view the application draws with Direct3D 12,
+//   at rest, and loses the window's device twice. It passes when the view
+//   drew once on each device, by itself.
 // - `--appearance-check` starts in a prefix whose user chose dark
 //   applications and an orange accent, passes when the scene shows both,
 //   and when it shows light after the user's choice changes.
@@ -155,6 +158,7 @@ final class SelfCheck {
         case press = "--press-check"
         case retained = "--retained-check"
         case recovery = "--recovery-check"
+        case gpuView = "--gpu-view-check"
         case presentation = "--presentation-check"
         case appearance = "--appearance-check"
         case clipboard = "--clipboard-check"
@@ -247,7 +251,7 @@ final class SelfCheck {
 
     func frameArrived(
         marker: View, time: FrameTime, size: Size, scale: Double, button: Rect, field: TextField,
-        dropZone: Rect, scrollView: ScrollView
+        dropZone: Rect, scrollView: ScrollView, gpuCheck: GPUViewCheck?
     ) {
         frames += 1
         switch (kind, step) {
@@ -281,6 +285,18 @@ final class SelfCheck {
                     Self.outstanding = false
                     report("--retained-check: passed")
                 }
+            }
+        case (.gpuView, .settling) where gpuCheck?.hasRested(after: 1) == true:
+            RecoveryCheck.lose()
+            step = .lost(1)
+        case (.gpuView, .lost(let loss))
+        where RecoveryCheck.accepted(since: loss) >= Self.settlingFrames
+            && gpuCheck?.hasRested(after: loss + 1) == true:
+            if loss == 1 {
+                RecoveryCheck.lose()
+                step = .lost(2)
+            } else {
+                finish()
             }
         case (.recovery, .settling) where frames == Self.settlingFrames:
             RecoveryCheck.lose()

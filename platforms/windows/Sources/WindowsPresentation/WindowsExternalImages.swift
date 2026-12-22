@@ -12,6 +12,7 @@ final class WindowsExternalImages: D3D12ExternalImageService {
     private var nextID: UInt64 = 1
     private var observers: [@MainActor () -> Bool] = []
     private(set) var device: D3D12WindowDevice?
+    private(set) var isSupported = true
 
     init(bridge: WindowsRenderBridge) { self.bridge = bridge }
 
@@ -41,7 +42,8 @@ final class WindowsExternalImages: D3D12ExternalImageService {
     func receive(_ change: WindowsReplies.DeviceChange) {
         switch change {
         case .lost: device = nil
-        case .opened(let opened): device = opened
+        case .opened(let opened): (device, isSupported) = (opened, true)
+        case .unsupported: (device, isSupported) = (nil, false)
         }
         // An observer may add another.
         let current = observers

@@ -12,8 +12,10 @@
 // both instead; see FrameTiming.
 
 import Foundation
+import GPUViewScenes
 import Nucleus
 import NucleusApp
+import NucleusGPUView
 import NucleusSynchronization
 import WindowsHost
 import WindowsPresentation
@@ -27,7 +29,8 @@ enum FixtureEntry {
         let retained = CommandLine.arguments.contains("--retained-check")
         let path: WindowsGraphicsPath =
             CommandLine.arguments.contains("--direct3d12") ? .direct3D12 : .vulkan
-        let recovering = CommandLine.arguments.contains("--recovery-check")
+        let recovering =
+            CommandLine.arguments.contains("--recovery-check") || GPUViewCheck.isRequested
         var probe = WindowsFrameProbe()
         if retained {
             probe.beforeRecording = SubmissionCheck.beforeRecording
@@ -94,6 +97,8 @@ final class FixtureRootView: View {
     /// Scrolls content taller than itself.
     private let scrollView = ScrollView()
     private let check = SelfCheck.requested()
+    /// A view the application draws itself, for its own check alone.
+    private let gpuCheck = GPUViewCheck.isRequested ? GPUViewCheck() : nil
     private var frames = 0
     private var presses = 0
 
@@ -133,6 +138,7 @@ final class FixtureRootView: View {
         if FrameTiming.measures { FrameTiming.fill(content) }
         scrollView.documentView = content
         addSubview(scrollView)
+        if let gpuCheck { addSubview(gpuCheck.view) }
         requestFrames { [weak self] time in
             self?.frameDidArrive(at: time)
         }
@@ -146,6 +152,7 @@ final class FixtureRootView: View {
         marker.frame = Rect(x: 16 + Double(offset), y: 96, width: 64, height: 64)
         title.frame = Rect(x: 16, y: 16, width: max(0, bounds.size.width - 32), height: 40)
         button.frame = Rect(x: 16, y: 176, width: 120, height: 36)
+        gpuCheck?.view.frame = Rect(x: 160, y: 96, width: 64, height: 64)
         field.frame = Rect(x: 16, y: 228, width: 240, height: 28)
         dropZone.frame = Rect(x: 16, y: 272, width: 240, height: 64)
         scrollView.frame =
@@ -172,7 +179,7 @@ final class FixtureRootView: View {
         )
         check?.frameArrived(
             marker: marker, time: time, size: size, scale: scale, button: button.frame,
-            field: field, dropZone: dropZone.frame, scrollView: scrollView)
+            field: field, dropZone: dropZone.frame, scrollView: scrollView, gpuCheck: gpuCheck)
     }
 }
 

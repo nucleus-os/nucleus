@@ -45,6 +45,7 @@ final class Emitter {
                 "VkImageCreateInfo", "VkExternalMemoryImageCreateInfo",
                 "VkImageDrmFormatModifierListCreateInfoEXT",
             ],
+            ["VkImageCreateInfo", "VkExternalMemoryImageCreateInfo"],
             ["VkMemoryAllocateInfo", "VkImportMemoryFdInfoKHR", "VkMemoryDedicatedAllocateInfo"],
             [
                 "VkMemoryAllocateInfo", "VkExportMemoryAllocateInfo",
@@ -64,6 +65,7 @@ final class Emitter {
             ["VkFormatProperties2", "VkDrmFormatModifierPropertiesList2EXT"],
             ["VkPhysicalDeviceProperties2", "VkPhysicalDeviceDrmPropertiesEXT"],
             ["VkPhysicalDeviceProperties2", "VkPhysicalDeviceDriverProperties"],
+            ["VkPhysicalDeviceProperties2", "VkPhysicalDeviceIDProperties"],
             [
                 "VkSurfaceCapabilities2KHR", "VkPresentTimingSurfaceCapabilitiesEXT",
                 "VkSurfaceCapabilitiesPresentId2KHR",
@@ -81,7 +83,26 @@ final class Emitter {
                 "VkValidationFeaturesEXT",
             ],
         ]
-        for path in paths {
+        // Structures only one platform's header declares.
+        let platformPaths: [(condition: String?, path: [String])] = [
+            (
+                "os(Windows)",
+                [
+                    "VkMemoryAllocateInfo", "VkImportMemoryWin32HandleInfoKHR",
+                    "VkMemoryDedicatedAllocateInfo",
+                ]
+            ),
+            (
+                "os(Android)",
+                [
+                    "VkMemoryAllocateInfo", "VkImportAndroidHardwareBufferInfoANDROID",
+                    "VkMemoryDedicatedAllocateInfo",
+                ]
+            ),
+        ]
+        for (condition, path) in paths.map({ (nil, $0) }) + platformPaths {
+            if let condition { out += "    #if \(condition)\n" }
+            defer { if condition != nil { out += "    #endif\n" } }
             let root = path[0]
             var tags: [String] = []
             var input = false

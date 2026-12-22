@@ -43,6 +43,30 @@ internal import WindowsGraphics
         unsafe D3D12FencePoint(fence: drawn.raw, value: drawnValue)
     }
 
+    /// Call `body` with an NT handle to the texture, for another API to
+    /// import, or to the fence ``ready`` names. Nil when none was made.
+    package func withTextureHandle<R>(_ body: (UnsafeMutableRawPointer) -> R?) -> R? {
+        unsafe withSharedHandle(to: D3D12.DeviceChild(retaining: texture.raw), body)
+    }
+
+    package func withReadyHandle<R>(_ body: (UnsafeMutableRawPointer) -> R?) -> R? {
+        unsafe withSharedHandle(to: D3D12.DeviceChild(retaining: drawn.raw), body)
+    }
+
+    private func withSharedHandle<R>(
+        to object: borrowing D3D12.DeviceChild, _ body: (UnsafeMutableRawPointer) -> R?
+    ) -> R? {
+        var handle: HANDLE?
+        guard let device = try? texture.getDevice() as D3D12.Device,
+            (try? unsafe device.createSharedHandle(
+                object: object, attributes: nil, access: DWORD(GENERIC_ALL), name: nil,
+                handle: &handle)) != nil,
+            let handle = unsafe handle
+        else { return nil }
+        defer { unsafe CloseHandle(handle) }
+        return unsafe body(handle)
+    }
+
     /// Return the texture to its lender. A removed device's fences already
     /// read as returned.
     package func giveBack() { _ = try? returned.signal(value: returnValue) }

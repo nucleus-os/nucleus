@@ -66,7 +66,7 @@ var Scenes = Set{
 // GPUView are the shaders of the GPU view's tests, which other platforms
 // compile from the same source.
 var GPUView = Set{
-	Output: "integration-tests/gpu-view/Support/GPUViewTestSupport/GPUViewShaderContainers.swift",
+	Output: "integration-tests/gpu-view/Sources/GPUViewScenes/GPUViewShaderContainers.swift",
 	Type:   "GPUViewShaderContainers",
 	Shaders: []Shader{
 		{Source: "integration-tests/gpu-view/Shaders/view.slang", Entry: "fillVertex"},

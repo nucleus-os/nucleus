@@ -361,12 +361,12 @@ namespace {
 /// after the commands just inserted and before they are submitted. Graphite
 /// records a barrier only for an image the recording acquired.
 void returnLentImages(GraphiteContext::Impl &impl) {
-    const auto returned = skgpu::MutableTextureStates::MakeVulkan(
-        VK_IMAGE_LAYOUT_GENERAL, VK_QUEUE_FAMILY_FOREIGN_EXT);
     std::erase_if(impl.lentImages, [&](const std::weak_ptr<Image::Impl> &lent) {
         const auto image = lent.lock();
         if (!image) return true;
-        impl.context->setMutableState(image->lentTexture, returned);
+        impl.context->setMutableState(
+            image->lentTexture, skgpu::MutableTextureStates::MakeVulkan(
+                VK_IMAGE_LAYOUT_GENERAL, image->lender));
         return false;
     });
 }
@@ -1392,7 +1392,9 @@ Image Recorder::wrapBackendImage(const VulkanImageDescriptor &desc) const noexce
     // A recording that samples a lent image acquires it; the submission that
     // carries the recording returns it. Both read the backend texture's
     // state, which the wrapped image shares.
-    if (wrapped.isValid() && desc.queueFamilyIndex == VK_QUEUE_FAMILY_FOREIGN_EXT) {
+    if (wrapped.isValid() && (desc.queueFamilyIndex == VK_QUEUE_FAMILY_FOREIGN_EXT ||
+                              desc.queueFamilyIndex == VK_QUEUE_FAMILY_EXTERNAL)) {
+        GraphiteInternalAccess::get(wrapped)->lender = desc.queueFamilyIndex;
         GraphiteInternalAccess::get(wrapped)->lentTexture = backend;
         impl_->context->lentImages.push_back(GraphiteInternalAccess::shared(wrapped));
     }

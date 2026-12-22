@@ -1,3 +1,4 @@
+import GPUViewScenes
 import NucleusGPUView
 import NucleusGraphics
 package import NucleusUI

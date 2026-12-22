@@ -82,13 +82,14 @@ package struct ClientImportResidency: Equatable, Sendable {
     package var bytes = 0
 }
 
-// Both integrations draw on a device. Only Linux receives external
-// images and staged uploads or hands an image to scanout.
+// Every integration draws on a device and shows images applications drew.
+// Only Linux stages uploads and hands an image to scanout.
 package typealias VulkanDeviceCapabilities =
     RenderDevice & GraphiteDrawing & GraphiteImageExchange & ClientUploadQueue
     & ScanoutImageExchange
 #else
-package typealias VulkanDeviceCapabilities = RenderDevice & GraphiteDrawing
+package typealias VulkanDeviceCapabilities =
+    RenderDevice & GraphiteDrawing & GraphiteImageExchange
 #endif
 
 /// The Vulkan device every Linux and Android renderer records on.
@@ -99,9 +100,7 @@ package typealias VulkanDeviceCapabilities = RenderDevice & GraphiteDrawing
 /// destroyed device.
 @safe
 package final class VulkanRenderGPU: VulkanDeviceCapabilities {
-    #if os(Linux)
     package typealias ClientImage = VulkanClientImage
-    #endif
     package typealias FrameTarget = VulkanFrameTarget
 
     /// The device, its graphics queue, and the instance it was created on. A
@@ -118,7 +117,11 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package let presentsAtAbsoluteTime: Bool
     private let vulkanContract: VkRequirements.Contract
     package private(set) var graphiteContext: nucleus.skia.GraphiteContext
-    #if os(Linux)
+    #if !os(Linux)
+    /// Whether the device imports the images applications draw.
+    package var showsLentImages: Bool { vulkanContract.showsLentImages }
+    let lentImages: LentClientImages
+    #else
     /// The DMA-BUF formats and modifiers the device imports as sampled client
     /// content.
     package let sampledDmaBufFormats: [DmaBufFormatModifier]
@@ -295,7 +298,9 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         self.presentsAtAbsoluteTime = presentsAtAbsoluteTime
         self.vulkanContract = vulkanContract
         unsafe self.graphiteContext = unsafe context
-        #if os(Linux)
+        #if !os(Linux)
+        lentImages = LentClientImages(device: device)
+        #else
         let formats = vulkanContract.presentation.discoverFormats { use in
             unsafe queryDmaBufFormats(
                 physicalDevice: device.physicalDevice, instanceDispatch: device.instance.dispatch,
@@ -371,6 +376,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package func recreateGraphiteContext() -> Bool {
         #if os(Linux)
         forgetClientWraps()
+        #else
+        lentImages.forgetWraps()
         #endif
         unsafe graphiteContext = unsafe device.makeGraphiteContext(
             contract: vulkanContract, pipelineCachePath: pipelineCache?.path(for: deviceIdentity),
@@ -419,7 +426,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         #if os(Linux)
         var waits = clientAcquireWaits(clientSurfaceIDs)
         #else
-        var waits: [UInt64] = []
+        var waits = lentImages.waits(for: clientSurfaceIDs)
         #endif
         let result: nucleus.skia.SubmissionResult
         switch target.kind {
@@ -482,11 +489,13 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             result = unsafe graphiteContext.submitWithSemaphores(
                 recording, waits.span, 0, submissionSerial, false)
         }
-        #if os(Linux)
         if result.isOk() {
+            #if os(Linux)
             retireClientAcquires(clientSurfaceIDs, at: submissionSerial)
+            #else
+            lentImages.didSubmit(clientSurfaceIDs, at: submissionSerial)
+            #endif
         }
-        #endif
         return result
     }
 
@@ -498,15 +507,17 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         #if os(Linux)
         let waits = clientAcquireWaits(clientSurfaceIDs)
         #else
-        let waits: [UInt64] = []
+        let waits = lentImages.waits(for: clientSurfaceIDs)
         #endif
         let result = unsafe graphiteContext.submitWithSemaphores(
             recording, waits.span, 0, submissionSerial, false)
-        #if os(Linux)
         if result.isOk() {
+            #if os(Linux)
             retireClientAcquires(clientSurfaceIDs, at: submissionSerial)
+            #else
+            lentImages.didSubmit(clientSurfaceIDs, at: submissionSerial)
+            #endif
         }
-        #endif
         return result
     }
 
@@ -974,10 +985,6 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         return wraps
     }
 
-    #else
-    // A swapchain owns its images. There are no imported clients to retire.
-    package func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64] { [] }
-    package func releaseAllClientResources() -> [UInt64] { [] }
     #endif
 
     package func waitForIdle() {
@@ -998,6 +1005,9 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// destroyed after the last of them.
     deinit {
         waitForIdle()
+        #if !os(Linux)
+        _ = lentImages.releaseAll()
+        #endif
     }
 }
 
