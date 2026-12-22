@@ -244,6 +244,9 @@ Then freeze what Phases 2 through 6 change, on that build:
 - The [window transitions](native-render-qualification.md#window-transitions-and-resource-churn)
   still open: scale and opacity on resident content, and forced eviction
   with old readers through idle.
+- The [list scrolling](render-benchmarking.md#list-scrolling) profile, in our own
+  application and in clients the compositor shows. Rerun it at Phases 3,
+  4, 6, 8, 9, 12, 13 and 14.
 
 Add the missing spans: producer cost by kind for cache hits and misses,
 runtime-effect compilation, upload adoption, queue depth, prepared-frame
@@ -351,7 +354,8 @@ rectangle.
 cover revealing a changing client, overlapping translucent siblings,
 nested blurs, rotation through three buffers, lost contents, rejected
 presentation and independent outputs. On the sparse fixture unrelated
-middle content escapes replay. [Measure](render-benchmarking.md#compare-display-paths)
+middle content escapes replay. A scrolled list replays and draws only its
+exposed rows and whatever its destination lacks. [Measure](render-benchmarking.md#compare-display-paths)
 each pass through the final write with three warm destinations. Output is
 identical with display hints disabled.
 
@@ -460,7 +464,8 @@ suffices.
 
 **Gate.** A dense launcher, scrolling list, moving illustration and large
 clipped drawing match the reference on both backends for order, seams,
-glyph coverage, group opacity and fractional transforms. Record batches,
+glyph coverage, group opacity and fractional transforms. Repeat
+[list scrolling](render-benchmarking.md#list-scrolling) on each backend. Record batches,
 allocations, backing copies, cold compilations, GPU time and peak memory,
 first use apart from steady state. The simple batch fixture needs no
 per-view backing. Repeat the Phase 1 controls on the result, so Phase 7
@@ -557,7 +562,9 @@ panel transition need no per-sample UI transaction, reshaping or
 unrelated replay. Values, velocities and one terminal outcome hold across
 replacement, removal and independent clocks. Clicks at old, visible and
 destination positions hit correctly during reversal and delayed feedback.
-Pixels match the same animations before this phase.
+Pixels match the same animations before this phase. In [list scrolling](render-benchmarking.md#list-scrolling),
+a fling over prepared rows needs no UI turn per frame, and a row that is
+not ready is counted.
 
 ## Phase 9 — Bound residency and compose materials
 
@@ -588,7 +595,7 @@ coverage and lifetime.
 
 **Removes** separate per-cache limits that the shared budget replaces.
 
-**Gate.** Overview, panel, output and snapshot churn under pressure have
+**Gate.** Overview, panel, output, list and snapshot churn under pressure have
 bounded peaks, a stable idle footprint, no stale read and no added miss.
 The shell, compositor and a demanding client make independent progress
 under shared GPU load. A translucent panel over moving content, nested

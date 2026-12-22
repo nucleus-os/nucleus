@@ -87,6 +87,7 @@ rendering commands, clock policy and presentation path on both sides.
 | [Application and shell](#application-and-shell-traces) | Rendering Phase 2 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
 | [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Rendering Phase 2 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
 | [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | Rendering Phases 11 and 12 | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware before Phase 11 and idle power before Phase 12. Keep unsupported configurations unmeasured. |
+| [List scrolling](#list-scrolling) | Rendering Phase 2 | None. The list fixture shows twelve fixed-height text rows, and the headless collection benchmark scrolls 10,000 empty rows to bound how many are built and measured, without drawing. | Build the fixture and record the whole profile. |
 
 Review each missing result against the [measurement rules](rendering-pipeline-plan.md#measurement-rules).
 Do not infer a passing baseline from a single clean run or substitute
@@ -201,6 +202,42 @@ once where identity permits and identify unknowns. Preserve raw evidence,
 workload inputs, reference pixels and rejected strategies with reopening
 conditions. Repeat matched runs with no shell, an independent shell and
 the installed shell where applicable.
+
+### List scrolling
+
+Where does a scrolled frame spend its time, from the wheel or finger to
+the display? Scroll a list of 10,000 rows of text, icons and images in a
+window filling a 4K 120 Hz display. No result is recorded yet.
+
+| Vary | Cases |
+| --- | --- |
+| Motion | A slow drag, a fast fling, a reversal in mid-fling and a jump to rows never shown |
+| Rows | Fixed and variable height; text only, then with icons and images |
+| State | Cold and warm glyphs, images and pipelines |
+| Load | Alone, with a busy UI actor and beside another animating window |
+| Client | NucleusUI, then a browser and a terminal as the compositor sees them |
+
+Replay recorded input so every run scrolls the same distance at the same
+times. Report per frame:
+
+- Rows created, reused and configured, and time in row building, layout,
+  text shaping, publication and compilation.
+- Images decoded and uploaded, glyphs added, cache hits and evictions.
+- Preparation, recording, GPU time and damaged, replayed and written
+  pixels, in the client and in the compositor.
+- Input to display, late and missed frames, and frames that showed a row
+  before its content was ready.
+- Peak and idle memory, CPU time and return to idle.
+
+Name the first late stage of every missed frame. A stall in row building
+or layout belongs to the [layout qualification](../frameworks/ui/native-layout-qualification.md).
+One in publication belongs to [layer publication](../frameworks/ui/incremental-ui-layer-publication-plan.md).
+The [rendering pipeline](rendering-pipeline-plan.md) owns the rest. For
+other clients report only what the compositor observes.
+
+Timing needs the physical display. Give rows a dark background of nearly
+equal brightness and muted content, so a fling never flashes. Virtual
+runs check row identity, counts, final offset and pixels.
 
 ### Frame inspector
 
