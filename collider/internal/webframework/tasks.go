@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -82,7 +83,11 @@ func (m Modules) Task(name string) task.Task {
 					return identity.Inputs{}, err
 				}
 				for _, file := range list {
-					files = append(files, strings.TrimPrefix(file, env.Workspace+"/"))
+					rel, err := filepath.Rel(env.Workspace, file)
+					if err != nil {
+						return identity.Inputs{}, err
+					}
+					files = append(files, filepath.ToSlash(rel))
 				}
 				args = append(args, m.Arguments(n)...)
 			}
