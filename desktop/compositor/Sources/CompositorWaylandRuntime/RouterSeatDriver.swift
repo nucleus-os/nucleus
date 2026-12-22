@@ -212,10 +212,13 @@ final class RouterSeatDriver {
     }
 
     /// Revoke the old client's image and any outstanding DMA-BUF read
-    /// before either path can show a cursor from the previous session.
+    /// before either path can show a cursor from the previous session. The
+    /// displays hear it now: each may commit the cursor it was authorized to
+    /// show before it takes the next frame.
     private func resetPointerImage() {
         model.pointerCursorSurface.clear()
         server.cursor.hide()
         server.policy?.cursorApplyDefault()
+        server.updateCursor()
     }
 }

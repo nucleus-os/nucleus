@@ -496,19 +496,111 @@ private final class RequestScene {
         let shown = scene.backend.cursorCommits.count
         scene.backend.interruptNextFrame[1] = .blocked
         scene.changeScene()
+        // The frame's request is the first the display hears of the image.
+        scene.desktop.server.cursor.setImage(
+            pixels: [4, 5, 6, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
         scene.desktop.armFrames()
-        scene.movePointer(toX: 500, y: 300)
         #expect(scene.backend.cursorCommits.count == shown)
         try scene.compose()
         #expect(scene.backend.replies[1]?.result == .blocked)
         try scene.flip()
         #expect(scene.backend.cursorCommits.count == shown + 1)
-        #expect(scene.backend.cursorCommits.last?.cursor?.x == 500)
+        #expect(scene.backend.cursorCommits.last?.cursor?.pixels == [4, 5, 6, 255])
         scene.backend.returnCredit(1)
         scene.settle()
         #expect(scene.backend.cursorCommits.count == shown + 1)
-        #expect(scene.backend.planeCursor(outputID: 1)?.x == 500)
+        #expect(scene.backend.planeCursor(outputID: 1)?.pixels == [4, 5, 6, 255])
         #expect(try scene.clock(1).acknowledgedRevision == scene.desktop.store.revision)
+    }
+
+    /// Where a client's cursor waits when the session locks.
+    enum WaitingCursor: CaseIterable {
+        /// Behind the flip that shows an earlier image.
+        case behindAFlip
+        /// For the commit deadline of the next vblank.
+        case forItsDeadline
+        /// For a frame, since the plane refused the image.
+        case forAFrame
+    }
+
+    /// While the display shows one cursor image and flips to another, a
+    /// client replaces it twice more. A lock then revokes the newest: no
+    /// commit made after the lock shows a client's image, wherever the image
+    /// was waiting.
+    @Test(arguments: WaitingCursor.allCases)
+    func aLockRevokesACursorItsDisplayHasYetToShow(_ waiting: WaitingCursor) throws {
+        let scene = try RequestScene()
+        let server = scene.desktop.server
+        func replaceImage(_ value: UInt8) {
+            server.cursor.setImage(
+                pixels: [value, value, value, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+            server.updateCursor()
+        }
+        replaceImage(1)
+        scene.movePointer(toX: 400, y: 300)
+        scene.settle()
+        let displayed = try #require(scene.backend.planeCursor(outputID: 1)).generation
+        let commits = scene.backend.cursorCommits.count
+        for value: UInt8 in 2...4 { replaceImage(value) }
+        // The first replacement flips, and the others wait for that flip.
+        #expect(scene.backend.cursorCommits.count == commits + 1)
+        #expect(scene.backend.cursorCommits.last?.cursor?.generation == displayed + 1)
+        let flipNs = try #require(scene.backend.nextFlipNs())
+        switch waiting {
+        case .behindAFlip: break
+        case .forItsDeadline: scene.backend.advance(toNanoseconds: flipNs)
+        case .forAFrame:
+            scene.backend.refusingCursorCommits = [1]
+            scene.backend.advance(toNanoseconds: flipNs)
+            scene.backend.advance(toNanoseconds: flipNs + 16_000_000)
+            #expect(try scene.clock(1).demand.contains(.cursor))
+        }
+        #expect(scene.backend.cursorCommits.count == commits + 1)
+        let revoked = server.cursor.generation
+        #expect(revoked == displayed + 3)
+
+        _ = scene.lock()
+        #expect(server.cursor.generation > revoked)
+        scene.settle()
+        let after = scene.backend.cursorCommits.dropFirst(commits + 1)
+        #expect(
+            after.allSatisfy { ($0.cursor?.generation ?? .max) > revoked },
+            "the plane showed a client's cursor after the lock: \(after)")
+        #expect((scene.backend.planeCursor(outputID: 1)?.generation ?? .max) > revoked)
+    }
+
+    /// A lock revokes the cursor at once, not with the frame it asks for:
+    /// that request waits while the output draws an earlier frame, and the
+    /// display commits its cursor plane without it.
+    @Test func aLockRevokesTheCursorWhileAFrameIsDrawn() throws {
+        let scene = try RequestScene()
+        let server = scene.desktop.server
+        server.cursor.setImage(
+            pixels: [1, 1, 1, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+        scene.movePointer(toX: 400, y: 300)
+        scene.settle()
+        scene.backend.holdReports(on: 1)
+        scene.changeScene()
+        try scene.compose()
+        // The output hears of this image while its frame is on its way.
+        server.cursor.setImage(
+            pixels: [2, 2, 2, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+        server.updateCursor()
+        let revoked = server.cursor.generation
+        let commits = scene.backend.cursorCommits.count
+
+        _ = scene.lock()
+        try scene.flip()
+        scene.run(for: 100_000_000)
+        #expect(try scene.clock(1).composing != nil, "the desktop heard of the frame")
+        let after = scene.backend.cursorCommits.dropFirst(commits)
+        #expect(
+            after.allSatisfy { ($0.cursor?.generation ?? .max) > revoked },
+            "the plane showed a client's cursor after the lock: \(after)")
+        #expect(scene.backend.planeCursor(outputID: 1)?.generation != revoked)
+        scene.release()
+        scene.settle()
+        #expect((scene.backend.planeCursor(outputID: 1)?.generation ?? .max) > revoked)
     }
 
     /// Night light and a gamma ramp show with the frame that carries them.
