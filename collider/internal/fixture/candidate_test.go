@@ -3,7 +3,6 @@ package fixture
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"os"
 	"os/exec"
@@ -12,9 +11,9 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
+	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 )
@@ -26,15 +25,16 @@ import (
 // names a cached download by its address with every character outside an
 // identifier replaced. An address it does not find there has no server to
 // answer it yet, so a binary that is missed fails the resolution.
-func cacheDownloads(t *testing.T, release, cache string) {
+//
+// It returns the downloads the Nucleus CLI installs instead, each of which
+// has a descriptor in the package.
+func cacheDownloads(t *testing.T, unpacked, cache string) []release.Asset {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(release, "release.json"))
+	data, err := os.ReadFile(filepath.Join(unpacked, release.RecordFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var record struct {
-		Assets []struct{ Name string }
-	}
+	var record release.Record
 	if err := json.Unmarshal(data, &record); err != nil {
 		t.Fatal(err)
 	}
@@ -45,15 +45,18 @@ func cacheDownloads(t *testing.T, release, cache string) {
 	if err := os.MkdirAll(artifacts, 0755); err != nil {
 		t.Fatal(err)
 	}
+	var installed []release.Asset
 	for _, asset := range record.Assets {
-		if asset.Name == androidapp.BundleName+".zip" || asset.Name == "NucleusWeb-wasm32.tar.gz" {
+		if asset.Descriptor != "" {
+			installed = append(installed, asset)
 			continue
 		}
 		key := regexp.MustCompile(`[^A-Za-z0-9_]`).ReplaceAllString(sdk.DownloadURL(asset.Name), "_")
-		if err := os.Rename(filepath.Join(release, asset.Name), filepath.Join(artifacts, key)); err != nil {
+		if err := os.Rename(filepath.Join(unpacked, asset.Name), filepath.Join(artifacts, key)); err != nil {
 			t.Fatal(err)
 		}
 	}
+	return installed
 }
 
 // TestCandidateSDK exercises the release for every platform before a version
@@ -63,8 +66,8 @@ func cacheDownloads(t *testing.T, release, cache string) {
 // exactly that tree, and each binary is the archive's own. The lockfile must
 // hold the candidate, and this host's clients must build and run.
 func TestCandidateSDK(t *testing.T) {
-	release := os.Getenv("NUCLEUS_SDK_CANDIDATE")
-	if release == "" {
+	candidate := os.Getenv("NUCLEUS_SDK_CANDIDATE")
+	if candidate == "" {
 		t.Skip("requires an exported sdk.release archive")
 	}
 	source, err := filepath.Abs(filepath.Join("../../..", consumer))
@@ -73,10 +76,10 @@ func TestCandidateSDK(t *testing.T) {
 	}
 	state := t.TempDir()
 	unpacked := filepath.Join(state, "release")
-	if err := archive.Extract(release, unpacked); err != nil {
+	if err := archive.Extract(candidate, unpacked); err != nil {
 		t.Fatal(err)
 	}
-	cacheDownloads(t, unpacked, swiftPMCache(state))
+	installed := cacheDownloads(t, unpacked, swiftPMCache(state))
 	tree := filepath.Join(state, "package.tar")
 	if err := archive.Write(filepath.Join(unpacked, "package"), tree); err != nil {
 		t.Fatal(err)
@@ -108,37 +111,26 @@ func TestCandidateSDK(t *testing.T) {
 	if pin.Version != version {
 		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want the candidate %s", pin, version)
 	}
+	// The CLI installs these platforms' SDKs on Linux.
 	if runtime.GOOS == "linux" {
-		checkAndroidCandidate(t, state, unpacked, pin)
-		if os.Getenv("NUCLEUS_SDK_COMBINED") == "true" {
-			checkWebCandidate(t, state, dir, unpacked, pin)
+		for _, asset := range installed {
+			path := filepath.Join(unpacked, asset.Name)
+			switch asset.Platform {
+			case "Android":
+				installPinnedAndroid(t, state, path, pin)
+			case "Web":
+				checkWebCandidate(t, state, dir, path, pin)
+			default:
+				t.Fatalf("no client exercises the %s SDK", asset.Platform)
+			}
 		}
 	}
 	buildAndRunClients(t, command)
 }
 
-// Resolve the descriptor through the commit SwiftPM actually chose. The
-// candidate uses a local mirror, so its source URL differs from a public pin.
-func checkAndroidCandidate(t *testing.T, state, unpacked string, pin sdkPin) {
-	t.Helper()
-	asset := filepath.Join(unpacked, androidapp.BundleName+".zip")
-	_, archiveErr := os.Stat(asset)
-	_, descriptorErr := os.Stat(filepath.Join(unpacked, "package", androidapp.DescriptorName))
-	if errors.Is(archiveErr, os.ErrNotExist) && errors.Is(descriptorErr, os.ErrNotExist) {
-		if os.Getenv("NUCLEUS_SDK_COMBINED") == "true" {
-			t.Fatal("Android delivery requires the SDK descriptor and archive")
-		}
-		return
-	}
-	if err := errors.Join(archiveErr, descriptorErr); err != nil {
-		t.Fatal(err)
-	}
-	installPinnedAndroid(t, state, asset, pin)
-}
-
 // Build the same Counter sources developers use, with the actual lock and
 // checkout resolved by the candidate consumer. Keep its mirror config out.
-func checkWebCandidate(t *testing.T, state, dir, unpacked string, pin sdkPin) {
+func checkWebCandidate(t *testing.T, state, dir, asset string, pin sdkPin) {
 	t.Helper()
 	client := filepath.Join(state, "counter")
 	if err := os.CopyFS(client, os.DirFS("../../../integration-tests/web-client")); err != nil {
@@ -165,7 +157,7 @@ func checkWebCandidate(t *testing.T, state, dir, unpacked string, pin sdkPin) {
 	}
 	t.Setenv("PATH", filepath.Dir(stockSwift(t).Path)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	site := filepath.Join(state, "site")
-	result, err := nucleusbuild.BuildWeb(t.Context(), client, site, filepath.Join(unpacked, "NucleusWeb-wasm32.tar.gz"))
+	result, err := nucleusbuild.BuildWeb(t.Context(), client, site, asset)
 	if err != nil || result.Revision != pin.Revision {
 		t.Fatalf("Web candidate %+v: %v", result, err)
 	}
@@ -175,6 +167,9 @@ func checkWebCandidate(t *testing.T, state, dir, unpacked string, pin sdkPin) {
 	}
 }
 
+// installPinnedAndroid reads the descriptor through the commit SwiftPM
+// chose. A candidate resolves from a local mirror, so its source URL differs
+// from a public pin.
 func installPinnedAndroid(t *testing.T, state, asset string, pin sdkPin) {
 	t.Helper()
 	checkout := filepath.Join(state, "build", "checkouts", "nucleus-sdk")

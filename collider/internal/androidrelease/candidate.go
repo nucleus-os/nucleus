@@ -1,5 +1,5 @@
-// Package androidrelease adds Android to a sealed desktop SDK without
-// making Android an input to either desktop platform's qualification.
+// Package androidrelease assembles Android's package of the SDK from the
+// distribution the Nucleus CLI installs.
 package androidrelease
 
 import (
@@ -12,14 +12,15 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkasset"
+	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// Candidate retains the desktop package, downloads and documentation.
-// Only the descriptor enters Git. The archive is a release asset.
-func Candidate(name, desktop string) task.Task {
-	return sdkasset.Addition{
+// Package is the task that assembles Android's package. Only the descriptor
+// enters Git. The archive is a release asset.
+func Package(name string) task.Task {
+	return release.Download{
+		Platform:     "Android",
 		Recipe:       identity.Module + "/internal/androidrelease",
 		Distribution: "android.distribution", Output: "zip",
 		Asset: androidapp.BundleName + ".zip", Descriptor: androidapp.DescriptorName,
@@ -27,7 +28,7 @@ func Candidate(name, desktop string) task.Task {
 			desc, err := verify(path, meta)
 			return desc.SHA256, err
 		},
-	}.Candidate(name, desktop)
+	}.Package(name)
 }
 
 // Verify the two links that cross the package boundary. The standalone

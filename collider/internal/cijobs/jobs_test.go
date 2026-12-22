@@ -283,9 +283,15 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 			t.Fatalf("%s is in no job", task.Name)
 		}
 	}
-	for _, release := range []string{catalog.SDKRelease, catalog.AndroidRelease, "web.release"} {
-		if owners[release] != "linux-x86_64-release-assembly" {
-			t.Errorf("%s belongs to %s, want the release assembly job", release, owners[release])
+	// Each platform's package is assembled in the job that builds what it
+	// packs. Only the release waits for all of them.
+	for name, want := range map[string]string{
+		catalog.SDKRelease:    "linux-x86_64-release-assembly",
+		"sdk.package.android": owners["android.distribution"],
+		"sdk.package.web":     owners["web.distribution"],
+	} {
+		if owners[name] != want {
+			t.Errorf("%s belongs to %s, want %s", name, owners[name], want)
 		}
 	}
 	for _, name := range []string{"framework.NucleusUI.sdk.windows-x86_64", "sdk.slice.windows", "sdk.consumer.windows-x86_64", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64"} {

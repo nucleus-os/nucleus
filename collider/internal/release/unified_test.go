@@ -103,6 +103,28 @@ func unify(t *testing.T, packages map[string]string, order []string, site string
 	return unpacked, nil
 }
 
+// downloadPackage assembles, as its task does, the package of a platform
+// whose SDK the Nucleus CLI installs.
+func downloadPackage(t *testing.T, platform, asset, descriptor string) string {
+	t.Helper()
+	dir := t.TempDir()
+	outputs := map[string]string{"zip": filepath.Join(dir, "zip"), "descriptor": filepath.Join(dir, "descriptor")}
+	for slot, path := range outputs {
+		if err := os.WriteFile(path, []byte(platform+" "+slot), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := &task.Env{Fetch: func(_ context.Context, producer, slot string) (string, error) { return outputs[slot], nil }}
+	produced, err := Download{
+		Platform: platform, Distribution: "distribution", Output: "zip", Asset: asset, Descriptor: descriptor,
+		Verify: func(asset, descriptor string) (string, error) { return sdk.SHA256File(asset) },
+	}.Package("sdk.package").Run(t.Context(), env, filepath.Join(dir, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return produced["release"]
+}
+
 // altered repacks a package archive after change edits its unpacked tree.
 func altered(t *testing.T, pkg string, change func(root string)) string {
 	t.Helper()
@@ -140,8 +162,11 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	if err := os.WriteFile(site, []byte("documentation"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	packages := map[string]string{"sdk.package.macos": macOS, "sdk.package.linux": linux, "sdk.package.windows": windows}
-	order := []string{"sdk.package.macos", "sdk.package.linux", "sdk.package.windows"}
+	android := downloadPackage(t, "Android", "Android.zip", "NucleusAndroid.json")
+	packages := map[string]string{
+		"sdk.package.macos": macOS, "sdk.package.linux": linux, "sdk.package.windows": windows, "sdk.package.android": android,
+	}
+	order := []string{"sdk.package.macos", "sdk.package.linux", "sdk.package.windows", "sdk.package.android"}
 
 	release, err := unify(t, packages, order, site)
 	if err != nil {
@@ -185,10 +210,10 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	if !strings.Contains(manifest, wanted) {
 		t.Errorf("the version's manifest does not give each platform its package's section:\n%s", manifest)
 	}
-	// The sources are the union of the packages', and nothing a slice held
-	// in place for a local consumer.
+	// The sources and descriptors are the union of the packages', and
+	// nothing a slice held in place for a local consumer.
 	for name, text := range map[string]string{
-		"package/README.md": "Nucleus\n", "package/Sources/Wayland/Client.swift": "// client\n",
+		"package/README.md": "Nucleus\n", "package/NucleusAndroid.json": "Android descriptor", "package/Sources/Wayland/Client.swift": "// client\n",
 	} {
 		if got := read(release, name); got != text {
 			t.Errorf("%s holds %q", name, got)
@@ -211,7 +236,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	// Every download is the file its package holds, in the packages' order.
 	joined := record(release)
 	var held []Asset
-	for _, pkg := range []string{macOS, linux, windows} {
+	for _, pkg := range []string{macOS, linux, windows, android} {
 		root := unpack(pkg)
 		for _, asset := range record(root).Assets {
 			held = append(held, asset)
@@ -220,18 +245,27 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(joined.Assets, held) || len(held) != 4 {
+	if !slices.Equal(joined.Assets, held) || len(held) != 5 {
 		t.Errorf("the version records %v, and the packages hold %v", joined.Assets, held)
 	}
-	// Each comes from the version's own release, whose number the publisher
-	// fills in wherever the placeholder stands.
-	if joined.VersionPlaceholder == "" || strings.Count(manifest, "/releases/download/"+joined.VersionPlaceholder+"/") != len(held) {
-		t.Errorf("the manifest does not download %d binaries from the version's release:\n%s", len(held), manifest)
+	// Each says which platform it is for.
+	var platforms []string
+	for _, asset := range joined.Assets {
+		platforms = append(platforms, asset.Platform)
+	}
+	if want := []string{"macOS", "Linux", "Linux", "Windows", "Android"}; !slices.Equal(platforms, want) {
+		t.Errorf("the version's downloads are for %v, want %v", platforms, want)
+	}
+	// SwiftPM's come from the version's own release, whose number the
+	// publisher fills in wherever the placeholder stands. A descriptor
+	// names the one that is not SwiftPM's.
+	if joined.VersionPlaceholder == "" || strings.Count(manifest, "/releases/download/"+joined.VersionPlaceholder+"/") != len(held)-1 {
+		t.Errorf("the manifest does not download %d binaries from the version's release:\n%s", len(held)-1, manifest)
 	}
 	if read(release, DocsAsset) == "" {
 		t.Error("the version carries no documentation")
 	}
-	if want := []string{"LICENSE", "Package.swift", "README.md", "Sources", "abi"}; !slices.Equal(joined.PackageEntries, want) {
+	if want := []string{"LICENSE", "NucleusAndroid.json", "Package.swift", "README.md", "Sources", "abi"}; !slices.Equal(joined.PackageEntries, want) {
 		t.Errorf("the version records the entries %v, want %v", joined.PackageEntries, want)
 	}
 
@@ -244,7 +278,9 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 		})
 	}
 	replacing := func(member, pkg string) map[string]string {
-		return map[string]string{"sdk.package.macos": macOS, "sdk.package.linux": linux, "sdk.package.windows": windows, member: pkg}
+		changed := maps.Clone(packages)
+		changed[member] = pkg
+		return changed
 	}
 	write := func(path, text string) {
 		t.Helper()
@@ -255,8 +291,18 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	refused("a shared path the packages disagree on", replacing("sdk.package.linux", altered(t, linux, func(root string) {
 		write(filepath.Join(root, "package/README.md"), "Nucleus for Linux\n")
 	})), order, site, "the packages disagree on README.md")
-	refused("a platform two packages declare", map[string]string{"sdk.package.macos": macOS, "sdk.package.linux": macOS, "sdk.package.windows": windows}, order, site,
+	refused("a platform two packages declare", replacing("sdk.package.linux", macOS), order, site,
 		"another package already declares macOS")
+	refused("a package that lost its manifest", replacing("sdk.package.linux", altered(t, linux, func(root string) {
+		if err := os.Remove(filepath.Join(root, "package/Package.swift")); err != nil {
+			t.Fatal(err)
+		}
+	})), order, site, "neither a manifest nor a descriptor declares "+sdk.Linux.Asset())
+	refused("a package that lost its descriptor", replacing("sdk.package.android", altered(t, android, func(root string) {
+		if err := os.Remove(filepath.Join(root, "package/NucleusAndroid.json")); err != nil {
+			t.Fatal(err)
+		}
+	})), order, site, "it lost NucleusAndroid.json")
 	refused("a download that is not the bytes its record names", replacing("sdk.package.macos", altered(t, macOS, func(root string) {
 		write(filepath.Join(root, sdk.MacOS.Asset()), "another build")
 	})), order, site, sdk.MacOS.Asset()+" is not the download its record names")

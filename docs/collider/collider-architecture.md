@@ -462,9 +462,9 @@ Changing the runner policy leaves the cross-build reusable. See the
 [qualification record](../platforms/web/web-platform-qualification.md#swift-and-collider).
 
 The Linux catalog exposes [browser build products](../platforms/web/web-platform-qualification.md#browser-build-products)
-in protected CI. Select `web.distribution` to package the SDK and
-`web.release` to assemble the combined release. Threaded probes require
-exact local selection.
+in protected CI. Select `web.distribution` to build the SDK's archive and
+`sdk.package.web` for the package `sdk.release` joins. Threaded probes
+require exact local selection.
 Applications build and run outside this repository. Collider neither
 serves nor drives them.
 

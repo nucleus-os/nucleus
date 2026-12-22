@@ -772,7 +772,7 @@ if supported APIs expose a live active range or canvas highlighting.
 ## External browser SDK
 
 Build the Web SDK on Linux x86_64 with the [browser build prerequisites](#browser-build-products).
-Protected CI builds `web.distribution` for `web.release`. Only the
+Protected CI builds `web.distribution` for `sdk.package.web`. Only the
 threaded probes require explicit selection. The package compiles the host and Graphite entry points once.
 It consumes the browser compiler, Swift SDK, JavaScriptKit, Emdawn, Skia,
 frameworks, host, drawing objects and browser runtime. Application sources,

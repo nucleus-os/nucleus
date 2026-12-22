@@ -3,7 +3,9 @@ package release
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,9 +21,9 @@ import (
 
 // Unified joins the platforms' packages into the release one version
 // carries for every platform: one package whose manifest gives each
-// platform its own section, the union of the packages' sources, every
-// platform's binary as the download its package already names, and the
-// site docs builds. It reads the packages as each platform assembled them
+// platform SwiftPM builds for its own section, the union of the packages'
+// sources and descriptors, every platform's binary as the download its
+// package already names, and the site docs builds. It reads the packages as each platform assembled them
 // and nothing they were made from, so the version holds exactly those
 // bytes: it builds no framework and reads no tools. Packages that share a
 // path must agree on its bytes, and no two may declare one platform.
@@ -82,10 +84,11 @@ func Unified(name string, packages []string, docs string) task.Task {
 
 // join adds one platform's unpacked package to the staged release: its
 // sources, its downloads and their records. It returns parts with the
-// platform's manifest section, which none of them may declare already. The
-// package is taken as its own record describes it: every download must be
-// the bytes the record names and one the section declares, and the package
-// may carry nothing its record leaves out.
+// platform's manifest section, if SwiftPM builds for the platform. No
+// package joined before may be for the same platform. The package is taken
+// as its own record describes it: every download must be the bytes the
+// record names and one the section or a descriptor declares, and the
+// package may carry nothing its record leaves out.
 func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part, error) {
 	data, err := os.ReadFile(filepath.Join(unpacked, RecordFile))
 	if err != nil {
@@ -98,19 +101,43 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 	if member.Repository != record.Repository {
 		return nil, fmt.Errorf("it is published in %s, not %s", member.Repository, record.Repository)
 	}
+	if len(member.Assets) == 0 {
+		return nil, errors.New("its record names no download")
+	}
+	platform := member.Assets[0].Platform
+	if platform == "" || slices.ContainsFunc(member.Assets, func(asset Asset) bool { return asset.Platform != platform }) {
+		return nil, errors.New("its record does not name one platform")
+	}
+	if slices.ContainsFunc(record.Assets, func(joined Asset) bool { return joined.Platform == platform }) {
+		return nil, fmt.Errorf("another package already declares %s", platform)
+	}
+	var part sdk.Part
 	manifest, err := os.ReadFile(filepath.Join(unpacked, PackageDirectory, "Package.swift"))
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		for _, asset := range member.Assets {
+			if asset.Descriptor == "" || !slices.Contains(member.PackageEntries, asset.Descriptor) {
+				return nil, fmt.Errorf("neither a manifest nor a descriptor declares %s", asset.Name)
+			}
+		}
+	case err != nil:
 		return nil, err
+	default:
+		if part, err = section(string(manifest)); err != nil {
+			return nil, err
+		}
+		if part.OS != platform {
+			return nil, fmt.Errorf("its manifest is for %s and its record for %s", part.OS, platform)
+		}
+		if len(member.Assets) != strings.Count(part.Section, ".binaryTarget(") {
+			return nil, fmt.Errorf("its record names %d downloads, which differs from its manifest", len(member.Assets))
+		}
+		parts = append(parts, part)
 	}
-	part, err := section(string(manifest))
-	if err != nil {
-		return nil, err
-	}
-	if slices.ContainsFunc(parts, func(joined sdk.Part) bool { return joined.OS == part.OS }) {
-		return nil, fmt.Errorf("another package already declares %s", part.OS)
-	}
-	if len(member.Assets) == 0 || len(member.Assets) != strings.Count(part.Section, ".binaryTarget(") {
-		return nil, fmt.Errorf("its record names %d downloads, which differs from its manifest", len(member.Assets))
+	for _, name := range member.PackageEntries {
+		if _, err := os.Lstat(filepath.Join(unpacked, PackageDirectory, name)); err != nil {
+			return nil, fmt.Errorf("it lost %s, which its record names", name)
+		}
 	}
 	entries, err := os.ReadDir(unpacked)
 	if err != nil {
@@ -139,7 +166,7 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 		}
 		// SwiftPM downloads what the manifest names, and the publisher
 		// uploads what the record names: both must be this file.
-		if !strings.Contains(part.Section, "url: "+strconv.Quote(sdk.DownloadURL(asset.Name))+", checksum: "+strconv.Quote(asset.Checksum)+")") {
+		if part.OS != "" && !strings.Contains(part.Section, "url: "+strconv.Quote(sdk.DownloadURL(asset.Name))+", checksum: "+strconv.Quote(asset.Checksum)+")") {
 			return nil, fmt.Errorf("its manifest does not download %s from the version's release", asset.Name)
 		}
 		// One release holds every download beside the others.
@@ -151,7 +178,7 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 		}
 		record.Assets = append(record.Assets, asset)
 	}
-	return append(parts, part), nil
+	return parts, nil
 }
 
 // section reads back the one platform section of a platform package's

@@ -5,37 +5,20 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-func TestWebRelease(t *testing.T) {
+// The browser's package is its descriptor and the archive it describes, and
+// another archive is refused.
+func TestWebPackage(t *testing.T) {
 	root := t.TempDir()
-	base := filepath.Join(root, "base")
-	write := func(name, content string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(name, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	record := release.Record{Repository: sdk.Repository, PackageEntries: []string{"NucleusAndroid.json", "Package.swift"}, Assets: []release.Asset{{Name: "NucleusAndroid-arm64-v8a.zip", Checksum: "original"}}}
-	data, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(filepath.Join(base, release.RecordFile), string(data))
-	for _, file := range []string{"package/Package.swift", "package/NucleusAndroid.json", record.Assets[0].Name, release.DocsAsset} {
-		write(filepath.Join(base, file), file)
-	}
-	tree := filepath.Join(root, "base.tar")
-	if err := archive.Write(base, tree); err != nil {
+	tree := filepath.Join(root, "tree.tar")
+	if err := os.WriteFile(tree, []byte("browser frameworks"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	files, err := seal(root, tree)
@@ -43,16 +26,13 @@ func TestWebRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := &task.Env{Fetch: func(_ context.Context, producer, slot string) (string, error) {
-		if producer == "sdk.android-release" && slot == "release" {
-			return tree, nil
-		}
 		if producer != Distribution {
 			t.Fatalf("unexpected producer %s", producer)
 		}
 		return files[slot], nil
 	}}
 	run := func() (map[string]string, error) {
-		return Candidate("sdk.android-release").Run(t.Context(), env, t.TempDir())
+		return Package("sdk.package.web").Run(t.Context(), env, t.TempDir())
 	}
 	out, err := run()
 	if err != nil {
@@ -62,27 +42,25 @@ func TestWebRelease(t *testing.T) {
 	if err := archive.Extract(out["release"], stage); err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"package/Package.swift", "package/NucleusAndroid.json", record.Assets[0].Name, release.DocsAsset} {
-		if got, err := os.ReadFile(filepath.Join(stage, file)); err != nil || string(got) != file {
-			t.Fatalf("changed %s: %v", file, err)
-		}
-	}
-	checksum, err := Verify(filepath.Join(stage, assetName), filepath.Join(stage, "package", descriptorName))
+	checksum, err := Verify(filepath.Join(stage, assetName), filepath.Join(stage, release.PackageDirectory, descriptorName))
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err = os.ReadFile(filepath.Join(stage, release.RecordFile))
+	data, err := os.ReadFile(filepath.Join(stage, release.RecordFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var combined release.Record
-	if err := json.Unmarshal(data, &combined); err != nil {
+	var record release.Record
+	if err := json.Unmarshal(data, &record); err != nil {
 		t.Fatal(err)
 	}
-	if len(combined.Assets) != 2 || combined.Assets[0] != record.Assets[0] || combined.Assets[1] != (release.Asset{Name: assetName, Checksum: checksum}) {
-		t.Fatal("wrong download inventory")
+	want := []release.Asset{{Name: assetName, Checksum: checksum, Platform: "Web", Descriptor: descriptorName}}
+	if !slices.Equal(record.Assets, want) || !slices.Equal(record.PackageEntries, []string{descriptorName}) {
+		t.Fatalf("wrong inventory: %+v", record)
 	}
-	write(files["archive"], "substituted")
+	if err := os.WriteFile(files["archive"], []byte("substituted"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := run(); err == nil {
 		t.Fatal("accepted substituted archive")
 	}

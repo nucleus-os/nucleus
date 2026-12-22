@@ -227,10 +227,10 @@ the release for every platform once.
   disagree on a task's inputs fail at that task with both keys. A protected
   job publishes what it executes.
 - `reproduce-linux-x86_64` and `reproduce-macos-arm64` gate what protected
-  main releases. The catalog declares the tasks whose outputs leave the
-  product store, `sdk.release` and `sdk.android-release`. `plan` names the roles
-  with something to repeat: what the run builds of what those releases
-  read, and what it reuses while the store holds no
+  main releases. The catalog declares the task whose output leaves the
+  product store, `sdk.release`. `plan` names the roles
+  with something to repeat: what the run builds of what that release
+  reads, and what it reuses while the store holds no
   [reproduction record](collider-architecture.md#product-store) of that
   product. The plan names each role's share as the job's tasks, and the job
   starts beside the role's product jobs, not after them: on the macOS role
@@ -394,8 +394,9 @@ the targets it verifies or delivers, or shared when it serves every target
 alike, as a source generator does. Its role still names the machine that
 executes it. The Linux role hosts `linux-x86_64`, `android-arm64` and
 `wasm32-unknown-wasip1`. The macOS role hosts `macos-arm64`. A task for
-several targets needs each of them: `sdk.release` and the documentation it
-carries are for both native targets. Build groups only partition jobs.
+several targets needs each of them: `sdk.release` is for every platform's
+target, and the documentation it carries for the desktop targets. Build
+groups only partition jobs.
 
 [`collider/hosted-availability.json`](../../collider/hosted-availability.json)
 alone suspends hosted work. Each entry names a target or a runner role, an
@@ -449,8 +450,8 @@ every job follows it:
   run produces. The registry budget and each job's waits cover the selected
   jobs alone, so none waits on a producer the policy removed.
 - **Releases.** The plan holds a release while the run leaves out anything
-  the release [requires](#release-qualification). Both SDK packages require
-  the desktop targets. Only the combined package requires Android.
+  the release [requires](#release-qualification), which is every platform's
+  target.
 - **Failures.** A suspension is no failure and a failure is no suspension.
   An enabled check that fails fails the run whatever else is suspended.
 - **Recovery.** Removing an entry restores normal scheduling at the next
@@ -477,22 +478,32 @@ entry resumes the role.
 ### Release qualification
 
 A release is qualified on evidence for exactly what it requires.
-`sdk.release` covers Linux, macOS and Windows with the documentation site.
-`web.release` extends the Android and desktop assembly `sdk.android-release`
-with the browser archive. Desktop and combined packages each have a
-signed qualification and digest. Delivery selects the newest desktop-qualified
-revision first. `ci undelivered --combined` requires the combined qualification there.
-A missing proof stops delivery. The candidate jobs run once per host.
-Linux installs the Android ZIP and builds Counter for Web against the
-candidate SwiftPM pin. It verifies both public downloads against the
-resolved release before `ci published --combined` records the package.
+The SDK has one release, `sdk.release`. It joins the package of every
+platform in the catalog's [platform list](../../collider/internal/catalog/platforms.go)
+with the documentation site, and has one signed qualification and digest.
+Delivery selects the newest revision qualified for exactly those platforms.
+A qualification from before the list last changed is passed over, because
+its package lacks a platform or holds one the SDK no longer has. The
+candidate jobs run once per host. Linux also installs what the Nucleus CLI
+downloads: it installs the Android ZIP and builds Counter for Web against
+the candidate SwiftPM pin. It verifies each public download against the
+descriptor of the resolved release before `ci published` records the
+package.
 
-Each native role builds and tests its own slice. `sdk.package.linux`,
-`sdk.package.macos` and `sdk.package.windows` are each the complete package for one target: its
-slice, a manifest that names only that platform, the usage
-instructions and the SDK skill. Each passes that target's
-`sdk.release-check` and staged `sdk.consumer`. They are build products, and
-neither is published.
+A platform's package is everything its version needs of that platform, and
+its [record](../../collider/internal/release/task.go) names the platform of
+each download. They are build products, and none is published by itself.
+SwiftPM or the CLI installs a platform:
+
+- `sdk.package.linux`, `sdk.package.macos` and `sdk.package.windows` are
+  SwiftPM's. Each native role builds and tests its own slice, and the
+  package holds that slice, a manifest that names only that platform, the
+  usage instructions and the SDK skill. Each passes that target's
+  `sdk.release-check` and staged `sdk.consumer`.
+- `sdk.package.android` and `sdk.package.web` are the CLI's. Each is one
+  [download and its descriptor](../../collider/internal/release/download.go),
+  which binds the download to the commit SwiftPM selects. It has no
+  manifest. The job that builds the download also makes the package.
 
 The unified release assembly and its reproduction have their own Linux
 runner jobs. A platform build or reproduction can finish and publish its
@@ -500,22 +511,18 @@ products without waiting for the other platforms. The assembly job waits
 for all of its required products, and release qualification still requires
 all the platform checks and reproduction records.
 
-`sdk.release` reads those three packages and the documentation, and nothing
+`sdk.release` reads those packages and the documentation, and nothing
 else of the SDK. It joins each package's manifest section into one manifest,
 takes the union of their trees and keeps every binary as the package holds
-it. The assembly fails when a package's manifest does not download each
-binary its record names from the version's own release, when an asset
+it. The assembly fails when neither a package's manifest nor a descriptor
+declares a download its record names, when a manifest downloads from
+anywhere but the version's own release, when an asset
 differs from its recorded checksum, when two
 packages disagree on a shared file or declare the same platform, or when
 the documentation is absent. The version therefore carries exactly the
 bytes each role tested, and its qualification names each package's digest
-among its inputs.
-
-The [Android assembly](../../collider/internal/androidrelease/candidate.go)
-reads that sealed release and the descriptor and ZIP from
-`android.distribution`. It adds the descriptor to the package inventory
-and the ZIP to the downloads. Its checks include the isolated Android
-consumer. Changing Android packaging leaves the desktop release reusable.
+among its inputs. Changing one platform's packaging leaves the other
+platforms' packages reusable.
 
 `collider ci jobs` gives each release the closed list of what it requires,
 which follows from its targets:
@@ -537,9 +544,8 @@ shared check, or an input for another target, is outstanding only when the
 store lacks its product and the run does not produce it: a product
 protected main published under the key this revision derives was verified
 for exactly these inputs, whichever role has since been suspended. A
-suspension of any native target or its role holds `sdk.release`.
-Suspending `android-arm64` holds only `sdk.android-release`. Suspending
-any desktop target holds both. Suspending Wasm holds neither.
+suspension of any platform's target or its role holds `sdk.release`.
+Suspending `wasm32-unknown-wasip1`, which is no SDK platform, does not.
 
 A release qualifies when every gate succeeded in this attempt, the store
 holds a product under this revision's key for every check, and it holds a

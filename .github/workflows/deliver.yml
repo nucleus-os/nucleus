@@ -50,7 +50,7 @@ jobs:
       - name: Find what is undelivered and fetch it
         id: select
         run: |
-          tools/collider ci undelivered --combined --fetch "$RUNNER_TEMP/release.tar" --github-output > "$RUNNER_TEMP/undelivered.json"
+          tools/collider ci undelivered --fetch "$RUNNER_TEMP/release.tar" --github-output > "$RUNNER_TEMP/undelivered.json"
           jq -r '
             if .revision == "" then "No recent revision of main qualified a release."
             elif .version then "The SDK of `\(.revision)` is to become a version."
@@ -113,7 +113,6 @@ jobs:
       - name: Resolve the candidate and exercise external clients
         env:
           NUCLEUS_SDK_CANDIDATE: ${{ runner.temp }}/release.tar
-          NUCLEUS_SDK_COMBINED: true
         run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestCandidateSDK$' ./internal/fixture
       # One toolchain compares every platform's interfaces, so one role does.
       - name: Find what the release changes of the newest public version
@@ -131,7 +130,7 @@ jobs:
           overwrite: true
           retention-days: 90
 
-  # One version covers every native target, and follows the candidate on every
+  # One version covers every platform, and follows the candidate on every
   # role. This job alone writes to the SDK repository: it holds that
   # repository's token and no store credentials, runs no build, and receives
   # the release as its qualification named it. What the candidate's comparison
@@ -216,7 +215,6 @@ jobs:
       - name: Resolve the public version as an application does
         env:
           NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
-          NUCLEUS_SDK_COMBINED: true
           NUCLEUS_SDK_COMMIT: ${{ needs.publish-sdk.outputs.commit }}
         run: tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestPublishedSDK$' ./internal/fixture
       - name: Record the promotion the public version shows
@@ -227,7 +225,7 @@ jobs:
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
           COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tools/collider ci published "$REVISION" "$VERSION" "$COMMIT" --combined --record > "$RUNNER_TEMP/publication.json"
+          tools/collider ci published "$REVISION" "$VERSION" "$COMMIT" --record > "$RUNNER_TEMP/publication.json"
       - name: Keep the promotion's records
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

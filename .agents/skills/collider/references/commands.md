@@ -175,24 +175,22 @@ Flags:
 
 ## `collider ci publication`
 
-Read from the product store, verifying each proof, the qualification of the selected SDK at a revision and the publication of the package the qualification names, with the version that exposes it and the commit an application pins. Print them, and fail when no version of the package is recorded.
+Read from the product store, verifying each proof, the qualification of the SDK at a revision and the publication of the package the qualification names, with the version that exposes it and the commit an application pins. Print them, and fail when no version of the package is recorded.
 
 Usage: `collider ci publication REVISION [flags]`
 
 Flags:
 
-- `--combined`: Use the combined desktop, Android and Web SDK qualification and publication
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci published`
 
-Read the selected SDK qualification at REVISION and require the public SDK repository to resolve VERSION to COMMIT. With --record, protected main's delivery records the publication in the product store: the version and the commit, bound to the package digest and the qualification. The record is named by the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails. It is also recorded under the version's own name, so the store can be asked what stands behind any public version. The publication is the last record of a version: with it the release is delivered.
+Read the SDK's qualification at REVISION and require the public SDK repository to resolve VERSION to COMMIT. With --record, protected main's delivery records the publication in the product store: the version and the commit, bound to the package digest and the qualification. The record is named by the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails. It is also recorded under the version's own name, so the store can be asked what stands behind any public version. The publication is the last record of a version: with it the release is delivered.
 
 Usage: `collider ci published REVISION VERSION COMMIT [flags]`
 
 Flags:
 
-- `--combined`: Use the combined desktop, Android and Web SDK qualification and publication
 - `--record`: Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
@@ -219,13 +217,12 @@ Flags:
 
 ## `collider ci undelivered`
 
-Walk the checkout's history back from its commit, along the first parent, to the newest revision at which protected main qualified sdk.release. Read from the product store, verifying each proof, whether a version of its package is recorded, and print the package a version is due for with the roles that must run it first. An older revision is never delivered once a newer one qualified. With --fetch, retrieve that package from the store under the key the qualification holds. A package whose digest is not the qualified one fails. Nothing is planned or built.
+Walk the checkout's history back from its commit, along the first parent, to the newest revision at which protected main qualified sdk.release for every platform the SDK supports. Read from the product store, verifying each proof, whether a version of its package is recorded, and print the package a version is due for with the roles that must run it first. An older revision is never delivered once a newer one qualified. With --fetch, retrieve that package from the store under the key the qualification holds. A package whose digest is not the qualified one fails. Nothing is planned or built.
 
 Usage: `collider ci undelivered [flags]`
 
 Flags:
 
-- `--combined`: Require the combined desktop, Android and Web SDK at the newest desktop-qualified revision
 - `--fetch` `<string>`: Retrieve the undelivered package as this file
 - `--github-output`: Also write this step's outputs: the revision, the candidates' roles as a matrix, and the digest of the package, empty when no version is due
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)

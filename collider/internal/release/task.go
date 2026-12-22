@@ -47,10 +47,17 @@ type Record struct {
 }
 
 // Asset is one of a platform's binary downloads, which the version's GitHub
-// release carries, and the checksum SwiftPM verifies.
+// release carries, and the checksum whoever downloads it verifies.
 type Asset struct {
 	Name     string `json:"name"`
 	Checksum string `json:"checksum"`
+	// Platform is the platform it is for, as os() names one SwiftPM
+	// downloads for.
+	Platform string `json:"platform"`
+	// Descriptor is the package's file that binds a download the Nucleus
+	// CLI installs to the SDK's commit. SwiftPM's have none: the manifest
+	// names them.
+	Descriptor string `json:"descriptor,omitempty"`
 }
 
 // A Slice names the task that assembles one platform's SDK package.
@@ -165,7 +172,7 @@ func Package(name string, slice Slice, report string) task.Task {
 				if err := os.Rename(filepath.Join(unzip, filename), filepath.Join(stage, filename)); err != nil {
 					return nil, err
 				}
-				record.Assets = append(record.Assets, Asset{Name: filename, Checksum: checksum})
+				record.Assets = append(record.Assets, Asset{Name: filename, Checksum: checksum, Platform: platform.OS})
 			}
 			manifest := sdk.Manifest([]sdk.Part{{OS: platform.OS, Section: string(text)}})
 			if err := os.WriteFile(filepath.Join(pkg, "Package.swift"), []byte(manifest), 0644); err != nil {

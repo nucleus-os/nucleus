@@ -16,7 +16,9 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-func TestAndroidCandidate(t *testing.T) {
+// Android's package is its descriptor and the ZIP it describes, with the
+// manifest inside the ZIP: a change of either is refused.
+func TestAndroidPackage(t *testing.T) {
 	root := t.TempDir()
 	write := func(path string, data []byte) {
 		t.Helper()
@@ -35,28 +37,6 @@ func TestAndroidCandidate(t *testing.T) {
 		}
 		return data
 	}
-	stage := filepath.Join(root, "desktop")
-	desktop := map[string]string{"package/Package.swift": "manifest", "package/.hidden": "keep", release.DocsAsset: "site", sdk.Linux.Asset(): "linux", sdk.MacOS.Asset(): "mac"}
-	for path, data := range desktop {
-		write(filepath.Join(stage, path), []byte(data))
-	}
-	record := release.Record{Repository: sdk.Repository, PackageEntries: []string{".hidden", "Package.swift"}}
-	for _, name := range []string{sdk.Linux.Asset(), sdk.MacOS.Asset()} {
-		sum, err := sdk.SHA256File(filepath.Join(stage, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		record.Assets = append(record.Assets, release.Asset{Name: name, Checksum: sum})
-	}
-	data, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(filepath.Join(stage, release.RecordFile), data)
-	base := filepath.Join(root, "base.tar")
-	if err := archive.Write(stage, base); err != nil {
-		t.Fatal(err)
-	}
 	bundle := filepath.Join(root, androidapp.BundleName)
 	manifest := []byte("{}")
 	write(filepath.Join(bundle, "android-sdk.json"), manifest)
@@ -70,37 +50,33 @@ func TestAndroidCandidate(t *testing.T) {
 	}
 	meta := filepath.Join(root, androidapp.DescriptorName)
 	write(meta, desc)
-	inputs := map[string]string{"sdk.release:release": base, "android.distribution:zip": asset, "android.distribution:descriptor": meta}
+	inputs := map[string]string{"android.distribution:zip": asset, "android.distribution:descriptor": meta}
 	env := &task.Env{Fetch: func(_ context.Context, producer, slot string) (string, error) { return inputs[producer+":"+slot], nil }}
 	run := func() (string, error) {
-		out, err := Candidate("sdk.android-release", "sdk.release").Run(t.Context(), env, t.TempDir())
+		out, err := Package("sdk.package.android").Run(t.Context(), env, t.TempDir())
 		return out["release"], err
 	}
 	out, err := run()
 	if err != nil {
 		t.Fatal(err)
 	}
-	dest := filepath.Join(t.TempDir(), "combined")
+	dest := filepath.Join(t.TempDir(), "package")
 	if err := archive.Extract(out, dest); err != nil {
 		t.Fatal(err)
-	}
-	for path, want := range desktop {
-		if string(read(filepath.Join(dest, path))) != want {
-			t.Fatalf("changed %s", path)
-		}
 	}
 	var got release.Record
 	if err := json.Unmarshal(read(filepath.Join(dest, release.RecordFile)), &got); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got.PackageEntries, []string{".hidden", androidapp.DescriptorName, "Package.swift"}) || len(got.Assets) != 3 || !slices.Equal(got.Assets[:2], record.Assets) {
-		t.Fatalf("wrong inventory: %+v", got)
-	}
 	sum, err := sdk.SHA256File(asset)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Assets[2].Name != filepath.Base(asset) || got.Assets[2].Checksum != sum || !bytes.Equal(read(filepath.Join(dest, filepath.Base(asset))), read(asset)) || !bytes.Equal(read(filepath.Join(dest, "package", androidapp.DescriptorName)), desc) {
+	want := []release.Asset{{Name: filepath.Base(asset), Checksum: sum, Platform: "Android", Descriptor: androidapp.DescriptorName}}
+	if got.Repository != sdk.Repository || !slices.Equal(got.PackageEntries, []string{androidapp.DescriptorName}) || !slices.Equal(got.Assets, want) {
+		t.Fatalf("wrong inventory: %+v", got)
+	}
+	if !bytes.Equal(read(filepath.Join(dest, filepath.Base(asset))), read(asset)) || !bytes.Equal(read(filepath.Join(dest, release.PackageDirectory, androidapp.DescriptorName)), desc) {
 		t.Fatal("Android download or metadata changed")
 	}
 	bad, err := androidapp.Describe(asset, []byte("unrelated"))

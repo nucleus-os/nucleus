@@ -18,12 +18,8 @@ own the rules. This is the procedure.
 
 Run these in an up-to-date checkout of `main`. `FILE` is a temporary path.
 
-Delivery requires desktop, Android and Web together. Use `--combined`
-for `ci publication` and `ci undelivered`. The newest desktop-qualified
-revision must also have its `web.release` qualification.
-
-1. `collider ci undelivered --combined --fetch FILE` names the revision a release would
-   take: the newest on `main` that qualified for desktop. An absent
+1. `collider ci undelivered --fetch FILE` names the revision a release would
+   take: the newest on `main` that qualified for every platform. An absent
    `version` means it is already released.
 2. When that revision is older than the change the user wants out, read its
    hosted run. Wait for a run in progress, and fix a failed one first. A

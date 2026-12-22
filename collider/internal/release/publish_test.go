@@ -75,7 +75,7 @@ func TestPublication(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		record.Assets = append(record.Assets, Asset{name, sum})
+		record.Assets = append(record.Assets, Asset{Name: name, Checksum: sum, Platform: platform.OS})
 	}
 	data, err := json.Marshal(record)
 	if err != nil {
@@ -300,7 +300,7 @@ func TestPublication(t *testing.T) {
 	write(descriptor, string(desc))
 	publish("", "one descriptor and one archive", false)
 	record.PackageEntries = append(record.PackageEntries, androidapp.DescriptorName)
-	record.Assets = append(record.Assets, Asset{android, sum})
+	record.Assets = append(record.Assets, Asset{Name: android, Checksum: sum, Platform: "Android", Descriptor: androidapp.DescriptorName})
 	data, err = json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +318,7 @@ func TestPublication(t *testing.T) {
 	}
 	androidRecord := string(data)
 	record.PackageEntries = append(record.PackageEntries, "NucleusWeb.json")
-	record.Assets = append(record.Assets, Asset{web, webSum})
+	record.Assets = append(record.Assets, Asset{Name: web, Checksum: webSum, Platform: "Web", Descriptor: "NucleusWeb.json"})
 	data, err = json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
@@ -342,7 +342,7 @@ func TestPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	publish("", "select Web delivery", false)
+	publish("", "the latest SDK includes Web, and this release leaves it out", false)
 	record.PackageEntries = record.PackageEntries[:len(record.PackageEntries)-2]
 	record.Assets = record.Assets[:len(record.Assets)-2]
 	data, err = json.Marshal(record)
@@ -355,7 +355,7 @@ func TestPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	publish("", "select Android delivery", false)
+	publish("", "the latest SDK includes Android, and this release leaves it out", false)
 	for _, tag := range []string{"0.0.4", "0.0.11", "0.1.1", "0.2.0", "0.2.1"} {
 		if git("show", "gh-pages:"+tag+"/documentation/index.html") != "/"+tag+"/" {
 			t.Fatal("bad site", tag)
@@ -385,8 +385,8 @@ spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
 record = {"repository": "nucleus-os/nucleus-sdk", "assets": [
-    {"name": "NucleusMacOS.xcframework.zip"}, {"name": "NucleusLinux.xcframework.zip"},
-    {"name": "NucleusAndroid-arm64-v8a.zip"}]}
+    {"name": "NucleusMacOS.xcframework.zip", "platform": "macOS"}, {"name": "NucleusLinux.xcframework.zip", "platform": "Linux"},
+    {"name": "NucleusAndroid-arm64-v8a.zip", "platform": "Android"}]}
 if sys.argv[3] == "draft":
     publisher.draft_release(record, pathlib.Path("/bundle"), "0.2.0", sys.argv[2], "token")
 else:
@@ -459,7 +459,7 @@ func TestNotesRequireCompatibleVersions(t *testing.T) {
 spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
-record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "NucleusLinux.xcframework.zip"}]}
+record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "NucleusLinux.xcframework.zip", "platform": "Linux"}]}
 notes = publisher.release_notes(record, sys.argv[2], "")
 assert "nucleus doctor" not in notes
 print(notes)`

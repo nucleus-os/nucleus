@@ -232,7 +232,7 @@ separates immutable archive bytes from the SwiftPM selection. Beacon
 installs the ZIP with the same verifier as the CLI. Local Git tests cover
 a modified checkout, conflicting revisions, artifact substitution and
 side-by-side versions. Both hosts produced byte-identical
-`sdk.android-release` archives. The Linux SwiftPM consumer installed
+release archives with Android. The Linux SwiftPM consumer installed
 Android from the selected commit and both hosts ran the desktop consumers.
 Keep the [qualification procedure](../collider/collider-build-qualification.md)
 independent of SDK publication. Selection and publication use the same

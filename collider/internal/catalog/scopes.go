@@ -6,7 +6,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm"
-	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
 
 // The targets the catalog verifies and delivers for: an operating system and
@@ -41,8 +40,7 @@ var (
 	forLinux    = task.Scope{Targets: []string{LinuxTarget}}
 	forMacOS    = task.Scope{Targets: []string{MacOSTarget}}
 	forAndroid  = task.Scope{Targets: []string{AndroidTarget}}
-	// forRelease is what one SDK version for every native target needs.
-	forRelease = task.Scope{Targets: []string{LinuxTarget, MacOSTarget, WindowsTarget}}
+	forDesktop  = task.Scope{Targets: []string{LinuxTarget, MacOSTarget, WindowsTarget}}
 )
 
 // scopes declares the tasks that are not for the machine they run on, and
@@ -92,21 +90,16 @@ var scopes = map[string]task.Scope{
 	"package.swift-collections":     everyTarget,
 	"package.swift-syntax":          everyTarget,
 	"package.swift-system":          everyTarget,
-	// Each slice and package is one target's, wherever its portable
-	// assembly runs.
+	// Each slice is one target's, wherever its portable assembly runs. So
+	// is each package, which Platforms says the target of.
 	"slang.linux-x86_64": forLinux,
 	"sdk.slice.linux":    forLinux,
 	"sdk.slice.macos":    forMacOS,
-	linuxPackage:         forLinux,
-	macOSPackage:         forMacOS,
 	"sdk.slice.windows":  {Targets: []string{WindowsTarget}},
-	windowsPackage:       {Targets: []string{WindowsTarget}},
-	// The documentation is the unified release's, though a Mac builds it.
-	"sdk.documentation-sources": forRelease,
-	"sdk.docs":                  forRelease,
-	SDKRelease:                  forRelease,
-	AndroidRelease:              {Targets: []string{LinuxTarget, MacOSTarget, WindowsTarget, AndroidTarget}},
-	webapp.Release:              {Targets: []string{LinuxTarget, MacOSTarget, WindowsTarget, AndroidTarget, WebTarget}},
+	// The documentation is for the platforms SwiftPM builds for, though a
+	// Mac builds it.
+	"sdk.documentation-sources": forDesktop,
+	"sdk.docs":                  forDesktop,
 }
 
 // scope is what a task verifies or delivers. A task the catalog declares no
@@ -114,6 +107,9 @@ var scopes = map[string]task.Scope{
 // refuse.
 func scope(t task.Task) task.Scope {
 	if declared, ok := scopes[t.Name]; ok {
+		return declared
+	}
+	if declared, ok := platformScope(t.Name); ok {
 		return declared
 	}
 	if t.Target == WasmTarget {

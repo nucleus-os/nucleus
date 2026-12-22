@@ -484,21 +484,21 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 			macOSReport, release.Check(macOSSlice, macOSReport),
 			linuxReport, release.Check(linuxSlice, linuxReport),
 			windowsReport, release.Check(windowsSlice, windowsReport),
-			release.Package(linuxPackage, linuxSlice, linuxReport.Name),
-			release.Package(macOSPackage, macOSSlice, macOSReport.Name),
-			release.Package(windowsPackage, windowsSlice, windowsReport.Name),
-			release.Unified(SDKRelease, []string{macOSPackage, linuxPackage, windowsPackage}, "sdk.docs"),
-			androidrelease.Candidate(AndroidRelease, SDKRelease))
+			release.Package(packageOf(LinuxTarget), linuxSlice, linuxReport.Name),
+			release.Package(packageOf(MacOSTarget), macOSSlice, macOSReport.Name),
+			release.Package(packageOf(WindowsTarget), windowsSlice, windowsReport.Name),
+			androidrelease.Package(packageOf(AndroidTarget)))
 		web := webframework.Resolve(modules.Declared())
 		tasks = append(tasks, websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
 			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(web), webapp.Task(web), webgpuview.Task(), webapp.Candidate(AndroidRelease))
+			webrender.Task(web), webapp.Task(web), webgpuview.Task(), webapp.Package(packageOf(WebTarget)),
+			release.Unified(SDKRelease, packages(), "sdk.docs"))
 	}
 	for index := range tasks {
 		// The unified release consumes products of every platform. Keep
 		// that wait off the platform producers' jobs.
-		if slices.Contains([]string{SDKRelease, AndroidRelease, webapp.Release}, tasks[index].Name) {
+		if tasks[index].Name == SDKRelease {
 			tasks[index].Role = role.Linux
 			tasks[index].Group = release.AssemblyGroup
 		}
@@ -583,30 +583,6 @@ var sessionTests = []string{"SessionIntegrationTests"}
 // suite that starts sessions runs on the host, where the user's service
 // manager starts their applications, so its lane names them.
 var sessionPackages = []string{"at-spi2-core", "dbus-daemon"}
-
-// The SDK's assembly: each native platform's own package, complete for that
-// platform and built from nothing of the other, and the release that joins
-// them with the documentation.
-const (
-	linuxPackage   = "sdk.package.linux"
-	macOSPackage   = "sdk.package.macos"
-	windowsPackage = "sdk.package.windows"
-
-	// SDKRelease is the release a version of the public SDK repository
-	// exposes.
-	SDKRelease = "sdk.release"
-
-	// AndroidRelease qualifies the same desktop package with the Android
-	// descriptor and download under the additional Android checks.
-	AndroidRelease = "sdk.android-release"
-)
-
-// Releases are the tasks whose outputs protected main publishes beyond the
-// product store. Each qualifies on the checks of the targets of its scope
-// and the shared ones. The SDK is for every native target, so a version
-// follows only from a revision that passes on all of them. A run reproduces
-// what a release reads before it publishes any.
-var Releases = []string{SDKRelease, webapp.Release}
 
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.

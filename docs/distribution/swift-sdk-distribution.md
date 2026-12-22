@@ -40,9 +40,8 @@ on the command line.
 
 The [Web SDK gate](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
 qualifies a separate browser archive for the same SwiftPM product.
-The combined `web.release` candidate extends `sdk.android-release` with
-`NucleusWeb.json` at the package root and `NucleusWeb-wasm32.tar.gz`
-as a download. The descriptor binds the name and SHA-256 of the archive.
+`sdk.package.web` gives the release `NucleusWeb.json` at the package root
+and `NucleusWeb-wasm32.tar.gz` as a download. The descriptor binds the name and SHA-256 of the archive.
 The CLI reads it at the Git revision selected by SwiftPM and verifies
 a private copy before extraction. A change to the consumer lock does
 not rebuild the Web SDK. Public delivery remains gated on browser checks.
@@ -157,20 +156,16 @@ or descriptor. The installer reads the descriptor from that exact Git
 object. It verifies the ZIP before extraction, then the manifest, the
 complete native file set and the AAR before making the version visible.
 The local installation receipt and Beacon's synthetic pin stay outside
-the release. The [combined candidate](../../collider/internal/androidrelease/candidate.go)
-adds both outputs to the sealed desktop release. The Android ZIP has no
+the release. [`sdk.package.android`](../../collider/internal/androidrelease/candidate.go)
+holds both outputs. The Android ZIP has no
 SwiftPM binary target. The publisher checks the SDK descriptor against
 the asset checksum and the inner manifest, then uploads and verifies the
-ZIP like every other download. Delivery selects
-`web.release` and requires its own
-[qualification](../collider/ci-architecture.md#release-qualification)
-at the newest desktop-qualified revision. Once the latest public tag
-carries the descriptor, publication refuses a package that drops it.
+ZIP like every other download. Once the latest public tag
+carries a platform's descriptor, publication refuses a package that drops it.
 
-- The desktop base is `sdk.release`: each platform's tested package,
-  `sdk.package.linux` and `sdk.package.macos`, joined
+- The release is `sdk.release`: each platform's tested package joined
   under one manifest, with the documentation. Collider assembles it from
-  the two package archives alone. Each platform's manifest section, tree
+  the package archives alone. Each platform's manifest section, tree
   and binaries are the ones its package holds, a download a package's
   record does not name fails the assembly, and so does a missing
   documentation site.

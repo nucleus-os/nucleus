@@ -29,25 +29,23 @@ type Qualified struct {
 }
 
 // NextDelivery finds the newest of revisions, which are listed newest first,
-// that qualified baseline, and what is left to deliver of release there.
-// A broader release must qualify at that same revision. An older
-// revision is never delivered once a newer one qualified: a version then
-// never goes back to an earlier tree.
-func NextDelivery(records Records, revisions []string, baseline, release string, hosts map[string]string) (*Undelivered, error) {
+// that qualified release for exactly targets, and what is left to deliver of
+// it there. A revision qualified for others, before the release was for
+// these, is none a version may follow. An older revision is never delivered
+// once a newer one qualified: a version then never goes back to an earlier
+// tree.
+func NextDelivery(records Records, revisions []string, release string, targets []string, hosts map[string]string) (*Undelivered, error) {
 	next := &Undelivered{Candidates: []Host{}}
 	for _, revision := range revisions {
-		delivery, err := Delivered(records, baseline, revision)
+		delivery, err := Delivered(records, release, revision)
 		if unqualified := (*Unqualified)(nil); errors.As(err, &unqualified) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		if release != baseline {
-			delivery, err = Delivered(records, release, revision)
-			if err != nil {
-				return nil, err
-			}
+		if !slices.Equal(slices.Sorted(slices.Values(delivery.Targets)), slices.Sorted(slices.Values(targets))) {
+			continue
 		}
 		next.Revision, next.Delivery = revision, delivery
 		if delivery.Publication != nil {

@@ -6,9 +6,8 @@ import (
 	"os"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkasset"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -20,18 +19,15 @@ type descriptor struct {
 	SHA256 string `json:"sha256"`
 }
 
-// Release names the unified desktop, Android and browser SDK.
-const Release = "web.release"
-
-// Candidate adds the browser download to the native SDK.
-func Candidate(base string) task.Task {
-	candidate := sdkasset.Addition{
+// Package is the task that assembles the browser's package of the SDK from
+// the archive the Nucleus CLI downloads.
+func Package(name string) task.Task {
+	return release.Download{
+		Platform:     "Web",
 		Recipe:       identity.Module + "/internal/webapp",
 		Distribution: Distribution, Output: "archive",
 		Asset: assetName, Descriptor: descriptorName, Verify: Verify,
-	}.Candidate(Release, base)
-	candidate.Role = role.Linux
-	return candidate
+	}.Package(name)
 }
 
 // Verify binds a browser archive to its SwiftPM descriptor.

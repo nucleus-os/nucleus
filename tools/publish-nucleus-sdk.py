@@ -9,11 +9,12 @@ qualification records:
     *.xcframework.zip                     public and private macOS frameworks
                                           and the Linux archive
     NucleusSlang.artifactbundle.zip       the Linux shader compiler
-    NucleusAndroid-arm64-v8a.zip          Android when qualified with the SDK
-    NucleusWeb-wasm32.tar.gz              Web when qualified with the SDK
+    NucleusAndroid-arm64-v8a.zip          Android, which the Nucleus CLI installs
+    NucleusWeb-wasm32.tar.gz              Web, which the Nucleus CLI installs
     docs.tar.gz                           the DocC site, its base path's version a placeholder
-    release.json                          repository, each asset and its checksum,
-                                          version placeholder
+    release.json                          repository, version placeholder, and each asset
+                                          with its checksum, its platform and, for one the
+                                          CLI installs, its descriptor in the package
 
 A version is one commit, one tag and one GitHub release, which carries every
 platform's assets. SwiftPM and the Nucleus CLI fetch them from that release, so the
@@ -78,9 +79,8 @@ DOCS_KEPT = 5
 ASSET_WAIT = 60
 # GitHub refuses release notes of more than 125,000 characters.
 LISTED = 400
-ANDROID_ASSET = "NucleusAndroid-arm64-v8a.zip"
-WEB_ASSET = "NucleusWeb-wasm32.tar.gz"
-PLATFORM_ASSETS = {"Android": ANDROID_ASSET, "Web": WEB_ASSET}
+# A file at the package's root that binds a platform's download to its commit.
+DESCRIPTOR = re.compile(r"^Nucleus([A-Za-z]+)\.json$")
 COMMITTER = {
     "GIT_AUTHOR_NAME": "Nucleus SDK",
     "GIT_AUTHOR_EMAIL": "sdk@nucleus-os.org",
@@ -173,10 +173,11 @@ def release_notes(record, version, message):
     body = re.sub(r"`[^`\n]*`|(?<!\w)@[\w.]+|[<*_]", literal, message.partition("\n\n")[2])
     url = f"https://github.com/{record['repository']}"
     downloads = "SwiftPM downloads desktop binaries from this release.\n"
-    if any(asset["name"] == ANDROID_ASSET for asset in record["assets"]):
+    platforms = {asset["platform"] for asset in record["assets"]}
+    if "Android" in platforms:
         downloads += ("For Android on Linux, resolve the package and run "
                       "`nucleus doctor --platform android --yes` from the application directory.\n")
-    if any(asset["name"] == WEB_ASSET for asset in record["assets"]):
+    if "Web" in platforms:
         downloads += "For Web on Linux, resolve the package and run `nucleus build --platform web --output site`.\n"
     return (f"```swift\n.package(url: \"{url}\", {requirement(version)})\n```\n\n{body}\n\n"
             f"{downloads}")
@@ -388,18 +389,28 @@ def publish_docs(record, docs, version, remote, token):
         print(f"published documentation for {', '.join(kept)}")
 
 
-def check_platform(bundle, record, platform, name):
-    """Bind a CLI download to its SDK commit outside SwiftPM's binary targets."""
-    path = bundle / "package" / f"Nucleus{platform}.json"
-    assets = [asset for asset in record["assets"] if asset["name"] == name]
-    if not assets and not path.exists():
-        return
-    if len(assets) != 1 or not path.is_file() or path.name not in record["packageEntries"]:
-        raise SystemExit(f"the {platform} SDK needs one descriptor and one archive")
-    expected = {"asset": name, "sha256": assets[0]["checksum"]}
-    if name == ANDROID_ASSET:
+def check_descriptors(bundle, record):
+    """Requires each descriptor in the package to have one download, and each such download its descriptor."""
+    described = [asset["descriptor"] for asset in record["assets"] if asset.get("descriptor")]
+    held = [entry.name for entry in (bundle / "package").iterdir() if DESCRIPTOR.match(entry.name)]
+    for descriptor in sorted({*described, *held}):
+        if described.count(descriptor) != 1 or descriptor not in held or descriptor not in record["packageEntries"]:
+            raise SystemExit(f"{descriptor}: a platform the CLI installs needs one descriptor and one archive")
+    for asset in record["assets"]:
+        if asset.get("descriptor"):
+            check_descriptor(bundle, asset)
+
+
+def check_descriptor(bundle, asset):
+    """Binds a CLI download to its SDK commit outside SwiftPM's binary targets."""
+    name, platform = asset["name"], asset["platform"]
+    path = bundle / "package" / asset["descriptor"]
+    if asset["descriptor"] != f"Nucleus{platform}.json" or not path.is_file():
+        raise SystemExit(f"{asset['descriptor']} does not describe the {platform} SDK")
+    expected = {"asset": name, "sha256": asset["checksum"]}
+    if platform == "Android":
         with zipfile.ZipFile(bundle / name) as archive:
-            manifest = "NucleusAndroid-arm64-v8a/android-sdk.json"
+            manifest = f"{name.removesuffix('.zip')}/android-sdk.json"
             if archive.namelist().count(manifest) != 1:
                 raise SystemExit("the Android SDK needs one inner manifest")
             with archive.open(manifest) as stream:
@@ -421,7 +432,9 @@ def load_record(bundle):
         raise SystemExit(f"the release bundle lost {', '.join(missing)} on the way here")
     placeholder = record["versionPlaceholder"]
     manifest = (package / "Package.swift").read_text(encoding="utf-8")
-    swift = [asset for asset in record["assets"] if asset["name"] not in PLATFORM_ASSETS.values()]
+    if not all(re.fullmatch(r"[A-Za-z]+", asset.get("platform", "")) for asset in record["assets"]):
+        raise SystemExit("release.json does not name each asset's platform")
+    swift = [asset for asset in record["assets"] if not asset.get("descriptor")]
     if not swift or not placeholder or manifest.count(placeholder) != len(swift):
         raise SystemExit("the manifest does not download each asset from the version's release")
     for asset in swift:
@@ -430,12 +443,13 @@ def load_record(bundle):
         if download_url(record, placeholder, asset) not in manifest:
             raise SystemExit(f"the manifest does not download {asset['name']} from the version's release")
     for asset in record["assets"]:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+(\.[a-z]+)?\.(zip|tar\.gz)", asset["name"]):
+            raise SystemExit("unexpected release asset name")
         path = bundle / asset["name"]
         with path.open("rb") as file:
             if sha256(file) != asset["checksum"]:
                 raise SystemExit(f"{path} does not match release.json")
-    for platform, name in PLATFORM_ASSETS.items():
-        check_platform(bundle, record, platform, name)
+    check_descriptors(bundle, record)
     return record
 
 
@@ -474,10 +488,10 @@ def publish_version(options, token):
         package, placeholder = bundle / "package", record["versionPlaceholder"]
         latest = latest_version(tags)
         if latest:
-            for platform in PLATFORM_ASSETS:
-                descriptor = f"Nucleus{platform}.json"
-                if not (package / descriptor).is_file() and repository.git("ls-tree", latest, "--", descriptor, capture=True):
-                    raise SystemExit(f"the latest SDK includes {platform}, select {platform} delivery to retain it")
+            for entry in repository.git("ls-tree", "--name-only", latest, capture=True).splitlines():
+                platform = DESCRIPTOR.match(entry)
+                if platform and not (package / entry).is_file():
+                    raise SystemExit(f"the latest SDK includes {platform.group(1)}, and this release leaves it out")
             repository.replace_tree(package, placeholder, latest)
         if latest and repository.tree_equals(latest):
             # The latest version already exposes this tree: an earlier

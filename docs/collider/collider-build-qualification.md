@@ -273,13 +273,16 @@ geometry type and load the preceding version's landing page and module data.
 
 #### Platform packages
 
-`sdk.package.linux` and `sdk.package.macos` are each one target's complete
-package, which [`sdk.release` joins](ci-architecture.md#release-qualification). Export
+Each platform has a package, which
+[`sdk.release` joins](ci-architecture.md#release-qualification).
+`sdk.package.linux`, `sdk.package.macos` and `sdk.package.windows` are each
+one SwiftPM target's complete package. Export
 one with `collider build --output sdk.package.linux:release=FILE sdk.package.linux`.
 Its manifest names one platform and fails on any other with the platform it
 supports. It carries the products, usage instructions, SDK skill, notices
 and that target's measured API and ABI and its assets, and no documentation
-site.
+site. `sdk.package.android` and `sdk.package.web` hold one download, its
+descriptor and the record, and no manifest.
 
 Read `releases` in `collider ci jobs` for the release's gates, checks and
 inputs. Compare the keys of these edits
@@ -291,17 +294,18 @@ task is built, so build the Linux package to see what the edit reaches.
 | A public member of a shared framework | Both slices, both surfaces, both release checks and consumers, the documentation | Both Skia prebuilts and the documentation's Skia framework |
 | A Linux implementation outside the public frameworks | `sdk.slice.linux`, its release check and consumer, `sdk.package.linux` | Every macOS task, the documentation and, once built, `sdk.surface.linux-x86_64` |
 | A role's baseline in `sdk/abi` | That role's release check | Both slices, both surfaces, the other role's release check and package |
+| The Android Gradle template | `android.distribution`, `sdk.package.android`, `sdk.release`, the isolated Android consumer | Every other platform's package |
 | The package README | Both slices, both release checks and consumers, both packages, the documentation | Every framework product and both surfaces |
 
 A changed digest, a missing proof, a failed required check, a suspended
-native target and a pull request each leave the release unqualified. The
+platform and a pull request each leave the release unqualified. The
 tests in `collider/internal/product` and
 `collider/internal/cijobs` hold those rejections. Read the hosted verdicts
 from the `hosted-qualification` artifact.
 
 #### Version publication
 
-`sdk.release` joins the two platform packages and the documentation, and
+`sdk.release` joins every platform's package and the documentation, and
 one version exposes it under the
 [publication contract](../distribution/swift-sdk-distribution.md#publication-contract).
 Exercise a change to the assembly, the delivery records, the publisher or
@@ -318,7 +322,7 @@ and from `collider ci versions`:
 | The release only adds API or changes implementation | The comparison lists nothing and the version is `0.N.P+1`. |
 | The comparison was made with another version than the newest | `publish-sdk` fails naming both and publishes nothing. |
 | A later revision assembles the same release | `select` finds it published. Every later job is skipped and no version appears. |
-| A check or a gate fails, or a native target is suspended | Nothing qualifies at that revision. A delivery takes the newest revision that did. |
+| A check or a gate fails, or a platform is suspended | Nothing qualifies at that revision. A delivery takes the newest revision that did. |
 | `main` advances during a delivery | The push cancels its predecessor's verification and not the delivery, which finishes its own revision. |
 | A delivery's run is started again | The publisher refuses, names the command that retries, and publishes nothing. |
 | The candidate fails on either role | `publish-sdk` is skipped and no version appears. |
@@ -330,14 +334,11 @@ and from `collider ci versions`:
 | `sdk-publication` stops after the promotion and before the publication | The release stays incomplete. The next delivery finds the promotion at the same commit and records the publication. |
 
 Export the release with `collider build --output sdk.release:release=FILE sdk.release`.
-For Android use `collider build --output sdk.android-release:release=FILE sdk.android-release`.
-Check that the two archives differ only in the inventory, Android
-descriptor and Android ZIP. In `collider ci jobs` verify that only
-`sdk.android-release` requires `android.distribution` and
-`test.android-standalone.linux-x86_64`. A change to the Android Gradle
-template must leave both desktop packages and `sdk.release` reusable.
-The Linux consumer reads the descriptor from the commit SwiftPM resolved
-and installs the ZIP with the CLI verifier. Check the signed APK separately
+In `collider ci jobs` verify that it requires every platform's package and
+`test.android-standalone.linux-x86_64`.
+The Linux consumer reads each descriptor from the commit SwiftPM resolved,
+installs the Android ZIP with the CLI verifier and builds Counter with the
+Web archive. It fails on a described platform it has no check for. Check the signed APK separately
 with `collider test android-standalone.linux-x86_64`.
 
 From `collider/`, set `NUCLEUS_SDK_CANDIDATE` to that file and run

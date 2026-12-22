@@ -21,12 +21,13 @@ import (
 func undeliveredCommand() *cobra.Command {
 	var trustedRoot, destination string
 	var within int
-	var githubOutput, combined bool
+	var githubOutput bool
 	command := &cobra.Command{
 		Use:   "undelivered",
 		Short: "Find the newest qualified revision and what is left to deliver of it",
 		Long: "Walk the checkout's history back from its commit, along the first parent, to " +
-			"the newest revision at which protected main qualified sdk.release. Read from " +
+			"the newest revision at which protected main qualified sdk.release for every " +
+			"platform the SDK supports. Read from " +
 			"the product store, verifying each proof, whether a version of its package " +
 			"is recorded, and print the package a version is due for with the roles " +
 			"that must run it first. An older revision is never delivered once a newer " +
@@ -48,7 +49,7 @@ func undeliveredCommand() *cobra.Command {
 				return err
 			}
 			records := storeRecords{ctx: cmd.Context(), verifier: verifier, repository: repository}
-			next, err := cijobs.NextDelivery(records, revisions, catalog.SDKRelease, sdkRelease(combined), catalog.Hosts)
+			next, err := cijobs.NextDelivery(records, revisions, catalog.SDKRelease, catalog.SDKTargets(), catalog.Hosts)
 			if err != nil {
 				return err
 			}
@@ -68,7 +69,6 @@ func undeliveredCommand() *cobra.Command {
 		},
 	}
 	flags := command.Flags()
-	flags.BoolVar(&combined, "combined", false, "Require the combined desktop, Android and Web SDK at the newest desktop-qualified revision")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.StringVar(&destination, "fetch", "", "Retrieve the undelivered package as this file")
 	flags.IntVar(&within, "within", 50, "How many revisions to look back through")

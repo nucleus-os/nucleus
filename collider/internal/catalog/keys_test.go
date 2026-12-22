@@ -53,13 +53,13 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	if len(control) != 1 || control[0].Name != webthreads.Control {
 		t.Fatal("pthread control pulled in the Swift runtime")
 	}
-	for _, name := range []string{webthreads.Swift, webthreads.Snapshot, "web.distribution", "web.release"} {
+	for _, name := range []string{webthreads.Swift, webthreads.Snapshot, "web.distribution", "sdk.package.web"} {
 		var baseline, threaded bool
 		for _, product := range selectWeb(name) {
 			baseline = baseline || product.Name == websdk.Name
 			threaded = threaded || product.Name == websdk.Threaded
 		}
-		wantBaseline := name == "web.distribution" || name == "web.release"
+		wantBaseline := name == "web.distribution" || name == "sdk.package.web"
 		if baseline != wantBaseline || threaded == wantBaseline {
 			t.Fatalf("%s resolved incorrect runtimes: baseline=%t threaded=%t", name, baseline, threaded)
 		}
@@ -305,7 +305,7 @@ func TestCatalogKeys(t *testing.T) {
 		t.Logf("changed %d of %d task keys", len(names), len(derived))
 		for _, name := range names {
 			switch name {
-			case "web.release", "sdk.android-release", "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64", "sdk.surface.macos-arm64",
+			case "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64", "sdk.surface.macos-arm64",
 				"sdk.package.linux", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.consumer.linux-x86_64", "sdk.surface.linux-x86_64",
 				"sdk.slice.windows", "sdk.consumer.windows-x86_64", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64", "sdk.package.windows":
 			default:

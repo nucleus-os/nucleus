@@ -60,10 +60,21 @@ func TestPublishedSDK(t *testing.T) {
 	if pin.Version != version || pin.Revision != commit {
 		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want %s at %s", pin, version, commit)
 	}
-	if os.Getenv("NUCLEUS_SDK_COMBINED") != "true" {
-		return
+	// The version's own descriptors name what the Nucleus CLI downloads.
+	descriptors, err := filepath.Glob(filepath.Join(state, "build", "checkouts", "nucleus-sdk", "Nucleus*.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, name := range []string{androidapp.BundleName + ".zip", "NucleusWeb-wasm32.tar.gz"} {
+	for _, descriptor := range descriptors {
+		data, err := os.ReadFile(descriptor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var named struct{ Asset string }
+		if err := json.Unmarshal(data, &named); err != nil || named.Asset == "" || named.Asset != filepath.Base(named.Asset) {
+			t.Fatalf("%s names no download: %v", filepath.Base(descriptor), err)
+		}
+		name := named.Asset
 		asset := filepath.Join(state, name)
 		url := "https://github.com/" + sdk.Repository + "/releases/download/" + version + "/" + name
 		cmd := exec.CommandContext(t.Context(), "curl", "--fail", "--silent", "--show-error", "--location",
@@ -71,10 +82,15 @@ func TestPublishedSDK(t *testing.T) {
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("download public %s: %v: %s", name, err, output)
 		}
-		if name == androidapp.BundleName+".zip" {
+		switch filepath.Base(descriptor) {
+		case androidapp.DescriptorName:
 			installPinnedAndroid(t, state, asset, pin)
-		} else if _, err := webapp.Verify(asset, filepath.Join(state, "build", "checkouts", "nucleus-sdk", "NucleusWeb.json")); err != nil {
-			t.Fatal(err)
+		case "NucleusWeb.json":
+			if _, err := webapp.Verify(asset, descriptor); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatalf("no client verifies %s", filepath.Base(descriptor))
 		}
 	}
 }
