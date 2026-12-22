@@ -40,44 +40,54 @@ nonisolated(unsafe) let diagnosticHandler: UnsafeMutableRawPointer? =
     }
 
     @Test func invalidShadersFailPipelineCreation() throws {
-        #expect(try FailureChecks.invalidShaders(.software) == [])
+        let failures = try FailureChecks.invalidShaders(.software)
+        #expect(failures.isEmpty, "\(failures)")
     }
 
     @Test func unsupportedConfigurationsFailBeforeTheGPU() throws {
-        #expect(try FailureChecks.failedInitialization(.software) == [])
+        let failures = try FailureChecks.failedInitialization(.software)
+        #expect(failures.isEmpty, "\(failures)")
     }
 
     @Test func resourcesDroppedUnderLoadAreReleased() throws {
-        #expect(try FailureChecks.cleanupUnderLoad(.software) == [])
+        let failures = try FailureChecks.cleanupUnderLoad(.software)
+        #expect(failures.isEmpty, "\(failures)")
     }
 
     @Test func aRemovedDeviceReportsAndStopsWithoutBlocking() throws {
-        #expect(try FailureChecks.removal(.software) == [])
+        let failures = try FailureChecks.removal(.software)
+        #expect(failures.isEmpty, "\(failures)")
     }
 
     // Presentation to a window, with the debug layer checking every call.
 
     @Test func presentedImagesMatchTheirGeometry() throws {
-        #expect(try PresentationChecks.present(.software, validation: true) == [])
+        let failures = try PresentationChecks.present(.software, validation: true)
+        #expect(failures.isEmpty, "\(failures)")
     }
 
     @Test func theSurfaceFollowsTheWindowsSize() throws {
-        #expect(try PresentationChecks.resize(.software, validation: true) == [])
+        let failures = try PresentationChecks.resize(.software, validation: true)
+        #expect(failures.isEmpty, "\(failures)")
     }
 
     @Test func hiddenWindowsTakeNoImages() throws {
-        #expect(try PresentationChecks.hidden(.software, validation: true) == [])
+        let failures = try PresentationChecks.hidden(.software, validation: true)
+        #expect(failures.isEmpty, "\(failures)")
     }
 
     @Test func framesPaceOnTheLatencyObject() throws {
-        #expect(try PresentationChecks.pacing(.software, validation: true) == [])
+        let failures = try PresentationChecks.pacing(.software, validation: true)
+        #expect(failures.isEmpty, "\(failures)")
     }
 
     @Test func replacedAndReleasedSurfacesLetGo() throws {
-        #expect(try PresentationChecks.teardown(.software, validation: true) == [])
+        let failures = try PresentationChecks.teardown(.software, validation: true)
+        #expect(failures.isEmpty, "\(failures)")
     }
 
     @Test func aRemovedDeviceLosesItsSurface() throws {
-        #expect(try PresentationChecks.loss(.software, validation: true) == [])
+        let failures = try PresentationChecks.loss(.software, validation: true)
+        #expect(failures.isEmpty, "\(failures)")
     }
 }
