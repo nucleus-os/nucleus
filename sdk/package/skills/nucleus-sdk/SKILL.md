@@ -110,7 +110,12 @@ let package = Package(
 
 ## An app
 
-For a Web candidate with `NucleusWeb.json`, use the development CLI
+For a Web candidate with `NucleusWeb.json`, check the resolved project
+with `nucleus doctor --platform web` and add `--yes` to fetch missing
+downloads. Run `nucleus run --platform web` for a loopback URL or
+`nucleus run --platform web --check --capture frame.png --json` for
+a headless first-frame check in Chrome or Chromium. Choose a new PNG
+path. These commands require the development CLI. Use that CLI
 on Linux x86_64. Keep the native SwiftPM lockfile and run
 `nucleus build --platform web --output site` with a new output directory.
 Use `--archive FILE` for a local copy of the selected download. Serve

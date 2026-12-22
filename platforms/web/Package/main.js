@@ -28,7 +28,15 @@ async function start() {
     signal.throwIfAborted()
     let recover
     async function acquire() {
-        const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })
+        // Chromium can return null while its GPU process initializes.
+        // Retry on the next browser frame without selecting a software adapter.
+        const options = { powerPreference: "high-performance" }
+        let adapter = await navigator.gpu.requestAdapter(options)
+        if (!adapter) {
+            await new Promise(requestAnimationFrame)
+            signal.throwIfAborted()
+            adapter = await navigator.gpu.requestAdapter(options)
+        }
         if (!adapter || adapter.info.isFallbackAdapter) throw Error("Hardware WebGPU is unavailable.")
         const device = await adapter.requestDevice()
         device.lost.then(info => {

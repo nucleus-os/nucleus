@@ -13,6 +13,15 @@ These instructions require a CLI with Web build support and a matching
 SDK commit containing `NucleusWeb.json`. Both are under qualification.
 The tested build host has Ubuntu 26.10, Swift 6.4.4, Python 3.14, Node 25,
 GNU tar, xz and permission to create offline bubblewrap namespaces.
+
+After SwiftPM resolution, run `nucleus doctor --platform web` to inspect
+local tools and cached SDK inputs. Add `--yes` to download missing inputs.
+Run `nucleus run --platform web` and open the printed loopback URL.
+Interrupt the command to stop the server and remove the temporary site.
+For automation, `nucleus run --platform web --check --capture frame.png --json`
+uses installed Chrome or Chromium with hardware WebGPU and exits after
+the first frame or a startup error. The optional capture writes the
+canvas to a new PNG file. Only the check page loads a diagnostic script.
 Python 3.12 or newer is required. Run this command from the package root.
 
 ```sh

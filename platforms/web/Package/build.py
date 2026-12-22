@@ -110,13 +110,26 @@ def verify(path, spec):
                 f"Wrong SHA-256 for {path}")
 
 
+def tools(spec):
+    return (("Swift", spec["Swift"]), ("Emscripten", spec["Emscripten"]), ("esbuild", BUNDLER))
+
+
+def doctor(work, options):
+    spec = json.loads((ROOT / "build.json").read_text())
+    package(work, {"version": options.sdk_version, "revision": options.sdk_revision})
+    subprocess.run(["bwrap", "--unshare-all", "--ro-bind", "/usr", "/usr",
+                    "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+                    "--", "/usr/bin/true"], check=True)
+    for _, pin in tools(spec):
+        archive(pin, options.cache, options.offline)
+
+
 def build(work, options):
     spec = json.loads((ROOT / "build.json").read_text())
     name, files, resources = package(work, {"version": options.sdk_version, "revision": options.sdk_revision})
     compiler = Path(spec["Compiler"]).parts[2]
     prefix = compiler + "/usr/"
-    tools = (("Swift", spec["Swift"]), ("Emscripten", spec["Emscripten"]), ("esbuild", BUNDLER))
-    for tool, pin in tools:
+    for tool, pin in tools(spec):
         args = ["tar", "-xf", archive(pin, options.cache, options.offline)]
         if tool == "Swift":
             args.append("--exclude=" + prefix + "lib/swift/embedded")
@@ -195,7 +208,9 @@ def assemble(out, name, resources, run, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", required=True, type=Path)
+    operation = parser.add_mutually_exclusive_group(required=True)
+    operation.add_argument("--output", type=Path)
+    operation.add_argument("--doctor", action="store_true")
     parser.add_argument("--sdk-version", required=True)
     parser.add_argument("--sdk-revision", required=True)
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/nucleus-web")
@@ -204,11 +219,15 @@ if __name__ == "__main__":
     require(sys.version_info >= (3, 12) and sys.platform == "linux" and os.uname().machine == "x86_64",
             "This browser SDK requires Python 3.12+ on Linux x86_64")
     options.cache = options.cache.resolve()
-    require(not options.output.exists(), "Choose a new output directory")
-    options.output.parent.mkdir(parents=True, exist_ok=True)
+    if options.output:
+        require(not options.output.exists(), "Choose a new output directory")
+        options.output.parent.mkdir(parents=True, exist_ok=True)
     try:
         with tempfile.TemporaryDirectory() as work:
-            build(Path(work), options)
+            if options.doctor:
+                doctor(Path(work), options)
+            else:
+                build(Path(work), options)
     except subprocess.CalledProcessError as error:
         raise SystemExit(f"{error.cmd[0]} exited with status {error.returncode}") from error
     except (OSError, ValueError, KeyError) as error:

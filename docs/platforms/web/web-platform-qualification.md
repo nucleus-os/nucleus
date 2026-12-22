@@ -902,6 +902,16 @@ These results apply to the preview only.
 
 ## Application and delivery
 
+From a resolved Counter consumer, exercise the development CLI's
+`doctor`, `build` and `run` commands with `--platform web` and the same
+verified archive. Check the preview's loopback binding, MIME types,
+cache policy and cancellation. Set `NUCLEUS_WEB_CHECK_SITE` to the
+absolute built site path and run `collider --go-tool test -count=1
+./internal/nucleusrun` from `collider/` on a hardware WebGPU host.
+Verify a nonuniform canvas PNG and propagation of a startup error.
+The first-frame check covers canvas output only. Inspect accessibility
+and browser composition separately.
+
 Use an identical source digest with only `import Nucleus`. Compare logical
 layout, focus, key and text traces, undo, scroll, pointer cancellation,
 selection, accessibility action results and final pixels. Cover combining

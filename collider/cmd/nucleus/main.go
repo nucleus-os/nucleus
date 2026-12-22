@@ -49,10 +49,12 @@ const usage = `Usage:
   nucleus update [--check] [--json]
   nucleus update --manifest FILE --sha256 DIGEST [--rollback] [--json]
   nucleus doctor --platform android [--device SERIAL] [--yes] [--json]
+  nucleus doctor --platform web [--archive FILE] [--yes] [--json]
   nucleus devices [--json]
   nucleus sdk install --platform android --archive FILE [--json]
   nucleus build --platform android [--json]
   nucleus build --platform web --output DIR [--archive FILE] [--json]
+  nucleus run --platform web [--archive FILE] [--check [--capture FILE]] [--json]
   nucleus run --platform android [--device SERIAL] [--check] [--capture FILE] [--json]`
 
 func adb() string {
@@ -308,6 +310,8 @@ func execute(args []string) error {
 	var output, webArchive string
 	if command == "build" {
 		flags.StringVar(&output, "output", "", "new directory for the Web site")
+	}
+	if command != "devices" {
 		flags.StringVar(&webArchive, "archive", "", "local Web SDK archive matching Package.resolved")
 	}
 	var check, yes bool
@@ -315,33 +319,32 @@ func execute(args []string) error {
 		flags.BoolVar(&yes, "yes", false, "install verified dependencies in the Nucleus cache")
 	}
 	if command != "devices" {
-		target := "target platform (android)"
-		if command == "build" {
-			target = "target platform (android or web)"
-		}
-		flags.StringVar(&platform, "platform", "", target)
+		flags.StringVar(&platform, "platform", "", "target platform (android or web)")
 	}
 	if command == "run" || command == "doctor" {
 		flags.StringVar(&serial, "device", "", "exact ADB serial")
 	}
 	if command == "run" {
 		flags.StringVar(&capture, "capture", "", "write a focused PNG after presentation")
-		flags.BoolVar(&check, "check", true, "verify first presentation (always enabled)")
+		flags.BoolVar(&check, "check", false, "check the first Web frame headlessly (always checked on Android)")
 	}
 	machine := flags.Bool("json", false, "print the result as JSON")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	if command == "run" && !check {
-		return fmt.Errorf("run requires presentation verification")
-	}
-	if command == "build" && platform == "web" && flags.NArg() == 0 {
-		if output == "" {
-			return fmt.Errorf("Web builds require --output DIR")
+	if platform == "web" && flags.NArg() == 0 {
+		if serial != "" || capture != "" && !check {
+			return fmt.Errorf("Web has no device selector and requires --check for --capture")
 		}
 		project, err := os.Getwd()
 		if err != nil {
 			return err
+		}
+		if command == "doctor" {
+			return printDoctor(nucleusdoctor.Web(ctx, project, webArchive, yes), *machine)
+		}
+		if command == "run" {
+			return runWeb(ctx, project, webArchive, capture, check, *machine)
 		}
 		result, err := nucleusbuild.BuildWeb(ctx, project, output, webArchive)
 		if err != nil {
@@ -355,6 +358,17 @@ func execute(args []string) error {
 	}
 	if output != "" || webArchive != "" || flags.NArg() != 0 || command != "devices" && platform != "android" {
 		return fmt.Errorf("%s", usage)
+	}
+	if command == "run" && !check {
+		var explicitlyDisabled bool
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "check" {
+				explicitlyDisabled = true
+			}
+		})
+		if explicitlyDisabled {
+			return fmt.Errorf("run requires presentation verification")
+		}
 	}
 	root, err := androidRoot()
 	if err != nil {
@@ -393,23 +407,7 @@ func execute(args []string) error {
 			}
 			report.Checks = append(report.Checks, check)
 		}
-		if *machine {
-			if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
-				return err
-			}
-		} else {
-			for _, item := range report.Checks {
-				message := item.Path
-				if item.Problem != "" {
-					message = item.Problem
-				}
-				fmt.Printf("%s\t%s\n", item.Name, message)
-			}
-		}
-		if !report.Ready {
-			return reported
-		}
-		return nil
+		return printDoctor(report, *machine)
 	}
 	var d androiddevice.Device
 	if command == "run" {

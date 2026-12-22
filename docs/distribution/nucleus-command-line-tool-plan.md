@@ -415,8 +415,14 @@ The development CLI builds the [Web SDK](swift-sdk-distribution.md#web-distribut
 candidate with `nucleus build --platform web --output DIR` on Linux x86_64.
 An optional `--archive FILE` supplies the same verified bytes locally.
 Use the application's existing SwiftPM lock. The release CLI and separate
-Web preview remain unchanged until qualification. Add browser launch
-when the serving interface covers the documented deployment requirements.
+Web preview remain unchanged until qualification.
+
+Use `nucleus doctor --platform web` to inspect local prerequisites and
+add `--yes` to acquire missing SDK and compiler downloads. Run
+`nucleus run --platform web` to serve a fresh build on loopback until
+interrupted. With `--check`, a disposable headless Chromium profile
+checks the first WebGPU frame and exits. Add `--capture FILE` for a
+canvas PNG. All three commands accept `--archive FILE` and `--json`.
 
 ## Open decisions
 

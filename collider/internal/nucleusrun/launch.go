@@ -1,4 +1,4 @@
-// Package nucleusrun installs and checks standalone Android debug builds.
+// Package nucleusrun launches and checks standalone applications.
 package nucleusrun
 
 import (
