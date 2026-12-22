@@ -163,8 +163,16 @@ func TestEachPlatformsPackageWaitsOnNoOtherPlatformsMachine(t *testing.T) {
 		t.Errorf("%d releases are judged, want each platform's package", len(releases))
 	}
 	for _, release := range releases {
-		if slices.Contains(release.Checks, "test.android-standalone.linux-x86_64") != slices.Contains(release.Targets, catalog.AndroidTarget) {
-			t.Errorf("%s for %v requires the wrong checks of Android", release.Name, release.Targets)
+		// Each package qualifies once an application has run it, and waits
+		// for no other platform's.
+		for target, application := range map[string]string{
+			catalog.MacOSTarget: "sdk.consumer.macos-arm64", catalog.LinuxTarget: "sdk.consumer.linux-x86_64",
+			catalog.WindowsTarget: "sdk.consumer.windows-x86_64", catalog.AndroidTarget: "test.android-cli-emulator.linux-x86_64",
+			catalog.WebTarget: "sdk.consumer.web.linux-x86_64",
+		} {
+			if slices.Contains(release.Checks, application) != slices.Contains(release.Targets, target) {
+				t.Errorf("%s for %v requires the wrong application of %s", release.Name, release.Targets, target)
+			}
 		}
 		own := []string{role.Linux}
 		for _, target := range release.Targets {

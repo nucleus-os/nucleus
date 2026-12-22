@@ -46,6 +46,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
+	"github.com/nucleus-os/nucleus/collider/internal/webconsumer"
 	"github.com/nucleus-os/nucleus/collider/internal/webframework"
 	"github.com/nucleus-os/nucleus/collider/internal/webgpuview"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
@@ -324,10 +325,6 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		android.AAR(),
 		android.Candidate(),
 		android.Distribution(),
-		androidstandalone.Bundle(),
-		androidstandalone.Test("test.android-standalone.linux-x86_64", 0),
-		androidsmoke.CLIEmulator(),
-		androidsmoke.CLIDevice(),
 		android.SDKConsumer(),
 		android.ConsumerAPK("android.sdk-project"),
 		android.Host(graph, "android.host", androidPrebuilt.Name, "android.bindings"),
@@ -459,8 +456,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		tasks = append(tasks, apple.Tasks(sdk.Products(graph, framework.MacOS))...)
 		tasks = Merge(tasks, linux.Tasks(sdk.Products(graph, framework.Linux)))
 		tasks = append(tasks,
-			applesdk.Slice(apple, macOSSlice.Task, macOSPrebuilt.Name), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task),
-			linuxsdk.Slice(linux, linuxSlice.Task, linuxPrebuilt.Name), fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task))
+			applesdk.Slice(apple, macOSSlice.Task, macOSPrebuilt.Name),
+			linuxsdk.Slice(linux, linuxSlice.Task, linuxPrebuilt.Name))
 		// Windows CI gives the two whole-module NucleusUI compiles their
 		// own runners. Sharing the tests group makes them contend for
 		// memory and CPU on a single hosted Windows machine.
@@ -468,8 +465,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		windowsSDKConfiguration.Group = "sdk"
 		windows := framework.Build{Graph: graph, Role: role.Windows, Configuration: windowsSDKConfiguration, Skia: windowsPrebuilt.Name}
 		tasks = Merge(tasks, windows.Tasks(sdk.Products(graph, framework.Windows)))
-		tasks = append(tasks, windowssdk.Slice(windows, windowsSlice.Task, windowsPrebuilt.Name),
-			windowssdk.NativeConsumer("sdk.consumer.windows-x86_64", windowsSlice.Task))
+		tasks = append(tasks, windowssdk.Slice(windows, windowsSlice.Task, windowsPrebuilt.Name))
 		windowsReport := surface.Report(windows)
 		macOSReport := surface.Report(apple)
 		linuxReport := surface.Report(linux)
@@ -487,6 +483,16 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
 			webrender.Task(web), webapp.Task(web), webgpuview.Task(), webapp.Package(packageOf(WebTarget)))
+		// On each platform, an application outside the workspace installs the
+		// finished package, whose very files a version carries, builds and
+		// runs. A package qualifies only once its application has, so a
+		// delivery tests no platform again.
+		tasks = append(tasks,
+			fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, packageOf(MacOSTarget)),
+			fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, packageOf(LinuxTarget)),
+			fixture.WindowsConsumer("sdk.consumer.windows-x86_64", packageOf(WindowsTarget)),
+			androidstandalone.Bundle(packageOf(AndroidTarget)), androidsmoke.CLIEmulator(), androidsmoke.CLIDevice(),
+			webconsumer.Consumer("sdk.consumer.web.linux-x86_64", packageOf(WebTarget)))
 	}
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {
@@ -512,6 +518,9 @@ var groups = map[string]string{
 	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-baseline": "tests",
 	"wayland.libwayland-1.25":      "tests",
 	"tracy.receivers.linux-x86_64": "tracy",
+	// An emulator and a browser that draw in software need a machine to
+	// themselves, without a compiler beside them.
+	"test.android-cli-emulator.linux-x86_64": "applications", "sdk.consumer.web.linux-x86_64": "applications",
 }
 
 // sanitized are the workloads each sanitizer runs on Linux: a suite of a

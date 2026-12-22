@@ -349,29 +349,24 @@ keep a version from going back to an earlier tree. The publisher therefore
 refuses a rerun of its run, whose selection may be older than what has been
 delivered since: retry with the same command.
 
+A delivery tests no platform and needs only Linux runners. CI tested each one
+on the push, on the [very files a version carries](#platform-applications),
+so a delivery never waits for a Mac or a Windows machine.
+
 - `select` runs `collider ci undelivered`. It plans nothing and builds
   nothing. Every later job is skipped when the newest version exposes the
   packages.
 - `assemble` runs `collider ci assemble` at the selected revision. It takes
   each platform's package from the store, requiring the key and the digest
   its qualification names, renders their documentation and joins them into
-  `sdk.release`. It builds nothing of a platform.
-- `candidate (RUNNER)` resolves the joined package
-  in a fresh external application on Linux, and on macOS when the version
-  carries it, before anything of the
+  `sdk.release`. It builds nothing of a platform. SwiftPM then resolves the
+  joined package in a fresh external application, before anything of the
   [version](../distribution/swift-sdk-distribution.md#publication-contract)
-  is public. The release's package stands in
-  for the public repository through a SwiftPM mirror, and each binary is the
-  release's own, placed where SwiftPM keeps what it downloaded and checked
-  against the manifest. The application builds and runs.
-  No candidate runs on Windows, whose runner holds no Swift:
-  `sdk.consumer.windows-x86_64` builds and runs an application against the
-  Windows slice before its package qualifies.
-  A failure on any role publishes no version. This is the version's only build. The Linux
-  candidate also runs `collider ci changes`, which compares the release's
+  is public. `collider ci changes` compares the release's
   interfaces for each platform with those of the newest public version that
-  carries it and lists the commits since the newest version.
-- `publish-sdk` waits for every candidate and advances the version from the
+  carries it and lists the commits since the newest version. A failure of
+  any of these publishes no version.
+- `publish-sdk` advances the version from the
   archive `assemble` named by its digest: the
   minor when the comparison found a break and the patch when it found none.
   The version's one GitHub release carries every platform's downloads, with
@@ -456,14 +451,16 @@ each download. They are build products, and none is published by itself.
 SwiftPM or the CLI installs a platform:
 
 - `sdk.package.linux`, `sdk.package.macos` and `sdk.package.windows` are
-  SwiftPM's. Each native role builds and tests its own slice, and the
+  SwiftPM's. Each native role builds its own slice, and the
   package holds that slice, a manifest that names only that platform, the
   usage instructions and the SDK skill. Each passes that target's
-  `sdk.release-check` and staged `sdk.consumer`.
+  `sdk.release-check`.
 - `sdk.package.android` and `sdk.package.web` are the CLI's. Each is one
   [download and its descriptor](../../collider/internal/release/download.go),
   which binds the download to the commit SwiftPM selects. It has no
   manifest. The job that builds the download also makes the package.
+
+Each also passes its [platform's application](#platform-applications).
 
 A delivery's `sdk.release` reads those packages and the documentation, and
 nothing else of the SDK. `sdk.docs` renders that from the symbols in the
@@ -477,8 +474,12 @@ packages disagree on a shared file or declare the same platform, when a
 package is for a platform the release leaves out, or when
 the documentation is absent. The version therefore carries exactly the
 bytes each role tested, and its promotion names each package's digest
-and qualification. A failure of the join or of the documentation shows when
-a delivery starts, before anything is public, and not in the push's run.
+and qualification.
+
+After `qualify`, the `join` job joins whichever packages qualified at the
+revision with `collider ci assemble --rehearse` and SwiftPM resolves the
+result. So a failure of the join or of the documentation shows on the push
+that caused it, and a platform that waits for a machine holds nothing up.
 Changing one platform's packaging leaves the other
 platforms' packages reusable.
 
@@ -563,6 +564,26 @@ and a record of retained bytes grants no authority to reuse or release.
 Deletion stays with the [collection plan](product-store-collection-plan.md).
 
 The sweep fetches each release on every role that hosts one of its targets.
+
+### Platform applications
+
+A package qualifies only once an application outside the workspace has
+installed it as a developer does, built against it and run. The test reads
+the finished package, so it uses the files a
+version carries, by the checksums it names. A changed package is tested
+again, and an unchanged one keeps its result.
+
+| Platform | Task | What runs |
+| --- | --- | --- |
+| Linux, macOS | `sdk.consumer.linux-x86_64`, `sdk.consumer.macos-arm64` | SwiftPM resolves the package from a local stand-in for the public repository. The headless clients run, debug and release. |
+| Windows | `sdk.consumer.windows-x86_64` | The same with the installed Windows toolchain, and the application checks its layout. |
+| Android | `test.android-cli-emulator.linux-x86_64` | The CLI verifier installs the package and the CLI builds Beacon, which must draw on a virtual device. |
+| Web | `sdk.consumer.web.linux-x86_64` | The CLI's builder makes Counter from the package, which must present a frame in headless Chrome. |
+
+The virtual device and Chrome draw in software, because no hosted Linux
+runner has a GPU. The SDK refuses a browser's software adapter, and only
+this check hides that it is one. The two share a job of their own, without
+a compiler beside them. No hosted test covers a real GPU or phone.
 
 ### Check selection trial
 

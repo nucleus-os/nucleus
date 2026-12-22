@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,7 +43,7 @@ func (asked *contents) because(command *cobra.Command) {
 func members(platforms []catalog.Platform) []cijobs.Member {
 	var selected []cijobs.Member
 	for _, platform := range platforms {
-		selected = append(selected, cijobs.Member{Name: platform.Name, Title: platform.Title, Release: platform.Package, Target: platform.Target})
+		selected = append(selected, cijobs.Member{Name: platform.Name, Title: platform.Title, Release: platform.Package})
 	}
 	return selected
 }
@@ -66,7 +66,7 @@ func (asked *contents) undelivered(ctx context.Context, trustedRoot string, revi
 	if err != nil {
 		return nil, storeRecords{}, err
 	}
-	next, err := cijobs.NextDelivery(records, revisions, members(carried), members(left), latest, catalog.Hosts)
+	next, err := cijobs.NextDelivery(records, revisions, members(carried), members(left), latest)
 	return next, records, err
 }
 
@@ -83,8 +83,8 @@ func undeliveredCommand() *cobra.Command {
 			"the newest revision at which protected main qualified the package of every " +
 			"platform the SDK supports. Read from the product store, verifying each " +
 			"proof, whether the newest public version is recorded to expose those " +
-			"packages, and print them with the roles that must run them before a version " +
-			"does. A newer revision that lacks some platforms is printed as waiting, with " +
+			"packages, and print them. " +
+			"A newer revision that lacks some platforms is printed as waiting, with " +
 			"how each stands. An older revision is never delivered once a newer one " +
 			"qualified.\n\n" +
 			"With --without, a version leaves that platform out, and the revision is the " +
@@ -105,36 +105,22 @@ func undeliveredCommand() *cobra.Command {
 			if err := printJSON(cmd, next); err != nil || !githubOutput {
 				return err
 			}
-			outputs, err := undeliveredOutputs(next)
-			if err != nil {
-				return err
-			}
-			return stepOutputs(outputs)
+			due := next.Revision != "" && next.Version == nil
+			return stepOutputs(map[string]string{"revision": next.Revision, "due": strconv.FormatBool(due)})
 		},
 	}
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.IntVar(&within, "within", 50, "How many revisions to look back through")
-	flags.BoolVar(&githubOutput, "github-output", false, "Also write this step's outputs: the revision, whether a version is due, and the candidates' roles as a matrix")
+	flags.BoolVar(&githubOutput, "github-output", false, "Also write this step's outputs: the revision, and whether a version is due")
 	asked.leavingOut(command)
 	return command
-}
-
-// undeliveredOutputs are what a workflow reads: the revision, whether a
-// version of it is due, and the candidates as a matrix, empty as [].
-func undeliveredOutputs(next *cijobs.Undelivered) (map[string]string, error) {
-	candidates, err := json.Marshal(next.Candidates)
-	if err != nil {
-		return nil, err
-	}
-	due := next.Revision != "" && next.Version == nil
-	return map[string]string{"revision": next.Revision, "candidates": string(candidates), "due": strconv.FormatBool(due)}, nil
 }
 
 // assembleCommand joins the qualified packages of the checked-out revision.
 func assembleCommand() *cobra.Command {
 	var trustedRoot string
-	var githubOutput bool
+	var githubOutput, rehearse bool
 	var asked contents
 	command := &cobra.Command{
 		Use:   "assemble FILE",
@@ -147,7 +133,11 @@ func assembleCommand() *cobra.Command {
 			"--without leaves a platform out as it does for collider ci undelivered, and " +
 			"needs a --reason, which the version's notes tell. SwiftPM on that platform " +
 			"then names the newest version that carries it. This runs the pinned " +
-			"toolchain of the Linux role and builds nothing of a platform.",
+			"toolchain of the Linux role and builds nothing of a platform.\n\n" +
+			"--rehearse joins the packages of whichever platforms qualified at the " +
+			"commit, so that CI finds what would stop a release on the push that caused " +
+			"it. What it writes is not for a version. Without Linux's package it joins " +
+			"nothing, writes no file and succeeds.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -160,6 +150,13 @@ func assembleCommand() *cobra.Command {
 			revisions, err := firstParents(ctx, workspace, 1)
 			if err != nil {
 				return err
+			}
+			if rehearse {
+				release, err := rehearsal(ctx, cmd, trustedRoot, revisions[0], args[0])
+				if err != nil || !githubOutput {
+					return err
+				}
+				return stepOutputs(map[string]string{"release": release})
 			}
 			carried, left, err := catalog.Without(asked.without)
 			if err != nil {
@@ -208,9 +205,58 @@ func assembleCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&githubOutput, "github-output", false, "Also write this step's output: the digest of the release")
+	flags.BoolVar(&rehearse, "rehearse", false, "Join whichever platforms qualified at the commit, for no version")
 	asked.leavingOut(command)
 	asked.because(command)
+	command.MarkFlagsMutuallyExclusive("rehearse", "without")
+	command.MarkFlagsMutuallyExclusive("rehearse", "reason")
 	return command
+}
+
+// rehearsal joins the packages that qualified at revision, as assemble does
+// for a version, and returns the digest of what it wrote to destination. It
+// returns none when Linux, which every version carries, did not qualify.
+func rehearsal(ctx context.Context, cmd *cobra.Command, trustedRoot, revision, destination string) (string, error) {
+	records, err := openRecords(ctx, trustedRoot)
+	if err != nil {
+		return "", err
+	}
+	qualified, lacking, err := cijobs.Rehearsal(records, revision, members(catalog.Platforms))
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, member := range lacking {
+		names = append(names, member.Name)
+	}
+	if slices.Contains(names, "linux") {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Linux did not qualify at %s, so there is nothing to join\n", revision)
+		return "", nil
+	}
+	carried, left, err := catalog.Without(names)
+	if err != nil {
+		return "", err
+	}
+	next, err := cijobs.NextDelivery(records, []string{revision}, qualified, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	var omissions []release.Omission
+	if len(left) > 0 {
+		if omissions, err = cijobs.Omissions(members(left), "it did not qualify at "+revision); err != nil {
+			return "", err
+		}
+	}
+	digest, err := assemble(ctx, cmd.ErrOrStderr(), records, carried, omissions, next.Packages, destination)
+	if err != nil {
+		return "", err
+	}
+	return digest, printJSON(cmd, struct {
+		Revision string             `json:"revision"`
+		Release  string             `json:"release"`
+		Packages []cijobs.Package   `json:"packages"`
+		Without  []release.Omission `json:"without,omitempty"`
+	}{revision, digest, next.Packages, omissions})
 }
 
 // unqualified says what keeps a revision from being released.

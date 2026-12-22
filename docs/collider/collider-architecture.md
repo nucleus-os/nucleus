@@ -877,9 +877,10 @@ private to each verification run.
 
 `android.distribution` packages the verified candidate, SDK launcher, Gradle
 inputs and notices as a ZIP and writes the SDK repository descriptor.
-`android.bundle` installs those two outputs using the CLI verifier and
-the isolated fixture's synthetic SwiftPM selection. The standalone
-build and both CLI device tests key the [CLI entry point](../../collider/cmd/nucleus/).
+`android.bundle` installs those two files from the finished
+`sdk.package.android` using the CLI verifier and
+the isolated fixture's synthetic SwiftPM selection. The CLI emulator and
+device tests key the [CLI entry point](../../collider/cmd/nucleus/).
 Each build mounts the executable, installed bundle, tool roots and
 consumer in isolation. Only the host task can reach an ADB transport.
 Collider and the CLI share [verified downloads](../../collider/internal/acquire/),

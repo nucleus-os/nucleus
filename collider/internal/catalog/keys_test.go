@@ -265,7 +265,7 @@ func TestCatalogKeys(t *testing.T) {
 		excluded := []string{"collider/internal/modules/", "collider/internal/catalog/", "collider/internal/plan/", "collider/cmd/"}
 		// Only the installed application CLI check compiles a command. The
 		// Collider command and planner never participate in a recipe.
-		if name == "test.android-standalone.linux-x86_64" || name == "test.android-cli-emulator.linux-x86_64" || name == "test.android-cli-device.linux-x86_64" {
+		if name == "test.android-cli-emulator.linux-x86_64" || name == "test.android-cli-device.linux-x86_64" {
 			excluded[len(excluded)-1] = "collider/cmd/collider/"
 			if !strings.Contains(string(record.Inputs), "collider/cmd/nucleus/main.go") {
 				t.Error("standalone check omitted the nucleus command")

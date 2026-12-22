@@ -146,7 +146,7 @@ back every version of that revision. One SwiftPM selection pins every download.
 Android host qualification covers two in-tree applications. The
 [external build gate](android-sdk-and-samples-plan.md#phase-2--prove-an-isolated-android-sdk-build)
 also requires a matched native SDK, host AAR and build integration.
-Test the candidate with an isolated consumer before publication and the
+Test the package with an isolated consumer before it qualifies and the
 published set from the samples repository afterward. Preserve the
 macOS and Linux release requirements while Android qualifies separately.
 
@@ -181,14 +181,15 @@ naming it as left out.
   and binaries are the ones its package holds, a download a package's
   record does not name fails the assembly, and so does a missing
   documentation site. A delivery assembles it from the qualified packages.
-- Before anything is public, a fresh external application on Ubuntu and
-  on macOS resolves the candidate package, with the release's own binaries
-  in SwiftPM's download cache, builds and runs. SwiftPM checks each against
-  the checksum its manifest names. The macOS job uses the product build's
-  declared Xcode, and runs when the version carries macOS. A candidate that
-  fails on either publishes nothing, and
-  this is the version's only build: nothing builds it again once it is
-  public.
+- On each platform an application
+  [installed, built and ran](../collider/ci-architecture.md#platform-applications)
+  the finished package before it qualified, with the binaries the version
+  carries. SwiftPM checked each against
+  the checksum its manifest names. The delivery runs none again. Before
+  anything is public, a fresh external application on Linux resolves the
+  joined package, with the release's own binaries
+  in SwiftPM's download cache. A release that does not resolve publishes
+  nothing.
 - The tree is pushed to `nucleus-os/nucleus-sdk` as one commit on `main`
   and an annotated tag `0.N.P`. The commit replaces the whole tree, so a file
   or directory the package no longer carries leaves the repository with it
@@ -221,11 +222,11 @@ naming it as left out.
   version before that touched the SDK's sources or package files. The notes
   are the tag's message. Generated remote targets download from that release
   by checksum. Local paths stay in snapshots.
-- The number is known only to the publisher, so the candidate's manifest
+- The number is known only to the publisher, so the joined manifest
   holds `NUCLEUS-SDK-VERSION` in each download's address and the publisher
   fills it in. A manifest that does not hold it once for each binary fails
-  the publication. The addresses are all the publication changes of what the
-  candidate ran.
+  the publication. The addresses are all the publication changes of what was
+  tested.
 - Nothing is public until everything is in place. The publisher uploads the
   binaries to a draft release, which no one else sees, then pushes the
   commit and the tag as one atomic update, then publishes the draft and

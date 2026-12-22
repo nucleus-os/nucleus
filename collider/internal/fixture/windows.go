@@ -1,69 +1,74 @@
-package windowssdk
+package fixture
 
 import (
 	"context"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/supervise"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
-// NativeConsumer tests SwiftPM's binary target handling with the installed
-// Windows toolchain. Both build configurations use the same packaged archive.
-func NativeConsumer(name, slice string) task.Task {
-	const source = "integration-tests/sdk-consumer/Sources/WindowsConsumer/WindowsConsumer.swift"
+// WindowsConsumer resolves the finished Windows package, which the task pkg
+// assembles, as an application resolves a public version, with the very
+// download a version carries. The installed Windows toolchain builds the
+// consumer against it, debug and release, and each build runs.
+func WindowsConsumer(name, pkg string) task.Task {
+	// The client has no C++ of its own, so it does not enable C++
+	// interoperability. Swift Build compiles against the newest
+	// toolset installed, whose C++ library can refuse the Clang
+	// that Swift carries, and only interoperability reads it.
+	const (
+		manifest = "Package.swift"
+		source   = "Sources/WindowsConsumer/WindowsConsumer.swift"
+	)
 	return task.Task{
-		Name: name, Role: role.Windows, Group: "sdk", Configuration: "sdk", Needs: []string{slice},
-		Recipe: identity.Module + "/internal/windowssdk", Tools: winroot.Tools, Outputs: []string{"record"},
+		Name: name, Role: role.Windows, Group: "sdk", Configuration: "sdk", Needs: []string{pkg},
+		Recipe: recipe, Tools: winroot.Tools, Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			pkg, err := env.Digest(slice, "package")
+			digest, err := env.Digest(pkg, "release")
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{source})
-			return identity.Inputs{Sources: sources, Consumed: map[string]string{"package": pkg}}, err
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{consumer + "/" + manifest, consumer + "/" + source})
+			return identity.Inputs{Sources: sources, Consumed: map[string]string{"release": digest}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			pkg, err := env.Fetch(ctx, slice, "package")
+			finished, err := env.Fetch(ctx, pkg, "release")
 			if err != nil {
 				return nil, err
 			}
-			if err := archive.Extract(pkg, filepath.Join(directory, "sdk")); err != nil {
+			state := filepath.Join(directory, "swiftpm-state")
+			cache := filepath.Join(state, "cache")
+			staged, err := sdkrepo.Stage(ctx, finished, filepath.Join(directory, "sdk"), cache)
+			if err != nil {
 				return nil, err
 			}
 			client := filepath.Join(directory, "client")
-			sources := filepath.Join(client, "Sources", "WindowsConsumer")
-			if err := os.MkdirAll(sources, 0755); err != nil {
-				return nil, err
+			for _, file := range []string{manifest, source} {
+				destination := filepath.Join(client, filepath.FromSlash(file))
+				if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+					return nil, err
+				}
+				if err := sdk.CopyFile(filepath.Join(env.Workspace, consumer, filepath.FromSlash(file)), destination); err != nil {
+					return nil, err
+				}
 			}
-			if err := sdk.CopyFile(filepath.Join(env.Workspace, source), filepath.Join(sources, "WindowsConsumer.swift")); err != nil {
-				return nil, err
-			}
-			// The client has no C++ of its own, so it does not enable C++
-			// interoperability. Swift Build compiles against the newest
-			// toolset installed, whose C++ library can refuse the Clang
-			// that Swift carries, and only interoperability reads it.
-			const manifest = `// swift-tools-version: 6.4
-import PackageDescription
-let package = Package(
-    name: "WindowsConsumer",
-    dependencies: [.package(path: "../sdk")],
-    targets: [.executableTarget(name: "WindowsConsumer",
-        dependencies: [.product(name: "Nucleus", package: "sdk"), .product(name: "NucleusGPUView", package: "sdk")])])
-`
-			if err := os.WriteFile(filepath.Join(client, "Package.swift"), []byte(manifest), 0644); err != nil {
-				return nil, err
+			git, err := exec.LookPath("git")
+			if err != nil {
+				return nil, fmt.Errorf("SwiftPM clones the SDK with Git: %w", err)
 			}
 			installation, err := winroot.Locate(env.Baseline)
 			if err != nil {
@@ -77,12 +82,15 @@ let package = Package(
 			// as a stock developer tool. Its compiler subprocesses have
 			// faulted with invalid handles inside the Windows AppContainer.
 			// The package and all SwiftPM state remain local to this check.
-			state := filepath.Join(directory, "swiftpm-state")
 			isolation := []string{
-				"--cache-path", filepath.Join(state, "cache"),
+				"--cache-path", cache,
 				"--config-path", filepath.Join(state, "configuration"),
 				"--security-path", filepath.Join(state, "security"),
-				"--disable-dependency-cache",
+			}
+			for i, variable := range variables {
+				if name, value, _ := strings.Cut(variable, "="); strings.EqualFold(name, "PATH") {
+					variables[i] = name + "=" + value + string(os.PathListSeparator) + filepath.Dir(git)
+				}
 			}
 			command := process.Command{
 				Path: installation.Tool("swift"), Dir: client,
@@ -96,6 +104,8 @@ let package = Package(
 			// installed toolchain time to load SDK interfaces while
 			// bounding hangs inside any one stage.
 			actions := []task.Action{
+				consumerAction(name+".mirror", task.Compile, command, 2*time.Minute,
+					arguments([]string{"package", "config", "set-mirror"}, "--original", sdkURL, "--mirror", staged.Mirror)...),
 				consumerAction(name+".resolve", task.Compile, command, 2*time.Minute, arguments([]string{"package", "resolve"}, "--verbose")...),
 			}
 			for _, configuration := range []string{"debug", "release"} {

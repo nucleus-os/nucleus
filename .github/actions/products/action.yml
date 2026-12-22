@@ -122,6 +122,13 @@ runs:
       if: >-
         runner.os == 'macOS' && steps.resolve.outputs.hit != 'true' &&
         contains(inputs.tasks, 'sdk.consumer')
+    # The runner's machine has KVM and gives it to root alone.
+    - name: Let the Android emulator use KVM
+      if: >-
+        runner.os == 'Linux' && steps.resolve.outputs.hit != 'true' &&
+        contains(inputs.tasks, 'emulator')
+      shell: bash
+      run: sudo chmod a+rw /dev/kvm
     - name: Run the runner user's systemd manager
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
       shell: bash

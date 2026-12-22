@@ -186,7 +186,7 @@ func publishedCommand() *cobra.Command {
 			}
 			// The version is public, so what it leaves out is no longer
 			// judged: a machine may have tested it since.
-			next, err := cijobs.NextDelivery(records, []string{revision}, members(carried), nil, nil, catalog.Hosts)
+			next, err := cijobs.NextDelivery(records, []string{revision}, members(carried), nil, nil)
 			if err != nil {
 				return err
 			}

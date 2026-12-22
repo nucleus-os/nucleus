@@ -120,12 +120,15 @@ Require protected main to have qualified the package of every platform at the ch
 
 --without leaves a platform out as it does for collider ci undelivered, and needs a --reason, which the version's notes tell. SwiftPM on that platform then names the newest version that carries it. This runs the pinned toolchain of the Linux role and builds nothing of a platform.
 
+--rehearse joins the packages of whichever platforms qualified at the commit, so that CI finds what would stop a release on the push that caused it. What it writes is not for a version. Without Linux's package it joins nothing, writes no file and succeeds.
+
 Usage: `collider ci assemble FILE [flags]`
 
 Flags:
 
 - `--github-output`: Also write this step's output: the digest of the release
 - `--reason` `<string>`: Why the platforms of --without are left out, for the version's notes
+- `--rehearse`: Join whichever platforms qualified at the commit, for no version
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--without` `<stringSlice>`: Leave out a platform no machine was there to test: macos, windows, android or web
 
@@ -223,7 +226,7 @@ Flags:
 
 ## `collider ci undelivered`
 
-Walk the checkout's history back from its commit, along the first parent, to the newest revision at which protected main qualified the package of every platform the SDK supports. Read from the product store, verifying each proof, whether the newest public version is recorded to expose those packages, and print them with the roles that must run them before a version does. A newer revision that lacks some platforms is printed as waiting, with how each stands. An older revision is never delivered once a newer one qualified.
+Walk the checkout's history back from its commit, along the first parent, to the newest revision at which protected main qualified the package of every platform the SDK supports. Read from the product store, verifying each proof, whether the newest public version is recorded to expose those packages, and print them. A newer revision that lacks some platforms is printed as waiting, with how each stands. An older revision is never delivered once a newer one qualified.
 
 With --without, a version leaves that platform out, and the revision is the newest that qualified the others. That is for a platform no machine was there to test. One that qualified there belongs in the version, and one whose checks failed stops the delivery. Linux is in every version. Nothing is planned or built.
 
@@ -231,7 +234,7 @@ Usage: `collider ci undelivered [flags]`
 
 Flags:
 
-- `--github-output`: Also write this step's outputs: the revision, whether a version is due, and the candidates' roles as a matrix
+- `--github-output`: Also write this step's outputs: the revision, and whether a version is due
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--within` `<int>`: How many revisions to look back through (default `50`)
 - `--without` `<stringSlice>`: Leave out a platform no machine was there to test: macos, windows, android or web

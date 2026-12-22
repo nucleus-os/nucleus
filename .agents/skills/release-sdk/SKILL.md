@@ -47,9 +47,10 @@ gh run list --workflow deliver.yml --limit 1
 gh run watch RUN --exit-status
 ```
 
-The run joins the qualified packages, tests them in a fresh application on
-Linux and macOS, then publishes one version, reads it back and tags the
-revision `sdk-VERSION`.
+The run joins the qualified packages, resolves the result, then publishes
+one version, reads it back and tags the revision `sdk-VERSION`. It needs
+only Linux machines: CI already built and ran an application against each
+platform's package on the push that qualified it.
 
 Leaving a platform out is the user's decision. It is only for one that no
 machine was there to test, never for one that failed:
@@ -85,8 +86,7 @@ completes what the last one left.
 | --- | --- |
 | `select` finds nothing to release | The newest version has the newest qualified packages, or no recent revision qualified every platform. |
 | `select` refuses `without` | The platform qualified, so release it too, or its checks failed, so fix them. |
-| `assemble` | Nothing is public. Read which package or page failed, and fix it on `main`. |
-| `candidate` | Nothing is public. Fix the SDK on `main` and release once it qualifies. |
+| `assemble` | Nothing is public. Read which package, page or resolution failed, fix it on `main` and release once that qualifies. The push's `join` job shows the same failure. |
 | `publish-sdk` or `sdk-publication` | Start a new delivery. Never rerun the old run: its publisher refuses. |
 | `tag` alone | Rerun that job with `gh run rerun RUN --failed`. |
 

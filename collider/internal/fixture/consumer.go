@@ -9,7 +9,6 @@ import (
 	"debug/macho"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -130,15 +129,18 @@ func checksProcessor(path string) error {
 	return nil
 }
 
-// Consumer resolves the platform's SDK slice as the published package,
-// builds the consumer fixture against it with the role's plain
+// Consumer resolves the platform's finished SDK package, which the task pkg
+// assembles, as an application resolves a public version: from a repository
+// at the package's own tree, with the very downloads a version carries,
+// against the checksums the manifest names. It builds the consumer fixture
+// against it with the role's plain
 // swift build, debug and release, and runs the headless clients of each. On
 // Linux nothing reaches the network, and the release build holds the Swift
 // runtime. It runs on
 // the host itself, as an application developer's build does: on Linux with
 // the stock toolchain of the Swift tree, the host's own installation of what
 // that toolchain asks of a host, and the system libraries a desktop has.
-func Consumer(name, owner, slice string) task.Task {
+func Consumer(name, owner, pkg string) task.Task {
 	tools := []string{"swift"}
 	if owner == role.Linux {
 		tools = slices.Concat(toolchainPackages, linuxPackages)
@@ -146,16 +148,16 @@ func Consumer(name, owner, slice string) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    owner,
-		Needs:   []string{slice},
+		Needs:   []string{pkg},
 		Recipe:  recipe,
 		Outputs: []string{"record"},
 		Tools:   tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			pkg, err := env.Digest(slice, "package")
+			digest, err := env.Digest(pkg, "release")
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			consumed := map[string]string{"package": pkg}
+			consumed := map[string]string{"release": digest}
 			if owner == role.Linux {
 				if err := linuxroot.Toolchain.Consume(env, consumed); err != nil {
 					return identity.Inputs{}, err
@@ -165,12 +167,14 @@ func Consumer(name, owner, slice string) task.Task {
 			return identity.Inputs{Sources: sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			pkg, err := env.Fetch(ctx, slice, "package")
+			finished, err := env.Fetch(ctx, pkg, "release")
 			if err != nil {
 				return nil, err
 			}
-			repository := filepath.Join(directory, "sdk")
-			if _, err := sdkrepo.Materialize(ctx, pkg, repository); err != nil {
+			state := filepath.Join(directory, "swiftpm-state")
+			cache := filepath.Join(state, "cache")
+			staged, err := sdkrepo.Stage(ctx, finished, filepath.Join(directory, "sdk"), cache)
+			if err != nil {
 				return nil, err
 			}
 			work := filepath.Join(directory, "consumer")
@@ -214,20 +218,18 @@ func Consumer(name, owner, slice string) task.Task {
 				}
 			}
 			variables = append(variables, "PATH="+filepath.Dir(swift)+":/usr/bin:/bin")
-			state := filepath.Join(directory, "swiftpm-state")
-			isolation := []string{"--security-path", filepath.Join(state, "security"), "--cache-path", filepath.Join(state, "cache")}
+			isolation := []string{"--security-path", filepath.Join(state, "security"), "--cache-path", cache}
 			command := func(args ...string) process.Command {
 				return process.Command{Path: swift, Args: args, Dir: work, Env: variables, Isolated: owner == role.Linux}
 			}
 			build := func(args ...string) process.Command {
-				return command(slices.Concat([]string{"build", "--disable-automatic-resolution", "--disable-dependency-cache"}, isolation, args)...)
+				return command(slices.Concat([]string{"build", "--disable-automatic-resolution"}, isolation, args)...)
 			}
-			mirror := (&url.URL{Scheme: "file", Path: filepath.Join(repository, "nucleus-sdk.git")}).String()
 			actions := []task.Action{
-				{Name: name + ".mirror", Command: command("package", "config", "set-mirror", "--original", sdkURL, "--mirror", mirror)},
+				{Name: name + ".mirror", Command: command("package", "config", "set-mirror", "--original", sdkURL, "--mirror", staged.Mirror)},
 				{
 					Name: name + ".resolve", After: []string{name + ".mirror"},
-					Command: command(append([]string{"package", "resolve", "--disable-dependency-cache"}, isolation...)...),
+					Command: command(append([]string{"package", "resolve"}, isolation...)...),
 				},
 				{Name: name + ".build", After: []string{name + ".resolve"}, Exclusive: true, Command: build()},
 			}
@@ -284,7 +286,7 @@ func Consumer(name, owner, slice string) task.Task {
 					}
 				}
 			}
-			digest, err := env.Digest(slice, "package")
+			digest, err := env.Digest(pkg, "release")
 			if err != nil {
 				return nil, err
 			}

@@ -55,7 +55,6 @@ jobs:
     timeout-minutes: 15
     outputs:
       revision: ${{ steps.select.outputs.revision }}
-      candidates: ${{ steps.select.outputs.candidates }}
       due: ${{ steps.select.outputs.due }}
     steps:
       # A delivery that waited its turn looks at main as it is now.
@@ -89,7 +88,11 @@ jobs:
 
   # The packages the qualifications name are taken from the store and joined
   # with their documentation. The revision's own Collider does it, under the
-  # keys that revision derives, and builds nothing of a platform.
+  # keys that revision derives, and builds nothing of a platform. No
+  # application runs here: on each platform one installed, built and ran the
+  # very files joined, or the package would not have qualified. So a delivery
+  # needs no machine but this one's kind. What is left to check is the join,
+  # which SwiftPM resolves before anything of it is public.
   assemble:
     needs: select
     if: needs.select.outputs.due == 'true'
@@ -102,6 +105,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ needs.select.outputs.revision }}
+          # The version's notes list the commits since the one before it.
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/planning
       - uses: ./.github/actions/linux-role
@@ -111,81 +117,39 @@ jobs:
         id: assemble
         run: |
           tools/collider ci assemble "$RUNNER_TEMP/release.tar" --without "$WITHOUT" --reason "$REASON" --github-output
-      - name: Hand the release to the candidate's consumers and the publisher
+      - name: Resolve the joined release as an application does
+        env:
+          NUCLEUS_SDK_RELEASE: ${{ runner.temp }}/release.tar
+        run: tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestJoinedSDK$' ./internal/fixture
+      # One toolchain compares every platform's interfaces.
+      - name: Find what the release changes of the newest public version
+        run: |
+          tools/collider ci changes "$RUNNER_TEMP/release.tar" > "$RUNNER_TEMP/changes.json"
+          cat "$RUNNER_TEMP/changes.json"
+      - name: Hand the release to the publisher
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: release
           path: ${{ runner.temp }}/release.tar
           if-no-files-found: error
           retention-days: 3
-
-  # A fresh application on each role resolves the version's candidate before
-  # anything of it is public: the release's package as the repository the
-  # public URL mirrors to, and each binary from the release itself, where
-  # SwiftPM would have put its download. A release that fails on any host
-  # never becomes a version. A role whose platforms are all left out has
-  # nothing to run.
-  candidate:
-    needs: [select, assemble]
-    name: candidate (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.select.outputs.candidates) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
-    steps:
-      - name: Check out the revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ needs.select.outputs.revision }}
-          # The version's notes list the commits since the one before it.
-          fetch-depth: 0
-          filter: blob:none
-          persist-credentials: false
-      - uses: ./.github/actions/go-cache
-      - uses: ./.github/actions/linux-role
-        if: runner.os == 'Linux'
-        with:
-          trees: swift
-      - uses: ./.github/actions/select-xcode
-        if: runner.os == 'macOS'
-      - uses: ./.github/actions/metal-toolchain
-        if: runner.os == 'macOS'
-      - name: Receive the release
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: release
-          path: ${{ runner.temp }}
-      - name: Resolve the candidate and exercise external clients
-        env:
-          NUCLEUS_SDK_CANDIDATE: ${{ runner.temp }}/release.tar
-        run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestCandidateSDK$' ./internal/fixture
-      # One toolchain compares every platform's interfaces, so one role does.
-      - name: Find what the release changes of the newest public version
-        if: runner.os == 'Linux'
-        run: |
-          tools/collider ci changes "$RUNNER_TEMP/release.tar" > "$RUNNER_TEMP/changes.json"
-          cat "$RUNNER_TEMP/changes.json"
       - name: Hand the comparison to the publisher
-        if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: changes
           path: ${{ runner.temp }}/changes.json
           if-no-files-found: error
-          overwrite: true
           retention-days: 90
 
-  # One version follows the candidate on every role. This job alone writes to
+  # This job alone writes to
   # the SDK repository: it holds that repository's token and no store
   # credentials, runs no build, and receives the release by the digest its
-  # assembly printed. What the candidate's comparison
+  # assembly printed. What the comparison
   # found decides, from 0.1 on, whether the minor or the patch version
   # advances. A tree the latest version already exposes publishes none, and
   # its version is this release's.
   publish-sdk:
-    needs: [select, assemble, candidate]
+    needs: [select, assemble]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     environment: nucleus-sdk

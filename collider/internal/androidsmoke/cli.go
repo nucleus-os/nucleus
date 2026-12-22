@@ -24,7 +24,11 @@ import (
 const beaconEdits = 2
 const beaconPackage = "dev.nucleus.beacon"
 
-// CLIEmulator checks the standalone APK with the CLI's installation policy.
+// CLIEmulator installs the finished Android package as a developer does,
+// builds the standalone application with the CLI and runs it on a virtual
+// device, through the CLI's installation policy, until it draws. It needs
+// KVM, which hosted Linux runners have, and no GPU: the package qualifies
+// only once it passes.
 func CLIEmulator() task.Task {
 	return cliLane("android-cli-emulator", false)
 }
@@ -36,7 +40,6 @@ func CLIDevice() task.Task {
 
 func cliLane(name string, physical bool) task.Task {
 	t := androidstandalone.Test("test."+name+".linux-x86_64", beaconEdits)
-	t.Hardware = "KVM and an Android 17 x86_64 virtual device"
 	t.Holds = "android-emulator"
 	if physical {
 		t.Hardware = "unlocked Android 17 arm64 phone with authorized ADB"

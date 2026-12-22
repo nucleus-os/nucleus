@@ -19,17 +19,24 @@ let linuxTargets: [Target] = []
 let viewShaders: (exclude: [String], resources: [Resource]) = (["Shaders"], [.process("Metal")])
 #endif
 
-let package = Package(
-    name: "SDKConsumer",
-    platforms: [.macOS("27")],
-    products: [
-        // A package can offer a library built on Nucleus.
-        .library(name: "PortableAuthoringClient", targets: ["PortableAuthoringClient"])
-    ],
-    dependencies: [
-        .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.0.1")
-    ],
-    targets: [
+#if os(Windows)
+// Windows has an application of its own, which its SDK package qualifies with.
+let products: [Product] = []
+let targets: [Target] = [
+    .executableTarget(
+        name: "WindowsConsumer",
+        dependencies: [
+            .product(name: "Nucleus", package: "nucleus-sdk"),
+            .product(name: "NucleusGPUView", package: "nucleus-sdk"),
+        ])
+]
+#else
+let products: [Product] = [
+    // A package can offer a library built on Nucleus.
+    .library(name: "PortableAuthoringClient", targets: ["PortableAuthoringClient"])
+]
+let targets: [Target] =
+    [
         .executableTarget(
             name: "RetainedLayoutConsumer",
             dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")]),
@@ -54,4 +61,14 @@ let package = Package(
             dependencies: [.product(name: "NucleusGPUView", package: "nucleus-sdk")],
             exclude: viewShaders.exclude, resources: viewShaders.resources,
             plugins: shaderPlugins),
-    ] + linuxTargets)
+    ] + linuxTargets
+#endif
+
+let package = Package(
+    name: "SDKConsumer",
+    platforms: [.macOS("27")],
+    products: products,
+    dependencies: [
+        .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.0.1")
+    ],
+    targets: targets)

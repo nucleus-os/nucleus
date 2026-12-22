@@ -54,7 +54,6 @@ var scopes = map[string]task.Scope{
 	"android.aar":                            forAndroid,
 	"test.android-cli-device.linux-x86_64":   forAndroid,
 	"test.android-cli-emulator.linux-x86_64": forAndroid,
-	"test.android-standalone.linux-x86_64":   forAndroid,
 	"android.distribution":                   forAndroid,
 	"android.bundle":                         forAndroid,
 	"android.candidate":                      forAndroid,
@@ -111,7 +110,7 @@ func scope(t task.Task) task.Scope {
 	if t.Target == WasmTarget {
 		return task.Scope{Targets: []string{WasmTarget}}
 	}
-	if strings.HasPrefix(t.Name, "web.") {
+	if strings.HasPrefix(t.Name, "web.") || strings.HasPrefix(t.Name, "sdk.consumer.web.") {
 		return task.Scope{Targets: []string{WebTarget}}
 	}
 	if target, ok := native[t.Role]; ok {

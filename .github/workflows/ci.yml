@@ -491,6 +491,37 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+  # The packages that qualified are joined as a delivery joins them, and
+  # SwiftPM resolves the result, so what would stop a release shows on the
+  # push that caused it. A platform that did not qualify, for want of a
+  # machine or otherwise, is left out and holds nothing up. The delivery
+  # joins again what it publishes.
+  join:
+    needs: [plan, linux-role, qualify]
+    if: ${{ !cancelled() && needs.qualify.result == 'success' && needs.linux-role.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/planning
+      - uses: ./.github/actions/linux-role
+        with:
+          trees: swift
+      - name: Join the qualified packages
+        id: join
+        run: tools/collider ci assemble "$RUNNER_TEMP/release.tar" --rehearse --github-output
+      - name: Resolve the joined release as an application does
+        if: steps.join.outputs.release != ''
+        env:
+          NUCLEUS_SDK_RELEASE: ${{ runner.temp }}/release.tar
+        run: tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestJoinedSDK$' ./internal/fixture
+
   # The attempt's record: how each job ended, with a job that failed told
   # apart from one no machine ever took, and whether the attempt verified
   # everything hosted CI runs. It records and does not judge: a failed job
@@ -510,6 +541,7 @@ jobs:
       - reproduce-macos
       - reproduce-windows
       - qualify
+      - join
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10

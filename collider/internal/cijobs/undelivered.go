@@ -6,14 +6,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
-
-// candidateRoles run a fresh application against the joined release. A
-// Windows runner holds no Swift to build one with, and the Windows package
-// qualifies only once sdk.consumer.windows-x86_64 has built and run one
-// against its slice there.
-var candidateRoles = []string{role.Linux, role.MacOS}
 
 // Records reads what protected main recorded about releases.
 type Records interface {
@@ -26,9 +19,9 @@ type Records interface {
 	Standings(run int64, attempt int) (map[string]string, bool, error)
 }
 
-// A Member is one platform a version may carry: what it is called, the
-// release that qualifies its package, and the target whose role runs it.
-type Member struct{ Name, Title, Release, Target string }
+// A Member is one platform a version may carry: what it is called, and the
+// release that qualifies its package.
+type Member struct{ Name, Title, Release string }
 
 // A Package is a platform's package as protected main qualified it.
 type Package struct {
@@ -52,10 +45,8 @@ type Undelivered struct {
 	Packages []Package `json:"packages"`
 	// Without are the supported platforms the version would leave out.
 	Without []string `json:"without,omitempty"`
-	// Version is the newest public one when it exposes these packages, and
-	// Candidates the roles that must run them before a version does.
-	Version    *Publication `json:"version,omitempty"`
-	Candidates []Host       `json:"candidates"`
+	// Version is the newest public one when it exposes these packages.
+	Version *Publication `json:"version,omitempty"`
 	// Waiting is the newest revision passed over because only some of the
 	// platforms qualified there.
 	Waiting *Waiting `json:"waiting,omitempty"`
@@ -81,8 +72,8 @@ const StandingUnrecorded = "unrecorded"
 // A platform in left is left out of the version. That is for one no machine
 // was there to test: one that qualified belongs in the version, and one whose
 // checks failed tells that the revision is not to be released.
-func NextDelivery(records Records, revisions []string, carried, left []Member, latest *Publication, hosts map[string]string) (*Undelivered, error) {
-	next := &Undelivered{Packages: []Package{}, Candidates: []Host{}}
+func NextDelivery(records Records, revisions []string, carried, left []Member, latest *Publication) (*Undelivered, error) {
+	next := &Undelivered{Packages: []Package{}}
 	for _, member := range left {
 		next.Without = append(next.Without, member.Title)
 	}
@@ -142,20 +133,28 @@ func NextDelivery(records Records, revisions []string, carried, left []Member, l
 		next.Revision, next.Packages = revision, packages
 		if latest.exposes(packages) {
 			next.Version = latest
-			return next, nil
-		}
-		for _, member := range carried {
-			host, err := hostOf(member.Target, hosts)
-			if err != nil {
-				return nil, err
-			}
-			if slices.Contains(candidateRoles, host.Role) && !slices.Contains(next.Candidates, host) {
-				next.Candidates = append(next.Candidates, host)
-			}
 		}
 		return next, nil
 	}
 	return next, nil
+}
+
+// Rehearsal divides members by whether their packages qualified at
+// revision, which is what a join of them can be tried with before every
+// platform has. Nothing it selects is to become a version.
+func Rehearsal(records Records, revision string, members []Member) (qualified, lacking []Member, err error) {
+	for _, member := range members {
+		qualification, _, err := records.Qualified(member.Release, revision)
+		if err != nil {
+			return nil, nil, err
+		}
+		if qualification == nil {
+			lacking = append(lacking, member)
+		} else {
+			qualified = append(qualified, member)
+		}
+	}
+	return qualified, lacking, nil
 }
 
 // standingOf is how the runs that qualified a revision's other platforms
@@ -216,14 +215,4 @@ func Omissions(left []Member, reason string) ([]release.Omission, error) {
 		omissions = append(omissions, release.Omission{Platform: member.Title, Reason: reason})
 	}
 	return omissions, nil
-}
-
-// hostOf is the hosted role that runs a target's external applications.
-func hostOf(target string, hosts map[string]string) (Host, error) {
-	role := hosts[target]
-	runner, hosted := Runners[role]
-	if !hosted {
-		return Host{}, fmt.Errorf("no hosted runner has the role of %s", target)
-	}
-	return Host{Role: role, Runner: runner}, nil
 }

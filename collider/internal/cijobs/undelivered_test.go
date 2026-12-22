@@ -37,16 +37,14 @@ func (l ledger) qualify(release, revision, pkg string, run int64, attempt int) {
 }
 
 var (
-	macOS   = Member{Name: "macos", Title: "macOS", Release: "package.macos", Target: "macos-arm64"}
-	linux   = Member{Name: "linux", Title: "Linux", Release: "package.linux", Target: "linux-x86_64"}
-	android = Member{Name: "android", Title: "Android", Release: "package.android", Target: "android-arm64"}
-	windows = Member{Name: "windows", Title: "Windows", Release: "package.windows", Target: "windows-x86_64"}
-	hosts   = map[string]string{"linux-x86_64": "linux-x86_64", "macos-arm64": "macos-arm64", "android-arm64": "linux-x86_64", "windows-x86_64": "windows-x86_64"}
+	macOS   = Member{Name: "macos", Title: "macOS", Release: "package.macos"}
+	linux   = Member{Name: "linux", Title: "Linux", Release: "package.linux"}
+	android = Member{Name: "android", Title: "Android", Release: "package.android"}
+	windows = Member{Name: "windows", Title: "Windows", Release: "package.windows"}
 )
 
 // A delivery takes the newest revision that qualified every platform and no
 // older one, and only while the newest version does not expose its packages.
-// Windows is delivered with the others and no candidate runs there.
 func TestADeliveryCompletesTheNewestQualifiedRevision(t *testing.T) {
 	store := ledger{qualified: map[string]*Qualification{}, standings: map[int64][]map[string]string{}}
 	every := []Member{macOS, linux, windows, android}
@@ -58,15 +56,11 @@ func TestADeliveryCompletesTheNewestQualifiedRevision(t *testing.T) {
 	var latest *Publication
 	expect := func(revision string, due bool, revisions ...string) *Undelivered {
 		t.Helper()
-		next, err := NextDelivery(store, revisions, every, nil, latest, hosts)
+		next, err := NextDelivery(store, revisions, every, nil, latest)
 		if err != nil {
 			t.Fatal(err)
 		}
-		candidates := []Host{}
-		if due {
-			candidates = []Host{{Role: "macos-arm64", Runner: "xcode-27"}, {Role: "linux-x86_64", Runner: "ubuntu-26.04"}}
-		}
-		if next.Revision != revision || (next.Version == nil) != (due || revision == "") || !slices.Equal(next.Candidates, candidates) {
+		if next.Revision != revision || (next.Version == nil) != (due || revision == "") {
 			t.Errorf("the delivery of %v is %+v, want %q due %v", revisions, next, revision, due)
 		}
 		return next
@@ -119,7 +113,7 @@ func TestAVersionLeavesOutOnlyWhatWasNotTested(t *testing.T) {
 	}
 
 	attempts(StandingUntested)
-	complete, err := NextDelivery(store, revisions, []Member{macOS, linux, android}, nil, nil, hosts)
+	complete, err := NextDelivery(store, revisions, []Member{macOS, linux, android}, nil, nil)
 	if err != nil || complete.Revision != "old" {
 		t.Fatalf("a delivery of every platform takes %+v: %v", complete, err)
 	}
@@ -127,13 +121,17 @@ func TestAVersionLeavesOutOnlyWhatWasNotTested(t *testing.T) {
 		t.Errorf("the newer revision waits as %+v", complete.Waiting)
 	}
 
+	// Its packages are joined on the push, before macOS is tested there.
 	carried, left := []Member{linux, android}, []Member{macOS}
-	partial, err := NextDelivery(store, revisions, carried, left, nil, hosts)
+	qualified, lacking, err := Rehearsal(store, "new", []Member{macOS, linux, android})
+	if err != nil || !slices.Equal(qualified, carried) || !slices.Equal(lacking, left) {
+		t.Errorf("a rehearsal joins %v without %v: %v", qualified, lacking, err)
+	}
+	partial, err := NextDelivery(store, revisions, carried, left, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if partial.Revision != "new" || partial.Version != nil || len(partial.Packages) != 2 || !slices.Equal(partial.Without, []string{"macOS"}) ||
-		!slices.Equal(partial.Candidates, []Host{{Role: "linux-x86_64", Runner: "ubuntu-26.04"}}) {
+	if partial.Revision != "new" || partial.Version != nil || len(partial.Packages) != 2 || !slices.Equal(partial.Without, []string{"macOS"}) {
 		t.Errorf("a delivery without macOS is %+v", partial)
 	}
 
@@ -148,7 +146,7 @@ func TestAVersionLeavesOutOnlyWhatWasNotTested(t *testing.T) {
 		"a run no attempt of which was recorded": {nil, "macOS is unrecorded"},
 	} {
 		attempts(trial.standings...)
-		if _, err := NextDelivery(store, revisions, carried, left, nil, hosts); err == nil || !strings.Contains(err.Error(), trial.want) {
+		if _, err := NextDelivery(store, revisions, carried, left, nil); err == nil || !strings.Contains(err.Error(), trial.want) {
 			t.Errorf("%s leaves macOS out: %v", name, err)
 		}
 	}
@@ -156,11 +154,11 @@ func TestAVersionLeavesOutOnlyWhatWasNotTested(t *testing.T) {
 	// Once a machine tested it, the same revision is due again with it.
 	attempts(StandingUntested, StandingQualified)
 	store.qualify(macOS.Release, "new", "new macOS", run, 2)
-	if _, err := NextDelivery(store, revisions, carried, left, nil, hosts); err == nil || !strings.Contains(err.Error(), "macOS qualified at new") {
+	if _, err := NextDelivery(store, revisions, carried, left, nil); err == nil || !strings.Contains(err.Error(), "macOS qualified at new") {
 		t.Errorf("a version leaves out a qualified platform: %v", err)
 	}
 	latest := &Publication{Tag: "0.0.3", Packages: partial.Packages}
-	added, err := NextDelivery(store, revisions, []Member{macOS, linux, android}, nil, latest, hosts)
+	added, err := NextDelivery(store, revisions, []Member{macOS, linux, android}, nil, latest)
 	if err != nil || added.Revision != "new" || added.Version != nil || len(added.Packages) != 3 {
 		t.Errorf("the version that adds macOS is %+v: %v", added, err)
 	}

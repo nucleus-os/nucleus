@@ -46,9 +46,11 @@ after packaging. Check both link maps for static Swift runtime inputs.
 The [resolver tests](../../../collider/internal/androidapp/runtime_test.go)
 exercise a missing transitive library and conflicting providers.
 
-Run `collider test android-standalone.linux-x86_64` to build Beacon
-against an installed candidate without network or repository access.
-Require a verified APK signature and the packaged Beacon asset.
+Run `collider test android-cli-emulator.linux-x86_64` to build Beacon
+against the installed SDK package without network or repository access and
+run it on a virtual device. It needs `/dev/kvm` and no GPU.
+Require a verified APK signature, the packaged Beacon asset and Beacon's
+color on the screen.
 Export the distribution candidate independently of the fixture.
 
 ```sh

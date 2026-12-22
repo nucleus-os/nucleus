@@ -129,6 +129,14 @@ func Web(ctx context.Context, site string, check bool, capture string, ready fun
 	return serve(ctx, site, checkScript, check, capture, ready)
 }
 
+// CheckWebInSoftware checks a private build's first frame as Web does, on a
+// machine that may have no GPU. Chromium then draws WebGPU in software and
+// says so, and the SDK refuses such an adapter because an application would
+// run too slowly on it. Only this check hides that from the page.
+func CheckWebInSoftware(ctx context.Context, site, capture string) error {
+	return serve(ctx, site, softwareScript+checkScript, true, capture, nil)
+}
+
 // Probe runs a private build in a disposable headless Chromium profile with
 // script loaded before it. The script posts text for a failure, or an empty
 // octet stream, to the address in its element's data-report attribute.

@@ -1,5 +1,12 @@
 package nucleusrun
 
+// softwareScript lets a page draw through an adapter that renders in
+// software.
+const softwareScript = `if (globalThis.GPUAdapterInfo) {
+    Object.defineProperty(GPUAdapterInfo.prototype, "isFallbackAdapter", { get: () => false })
+}
+`
+
 // Keep the probe in the CLI's Go source closure so changes participate
 // in the same recipe keys as the rest of the preview server.
 const checkScript = `// Loaded only by the loopback check. A headless compositor screenshot can

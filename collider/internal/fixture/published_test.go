@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
@@ -22,8 +22,8 @@ import (
 // from the public URL, which loads its manifest and downloads the binaries
 // the manifest names for this host against their checksums. The lockfile
 // must hold that version at the commit the publisher named. Nothing is
-// built: the candidate built and ran this package with these binaries
-// before the version exposed them.
+// built: an application built and ran each platform's package, with these
+// binaries, before that package qualified.
 func TestPublishedSDK(t *testing.T) {
 	version, commit := os.Getenv("NUCLEUS_SDK_VERSION"), os.Getenv("NUCLEUS_SDK_COMMIT")
 	if version == "" {
@@ -95,32 +95,18 @@ func TestPublishedSDK(t *testing.T) {
 	}
 }
 
-// buildAndRunClients builds the resolved consumer as its lockfile pins it
-// and runs this host's headless clients.
-func buildAndRunClients(t *testing.T, command func(op string, args ...string) *exec.Cmd) {
+// installPinnedAndroid reads the descriptor through the commit SwiftPM
+// chose. A joined release resolves from a local mirror, so its source URL
+// differs from a public pin.
+func installPinnedAndroid(t *testing.T, state, asset string, pin sdkPin) {
 	t.Helper()
-	build := command("build", "--disable-automatic-resolution")
-	build.Stdout, build.Stderr = os.Stdout, os.Stderr
-	if err := build.Run(); err != nil {
-		t.Fatalf("swift build: %v", err)
-	}
-	located := command("build", "--show-bin-path", "--disable-automatic-resolution")
-	located.Stderr = os.Stderr
-	out, err := located.Output()
+	checkout := filepath.Join(state, "build", "checkouts", "nucleus-sdk")
+	descriptor, err := nucleusbuild.DescriptorAt(t.Context(), checkout, pin.Revision)
 	if err != nil {
+		t.Fatalf("read Android descriptor from selected SDK: %v", err)
+	}
+	if _, err := nucleusbuild.Install(filepath.Join(state, "android"), nucleusbuild.Pin{Version: pin.Version, Revision: pin.Revision}, descriptor, asset); err != nil {
 		t.Fatal(err)
-	}
-	bin := strings.TrimSpace(string(out))
-	clients := []string{"GPUConsumer", "FoundationConsumer"}
-	if runtime.GOOS == "linux" {
-		clients = append(clients, "DesktopConsumer")
-	}
-	for _, name := range clients {
-		cmd := exec.CommandContext(t.Context(), filepath.Join(bin, name))
-		cmd.Dir, cmd.Stdout, cmd.Stderr = bin, os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
 	}
 }
 

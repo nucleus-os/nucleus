@@ -316,12 +316,12 @@ each row from the run and from `collider ci versions`:
 | Event | Required result |
 | --- | --- |
 | A push changes the SDK | The run qualifies each platform's package and starts no delivery. No version appears. |
-| A delivery is started and the newest qualified packages are new | `assemble` builds nothing of a platform. `candidate` passes on each role while nothing is public, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` pushes exactly one version. `sdk-publication` resolves the version at the publisher's commit, then records the promotion with each package. `tag` puts `sdk-VERSION` on the revision. |
+| A delivery is started and the newest qualified packages are new | `assemble` builds nothing of a platform and SwiftPM resolves the joined package while nothing is public. Every job runs on Linux. `publish-sdk` pushes exactly one version. `sdk-publication` resolves the version at the publisher's commit, then records the promotion with each package. `tag` puts `sdk-VERSION` on the revision. |
 | No Mac was available to the newest revision, and a delivery is started plainly | It takes the newest revision that qualified every platform, and its summary names the newer one with macOS untested. |
-| The same, started with `without=macos` and a reason | The version carries the other platforms. No candidate runs on macOS. The promotion, the release record and the notes name macOS and the reason, and the notes the last version that had it. `swift package resolve` on a Mac fails naming that version. |
+| The same, started with `without=macos` and a reason | The version carries the other platforms. The promotion, the release record and the notes name macOS and the reason, and the notes the last version that had it. `swift package resolve` on a Mac fails naming that version. |
 | macOS qualifies at that revision afterwards and a delivery is started | A new version from the same revision adds macOS. Its notes say so, and list what macOS breaks since the last version that had it. |
 | `without` names a platform that failed, qualified or has no record, or Linux | `select` fails naming it and no version appears. |
-| The release removes or changes public API of the newest version | `collider ci changes` lists each break on the Linux candidate. The version is `0.0.P+1` before 0.1 and `0.N+1.0` from then on, and its commit, tag and GitHub release list the same breaks. |
+| The release removes or changes public API of the newest version | `collider ci changes` lists each break in `assemble`. The version is `0.0.P+1` before 0.1 and `0.N+1.0` from then on, and its commit, tag and GitHub release list the same breaks. |
 | A version is published | Exactly one GitHub release appears, under its tag. It carries every platform's binaries, which the manifest downloads from it, and lists the commits since the version before. |
 | The release only adds API or changes implementation | The comparison lists nothing and the version is `0.N.P+1`. |
 | The comparison was made with another version than the newest | `publish-sdk` fails naming both and publishes nothing. |
@@ -330,8 +330,9 @@ each row from the run and from `collider ci versions`:
 | A shared check or gate fails | Nothing qualifies at that revision. |
 | `main` advances during a delivery | The push cancels its predecessor's verification and not the delivery, which finishes its own revision. |
 | A delivery's run is started again | The publisher refuses, names the command that retries, and publishes nothing. |
-| The candidate fails on any role | `publish-sdk` is skipped and no version appears. |
-| The preceding version's executables fail beside the macOS candidate, or do not build against that version | `candidate` fails on macOS, `publish-sdk` is skipped and no version appears. |
+| A platform's application does not build, run or draw on the push | Its package does not qualify, and a version cannot leave it out: the platform failed. |
+| Some platforms qualify on a push and another waits for a machine | `join` joins and resolves those that did, and succeeds. |
+| Two platforms' packages cannot be joined, or SwiftPM does not resolve the result | `join` fails on the push. In a delivery `assemble` fails, `publish-sdk` is skipped and no version appears. |
 | The publisher stops before its push | Neither a commit nor a tag is public. The next delivery replaces the draft release it left. |
 | A delivery follows one that stopped after the version's tag was pushed | The publisher names the same version, publishes its draft, and the missing records are completed under it. |
 | An asset answers 404 just after the release is published | The publisher asks for it again for up to a minute. Any other answer fails at once. |
@@ -341,21 +342,22 @@ Assemble a qualified revision's release at its checkout with
 `collider ci assemble FILE`, or a local build's with
 `collider build --output sdk.release:release=FILE sdk.release`.
 In `collider ci jobs` verify that no job builds `sdk.release` and that
-`sdk.package.android` requires `test.android-standalone.linux-x86_64`.
-The Linux consumer reads each descriptor from the commit SwiftPM resolved,
-installs the Android ZIP with the CLI verifier and builds Counter with the
-Web archive. It fails on a described platform it has no check for. Check the signed APK separately
-with `collider test android-standalone.linux-x86_64`.
+each package requires its
+[platform's application](ci-architecture.md#platform-applications). Run one
+with `collider build`, on the role that runs it:
+`sdk.consumer.linux-x86_64`, `sdk.consumer.macos-arm64`,
+`sdk.consumer.windows-x86_64`, `sdk.consumer.web.linux-x86_64` or
+`test.android-cli-emulator.linux-x86_64`. The first three compile no Nucleus
+sources. Android needs access to `/dev/kvm`, and Web needs Chrome or
+Chromium. Neither needs a GPU.
 
-From `collider/`, set `NUCLEUS_SDK_CANDIDATE` to that file and run
-`collider --go-tool test -v -count=1 -timeout 25m -run '^TestCandidateSDK$' ./internal/fixture`
-on each role: a fresh application resolves the package through a SwiftPM
-mirror of the public URL, takes the archive's binaries from SwiftPM's
-download cache, builds and runs. A role's own package archive stands in for
-the release there. Check that neither platform compiles Nucleus sources.
-On macOS the test first links the two executables with the newest public
-version and afterwards runs them beside the candidate's frameworks, as
-[native SDK delivery](#native-sdk-delivery) describes.
+From `collider/` on Linux, set `NUCLEUS_SDK_RELEASE` to that file and run
+`collider --go-tool test -v -count=1 -timeout 15m -run '^TestJoinedSDK$' ./internal/fixture`:
+a fresh application resolves the joined package through a SwiftPM
+mirror of the public URL and takes the archive's binaries from SwiftPM's
+download cache. It reads each descriptor from the commit SwiftPM resolved,
+installs the Android ZIP with the CLI verifier and checks the Web archive.
+It fails on a described platform it has no check for, and builds nothing.
 
 Follow a version from `collider ci versions` to its promotion, then
 `collider ci qualified RELEASE REVISION` for the inputs of each package the
@@ -1245,15 +1247,15 @@ The seven Linux traces include Android and exclude setup and the planner.
 
 ### Android chain
 
-Run `collider test android-standalone.linux-x86_64` for the CLI.
-A CLI entry point or Beacon edit invalidates the standalone build,
-`android-cli-emulator.linux-x86_64` and `android-cli-device.linux-x86_64`.
+Run `collider test android-cli-emulator.linux-x86_64` for the CLI.
+A CLI entry point or Beacon edit invalidates it
+and `android-cli-device.linux-x86_64`.
 Reuse the installation bundle,
 native SDK, AAR and SDK probe APK.
 An SDK Gradle template edit rebuilds the distribution, bundle and SDK probe APK
 without relinking the probe or rebuilding the AAR.
-Check that `android.bundle` consumes both the ZIP and descriptor from
-`android.distribution`. A CLI entry point edit reuses both outputs.
+Check that `android.bundle` consumes the finished `sdk.package.android`. A
+CLI entry point edit reuses it.
 
 Run `collider build android.project android.sdk-project` to exercise
 both application assemblies in one graph. Inspect the two products'
