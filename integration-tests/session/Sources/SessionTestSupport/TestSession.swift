@@ -997,17 +997,26 @@ package final class TestSession {
 
     // MARK: The machine's own seat
 
-    /// Hand the seat back to the session that was active before this one, as
-    /// switching VTs away does, after removing the session's input devices.
+    /// Switch to the session that was active before this one with the keys a
+    /// person presses for it, then remove this session's input devices.
     /// Seat tier only.
     package func switchAway() async throws {
         guard case .unit(let own) = supervisor else {
             throw TestSessionFailure("only a seat-tier session switches VTs")
         }
+        // Ctrl+Alt+F1 to F10, whose evdev codes follow one another.
+        guard let terminal = try await OwnSeatSession.terminal(of: own.previousSession),
+            (1...10).contains(terminal)
+        else {
+            throw TestSessionFailure("no key switches to session \(own.previousSession)")
+        }
+        let chord = [29, 56, UInt16(58 + terminal)] as [UInt16]
+        for key in chord { keyboard.press(key) }
+        for key in chord.reversed() { keyboard.release(key) }
+        try await OwnSeatSession.awaitActive(own.previousSession)
         keyboard.remove()
         pointer.remove()
         touchpad?.remove()
-        try await OwnSeatSession.activate(own.previousSession)
     }
 
     /// Make the session the seat's active one again, as switching back to its

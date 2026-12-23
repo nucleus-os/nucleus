@@ -146,6 +146,11 @@ extension WaylandRuntime {
         host.inputHost?.deviceOperations
     }
 
+    /// Ask the seat for the session on virtual terminal `vt`.
+    package func switchSession(to vt: Int32) {
+        host.inputHost?.switchSession(to: vt)
+    }
+
     package func completeSessionPause() {
         host.inputHost?.completeSessionPause()
     }

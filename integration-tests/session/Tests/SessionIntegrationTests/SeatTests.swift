@@ -79,6 +79,8 @@ extension SessionTests {
                     $0.kind == .framePresented
                 }
                 #expect(presentedAway.isEmpty, "presented \(presentedAway.count) frames while away")
+                let left = try Self.colorLeftOnTheDisplays()
+                #expect(left.isEmpty, "what shows meanwhile inherits \(left)")
 
                 try await session.switchBack()
                 _ = try await recorder.awaitEvent(timeoutSeconds: 3) {
@@ -212,6 +214,28 @@ extension SessionTests {
                     "\(output) composed kitty's frames instead of scanning them out at \(scale): \(String(describing: frames))\n\(Self.scanoutLines(session.log))\nkitty's graphics libraries: \(Self.graphicsLibraries(of: kitty.processID))\n\(kitty.report)"
                 )
             }
+            let left = try Self.colorLeftOnTheDisplays()
+            #expect(left.isEmpty, "the next desktop inherits \(left)")
+        }
+
+        /// A session whose compositor dies twice ends, and what shows next
+        /// inherits none of its colors.
+        @Test func aSessionWhoseCompositorDiesLeavesNoColor() async throws {
+            try await TestSession.run { session in
+                let first = try session.signal("NucleusCompositor", SIGKILL)
+                let replaced = try await Self.await(seconds: 30) {
+                    guard let current = session.processID(of: "NucleusCompositor"),
+                        current != first, let frames = try? session.frames()
+                    else { return false }
+                    return !frames.isEmpty && frames.allSatisfy { $0.presentedFrames > 0 }
+                }
+                try #require(replaced, "no compositor replaced the first")
+                _ = try session.signal("NucleusCompositor", SIGKILL)
+                let ended = try await Self.await(seconds: 20) { !session.isRunning }
+                #expect(ended, "the supervisor ended the session")
+            }
+            let left = try Self.colorLeftOnTheDisplays()
+            #expect(left.isEmpty, "the next desktop inherits \(left)")
         }
 
         /// An application that draws two pictures in turn into the buffers it
@@ -429,6 +453,71 @@ extension SessionTests {
             .map { String($0[$0.index(after: $0.firstIndex(of: "-")!)...]) }
             .filter { !$0.hasPrefix("Writeback") }
             .sorted()
+        }
+
+        /// The color programs the kernel holds on any plane or CRTC of a
+        /// display device, as `property=value`: what a program that sets no
+        /// colors of its own shows through.
+        private static func colorLeftOnTheDisplays() throws -> [String] {
+            let neutral: [String: UInt64] = [
+                "COLOR_PIPELINE": 0, "NV_CRTC_REGAMMA_TF": 0, "NV_CRTC_REGAMMA_LUT": 0,
+                "NV_CRTC_REGAMMA_DIVISOR": 1 << 32, "NV_PLANE_DEGAMMA_TF": 0,
+                "NV_PLANE_DEGAMMA_LUT": 0, "NV_PLANE_DEGAMMA_MULTIPLIER": 1 << 32,
+                "NV_PLANE_LMS_CTM": 0, "NV_PLANE_LMS_TO_ITP_CTM": 0, "NV_PLANE_TMO_LUT": 0,
+                "NV_PLANE_ITP_TO_LMS_CTM": 0, "NV_PLANE_BLEND_CTM": 0,
+            ]
+            var left: [String] = []
+            let cards = Set(
+                try FileManager.default.contentsOfDirectory(atPath: "/sys/class/drm")
+                    .filter { $0.hasPrefix("card") && $0.contains("-") }
+                    .map { String($0.split(separator: "-")[0]) })
+            for card in cards.sorted() {
+                let fd = unsafe open("/dev/dri/" + card, O_RDONLY | O_CLOEXEC)
+                guard fd >= 0 else { continue }
+                defer { close(fd) }
+                _ = drmSetClientCap(fd, UInt64(DRM_CLIENT_CAP_UNIVERSAL_PLANES), 1)
+                _ = drmSetClientCap(fd, UInt64(DRM_CLIENT_CAP_ATOMIC), 1)
+                _ = drmSetClientCap(fd, 7, 1)  // DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE
+                var objects: [(id: UInt32, kind: UInt32)] = []
+                if let planes = unsafe drmModeGetPlaneResources(fd) {
+                    for index in 0..<Int(unsafe planes.pointee.count_planes) {
+                        objects.append(
+                            (unsafe planes.pointee.planes[index], UInt32(DRM_MODE_OBJECT_PLANE)))
+                    }
+                    unsafe drmModeFreePlaneResources(planes)
+                }
+                if let resources = unsafe drmModeGetResources(fd) {
+                    for index in 0..<Int(unsafe resources.pointee.count_crtcs) {
+                        objects.append(
+                            (unsafe resources.pointee.crtcs[index], UInt32(DRM_MODE_OBJECT_CRTC)))
+                    }
+                    unsafe drmModeFreeResources(resources)
+                }
+                for object in objects {
+                    guard
+                        let properties = unsafe drmModeObjectGetProperties(
+                            fd, object.id, object.kind)
+                    else { continue }
+                    defer { unsafe drmModeFreeObjectProperties(properties) }
+                    for index in 0..<Int(unsafe properties.pointee.count_props) {
+                        guard
+                            let property = unsafe drmModeGetProperty(
+                                fd, properties.pointee.props[index])
+                        else { continue }
+                        defer { unsafe drmModeFreeProperty(property) }
+                        var rawName = unsafe property.pointee.name
+                        let name = withUnsafeBytes(of: &rawName) { bytes in
+                            unsafe String(
+                                cString: bytes.bindMemory(to: CChar.self).baseAddress!)
+                        }
+                        let value = unsafe properties.pointee.prop_values[index]
+                        if let expected = neutral[name], value != expected {
+                            left.append("\(card) \(object.id) \(name)=\(value)")
+                        }
+                    }
+                }
+            }
+            return left
         }
 
         /// What the kernel holds for connector `name`'s colorimetry and HDR

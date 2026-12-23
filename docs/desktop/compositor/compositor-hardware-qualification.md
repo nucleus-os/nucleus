@@ -451,14 +451,22 @@ showed the predicted code:
 The compositor uses the table for SDR outputs. The seat lane showed a
 fullscreen terminal converted by the display at 1× and 1.75×, and under night
 light with a gamma 2.2 profile. While it ran, the output table and the
-plane's program were always set together. Both were neutral after the session
-ended and the previous desktop returned.
+plane's program were always set together. The observer found the session's
+appearance right.
+
+The first session left the next desktop dark. The driver had kept the
+plane's decoding table and matrix in `NV_PLANE_DEGAMMA_LUT` and
+`NV_PLANE_BLEND_CTM`: it empties them with the pipeline only on a plane that
+shows something, and the commit that cleared the pipeline also turned the
+plane off. The seat lane now reads every color property of every plane and
+CRTC after a session ends, after its compositor is killed twice, and during a
+switch with Ctrl+Alt+F-keys. All were neutral.
 
 Still open:
 
-- Judge the appearance on the panel: saturated colors, grays near black,
-  night light, cursor edges and the change between composed and directly
-  shown frames.
+- A switch to another session that something else starts, such as
+  `loginctl activate`, leaves the output table set meanwhile. logind revokes
+  the device first.
 - A link below ten bits. The driver does not report the link's depth, and
   reduces deeper frames itself.
 - An HDR10 output, which composes on NVIDIA.

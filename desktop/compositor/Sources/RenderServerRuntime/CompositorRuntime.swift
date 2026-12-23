@@ -79,6 +79,16 @@ final class CompositorRuntime {
     /// The recordings `record` requests started, by the session's request id.
     var recordings: [UInt64: OutputRecording] = [:]
     private var exitRequested = false
+    /// The switch to another session under way.
+    private var departure: Departure?
+    private struct Departure {
+        var vt: Int32
+        /// Whether the seat was asked for the session.
+        var requested = false
+        /// When to ask whatever the displays answered or, once asked, to
+        /// conclude that the seat stays here.
+        var deadlineNs: UInt64
+    }
     private var paused = false
     /// The wait for the display, once the session ends.
     private var shutdown: SessionShutdown?
@@ -226,7 +236,47 @@ final class CompositorRuntime {
         }
     }
 
+    /// Clear the displays' color programs, then ask the seat for the session
+    /// on `vt`. The seat revokes the devices before it reports the switch, so
+    /// that is too late. A display that does not answer holds up the switch no
+    /// longer than half a second.
+    func switchSession(to vt: Int32) {
+        guard !paused, !exitRequested, departure?.requested != true else {
+            desktop.wayland.switchSession(to: vt)
+            return
+        }
+        guard departure == nil else {
+            departure?.vt = vt
+            return
+        }
+        departure = Departure(vt: vt, deadlineNs: Self.monotonicNowNs() + 500_000_000)
+        for display in desktop.server.layout.displays { display.suspendRedraws() }
+        desktop.backend.clearColor { [weak self] in self?.requestDeparture() }
+    }
+
+    private func requestDeparture() {
+        guard let departure, !departure.requested else { return }
+        self.departure = Departure(
+            vt: departure.vt, requested: true, deadlineNs: Self.monotonicNowNs() + 1_000_000_000)
+        desktop.wayland.switchSession(to: departure.vt)
+    }
+
+    /// Go on with a switch whose deadline passed. The seat stays here for
+    /// this session's own terminal, or one it cannot switch to.
+    private func continueDeparture() {
+        guard let departure, Self.monotonicNowNs() >= departure.deadlineNs else { return }
+        guard departure.requested else {
+            requestDeparture()
+            return
+        }
+        self.departure = nil
+        guard !paused, !exitRequested else { return }
+        desktop.backend.showAgain()
+        for display in desktop.server.layout.displays { display.resumeRedraws() }
+    }
+
     func sessionPause() {
+        departure = nil
         desktop.wayland.invalidateLockCoverage()
         suspendOutputs { runtime, result in
             if result != .complete {
@@ -426,6 +476,7 @@ final class CompositorRuntime {
 
         while true {
             watchOwners()
+            continueDeparture()
             if exitRequested, shutdown == nil { beginShutdown() }
             if let disposition = shutdown?.disposition(
                 atNanoseconds: Self.monotonicNowNs())
@@ -471,6 +522,10 @@ final class CompositorRuntime {
                 timeout = earliestDeadlineNanoseconds()
             }
             timeout = min(timeout ?? .max, ownerWatchDelay())
+            if let deadline = departure?.deadlineNs {
+                let now = Self.monotonicNowNs()
+                timeout = min(timeout ?? .max, deadline > now ? deadline - now : 0)
+            }
             // Input left over from the last turn, or queued in libinput
             // without making its descriptor readable, is served at once,
             // until the session exits and serves no more.

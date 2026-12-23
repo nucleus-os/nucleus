@@ -743,6 +743,29 @@ import Testing
         await shutDown(presenter)
     }
 
+    /// Before a switch to another session the displays keep their last frame
+    /// and take no other. When the switch does not come, they take the next.
+    @Test func gpuDRM_displaysShowAgainAfterASwitchThatDidNotCome() async throws {
+        let (presenter, store, output) = try await virtualDisplay()
+        let id = output.id
+        var flips = 0
+        presenter.onOutputFlipped = { _ in flips += 1 }
+        #expect(try show(id, of: store, on: presenter).outcome == .submitted)
+        var cleared = false
+        presenter.clearColor { cleared = true }
+        serve { cleared }
+        #expect(cleared)
+        #expect(flips == 1, "the frame flipped before the colors were cleared")
+        #expect(try show(id, of: store, on: presenter).outcome != .submitted)
+        #expect(try await presenter.onDisplay { $0.bindings[id]?.drm.lifecycleState == .active })
+
+        presenter.showAgain()
+        #expect(try show(id, of: store, on: presenter).outcome == .submitted)
+        serve { flips == 2 }
+        #expect(flips == 2)
+        await shutDown(presenter)
+    }
+
     /// A pause takes no frame more, waits for the last one, and leaves the
     /// outputs dark. Afterwards they attach as new ones.
     @Test func gpuDRM_aPauseEndsWithTheLastFrameAndTheOutputsAttachAgain() async throws {

@@ -1220,9 +1220,18 @@ sRGB carries wide-gamut and EDR values.
   is composed. HDR outputs, and LUT profiles, compose.
 - **Leave no color program behind.** The kernel keeps a plane's pipeline and
   the output table after their program ends. Commit both on every frame,
-  neutral where unused, and clear them with the commit that disables an
-  output. After a compositor dies and the session ends, the supervisor
-  starts it once more to clear its displays.
+  neutral where unused, and clear them when the session gives up its
+  displays. NVIDIA's driver keeps a pipeline's tables behind its own plane
+  properties once the plane is off, and applies them for the next desktop.
+  Clear those too, as a client without color pipelines, the only one it
+  takes them from. After a compositor dies and the session ends, the
+  supervisor starts it once more to clear its displays.
+- **Clear before asking for a session switch.** logind revokes the device
+  before it reports the switch. On Ctrl+Alt+F1 to F12 the compositor stops its
+  frames, clears the color programs under the last one, then asks the seat.
+  If the seat stays, each output presents again with its colors. A switch
+  that something else starts leaves the output table set until the session
+  returns or ends.
 - **Clients describe their buffers.** `wp_color_manager_v1` version 3 and
   `wp_color_representation_v1` tag each surface's buffers, latched with its
   commit; an untagged surface is sRGB. Parametric descriptions decode with

@@ -105,6 +105,9 @@ struct AttachedOutput {
     var refusedFrame = false
     /// See `DisplayBinding.isStale`.
     var isStale = false
+    /// Shows its last frame without color programs, so the next one presents
+    /// even when it shows nothing new.
+    var lacksColor = false
     var cursor: CursorPresentation
     var clientLayouts: ClientScanoutLayouts
     /// The capture that no frame carries yet.
@@ -462,7 +465,8 @@ struct PresentedDisplay {
             request: ScanoutFrameRequest(
                 outputID: id, generation: generation, requestID: requestID, targetNs: targetNs,
                 cursor: CursorComposition(previous: output.cursor.composed, image: plan.composed),
-                wantsPresent: output.cursor.changesImage(plan) || output.capture != nil,
+                wantsPresent: output.cursor.changesImage(plan) || output.capture != nil
+                    || output.lacksColor,
                 candidate: scanout),
             publication: publication, colorAdjustment: colorAdjustment,
             commit: FrameCommit(
@@ -487,6 +491,7 @@ struct PresentedDisplay {
         }
         let waited = output.refusedFrame
         output.pipeline = isAccepted ? .flying : .idle
+        if isAccepted { output.lacksColor = false }
         output.refusedFrame = false
         change(&output)
         outputs[outputID] = output
@@ -655,6 +660,34 @@ struct PresentedDisplay {
                 done(result)
             }
             presented.display.post { $0.suspend(owed) }
+        }
+    }
+
+    /// Take no more frames, and show the last ones without color programs,
+    /// which whoever takes the displays next would show through. `done` runs
+    /// in a later turn. `suspend` follows, or `showAgain` when nobody took
+    /// them.
+    package func clearColor(_ done: @escaping @MainActor () -> Void) {
+        let present = displays.values.filter { !$0.isGone }
+        guard case .active = state, !present.isEmpty else {
+            answers.add { done() }
+            return
+        }
+        let tally = SuspensionTally(waiting: present.count)
+        for presented in present {
+            let owed = OwedAnswer(answers, unanswered: RendererRetirementResult.failed) { answer in
+                if tally.hear(answer) != nil { done() }
+            }
+            presented.display.post { $0.clearColor(owed) }
+        }
+    }
+
+    /// Take frames again after `clearColor`. Each output's next one gives it
+    /// its colors back.
+    package func showAgain() {
+        for outputID in outputs.keys { outputs[outputID]?.lacksColor = true }
+        for presented in displays.values where !presented.isGone {
+            presented.display.post { $0.showAgain() }
         }
     }
 

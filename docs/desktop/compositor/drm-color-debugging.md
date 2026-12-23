@@ -73,8 +73,10 @@ writeback when comparing the two paths.
 On NVIDIA, the attach log's `output_curve` says whether the CRTC encodes.
 Where it does, `NV_CRTC_REGAMMA_TF` is PQ exactly while the primary plane's
 `COLOR_PIPELINE` is NVIDIA Lite. Either without the other shows wrong
-colors. Both are neutral on an HDR output, after a VT switch away and after
-the session. The driver's link checksum compares what reaches the monitor
+colors. Both are neutral on an HDR output, after Ctrl+Alt+F-keys and after
+the session. When another desktop looks wrong afterwards, read the
+`NV_PLANE_*` properties too. They show what the driver kept, and read as
+neutral while a pipeline is set. The driver's link checksum compares what reaches the monitor
 with a picture sent unconverted, as the
 [qualification](compositor-hardware-qualification.md#logarithmic-output-table)
 did. Acceptance of a LUT or matrix only establishes that the driver took

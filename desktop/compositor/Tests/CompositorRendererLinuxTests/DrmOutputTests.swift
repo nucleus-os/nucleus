@@ -222,6 +222,17 @@ import Testing
             DrmPropertyEntry(id: $0.id, value: $1.value, name: $0.name)
         }
         #expect(DrmColorReset.changes(9, cleared).isEmpty)
+
+        let plane = [
+            DrmPropertyEntry(id: 5, value: 0, name: "COLOR_PIPELINE"),
+            DrmPropertyEntry(id: 6, value: 920, name: "NV_PLANE_DEGAMMA_LUT"),
+            DrmPropertyEntry(id: 7, value: UInt64(1) << 32, name: "NV_PLANE_DEGAMMA_MULTIPLIER"),
+            DrmPropertyEntry(id: 8, value: 921, name: "NV_PLANE_BLEND_CTM"),
+        ]
+        #expect(DrmColorReset.changes(4, plane).isEmpty)
+        let remains = DrmColorReset.remains(4, plane)
+        #expect(remains.map(\.propertyId) == [6, 8])
+        #expect(remains.allSatisfy { $0.objectId == 4 && $0.value == 0 })
     }
 
     @Test func scanoutCommitOmitsUnavailableFence() {

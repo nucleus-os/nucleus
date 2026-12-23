@@ -128,6 +128,8 @@ final class DisplayBinding {
     private(set) var isSuspended = false
     /// Who waits for every output to be disabled.
     private var suspensions: [OwedAnswer<RendererRetirementResult>] = []
+    /// Who waits for the displays to show without color programs.
+    private var colorClearings: [OwedAnswer<RendererRetirementResult>] = []
     private var isLost = false
 
     /// Hears what happens unasked, on this thread.
@@ -329,6 +331,32 @@ final class DisplayBinding {
         for binding in bindings.values { refuseWaiting(binding, "authorization") }
     }
 
+    /// Take no more frames, and clear the color programs once the last one
+    /// flipped, while the outputs go on showing it: another session is about
+    /// to take the display, and the device is revoked before anyone hears of
+    /// it. `suspend` or `showAgain` follows.
+    func clearColor(_ answer: OwedAnswer<RendererRetirementResult>) {
+        isSuspended = true
+        colorClearings.append(answer)
+        for binding in bindings.values { refuseWaiting(binding, "authorization") }
+    }
+
+    /// Take frames again after `clearColor`: no other session took the
+    /// display.
+    func showAgain() {
+        guard suspensions.isEmpty else { return }
+        isSuspended = false
+    }
+
+    private func continueColorClearing() {
+        guard !colorClearings.isEmpty,
+            isLost || !bindings.values.contains(where: \.drm.pageFlipPending)
+        else { return }
+        let cleared = !isLost && DrmColorReset.clear(fd: fd) != nil
+        for answer in colorClearings { answer.give(cleared ? .complete : .failed) }
+        colorClearings = []
+    }
+
     /// Show frames again. The bindings that outlived a suspension are stale.
     func resume() {
         isSuspended = false
@@ -339,6 +367,9 @@ final class DisplayBinding {
         guard !suspensions.isEmpty else { return }
         let result = isLost ? .failed : retire(Set(bindings.keys))
         guard result != .draining else { return }
+        if result == .complete, DrmColorReset.clear(fd: fd) == nil {
+            rendererDrmLog.error("clearing the display's color failed errno=\(rendererErrno())")
+        }
         for answer in suspensions { answer.give(result) }
         suspensions = []
     }
@@ -713,6 +744,7 @@ extension DRMDisplayDevice: ThreadResident {
             for binding in bindings.values { refuseWaiting(binding, "commit") }
         }
         for binding in bindings.values { binding.finishWrittenCapture() }
+        continueColorClearing()
         continueSuspension()
         var wait = OwnerThread.Wait()
         // No page flip follows a capture to end the sleep.

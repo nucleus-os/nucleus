@@ -142,7 +142,7 @@ final class InputDispatch {
             server.sessionControl?.requestExit()
             return false
         case .switchVT(let vt):
-            inputHost?.switchSession(to: vt)
+            server.sessionControl?.switchSession(to: vt)
         default:
             break
         }

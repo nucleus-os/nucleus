@@ -440,6 +440,8 @@ package protocol CompositorSessionControl: AnyObject {
     /// Begin VT deactivation. The composition root acknowledges it to libseat
     /// in a later turn, once the display retired its DRM state.
     func sessionPause()
+    /// Leave for the session on virtual terminal `vt`.
+    func switchSession(to vt: Int32)
     func requestExit()
 }
 

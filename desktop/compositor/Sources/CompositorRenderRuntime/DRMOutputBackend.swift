@@ -190,6 +190,16 @@ package final class DRMOutputBackend: OutputBackend {
         presenter.suspend(done)
     }
 
+    /// Take no more frames, and show the last ones without color programs.
+    /// `done` hears in a later turn of the session's loop.
+    package func clearColor(_ done: @escaping @MainActor () -> Void) {
+        guard let presenter else { preconditionFailure("the render runtime is not up") }
+        presenter.clearColor(done)
+    }
+
+    /// Take frames again after `clearColor`.
+    package func showAgain() { presenter?.showAgain() }
+
     /// Resume the render session on VT-switch-back (reacquire DRM master).
     @discardableResult
     package func resumeSession() -> Bool {

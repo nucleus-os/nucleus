@@ -101,6 +101,16 @@ struct OwnSeatSession {
     /// wait until it is.
     static func activate(_ session: String) async throws {
         try await run("/usr/bin/loginctl", ["activate", session])
+        try await awaitActive(session)
+    }
+
+    /// The virtual terminal of logind's `session`, if it has one.
+    static func terminal(of session: String) async throws -> Int? {
+        try await sessions().first { $0.id == session }?.vt
+    }
+
+    /// Wait until `session` is the seat's active one.
+    static func awaitActive(_ session: String) async throws {
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
             if try await activeSession() == session { return }
