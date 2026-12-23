@@ -162,6 +162,13 @@ struct DrmPlaneColorSolution: Sendable, Hashable {
     /// What the CRTC encodes the plane's linear light with; nil where the
     /// plane encodes it.
     var outputCurve: NvidiaOutputCurve? = nil
+    /// The conversion of a cursor over the plane, which blends in linear
+    /// light before the output curve; nil where the cursor's own values reach
+    /// the screen.
+    var cursor: PlaneColorConversion? = nil
+    /// The plane shows the display's own signal, converting nothing but to
+    /// pass through the output curve.
+    var showsSignal = false
 }
 
 enum DrmColorPipelineDiscovery {
@@ -313,6 +320,22 @@ enum DrmColorSolver {
             }
         }
         return nil
+    }
+
+    /// The plane program that shows a buffer holding `pipeline`'s signal
+    /// through its output curve, with the cursor's conversion; nil where the
+    /// output has no use for a curve, because sRGB does not convert through
+    /// it.
+    static func signal(
+        of pipeline: OutputColorPipeline, on planes: DrmPlaneColorPipelines
+    ) -> DrmPlaneColorSolution? {
+        guard let conversion = PlaneColorConversion(signalOf: pipeline),
+            let cursor = PlaneColorConversion(from: .sRGB, to: pipeline),
+            var solution = solve(conversion, on: planes), solution.outputCurve != nil
+        else { return nil }
+        solution.cursor = cursor
+        solution.showsSignal = true
+        return solution
     }
 
     private static func matrix(

@@ -51,6 +51,8 @@ final class DisplayBinding {
     var pending: AcceptedFrame?
     var waiting: WaitingFrame?
     var cursor = PlaneCursor()
+    /// What the last frame's commit has the cursor over it converted with.
+    var cursorColor: PlaneColorConversion?
     /// A commit of the cursor plane alone is next to flip.
     var cursorFlipPending = false
     /// When that commit was made.
@@ -506,7 +508,8 @@ final class DisplayBinding {
         guard !binding.cursor.refuses(cursorPlan) else {
             return refused("cursor-plane", cursor: cursorPlan)
         }
-        guard let cursor = cursorCommit(cursorPlan, on: binding) else {
+        guard let cursor = cursorCommit(cursorPlan, on: binding, color: offer.planeColor?.cursor)
+        else {
             binding.cursor.refuse(cursorPlan)
             return refused("cursor-plane", cursor: cursorPlan)
         }
@@ -556,6 +559,7 @@ final class DisplayBinding {
             drivesVariableRefresh: binding.drm.vrr.isOffered)
         nextSubmissionID += 1
         binding.cursor.committed(cursorPlan)
+        binding.cursorColor = offer.planeColor?.cursor
         binding.pending = .init(
             submissionID: accepted.submissionID, acceptedNs: accepted.acceptedNs,
             composedSerial: offer.composedSerial,
@@ -570,14 +574,15 @@ final class DisplayBinding {
 
     // MARK: - Cursor
 
-    /// What a commit sets on `binding`'s cursor plane for `plan`; nil when the
-    /// plane cannot take the image.
+    /// What a commit sets on `binding`'s cursor plane for `plan` over a frame
+    /// that has it converted with `color`; nil when the plane cannot take the
+    /// image.
     private func cursorCommit(
-        _ plan: CursorPlan, on binding: DisplayBinding
+        _ plan: CursorPlan, on binding: DisplayBinding, color: PlaneColorConversion?
     ) -> DrmCursorCommit? {
         switch plan {
         case .hidden, .composed: .hidden
-        case .plane(let image): binding.cursorPlane?.prepare(image)
+        case .plane(let image): binding.cursorPlane?.prepare(image, color: color)
         }
     }
 
@@ -594,7 +599,9 @@ final class DisplayBinding {
     /// refuses the image leaves it to a frame; a busy kernel has it wait a
     /// refresh.
     private func commitCursor(_ plan: CursorPlan, on binding: DisplayBinding, nowNs: UInt64) {
-        let result = cursorCommit(plan, on: binding).map { binding.drm.commitCursor($0) }
+        let result = cursorCommit(plan, on: binding, color: binding.cursorColor).map {
+            binding.drm.commitCursor($0)
+        }
         if result == 0 {
             binding.cursor.committed(plan)
             binding.cursorFlipPending = true

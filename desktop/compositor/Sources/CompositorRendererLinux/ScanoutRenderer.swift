@@ -444,6 +444,8 @@ internal import VulkanC
                 return .blockedOutput(.colorConversion)
             }
             planeColor = solution
+        } else {
+            planeColor = signalColor(on: swapchain)
         }
         return .eligible(rootClientSurfaceID: clientSurfaceID, planeColor: planeColor)
     }
@@ -474,7 +476,12 @@ internal import VulkanC
             return known.solution
         }
         let conversion = PlaneColorConversion(from: space, to: pipeline)
-        let solution = conversion.flatMap { DrmColorSolver.solve($0, on: planes) }
+        var solution = conversion.flatMap { DrmColorSolver.solve($0, on: planes) }
+        if solution?.outputCurve != nil {
+            // Without a way to show the signal, every frame is the signal.
+            solution?.cursor = signalColor(on: swapchain)?.cursor
+            if solution?.cursor == nil { solution = nil }
+        }
         swapchain.planeColors[space] = (pipeline, solution)
         logScanout(
             "output \(swapchain.outputID): "
@@ -483,6 +490,23 @@ internal import VulkanC
                         ? "no plane takes \(space): it leaves the display's unit cube"
                         : "no pipeline of \(planes.pipelines.map(\.name)) converts \(space)"))
         )
+        return solution
+    }
+
+    /// What `swapchain`'s primary plane shows a buffer in the display's own
+    /// space through, on an output with a curve; nil on any other, whose
+    /// signal reaches the screen as it is.
+    ///
+    /// The curve stays while the output's frames alternate between buffers
+    /// that need converting and ones that do not: only the plane changes, in
+    /// the commit that changes its buffer, and the cursor over it stays.
+    private func signalColor(on swapchain: ScanoutSwapchain) -> DrmPlaneColorSolution? {
+        guard let planes = swapchain.planes.colorPipelines, planes.hasOutputCurve,
+            let pipeline = core.colorPipeline(outputID: swapchain.outputID)
+        else { return nil }
+        if let known = swapchain.signalColor, known.pipeline == pipeline { return known.solution }
+        let solution = DrmColorSolver.signal(of: pipeline, on: planes)
+        swapchain.signalColor = (pipeline, solution)
         return solution
     }
 
@@ -515,7 +539,7 @@ internal import VulkanC
         let solution =
             contentRange == .standard && swapchain.bitsPerComponent >= 10
             ? planeColor(of: .sRGB, on: swapchain) : nil
-        swapchain.compositionColor = solution
+        swapchain.compositionColor = solution ?? signalColor(on: swapchain)
         if swapchain.convertsCompositions != (solution != nil) {
             swapchain.convertsCompositions = solution != nil
             rendererDrmLog.info(

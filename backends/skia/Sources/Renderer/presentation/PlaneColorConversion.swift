@@ -83,6 +83,18 @@ package struct PlaneColorConversion: Sendable, Hashable {
         self.toWorkingSpace = toWorkingSpace
     }
 
+    /// The conversion of a buffer that already holds the display's signal, as
+    /// the final pass writes it: the display's own decoding, no matrix, and
+    /// the encoding every other conversion to `pipeline` ends with. Nil where
+    /// a gamma ramp or a profile leaves the signal no curve to decode.
+    package init?(signalOf pipeline: OutputColorPipeline) {
+        guard pipeline.gammaRamp == nil else { return nil }
+        // Night light is in the signal already.
+        self.init(
+            from: pipeline.color.encoding,
+            to: OutputColorPipeline(color: pipeline.color, targetBits: pipeline.targetBits))
+    }
+
     /// The display's encoding when a plane's named curve does it exactly:
     /// the sRGB curve with no gamma ramp.
     package var namedEncoding: NamedEncoding? {
@@ -105,13 +117,18 @@ package struct PlaneColorConversion: Sendable, Hashable {
         Double(finalPass.encode(Float(max(value, 0)), channel: channel))
     }
 
-    /// The conversion of one buffer color by its stages.
-    package func evaluate(_ color: SIMD3<Double>) -> SIMD3<Double> {
+    /// One buffer color in the display's linear light.
+    package func displayLinear(_ color: SIMD3<Double>) -> SIMD3<Double> {
         let linear = SIMD3(decode(color.x), decode(color.y), decode(color.z))
-        let converted = SIMD3(
+        return SIMD3(
             matrix[0] * linear.x + matrix[1] * linear.y + matrix[2] * linear.z,
             matrix[3] * linear.x + matrix[4] * linear.y + matrix[5] * linear.z,
             matrix[6] * linear.x + matrix[7] * linear.y + matrix[8] * linear.z)
+    }
+
+    /// The conversion of one buffer color by its stages.
+    package func evaluate(_ color: SIMD3<Double>) -> SIMD3<Double> {
+        let converted = displayLinear(color)
         return SIMD3(
             encode(converted.x, channel: 0), encode(converted.y, channel: 1),
             encode(converted.z, channel: 2))

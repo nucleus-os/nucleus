@@ -326,6 +326,41 @@ import Testing
         #expect(curves[0] == curves[1])
     }
 
+    /// A buffer in the display's own space, and a composition the final pass
+    /// converted, come out as they went in.
+    @Test(arguments: [nil, 3400] as [Double?])
+    func theDisplaysSignalPassesThroughTheCurve(_ nightLight: Double?) throws {
+        let output = OutputColorPipeline(
+            color: OutputColorState(
+                source: .edid, primaries: Self.nearSRGB, transfer: .gamma(2.2),
+                luminance: .sRGBReference, lut: nil),
+            nightLightKelvin: nightLight, targetBits: 10)
+        let signal = try #require(DrmColorSolver.signal(of: output, on: Self.split))
+        #expect(signal.showsSignal)
+        // The curve is the one every conversion for the output commits.
+        let client = try #require(PlaneColorConversion(from: .sRGB, to: output))
+        #expect(
+            signal.outputCurve == DrmColorSolver.solve(client, on: Self.split)?.outputCurve)
+        #expect(signal.cursor == client)
+        for levels in [255.0, 1023.0] {
+            var largest = 0.0
+            for code in 0...Int(levels) {
+                let value = Double(code) / levels
+                let shown = try #require(
+                    DrmColorPipelineReference.evaluate(
+                        signal, on: Self.split, SIMD3(repeating: value)))
+                largest = max(largest, abs(shown.x - value) * 1023)
+            }
+            #expect(largest <= 1, "\(levels) levels differ by \(largest) steps")
+        }
+        // A gamma ramp leaves no curve to decode, and other CRTCs need none.
+        let ramped = OutputColorPipeline(
+            color: output.color, gammaRamp: Self.ramp, targetBits: 10)
+        #expect(DrmColorSolver.signal(of: ramped, on: Self.split) == nil)
+        #expect(DrmColorSolver.signal(of: output, on: Self.rgbTables) == nil)
+        #expect(DrmColorSolver.signal(of: Self.hdr10, on: Self.split) == nil)
+    }
+
     /// Only a CRTC that clips takes colors past the display's range, and an
     /// HDR display's range needs a curve of its own.
     @Test func theOutputCurveIsForClippedStandardRange() throws {

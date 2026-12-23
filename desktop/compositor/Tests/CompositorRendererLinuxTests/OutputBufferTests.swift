@@ -74,7 +74,7 @@ import VulkanC
         }
         let primary = OutputBufferPool(["primary"])
         func prepare(_ generation: UInt64) -> OutputBufferPool<Int>.Reservation? {
-            let image = images.image(of: generation, upload: upload)
+            let image = images.image(of: .init(generation: generation), upload: upload)
             #expect(image != nil)
             return image
         }
@@ -84,25 +84,25 @@ import VulkanC
         #expect(output.notePageFlipComplete())
         output.noteCursorCommitAccepted(retaining: prepare(2))
         for generation: UInt64 in 3...5 {
-            #expect(images.image(of: generation, upload: upload) == nil)
+            #expect(images.image(of: .init(generation: generation), upload: upload) == nil)
         }
         #expect(writes == [0, 1])
         #expect(output.notePageFlipComplete())
         #expect(primary.reserve() == nil)
-        #expect(images.image(of: 5) { _ in false } == nil)
-        #expect(images.image(of: 5, upload: upload)?.buffer == 0)
-        #expect(images.image(of: 5, upload: upload)?.buffer == 0)
+        #expect(images.image(of: .init(generation: 5)) { _ in false } == nil)
+        #expect(images.image(of: .init(generation: 5), upload: upload)?.buffer == 0)
+        #expect(images.image(of: .init(generation: 5), upload: upload)?.buffer == 0)
         #expect(writes == [0, 1, 0])
 
         // A retry clearing the plane must retain the old cursor through
         // the clearing flip even after the plane drops its prepared image.
         final class ClientBuffer {}
         output.noteScanoutCommitAccepted(retaining: ClientBuffer())
-        let spare = try #require(images.image(of: 6, upload: upload))
+        let spare = try #require(images.image(of: .init(generation: 6), upload: upload))
         withExtendedLifetime(spare) {
-            #expect(images.image(of: 7, upload: upload) == nil)
+            #expect(images.image(of: .init(generation: 7), upload: upload) == nil)
             #expect(output.notePageFlipComplete())
-            #expect(images.image(of: 7, upload: upload)?.buffer == 1)
+            #expect(images.image(of: .init(generation: 7), upload: upload)?.buffer == 1)
         }
     }
 

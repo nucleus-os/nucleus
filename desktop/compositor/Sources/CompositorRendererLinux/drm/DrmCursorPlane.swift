@@ -20,22 +20,28 @@ internal import Renderer
 /// The next commit can reuse the last upload until the cursor changes.
 /// KMS owns a separate reference for each pending or displayed image.
 final class CursorImages<Buffer> {
+    /// An image, and what it was converted with.
+    struct Key: Equatable {
+        var generation: UInt64
+        var color: PlaneColorConversion?
+    }
+
     private let pool: OutputBufferPool<Buffer>
-    private var prepared: (generation: UInt64, image: OutputBufferPool<Buffer>.Reservation)?
+    private var prepared: (key: Key, image: OutputBufferPool<Buffer>.Reservation)?
 
     init(_ buffers: [Buffer]) {
         pool = OutputBufferPool(buffers)
     }
 
-    /// The buffer holding the cursor image of `generation`, which `upload`
-    /// writes when it is not the last one prepared.
+    /// The buffer holding the cursor image `key` names, which `upload` writes
+    /// when it is not the last one prepared.
     func image(
-        of generation: UInt64, upload: (Buffer) -> Bool
+        of key: Key, upload: (Buffer) -> Bool
     ) -> OutputBufferPool<Buffer>.Reservation? {
-        if let prepared, prepared.generation == generation { return prepared.image }
+        if let prepared, prepared.key == key { return prepared.image }
         prepared = nil
         guard let next = pool.reserve(), upload(next.buffer) else { return nil }
-        prepared = (generation, next)
+        prepared = (key, next)
         return next
     }
 }
@@ -117,15 +123,27 @@ final class DrmCursorPlane {
             width: width, height: height, buffers: buffers)
     }
 
-    func prepare(_ image: OutputCursor) -> DrmCursorCommit? {
+    /// `color` converts the image for a plane that blends in linear light.
+    /// Nil when the plane cannot show the image, or not as a frame would.
+    func prepare(_ image: OutputCursor, color: PlaneColorConversion?) -> DrmCursorCommit? {
         guard
             let placement = cursorPlanePlacement(
                 x: image.x, y: image.y,
                 imageWidth: image.width, imageHeight: image.height, width: width, height: height)
         else { return nil }
-        let reservation = images.image(of: image.generation) { buffer in
+        let reservation = images.image(
+            of: .init(generation: image.generation, color: color)
+        ) { buffer in
+            var pixels = image.pixels
+            if let color {
+                guard
+                    let converted = LinearCursor.pixels(
+                        pixels, width: Int(image.width), height: Int(image.height), with: color)
+                else { return false }
+                pixels = converted
+            }
             let packed = packCursorPixels(
-                source: image.pixels, sourceWidth: Int(image.width),
+                source: pixels, sourceWidth: Int(image.width),
                 sourceHeight: Int(image.height),
                 destinationStride: Int(buffer.stride),
                 destinationWidth: Int(width), destinationHeight: Int(height))

@@ -92,7 +92,7 @@ struct FramePass: Sendable {
                 acceptedNs: accepted.acceptedNs, contributions: offer.contributions)
             result.telemetry = drawing.telemetry
             result.decision?.copy = !offer.isClientBuffer && copiesFrames
-            result.decision?.planeConversion = offer.planeColor != nil
+            result.decision?.planeConversion = offer.planeColor.map { !$0.showsSignal } ?? false
             result.decision?.cursorPlane = accepted.showsCursorOnPlane
             answer.give(FrameAnswer(result: result, display: shown))
         case .refused(let refusal):

@@ -243,8 +243,11 @@ final class SlotDrawing {
     var planeColors:
         [SurfaceColorSpace: (pipeline: OutputColorPipeline, solution: DrmPlaneColorSolution?)] =
             [:]
-    /// What the primary plane converts the composition being drawn with,
-    /// where it takes the final pass's place.
+    /// What the primary plane shows the display's own signal through where
+    /// the output has a curve, and the output color pipeline it was solved for.
+    var signalColor: (pipeline: OutputColorPipeline, solution: DrmPlaneColorSolution?)?
+    /// What the primary plane shows the composition being drawn through:
+    /// where it takes the final pass's place, that conversion.
     var compositionColor: DrmPlaneColorSolution?
     /// Whether the plane converted the last composition.
     var convertsCompositions = false
