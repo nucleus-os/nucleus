@@ -33,6 +33,17 @@ final class ScrollSession: ScrollInput, ScrollOffsetSource {
         var shown: [(time: UInt64, x: Double, y: Double)] = []
         /// How far the fingers moved the content.
         var travel = (x: 0.0, y: 0.0)
+        /// Whether input came since the newest entry in `shown`.
+        var isNews = false
+        /// Whoever waits for the next input to draw it.
+        var moved: (@Sendable () -> Void)?
+
+        /// Input changed what a frame shows.
+        mutating func takeMoved() -> (@Sendable () -> Void)? {
+            isNews = true
+            defer { moved = nil }
+            return moved
+        }
 
         static let anywhere = -Double.infinity...Double.infinity
     }
@@ -52,8 +63,9 @@ final class ScrollSession: ScrollInput, ScrollOffsetSource {
     // MARK: Input
 
     func drag(x: Double, y: Double, at time: UInt64) {
-        let announces = storage.withLock { state -> Bool in
-            guard state.isHeld else { return false }
+        let (announces, moved) = storage.withLock { state -> (Bool, (@Sendable () -> Void)?) in
+            guard state.isHeld else { return (false, nil) }
+            let moved = state.takeMoved()
             state.scroll.horizontal.drag(by: x)
             state.scroll.vertical.drag(by: y)
             state.scroll.track(x: x, y: y, at: time)
@@ -63,18 +75,20 @@ final class ScrollSession: ScrollInput, ScrollOffsetSource {
                 quiet.x.contains(state.scroll.horizontal.offset(at: time)),
                 quiet.y.contains(state.scroll.vertical.offset(at: time))
             {
-                return false
+                return (false, moved)
             }
-            return Self.announce(&state)
+            return (Self.announce(&state), moved)
         }
+        moved?()
         if announces { wake() }
     }
 
     func lift(at time: UInt64, isCancelled: Bool) {
-        let announces = storage.withLock { state -> Bool in
-            guard state.isHeld else { return false }
+        let (announces, moved) = storage.withLock { state -> (Bool, (@Sendable () -> Void)?) in
+            guard state.isHeld else { return (false, nil) }
             state.isHeld = false
-            guard state.releases else { return Self.announce(&state) }
+            let moved = state.takeMoved()
+            guard state.releases else { return (Self.announce(&state), moved) }
             let glides = state.scroll.lift(at: time, isCancelled: isCancelled)
             // The last frame showed the content as the fingers had it then, so
             // the motion goes on from that frame.
@@ -88,8 +102,9 @@ final class ScrollSession: ScrollInput, ScrollOffsetSource {
             state.scroll.vertical.release(
                 at: began, from: state.scroll.vertical.offset(at: began), velocity: velocity.y,
                 glides: glides)
-            return Self.announce(&state)
+            return (Self.announce(&state), moved)
         }
+        moved?()
         if announces { wake() }
     }
 
@@ -161,6 +176,7 @@ final class ScrollSession: ScrollInput, ScrollOffsetSource {
                 state.shownTime = max(state.shownTime, time)
                 if state.shown.count == 4 { state.shown.removeFirst() }
                 state.shown.append(shown)
+                state.isNews = false
             }
             return (vertical ? shown.y : shown.x) + shift
         }
@@ -174,6 +190,14 @@ final class ScrollSession: ScrollInput, ScrollOffsetSource {
                     began + UInt64((path.duration * 1_000_000_000).rounded(.up))
                 }
             }.max() ?? 0
+        }
+    }
+
+    func awaitMove(_ moved: @escaping @Sendable () -> Void) -> Bool {
+        storage.withLock { state in
+            guard !state.isNews else { return false }
+            state.moved = moved
+            return true
         }
     }
 

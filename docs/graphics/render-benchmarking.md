@@ -240,8 +240,13 @@ between pixels, and a scroll now shows whole pixels.
 
 The same cases ran again that day with both corrections. While fingers moved
 the content, the refreshes without new content, of 148 a case, fell from 11,
-20, 12, 11 and 13 to 3, 2, 1, 2 and 9. The last case keeps the most, for a
-reason not yet found. A glide holds 10 to 16, all but a few in its last 300 ms,
+20, 12, 11 and 13 to 3, 2, 1, 2 and 9. In the last case 8 of the 9 followed an
+empty commit. The renderer looked for movement up to a few milliseconds before
+the touchpad's next report, found none, and gave up its turn until the refresh
+after. It now keeps the turn and draws the next movement when it arrives. Three
+more runs of that case held 5, 4 and 6, most of them in the first 50 ms of a
+gesture, which are unexplained. The ninth followed an atomic commit of 4.4 ms.
+A glide holds 10 to 16, all but a few in its last 300 ms,
 in steps that lengthen from one refresh to five: content that moves less than a
 pixel a refresh shows nothing new. Exclude that stretch when counting misses.
 A busy UI also reports the end of a glide late, which adds up to 17. The

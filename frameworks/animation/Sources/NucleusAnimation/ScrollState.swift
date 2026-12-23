@@ -51,6 +51,10 @@ package protocol ScrollOffsetSource: AnyObject, Sendable {
     /// When the content comes to rest, in nanoseconds, or nil while fingers
     /// hold it.
     var end: UInt64? { get }
+    /// Call `moved` once, from any thread, when input next changes what a frame
+    /// shows. Returns false when it already did since the last offset asked
+    /// for, and then calls nothing.
+    func awaitMove(_ moved: @escaping @Sendable () -> Void) -> Bool
 }
 
 /// A scroll that a gesture moves, for whoever receives its events. Times are

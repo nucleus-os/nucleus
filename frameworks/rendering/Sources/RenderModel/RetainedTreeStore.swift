@@ -1,3 +1,5 @@
+package import NucleusAnimation
+
 extension LayerTree {
     /// The tree as a frame at `time` shows it. This one keeps its values.
     func samplingAnimations(at time: UInt64) -> LayerTree {
@@ -48,6 +50,22 @@ package struct RenderSnapshot: Sendable {
     /// Whether later times show something else. A scene already evaluated for
     /// a frame needs no sample for it, yet the frame after does.
     package var isAnimating: Bool { !tree.layers.animated.isEmpty || tree.isLooping }
+
+    /// The scrolls that fingers hold, when nothing else moves. Only input
+    /// changes what such a scene shows. Empty when time does.
+    package var heldScrolls: [any ScrollOffsetSource] {
+        guard !tree.isLooping else { return [] }
+        var held: [any ScrollOffsetSource] = []
+        for id in tree.layers.animated {
+            for record in tree.get(id)?.animations ?? [] {
+                guard case .scroll(let scroll) = record.animation,
+                    case .session(let source, _, _) = scroll.track.source, source.end == nil
+                else { return [] }
+                held.append(source)
+            }
+        }
+        return held
+    }
 
     package func allowedContexts(on output: UInt64) -> Set<ContextID>? {
         lockComposition.map { $0[output] ?? [] }

@@ -29,6 +29,8 @@ struct SurfaceFrame: Sendable {
     var target: FrameTarget
     var input: [UInt64]
     var retained = false
+    /// How often this frame was drawn and found to show nothing new.
+    var tries: UInt64 = 0
     let ticking: Bool
     let watched: Set<UInt64>
 }
@@ -47,6 +49,8 @@ enum RenderCommand: Sendable {
     case event(UInt64, UInt, WaylandRenderEvent)
     case image(ExternalFrame)
     case release(UInt64)
+    /// Fingers moved what a waiting surface shows.
+    case moved(UInt64)
     case baseline
     case poll
 }
@@ -178,6 +182,9 @@ private final class RenderOwner {
     private var outputs: [UInt64: WaylandBufferPresenter] = [:]
     private var geometry: [UInt64: UInt64] = [:]
     private var turns = FrameTurns<SurfaceFrame>()
+    /// The frames that showed nothing new while fingers rested on what they
+    /// scroll. Each keeps its surface's turn for the next movement.
+    private var waiting: [UInt64: SurfaceFrame] = [:]
     private var revisions = OutputRevisions()
     /// The surfaces whose submission carries what the UI published, rather
     /// than one more sample of it.
@@ -294,6 +301,7 @@ private final class RenderOwner {
             outputs[id] = nil
             geometry[id] = nil
             turns.remove(id)
+            waiting[id] = nil
             revisions.remove(id)
             announced.remove(id)
             core.detachOutputGeometry(outputID: id)
@@ -332,6 +340,16 @@ private final class RenderOwner {
             }
         case .image(let image):
             if !image.install(core) { mailbox.report(.lost); mailbox.stop() }
+        case .moved(let id):
+            guard var frame = waiting.removeValue(forKey: id), turns.pending[id] == nil,
+                let clock = outputs[id]?.frameClock
+            else { return }
+            let now = renderNow()
+            if now >= frame.target.presentationNanoseconds {
+                frame.target = clock.grid.target(tickedAt: now)
+            }
+            frame.tries += 1
+            turns.add(frame, for: id)
         case .release(let id): core.releaseSurfaceTexture(clientSurfaceID: id)
         case .baseline:
             if turns.pending.isEmpty { latest = nil; core.releaseSceneBaseline() }
@@ -352,11 +370,14 @@ private final class RenderOwner {
         let id = frame.id
         guard let presenter = outputs[id], presenter.frameClock.ready else { return }
         turns.remove(id)
+        waiting[id] = nil
         guard frame.state.current, let latest else {
             if !frame.retained { mailbox.report(.idle(id)); mailbox.uiWake.signalRenderWork() }
             return
         }
-        let sample = latest.sampled(at: frame.target.presentationNanoseconds)
+        // A scroll gives one answer for one time, so another try for the same
+        // refresh asks a nanosecond later.
+        let sample = latest.sampled(at: frame.target.presentationNanoseconds + frame.tries)
         let publication = sample ?? latest
         presenter.sampling = sample != nil
         presenter.configure(frame.config)
@@ -379,9 +400,24 @@ private final class RenderOwner {
             return
         }
         settle(publication.scene.revision)
-        // A step of an animation can round to the pixels already shown, and
-        // fingers can rest. The next step still needs a tick, which a held UI
-        // cannot ask for.
+        // Fingers can rest, or move after this frame looked. Waiting for them
+        // keeps the turn, where an empty commit would give up a refresh.
+        let held = frame.ticking ? [] : latest.scene.heldScrolls
+        if !held.isEmpty {
+            if !frame.retained { mailbox.report(.idle(id)) }
+            var frame = frame
+            frame.retained = true
+            frame.input = []
+            waiting[id] = frame
+            let moved: @Sendable () -> Void = { [weak mailbox] in mailbox?.send(.moved(id)) }
+            for scroll in held where !scroll.awaitMove(moved) {
+                moved()
+                break
+            }
+            return
+        }
+        // A step of an animation can round to the pixels already shown. The
+        // next step still needs a tick, which a held UI cannot ask for.
         if frame.ticking || latest.scene.isAnimating {
             do {
                 try presenter.frameClock.commit(

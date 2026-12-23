@@ -229,6 +229,10 @@ renderer only `ScrollOffsetSource`, two protocols beside the engine.
 - **Release.** The session starts the glide or bounce itself, unless the
   application picks the resting offset or motion is reduced. The content then
   waits for the UI. The UI still hears that the gesture ended.
+- **Movement.** A renderer that finds nothing new while fingers hold the only
+  thing that moves keeps its turn. The session wakes it once, at the next
+  movement or release, and at once if one came while it looked. On Linux it
+  then draws for the refresh it can still reach.
 - **Presentation.** All layers of one frame see one offset. An older scene
   keeps the document position it was published with.
 

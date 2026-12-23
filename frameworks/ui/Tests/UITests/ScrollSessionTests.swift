@@ -110,6 +110,28 @@ import Testing
         #expect(session.offset(vertical: true, at: Self.ms(16), shift: 50) == 150)
     }
 
+    /// A renderer that found nothing new draws the next movement at once, and
+    /// one that came while it looked is not lost.
+    @Test func theNextMovementWakesARendererThatFoundNothingNew() {
+        final class Count: @unchecked Sendable { var value = 0 }
+        let moves = Count()
+        let session = session()
+        #expect(offset(session, 16) == 0)
+        #expect(session.awaitMove { moves.value += 1 })
+        #expect(moves.value == 0)
+        session.drag(x: 0, y: 100, at: Self.ms(20))
+        session.drag(x: 0, y: 100, at: Self.ms(28))
+        #expect(moves.value == 1)
+        // One time keeps its answer. The nanosecond after it has the news.
+        #expect(!session.awaitMove { moves.value += 1 })
+        #expect(offset(session, 16) == 0)
+        #expect(session.offset(vertical: true, at: Self.ms(16) + 1, shift: 0) == 200)
+        #expect(session.awaitMove { moves.value += 1 })
+        session.lift(at: Self.ms(36), isCancelled: false)
+        #expect(moves.value == 2)
+        #expect(session.end != nil)
+    }
+
     @Test func theUIHearsOnlyWhatItMustKnow() {
         final class Count: @unchecked Sendable { var value = 0 }
         let count = Count()
