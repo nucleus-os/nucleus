@@ -1344,6 +1344,8 @@ open class ScrollView: View {
     private func presentMotion() {
         guard !motionAwaitsFrame else { return }
         let shift = session?.shift ?? (x: 0, y: 0)
+        let pixelsPerPoint = Double(
+            window?.surfaceAssociation?.transform.backingScaleFactor.value ?? 1)
         var axes: [PresentedAxis] = []
         for (axis, engine) in [(ScrollAxis.vertical, vertical), (.horizontal, horizontal)] {
             let source: ScrollTrack.Source
@@ -1363,7 +1365,9 @@ open class ScrollView: View {
             axes.append(
                 PresentedAxis(
                     axis: axis, began: start,
-                    content: ScrollTrack(source: source, prepared: preparedOffsets(axis))))
+                    content: ScrollTrack(
+                        source: source, prepared: preparedOffsets(axis),
+                        pixelsPerPoint: pixelsPerPoint)))
         }
         if let session {
             let prepared = (x: preparedOffsets(.horizontal), y: preparedOffsets(.vertical))

@@ -255,7 +255,9 @@ long as it lasts.
 
 Each UI frame of a motion publishes its path. The offset follows it from the
 engine's own begin time, up to the last prepared row, and the indicator's
-thumb follows the offset.
+thumb follows the offset. The display shows the offset rounded to whole
+pixels, and what is linked to it follows the rounded one. `contentOffset`
+keeps the exact value.
 The renderer runs it by itself, so a busy UI stops neither the content nor its
 indicator before that limit, and content held there goes on from where it
 stopped. The UI sleeps meanwhile. It wakes to prepare more rows, at the end,

@@ -57,7 +57,8 @@ struct ParentFrame {
 /// sampled one buffer pixel per output pixel and an edge is never a blend of
 /// two. Everything a layer contains aligns relative to it, so offsets inside
 /// a window round from the same whole-pixel origin and adjoining parts meet.
-/// A layer in motion keeps its exact geometry and lands aligned.
+/// A layer in motion keeps its exact geometry and lands aligned. Scrolled
+/// content stays aligned: its offset is whole pixels in every frame.
 struct PixelGrid {
     var originX: Double
     var originY: Double

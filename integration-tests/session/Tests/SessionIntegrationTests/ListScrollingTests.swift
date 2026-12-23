@@ -113,10 +113,12 @@ extension SessionTests {
                     "a 50 mm fling moved \(fling)")
 
                 // The renderer moves the rows. The application wakes to prepare
-                // more, so less than once in two frames at 60 Hz.
+                // more, so less than once in two frames.
                 if rows == .fixedText {
+                    let shows = try #require(try session.outputs().first { $0.id == output })
+                    let frames = Double(flung.glided) * Double(shows.refreshMillihertz) / 1e6
                     #expect(
-                        flung.wakes < flung.glided / 33,
+                        Double(flung.wakes) < frames / 2,
                         "\(flung.wakes) wakes in a glide of \(flung.glided) ms")
                 }
 
@@ -203,7 +205,13 @@ extension SessionTests {
                     // The first row to begin below the middle of the window.
                     let middle = window.frame.y + window.frame.height / 2 - Double(display.y)
                     var y = Int(middle * display.scale)
-                    let above = try #require(row(y), "no row in the middle of the window")
+                    let above = try #require(
+                        row(y),
+                        """
+                        no row in the middle of the window: \((y - 3...y + 3).map {
+                            "\(capture.color(x: x, y: $0))"
+                        })
+                        """)
                     while row(y) == above { y += 1 }
                     return Double(above + 1) * 64 - (Double(y) / display.scale - middle)
                 }

@@ -177,14 +177,13 @@ package struct ScrollTrack: Equatable, Sendable {
     /// The offsets whose content is prepared. The content holds at the last
     /// one until the UI has prepared more.
     package var prepared: ClosedRange<Double>
+    /// How many pixels of the window one point covers.
+    package var pixelsPerPoint: Double
 
-    package init(path: ScrollPath, prepared: ClosedRange<Double>) {
-        self.init(source: .path(path), prepared: prepared)
-    }
-
-    package init(source: Source, prepared: ClosedRange<Double>) {
+    package init(source: Source, prepared: ClosedRange<Double>, pixelsPerPoint: Double) {
         self.source = source
         self.prepared = prepared
+        self.pixelsPerPoint = pixelsPerPoint
     }
 
     /// Seconds from the beginning until the content rests: infinite while
@@ -197,8 +196,15 @@ package struct ScrollTrack: Equatable, Sendable {
         }
     }
 
-    /// The offset shown `elapsed` seconds after the beginning.
+    /// The offset shown `elapsed` seconds after the beginning: whole pixels, as
+    /// UIScrollView's is, so that text stays sharp, rows meet without a seam
+    /// and whatever follows the offset moves in step with them.
     package func offset(at elapsed: Double) -> Double {
+        (exactOffset(at: elapsed) * pixelsPerPoint).rounded() / pixelsPerPoint
+    }
+
+    /// The offset before it is rounded, for the speed of the motion.
+    package func exactOffset(at elapsed: Double) -> Double {
         let offset =
             switch source {
             case .path(let path): path.position(at: elapsed)

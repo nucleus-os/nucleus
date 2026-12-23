@@ -184,8 +184,22 @@ import Testing
     @Test func aTrackHoldsAtPreparedContent() throws {
         let engine = released(limits, from: 1_000, velocity: 2_500)
         let path = try #require(engine.path).path
-        let track = ScrollTrack(path: path, prepared: -Double.infinity...1_200)
+        let track = ScrollTrack(
+            source: .path(path), prepared: -Double.infinity...1_200, pixelsPerPoint: 1)
         #expect(track.offset(at: 0) == 1_000)
         #expect(track.offset(at: 5) == 1_200)
+    }
+
+    @Test(arguments: [1, 1.25, 2, 3]) func aTrackShowsWholePixels(pixelsPerPoint: Double) throws {
+        let engine = released(limits, from: 1_000, velocity: 2_500)
+        let track = ScrollTrack(
+            source: .path(try #require(engine.path).path),
+            prepared: -Double.infinity...Double.infinity, pixelsPerPoint: pixelsPerPoint)
+        for step in 0..<200 {
+            let time = Double(step) * 0.0083
+            let pixels = track.offset(at: time) * pixelsPerPoint
+            #expect(abs(pixels - pixels.rounded()) < 1e-6)
+            #expect(abs(pixels - track.exactOffset(at: time) * pixelsPerPoint) <= 0.5 + 1e-6)
+        }
     }
 }

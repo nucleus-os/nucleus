@@ -483,6 +483,7 @@ package struct ScrollAnimation: Equatable, Sendable {
     }
 
     func value(atElapsed elapsed: Double) -> Float { Float(track.offset(at: elapsed)) }
+    func exactValue(atElapsed elapsed: Double) -> Float { Float(track.exactOffset(at: elapsed)) }
 }
 
 /// Compound-frame counterpart of `BasicAnimation`. Mirrors
@@ -697,7 +698,7 @@ package enum Animation: Equatable, Sendable {
         case .springFrame(let a): return .frame(a.curve.velocity(atElapsed: elapsed))
         case .springTransform(let a): return .transform(a.curve.velocity(atElapsed: elapsed))
         case .basic(let a): return .scalar(timedRate(at: elapsed, of: a.value(atElapsed:)))
-        case .scroll(let a): return .scalar(timedRate(at: elapsed, of: a.value(atElapsed:)))
+        case .scroll(let a): return .scalar(timedRate(at: elapsed, of: a.exactValue(atElapsed:)))
         case .basicFrame(let a): return .frame(timedRate(at: elapsed, of: a.value(atElapsed:)))
         case .basicTransform(let a):
             return .transform(timedRate(at: elapsed, of: a.value(atElapsed:)))

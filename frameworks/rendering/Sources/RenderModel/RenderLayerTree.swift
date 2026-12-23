@@ -136,8 +136,15 @@ package struct Layer: Sendable {
     /// In-flight animations driving this node's presentation overrides. Folded
     /// in by the producer feed and advanced each frame by `RetainedTreeStore.tick`
     package var animations: [AnimationRecord] = []
-    /// Whether an animation moves the layer itself, or what it follows.
-    package var isInMotion: Bool { !animations.isEmpty || presentation.linked.isMoving }
+    /// Whether an animation moves the layer itself, or what it follows. A
+    /// scroll moves the layer's content by whole pixels, so it does not count.
+    package var isInMotion: Bool {
+        for record in animations {
+            if case .scroll = record.animation { continue }
+            return true
+        }
+        return presentation.linked.isMoving
+    }
 
     package init(id: UInt64, kind: LayerKind) {
         self.id = id

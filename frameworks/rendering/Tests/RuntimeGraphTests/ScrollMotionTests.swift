@@ -430,7 +430,8 @@ import Testing
                 type: .pointerDown, location: Point(x: 50, y: 30), timestampNanoseconds: then,
                 button: .left))
         #expect(list.selectedItemIDs == [CollectionItemID(Int((offset + 30) / 20))])
-        #expect(abs(Float(list.contentOffset.y) - offset) < 0.1)
+        // The display shows whole pixels.
+        #expect(abs(Float(list.contentOffset.y) - offset) <= 0.5)
     }
 
     @Test func aGlideThatRanOutOfRowsGoesOnFromWhereItHeld() async throws {

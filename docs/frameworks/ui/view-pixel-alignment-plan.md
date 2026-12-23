@@ -11,7 +11,8 @@ backing store's pixels when it publishes their layers, and the renderer
 places every layer at rest on whole output pixels when it composes the
 output. Every surface renders at the scale of the outputs it is on, so its
 buffer is shown one buffer pixel per output pixel. No view rounds its own
-frame, nothing aligns geometry that is moving, and input stays in exact
+frame. Geometry that is moving is never aligned, except that a scroll shows
+its content at whole pixels, as UIScrollView does. Input stays in exact
 logical coordinates, as on macOS, where hit testing ignores backing
 alignment.
 
@@ -61,7 +62,8 @@ relative to it, so offsets inside a window round from the same whole-pixel
 origin and adjoining parts meet. Content on an aligned layer covers whole
 pixels: a client buffer rendered at `round(size × scale)` pixels for a
 logical size whose pixel size is fractional covers exactly that many output
-pixels. A layer in motion keeps its exact geometry and lands aligned when
+pixels. A scroll shows its offset in whole pixels and does not count as an
+animation here. A layer in motion keeps its exact geometry and lands aligned when
 its motion settles.
 
 Gate: a checkerboard buffer at the output's scale composes with every pixel
