@@ -222,6 +222,19 @@ host cross-compiled. Synthetic replacement covers ownership and completion
 with reused identities. Recheck live acquisition, discard, replacement
 and presentation on Android hardware when available.
 
+### Skia binds memory outside its allocator's lock
+
+On December 22 the validation layer reported once, in `gpu-drm`, that
+`vkMapMemory` and `vkBindBufferMemory` used one `VkDeviceMemory` from two
+threads. Graphite's `VulkanBuffer` and `VulkanTexture` call the bind commands
+directly, while its memory allocator maps blocks under a lock of its own. Two
+recorders whose buffers share a block can therefore overlap. Vulkan requires
+exclusive access for the map. No wrong pixels or loss have been traced to it,
+and it fails whichever test counts validation errors at that moment.
+
+Fix it in Skia, by binding through the allocator. Take it up when Skia is
+next patched, or when the error returns.
+
 ## Command cost
 
 Compare the generated Swift call with a direct C call through the same

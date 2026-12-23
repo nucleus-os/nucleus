@@ -230,7 +230,8 @@ A changed snapshot starts again from the visible rows.
 covers rest, the 500 ms stall, the bound on rows, memory pressure and a custom
 document. Each host calls `UIContext.handleMemoryPressure()` when its system runs short:
 from Android's trim callback, macOS's memory pressure source, Windows's
-low-memory notification and Linux's pressure stall information. No real
+low-memory notification and Linux's pressure stall information, once less than
+a tenth of memory is available: Linux also stalls to defragment free memory. No real
 shortage has been staged on any of them.
 
 **Removes** `overscan` and `overscanRows`.
