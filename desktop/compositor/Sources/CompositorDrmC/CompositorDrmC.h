@@ -32,6 +32,9 @@
 /* Mesa GBM: scanout/buffer-object allocation and DMA-BUF plane export. */
 #include <gbm.h>
 
+/* Whether NVIDIA's display hardware can read a buffer. */
+#include "NvidiaResourceManager.h"
+
 /* libudev: the seat each display device belongs to, its `ID_SEAT`. */
 #include <libudev.h>
 

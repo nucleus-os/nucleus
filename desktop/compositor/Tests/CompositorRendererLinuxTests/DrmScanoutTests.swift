@@ -9,12 +9,12 @@ import Testing
 // modifier). Fully hardware-independent.
 @Suite struct DrmScanoutTests {
     @Test func clientStorageRequiresAnIdentifiedDisplayDriverWithSafeImport() {
-        #expect(ClientScanoutPolicy(driver: "nvidia-drm") == .unverifiedStorage)
-        #expect(ClientScanoutPolicy(driver: nil) == .unverifiedStorage)
-        #expect(ClientScanoutPolicy(driver: "") == .unverifiedStorage)
-        #expect(ClientScanoutPolicy(driver: "amdgpu") == .supported)
-        #expect(ClientScanoutPolicy(driver: "i915") == .supported)
-        #expect(ClientScanoutPolicy(driver: "vkms") == .supported)
+        #expect(!DisplayDriverPolicy(driver: "nvidia-drm").storage.takesClientBuffers)
+        #expect(!DisplayDriverPolicy(driver: nil).storage.takesClientBuffers)
+        #expect(!DisplayDriverPolicy(driver: "").storage.takesClientBuffers)
+        #expect(DisplayDriverPolicy(driver: "amdgpu").storage.takesClientBuffers)
+        #expect(DisplayDriverPolicy(driver: "i915").storage.takesClientBuffers)
+        #expect(DisplayDriverPolicy(driver: "vkms").storage.takesClientBuffers)
         #expect(!DisplayDriverPolicy(driver: "nvidia-drm").allowsPlaneConversion)
         #expect(!DisplayDriverPolicy(driver: nil).allowsPlaneConversion)
         #expect(DisplayDriverPolicy(driver: "vkms").allowsPlaneConversion)

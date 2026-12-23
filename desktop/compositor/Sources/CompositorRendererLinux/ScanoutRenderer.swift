@@ -29,8 +29,8 @@ internal import VulkanC
     /// presenter's, which another GPU's renderer draws for the rest of.
     private(set) var devices: [Int: ScanoutDevice] = [:]
     /// The device that scans clients' buffers out, if one does: the GPU's own
-    /// display device, whose driver is known to take a client's memory. A
-    /// GPU has one display device of its own.
+    /// display device, where it can tell whether it reads a client's memory.
+    /// A GPU has one display device of its own.
     private var clientScanout: ScanoutDevice? { devices.values.first(where: \.scansOutClients) }
 
     private(set) var swapchains: [UInt64: ScanoutSwapchain] = [:]
@@ -43,6 +43,8 @@ internal import VulkanC
     /// By client surface, the buffer a display may scan out: the one the
     /// renderer imported last, where its client synchronizes explicitly.
     private var clientBuffers: [UInt64: ClientScanoutBuffer] = [:]
+    /// The client surfaces whose buffer the display cannot read.
+    private var unreadableSurfaces: Set<UInt64> = []
     /// By buffer, what scans it out, kept while the buffer lives so every
     /// attachment shares one framebuffer.
     private var framebuffers = ClientImportCache<KeptFramebuffer>()
@@ -52,9 +54,15 @@ internal import VulkanC
         weak var buffer: AnyObject?
         let client: UInt64
         let framebuffer: ClientFramebuffer
+        /// Whether the display can read the buffer's memory, which never
+        /// moves.
+        let isReadable: Bool
 
-        init(_ framebuffer: ClientFramebuffer, buffer: AnyObject, client: UInt64) {
+        init(
+            _ framebuffer: ClientFramebuffer, isReadable: Bool, buffer: AnyObject, client: UInt64
+        ) {
             self.framebuffer = framebuffer
+            self.isReadable = isReadable
             self.buffer = buffer
             self.client = client
         }
@@ -99,6 +107,7 @@ internal import VulkanC
         retireCompletedFrames()
         if device.scansOutClients {
             clientBuffers = [:]
+            unreadableSurfaces = []
             framebuffers = ClientImportCache()
         }
     }
@@ -419,7 +428,11 @@ internal import VulkanC
         let display = device(of: swapchain.outputID)
         guard !display.allocation.crossesDevices else { return nil }
         let eligibility = candidate.evaluate(
-            primaryPlaneFormats: swapchain.planes.formats, storage: display.clientStorage)
+            primaryPlaneFormats: swapchain.planes.formats,
+            storage: !display.scansOutClients
+                ? .unverifiedStorage
+                : unreadableSurfaces.contains(candidate.rootClientSurfaceID)
+                    ? .unreadableStorage : nil)
         guard case .eligible(let clientSurfaceID, _) = eligibility else { return eligibility }
         // A buffer goes to the screen as it is in the space the output shows
         // as it is, and converted where the primary plane's color pipeline
@@ -862,23 +875,27 @@ extension ScanoutRenderer: RendererPresenter {
     func clientBufferImported(
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: SyncFile
     ) {
-        clientBuffers[buffer.clientSurfaceID] = nil
+        clientBufferReleased(buffer.clientSurfaceID)
         guard let clientScanout, let format = opaqueScanoutFormat(buffer.drmFormat),
-            let framebuffer = framebuffer(for: buffer, format: format, on: clientScanout)
+            let kept = framebuffer(for: buffer, format: format, on: clientScanout)
         else { return }
+        guard kept.isReadable else {
+            unreadableSurfaces.insert(buffer.clientSurfaceID)
+            return
+        }
         clientBuffers[buffer.clientSurfaceID] = ClientScanoutBuffer(
-            framebuffer, attachment: attachment, acquireFence: acquireFence)
+            kept.framebuffer, attachment: attachment, acquireFence: acquireFence)
     }
 
     /// What scans out `buffer` on `display`: the framebuffer an earlier
     /// attachment of the buffer kept, or a new one.
     private func framebuffer(
         for buffer: ImportedClientBuffer, format: UInt32, on display: ScanoutDevice
-    ) -> ClientFramebuffer? {
+    ) -> KeptFramebuffer? {
         framebuffers.dropReleased()
         if let kept = framebuffers.take(buffer.identity) {
             _ = framebuffers.keep(kept)
-            return kept.framebuffer
+            return kept
         }
         guard
             let made = ClientFramebuffer.retain(
@@ -886,9 +903,11 @@ extension ScanoutRenderer: RendererPresenter {
                 height: buffer.height, format: format, modifier: buffer.modifier,
                 planes: buffer.planes)
         else { return nil }
-        _ = framebuffers.keep(
-            KeptFramebuffer(made, buffer: buffer.identity, client: buffer.client))
-        return made
+        let kept = KeptFramebuffer(
+            made, isReadable: made.isReadable(under: display.clientStorage),
+            buffer: buffer.identity, client: buffer.client)
+        _ = framebuffers.keep(kept)
+        return kept
     }
 
     /// The framebuffer kept for the buffer `identity`, if any.
@@ -896,7 +915,10 @@ extension ScanoutRenderer: RendererPresenter {
         framebuffers.imports.first { $0.buffer === identity }?.framebuffer
     }
 
-    func clientBufferReleased(_ clientSurfaceID: UInt64) { clientBuffers[clientSurfaceID] = nil }
+    func clientBufferReleased(_ clientSurfaceID: UInt64) {
+        clientBuffers[clientSurfaceID] = nil
+        unreadableSurfaces.remove(clientSurfaceID)
+    }
 
     /// Displays still showing the buffer keep its framebuffer until they
     /// replace it.

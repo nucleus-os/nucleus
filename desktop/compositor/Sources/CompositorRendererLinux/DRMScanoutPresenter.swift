@@ -175,7 +175,7 @@ struct PresentedDisplay {
     let path: String
     /// Whether each composed frame is copied to it from the renderer's GPU.
     let copiesFrames: Bool
-    /// Whether its driver is known to take memory that a client allocated.
+    /// Which memory that a client allocated its driver can be trusted with.
     let clientStorage: ClientScanoutPolicy
     /// Its `dev_t`, which names it to clients.
     let deviceID: UInt64?
@@ -193,8 +193,8 @@ struct PresentedDisplay {
 
     /// Whether its outputs scan clients' buffers out: memory a client
     /// allocated reaches the screen only on a display that shares the
-    /// renderer's GPU and whose driver is known to take it.
-    var scansOutClients: Bool { !copiesFrames && clientStorage == .supported }
+    /// renderer's GPU and can tell whether it reads it.
+    var scansOutClients: Bool { !copiesFrames && clientStorage.takesClientBuffers }
 }
 
 /// The desktop's side of the GPUs that drive displays and of the display

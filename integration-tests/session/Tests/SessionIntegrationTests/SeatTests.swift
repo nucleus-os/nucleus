@@ -228,6 +228,54 @@ extension SessionTests {
             }
         }
 
+        /// An application that draws two pictures in turn into the buffers it
+        /// rotates shows those two alone when its buffers go straight to the
+        /// screen. The checksum the display controller takes of what it sends
+        /// sees any pixel that differs: a display given memory it cannot read
+        /// shows other memory instead. The window renders in the display's own
+        /// colors, so nothing has to convert it.
+        @Test func aWindowsBuffersReachTheScreenUnchanged() async throws {
+            try await TestSession.run { session in
+                let application = URL(fileURLWithPath: CommandLine.arguments[0])
+                    .deletingLastPathComponent().appendingPathComponent("LinuxHostFixtureApp").path
+                let app = try session.launch(application, arguments: ["--two-pictures"])
+                let window = try await session.awaitWindow {
+                    $0.processId == app.processID && $0.fullscreen && !$0.animating
+                }
+                let id = try #require(window.output)
+                let output = try #require(try session.outputs().first { $0.id == id })
+                let scanning = try await Self.directScanout(session, id)
+                // The buffers it drew before it was offered the display's
+                // layouts and colors retire.
+                try await Task.sleep(for: .seconds(1))
+                var presented = 0
+                var checksums: [UInt32: Int] = [:]
+                var after = try #require(try session.frames().first { $0.output == id })
+                for _ in 0..<12 {
+                    // Taking a checksum stops the display's updates for most
+                    // of a second, so the buffers rotate at their own rate
+                    // between two, and each is of the buffer held meanwhile.
+                    let before = after
+                    try await Task.sleep(for: .milliseconds(250))
+                    after = try #require(try session.frames().first { $0.output == id })
+                    presented += Int(after.presentedFrames - before.presentedFrames)
+                    // The driver does not always have one.
+                    if let checksum = try Self.checksum(of: output.name) {
+                        checksums[checksum, default: 0] += 1
+                    }
+                    after = try #require(try session.frames().first { $0.output == id })
+                }
+                TestSession.report(
+                    "Two pictures on \(output.name): direct \(after.directScanout), "
+                        + "\(presented) frames, checksums \(checksums)")
+                #expect(presented > 100, "\(presented) frames in 3 s")
+                #expect(checksums.count <= 2, "the display showed \(checksums.count) pictures")
+                #expect(
+                    scanning == true && after.directScanout,
+                    "\(output.name) composed the window: \(Self.scanoutLines(session.log))")
+            }
+        }
+
         /// Under night light a fullscreen kitty still scans out directly: the
         /// primary plane's color pipeline warms it. Each connected display is
         /// characterized by an sRGB profile with gamma 2.2, so night light is
@@ -347,6 +395,39 @@ extension SessionTests {
                     attached.contains { Self.fields(of: String($0))["scanout"] == "AB30" },
                     "\(attached)")
             }
+        }
+
+        /// The display controller's checksum of the picture it sends to
+        /// connector `name`. Only NVIDIA's driver tells one; nil elsewhere.
+        private static func checksum(of name: String) throws -> UInt32? {
+            let entries = try FileManager.default.contentsOfDirectory(atPath: "/sys/class/drm")
+            let entry = try #require(
+                entries.first { $0.hasPrefix("card") && $0.hasSuffix("-\(name)") })
+            let fd = unsafe open(
+                "/dev/dri/" + entry.split(separator: "-")[0], O_RDONLY | O_CLOEXEC)
+            try #require(fd >= 0)
+            defer { close(fd) }
+            let connector = try #require(
+                UInt32(
+                    try String(
+                        contentsOfFile: "/sys/class/drm/\(entry)/connector_id", encoding: .utf8
+                    )
+                    .trimmingCharacters(in: .whitespacesAndNewlines)))
+            let state = try unsafe #require(drmModeGetConnectorCurrent(fd, connector))
+            defer { unsafe drmModeFreeConnector(state) }
+            let encoder = try unsafe #require(
+                drmModeGetEncoder(fd, state.pointee.encoder_id))
+            defer { unsafe drmModeFreeEncoder(encoder) }
+            // DRM_IOCTL_NVIDIA_GET_CRTC_CRC32_V2: the pipeline's number, then
+            // a checksum and whether it is one for the blended planes, the
+            // raster and the link.
+            let request = UInt(3 << 30 | 28 << 16 | 0x64 << 8 | 0x4c)
+            var words = [UInt32](repeating: 0, count: 7)
+            words[0] = unsafe encoder.pointee.crtc_id
+            let read = words.withUnsafeMutableBytes {
+                unsafe ioctl(fd, request, $0.baseAddress!)
+            }
+            return read == 0 && words[2] & 0xff != 0 ? words[1] : nil
         }
 
         /// The names of the connectors with a display plugged in.

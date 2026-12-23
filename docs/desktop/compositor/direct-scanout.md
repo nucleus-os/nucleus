@@ -9,15 +9,25 @@ explicitly synchronized RGB surface on the display's own GPU. The
 [rendering pipeline](../../graphics/rendering-pipeline-plan.md#phase-11--assign-visible-content-to-hardware-planes)
 adds further planes.
 
-**Storage eligibility.** On `nvidia-drm` or when the display driver
-cannot be identified, omit scanout feedback, close the spare acquire
-fence without creating a client framebuffer and compose through the
-compositor's own GBM storage. The decision reports
-`surface:unverifiedStorage`. This includes SDK windows. KMS acceptance,
-the GEM object class and the layout cannot distinguish the affected
-allocations. Reopen promotion only with a reliable kernel guarantee or
-per-buffer check and the [physical controls](compositor-hardware-qualification.md#scanout-allocation-and-color).
-Other drivers retain their normal plane checks.
+**Storage eligibility.** NVIDIA's display hardware reads a framebuffer
+from one physical block of video memory, and `nvidia-drm` makes one of
+scattered memory all the same. KMS acceptance, the GEM object class and
+the layout do not tell the two apart.
+[`NvidiaDisplayMemory`](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/NvidiaDisplayMemory.swift)
+does: the driver's resource manager maps only unscattered video memory
+through a context DMA, and answers an unprivileged process. Each buffer is
+asked about once, at its first attachment, since memory never moves. A
+buffer the display cannot read is composed, and the decision reports
+`surface:unreadableStorage`.
+
+The requests are the driver's own and not a published interface. When a
+display device opens, the check first answers for a block and for scattered
+memory of its own. If either answer is wrong or missing, or the display
+driver cannot be identified, the output omits scanout feedback and composes
+every client, and the decision reports `surface:unverifiedStorage`.
+Other drivers retain their normal plane checks. The
+[physical record](compositor-hardware-qualification.md#linux-storage-investigation)
+holds the measurements.
 
 A [frame copy](../screen-recording-plan.md#phase-1--frame-copies-that-cost-the-compositor-no-main-thread-work)
 keeps direct scanout active and uses a separate GPU submission. This

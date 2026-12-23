@@ -29,20 +29,44 @@ internal import Renderer
 internal import RendererVulkan
 import Tracy
 
-/// Applies to imported storage only. The compositor allocates its own
-/// primary buffers with GBM scanout usage. NVIDIA's DRM PRIME import and
-/// framebuffer creation accept memory without proving physical contiguity.
-/// Even the GEM object type does not distinguish safe allocations.
-enum ClientScanoutPolicy: Equatable {
+/// Whether a display device's driver can be trusted with memory a client
+/// allocated. The compositor allocates its own primary buffers with GBM
+/// scanout usage.
+enum ClientScanoutPolicy: Sendable {
+    /// The driver refuses a framebuffer its display cannot read.
     case supported
+    /// The driver takes any memory, so each buffer is asked about first.
+    case checked(NvidiaDisplayMemory)
+    /// Nothing tells which buffers the display can read.
     case unverifiedStorage
 
-    init(driver: String?) {
-        guard let driver, !driver.isEmpty, driver != "nvidia-drm" else {
-            self = .unverifiedStorage
-            return
+    /// The policy for `driver`; `displayMemory` opens NVIDIA's check.
+    init(driver: String?, displayMemory: () -> NvidiaDisplayMemory?) {
+        switch driver {
+        case nil, "": self = .unverifiedStorage
+        case "nvidia-drm": self = displayMemory().map(Self.checked) ?? .unverifiedStorage
+        default: self = .supported
         }
-        self = .supported
+    }
+
+    /// Whether any client's buffer can reach the display.
+    var takesClientBuffers: Bool {
+        if case .unverifiedStorage = self { return false }
+        return true
+    }
+
+    /// Whether the display can read the memory behind each of `descriptors`,
+    /// imported through `table`.
+    func reads(_ descriptors: some Sequence<Int32>, through table: GemHandleTable) -> Bool {
+        switch self {
+        case .supported: true
+        case .unverifiedStorage: false
+        case .checked(let memory):
+            descriptors.allSatisfy { descriptor in
+                guard let handle = try? table.importHandle(fd: descriptor) else { return false }
+                return withExtendedLifetime(handle) { memory.isReadable(handle.value) }
+            }
+        }
     }
 }
 
@@ -53,8 +77,8 @@ struct DisplayDriverPolicy {
     let storage: ClientScanoutPolicy
     let allowsPlaneConversion: Bool
 
-    init(driver: String?) {
-        storage = ClientScanoutPolicy(driver: driver)
+    init(driver: String?, displayMemory: () -> NvidiaDisplayMemory? = { nil }) {
+        storage = ClientScanoutPolicy(driver: driver, displayMemory: displayMemory)
         // A visible green cast accompanied NVIDIA plane conversion on an
         // sRGB profile. Require independent panel evidence before reuse.
         allowsPlaneConversion = driver?.isEmpty == false && driver != "nvidia-drm"
@@ -71,7 +95,9 @@ struct DisplayDriverPolicy {
             self.init(driver: nil)
             return
         }
-        unsafe self.init(driver: String(validatingCString: name))
+        unsafe self.init(
+            driver: String(validatingCString: name),
+            displayMemory: { NvidiaDisplayMemory(display: display) })
     }
 }
 
@@ -237,6 +263,11 @@ final class ClientFramebuffer: Sendable {
                 }
             }
         }
+    }
+
+    /// Whether the display behind `policy` can read the buffer's memory.
+    func isReadable(under policy: ClientScanoutPolicy) -> Bool {
+        policy.reads(dupedFds, through: gemTable)
     }
 
     /// How many times a display asked the device for the framebuffer.

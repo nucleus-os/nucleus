@@ -302,13 +302,37 @@ plane conversion. Treat storage and conversion as independent gates.
 NVIDIA's [scanout allocator](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/src/nvidia-modeset/kapi/src/nvkms-kapi.c#L821-L838)
 requests contiguous video memory. Its [surface validation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/src/nvidia-modeset/src/nvkms-surface.c#L369-L428)
 checks size and address space. An [independent report](https://forums.developer.nvidia.com/t/295314/27)
-measured scattered memory. Placement here remains unmeasured.
+measured scattered memory.
 The [object query](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nv_drm_common_ioctl.h#L331-L342)
 returns only the GEM class. The [framebuffer check](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nvidia-drm-fb.c#L158-L170)
-tests video memory residency. Neither establishes contiguity. Reopen imported
-scanout with a reliable kernel guarantee or verifiable per-object check
-and the physical controls above. Reopen plane conversion with verified
-neutral ramps and primaries across the same profile and transitions.
+tests video memory residency. Neither establishes contiguity.
+
+On December 23 the driver's privileged physical address query, run as
+root on the RTX 4090, measured the placement of 3840 × 2160 XR24 buffers
+in the same modifier:
+
+| Buffer | Blocks of video memory |
+| --- | --- |
+| Vulkan image exported by the application | 11 |
+| GBM, rendering | 2 |
+| GBM, rendering and scanout | 1 |
+| Window buffers of NVIDIA's EGL and Vulkan, with and without a scanout tranche | 1 |
+
+The unprivileged [context DMA check](direct-scanout.md) refused the first
+two and took the third. The driver can scatter a window's buffers when no
+block is free, and some applications export their own images, so the check
+stays per buffer.
+
+A fullscreen Nucleus window then scanned out directly on the 4K 120 Hz
+HDMI display (`aWindowsBuffersReachTheScreenUnchanged`). It drew two
+pictures in turn. Over 276 counted frames, the display controller's
+checksum of what it sent, read ten times, was one picture's or the other's.
+Scattered memory was not put on the display again, so nothing here shows
+that the checksum catches it.
+
+This display is wide gamut, so an sRGB window still needs conversion
+and is composed. Reopen plane conversion with verified neutral ramps and
+primaries across the same profile and transitions.
 
 ### NVIDIA plane color qualification
 

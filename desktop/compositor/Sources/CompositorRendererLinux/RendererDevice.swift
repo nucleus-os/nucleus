@@ -219,12 +219,12 @@ struct ScanoutDevice: Sendable {
     let allocation: ScanoutAllocation
     /// Its buffer handles.
     let gemHandles: GemHandleTable
-    /// Whether its driver is known to take memory that a client allocated.
+    /// Which memory that a client allocated its driver can be trusted with.
     let clientStorage: ClientScanoutPolicy
 
     /// Whether it scans clients' buffers out: it is the renderer's GPU's own
-    /// display device, and its driver is known to take a client's memory.
-    var scansOutClients: Bool { !allocation.crossesDevices && clientStorage == .supported }
+    /// display device, and it can tell whether it reads a client's memory.
+    var scansOutClients: Bool { !allocation.crossesDevices && clientStorage.takesClientBuffers }
 }
 
 /// A display device's primary node, open for the session.

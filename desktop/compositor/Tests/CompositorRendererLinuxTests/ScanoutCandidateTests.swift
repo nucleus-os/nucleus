@@ -52,15 +52,16 @@ import Testing
         return formats
     }
 
-    @Test func unverifiedClientCannotPromoteEvenWithAMatchingOpaqueFramebuffer() {
+    @Test(arguments: [DirectScanoutBlock.unverifiedStorage, .unreadableStorage])
+    func memoryTheDisplayMayNotReadStaysOffAMatchingPlane(_ storage: DirectScanoutBlock) {
         let decision = Self.candidate().evaluate(
-            primaryPlaneFormats: Self.planeFormats(), storage: .unverifiedStorage)
-        #expect(decision == .blockedSurface(.unverifiedStorage))
+            primaryPlaneFormats: Self.planeFormats(), storage: storage)
+        #expect(decision == .blockedSurface(storage))
     }
 
     @Test func eligibleWhenUnblockedAndMatching() {
         let decision = Self.candidate().evaluate(
-            primaryPlaneFormats: Self.planeFormats(), storage: .supported)
+            primaryPlaneFormats: Self.planeFormats())
         #expect(decision == .eligible(rootClientSurfaceID: 42))
         #expect(decision.isEligible)
         #expect(decision.reason == "eligible")
@@ -87,7 +88,7 @@ import Testing
         var inputs = OutputScanoutFacts()
         inputs.sessionLocked = true
         let decision = Self.candidate(inputs: inputs, surface: nil)
-            .evaluate(primaryPlaneFormats: Self.planeFormats(), storage: .supported)
+            .evaluate(primaryPlaneFormats: Self.planeFormats())
         #expect(decision == .blockedOutput(.sessionLocked))
         #expect(!decision.isEligible)
     }
@@ -96,13 +97,13 @@ import Testing
         var inputs = OutputScanoutFacts()
         inputs.layerShellActiveOnOutput = true
         let decision = Self.candidate(inputs: inputs).evaluate(
-            primaryPlaneFormats: Self.planeFormats(), storage: .supported)
+            primaryPlaneFormats: Self.planeFormats())
         #expect(decision == .blockedOutput(.layerShell))
     }
 
     @Test func missingDmabufBlocksSurface() {
         let decision = Self.candidate(surface: nil).evaluate(
-            primaryPlaneFormats: Self.planeFormats(), storage: .supported)
+            primaryPlaneFormats: Self.planeFormats())
         #expect(decision == .blockedSurface(.missingDmabuf))
     }
 
@@ -110,7 +111,7 @@ import Testing
         var surface = Self.defaultSurface()
         surface.remapsBuffer = true
         let decision = Self.candidate(surface: surface).evaluate(
-            primaryPlaneFormats: Self.planeFormats(), storage: .supported)
+            primaryPlaneFormats: Self.planeFormats())
         #expect(decision == .blockedSurface(.bufferRemapped))
     }
 
@@ -118,7 +119,7 @@ import Testing
         // The plane advertises the format but not this buffer's modifier.
         var formats = FormatSet()
         formats.add(drmFormatXRGB8888, 0xDEAD_BEEF)
-        let decision = Self.candidate().evaluate(primaryPlaneFormats: formats, storage: .supported)
+        let decision = Self.candidate().evaluate(primaryPlaneFormats: formats)
         #expect(decision == .blockedSurface(.modifierUnsupported))
     }
 
@@ -127,7 +128,7 @@ import Testing
         surface.currentWidth = 1280
         surface.currentHeight = 720
         let decision = Self.candidate(surface: surface).evaluate(
-            primaryPlaneFormats: Self.planeFormats(), storage: .supported)
+            primaryPlaneFormats: Self.planeFormats())
         #expect(decision == .blockedSurface(.surfaceSizeMismatch))
     }
 }

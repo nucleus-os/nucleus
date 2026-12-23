@@ -39,7 +39,10 @@ enum DirectScanoutBlock: Sendable, Equatable {
     case missingDmabuf
     case formatNotOpaque
     case modifierUnsupported
+    /// Nothing tells whether the display can read a client's memory.
     case unverifiedStorage
+    /// The display cannot read this buffer's memory.
+    case unreadableStorage
 }
 
 /// Direct-scanout eligibility outcome. `.eligible` means the root surface passes
@@ -125,12 +128,13 @@ enum ScanoutEligibility: Sendable, Equatable {
 
 extension ScanoutCandidate {
     /// Run the output gate then the per-surface eligibility check against the
-    /// output's primary-plane format set.
-    func evaluate(primaryPlaneFormats: FormatSet, storage: ClientScanoutPolicy)
+    /// output's primary-plane format set. `storage` is what keeps the
+    /// buffer's memory off the display, if anything does.
+    func evaluate(primaryPlaneFormats: FormatSet, storage: DirectScanoutBlock? = nil)
         -> ScanoutEligibility
     {
         if let blocked { return .blockedOutput(blocked) }
-        guard storage == .supported else { return .blockedSurface(.unverifiedStorage) }
+        if let storage { return .blockedSurface(storage) }
         switch evaluateDirectScanout(
             candidate: candidate, surface: surface, primaryPlaneFormats: primaryPlaneFormats)
         {

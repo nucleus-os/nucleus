@@ -11,7 +11,9 @@
 // window draws once and goes idle until a task adds the reporting view, named
 // `late`, after printing `adding late view`. With `--list` it shows a list of
 // 10,000 rows and reports each time it comes to rest. With `--spring` a click
-// starts a spring and then stops the application for half a second.
+// starts a spring and then stops the application for half a second. With
+// `--two-pictures` it goes fullscreen and draws two pictures in turn, one each
+// frame.
 
 import Foundation
 import Nucleus
@@ -24,6 +26,8 @@ struct LinuxHostFixtureApp: App {
                 FrameResponseView()
             } else if CommandLine.arguments.contains("--spring") {
                 SpringView()
+            } else if CommandLine.arguments.contains("--two-pictures") {
+                TwoPicturesView()
             } else if CommandLine.arguments.contains("--list") {
                 ScrollingList(options: .init(arguments: CommandLine.arguments))
             } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_LATE_VIEW"] != nil {
@@ -70,6 +74,32 @@ private final class FrameResponseView: View {
         } else {
             context.fill(bounds, with: .color(color))
         }
+    }
+}
+
+/// Two pictures in turn, one each frame, so every buffer the window rotates
+/// is drawn and shown and the display shows no third picture. They differ in
+/// one small block by one step of gray, which nobody watching sees.
+@MainActor
+private final class TwoPicturesView: View {
+    private let block = View()
+    private var isSecond = false
+    private var frames = 0
+
+    override init() {
+        super.init()
+        backgroundColor = Color(0.10, 0.11, 0.13, 1)
+        addSubview(block)
+        block.frame = Rect(x: 40, y: 40, width: 16, height: 16)
+        requestFrames { [weak self] _ in self?.turn() }
+    }
+
+    private func turn() {
+        frames += 1
+        if frames == 30 { window?.toggleFullScreen() }
+        isSecond.toggle()
+        let gray: Float = isSecond ? 0.164 : 0.16
+        block.backgroundColor = Color(gray, gray, gray, 1)
     }
 }
 
