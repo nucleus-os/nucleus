@@ -11,6 +11,7 @@ package final class NucleusSurfaceUse {
     package let releasePoint: UInt64
     package private(set) var submission: WaylandCommitOutcome?
     package private(set) var feedback: Feedback?
+    package var onFeedback: ((Feedback) -> Void)?
     package private(set) var release: Release?
     private var releaseReceived = false
 
@@ -29,7 +30,11 @@ package final class NucleusSurfaceUse {
     }
 
     package func finishFeedback(_ outcome: Feedback) {
-        if feedback == nil { feedback = outcome }
+        guard feedback == nil else { return }
+        feedback = outcome
+        let notify = onFeedback
+        onFeedback = nil
+        notify?(outcome)
     }
 
     /// Only the first notice for this attachment may import a release fence.

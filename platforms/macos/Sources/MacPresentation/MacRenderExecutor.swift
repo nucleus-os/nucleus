@@ -11,6 +11,7 @@ final class MacRenderExecutor: Sendable {
     enum Command: Sendable {
         case configure(MacAttachment)
         case arm(UInt64)
+        case retryLaunch(UInt64, UInt64)
         case detach(UInt64)
         case publish(UInt64, ScenePublication, [UInt64], Float)
         case dropBaseline
@@ -124,11 +125,13 @@ final class MacRenderExecutor: Sendable {
         while !session.stopping {
             autoreleasepool {
                 session.drain()
+                core.pollCaptureWork()
                 if core.gpu.hasRetiredClientImages { core.releaseRetiredGpuResources() }
                 if !session.stopping {
                     // Retirement can outlive the last visible window.
-                    CFRunLoopRunInMode(
-                        .defaultMode, core.gpu.hasRetiredClientImages ? 0.01 : 86400, true)
+                    let retirement = core.gpu.hasRetiredClientImages ? 0.01 : 86400
+                    let capture = core.capturePollDelay.map { Double($0) / 1e9 }
+                    CFRunLoopRunInMode(.defaultMode, min(retirement, capture ?? retirement), true)
                 }
             }
         }
@@ -168,6 +171,8 @@ final class MacRenderExecutor: Sendable {
                     outputs[id] = output
                     output.configure(attachment, publication: publication)
                 case .arm(let id): outputs[id]?.arm()
+                case .retryLaunch(let id, let generation):
+                    outputs[id]?.retryLaunch(generation)
                 case .detach(let id):
                     outputs.removeValue(forKey: id)?.invalidate()
                     core.detachOutputGeometry(outputID: id)

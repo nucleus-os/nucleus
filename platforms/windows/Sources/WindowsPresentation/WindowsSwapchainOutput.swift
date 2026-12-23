@@ -13,6 +13,7 @@ final class WindowsSwapchainOutput<Swapchain: WindowsSwapchain>: PresentationBac
     var sampling = false
     var published = false
     var drawn = false
+    var launchCheck: DesktopLaunchCheck?
     var requested = false
     var retry = false
     var lastSubmission: UInt64 = 0

@@ -1242,6 +1242,24 @@ Recheck these observations when the draw vocabulary or driver changes.
 
 ### Presentation clocks
 
+A checked desktop launch binds a [receipt](../../backends/skia/Sources/Renderer/render/DesktopLaunchCheck.swift)
+to each candidate submission. The first confirmed presentation wins.
+Discarded submissions drop their own copies. Linux resolves the receipt from
+the attached buffer's Wayland presentation feedback. macOS requires a
+presented drawable with a positive presentation time on the current layer.
+For a static scene the display link retries dropped launch drawables
+within the first eight submissions.
+Windows presents before showing its window, then flushes desktop composition
+on a worker and checks the window generation and visibility. This confirms
+the composition boundary on Windows without identifying a scanout time.
+
+A capture copies the application's own frame in the same submission.
+The render owner polls readback even when animation stops. A worker writes
+premultiplied BGRA pixels into the launch directory. The host publishes
+the result atomically after both the copy and presentation succeed, in
+either order. A launch without capture requires only presentation. The
+CLI converts the rows to PNG and owns the directory's lifetime.
+
 Linux delivers surface ticks directly to rendering. macOS runs a
 `CAMetalDisplayLink` per visible window on one [Metal thread](../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift). Android binds
 [Choreographer and the render wake descriptor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidRenderLoop.kt)

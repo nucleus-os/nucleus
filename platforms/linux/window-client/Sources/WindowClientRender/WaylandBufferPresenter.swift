@@ -182,6 +182,7 @@ import WaylandProtocolTypes
     private let gbm: GbmDevice
     private let drmDevice: DrmDeviceLifetime
     private let commitTimer: WaylandRenderProxy<WpCommitTimerV1Client>?
+    var launchCheck: DesktopLaunchCheck?
     private let releaseWake: any AsyncRenderWakeSink
     private let endpoint: WaylandRenderEndpoint
     private let surfaceColor: WaylandRenderProxy<WpColorManagementSurfaceV1Client>?
@@ -390,6 +391,14 @@ import WaylandProtocolTypes
         let image = frame.buffer.image
         let use = NucleusSurfaceUse(
             bufferID: frame.buffer.buffer.identity, releasePoint: release.point)
+        if let check = launchCheck {
+            launchCheck = nil
+            use.onFeedback = { [permit = frame.permit] outcome in
+                if outcome == .presented && permit.current {
+                    check.resolve()
+                }
+            }
+        }
         do {
             guard let target else { throw WaylandProxyError.staleSurface }
             try frameClock.commit(

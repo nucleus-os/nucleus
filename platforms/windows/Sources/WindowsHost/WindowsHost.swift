@@ -105,7 +105,10 @@ import WinSDK
                 return
             }
             for controller in Array(controllers.values) {
-                if replies.drawn.contains(controller.outputID) { controller.show() }
+                if replies.drawn.contains(controller.outputID) {
+                    controller.show()
+                    replies.afterShow[controller.outputID]?()
+                }
                 if let tick = replies.ticks[controller.outputID] { controller.renderFrame(tick) }
             }
             services.publish()

@@ -65,6 +65,10 @@ import Tracy
     // walk is parameterized by), keyed by output id. The backend registers each
     // output's geometry via `attachOutputGeometry`; `recordFrame` looks it up.
     var outputTargets: [UInt64: RenderTarget] = [:]
+    #if os(Linux) || os(macOS) || os(Windows)
+    lazy var launchCheck = DesktopLaunch.requested()
+    var launchCopyID = UInt64.max
+    #endif
     /// Each output's display color and the depth of its buffers, which the
     /// backend sets; with its adjustment, what its final pass converts its
     /// composition with. An output without one presents its composition as it

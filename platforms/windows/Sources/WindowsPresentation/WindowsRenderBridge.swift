@@ -54,6 +54,8 @@ package struct WindowsReplies: Sendable {
     package var retired: Set<UInt64> = []
     /// Windows whose first frame the display has accepted.
     package var drawn: Set<UInt64> = []
+    /// Run once after the UI makes the submitted window visible.
+    package var afterShow: [UInt64: @Sendable () -> Void] = [:]
     package var stopped = false
     var settled: UInt64?
     /// The device windows composite on, when it changed.
@@ -234,8 +236,11 @@ struct WindowsBatch: Sendable {
     }
 
     /// The display accepted the first frame of an output.
-    func drew(_ id: UInt64) {
-        _ = state.withLock { $0.replies.drawn.insert(id) }
+    func drew(_ id: UInt64, afterShow: (@Sendable () -> Void)? = nil) {
+        state.withLock {
+            $0.replies.drawn.insert(id)
+            $0.replies.afterShow[id] = afterShow
+        }
         deliver()
     }
 

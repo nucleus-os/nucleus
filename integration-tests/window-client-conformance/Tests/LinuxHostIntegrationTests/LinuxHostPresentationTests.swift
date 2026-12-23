@@ -1,6 +1,7 @@
 internal import DmaBufLayout
 import NucleusGraphics
 #if os(Linux)
+import Foundation
 import Glibc
 import CompositorRenderRuntime
 import CompositorServer
@@ -400,6 +401,35 @@ struct LinuxHostPresentationTests {
         app.terminate()
         app.run(until: { app.exitStatus != nil }) {}
         try expectCleanExit(app, app.finish())
+    }
+
+    /// Read the application's copy independently of compositor capture.
+    @Test func gpuDRM_launchCheckCapturesThePresentedWindow() throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: directory) }
+        let result = directory.appendingPathComponent("result")
+        let app = try LaunchedApp(
+            test: self,
+            environment: [
+                "NUCLEUS_LAUNCH_DIRECTORY=\(directory.path)", "NUCLEUS_LAUNCH_CAPTURE=1",
+            ])
+        app.run(until: { files.fileExists(atPath: result.path) }) { app.serve() }
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        try expectCleanExit(app, app.finish())
+        let report = try String(contentsOf: result, encoding: .utf8)
+        try #require(report == "presented")
+        let data = try Data(contentsOf: directory.appendingPathComponent("bgra"))
+        let end = try #require(data.firstIndex(of: 10))
+        let size = String(decoding: data[..<end], as: UTF8.self)
+            .split(separator: " ").compactMap { Int($0) }
+        try #require(size.count == 2 && size[0] > 0 && size[1] > 0)
+        try #require(data.count - end - 1 == size[0] * size[1] * 4)
+        let offset = end + 1 + 4 * (size[0] * (3 * size[1] / 4) + size[0] / 2)
+        let background = data[offset..<(offset + 4)].map(Int.init)
+        #expect(zip(background, [77, 51, 26, 255]).allSatisfy { abs($0 - $1) <= 3 })
     }
 
     /// The application's window reaches its output's pixels at scale 1.5:

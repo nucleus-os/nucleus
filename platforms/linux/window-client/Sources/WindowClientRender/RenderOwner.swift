@@ -109,9 +109,13 @@ final class RenderMailbox: AsyncRenderWakeSink {
         wake.signal()
     }
 
-    func next() -> [RenderCommand]? {
+    func next(pollAfter delay: UInt64? = nil) -> [RenderCommand]? {
         state.withLock { $0.executing = 0 }
-        wake.wait()
+        if let delay {
+            if wake.wait(timeout: .now() + .nanoseconds(Int(delay))) == .timedOut { return [] }
+        } else {
+            wake.wait()
+        }
         return state.withLock {
             if $0.stopped { return nil }
             $0.executing = $0.messages.count
@@ -223,7 +227,7 @@ private final class RenderOwner {
 
     func run() {
         Trace.setThreadName("client-render")
-        while let batch = mailbox.next() {
+        while let batch = mailbox.next(pollAfter: core.capturePollDelay) {
             precondition(pthread_equal(thread, pthread_self()) != 0)
             for command in batch { consume(command) }
             for frame in pending.values.sorted(by: {
@@ -233,6 +237,7 @@ private final class RenderOwner {
             }) {
                 Trace.zone("window-client.renderer.frame", color: Trace.Color.green) { draw(frame) }
             }
+            core.pollCaptureWork()
             core.releaseRetiredGpuResources()
             if outputs.values.contains(where: \.failed) { mailbox.report(.lost); break }
         }
@@ -351,6 +356,13 @@ private final class RenderOwner {
         presenter.frameClock.input = frame.input
         guard presenter.isReadyToPresent(id) else { pending[id] = frame; return }
         observe?(.recording(publication.scene.revision))
+        if presenter.launchCheck == nil {
+            presenter.launchCheck = core.beginLaunchCheck(outputID: id)
+        }
+        if frame.routes.presentation == nil, let check = presenter.launchCheck {
+            presenter.launchCheck = nil
+            check.resolve("The Wayland compositor does not provide wp_presentation feedback.")
+        }
         if core.renderReady(backend: presenter, adopted: publication) {
             submitted[id] = publication.scene.revision
             observe?(.retiring(publication.scene.revision))

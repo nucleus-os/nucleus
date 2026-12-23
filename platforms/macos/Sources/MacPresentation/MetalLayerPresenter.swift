@@ -26,6 +26,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     private var offered: (any CAMetalDrawable)?
     private var acquired: (any CAMetalDrawable)?
     private var pendingInput: [UInt64] = []
+    private var launchCheck: DesktopLaunchCheck?
     private let latency = Lock(InputLatencyLog())
 
     init(core: RenderCore<MetalRenderGPU>, outputID: UInt64) {
@@ -35,6 +36,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
 
     func invalidate() {
         precondition(Thread.current === owner)
+        launchCheck = nil
         link?.invalidate()
         link = nil
         previous = nil
@@ -66,6 +68,12 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
 
     func arm() {
         requested = true
+        link?.isPaused = false
+    }
+
+    func retryLaunch(_ generation: UInt64) {
+        guard attachment?.generation == generation, core.needsLaunchCheck else { return }
+        dirty = true
         link?.isPaused = false
     }
 
@@ -111,6 +119,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         if let observe = output.gate.observe, output.gate.usage.submitted == 0 {
             observe(.recording)
         }
+        if launchCheck == nil { launchCheck = core.beginLaunchCheck(outputID: outputID) }
         let submitted = core.renderReady(backend: self, adopted: scene)
         if dirty && (submitted || core.everyOutputShows(revision)) {
             dirty = false
@@ -157,11 +166,25 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         }
         let input = pendingInput
         pendingInput.removeAll()
-        if !input.isEmpty {
+        let check = launchCheck
+        launchCheck = nil
+        if !input.isEmpty || check != nil {
             drawable.addPresentedHandler {
-                [latency, gate = attachment.output.gate, generation = attachment.generation]
+                [latency, output = attachment.output, generation = attachment.generation]
                 drawable in
-                guard gate.accepts(generation), drawable.presentedTime > 0 else { return }
+                guard output.gate.accepts(generation) else { return }
+                guard drawable.presentedTime > 0 else {
+                    if let check {
+                        if serial < 8 {
+                            output.retryLaunch(generation)
+                        } else {
+                            check.resolve("Metal discarded the launch drawables.")
+                        }
+                    }
+                    return
+                }
+                check?.resolve()
+                guard !input.isEmpty else { return }
                 latency.withLock {
                     $0.presented(
                         input, atNanoseconds: FrameTarget.nanoseconds(drawable.presentedTime))

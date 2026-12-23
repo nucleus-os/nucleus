@@ -1,4 +1,5 @@
 #if os(Windows)
+import Dispatch
 import NucleusDiagnostics
 import NucleusPresentation
 import NucleusRendering
@@ -156,11 +157,15 @@ import WindowsImages
                     if animated || output.retry { target = tick }
                 }
                 if let target, let latest, bridge.current(id, window.generation) {
-                    draw(output, publication: latest, target: target)
+                    draw(output, publication: latest, target: target, window: size.window)
                 }
                 if output.requested || output.retry || animated {
                     deadline = min(deadline ?? .max, output.next)
                 }
+            }
+            core.pollCaptureWork()
+            if let delay = core.capturePollDelay {
+                deadline = min(deadline ?? .max, WindowsTime.nanoseconds() + delay)
             }
             core.releaseRetiredGpuResources()
             reportGpuTime()
@@ -237,7 +242,7 @@ import WindowsImages
 
     private func draw(
         _ output: WindowsSwapchainOutput<Device.Swapchain>, publication: ScenePublication,
-        target: FrameTarget
+        target: FrameTarget, window: UInt
     ) {
         let sample = publication.scene.samplingAnimations(at: target.presentationNanoseconds)
         let frame = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? publication
@@ -247,12 +252,36 @@ import WindowsImages
         var outcome = OutputRenderOutcome.failed(.unavailable)
         bridge.probe.beforeRecording?()
         if bridge.probe.losesDevice?() == true { unsafe core.gpu.graphiteContext.loseDevice() }
+        if !output.drawn && output.launchCheck == nil {
+            output.launchCheck = core.beginLaunchCheck(outputID: output.id)
+        }
         core.renderReady(backend: output, adopted: frame) { outcome = $0.outcome }
         if outcome == .submitted {
             output.lastSubmission = target.presentationNanoseconds
             if !output.drawn {
                 output.drawn = true
-                bridge.drew(output.id)
+                let id = output.id
+                if let check = output.launchCheck {
+                    output.launchCheck = nil
+                    // Present runs while the HWND is still hidden. Flush
+                    // pending composition after ShowWindow, off both owners.
+                    bridge.drew(id) { [bridge, generation = output.generation] in
+                        DispatchQueue.global().async {
+                            guard bridge.current(id, generation),
+                                DwmFlush() >= 0,
+                                bridge.current(id, generation),
+                                unsafe IsWindowVisible(HWND(bitPattern: window)),
+                                unsafe !IsIconic(HWND(bitPattern: window))
+                            else {
+                                check.resolve("Windows could not confirm a visible presentation.")
+                                return
+                            }
+                            check.resolve()
+                        }
+                    }
+                } else {
+                    bridge.drew(id)
+                }
             }
             bridge.probe.accepted?(
                 frame.scene.revision, target.presentationNanoseconds, sample != nil)

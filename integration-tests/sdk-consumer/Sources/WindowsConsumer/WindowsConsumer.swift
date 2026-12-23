@@ -1,5 +1,6 @@
 #if os(Windows)
 import Dispatch
+import Foundation
 import Nucleus
 import NucleusGPUView
 import WinSDK
@@ -92,11 +93,36 @@ enum WindowsConsumer {
         } else {
             graphics = .automatic()
         }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString)
+        try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func set(_ key: String, _ value: String) {
+            let installed = key.withCString(encodedAs: UTF16.self) { name in
+                value.withCString(encodedAs: UTF16.self) { SetEnvironmentVariableW(name, $0) }
+            }
+            precondition(installed)
+        }
+        set("NUCLEUS_LAUNCH_DIRECTORY", directory.path)
+        set("NUCLEUS_LAUNCH_CAPTURE", "1")
         let presented = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
             while true {
                 let window = title.withCString(encodedAs: UTF16.self) { FindWindowW(nil, $0) }
                 if let window, IsWindowVisible(window) {
+                    let result = directory.appendingPathComponent("result")
+                    guard FileManager.default.fileExists(atPath: result.path) else {
+                        Sleep(20)
+                        continue
+                    }
+                    let report = try! String(contentsOf: result, encoding: .utf8)
+                    precondition(report == "presented", report)
+                    let data = try! Data(contentsOf: directory.appendingPathComponent("bgra"))
+                    let end = data.firstIndex(of: 10)!
+                    let size = String(decoding: data[..<end], as: UTF8.self)
+                        .split(separator: " ").compactMap { Int($0) }
+                    precondition(size.count == 2 && size[0] > 0 && size[1] > 0)
+                    precondition(data.count - end - 1 == size[0] * size[1] * 4)
                     precondition(Content.settled.wait(timeout: .now() + 30) == .success)
                     presented.signal()
                     precondition(PostMessageW(window, UINT(WM_CLOSE), 0, 0))

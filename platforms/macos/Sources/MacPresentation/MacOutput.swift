@@ -120,6 +120,10 @@ final class MacOutput: MacWindowOutput {
         if visible && !detached { executor.send(.arm(id)) }
     }
 
+    nonisolated func retryLaunch(_ generation: UInt64) {
+        executor.send(.retryLaunch(id, generation))
+    }
+
     func deliver() {
         guard let target = gate.take(), !detached, visible else { return }
         awaitingPublication = target
