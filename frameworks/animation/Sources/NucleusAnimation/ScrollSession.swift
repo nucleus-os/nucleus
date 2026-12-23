@@ -77,7 +77,19 @@ package final class ScrollSession: Sendable {
         static let anywhere = -Double.infinity...Double.infinity
     }
 
-    private let storage: Lock<Storage>
+    /// The SDK's package optimization reads a class's stored properties from
+    /// the modules that use it. They do not see the lock's module, so the
+    /// property names a type of this one.
+    private final class Guarded: Sendable {
+        private let lock: Lock<Storage>
+        init(_ storage: Storage) { lock = Lock(storage) }
+
+        func withLock<Result>(_ body: (inout Storage) -> Result) -> Result {
+            lock.withLock { body(&$0) }
+        }
+    }
+
+    private let storage: Guarded
     private let wake: @Sendable () -> Void
 
     /// Take over `scroll`, which fingers hold. `wake` asks the UI to take in
@@ -85,7 +97,7 @@ package final class ScrollSession: Sendable {
     package init(
         _ scroll: ScrollState, releases: Bool = true, wake: @escaping @Sendable () -> Void = {}
     ) {
-        storage = Lock(Storage(scroll: scroll, releases: releases))
+        storage = Guarded(Storage(scroll: scroll, releases: releases))
         self.wake = wake
     }
 
