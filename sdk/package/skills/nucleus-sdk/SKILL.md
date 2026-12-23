@@ -255,13 +255,16 @@ can indicate variable refresh or missing feedback. Do not add a display timer.
 ### GPUView
 
 Start here for content your app draws itself. Depend on the
-`NucleusGPUView` product, which includes `Nucleus` and `NucleusGPU`. It opens
+`NucleusGPUView` product, which includes `Nucleus` and `NucleusGPU`. A file
+that declares views imports `Nucleus` too. One that only draws leaves it out, so
+its own types may share names with the UI toolkit's. The view opens
 the window's device, prepares on a worker, reuses images, follows the view's
 size and asks for no frames while hidden or at rest. The same view code runs
 on Linux, macOS, Windows, Android and the Web. Only the shaders differ.
 
 ```swift
 import Foundation
+import Nucleus
 import NucleusGPUView
 
 @MainActor
@@ -287,11 +290,15 @@ final class DiscView: View {
 }
 ```
 
-- Keep `GPUView` as a child and handle input in its parent.
-- `DiscRenderer` conforms to `GPUViewRenderer`. Declare a struct that holds
-  pipelines or buffers `~Copyable`. `makeTargets` creates what one image
-  needs, such as uniforms and depth. Return a class if it holds resources.
-  `draw` records one frame whose last pass draws `output`.
+- Keep `GPUView` as a child and handle input in its parent. To find the pixel
+  under the pointer, scale the location by `viewport.pixelSize` over `bounds`.
+- `DiscRenderer` conforms to `GPUViewRenderer`. Make it a `final class`. It
+  needs no `Sendable`, and may hold ordinary mutable classes. A struct that
+  holds pipelines or buffers must be `~Copyable`. Its initializer must create
+  everything that can throw in local variables, then set every property.
+- `makeTargets` creates what one image needs, such as uniforms and depth.
+  Return a class if it holds resources. `draw` records one frame whose last
+  pass draws `output`.
 - `update` returns the values to draw and whether to continue. After
   `continues: false` the view rests until `setNeedsDraw()` or a new size.
   `elapsed` is zero after a rest and is not clamped after a stall.

@@ -41,7 +41,7 @@ private struct RejectedLayerTree: Error {}
 @MainActor
 final class GPUViewTestWindow {
     private let renderer: any GPUViewTestRenderer
-    private let window: NucleusGPUView.Window
+    private let window: Window
     private let scene: WindowScene
     let view: GPUView<FillRenderer>
 

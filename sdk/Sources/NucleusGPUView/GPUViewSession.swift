@@ -17,7 +17,7 @@ struct PreparedGPUView<Renderer: ~Copyable>: ~Copyable {
 @concurrent
 func prepareGPUView<Renderer: ~Copyable>(
     target: GPUViewTarget, shaders: GPUViewShaders,
-    prepare: @Sendable (inout GPUViewDevice) throws -> sending Renderer
+    prepare: @Sendable (inout sending GPUViewDevice) throws -> sending Renderer
 ) async throws -> sending PreparedGPUView<Renderer> {
     var device = try openDevice(for: target, shaders: shaders)
     // Building pipelines takes longest, and the view may have left by now.
@@ -62,14 +62,15 @@ final class DeviceViewSession<Renderer: GPUViewRenderer & ~Copyable>: GPUViewSes
 
     var canBeginFrame: Bool { device.canBeginFrameWithoutWaiting }
 
-    func makeImage(size: GPUViewSize) throws -> Image {
+    func makeImage(size: ExternalImageView.PixelSize) throws -> Image {
         let texture = try device.makeLentTexture(
             TextureDescriptor(
                 "GPUView", width: size.width, height: size.height, format: .gpuViewOutput,
                 usage: [.renderTarget, .sampled]))
         let loan = try GPUViewLoan(of: texture, on: device)
         return Image(
-            texture: texture, targets: try renderer.makeTargets(size: size, device: &device),
+            texture: texture,
+            targets: try renderer.makeTargets(size: GPUViewSize(size), device: &device),
             loan: loan)
     }
 

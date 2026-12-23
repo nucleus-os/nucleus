@@ -1,5 +1,6 @@
 import JavaScriptEventLoop
 import JavaScriptKit
+import Nucleus
 internal import NucleusGPUView
 
 // `GPUViewChecks` for a browser, whose SDK has neither Swift Testing nor

@@ -15,6 +15,7 @@ package enum GPUViewChecks {
         let window = GPUViewTestWindow(renderer)
         try await window.settle()
         #expect(window.submitted == [.red])
+        #expect(window.view.pixelSize == GPUViewSize(width: 48, height: 48))
         #expect(try window.pixel(12, 12) == [0, 0, 255, 255])
         #expect(try window.pixel(54, 54) == [0, 0, 255, 255], "the image fills the view")
         #expect(try window.pixel(60, 60) == [255, 0, 0, 255], "outside the view")
@@ -23,6 +24,7 @@ package enum GPUViewChecks {
         window.view.frame = Rect(x: 4, y: 4, width: 12, height: 16)
         try await window.settle()
         #expect(window.submitted == [.red, .green])
+        #expect(window.view.pixelSize == GPUViewSize(width: 24, height: 32))
         #expect(try window.pixel(12, 12) == [0, 255, 0, 255])
         #expect(try window.pixel(40, 12) == [255, 0, 0, 255], "the view is narrower")
 

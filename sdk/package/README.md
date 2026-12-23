@@ -71,7 +71,8 @@ Products:
   for supported targets and buffer layouts.
 - `NucleusGPUView` adds `GPUView`: a view that shows what your
   renderer draws and manages its device, images, resizing and frame requests.
-  It includes `Nucleus` and `NucleusGPU`.
+  It includes `Nucleus` and `NucleusGPU`. Import `Nucleus` as well in files
+  that declare views.
 - `NucleusFoundation` provides shared low-level utilities.
 - `NucleusDesktop` exposes the Linux desktop host and window contracts.
 - `NucleusSessionProtocol` provides the Linux desktop session channels.

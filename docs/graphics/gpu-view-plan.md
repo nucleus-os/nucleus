@@ -69,13 +69,16 @@ public protocol GPUViewRenderer: ~Copyable {
 public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View {
     public init(
         shaders: GPUViewShaders,
-        prepare: @escaping @Sendable (inout GPUViewDevice) throws -> sending Renderer)
+        prepare: @escaping @Sendable (inout sending GPUViewDevice) throws -> sending Renderer)
 
     /// Supplies the content for each opportunity. Nil draws nothing and rests.
     public var update: ((GPUViewFrame) -> GPUViewUpdate<Renderer.Content>?)?
 
     /// Ask for a frame. `update` runs at the next opportunity.
     public func setNeedsDraw()
+
+    /// The size in backing pixels, for input. Nil before the view has one.
+    public var pixelSize: GPUViewSize? { get }
 
     public var state: GPUViewState { get }        // waiting, preparing, ready, failed(any Error)
     public var stateDidChange: ((GPUViewState) -> Void)?
@@ -117,8 +120,14 @@ init(mesh: Mesh, shaders: GPUViewShaders) {
 - **Composition over subclassing.** A Swift subclass would expose its generic
   renderer in the application's own API. An application keeps `GPUView` as a
   private child and handles input in the parent.
-- **A renderer may be noncopyable.** Pipelines and buffers are, so a struct
-  that holds them must be too.
+- **A renderer may be a class or noncopyable.** Pipelines and buffers are
+  noncopyable, so a struct that holds them must be too. `prepare` takes its
+  device as `inout sending`, so a renderer that is not `Sendable`, or holds
+  something that is not, can still leave the worker.
+- **`Nucleus` is not re-exported.** A file that declares views imports it. A
+  file that only draws does not, so an application's own `Transform` or `Color`
+  stays unambiguous there. `GPUViewSize` belongs to this module for the same
+  reason.
 - **`update` decides demand.** Returning `continues: false` cancels the frame
   request. `setNeedsDraw()`, a new size and a new device each resume it. This
   covers continuous, invalidated and one-shot drawing without a mode.

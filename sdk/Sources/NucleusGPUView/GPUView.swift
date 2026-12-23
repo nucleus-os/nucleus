@@ -3,7 +3,9 @@
 // window renderer's device, prepares off the UI actor, reuses images, follows
 // the view's size and stops asking for frames when nothing moves.
 
-@_exported public import Nucleus
+public import Nucleus
+// `Nucleus` is not re-exported, so a file that only draws can name its own
+// types as the UI toolkit does.
 @_exported public import NucleusGPU
 
 internal import GPUViewLifecycle
@@ -26,11 +28,25 @@ extension TextureFormat {
 }
 
 /// A size in backing pixels.
-public typealias GPUViewSize = ExternalImageView.PixelSize
+public struct GPUViewSize: Sendable, Equatable, Hashable {
+    public var width: Int
+    public var height: Int
+
+    public init(width: Int, height: Int) {
+        self.width = width
+        self.height = height
+    }
+
+    init(_ size: ExternalImageView.PixelSize) {
+        self.init(width: size.width, height: size.height)
+    }
+}
 
 /// Draws one kind of content. `GPUView`'s `prepare` creates it on a worker.
-/// Then only its view uses it, on the UI actor. A struct that holds pipelines or
-/// buffers is `~Copyable`, as they are.
+/// Then only its view uses it, on the UI actor. A final class is simplest, and
+/// needs no `Sendable`. A struct that holds pipelines or buffers is
+/// `~Copyable`, as they are, and its initializer must create everything that
+/// can throw before it sets a stored property.
 public protocol GPUViewRenderer: ~Copyable {
     /// The values one frame needs, taken on the UI actor.
     associatedtype Content
@@ -99,7 +115,7 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
     /// window and again if it moves to one on another device.
     public init(
         shaders: GPUViewShaders,
-        prepare: @escaping @Sendable (inout GPUViewDevice) throws -> sending Renderer
+        prepare: @escaping @Sendable (inout sending GPUViewDevice) throws -> sending Renderer
     ) {
         super.init()
         addSubview(viewport)
@@ -127,7 +143,7 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
                 update(
                     GPUViewFrame(
                         time: opportunity.time, elapsed: opportunity.elapsed,
-                        size: opportunity.size)
+                        size: GPUViewSize(opportunity.size))
                 ).map { ($0.content, $0.continues) }
             }
         }
@@ -135,6 +151,11 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
 
     /// Ask for a frame. `update` runs at the next opportunity.
     public func setNeedsDraw() { lifecycle.setNeedsUpdate() }
+
+    /// The view's size in backing pixels as last laid out, for turning a pointer
+    /// location into the pixel it covers. Nil while the view has no area or its
+    /// window has no backing scale.
+    public var pixelSize: GPUViewSize? { viewport.pixelSize.map { GPUViewSize($0) } }
 
     public var state: GPUViewState { GPUViewState(lifecycle.phase) }
 
@@ -196,7 +217,7 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
 
     /// Other layout leaves a resting view at rest.
     private func drawIfResized() {
-        let size = viewport.pixelSize
+        let size = pixelSize
         guard size != laidOutSize else { return }
         laidOutSize = size
         lifecycle.setNeedsUpdate()

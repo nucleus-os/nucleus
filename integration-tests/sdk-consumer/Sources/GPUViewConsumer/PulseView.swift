@@ -1,4 +1,5 @@
 import Foundation
+import Nucleus
 import NucleusGPUView
 
 /// A translucent disc that swells when pressed, then rests.
@@ -30,7 +31,7 @@ public final class PulseView: View {
     public override func layout() { viewport.frame = bounds }
 }
 
-struct DiscRenderer: GPUViewRenderer, ~Copyable {
+final class DiscRenderer: GPUViewRenderer {
     final class Targets {
         let size: GPUViewSize
         let uniforms: GPUBuffer
