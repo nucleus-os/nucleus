@@ -469,9 +469,12 @@ import WaylandServerDispatch
         dx: Double, dy: Double, dxUnaccel: Double, dyUnaccel: Double
     ) {
         guard let resources = pointers[key] else { return }
-        relativePointer?.emitRelativeMotion(
-            clientKey: key, timestampUs: UInt64(timeMsec) &* 1000,
-            dx: dx, dy: dy, dxUnaccel: dxUnaccel, dyUnaccel: dyUnaccel)
+        // A window can move under a pointer that rests.
+        if dx != 0 || dy != 0 || dxUnaccel != 0 || dyUnaccel != 0 {
+            relativePointer?.emitRelativeMotion(
+                clientKey: key, timestampUs: UInt64(timeMsec) &* 1000,
+                dx: dx, dy: dy, dxUnaccel: dxUnaccel, dyUnaccel: dyUnaccel)
+        }
         if let constraints = pointerConstraints,
             constraints.activeConstraintKind(for: surface) == .locked
         {

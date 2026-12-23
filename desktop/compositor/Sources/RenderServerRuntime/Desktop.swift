@@ -105,21 +105,15 @@ package final class Desktop<Backend: OutputBackend> {
                     runtimeHost: hostBundle.layersHost,
                     requestFrame: { frameDemand.requestFrame() })
             },
-            presentedValue: { layerID, keyPath in
-                let path: RenderAnimationKeyPath
-                switch keyPath {
-                case .positionX: path = .positionX
-                case .positionY: path = .positionY
-                case .boundsW: path = .boundsWidth
-                case .boundsH: path = .boundsHeight
-                case .opacity: path = .opacity
-                default: return nil
-                }
-                guard
-                    case .scalar(let value)? = store.presentationValue(
-                        layerID: layerID, keyPath: path)
-                else { return nil }
-                return Double(value)
+            layerPlace: { layerID in
+                guard let layer = store.tree.get(layerID) else { return nil }
+                let position = layer.effectivePosition()
+                let bounds = layer.effectiveBounds()
+                let unit = layer.composedTransform().mapRect(0, 0, 1, 1)
+                return PresentedPlace(
+                    x: Double(position.x), y: Double(position.y),
+                    width: Double(bounds.w), height: Double(bounds.h),
+                    scaleX: Double(unit.w), scaleY: Double(unit.h))
             })
         self.sceneAuthor = sceneAuthor
         guard

@@ -381,19 +381,25 @@ struct WindowMotionTests {
         let shown = try #require(author(scene).presentedFrame(surfaceID: scene.surfaceID))
         #expect(shown.x > 0 && shown.x < 960)
 
-        // The press lands mid-titlebar on the model's frame, where input goes.
-        let frame = scene.window.frame
-        let titlebarY = frame.y + scene.window.chromeInsets.top / 2
+        // The press lands mid-titlebar where the window shows. Where it is
+        // going there is nothing to press yet.
+        let titlebarY = shown.y + scene.window.chromeInsets.top / 2
         #expect(scene.window.chromeInsets.top > 12)
-        movePointer(scene, toX: frame.x + Double(frame.width) / 2, y: titlebarY)
+        let model = scene.window.frame
+        movePointer(scene, toX: model.x + Double(model.width) - 20, y: titlebarY)
+        button(scene, down: true)
+        #expect(author(scene).isAnimating(surfaceID: scene.surfaceID))
+        button(scene, down: false)
+        let grabX = shown.x + shown.width / 2
+        movePointer(scene, toX: grabX, y: titlebarY)
         button(scene, down: true)
         #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
         #expect(abs(scene.window.frame.x - shown.x) <= 1, "\(scene.window.frame.x) vs \(shown.x)")
         // Dragging a tiled window restores its floating size under the
         // pointer; from there the frame follows the pointer exactly, at once.
-        movePointer(scene, toX: frame.x + Double(frame.width) / 2 + 50, y: titlebarY + 30)
+        movePointer(scene, toX: grabX + 50, y: titlebarY + 30)
         let start = scene.window.frame
-        movePointer(scene, toX: frame.x + Double(frame.width) / 2 + 80, y: titlebarY + 70)
+        movePointer(scene, toX: grabX + 80, y: titlebarY + 70)
         #expect(
             scene.window.frame.x == start.x + 30 && scene.window.frame.y == start.y + 40,
             "from \(start) to \(scene.window.frame)")
@@ -404,7 +410,7 @@ struct WindowMotionTests {
         try answer(scene)
         for step in 1...6 {
             movePointer(
-                scene, toX: frame.x + Double(frame.width) / 2 + 80 + Double(step * 15),
+                scene, toX: grabX + 80 + Double(step * 15),
                 y: titlebarY + 70)
             scene.client.pump(scene.fixture)
             _ = scene.fixture.presentFrame()

@@ -213,7 +213,8 @@ final class WlCompositor {
     /// window surfaces the output shows; their subsurfaces and popups are
     /// shown with them.
     func latchFrame(
-        outputID: UInt64, shownRootSurfaceIDs: Set<UInt32>, lockGeneration: UInt64?
+        outputID: UInt64, shownRootSurfaceIDs: Set<UInt32>, lockGeneration: UInt64?,
+        windows: [ShownWindow] = []
     ) -> LatchedFrame {
         var contents: [UInt32: LatchedFrame.Surface] = [:]
         var callbacks: [LatchedFrame.Surface] = []
@@ -234,7 +235,7 @@ final class WlCompositor {
         }
         return LatchedFrame(
             outputID: outputID, lockGeneration: lockGeneration, contents: contents,
-            callbacks: callbacks)
+            callbacks: callbacks, windows: windows)
     }
 
     /// The frame that latched `latched` showed nothing: its commits and

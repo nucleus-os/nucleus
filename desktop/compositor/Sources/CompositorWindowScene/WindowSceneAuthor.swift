@@ -57,12 +57,30 @@ package enum WindowLayoutTransition: Sendable, Equatable {
     case spring(WindowSpring)
 }
 
-/// Reads the value a layer shows on screen, its animations included: the
-/// renderer's retained store answers for the compositor.
-package typealias PresentedLayerValue =
-    @MainActor (
-        _ layerID: UInt64, _ keyPath: LayerAnimationKeyPath
-    ) -> Double?
+/// Where a layer shows on screen in its parent, its animations included.
+package struct PresentedPlace: Equatable, Sendable {
+    /// Its position, and its size before scaling.
+    package var frame: GeometryRect
+    /// The scale about its top-left corner.
+    package var scale: GeometryPoint
+
+    package init(frame: GeometryRect, scale: GeometryPoint = GeometryPoint(x: 1, y: 1)) {
+        self.frame = frame
+        self.scale = scale
+    }
+
+    package init(
+        x: Double, y: Double, width: Double, height: Double, scaleX: Double, scaleY: Double
+    ) {
+        self.init(
+            frame: GeometryRect(x: x, y: y, width: width, height: height),
+            scale: GeometryPoint(x: scaleX, y: scaleY))
+    }
+}
+
+/// Reads where a layer shows: the renderer's retained store answers for the
+/// compositor.
+package typealias PresentedLayerPlace = @MainActor (_ layerID: UInt64) -> PresentedPlace?
 
 /// The window geometry derived from one layout: its frame, and the content
 /// viewport inside the chrome insets.
@@ -127,7 +145,7 @@ package final class WindowSceneAuthor {
     private static let windowCornerRadius: Float = 10
 
     private let commitSinkFactory: CommitSinkFactory
-    private let presentedValue: PresentedLayerValue?
+    private let layerPlace: PresentedLayerPlace?
     /// Keys for departing scenes, outside the surface id space.
     private var nextDepartingKey: UInt64 = 1 << 63
     private var contexts: [UInt64: Context] = [:]
@@ -168,15 +186,15 @@ package final class WindowSceneAuthor {
 
     /// - Parameters:
     ///   - commitSinkFactory: Makes the commit sink each context publishes to.
-    ///   - presentedValue: Reads what a layer shows on screen, so a motion can
+    ///   - layerPlace: Reads where a layer shows on screen, so a motion can
     ///     stop at its presented values. Without one, a stopped motion shows
     ///     its model.
     package init(
         commitSinkFactory: @escaping CommitSinkFactory,
-        presentedValue: PresentedLayerValue? = nil
+        layerPlace: PresentedLayerPlace? = nil
     ) {
         self.commitSinkFactory = commitSinkFactory
-        self.presentedValue = presentedValue
+        self.layerPlace = layerPlace
     }
 
     private func captureTopology(
@@ -649,15 +667,17 @@ package final class WindowSceneAuthor {
     package func presentedFrame(surfaceID: UInt64) -> GeometryRect? {
         guard let scene = scenes[surfaceID], let model = authoredLayouts[surfaceID]?.frame
         else { return nil }
-        guard let presentedValue, motionStates[surfaceID]?.motionInFlight == true else {
-            return model
-        }
-        let root = scene.rootLayer.rawValue
-        return GeometryRect(
-            x: presentedValue(root, .positionX) ?? model.x,
-            y: presentedValue(root, .positionY) ?? model.y,
-            width: presentedValue(root, .boundsW) ?? model.width,
-            height: presentedValue(root, .boundsH) ?? model.height)
+        guard motionStates[surfaceID]?.motionInFlight == true else { return model }
+        return layerPlace?(scene.rootLayer.rawValue)?.frame ?? model
+    }
+
+    /// Where the window shows on screen, with the scale of an open, minimize or
+    /// restore effect.
+    package func presentedPlace(surfaceID: UInt64) -> PresentedPlace? {
+        guard let scene = scenes[surfaceID], let model = authoredLayouts[surfaceID]?.frame
+        else { return nil }
+        let place = isAnimating(surfaceID: surfaceID) ? layerPlace?(scene.rootLayer.rawValue) : nil
+        return place ?? PresentedPlace(frame: model)
     }
 
     /// What the window's layers may cover while its frame motion runs: the

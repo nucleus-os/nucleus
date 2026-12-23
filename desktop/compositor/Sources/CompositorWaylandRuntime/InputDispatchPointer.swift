@@ -28,10 +28,23 @@ extension InputDispatch {
             deliverMotion: false)
     }
 
+    /// The windows on screen are no longer where they were. One that moved
+    /// under a resting pointer changes what the pointer is over, or where in it.
+    func shownWindowsChanged() {
+        guard !windowManager.interactiveGrabActive(),
+            seatFocus.buttonCount == 0 || graph.dataDevice.dragActive == true,
+            let pointerHit, graph.hitTester.hitTest(sx: cursorX, sy: cursorY) != pointerHit
+        else { return }
+        targetPointer(
+            WireEventRecord(timestampNs: LinuxMonotonicClock.nowNanoseconds()),
+            deliverMotion: true)
+    }
+
     private func targetPointer(_ event: WireEventRecord, deliverMotion: Bool) {
         let sx = cursorX
         let sy = cursorY
         let hit = graph.hitTester.hitTest(sx: sx, sy: sy)
+        pointerHit = hit
         if deliverMotion,
             graph.dataDevice.dragMotion(
                 surfaceID: hit.surfaceId,

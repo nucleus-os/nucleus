@@ -25,4 +25,6 @@ package struct LatchedFrame {
     /// The surfaces the output shows whose clients wait for a frame
     /// callback.
     let callbacks: [Surface]
+    /// Where the frame shows each window, front to back.
+    let windows: [ShownWindow]
 }

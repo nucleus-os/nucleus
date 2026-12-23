@@ -167,6 +167,17 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             height: UInt32(max(1, presented.height.rounded())))
     }
 
+    /// Where the scene as last evaluated shows each window, front to back.
+    func shownWindows() -> [ShownWindow] {
+        sceneOrder(sceneWindows()).reversed().map { window in
+            var shown = ShownWindow(modelOf: window)
+            if let place = author.presentedPlace(surfaceID: UInt64(window.surfaceObjectId)) {
+                shown.place = place
+            }
+            return shown
+        }
+    }
+
     /// Whether any of the window's motions or effects is in flight.
     func isAnimating(_ window: Window) -> Bool {
         window.surfaceObjectId != 0

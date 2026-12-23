@@ -93,6 +93,8 @@ final class InputDispatch {
 
     // Cursor-focus tracking (the xwayland/default cursor-swap state machine).
     package var pointerFocusWasXwayland = false
+    /// What the pointer was over when it was last targeted.
+    var pointerHit: HitResult?
     package var cursorFromXwayland = false
     package var cursorOverShellControl = false
     package var appliedCursorIntent: CursorIntent?

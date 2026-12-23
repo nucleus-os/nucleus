@@ -9,8 +9,8 @@
 // that replaces the substrate `LayerHitTest` scene walk + per-window chrome
 // classification, neither of which can see router-authored windows.
 //
-// Coordinate model: `sx`/`sy` are logical screen pixels. A window's frame is the
-// exact last successfully authored presented rect, widened by the resize-grab outset so the invisible
+// Coordinate model: `sx`/`sy` are logical screen pixels. A window's frame is where
+// the display's last presented frame shows it, widened by the resize-grab outset so the invisible
 // resize border just outside the frame still claims the window. Chrome wins at the
 // frame boundary: a point is classified against `WindowFrameView` first, and only a
 // `content` classification falls through to the client surface tree (the root
@@ -22,6 +22,8 @@
 
 internal import CompositorServer
 import CompositorServerTypes
+internal import CompositorWindowScene
+internal import Layers
 
 /// How far outside the frame edge the invisible resize-grab band reaches (the macOS
 /// all-edge resize border). Mirrors the substrate `chrome_grab_outset`.
@@ -31,7 +33,7 @@ private let chromeGrabOutset: Double = 6
 /// the request boundary writes it into the caller's out-params off the isolated
 /// closure (Swift 6 region isolation forbids writing through the borrowed pointers
 /// inside the closure). The Swift input dispatch consumes it directly.
-struct HitResult {
+struct HitResult: Equatable {
     var surfaceId: UInt64 = 0
     var windowId: UInt64 = 0
     var windowSource: UInt32 = 0
@@ -58,33 +60,60 @@ final class RouterHitTester {
         self.gate = gate
     }
 
-    func hitTest(sx: Double, sy: Double) -> HitResult {
-        // Input reads model frames, front to back: a window in motion takes input
-        // where it is going, as a Core Animation layer hit-tests its model.
+    /// What the displays show, which input goes by.
+    var shown = ShownWindows()
+    private var bindings: [UInt64: UInt64] = [:]
+
+    func apply(_ bindings: [UInt64: UInt64]) {
+        shown.apply(bindings, replacing: self.bindings)
+        self.bindings = bindings
+    }
+
+    /// The windows at a point, front to back: those the display there shows, or
+    /// the model's before its first frame.
+    private func windows(sx: Double, sy: Double) -> [(window: Window, shown: ShownWindow)] {
+        let display = server.layout.displays.first {
+            let rect = $0.logicalRect
+            return sx >= rect.x && sx < rect.x + rect.width && sy >= rect.y
+                && sy < rect.y + rect.height
+        }
+        if let display, let shown = shown.windows(on: display.id) {
+            return shown.compactMap { shown in
+                server.windows.window(id: shown.id).map { ($0, shown) }
+            }
+        }
         let occluded = server.fullscreenOccludedWindowIDs()
+        return server.windows.windowsFrontToBack.filter { !occluded.contains($0.id) }
+            .map { ($0, ShownWindow(modelOf: $0)) }
+    }
+
+    func hitTest(sx: Double, sy: Double) -> HitResult {
+        // A window takes input where it is seen, and only while it may: one
+        // that closed, minimized or was locked away gets none, wherever a frame
+        // still shows it.
         let locked = gate.isActive()
-        for window in server.windows.windowsFrontToBack {
+        for (window, shown) in windows(sx: sx, sy: sy) {
             guard window.surfaceObjectId != 0, window.eligibleForInput(),
-                !locked || window.source == .lock, !occluded.contains(window.id)
+                !locked || window.source == .lock
             else { continue }
-            let presented = (windowID: window.id, source: window.source.rawValue)
-            let frame = (
-                x: window.frame.x, y: window.frame.y, w: Double(window.frame.width),
-                h: Double(window.frame.height)
-            )
+            let frame = shown.place.frame
+            let scale = shown.place.scale
+            guard scale.x > 0, scale.y > 0 else { continue }
+            let x = (sx - frame.x) / scale.x
+            let y = (sy - frame.y) / scale.y
             // The frame claim is widened by the resize-grab outset so the band just
             // outside the edge is still classified (as a resize edge).
-            guard sx >= frame.x - chromeGrabOutset, sx < frame.x + frame.w + chromeGrabOutset,
-                sy >= frame.y - chromeGrabOutset, sy < frame.y + frame.h + chromeGrabOutset
+            guard x >= -chromeGrabOutset, x < frame.width + chromeGrabOutset,
+                y >= -chromeGrabOutset, y < frame.height + chromeGrabOutset
             else { continue }
 
             // Chrome wins at the frame boundary: classify the frame-local point before
             // consulting the client surface tree.
             let chrome = window.frameView.classify(
-                x: sx - frame.x, y: sy - frame.y, frameWidth: frame.w, frameHeight: frame.h)
+                x: x, y: y, frameWidth: frame.width, frameHeight: frame.height)
             if chrome.region != .content {
                 return HitResult(
-                    windowId: presented.windowID, windowSource: presented.source,
+                    windowId: window.id, windowSource: window.source.rawValue,
                     chromeRegion: chrome.region.rawValue, chromeEdges: chrome.edges.rawValue)
             }
 
@@ -92,16 +121,35 @@ final class RouterHitTester {
             // the content area covered by no surface falls through to the window below
             // (matching the substrate scene walk).
             guard let root = compositor.surface(id: window.surfaceObjectId) else { continue }
-            let insets = window.chromeInsets
-            let rootLocalX = sx - (frame.x + insets.left)
-            let rootLocalY = sy - (frame.y + insets.top)
-            if let hit = hitTestSurfaceTree(root, localX: rootLocalX, localY: rootLocalY) {
+            let insets = shown.insets
+            let width = max(1, frame.width - insets.left - insets.right)
+            let height = max(1, frame.height - insets.top - insets.bottom)
+            if let hit = hitTestSurfaceTree(
+                root, localX: (x - insets.left) * shown.contentWidth / width,
+                localY: (y - insets.top) * shown.contentHeight / height)
+            {
                 return HitResult(
-                    surfaceId: UInt64(hit.surfaceId), windowId: presented.windowID,
-                    windowSource: presented.source, localX: hit.localX, localY: hit.localY)
+                    surfaceId: UInt64(hit.surfaceId), windowId: window.id,
+                    windowSource: window.source.rawValue, localX: hit.localX, localY: hit.localY)
             }
         }
         return HitResult()
+    }
+}
+
+extension ShownWindow {
+    /// `window` where its model has it.
+    @MainActor init(modelOf window: Window) {
+        let insets = window.chromeInsets
+        let width = Double(window.frame.width)
+        let height = Double(window.frame.height)
+        self.init(
+            id: window.id,
+            place: PresentedPlace(
+                frame: GeometryRect(
+                    x: window.frame.x, y: window.frame.y, width: width, height: height)),
+            contentWidth: max(1, width - insets.left - insets.right),
+            contentHeight: max(1, height - insets.top - insets.bottom), insets: insets)
     }
 }
 

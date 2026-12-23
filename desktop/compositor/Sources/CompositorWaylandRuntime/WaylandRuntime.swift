@@ -311,7 +311,8 @@ package final class WaylandRuntime {
         host.runtime.compositor.latchFrame(
             outputID: outputID,
             shownRootSurfaceIDs: host.runtime.feeder.shownRootSurfaceIDs(outputID: outputID),
-            lockGeneration: host.model.sessionLockGate.activeGeneration)
+            lockGeneration: host.model.sessionLockGate.activeGeneration,
+            windows: host.runtime.feeder.shownWindows())
     }
 
     package func nextCallbackNs(outputs: Set<UInt64>?) -> UInt64? {
@@ -343,12 +344,20 @@ package final class WaylandRuntime {
             submissionID: submissionID,
             contributions: contributions,
             clientDriven: clientDriven)
+        host.runtime.hitTester.shown.submit(
+            latched.windows,
+            as: SubmittedFrameKey(
+                outputID: latched.outputID, outputGeneration: outputGeneration,
+                submissionID: submissionID))
     }
 
     /// The output already showed what the frame that latched `latched` would
     /// have. It answers its callbacks as if it had presented at `targetNs`.
     package func noteUnchanged(_ latched: LatchedFrame, targetNs: UInt64) {
         host.runtime.compositor.estimateCallbacks(latched, targetNs: targetNs)
+        if host.runtime.hitTester.shown.unchanged(latched.windows, on: latched.outputID) {
+            host.input?.shownWindowsChanged()
+        }
     }
 
     /// The frame that latched `latched` was not shown: what it held waits for
@@ -412,6 +421,13 @@ package final class WaylandRuntime {
         host.runtime.frameCopies.notePresented(
             outputID: outputId, submissionID: submissionID, presentationNs: presentationNs,
             sequence: sequence)
+        if host.runtime.hitTester.shown.present(
+            SubmittedFrameKey(
+                outputID: outputId, outputGeneration: outputGeneration,
+                submissionID: submissionID))
+        {
+            host.input?.shownWindowsChanged()
+        }
     }
 
     package func discardSubmitted(
@@ -427,6 +443,10 @@ package final class WaylandRuntime {
             outputGeneration: outputGeneration,
             submissionID: submissionID)
         host.runtime.frameCopies.noteDiscarded(outputID: outputID, submissionID: submissionID)
+        host.runtime.hitTester.shown.discard(
+            SubmittedFrameKey(
+                outputID: outputID, outputGeneration: outputGeneration,
+                submissionID: submissionID))
     }
 
     /// The cursor plane alone flipped on `outputID`: captures that draw the
@@ -444,6 +464,7 @@ package final class WaylandRuntime {
     package func appliedOutputBindings(_ bindings: [UInt64: UInt64]) {
         host.runtime.compositor.applyPacingBindings(bindings)
         host.model.sessionLockGate.applyBindings(bindings)
+        host.runtime.hitTester.apply(bindings)
         host.runtime.sessionLockDriver.acknowledgeIfCovered()
     }
 

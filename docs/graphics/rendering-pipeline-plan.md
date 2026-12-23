@@ -557,8 +557,10 @@ times. The scroll indicators use it, and an indeterminate
 loops on it. [Section headers, floating views and scroll effects](../frameworks/ui/scrolling-architecture-plan.md#phase-6--float-views-and-link-effects)
 follow the offset through it. The compositor still evaluates loops in its store, where each
 display's frame makes a new revision, so its own scene holds none until those
-evaluations go. What remains is input that hits what is
-shown, bounded completions, and the gate's dock, notification and panel cases.
+evaluations go. Compositor input goes by the [windows each display last
+presented](../desktop/compositor/shell-agnostic-compositor-architecture.md), held by
+[`ShownWindowsTests`](../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/ShownWindowsTests.swift).
+What remains is bounded completions, and the gate's dock, notification and panel cases.
 
 - **Animation is intent.** The snapshot carries property, endpoints,
   curve or spring and begin time. Preparation evaluates it at the target.
@@ -568,12 +570,10 @@ shown, bounded completions, and the gate's dock, notification and panel cases.
   owns tracking, glides, overscroll, prepared rows and observers. This
   phase supplies the graph its sticky headers, indicators and
   scroll-linked effects use.
-- **Input hits what is shown.** Publish revisioned geometry with each
-  frame's outcome and hit test the latest confirmed one, under current
-  focus, lock and revocation rules. A hidden or destroyed target never
-  regains input. This replaces the [destination-based rule](../desktop/compositor/shell-agnostic-compositor-architecture.md)
-  for pointer targeting. Layout, configure and protocol geometry stay on
-  the model.
+- **Input hits what is shown.** The latest confirmed frame's geometry
+  answers, under current focus, lock and revocation rules. A hidden or
+  destroyed target never regains input. Layout, configure and protocol
+  geometry stay on the model.
 - **Bounded completions.** During a UI stall keep the latest presented
   geometry per display and reserve each required callback. Retire GPU and
   display uses locally. Never invent a Wayland frame callback.
@@ -581,8 +581,7 @@ shown, bounded completions, and the gate's dock, notification and panel cases.
 Keep a window's animated root and its chrome together. The compositor,
 macOS, Linux, Windows and Android hosts all present this way.
 
-**Removes** per-target animation ticks on the scene owner and
-destination-based pointer targeting.
+**Removes** per-target animation ticks on the scene owner.
 
 **Gate.** With the main actor blocked for 500 ms, a spring and a fling
 keep presenting at the display's rate without a missed deadline and their

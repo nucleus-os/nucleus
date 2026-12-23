@@ -256,20 +256,20 @@ extension SessionTests {
             try await TestSession.run(configuration: flatPointer) { session in
                 var window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
-                window = try await tile(session, window: window, output: output, to: .top) {}
+                window = try await tile(session, window: window, output: output, to: .topLeft) {}
                 let start = window.frame
-                // Input hits a sliding window where it is going: its
-                // titlebar on the bottom half.
-                let grab = (x: start.x + start.width / 2, y: start.y + start.height + 14)
+                // Input hits a sliding window where it shows. Its titlebar
+                // passes this place, left of the half it is going to.
+                let grab = (x: start.x + start.width * 0.75, y: start.y + 14)
                 session.pointer.move(dx: -10_000, dy: -10_000)
                 session.pointer.move(dx: Int32(grab.x.rounded()), dy: Int32(grab.y.rounded()))
                 try await Task.sleep(for: .milliseconds(50))
 
-                let dx: Int32 = 60
+                let dy: Int32 = 60
                 try await session.expectAnimation(output: output, label: "drag mid-slide") {
                     let recorder = TestEventRecorder(session.client)
                     try await recorder.awaitWatching()
-                    try session.perform(.tile(.bottom))
+                    try session.perform(.tile(.topRight))
                     _ = try await recorder.awaitEvent {
                         $0.kind == .motionStarted && $0.window?.id == window.id
                     }
@@ -277,7 +277,7 @@ extension SessionTests {
                     try await Task.sleep(for: .milliseconds(40))
                     session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
                     for _ in 0..<6 {
-                        session.pointer.move(dx: dx / 6, dy: 0)
+                        session.pointer.move(dx: 0, dy: dy / 6)
                         try await Task.sleep(for: .milliseconds(16))
                     }
                     session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
@@ -286,12 +286,12 @@ extension SessionTests {
                 // The slide stopped where the press found it, between the two
                 // halves, and the window followed the pointer from there.
                 #expect(
-                    rested.frame.y > start.y + 4 && rested.frame.y < start.y + start.height - 4,
-                    "the window rests at \(rested.frame), not between y \(start.y) and \(start.y + start.height)"
+                    rested.frame.x > start.x + 4 && rested.frame.x < start.x + start.width - 4,
+                    "the window rests at \(rested.frame), not between x \(start.x) and \(start.x + start.width)"
                 )
                 #expect(
-                    abs(rested.frame.x - (start.x + Double(dx))) <= 2,
-                    "the drag by \(dx) moved the window from x \(start.x) to \(rested.frame.x)")
+                    abs(rested.frame.y - (start.y + Double(dy))) <= 2,
+                    "the drag by \(dy) moved the window from y \(start.y) to \(rested.frame.y)")
                 let content = try contentRect(
                     try session.capture(output, source: .composited), label: "dragged")
                 #expect(

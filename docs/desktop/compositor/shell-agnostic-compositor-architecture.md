@@ -310,9 +310,16 @@ owns the per-window relay and its first consumer.
   re-targets the pointer where it rests. The window scales and fades into the rectangle the
   taskbar set for it with `zwlr_foreign_toplevel_handle_v1.set_rectangle`, else the bottom
   center of its output, and leaves the scene when the animation ends; a restore reverses it.
-- **One frame per window.** A window's frame is its model rectangle. Input, focus, output
-  membership, and the protocols read it; a window in motion takes input where it is going,
-  as a Core Animation layer hit-tests its model. Its layers ease to the frame in the
+- **One frame per window.** A window's frame is its model rectangle. Layout, output
+  membership and the protocols read it.
+- **Input goes by what is on screen.** Each frame carries where it shows every window, and
+  a display's latest presented frame answers for the points on it: stacking, position, and
+  the scale of a window that opens, stretches or minimizes. A frame composed but not yet
+  shown, or discarded, changes nothing. Before a display's first frame its windows' model
+  answers. Whether a window may take input is always read from the model as it is now, so
+  one that closed, minimized or was locked away gets none where a frame still shows it. A
+  window that moves under a resting pointer enters, moves or leaves it.
+- **The renderer moves windows.** A window's layers ease to the frame in the
   renderer's store, which each output evaluates at its own presentation target; nothing
   re-authors a window per frame. A motion that starts while another runs continues from
   what the window presents.
