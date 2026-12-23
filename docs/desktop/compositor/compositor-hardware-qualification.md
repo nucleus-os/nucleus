@@ -400,11 +400,49 @@ when the coarse grid passes. The EDID matrix also has a negative
 blue-to-green coefficient (−0.00682), outside the existing unit-cube
 eligibility rule.
 
-Reopen with a representable transfer or a different sampling domain
-that meets the reference. Verify the combined atomic state, hardware
-cursor and every blended plane upstream of the output table, capture
-semantics, and restoration of the previous desktop's gamma state.
-Keep the CRTC tables at identity in Nucleus until then.
+The [logarithmic output table](#logarithmic-output-table) below is the
+different sampling domain that meets the reference. Keep the CRTC tables
+at identity in Nucleus until its remaining conditions are met.
+
+#### Logarithmic output table
+
+`GAMMA_LUT` samples linear light evenly. With `NV_CRTC_REGAMMA_TF` at PQ
+the driver [selects the hardware's logarithmic table](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nvidia-drm-crtc.c)
+and passes its 336 PQ samples through `NV_CRTC_REGAMMA_LUT`, so that table
+can hold any transfer function with fine steps near black. Fill it so:
+
+- `NV_CRTC_REGAMMA_DIVISOR` is 2. White then falls on a sample, away from
+  the end of the range, where the driver's interpolation is inexact.
+- Each sample interpolates two neighboring entries. Give both the sample's
+  own result instead of evaluating the function at the entry. Where two
+  samples share an entry near black, the darker one keeps it.
+- The link keeps the top ten bits of sixteen. Add half a ten-bit step.
+
+The plane runs NVIDIA Lite: the source's transfer function in the 32-bit
+input table, then the matrix. The negative coefficient needs no exclusion,
+since the output clips below zero as the final pass does.
+
+On December 23 a probe held the RTX 4090's 4K 120 Hz HDMI display with
+driver 620.73.04 and dithering off. It converted sRGB to the panel's EDID
+primaries at gamma 2.2, then found the unconverted color with the same link
+checksum. Control pictures one step apart had different checksums, and
+equal pictures equal ones.
+
+| Colors | Matched | Peak error in ten-bit steps | Over 0.5 |
+| --- | ---: | ---: | ---: |
+| 336: grays, primaries and random colors | 336 | 0.75 | 37 |
+
+An exactly rounded result errs by up to 0.5. This proves the controller's
+arithmetic, not the panel's appearance. Before the compositor uses it:
+
+- The hardware cursor and overlay blend upstream of the output table, in
+  linear light, and the cursor plane has no input table.
+- A composed frame and a directly shown one need different programs. Prove
+  that one commit changes plane and output together with no wrong frame.
+- Night light, gamma ramps, ICC curves and 8-bit links need the same check.
+- The colorops and `NV_CRTC_*` properties outlive the program that set them:
+  the probe found a table an earlier program had left. Reset them on exit,
+  on a VT switch and after a crash, and check the desktop that follows.
 
 ### Linux qualification on 2026-12-16
 

@@ -672,11 +672,29 @@ accepted, presented, direct and cursor-only frames separately. Keep a
 bounded record of recent decisions without client titles or pixels.
 Coalesce notifications and never wake an idle display to answer a query.
 
+### Convert client colors on the display
+
+A wide-gamut display composes every sRGB client until its plane can convert
+it. On NVIDIA the [logarithmic output table](../desktop/compositor/compositor-hardware-qualification.md#logarithmic-output-table)
+does so within the reference, measured on the controller. Applications that
+render in the display's space need no conversion and stay preferred.
+
+Give the solver a transform split between plane and CRTC, solved for each
+output and source. Program both in the commit that changes them, and return
+them to neutral on every exit path. Carry the cursor through linear light, or
+compose while its picture cannot be. Then remove the driver's exclusion from
+plane conversion. The plane checksum test covers each supported transform.
+Keep vendor properties in the display adapter: other drivers use their
+standard pipelines through the same solver.
+
 ### Choose and commit planes
 
 Replace the fullscreen-root shortcut with the display's ordered visible
 contributors. Start with one opaque image covering the display, then one
 primary with one overlay, then several planes with mixed GPU groups.
+NVIDIA has one overlay per display, so give it the content that changes most,
+such as video, a game or a GPU view, and keep still content on the primary.
+Allocate GPU views and video the SDK may show directly as displayable memory.
 Prove crop, edges and every visible effect before skipping composition.
 Apply [storage eligibility](../desktop/compositor/direct-scanout.md) to
 every plane, and offer overlay-only layouts in allocation feedback once
@@ -731,6 +749,8 @@ device change and count each margin once. A missing platform deadline
 never disqualifies an application frame. Preserve the commit latch even
 when preparation starts early, and invalidate affected work for a commit
 that becomes eligible. Never advance the client cutoff silently.
+
+Measure how long each driver holds an atomic commit, and count it here.
 
 **Bound the work.** Coalesce unpublished snapshots and reject obsolete
 prepared frames. Prefer the newest complete frame and keep the last
