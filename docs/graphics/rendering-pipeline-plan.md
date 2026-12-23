@@ -1,6 +1,6 @@
 # Rendering pipeline
 
-Status: active. Phases 1 through 6 and 8 are complete, and Phase 7 is decided. The owners this plan
+Status: active. Phases 1 through 6 and 8 are complete, and Phases 7 and 9 are decided. The owners this plan
 builds on are in place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
@@ -166,7 +166,6 @@ are a separate investigation.
 | 5 Independent displays | Require no worker pool. Return to the host without waiting for a worker, fence or promise. |
 | 6 Batching | Keep batches independent of recorder, queue and surface bindings. |
 | 8 Motion | Evaluate the shared rules at callback time. The baseline cannot advance them while the main thread is blocked. |
-| 9 Residency and materials | Bound retained storage in Wasm memory. Sample only content the application owns and make an unavailable backdrop explicit. |
 | 12 Deadlines | Coalesce requests and resume without replaying missed callbacks. Leave the submission deadline unknown. |
 | 13 Late input | Sample eligible input already in the current turn. Never pump the event loop for newer input. |
 | 14 Applications | Keep serial recording available. |
@@ -400,9 +399,8 @@ complete. Each is one opaque declared use, so the graph assigns no storage
 of its own.
 
 Client staging is bounded per client and in total by bytes and slots,
-from the copy in to the last read. What textures occupy on the GPU, those of
-hidden surfaces and those retiring behind frames in flight included, belongs
-to the shared budget of [Phase 9](#phase-9--bound-residency-and-compose-materials).
+from the copy in to the last read. What textures occupy on the GPU has no
+shared budget, as [Phase 9](#phase-9--keep-the-limits-each-owner-has) decides.
 
 Random edits check the result: frames repaired into three reused images,
 with a moving pointer, color conversion and refused frames, match
@@ -529,7 +527,7 @@ shares without a copy, so a changed range would save nothing.
 
 Drawn in place, the launcher's 26 paintings hold 2 textures on Metal, and
 its first frame after warm-up compiles no pipeline on Vulkan. GPU time
-and peak memory were not recorded. Phase 9 accounts for memory.
+and peak memory were not recorded.
 
 ## Phase 7 — Keep Graphite as the encoder
 
@@ -602,43 +600,17 @@ destination positions hit correctly during reversal and delayed feedback.
 Pixels match the same animations before this phase. The scrolling
 plan's Phases 2 through 4 and 6 hold their gates.
 
-## Phase 9 — Bound residency and compose materials
+## Phase 9 — Keep the limits each owner has
 
-Delivers bounded memory for items 2 through 5, and materials as ordinary
-graph work.
+Decided: no shared memory budget, no memory accounting and no general
+materials system. Each owner bounds what it keeps. Graphite budgets its own
+caches, image decoding and uploads have fixed limits, client staging and
+idle imports are bounded per client and in total, and views return prepared
+content when the system runs short. Backdrop blur stays as it is.
 
-**Residency.** Account per process and device for scene storage, glyphs,
-images, geometry, tiles, target pools, snapshots, intermediates, uploads,
-idle imports, restoration sources, plane framebuffers and pending
-retirement, including overlap between device generations. Distinguish
-imported references from unique allocations. Reserve required uses,
-recovery and secure coverage first. Prioritize visible work, then
-exposure predicted from motion, and cancel prefetch on reversal. Evict
-reconstructible content by cost and expected reuse.
-
-**Materials.** Describe tint, saturation, contrast, mask, opacity,
-highlight, shadow and background filtering with explicit sample scope,
-precision and footprint. Resolve appearance, contrast and reduced
-transparency before choosing passes. A view owns behavior, a layer
-establishes composition and the renderer decides what needs raster
-storage. Product styling stays in the shell. Within a surface, sample the
-ordered local prefix. Behind a Wayland surface use the supported
-background-effect contract: the compositor validates regions and owns
-cross-client sampling. Define an opaque, legible appearance when the
-capability is absent. Compare region-limited and multiresolution filters,
-and share captures only for identical eligible prefixes, scale, color,
-coverage and lifetime.
-
-**Removes** separate per-cache limits that the shared budget replaces.
-
-**Gate.** Overview, panel, output, list and snapshot churn under pressure have
-bounded peaks, a stable idle footprint, no stale read and no added miss.
-The shell, compositor and a demanding client make independent progress
-under shared GPU load. A translucent panel over moving content, nested
-materials, content outside the halo, opaque mode, SDR and HDR, capture
-exclusion, lock and output replacement match a complete ordered
-composition. Foreground-only changes regenerate no background, and no
-protected pixel survives revocation.
+Reopen for a workload whose memory grows without bound or that runs a device
+out, or for a shell design the backdrop cannot draw. Fix the owner at fault
+before adding anything shared.
 
 ## Phase 10 — Draw straight to the display's image
 

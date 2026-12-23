@@ -189,9 +189,6 @@ changed snapshot starts again from the visible rows. Memory pressure returns
 to them: every host calls `UIContext.handleMemoryPressure()` when its system
 runs short.
 
-Rendered backing for prepared content counts against [residency](../../graphics/rendering-pipeline-plan.md#phase-9--bound-residency-and-compose-materials)
-and is the first to go under pressure.
-
 ### Synchronization
 
 A motion's path, begin time and prepared range fix every later offset, so the
