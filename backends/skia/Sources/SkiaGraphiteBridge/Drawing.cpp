@@ -1130,8 +1130,10 @@ Surface Recorder::makeOffscreenSurface(
     int32_t width, int32_t height, SurfaceRange range) const noexcept {
     return interopOr(Surface(nullptr), [&] {
         if (!isValid() || width <= 0 || height <= 0) return Surface(nullptr);
+        // Displays take 8-bit images as BGRA. One order for every surface
+        // lets the same pipelines draw into them and into kept images.
         const SkColorType colorType =
-            range == SurfaceRange::extended ? kRGBA_F16_SkColorType : kRGBA_8888_SkColorType;
+            range == SurfaceRange::extended ? kRGBA_F16_SkColorType : kBGRA_8888_SkColorType;
         SkImageInfo info = SkImageInfo::Make(
             width, height, colorType, kPremul_SkAlphaType, workingColorSpace());
         sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(impl_->recorder.get(), info);

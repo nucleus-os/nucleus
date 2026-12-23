@@ -63,6 +63,9 @@ private final class ClientSurface {
     var feedback: NucleusDesktopDmaBufFeedback?
     let color: NucleusDesktopSurfaceColor?
     var config: SurfaceConfiguration
+    /// The display's own SDR space, when it is not sRGB and the final pass
+    /// encodes it.
+    var displayColor: OutputColorState?
     var geometry: UInt64 = 1
     var target: FrameTarget?
     var busy = false
@@ -97,6 +100,13 @@ private final class ClientSurface {
             width: max(1, width), height: max(1, height),
             logicalWidth: Double(width) / scale, logicalHeight: Double(height) / scale,
             scale: scale, tranches: connection.dmaBufTranches)
+    }
+
+    /// The space the next frame is rendered to; nil is sRGB. A buffer the
+    /// display may show directly has to be in the display's own space. The
+    /// compositor converts any other, once, as it composes.
+    var renderedColor: OutputColorState? {
+        config.tranches.contains(where: \.isScanout) ? displayColor : nil
     }
 
     var due: FrameTarget? {
@@ -315,10 +325,7 @@ package final class WindowRenderShutdown {
         output.color?.onPreferredChanged = { [weak self, weak output] in
             guard let self, let output, let preferred = output.color?.preferred else { return }
             let headroom = Float(preferred.description.headroom)
-            output.config.color = OutputColorState(preferred: preferred.description)
-            NucleusLogger(subsystem: "window-client-present").info(
-                "output \(id) renders to " + (output.config.color.map { $0.summary } ?? "sRGB")
-                    + " for the compositor")
+            output.displayColor = OutputColorState(preferred: preferred.description)
             if output.config.headroom != headroom {
                 output.config.headroom = headroom
                 self.headroomHandlers[id]?(headroom)
@@ -394,6 +401,12 @@ package final class WindowRenderShutdown {
             guard let output = outputs[id], !output.busy, let state = output.proxy.renderState
             else { continue }
             output.config.opaque = output.window?.opaqueDestination
+            let color = output.renderedColor
+            if output.config.color != color {
+                output.config.color = color
+                NucleusLogger(subsystem: "window-client-present").info(
+                    "output \(id) renders to \(color?.summary ?? "sRGB")")
+            }
             let description =
                 output.config.color == nil ? output.color?.sRGB : output.color?.preferred?.object
             output.config.description = description.flatMap {

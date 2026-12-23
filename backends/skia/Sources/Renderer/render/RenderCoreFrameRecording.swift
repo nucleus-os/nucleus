@@ -83,6 +83,7 @@ extension RenderCore {
             Trace.plot(
                 "swift.renderer.record.conversion",
                 UInt64(prepared.convertsThroughFinalPass ? 1 : 0))
+            Trace.plot("swift.renderer.record.direct", UInt64(prepared.isDirect ? 1 : 0))
             Trace.plot("swift.renderer.record.copies", UInt64(copies.count))
         }
 
@@ -200,7 +201,7 @@ extension RenderCore {
         of prepared: PreparedFrame, encoded: borrowing EncodedFrame, serial: UInt64,
         commitAges: [UInt64]
     ) -> RenderFrameTelemetry {
-        let composition = prepared.composition
+        let composition = encoded.composition
         var telemetry = RenderFrameTelemetry()
         telemetry.outputID = prepared.outputID
         telemetry.frameSerial = serial
@@ -484,7 +485,8 @@ extension RenderCore {
         guard
             let prepared = finishFrame(
                 draft, of: claim,
-                displayConverts: { backend.convertsComposition(outputID, contentRange: $0) })
+                displayConverts: { backend.convertsComposition(outputID, contentRange: $0) },
+                targetHolds: { backend.holdsComposition(outputID, contentRange: $0) })
         else { return nil }
         // A revision that changed nothing this output shows (another
         // output's window drew) presents nothing here: the output keeps

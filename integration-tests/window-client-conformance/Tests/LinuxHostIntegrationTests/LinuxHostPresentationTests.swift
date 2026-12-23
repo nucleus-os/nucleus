@@ -713,41 +713,70 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
-    /// A window on a Display P3 output renders to the output's space and
-    /// declares it. The compositor reads the buffer in that space, so the
-    /// composition shows the sRGB color the window draws, which the output's
-    /// final pass encodes as it would any sRGB buffer of that color; read as
-    /// sRGB, the buffer's P3 values would show a different color.
-    @Test func gpuDRM_aWindowOnAWideGamutOutputRendersToItsSpace() throws {
+    /// A window on a Display P3 output renders sRGB, which the compositor
+    /// converts, until it fills the output. The display may then show its
+    /// buffer directly, so it renders to the output's space and declares it,
+    /// and returns to sRGB with the window. The compositor reads each buffer
+    /// in its own space, so the composition shows the color the window draws
+    /// throughout; read as sRGB, the buffer's P3 values would show a different
+    /// one.
+    @Test func gpuDRM_aWindowRendersToTheOutputsSpaceWhileItFillsIt() throws {
         let app = try LaunchedApp(
-            test: self, colorFacts: DisplayColorFacts(primaries: .displayP3, gamma: 2.2))
-        app.run(until: { app.transcript.contains("output 1 renders to ") }) { app.serve() }
-        app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) { app.serve() }
-        var presentations = 0
-        app.run(until: { presentations >= 60 }) {
-            if app.serve() { presentations += 1 }
+            test: self,
+            primary: VirtualOutputBackend.Output(
+                id: 7, name: "DP-1",
+                colorFacts: DisplayColorFacts(primaries: .displayP3, gamma: 2.2),
+                pixelWidth: 2880, pixelHeight: 1620, offersDirectLayouts: true))
+        func rendered() -> [String] {
+            app.transcript.split(separator: "\n").compactMap { line in
+                line.range(of: "output 1 renders to ").map { String(line[$0.upperBound...]) }
+            }
         }
+        func present(_ count: Int) {
+            var presentations = 0
+            app.run(until: { presentations >= count }) {
+                if app.serve() { presentations += 1 }
+            }
+        }
+        app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) { app.serve() }
+        present(60)
+        #expect(rendered().isEmpty, "a window the compositor converts converted its own frames")
+        try expectBackground(app, "in a window")
+        app.fixture.toggleFullscreen(windowTitled: "Linux host fixture")
+        app.run(until: { rendered().count == 1 }) { app.serve() }
+        present(60)
+        try expectBackground(app, "filling the output")
+        app.fixture.toggleFullscreen(windowTitled: "Linux host fixture")
+        app.run(until: { rendered().count == 2 }) { app.serve() }
+        present(60)
+        try expectBackground(app, "in a window again")
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        let transcript = app.finish()
+        #expect(rendered().count == 2 && rendered().last == "sRGB", "\(rendered())")
+        // The P3 buffer's own values differ from the color by more than the
+        // checks allow.
+        #expect(abs(Self.displayP3Gamma22(srgb: Self.background)[0] - 26) > 6)
+        try expectCleanExit(app, transcript)
+    }
+
+    /// The color the fixture's window draws behind its content.
+    private static let background = [0.1, 0.2, 0.3]
+
+    /// The composition shows the window's background as it was drawn.
+    private func expectBackground(_ app: LaunchedApp, _ state: String) throws {
         let window = try #require(
             app.fixture.desktop.server.windows.windows.first {
                 $0.title == "Linux host fixture"
             })
         let content = window.contentRect(forFrameRect: window.frame)
         let capture = try #require(app.fixture.capture(outputID: 7))
-        app.terminate()
-        app.run(until: { app.exitStatus != nil }) {}
-        let transcript = app.finish()
-        #expect(transcript.contains("output 1 renders to "), "\(transcript)")
-
         let column = Int(((content.x + Double(content.width) / 2) * 1.5).rounded())
         let row = Int(((content.y + Double(content.height) * 3 / 4) * 1.5).rounded())
         let offset = (row * capture.width + column) * 4
-        let background = capture.pixels[offset..<(offset + 3)].reversed().map(Int.init)
-        let drawn = [0.1, 0.2, 0.3].map { Int(($0 * 255).rounded()) }
-        #expect(zip(background, drawn).allSatisfy { abs($0 - $1) <= 3 }, "background \(background)")
-        // The buffer's own values differ from the color by more than that.
-        let encoded = Self.displayP3Gamma22(srgb: [0.1, 0.2, 0.3])
-        #expect(abs(encoded[0] - drawn[0]) > 6, "P3 values \(encoded)")
-        try expectCleanExit(app, transcript)
+        let shown = capture.pixels[offset..<(offset + 3)].reversed().map(Int.init)
+        let drawn = Self.background.map { Int(($0 * 255).rounded()) }
+        #expect(zip(shown, drawn).allSatisfy { abs($0 - $1) <= 3 }, "\(state): \(shown)")
     }
 
     /// A window on an HDR10 output learns its display's headroom: its

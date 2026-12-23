@@ -432,6 +432,11 @@ extension RenderCore {
         } else if let accumulator = driver.accumulator(for: outputID), !accumulator.needsFullRedraw
         {
             unsafe image = accumulator.presentationImage()
+        } else if driver.drawsDirectly(outputID) {
+            // Only the display's images hold what it shows. The next frame
+            // keeps a composition for the copies.
+            restoreFrameCopies(copies, outputID: outputID)
+            return
         } else {
             // A rejected offer may already have overwritten the last
             // composed image. Never deliver those unaccepted pixels.

@@ -1,7 +1,7 @@
 # Rendering pipeline
 
-Status: active. Phases 1 through 6 and 8 are complete, and Phases 7 and 9 are decided. The owners this plan
-builds on are in place: scene publications are immutable, the compositor's renderer and
+Status: active. Phases 1 through 6, 8 and 10 are complete, and Phases 7
+and 9 are decided. The owners this plan builds on are in place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
 lost renderer. The [runtime architecture](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
@@ -182,7 +182,7 @@ delete the losing code. A phase can close on the default.
 | Decision | Made in | Default |
 | --- | --- | --- |
 | Which operations Nucleus draws itself | Phases 7 and 10, per operation and backend | Graphite draws it |
-| Accumulator, regional intermediate or straight to the target | Phases 4 and 7 | Accumulator |
+| Accumulator, regional intermediate or straight to the target | Phases 4, 7 and 10 | Windows straight to the target, displays through the accumulator |
 | Shape of sparse damage | Phase 3 | The simplest policy within noise |
 | Which content gets a hardware overlay | Phase 11 | Composition |
 | Which interactions sample input late | Phase 13 | Sample at preparation |
@@ -407,7 +407,7 @@ with a moving pointer, color conversion and refused frames, match
 independent redraws, and so do their copies without the pointer. A direct
 frame submits no GPU work.
 
-The accumulator remains what every composed frame repairs. The speed of
+The accumulator remains what the compositor's frames repair. The speed of
 the graph was not compared with the revision before it.
 
 **Build the graph in preparation.** Each operation names its input
@@ -614,27 +614,34 @@ before adding anything shared.
 
 ## Phase 10 — Draw straight to the display's image
 
-Removes a full pass from item 4 of the invariant where it does nothing.
+Complete. Removes a full pass from item 4 of the invariant where it does
+nothing.
 
-Composition draws into an image the output keeps, and a final pass writes
-that image into the one the display shows. Where the final pass would
-change no color, let Graphite draw into the display's image itself.
-Repair it from its own history, which the final pass already tracks per
-image. Keep the output's image for a frame that needs conversion,
-dithering or a precision the display's image lacks, and for one whose
-backdrop or copy must sample what is drawn. Decide per output and hold the
-decision while its inputs hold, because a change costs a full draw.
+An application window draws into the buffer it gives the compositor, and
+repairs each buffer from that buffer's own history. It keeps an image of its
+own only while a frame needs one: a color conversion, a copy or a backdrop
+reads the composition, which the buffer cannot give. That image then stays
+for 60 more frames, so a single copy does not cost two full draws, and is
+released. [Runtime architecture](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+owns the rule.
 
-**Removes** the output's image while nothing needs it.
+A window used to convert its frames to the display's colors, and the
+compositor converted them back to compose and out again for the display. It
+now renders sRGB and leaves the conversion to the compositor, unless it is
+offered layouts the display can show directly. Without that change nearly
+every window on a wide-gamut display would still have needed its own image.
 
-**Gate.** Frames drawn straight match the same frames through the output's
-image, across rotating images, skipped images, damage, a change of color
-pipeline in both directions, a backdrop that appears and leaves, capture,
-lock and device loss. Pass the compositor cases of the
-[production matrix](native-render-qualification.md#production-matrix)
-with bounded memory, independent displays, secure revocation and one
-outcome per obligation, against the
-[output color contract](../architecture/nucleus-runtime-architecture.md#output-color).
+The compositor keeps its composition. Its final pass converts or dithers
+every frame, except where a primary plane converts instead, which the
+qualified NVIDIA displays cannot do. Reopen for a display whose plane
+converts the composition: its ten-bit image then needs its own warmed
+pipelines.
+
+**Gate.** Random edits match independent redraws while frames go straight
+into three reused images and while the output changes to an image of its own
+and back for a copy, a backdrop and a conversion, with a moving pointer and
+refused frames. A window on a wide-gamut output shows the same color as it
+enters and leaves fullscreen and changes the space it renders to.
 
 ## Phase 11 — Assign visible content to hardware planes
 
@@ -763,7 +770,7 @@ frozen allowances in p99 input latency, actor occupancy or commit to
 present, also under sustained overload. Energy falls beyond noise on a
 supported device, continuous cursor motion over static content stays near
 idle clocks, and the first frame after idle misses no more than before.
-Repeat the Phase 10 matrix with the resulting assignments and clocks.
+Repeat the Phase 10 gate with the resulting assignments and clocks.
 
 ## Phase 13 — Sample input near submission
 

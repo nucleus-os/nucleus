@@ -51,7 +51,8 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
 extension FrameDriver {
     func prepare(
         _ request: FramePlanRequest, content: some FrameContentSource,
-        colorPipeline: OutputColorPipeline? = nil, cursor: CursorComposition = .init()
+        colorPipeline: OutputColorPipeline? = nil, cursor: CursorComposition = .init(),
+        copies: [UInt64] = [], targetHoldsComposition: Bool = false
     ) -> PreparedFrame {
         synchronize(with: request.snapshot)
         var request = request
@@ -61,7 +62,8 @@ extension FrameDriver {
         return draft.prepared(
             with: FrameDraft.Facts(
                 generations: FrameGenerations(), contentRange: contentRange(of: draft),
-                colorPipeline: colorPipeline))
+                colorPipeline: colorPipeline, copies: copies,
+                targetHoldsComposition: targetHoldsComposition))
     }
 
     /// Encode and submit `frame`. Nil when it could not be drawn.

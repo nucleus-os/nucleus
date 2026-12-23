@@ -43,6 +43,12 @@ package protocol PresentationBackend: AnyObject {
     /// presents next.
     func convertsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool
 
+    /// Whether `outputID`'s images keep their contents and hold every color of
+    /// `contentRange`, so that the core may draw a frame into them itself
+    /// instead of into an image it keeps. Such a backend gives every image a
+    /// `finalPassTarget`.
+    func holdsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool
+
     /// Acquire the GPU image the core records this frame into for `outputID`
     /// (reserving a writable slot or acquiring the next swapchain image). Returns
     /// nil when no image is available this turn (the core skips the output). The
@@ -107,6 +113,10 @@ extension PresentationBackend {
     /// Default: the final pass converts every frame. The DRM backend
     /// overrides this where its primary plane's color pipeline can.
     package func convertsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool {
+        false
+    }
+
+    package func holdsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool {
         false
     }
 }

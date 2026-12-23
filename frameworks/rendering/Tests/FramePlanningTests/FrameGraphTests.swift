@@ -9,12 +9,12 @@ import Testing
 
     private static func graph(
         repair: Region? = nil, converts: Bool = false, pointer: RegionRect? = nil,
-        servesCopies: Bool = false
+        servesCopies: Bool = false, isDirect: Bool = false
     ) -> FrameGraph {
         FrameGraph(
             .init(
                 output: output, repair: repair, converts: converts, pointer: pointer,
-                servesCopies: servesCopies))
+                servesCopies: servesCopies, isDirect: isDirect))
     }
 
     /// Every pass reads only what was written before it and the target ends
@@ -34,6 +34,9 @@ import Testing
         ]
         for repair in repairs {
             for pointer in pointers {
+                let direct = Self.graph(repair: repair, pointer: pointer, isDirect: true)
+                #expect(direct.violation(repairing: repair) == nil, "\(direct)")
+                #expect(direct.passes.allSatisfy { $0.write.resource == .target })
                 for converts in [false, true] {
                     for copies in [false, true] {
                         let graph = Self.graph(

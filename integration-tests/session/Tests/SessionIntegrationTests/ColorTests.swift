@@ -106,11 +106,9 @@ extension SessionTests {
 
         /// A display characterized by a Display P3 profile shows sRGB red as
         /// the P3 values of that red. The shell, a Nucleus application,
-        /// renders its wallpaper to the display's space and declares it; the
-        /// compositor reads the buffer in that space and the final pass sends
-        /// the display what any sRGB red would become. The composited
-        /// capture keeps the red the wallpaper is.
-        @Test func aWideGamutBufferReachesTheDisplayConverted() async throws {
+        /// renders its wallpaper in sRGB and the final pass alone converts it.
+        /// The composited capture keeps the red the wallpaper is.
+        @Test func anSRGBBufferReachesAWideGamutDisplayConvertedOnce() async throws {
             let profile = FileManager.default.temporaryDirectory
                 .appendingPathComponent("nucleus-display-p3-\(getpid()).icc")
             try Data(DisplayProfile.displayP3.bytes).write(to: profile)
@@ -136,8 +134,8 @@ extension SessionTests {
                         && abs(Int(sent.blue) - expected[2]) <= 4,
                     "sent \(sent), expected about \(expected)")
                 #expect(
-                    session.log.contains("for the compositor"),
-                    "the shell did not render to the display's space\n\(session.log)")
+                    !session.log.contains("renders to"),
+                    "the shell converted what the compositor converts\n\(session.log)")
             }
         }
 

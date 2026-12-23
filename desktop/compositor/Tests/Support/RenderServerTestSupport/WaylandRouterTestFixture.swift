@@ -102,6 +102,16 @@ package final class WaylandRouterTestFixture {
             ? driver.minimize(windowId: window.id) : driver.unminimize(windowId: window.id)
     }
 
+    /// Make the window titled `title` fill its output, or stop filling it.
+    /// Returns false when no window has that title.
+    @discardableResult
+    package func toggleFullscreen(windowTitled title: String) -> Bool {
+        guard let window = desktop.server.windows.windows.first(where: { $0.title == title })
+        else { return false }
+        runtime.windowDriver.toggleFullscreen(surfaceId: window.surfaceObjectId)
+        return true
+    }
+
     /// Run the next frame of each output among `outputIDs` (nil: every
     /// output) with a repaint deadline armed: step the backend's time through
     /// deadlines and flips in order, composing each output once when its

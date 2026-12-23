@@ -1052,6 +1052,18 @@ fractional source rectangle. Keep the destination, shape and tint in
 output coordinates. Clear blur uses the canvas backdrop filter directly.
 Keep legacy cached snapshots off these surfaces.
 
+An application window keeps no accumulator while its frames need none.
+Each frame draws into the buffer the compositor will read and
+repairs what that buffer lacks, which its
+[history](../../backends/skia/Sources/Renderer/render/FinalPass.swift)
+tracks across skipped buffers. A conversion, a copy or a backdrop reads the
+composition, so such a frame draws into an accumulator, whole the first time.
+The accumulator stays until 60 frames in a row could do without it. Returning
+to the buffers costs no full draw. A backend allows this through
+`PresentationBackend.holdsComposition`, only for images that keep their
+contents and hold the frame's colors. Kept images and buffers share the
+`BGRA8` and `RGBA16F` formats, so the warmed pipelines draw into both.
+
 A failed recording, finalization or presentation invalidates the affected
 accumulator. A copy of what the output shows waits while that accumulator
 holds a frame its display has not answered, and fails once those pixels are
@@ -1077,8 +1089,8 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
   standard output or an encoded SDR preference, `ABGR16161616F` for
   extended output. Refuse an unsupported range. Import a duplicate of
   the single backing descriptor once per slot and retain the GBM device,
-  buffer and original descriptor alongside the image. Graphite writes
-  the final pass into that image. Private producer images retain their
+  buffer and original descriptor alongside the image. Graphite draws
+  the scene or the final pass into that image. Private producer images retain their
   own allocation and release contracts.
 - **Opaque coverage follows the rendered frame.** A managed application
   root declares its logical viewport only with full surface opacity and
@@ -1203,10 +1215,13 @@ sRGB carries wide-gamut and EDR values.
   commit; an untagged surface is sRGB. Parametric descriptions decode with
   reference white at one; ICC descriptions are read by skcms. Each output
   publishes its description, and a surface's preferred description is that
-  of its output with the largest scale. Nucleus's window client follows the
-  preferred description when it is an SDR space the final pass encodes,
-  rendering through its own final pass so its buffers show unconverted, and
-  reads its display's headroom into `WindowScene.displayHeadroom`.
+  of its output with the largest scale. Nucleus's window client renders
+  sRGB, or extended sRGB for content beyond it, and leaves the conversion
+  to the compositor, so a color is converted once. While a window's
+  feedback offers it layouts the display can show directly, it renders
+  through its own final pass to the preferred description, when that is an
+  SDR space the pass encodes, and its buffers show unconverted. It reads
+  its display's headroom into `WindowScene.displayHeadroom`.
 - **Capture reads the working space.** A capture reads the composition
   before the final pass, so it does not depend on the monitor's profile; a
   writeback capture reads what the display is sent.

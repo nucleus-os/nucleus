@@ -345,6 +345,12 @@ import WaylandProtocolTypes
             signaling: buffer.completion, holdingFrame: buffer.holdsFrame)
     }
 
+    /// The pool's format follows the content's colors, unless frames are
+    /// encoded for the display.
+    func holdsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool {
+        outputID == self.outputID && (contentRange == .standard || extended)
+    }
+
     func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target? {
         guard outputID == self.outputID, let frame else { return nil }
         return history.target(for: frame.buffer)

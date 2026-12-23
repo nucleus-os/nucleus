@@ -119,6 +119,9 @@ func elapsedNanoseconds(
     /// What was written into the target; nil when it was drawn whole.
     let written: Region?
     fileprivate let finalPassTarget: FinalPassHistory.Target?
+    /// The passes that drew the scene, over what the image they drew into
+    /// lacked.
+    let composition: FrameComposition
     /// The passes that took the composition to its target and copies.
     let graph: FrameGraph
 }
@@ -147,9 +150,12 @@ func elapsedNanoseconds(
     let retiredSnapshots = RetiredTextures()
     let producer: TextureProducer
     private var accumulators: [UInt64: OutputAccumulator] = [:]
-    /// The outputs whose accumulators were drawn into since the last
-    /// recording was settled.
-    private var unsubmittedAccumulators: Set<UInt64> = []
+    /// What the display's images hold together, for each output whose frames
+    /// are drawn into them. None of these has an accumulator.
+    private var directStates: [UInt64: AccumulatorState] = [:]
+    /// The outputs whose composition was drawn into since the last recording
+    /// was settled.
+    private var unsubmittedCompositions: Set<UInt64> = []
     private var previousLayerSnapshots: [UInt64: [LayerAppearance: DrawnAppearance]] = [:]
     private var submittedLayerSnapshots: [UInt64: [LayerAppearance: DrawnAppearance]] = [:]
     /// Owns CPU decode, Graphite upload, resident images, dependency versions,
@@ -195,6 +201,7 @@ func elapsedNanoseconds(
         finalPass = nil
         cursorTexture.discard()
         accumulators.removeAll()
+        directStates.removeAll()
     }
 
     /// Draw `cursor` over a copy of `source` scaled into `surface`, in the
@@ -249,12 +256,13 @@ func elapsedNanoseconds(
             producer.recordingDiscarded()
             finalPass = nil
             cursorTexture.discard()
-            for output in unsubmittedAccumulators {
+            for output in unsubmittedCompositions {
                 accumulators[output]?.invalidate()
+                directStates[output]?.invalidate()
                 noteHistoryChange(output)
             }
         }
-        unsubmittedAccumulators.removeAll(keepingCapacity: true)
+        unsubmittedCompositions.removeAll(keepingCapacity: true)
     }
 
     /// The image behind a handle, if it has been decoded.
@@ -345,6 +353,7 @@ func elapsedNanoseconds(
     func dropAccumulator(output: UInt64) {
         producer.dropOutput(output)
         accumulators[output] = nil
+        directStates[output] = nil
         finalPass?.forget(output)
         previousLayerSnapshots[output] = nil
         submittedLayerSnapshots[output] = nil
@@ -362,10 +371,11 @@ func elapsedNanoseconds(
 
     func discardSubmittedSnapshot(output: UInt64) {
         submittedLayerSnapshots[output] = nil
-        // A rejected image may have overwritten the persistent accumulator.
+        // A rejected image may have overwritten the composition.
         // Comparing the next plan to the accepted snapshot alone could
         // otherwise prove a false no-op when the client undoes the change.
         accumulators[output]?.invalidate()
+        directStates[output]?.invalidate()
         noteHistoryChange(output)
     }
 
@@ -380,7 +390,9 @@ func elapsedNanoseconds(
     func compositionHistory(output: UInt64) -> CompositionHistory {
         var history = CompositionHistory(generation: historyGeneration(output: output))
         history.layers = previousLayerSnapshots[output]
-        if let state = accumulators[output]?.state {
+        history.isKept = accumulators[output] != nil
+        history.isHeld = accumulators[output]?.isHeld ?? false
+        if let state = accumulators[output]?.state ?? directStates[output] {
             history.width = state.width
             history.height = state.height
             history.range = state.range
@@ -402,6 +414,28 @@ func elapsedNanoseconds(
         accumulators[output]
     }
 
+    /// Whether `output`'s last frame was drawn into the display's image.
+    func drawsDirectly(_ output: UInt64) -> Bool { directStates[output] != nil }
+
+    /// Have `frame` drawn into the display's image, and let go of the image
+    /// the output kept. Returns false when the frame repairs what the images
+    /// no longer hold.
+    private func beginDirect(_ frame: PreparedFrame) -> Bool {
+        let output = frame.outputID
+        let width = Int32(clamping: frame.target.pixelSize.width)
+        let height = Int32(clamping: frame.target.pixelSize.height)
+        var state =
+            directStates[output] ?? accumulators[output]?.state
+            ?? AccumulatorState(width: width, height: height, range: frame.compositionRange)
+        _ = state.resize(width: width, height: height)
+        _ = state.reformat(frame.compositionRange)
+        guard frame.damage.full || !state.needsFullRedraw else { return false }
+        if frame.damage.full { state.markRedrawn() }
+        accumulators[output] = nil
+        directStates[output] = state
+        return true
+    }
+
     private func ensureAccumulator(
         output: UInt64, width: Int32, height: Int32, range: ContentRange
     ) -> OutputAccumulator? {
@@ -416,6 +450,7 @@ func elapsedNanoseconds(
                 range: range)
         else { return nil }
         accumulators[output] = created
+        directStates[output] = nil
         return created
     }
 
@@ -539,26 +574,48 @@ func elapsedNanoseconds(
         timings.damageNs = frame.damageNs
         timings.resourceSummaryNs = plan.resourceSummaryConstructionNs
 
+        // The display's image lacks what changed since it was last drawn
+        // into, which can be more than the last frame lacks.
+        var composition = frame.composition
+        var repair: Region?
+        if frame.isDirect {
+            guard beginDirect(frame) else {
+                discardRecording()
+                return nil
+            }
+            unsubmittedCompositions.insert(target.outputId)
+            repair = finalPassTarget?.begin(
+                pipeline: nil, damage: damage.full ? nil : damage.presented)
+            if repair != composition.repair {
+                composition = FrameComposition(
+                    plan, output: composition.output, repair: repair, paints: frame.content.paints)
+            }
+        }
+
         // Make and find what the passes sample, all of it before drawing. Each
         // is named once, so a missing one is attempted only once.
-        let composition = frame.composition
         let resources = resolveTextures(
             composition, of: plan, content: frame.content, target: target, resolver: resolver)
         timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
-        guard
-            let accumulator = ensureAccumulator(
-                output: target.outputId,
-                width: Int32(target.pixelSize.width),
-                height: Int32(target.pixelSize.height),
-                range: frame.compositionRange),
-            damage.full || !accumulator.needsFullRedraw
-        else {
-            discardRecording()
-            return nil
+        var accumulator: OutputAccumulator?
+        if !frame.isDirect {
+            guard
+                let kept = ensureAccumulator(
+                    output: target.outputId,
+                    width: Int32(target.pixelSize.width),
+                    height: Int32(target.pixelSize.height),
+                    range: frame.compositionRange),
+                damage.full || !kept.needsFullRedraw
+            else {
+                discardRecording()
+                return nil
+            }
+            unsubmittedCompositions.insert(target.outputId)
+            kept.noteFrame(needed: frame.needsComposition)
+            accumulator = kept
         }
-        unsubmittedAccumulators.insert(target.outputId)
         timings.accumulatorNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
@@ -566,11 +623,12 @@ func elapsedNanoseconds(
             let reference = PlanTextureReference(
                 role: .content, handle: PlanTextureHandle(raw: view.clientSurfaceID))
             if unsafe resources.textures[reference] != nil,
-                damage.full
-                    || PlanRect(
+                composition.repair.map({ repair in
+                    PlanRect(
                         x: view.destination.x, y: view.destination.y, w: view.destination.w,
                         h: view.destination.h
-                    ).outwardRect.map({ Region($0).intersection(damage.repair).isEmpty }) == false
+                    ).outwardRect.map({ Region($0).intersection(repair).isEmpty }) == false
+                }) ?? true
             {
                 return view
             }
@@ -589,18 +647,26 @@ func elapsedNanoseconds(
         }
         var background = nucleus.skia.Color()
         background.a = 1
-        let (drawn, backdropDraws) = accumulator.composite(
-            composition, of: plan, background: background,
-            resources: resources)
+        let (drawn, backdropDraws) =
+            if let accumulator {
+                accumulator.composite(
+                    composition, of: plan, background: background, resources: resources)
+            } else {
+                unsafe FramePlanRenderer.draw(
+                    composition, of: plan, onto: scanout, background: background,
+                    resources: resources)
+            }
         timings.compositeNs = elapsedNanoseconds(phaseStart, clock.now)
 
         // Present the composited accumulator into the scanout surface,
         // through the output's final pass when it has one.
         phaseStart = clock.now
         let presented: Bool
-        let repair = finalPassTarget?.begin(
-            pipeline: frame.colorPipeline,
-            damage: damage.full ? nil : damage.presented)
+        if !frame.isDirect {
+            repair = finalPassTarget?.begin(
+                pipeline: frame.colorPipeline,
+                damage: damage.full ? nil : damage.presented)
+        }
         let graph = FrameGraph(
             .init(
                 output: RegionRect(
@@ -608,7 +674,8 @@ func elapsedNanoseconds(
                 repair: repair, converts: frame.colorPipeline != nil,
                 pointer: cursor.image.map {
                     RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                }, servesCopies: unsafe copying != nil))
+                }, servesCopies: unsafe copying != nil,
+                isDirect: frame.isDirect))
         // Copies of the composed frame draw in the same recording, knowing
         // what the frame changed.
         let changed: [FrameCopyRegion]? =
@@ -637,13 +704,13 @@ func elapsedNanoseconds(
             opsDrawn: drawn, backdropDraws: backdropDraws, timings: timings,
             outputID: target.outputId, layers: plan.drawn,
             changed: damage.full ? nil : damage.presented, written: repair,
-            finalPassTarget: finalPassTarget, graph: graph)
+            finalPassTarget: finalPassTarget, composition: composition, graph: graph)
     }
 
     /// Record `graph`'s passes. Returns whether all of them drew; the
     /// recording is worth nothing otherwise.
     private func execute(
-        _ graph: FrameGraph, composition: OutputAccumulator, target: nucleus.skia.Surface,
+        _ graph: FrameGraph, composition: OutputAccumulator?, target: nucleus.skia.Surface,
         frame: PreparedFrame, serveCopies: (nucleus.skia.Image) -> Void
     ) -> Bool {
         // The pixels blended with the pointer, and where they lie.
@@ -668,8 +735,11 @@ func elapsedNanoseconds(
             let region = pass.write.region
             let drawn: Bool
             switch (pass.work, pass.write.resource) {
+            case (.drawScene, .target):
+                // What the target shows came first, straight into it.
+                drawn = true
             case (.copy, .pointerBlend):
-                guard let area = region.bounds else { return false }
+                guard let composition, let area = region.bounds else { return false }
                 let surface = unsafe recorder.makeOffscreenSurface(
                     area.width, area.height, frame.compositionRange.surfaceRange)
                 guard unsafe surface.isValid() else { return false }
@@ -689,6 +759,7 @@ func elapsedNanoseconds(
                         x: area.x, y: area.y, width: area.width, height: area.height),
                     sourceWidth: target.width(), sourceHeight: target.height())
             case (.copy, .target):
+                guard let composition else { return false }
                 drawn = unsafe clipped(target, to: region) {
                     unsafe composition.present(onto: target)
                 }
@@ -710,6 +781,7 @@ func elapsedNanoseconds(
                         onto: target, outputID: frame.outputID, pipeline: pipeline,
                         repair: region)
                 } else {
+                    guard let composition else { return false }
                     drawn = unsafe finalPass.draw(
                         composition.presentationImage(), onto: target, outputID: frame.outputID,
                         pipeline: pipeline, repair: region)
@@ -717,6 +789,7 @@ func elapsedNanoseconds(
             case (.copy, .copies):
                 // Nothing later in the recording writes the composition, and
                 // no later recording runs before this one.
+                guard let composition else { return false }
                 unsafe serveCopies(composition.presentationImage())
                 drawn = true
             default:

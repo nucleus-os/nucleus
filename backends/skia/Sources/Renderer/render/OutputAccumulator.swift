@@ -63,6 +63,16 @@ struct AccumulatorState: Equatable {
     let outputId: UInt64
     private(set) var state: AccumulatorState
     private var surface: nucleus.skia.Surface
+    /// How many frames in a row could have done without the image. It stays
+    /// for a while, because getting it back costs a full draw.
+    private var unneededFrames = 0
+    static let heldFrames = 60
+
+    /// Whether frames that could do without the image still draw into it.
+    var isHeld: Bool { unneededFrames < Self.heldFrames }
+
+    /// A frame was drawn into the image, which it did or did not need.
+    func noteFrame(needed: Bool) { unneededFrames = needed ? 0 : unneededFrames + 1 }
 
     private init(outputId: UInt64, state: AccumulatorState, surface: nucleus.skia.Surface) {
         self.outputId = outputId

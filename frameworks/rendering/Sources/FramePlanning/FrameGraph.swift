@@ -24,6 +24,8 @@ package struct FrameGraph: Sendable, Equatable {
     }
 
     package enum Work: Sendable, Equatable {
+        /// Draw the scene itself.
+        case drawScene
         /// Copy pixels as they are.
         case copy
         /// Blend the pointer over what the destination holds.
@@ -49,16 +51,21 @@ package struct FrameGraph: Sendable, Equatable {
         /// Where the frame itself shows the pointer.
         package var pointer: RegionRect?
         package var servesCopies: Bool
+        /// Whether the scene is drawn into the target itself, with no
+        /// composition kept. Such a frame neither converts nor serves copies.
+        package var isDirect: Bool
 
         package init(
             output: RegionRect, repair: Region?, converts: Bool, pointer: RegionRect?,
-            servesCopies: Bool
+            servesCopies: Bool, isDirect: Bool = false
         ) {
+            precondition(!isDirect || !converts && !servesCopies)
             self.output = output
             self.repair = repair
             self.converts = converts
             self.pointer = pointer
             self.servesCopies = servesCopies
+            self.isDirect = isDirect
         }
     }
 
@@ -93,7 +100,11 @@ package struct FrameGraph: Sendable, Equatable {
             add(.convert, [(.composition, bare)], to: (.target, bare))
             add(.convert, [(.pointerBlend, pointer)], to: (.target, pointer))
         } else {
-            add(.copy, [(.composition, repair)], to: (.target, repair))
+            if request.isDirect {
+                add(.drawScene, [], to: (.target, repair))
+            } else {
+                add(.copy, [(.composition, repair)], to: (.target, repair))
+            }
             add(.blendPointer, [(.target, pointer)], to: (.target, pointer))
         }
         if request.servesCopies {

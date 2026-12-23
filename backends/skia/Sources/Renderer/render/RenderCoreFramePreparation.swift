@@ -103,7 +103,8 @@ extension RenderCore {
 
     /// Finish `draft` with the content the renderer holds. `displayConverts`
     /// says whether the display converts a composition of the colors it is
-    /// given, in place of the output's final pass.
+    /// given, in place of the output's final pass. `targetHolds` says whether
+    /// a frame of those colors can be drawn into the display's image itself.
     ///
     /// Nil once the claim came to nothing or what the frame may show moved
     /// on, and also where a client it draws has newer content than its scene
@@ -113,7 +114,8 @@ extension RenderCore {
     /// client brings this about.
     func finishFrame(
         _ draft: FrameDraft, of claim: FrameClaim,
-        displayConverts: (ContentRange) -> Bool = { _ in false }
+        displayConverts: (ContentRange) -> Bool = { _ in false },
+        targetHolds: (ContentRange) -> Bool = { _ in false }
     ) -> PreparedFrame? {
         let outputID = claim.outputID
         guard let driver = frameDriver, frameClaims[outputID]?.id == claim.id else { return nil }
@@ -142,7 +144,7 @@ extension RenderCore {
                 colorPipeline: claim.topology.colorPipeline.flatMap {
                     displayConverts(contentRange) ? nil : $0
                 },
-                copies: claim.copies))
+                copies: claim.copies, targetHoldsComposition: targetHolds(contentRange)))
         return staleness(of: prepared) == nil ? prepared : nil
     }
 

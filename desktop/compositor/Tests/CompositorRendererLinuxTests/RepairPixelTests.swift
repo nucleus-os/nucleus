@@ -11,7 +11,9 @@ import Testing
 /// hold what drawing each frame whole gives, and so do their copies, which
 /// leave the pointer out. That stands through moves, reorders, fades, new
 /// client content, backdrops over backdrops, a pointer that comes and goes,
-/// color conversion and frames the display refuses.
+/// color conversion and frames the display refuses. Frames drawn into the
+/// display's images themselves hold it too, also as the output changes to an
+/// image of its own and back.
 @MainActor
 @Suite struct RepairPixelTests {
     private nonisolated static let side: UInt32 = 160
@@ -107,7 +109,7 @@ import Testing
         let x = Int(random.next(4))
         let y = Int(random.next(4))
         let cells = [(x, y), (15 - x, 15 - y)]
-        for (x, y) in cells { image.shades[y * 16 + x] = UInt8(60 + step * 3) }
+        for (x, y) in cells { image.shades[y * 16 + x] = UInt8(60 + step % 64 * 3) }
         var transaction = Transaction(contextId: compositorContextId)
         transaction.propertyUpdates = ([3, 7, 11] as [UInt64]).map { layer in
             let size = sizes[layer] ?? Bounds(w: 46, h: 40)
@@ -123,9 +125,29 @@ import Testing
         return transaction
     }
 
-    private static func edit(_ step: Int, _ random: inout Random) -> Transaction {
+    /// Whether `layer` blurs what lies behind it.
+    private static func isBackdrop(_ layer: UInt64) -> Bool { layer % 4 == 0 }
+
+    /// Put the blurred layers into the scene, or take them out.
+    private static func showBackdrops(_ shown: Bool) -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
-        let id = 1 + random.next(12)
+        for id in layers.filter(isBackdrop) {
+            if shown {
+                transaction.inserted.append(
+                    LayerInserted(nodeId: id, parentId: id > 9 ? id - 8 : 0, index: .max))
+            } else {
+                transaction.detached.append(LayerDetached(nodeId: id))
+            }
+        }
+        return transaction
+    }
+
+    private static func edit(
+        _ step: Int, _ random: inout Random, backdrops: Bool = true
+    ) -> Transaction {
+        var transaction = Transaction(contextId: compositorContextId)
+        var id = 1 + random.next(12)
+        if !backdrops, isBackdrop(id) { id -= 1 }
         var update = LayerPropertyUpdate(nodeId: id)
         switch random.next(5) {
         case 0, 1:
@@ -148,8 +170,24 @@ import Testing
 
     @Test(arguments: 1...12 as ClosedRange<UInt64>)
     func gpuHeadless_aRepairedFrameMatchesOneDrawnWhole(seed: UInt64) throws {
+        try compareWithWholeFrames(seed: seed, steps: 40, isDirect: false)
+    }
+
+    /// The display's images take the scene themselves until a copy, a
+    /// backdrop or a conversion needs a composition, which then stays a while.
+    @Test(arguments: 1...6 as ClosedRange<UInt64>)
+    func gpuHeadless_aFrameDrawnIntoTheDisplaysImageMatchesOneDrawnWhole(seed: UInt64) throws {
+        try compareWithWholeFrames(seed: seed, steps: 200, isDirect: true)
+    }
+
+    private func compareWithWholeFrames(seed: UInt64, steps: Int, isDirect: Bool) throws {
+        /// What a step of a direct run needs a composition for.
+        let copied = 20
+        let blurred = 100..<106
+        let converted = 104..<109
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         try store.ingest(Self.scene()).get()
+        if isDirect { try store.ingest(Self.showBackdrops(false)).get() }
         let target = RenderTargetAssembly.make(
             .init(
                 outputId: 1, logicalRect: .init(width: 128, height: 128),
@@ -178,13 +216,16 @@ import Testing
             let wholeImage = unsafe makeSurface(whole)
             let copies = unsafe (repairing: makeSurface(repairing), whole: makeSurface(whole))
             let history = FinalPassHistory()
-            let pipeline = seed % 2 == 0 ? FinalPassTests.sRGB8 : nil
+            var pipeline = !isDirect && seed % 2 == 0 ? FinalPassTests.sRGB8 : nil
             var serial: UInt64 = 0
             /// Draw a frame whole, or repair the display's image `slot`.
             func pixels(
                 _ driver: FrameDriver, _ snapshot: RenderSnapshot, image: ClientImage,
-                cursor: CursorComposition, slot: Int?
-            ) throws -> (shown: [UInt8], copied: [UInt8], damage: FrameDamage, written: Region?) {
+                cursor: CursorComposition, slot: Int?, isCopied: Bool
+            ) throws -> (
+                shown: [UInt8], copied: [UInt8], damage: FrameDamage, written: Region?,
+                isDirect: Bool
+            ) {
                 serial += 1
                 let source = image.rgba
                 let resolver = TestFrameResourceResolver()
@@ -200,14 +241,18 @@ import Testing
                     FrameDriver.FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: slot == nil)),
-                    content: resolver, colorPipeline: pipeline, cursor: cursor)
+                    content: resolver, colorPipeline: pipeline, cursor: cursor,
+                    copies: isCopied ? [1] : [],
+                    targetHoldsComposition: isDirect && slot != nil)
                 let result = try unsafe requireValue(
                     driver.render(
                         frame, into: surface, resolver: resolver,
                         finalPassTarget: slot.map { history.target(for: slots[$0]) },
-                        copying: { composed, _ in
-                            _ = unsafe FramePlanRenderer.present(composed, source: nil, onto: copy)
-                        }
+                        copying: isCopied
+                            ? { composed, _ in
+                                _ = unsafe FramePlanRenderer.present(
+                                    composed, source: nil, onto: copy)
+                            } : nil
                     ) { recording, _ in
                         unsafe context.submitAsync(recording, serial)
                     }, "frame \(serial) failed")
@@ -219,9 +264,11 @@ import Testing
                     try requireValue(
                         unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
                         "no readback"),
-                    try requireValue(
-                        unsafe readGraphiteSurfaceRGBA(context: context, surface: copy),
-                        "no readback of the copy"), frame.damage, result.encoded.written
+                    isCopied
+                        ? try requireValue(
+                            unsafe readGraphiteSurfaceRGBA(context: context, surface: copy),
+                            "no readback of the copy") : [], frame.damage, result.encoded.written,
+                    frame.isDirect
                 )
             }
 
@@ -231,14 +278,22 @@ import Testing
             var sparse = 0
             var partial = 0
             var reused = 0
+            var direct: [Bool] = []
             var pointer: OutputCursor?
             let arrow = [[UInt8]](repeating: [16, 96, 32, 128], count: 12 * 12).flatMap { $0 }
-            for step in 0..<40 {
+            for step in 0..<steps {
+                let hasBackdrops = !isDirect || blurred.contains(step)
+                if isDirect {
+                    pipeline = converted.contains(step) ? FinalPassTests.sRGB8 : nil
+                    if step == blurred.lowerBound || step == blurred.upperBound {
+                        try store.ingest(Self.showBackdrops(hasBackdrops)).get()
+                    }
+                }
                 if step > 0 {
                     let edit =
                         step % 3 == 0
                         ? Self.editCells(&image, sizes: sizes, step: step, &random)
-                        : Self.edit(step, &random)
+                        : Self.edit(step, &random, backdrops: hasBackdrops)
                     for update in edit.propertyUpdates {
                         if let bounds = update.bounds { sizes[update.nodeId] = bounds }
                     }
@@ -253,12 +308,15 @@ import Testing
                         pixels: arrow, width: 12, height: 12, x: Int32(random.next(170)) - 10,
                         y: Int32(random.next(170)) - 10, generation: 1)
                 let slot = Int(random.next(3))
+                let isCopied = !isDirect || step == copied
                 let repaired = try pixels(
                     repairing, snapshot, image: image,
-                    cursor: CursorComposition(previous: pointer, image: next), slot: slot)
+                    cursor: CursorComposition(previous: pointer, image: next), slot: slot,
+                    isCopied: isCopied)
                 let expected = try pixels(
                     whole, snapshot, image: image, cursor: CursorComposition(image: next),
-                    slot: nil)
+                    slot: nil, isCopied: isCopied)
+                direct.append(repaired.isDirect)
                 whole.commitSubmittedSnapshot(output: 1)
                 if random.next(10) == 0 {
                     repairing.discardSubmittedSnapshot(output: 1)
@@ -284,7 +342,8 @@ import Testing
                     let pixel = first / 4
                     Issue.record(
                         """
-                        seed \(seed) step \(step): \(wrong.count) \(name) channels differ, first \
+                        seed \(seed) step \(step), \(repaired.isDirect ? "direct" : "kept"): \
+                        \(wrong.count) \(name) channels differ, first \
                         at (\(pixel % Int(Self.side)), \(pixel / Int(Self.side))): \
                         \(actual[first]) for \(wanted[first]); repaired \
                         \(repaired.damage.repair.rectangles)
@@ -295,6 +354,21 @@ import Testing
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(partial > 20, "only \(partial) frames were repaired in part")
             #expect(sparse > 5, "only \(sparse) client edits were repaired as separate areas")
+            guard isDirect else {
+                #expect(!direct.contains(true), "a display that cannot hold the scene was given it")
+                return
+            }
+            // Each need keeps the composition for the frames after it.
+            let held = OutputAccumulator.heldFrames
+            let kept = [
+                copied..<(copied + 1 + held),
+                blurred.lowerBound..<(converted.upperBound + held),
+            ]
+            for step in 0..<steps {
+                #expect(
+                    direct[step] == !kept.contains { $0.contains(step) },
+                    "step \(step) was \(direct[step] ? "" : "not ")drawn directly")
+            }
         }
     }
 }

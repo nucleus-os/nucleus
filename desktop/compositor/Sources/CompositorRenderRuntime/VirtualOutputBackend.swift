@@ -56,6 +56,10 @@ package final class VirtualOutputBackend: OutputBackend {
         package var compositionCostNs: UInt64
         /// Whether the output shows the cursor on a hardware plane.
         package var cursorPlane: Bool
+        /// Whether a surface that fills the output is offered layouts to show
+        /// directly, as one on a primary plane is: every layout the renderer
+        /// samples. The output composes the surface all the same.
+        package var offersDirectLayouts: Bool
 
         package init(
             id: UInt64, name: String? = nil, make: String = "", model: String = "",
@@ -64,7 +68,8 @@ package final class VirtualOutputBackend: OutputBackend {
             refreshMhz: Int32 = 60_000, otherModes: [ConnectorMode] = [],
             physicalWidthMM: Int32 = 600,
             physicalHeightMM: Int32 = 340, adaptiveSyncCapable: Bool = false,
-            phaseOffsetNs: UInt64 = 0, compositionCostNs: UInt64 = 0, cursorPlane: Bool = true
+            phaseOffsetNs: UInt64 = 0, compositionCostNs: UInt64 = 0, cursorPlane: Bool = true,
+            offersDirectLayouts: Bool = false
         ) {
             self.id = id
             self.name = name ?? "Virtual-\(id)"
@@ -82,6 +87,7 @@ package final class VirtualOutputBackend: OutputBackend {
             self.phaseOffsetNs = phaseOffsetNs
             self.compositionCostNs = compositionCostNs
             self.cursorPlane = cursorPlane
+            self.offersDirectLayouts = offersDirectLayouts
         }
 
         /// The output's preferred timing.
@@ -747,8 +753,13 @@ package final class VirtualOutputBackend: OutputBackend {
                 outputID: outputID, commitNs: nowNs, presentationNs: nil, cursor: plan.image))
     }
 
-    /// A virtual output has no plane to scan a client buffer out on.
-    package func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? { nil }
+    package func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {
+        guard attached[outputID] != nil, declared[outputID]?.offersDirectLayouts == true,
+            let device = server.renderDevices[0]
+        else { return nil }
+        return RenderDmabufScanoutTranche(
+            device: device.mainDevice, formats: device.sampledFormats)
+    }
 
     // MARK: The clock
 

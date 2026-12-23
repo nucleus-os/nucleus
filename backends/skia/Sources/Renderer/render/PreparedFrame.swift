@@ -62,6 +62,12 @@ struct CompositionHistory: Sendable {
     var range = ContentRange.standard
     /// Whether every pixel is of the frame `layers` describes.
     var isIntact = false
+    /// Whether an image of the output's own holds the composition. Without
+    /// one, the frames were drawn into the display's images.
+    var isKept = false
+    /// Whether that image stays for frames that could do without it, because
+    /// a recent one could not.
+    var isHeld = false
     /// The layers of the frame accepted last; nil before the first.
     var layers: [LayerAppearance: DrawnAppearance]?
 
@@ -129,6 +135,12 @@ package struct PreparedFrame: Sendable {
     /// What the output's final pass converts the composition with; nil
     /// presents the composition as it is, or leaves it to the display.
     let colorPipeline: OutputColorPipeline?
+    /// Whether the frame is drawn into the display's image itself, with no
+    /// composition kept. That image may lack more than `damage` and
+    /// `composition` say; its own history tells.
+    let isDirect: Bool
+    /// Whether the frame needs the composition kept, whatever holds it now.
+    let needsComposition: Bool
     /// What the composition lacks to show the frame.
     let damage: FrameDamage
     /// The passes that bring the composition up to the frame.
@@ -278,22 +290,35 @@ package struct FrameDraft: Sendable {
         /// See `PreparedFrame.colorPipeline`.
         var colorPipeline: OutputColorPipeline?
         var copies: [UInt64] = []
+        /// Whether the display's images keep their contents and hold
+        /// `contentRange`'s colors, so that a frame can be drawn into them.
+        var targetHoldsComposition = false
     }
 
     func prepared(with facts: Facts) -> PreparedFrame {
         let range = PreparedFrame.compositionRange(
             of: facts.contentRange, through: facts.colorPipeline)
+        // A conversion, a copy and a backdrop all read the composition, which
+        // the display's image cannot give them.
+        let needsComposition =
+            facts.colorPipeline != nil || !facts.copies.isEmpty || !facts.targetHoldsComposition
+            || plan.ops.contains {
+                if case .backdrop(let spec) = $0 { spec.enabled } else { false }
+            }
+        let isDirect = !needsComposition && !request.history.isHeld
         // Colors the composition's range does not hold, or no longer needs,
-        // have it drawn whole.
+        // have it drawn whole, and so has an image that did not get the
+        // frames before.
         let repair =
-            range == request.history.range
+            range == request.history.range && (isDirect || request.history.isKept)
             ? repair : Repair(plan, content: content, of: request, preservesContents: false)
         var generations = facts.generations
         generations.history = request.history.generation
         return PreparedFrame(
             target: target, generations: generations, plan: plan, content: content,
             lease: request.snapshot.lease, contentRange: facts.contentRange,
-            colorPipeline: facts.colorPipeline, damage: repair.damage,
+            colorPipeline: facts.colorPipeline, isDirect: isDirect,
+            needsComposition: needsComposition, damage: repair.damage,
             composition: repair.composition, cursor: request.cursor, copies: facts.copies,
             presentationNs: request.snapshot.presentationNs,
             publicationNs: request.publicationNs, planNs: planNs, damageNs: damageNs,

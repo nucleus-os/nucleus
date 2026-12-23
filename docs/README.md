@@ -140,14 +140,14 @@ verification below.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
 10. The [scrolling architecture](frameworks/ui/scrolling-architecture.md) and the
     [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) it
-    arbitrates through are complete. Preserve their rules. Complete Phases 10 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
-    in order. Phases 1 through 9 are closed. It is the only plan for rendering, frame scheduling, hardware
+    arbitrates through are complete. Preserve their rules. Complete Phases 11 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
+    in order. Phases 1 through 10 are closed. It is the only plan for rendering, frame scheduling, hardware
     planes and GPU clocks. Phases 3 through 5 give every display its own
     minimal redraw and execution graph. Phase 6 draws by cost, and
     Phase 7 keeps Graphite as the encoder. Phase 8 moved motion off the UI, and
-    Phase 9 keeps each owner's own memory limits. Phases 10 through 12 draw
-    straight to the display, use hardware planes and meet deadlines, and
-    Phase 13 samples input late.
+    Phase 9 keeps each owner's own memory limits. Phase 10 draws
+    windows straight into the buffers they present. Phases 11 and 12 use
+    hardware planes and meet deadlines, and Phase 13 samples input late.
 11. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
     revocation and [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness).
     Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
