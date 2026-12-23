@@ -1,3 +1,4 @@
+package import NucleusAnimation
 import NucleusApplicationEvents
 package import NucleusUI
 package import NucleusWindowClientWayland
@@ -121,6 +122,7 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
         let surfaceID = UInt(event.surfaceID?.rawValue ?? 0)
         let window = windowsBySurface[surfaceID]
         guard let scene = window?.windowScene else { return }
+        scene.scrollGestureOwner = self
         switch event.kind {
         case .keyboardEnter:
             // Keyboard focus arriving at a surface makes its window the key
@@ -378,4 +380,27 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
         case .help: .help
         }
     }
+}
+
+extension NucleusDesktopInputRouter: ScrollGestureOwner {
+    package func handOver(_ gesture: ScrollGesture, to session: ScrollSession) -> Bool {
+        guard let seat else { return false }
+        switch gesture {
+        case .trackpad: return seat.handOverTrackpad(to: session)
+        case .touch(let sequence, let window, let convert):
+            guard let surface = windowsBySurface.first(where: { $0.value === window })?.key
+            else { return false }
+            func place(_ x: Double, _ y: Double) -> Point {
+                convert(rebased(Point(x: x, y: y), forSurface: surface))
+            }
+            let origin = place(0, 0)
+            let right = place(1, 0)
+            let down = place(0, 1)
+            return seat.handOverTouch(
+                sequence.rawValue, right: Point(x: right.x - origin.x, y: right.y - origin.y),
+                down: Point(x: down.x - origin.x, y: down.y - origin.y), to: session)
+        }
+    }
+
+    package func takeBack(_ session: ScrollSession) { seat?.takeBack(session) }
 }

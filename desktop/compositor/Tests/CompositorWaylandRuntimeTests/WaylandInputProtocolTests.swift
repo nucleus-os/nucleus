@@ -90,6 +90,11 @@ extension WaylandProtocolConformanceTests {
         #expect(press.u32(12) == 1)
         #expect(events.contains { $0.objectId == 7 && $0.opcode == 4 && $0.u32(4) == 4 })
         #expect(events.filter { $0.objectId == 9 }.map(\.opcode) == [0, 1])
+        // Each crossing is complete by itself: no later input frames it.
+        seat.pointerLeave(target)
+        #expect(client.drainEvents().filter { $0.objectId == 6 }.map(\.opcode) == [1, 5])
+        _ = seat.pointerEnter(target, surfaceX: 1, surfaceY: 1)
+        #expect(client.drainEvents().filter { $0.objectId == 6 }.map(\.opcode) == [0, 5])
         var duplicate = WireBuilder()
         inhibit(&duplicate, id: 10)
         try #require(client.send(duplicate))

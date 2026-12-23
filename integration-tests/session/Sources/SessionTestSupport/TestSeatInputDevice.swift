@@ -269,49 +269,77 @@ import Glibc
         emit(type: Self.eventSync, code: 0, value: 0)
     }
 
+    /// Where the two fingers lie on the touchpad, from its top.
+    private var fingers: Int32?
+
     /// Drag two fingers up the touchpad by `millimeters`, or down when
-    /// negative, at a constant speed over `duration`, then lift them. Reports
-    /// come every 8 ms, as from a 125 Hz touchpad, each at its own time from
-    /// the first, so a late one never slows the drag. The travel must fit the
-    /// pad.
+    /// negative, at a constant speed over `duration`, then lift them. The
+    /// travel must fit the pad.
     nonisolated(nonsending) package func scroll(
         millimeters: Double, over duration: Duration
     ) async throws {
+        touch(at: 35 + millimeters / 2)
+        try await drag(millimeters: millimeters, over: duration)
+        lift()
+    }
+
+    /// Rest two fingers on the touchpad, `millimeters` from its top.
+    package func touch(at millimeters: Double) {
+        report(fingersAt: Int32((millimeters * Double(Touch.unitsPerMillimeter)).rounded()))
+    }
+
+    /// Drag the resting fingers up by `millimeters` at a constant speed over
+    /// `duration`, and leave them there. Reports come every 8 ms, as from a
+    /// 125 Hz touchpad, each at its own time from the first, so a late one
+    /// never slows the drag.
+    nonisolated(nonsending) package func drag(
+        millimeters: Double, over duration: Duration
+    ) async throws {
+        guard let start = fingers else { preconditionFailure("no fingers on the touchpad") }
         let travel = Int32((millimeters * Double(Touch.unitsPerMillimeter)).rounded())
-        let start = (Touch.height + travel) / 2
-        precondition(
-            (0...Touch.height).contains(start) && (0...Touch.height).contains(start - travel),
-            "a drag of \(millimeters) mm leaves the touchpad")
         let interval = Duration.milliseconds(8)
         let steps = max(1, Int((duration / interval).rounded()))
         let began = ContinuousClock.now
-        for step in 0...steps {
+        for step in 1...steps {
             try await Task.sleep(until: began + interval * step, clock: .continuous)
-            let y = start - Int32((Double(travel) * Double(step) / Double(steps)).rounded())
-            for finger in 0..<Int32(2) {
-                emit(type: Self.eventAbsolute, code: Touch.slot, value: finger)
-                if step == 0 {
-                    emit(type: Self.eventAbsolute, code: Touch.trackingID, value: finger + 1)
-                }
-                emit(
-                    type: Self.eventAbsolute, code: Touch.slotX,
-                    value: Touch.width / 2 + (finger * 2 - 1) * 10 * Touch.unitsPerMillimeter)
-                emit(type: Self.eventAbsolute, code: Touch.slotY, value: y)
-            }
-            emit(type: Self.eventAbsolute, code: Touch.x, value: Touch.width / 2)
-            emit(type: Self.eventAbsolute, code: Touch.y, value: y)
-            if step == 0 {
-                emit(type: Self.eventKey, code: Touch.touch, value: 1)
-                emit(type: Self.eventKey, code: Touch.toolDoubleTap, value: 1)
-            }
-            emit(type: Self.eventSync, code: 0, value: 0)
+            report(
+                fingersAt: start
+                    - Int32((Double(travel) * Double(step) / Double(steps)).rounded()))
         }
+    }
+
+    /// Lift the fingers.
+    package func lift() {
+        fingers = nil
         for finger in 0..<Int32(2) {
             emit(type: Self.eventAbsolute, code: Touch.slot, value: finger)
             emit(type: Self.eventAbsolute, code: Touch.trackingID, value: -1)
         }
         emit(type: Self.eventKey, code: Touch.touch, value: 0)
         emit(type: Self.eventKey, code: Touch.toolDoubleTap, value: 0)
+        emit(type: Self.eventSync, code: 0, value: 0)
+    }
+
+    private func report(fingersAt y: Int32) {
+        precondition((0...Touch.height).contains(y), "the fingers leave the touchpad")
+        let isFirst = fingers == nil
+        fingers = y
+        for finger in 0..<Int32(2) {
+            emit(type: Self.eventAbsolute, code: Touch.slot, value: finger)
+            if isFirst {
+                emit(type: Self.eventAbsolute, code: Touch.trackingID, value: finger + 1)
+            }
+            emit(
+                type: Self.eventAbsolute, code: Touch.slotX,
+                value: Touch.width / 2 + (finger * 2 - 1) * 10 * Touch.unitsPerMillimeter)
+            emit(type: Self.eventAbsolute, code: Touch.slotY, value: y)
+        }
+        emit(type: Self.eventAbsolute, code: Touch.x, value: Touch.width / 2)
+        emit(type: Self.eventAbsolute, code: Touch.y, value: y)
+        if isFirst {
+            emit(type: Self.eventKey, code: Touch.touch, value: 1)
+            emit(type: Self.eventKey, code: Touch.toolDoubleTap, value: 1)
+        }
         emit(type: Self.eventSync, code: 0, value: 0)
     }
 

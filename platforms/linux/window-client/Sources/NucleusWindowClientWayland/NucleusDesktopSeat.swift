@@ -11,7 +11,8 @@
 // evdev/Wayland values here and emits the process-neutral application input record.
 
 #if os(Linux)
-import NucleusGeometry
+package import NucleusAnimation
+package import NucleusGeometry
 import NucleusInput
 package import NucleusApplicationEvents
 internal import NucleusWindowing
@@ -224,7 +225,8 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
     private var heldKeycode: UInt32?
     private var heldEvent: ApplicationInputEvent?
     private var nextRepeatNs: UInt64 = 0
-    private var eventClock = SeatEventClock()
+    /// Where the seat's pointer and touch events go.
+    private let gestures = ScrollGestureRoute()
 
     /// The cursor-shape manager, captured at bring-up. `nil` when the compositor
     /// does not offer the protocol, which the cursor path treats as "leave the
@@ -247,6 +249,25 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
         }
     }
 
+    /// Give `session` the rest of the finger scroll on the trackpad.
+    package func handOverTrackpad(to session: ScrollSession) -> Bool {
+        gestures.handOver(.trackpad, to: session)
+    }
+
+    /// Give `session` the rest of the touch `sequence`. A step to the right
+    /// and one down on the surface are `right` and `down` to the session.
+    package func handOverTouch(
+        _ sequence: UInt64, right: Point, down: Point, to session: ScrollSession
+    ) -> Bool {
+        guard let id = touchPoints.first(where: { $0.value.sequence == sequence })?.key else {
+            return false
+        }
+        return gestures.handOver(.touch(id: id, right: right, down: down), to: session)
+    }
+
+    /// Deliver what follows here again.
+    package func takeBack(_ session: ScrollSession) { gestures.takeBack(session) }
+
     /// A new touch sequence's identity, never reused while the seat lives.
     func beginTouchSequence() -> UInt64 {
         defer { nextTouchSequence &+= 1 }
@@ -265,6 +286,7 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
     // boundary with non-Sendable pointers.
     isolated deinit {
         client.detachSeatConsumer(self)
+        gestures.cancel()
         try? cursorShapeDevice?.destroy()
         try? pinch?.destroy()
         try? hold?.destroy()
@@ -445,7 +467,7 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
         let now = nowNanoseconds()
         return ApplicationInputEvent(
             kind: kind,
-            timestampNanoseconds: time.map { eventClock.nanoseconds(of: $0, readAt: now) } ?? now,
+            timestampNanoseconds: time.map(gestures.nanoseconds(of:)) ?? now,
             modifiers: modifiers)
     }
 
@@ -457,11 +479,13 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
             let listener = WindowClientPointerListener(seat: self)
             pointerListener = listener
             if let pointer {
+                pointer.installGate(gestures)
                 try? pointer.installListener(listener)
                 bindCursorShapeDevice(for: pointer)
                 bindGestures(for: pointer)
             }
         } else if !hasPointer, let existing = pointer {
+            gestures.cancel()
             if let device = cursorShapeDevice {
                 try? device.destroy()
                 cursorShapeDevice = nil
@@ -488,6 +512,7 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
             self.pinch = pinch
         }
         if manager.version >= 3, let hold = try? manager.getHoldGesture(pointer: pointer) {
+            hold.installGate(gestures)
             try? hold.installListener(listener)
             self.hold = hold
         }
@@ -500,9 +525,11 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
             let listener = WindowClientTouchListener(seat: self)
             touchListener = listener
             if let touch {
+                touch.installGate(gestures)
                 try? touch.installListener(listener)
             }
         } else if !hasTouch, let existing = touch {
+            gestures.cancel()
             try? existing.release()
             touch = nil
             touchListener = nil

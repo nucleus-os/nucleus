@@ -29,6 +29,13 @@ extension SessionTests {
             case alone, busy, besideAnimation
         }
 
+        /// Without tap-to-click a brief fling can only scroll.
+        private static let config = """
+            {"config_version": 1, "input": {
+             "mouse": {"accel_profile": "flat", "accel_speed": 0},
+             "touchpad": {"tap": false, "natural_scroll": true}}}
+            """
+
         // Each kind of row alone, then the costliest under each load. Each is
         // a test of its own, so that a filter can trace one.
         @Test func fixedText() async throws { try await scroll(rows: .fixedText, load: .alone) }
@@ -44,13 +51,7 @@ extension SessionTests {
         }
 
         private func scroll(rows: Rows, load: Load) async throws {
-            // Without tap-to-click a brief fling can only scroll.
-            let config = """
-                {"config_version": 1, "input": {
-                 "mouse": {"accel_profile": "flat", "accel_speed": 0},
-                 "touchpad": {"tap": false, "natural_scroll": true}}}
-                """
-            try await TestSession.run(configuration: config, touchpad: true) { session in
+            try await TestSession.run(configuration: Self.config, touchpad: true) { session in
                 let touchpad = try #require(session.touchpad)
                 let application = URL(fileURLWithPath: CommandLine.arguments[0])
                     .deletingLastPathComponent().appendingPathComponent("LinuxHostFixtureApp").path
@@ -157,6 +158,109 @@ extension SessionTests {
                 #expect(
                     shown.isNear(expected, tolerance: 1),
                     "row \(jumped.first) shows \(shown), not \(expected)")
+            }
+        }
+
+        /// The application stops during a drag. The content still follows the
+        /// fingers down and back up, flies past the top and comes to rest
+        /// there, all before the application runs again.
+        @Test func fingersScrollAStoppedApplication() async throws {
+            try await TestSession.run(configuration: Self.config, touchpad: true) { session in
+                let touchpad = try #require(session.touchpad)
+                let resume = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("nucleus-resume-\(UUID().uuidString)")
+                defer { try? FileManager.default.removeItem(at: resume) }
+                let app = try session.launch(
+                    URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+                        .appendingPathComponent("LinuxHostFixtureApp").path,
+                    arguments: ["--list", "--stall", resume.path])
+                let opened = try await session.awaitWindow {
+                    $0.processId == app.processID && $0.focused && !$0.animating
+                }
+                try session.perform(.tile(.maximize))
+                let window = try await session.awaitWindow {
+                    $0.id == opened.id && !$0.animating && $0.frame.height > opened.frame.height
+                }
+                let output = try #require(window.output)
+                let display = try #require(try session.outputs().first { $0.id == output })
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                session.pointer.move(
+                    dx: Int32(window.frame.x + window.frame.width / 2),
+                    dy: Int32(window.frame.y + window.frame.height / 2))
+                try await Task.sleep(for: .milliseconds(500))
+
+                /// Where the rows on the display are, from their tags. Rows
+                /// are 64 points tall.
+                @MainActor func shown() throws -> Double {
+                    let capture = try session.capture(output, source: .composited)
+                    let x = Int((window.frame.x + 8 - Double(display.x)) * display.scale)
+                    func row(_ y: Int) -> Int? {
+                        let color = capture.color(x: x, y: y)
+                        let levels = [color.red, color.green, color.blue].map { Int($0) - 40 }
+                        guard levels.allSatisfy({ (0...31).contains($0) }) else { return nil }
+                        return levels[0] / 2 + levels[1] / 2 * 16 + levels[2] / 2 * 256
+                    }
+                    // The first row to begin below the middle of the window.
+                    let middle = window.frame.y + window.frame.height / 2 - Double(display.y)
+                    var y = Int(middle * display.scale)
+                    let above = try #require(row(y), "no row in the middle of the window")
+                    while row(y) == above { y += 1 }
+                    return Double(above + 1) * 64 - (Double(y) / display.scale - middle)
+                }
+
+                let top = try shown()
+                touchpad.touch(at: 45)
+                try await touchpad.drag(millimeters: 15, over: .milliseconds(400))
+                let deadline = ContinuousClock.now + .seconds(10)
+                while !app.log.contains("stalled") {
+                    if ContinuousClock.now >= deadline {
+                        throw TestSessionFailure(
+                            "the application never stopped: moved \(try shown() - top), \(app.log)")
+                    }
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+
+                /// What the display shows once it has shown the latest input.
+                @MainActor func settled() async throws -> Double {
+                    var last = try shown()
+                    while true {
+                        try await Task.sleep(for: .milliseconds(100))
+                        let next = try shown()
+                        if next == last { return next }
+                        last = next
+                    }
+                }
+                let held = try await settled()
+                #expect(held > top + 20)
+                try await touchpad.drag(millimeters: 15, over: .milliseconds(400))
+                let down = try await settled()
+                #expect(down > held + 20)
+                try await touchpad.drag(millimeters: -15, over: .milliseconds(400))
+                let up = try await settled()
+                #expect(up < down - 20)
+
+                try await touchpad.drag(millimeters: -30, over: .milliseconds(80))
+                touchpad.lift()
+                var least = up
+                var last = up
+                let end = ContinuousClock.now + .seconds(5)
+                while last != top || least >= top, ContinuousClock.now < end {
+                    last = try shown()
+                    least = min(least, last)
+                }
+                #expect(least < top - 2, "the content never passed the top")
+                #expect(last == top, "the content rests at \(last - top)")
+                #expect(!app.log.contains("resumed"))
+
+                try Data().write(to: resume)
+                let answered = ContinuousClock.now + .seconds(10)
+                while !app.log.contains("\nrest "), ContinuousClock.now < answered {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                let line = try #require(
+                    app.log.split(separator: "\n").last { $0.hasPrefix("rest ") })
+                #expect(Rest(line)?.offset == 0, "\(line)")
+                #expect(try shown() == top)
             }
         }
 

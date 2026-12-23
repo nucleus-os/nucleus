@@ -88,6 +88,8 @@ final class ClientRoute: Sendable {
     let latestConfigure = Lock<SurfaceConfigure?>(nil)
     @MainActor var deliveredConfigure: SurfaceConfigure?
 
+    /// Decides on the connection's thread where this object's input goes.
+    let gate = Lock<(any WaylandInputGate)?>(nil)
     let render: WaylandRenderReceiver?
     init(version: UInt32, render: WaylandRenderReceiver? = nil) {
         self.version = version

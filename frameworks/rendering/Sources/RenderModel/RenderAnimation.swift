@@ -659,7 +659,7 @@ package enum Animation: Equatable, Sendable {
     package var activeDuration: Double {
         switch self {
         case .basic(let a): return max(a.duration, 0)
-        case .scroll(let a): return a.track.path.duration
+        case .scroll(let a): return a.track.duration
         case .basicFrame(let a): return max(a.duration, 0)
         case .basicTransform(let a): return max(a.duration, 0)
         case .spring(let a): return a.curve.settlingDuration
@@ -777,7 +777,7 @@ package enum Animation: Equatable, Sendable {
     var finalValue: AnimationValue {
         switch self {
         case .basic(let a): return .scalar(a.toValue)
-        case .scroll(let a): return .scalar(a.value(atElapsed: a.track.path.duration))
+        case .scroll(let a): return .scalar(a.value(atElapsed: a.track.duration))
         case .spring(let a): return .scalar(a.toValue)
         case .basicFrame(let a): return .frame(a.toValue)
         case .springFrame(let a): return .frame(a.toValue)

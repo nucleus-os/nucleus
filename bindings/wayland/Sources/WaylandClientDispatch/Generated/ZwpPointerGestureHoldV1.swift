@@ -58,7 +58,7 @@ package extension ZwpPointerGestureHoldV1Client {
         let _v_surface: WaylandBorrowedProxy<WlSurfaceClient> = WaylandBorrowedProxy<WlSurfaceClient>(_object_surface)
         let _v_fingers: UInt32 = fingers
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.hold(time: time), to: target) { session in
             guard let h = target.owner as? any ZwpPointerGestureHoldV1Events else {
                 return
             }

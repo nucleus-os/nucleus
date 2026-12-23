@@ -242,6 +242,9 @@ final class RootView: View {
 - Content that glides or animates moves without the application. Setting `onScroll` runs the
   application for each of those frames, so set it only on a view that must follow the offset,
   and read `contentOffset` when a single answer is enough.
+- On Linux, dragged content also moves without the application, so a `ScrollView` subclass sees
+  only the start and end of a gesture in `handleEvent(_:)`. One that needs every scroll event
+  overrides `class var isCompatibleWithResponsiveScrolling` to return `false`.
 - Pointer motion and scrolling arrive once per frame: a drag event's `coalescedEvents` holds
   the samples merged into it, oldest first, for a view that follows the whole stroke.
 - A `Color` names the space its components are in: `Color(r:g:b:a:)` is sRGB, and

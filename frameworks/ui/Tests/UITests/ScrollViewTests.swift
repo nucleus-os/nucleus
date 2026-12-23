@@ -333,67 +333,45 @@ extension ScrollView {
         #expect(scroll.scrollVelocity == .zero)
     }
 
-    @Test func platformMomentumReplacesSynthesizedKineticScrolling() {
-        let scroll = makeScrollView(content: Size(width: 100, height: 2_000))
-        _ = scroll.handleEvent(
-            Event(
-                type: .scrollWheel,
-                timestampNanoseconds: 100_000_000,
-                scrollDeltaY: 10,
-                scrollSource: .finger,
-                scrollPhase: .began,
-                deliversScrollMomentum: true))
-        _ = scroll.handleEvent(
-            Event(
-                type: .scrollWheel,
-                timestampNanoseconds: 200_000_000,
-                scrollDeltaY: 20,
-                scrollSource: .finger,
-                scrollPhase: .changed,
-                deliversScrollMomentum: true))
-        #expect(scroll.contentOffset.y == 30)
-
-        // Lifting the fingers starts nothing: the platform's momentum follows.
-        _ = scroll.handleEvent(
-            Event(
-                type: .scrollWheel,
-                timestampNanoseconds: 210_000_000,
-                scrollSource: .finger,
-                scrollPhase: .ended,
-                deliversScrollMomentum: true))
-        #expect(scroll.interactionPhase == .idle)
-        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_200_000_000))
-        #expect(scroll.contentOffset.y == 30)
-
-        #expect(
-            scroll.handleEvent(
+    /// The platform says when momentum starts and ends. The glide between is
+    /// the scroll view's own, so that it goes on while the UI is busy.
+    @Test func platformMomentumStartsAndEndsTheGlide() {
+        let scroll = makeScrollView(content: Size(width: 100, height: 20_000))
+        func send(
+            _ delta: Double, _ phase: ScrollPhase, momentum: ScrollPhase = .none, at time: UInt64
+        ) {
+            _ = scroll.handleEvent(
                 Event(
-                    type: .scrollWheel,
-                    timestampNanoseconds: 220_000_000,
-                    scrollDeltaY: 15,
-                    scrollSource: .finger,
-                    scrollMomentumPhase: .began,
-                    deliversScrollMomentum: true)) == .handled)
-        #expect(scroll.interactionPhase == .decelerating)
-        _ = scroll.handleEvent(
-            Event(
-                type: .scrollWheel,
-                timestampNanoseconds: 230_000_000,
-                scrollDeltaY: 5,
-                scrollSource: .finger,
-                scrollMomentumPhase: .changed,
-                deliversScrollMomentum: true))
-        #expect(scroll.contentOffset.y == 50)
-
-        _ = scroll.handleEvent(
-            Event(
-                type: .scrollWheel,
-                timestampNanoseconds: 240_000_000,
-                scrollSource: .finger,
-                scrollMomentumPhase: .ended,
-                deliversScrollMomentum: true))
+                    type: .scrollWheel, timestampNanoseconds: time * 1_000_000,
+                    scrollDeltaY: delta, scrollSource: .finger, scrollPhase: phase,
+                    scrollMomentumPhase: momentum, deliversScrollMomentum: true))
+        }
+        frame(scroll, at: 1_000)
+        for step in 0..<5 as Range<UInt64> {
+            send(20, step == 0 ? .began : .changed, at: 1_000 + step * 8)
+        }
+        send(0, .ended, at: 1_040)
+        // Lifting the fingers starts nothing by itself.
         #expect(scroll.interactionPhase == .idle)
-        #expect(scroll.contentOffset.y == 50)
+        frame(scroll, at: 1_048)
+        #expect(scroll.contentOffset.y == 100)
+
+        send(500, .none, momentum: .began, at: 1_050)
+        #expect(scroll.interactionPhase == .decelerating)
+        // The platform's distances are not added to the glide.
+        send(500, .none, momentum: .changed, at: 1_060)
+        frame(scroll, at: 1_100)
+        let shown = scroll.contentOffset.y
+        #expect(shown > 100 && shown < 500)
+        frame(scroll, at: 1_116)
+        #expect(scroll.contentOffset.y > shown)
+
+        // Fingers on the trackpad again.
+        send(0, .none, momentum: .ended, at: 1_116)
+        #expect(scroll.interactionPhase == .idle)
+        let stopped = scroll.contentOffset.y
+        frame(scroll, at: 1_300)
+        #expect(scroll.contentOffset.y == stopped)
     }
 
     @Test func momentumAtTheEndStaysWithTheScrollView() {

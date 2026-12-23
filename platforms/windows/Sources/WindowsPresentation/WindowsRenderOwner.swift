@@ -246,7 +246,7 @@ import WindowsImages
     ) {
         let sample = publication.scene.samplingAnimations(at: target.presentationNanoseconds)
         let frame = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? publication
-        output.sampling = sample != nil
+        output.sampling = publication.scene.isAnimating
         output.swapchain.targetPresentationNanoseconds = target.presentationNanoseconds
         defer { output.swapchain.targetPresentationNanoseconds = nil }
         var outcome = OutputRenderOutcome.failed(.unavailable)

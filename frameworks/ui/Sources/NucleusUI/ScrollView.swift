@@ -179,7 +179,7 @@ open class ScrollView: View {
     /// Without it, content that glides or animates moves on the renderer alone,
     /// and the application does no work for its frames.
     public var onScroll: ((Point) -> Void)? {
-        didSet { if isMoving { uiContext.requestFrame() } }
+        didSet { if isMoving || session != nil { uiContext.requestFrame() } }
     }
     /// Told of the changes the UI sees. A motion shows it every one only with
     /// `followsEveryFrame`.
@@ -223,12 +223,22 @@ open class ScrollView: View {
     private enum Press { case still, scrolling }
 
     private var press: Press?
-    private var horizontal = ScrollEngine(
-        limits: ScrollLimits(low: 0, high: 0, viewport: 1, isElastic: false))
-    private var vertical = ScrollEngine(
-        limits: ScrollLimits(low: 0, high: 0, viewport: 1, isElastic: false))
-    private var horizontalSpeed = ScrollVelocityTracker()
-    private var verticalSpeed = ScrollVelocityTracker()
+    private var motion = ScrollState(
+        horizontal: ScrollEngine(
+            limits: ScrollLimits(low: 0, high: 0, viewport: 1, isElastic: false)),
+        vertical: ScrollEngine(
+            limits: ScrollLimits(low: 0, high: 0, viewport: 1, isElastic: false)))
+    private var horizontal: ScrollEngine {
+        get { motion.horizontal }
+        set { motion.horizontal = newValue }
+    }
+    private var vertical: ScrollEngine {
+        get { motion.vertical }
+        set { motion.vertical = newValue }
+    }
+    /// Who moves the content while input reaches it without the UI. `motion`
+    /// is then what the UI took in last.
+    private var session: ScrollSession?
     /// What a trackpad gesture in progress does here.
     private enum Gesture {
         case scrolls
@@ -238,6 +248,9 @@ open class ScrollView: View {
     private var gesture: Gesture?
     /// Whether the platform's momentum has already been answered by a bounce.
     private var ignoresMomentum = false
+    /// Whether that answer is a glide of this view's own, which ends with the
+    /// platform's.
+    private var replacesMomentum = false
     /// Whether the motion begins with the next frame, for lack of a time.
     private var motionAwaitsFrame = false
     private var motionID: UInt64 = 0
@@ -333,6 +346,16 @@ open class ScrollView: View {
         updateIndicatorVisibility()
     }
 
+    /// Whether content may follow the fingers while the main actor is busy.
+    ///
+    /// The first events of a gesture reach the scroll view through
+    /// ``View/handleEvent(_:)``. On a host that receives input elsewhere than
+    /// on the main actor, the rest then moves the content directly, and the
+    /// scroll view learns of it as it runs. A subclass that handles scroll
+    /// events itself overrides this to return `false`, and gets each one.
+    /// Corresponds to `NSView.isCompatibleWithResponsiveScrolling`.
+    open class var isCompatibleWithResponsiveScrolling: Bool { true }
+
     // MARK: - Scroll position
 
     /// The scroll position is the clip view's bounds origin. It lies outside
@@ -351,6 +374,7 @@ open class ScrollView: View {
             guard clamped != clipView.boundsOrigin || isMoving else { return }
             let wasMoving = isMoving
             if isTracking {
+                // The gesture goes on from here, once it is handed back.
                 hold(at: clamped, feel: vertical.feel)
             } else {
                 stopMotion()
@@ -436,8 +460,12 @@ open class ScrollView: View {
         guard !isReconcilingGeometry else { return }
         catchUpWithDisplay()
         let now = motionTime
-        horizontal.setLimits(limits(of: .horizontal), at: now)
-        vertical.setLimits(limits(of: .vertical), at: now)
+        let across = limits(of: .horizontal)
+        let down = limits(of: .vertical)
+        change {
+            $0.horizontal.setLimits(across, at: now)
+            $0.vertical.setLimits(down, at: now)
+        }
         if isMoving {
             restingTarget = motionTarget
         } else {
@@ -452,8 +480,13 @@ open class ScrollView: View {
         guard overscroll == .zero else { return clampScrollPosition() }
         let distance = y - shownOffset.y
         isReconcilingGeometry = true
-        horizontal.setLimits(limits(of: .horizontal), at: motionTime)
-        vertical.shift(by: distance, into: limits(of: .vertical), at: motionTime)
+        let now = motionTime
+        let across = limits(of: .horizontal)
+        let down = limits(of: .vertical)
+        change(movingDocumentBy: distance) {
+            $0.horizontal.setLimits(across, at: now)
+            $0.vertical.shift(by: distance, into: down, at: now)
+        }
         if isMoving {
             restingTarget = motionTarget
             show(clampedOffset(Point(x: shownOffset.x, y: y)))
@@ -623,7 +656,7 @@ open class ScrollView: View {
             return false
         }
         // The renderer may now go further without the UI.
-        if isMoving { presentMotion() }
+        if isMoving || session != nil { presentMotion() }
         return nextPreparation != nil
     }
 
@@ -704,18 +737,40 @@ open class ScrollView: View {
         if press == .scrolling { showTracking() }
     }
 
+    /// Let input move the content without the UI from here on.
+    fileprivate func offerTouch(
+        _ touch: InputSequenceID, convert: @escaping @MainActor (Point) -> Point
+    ) {
+        guard press == .scrolling, let window else { return }
+        offer(.touch(touch, window: window, convert: convert))
+    }
+
+    /// The finger is the UI's to follow again. Returns how far it moved the
+    /// content meanwhile, or nil when nothing else had it.
+    fileprivate func takeBackTouch() -> Point? {
+        guard let session, press == .scrolling else { return nil }
+        followSession()
+        guard session.isHeld, self.session === session else { return nil }
+        closeSession()
+        showTracking()
+        return Point(x: session.travel.x, y: session.travel.y)
+    }
+
     fileprivate func endPress(at time: UInt64, isCancelled: Bool) {
+        followSession()
         guard let press else { return }
         self.press = nil
+        if isTracking { closeSession() }
         guard isTracking else { return }
         release(
             at: time,
-            glides: !isCancelled && press == .scrolling && !verticalSpeed.rested(until: time))
+            glides: motion.lift(at: time, isCancelled: isCancelled) && press == .scrolling)
     }
 
     // MARK: Wheels and trackpads
 
     private func handleScrollWheel(_ event: Event) -> EventHandling {
+        followSession()
         if event.scrollPhase == .mayBegin {
             // Fingers resting on the trackpad stop a glide, but not content on
             // its way back from past an edge. An ancestor scroll view may be
@@ -766,6 +821,8 @@ open class ScrollView: View {
 
     private func followTrackpad(_ event: Event) -> EventHandling {
         let distance = event.scrollDistance(lineHeight: lineScrollDistance)
+        // This one was not the session's, so the rest is not either.
+        if isTracking { closeSession() }
         if event.scrollPhase == .began { gesture = nil }
         // Only fingers are sure to say when they lift, so only they may leave
         // content past an edge.
@@ -773,6 +830,7 @@ open class ScrollView: View {
         if gesture == nil {
             guard distance != .zero else { return .notHandled }
             ignoresMomentum = false
+            replacesMomentum = false
             gesture = passesGesture(distance, isElastic: isElastic) ? .passes : .scrolls
             if gesture == .scrolls {
                 catchUp(to: event.timestampNanoseconds)
@@ -799,6 +857,7 @@ open class ScrollView: View {
             horizontal.drag(by: distance.x)
             vertical.drag(by: distance.y)
             showTracking()
+            offer(.trackpad)
         } else {
             contentOffset = Point(x: before.x + distance.x, y: before.y + distance.y)
             guard shownOffset != before else {
@@ -838,29 +897,26 @@ open class ScrollView: View {
     }
 
     private func endTrackpadGesture(_ event: Event) -> EventHandling {
+        // The fingers are back already.
+        if let session, session.isHeld { return .handled }
+        if isTracking { closeSession() }
         let ended = gesture
         gesture = nil
         guard ended == .scrolls, isTracking else {
             if !isMoving, interactionPhase == .dragging { finishInteraction() }
             return .notHandled
         }
-        if event.scrollPhase == .cancelled {
-            trackSpeed(.zero, at: 0, restarting: true)
-        } else if event.deliversScrollMomentum, overscroll == .zero {
-            // The platform's own momentum arrives as momentum-phase events.
+        let glides = motion.lift(
+            at: event.timestampNanoseconds, isCancelled: event.scrollPhase == .cancelled)
+        if glides, event.deliversScrollMomentum, overscroll == .zero {
+            // The glide starts when the platform says its momentum does.
             rest(at: shownOffset)
+            scrollVelocity = .zero
             finishInteraction()
             return .notHandled
         }
         ignoresMomentum = overscroll != .zero
-        // NSScrollView forgets the speed of fingers that then rested.
-        // UIScrollView keeps it for content past an edge, and so do touches.
-        if verticalSpeed.rested(until: event.timestampNanoseconds) {
-            trackSpeed(.zero, at: 0, restarting: true)
-        }
-        return release(
-            at: event.timestampNanoseconds, glides: event.scrollPhase == .ended)
-            ? .handled : .notHandled
+        return release(at: event.timestampNanoseconds, glides: glides) ? .handled : .notHandled
     }
 
     /// Platform momentum: the platform owns the deceleration curve, so its
@@ -868,10 +924,30 @@ open class ScrollView: View {
     private func handleScrollMomentum(_ event: Event) -> EventHandling {
         let isLast = event.scrollMomentumPhase == .ended || event.scrollMomentumPhase == .cancelled
         if ignoresMomentum {
-            if isLast { ignoresMomentum = false }
+            guard isLast else { return .handled }
+            ignoresMomentum = false
+            // Fingers that touch the trackpad end the platform's momentum
+            // early. A snap goes on to its target.
+            if replacesMomentum, interactionPhase == .decelerating, restingOffset == nil {
+                catchUp(to: event.timestampNanoseconds)
+                if overscroll == .zero { endInteraction() }
+            }
+            replacesMomentum = false
             return .handled
         }
         if event.scrollMomentumPhase == .began {
+            // The same glide of this view's own, which goes on while the UI is
+            // busy. The platform still decides whether there is one.
+            if !uiContext.environment.reducesMotion, interactionPhase == .idle,
+                abs(motion.horizontalSpeed.velocity) >= ScrollFeel.trackpad.minimumGlideSpeed
+                    || abs(motion.verticalSpeed.velocity) >= ScrollFeel.trackpad.minimumGlideSpeed
+            {
+                hold(at: shownOffset, feel: .trackpad)
+                ignoresMomentum = true
+                replacesMomentum = true
+                _ = release(at: event.timestampNanoseconds, glides: true)
+                return .handled
+            }
             trackSpeed(.zero, at: 0, restarting: true)
         }
         catchUp(to: event.timestampNanoseconds)
@@ -902,25 +978,92 @@ open class ScrollView: View {
 
     private func trackSpeed(_ distance: Point, at time: UInt64, restarting: Bool = false) {
         if restarting {
-            horizontalSpeed.reset()
-            verticalSpeed.reset()
+            motion.forgetSpeed()
             guard time != 0 else {
                 scrollVelocity = .zero
                 return
             }
         }
-        horizontalSpeed.move(by: distance.x, at: time)
-        verticalSpeed.move(by: distance.y, at: time)
-        scrollVelocity = Point(x: horizontalSpeed.velocity, y: verticalSpeed.velocity)
+        motion.track(x: distance.x, y: distance.y, at: time)
+        scrollVelocity = fingerVelocity
     }
 
     // MARK: - Motion
 
-    private var isTracking: Bool {
-        if case .tracking = vertical.phase { true } else { false }
+    private var isTracking: Bool { motion.isTracking }
+    private var isMoving: Bool { motion.isMoving }
+    private var fingerVelocity: Point {
+        Point(x: motion.horizontalSpeed.velocity, y: motion.verticalSpeed.velocity)
     }
 
-    private var isMoving: Bool { horizontal.isMoving || vertical.isMoving }
+    // MARK: Session
+
+    private func offer(_ gesture: ScrollGesture) {
+        guard session == nil, type(of: self).isCompatibleWithResponsiveScrolling,
+            let scene = window?.windowScene
+        else { return }
+        scene.offer(gesture, of: self)
+    }
+
+    /// Let `owner` move the content for the rest of the gesture.
+    func handOver(_ gesture: ScrollGesture, to owner: any ScrollGestureOwner) {
+        guard session == nil, isTracking, isScrollEnabled else { return }
+        let waker = SessionWaker(uiContext)
+        let session = ScrollSession(motion, releases: releasesAlone) {
+            Task { @MainActor in waker.context?.requestFrame() }
+        }
+        guard owner.handOver(gesture, to: session) else { return }
+        self.session = session
+        motionID = uiContext.allocateAnimationID()
+        uiContext.moveScrollView(self)
+    }
+
+    /// Whether content that is let go moves on without asking the application.
+    private var releasesAlone: Bool {
+        restingOffset == nil && !uiContext.environment.reducesMotion
+    }
+
+    /// Take in what the session did since the UI last looked.
+    private func followSession() {
+        guard let session, !isCatchingUp else { return }
+        isCatchingUp = true
+        defer { isCatchingUp = false }
+        motion = session.take()
+        if isTracking {
+            scrollVelocity = fingerVelocity
+            if interactionPhase != .dragging {
+                // The fingers came back to content that was still moving.
+                gesture = .scrolls
+                restingTarget = nil
+                interactionPhase = .dragging
+                showIndicators()
+            }
+            if self.session === session { showTracking() }
+        } else if isMoving {
+            if interactionPhase == .dragging || restingTarget != motionTarget {
+                if press == nil { gesture = nil }
+                _ = beginMotion(awaitingFrame: false, phase: .decelerating)
+            }
+        } else if interactionPhase != .idle {
+            show(Point(x: horizontal.offset(at: 0), y: vertical.offset(at: 0)))
+            if self.session === session { endInteraction() }
+        }
+    }
+
+    /// Change the motion, wherever it is kept.
+    private func change(
+        movingDocumentBy distance: Double = 0, _ body: (inout ScrollState) -> Void
+    ) {
+        if let session { motion = session.update(y: distance, body) } else { body(&motion) }
+    }
+
+    /// Nothing but the UI moves the content from here on.
+    private func closeSession() {
+        guard let session else { return }
+        self.session = nil
+        window?.windowScene?.scrollGestureOwner?.takeBack(session)
+        motion = session.take()
+    }
 
     /// The time the content on screen is at.
     private var motionTime: UInt64 {
@@ -959,7 +1102,7 @@ open class ScrollView: View {
         // motion goes on from that frame. Counted from an earlier lift it
         // would leap ahead by the time a frame takes to reach the screen.
         let began = max(time, motionTime)
-        let velocity = Point(x: horizontalSpeed.velocity, y: verticalSpeed.velocity)
+        let velocity = fingerVelocity
         guard !uiContext.environment.reducesMotion else {
             // Without motion, content past an edge is back at once.
             let inside = clampedOffset(start)
@@ -1034,6 +1177,11 @@ open class ScrollView: View {
 
     /// Show the motion as it is at `time`.
     func advanceMotion(to time: UInt64) {
+        followSession()
+        if session != nil, isTracking {
+            presentMotion()
+            return
+        }
         guard isMoving else { return }
         if motionAwaitsFrame {
             motionAwaitsFrame = false
@@ -1067,6 +1215,7 @@ open class ScrollView: View {
     /// Bring the offset to what the renderer shows at `time`, so what
     /// interrupts a motion starts from there however late the UI is.
     func catchUp(to time: UInt64) {
+        followSession()
         guard presented != nil, isMoving, !isCatchingUp, time > motionTime else { return }
         isCatchingUp = true
         defer { isCatchingUp = false }
@@ -1078,17 +1227,20 @@ open class ScrollView: View {
 
     /// Between frames, bring the offset up to the frame on the display now.
     private func catchUpWithDisplay() {
-        guard presented != nil, !uiContext.isRunningFrame else { return }
+        guard presented != nil || session != nil, !uiContext.isRunningFrame else { return }
+        followSession()
         let now = uiContext.presentationNanoseconds
         if now >= motionTime + uiContext.frameIntervalNanoseconds { catchUp(to: now) }
     }
 
     private func resumeHeld(until time: UInt64) {
         for axis in presented?.axes ?? [] {
-            if axis.axis == .vertical {
-                vertical.resume(holding: axis.content.prepared, until: time)
-            } else {
-                horizontal.resume(holding: axis.content.prepared, until: time)
+            change {
+                if axis.axis == .vertical {
+                    $0.vertical.resume(holding: axis.content.prepared, until: time)
+                } else {
+                    $0.horizontal.resume(holding: axis.content.prepared, until: time)
+                }
             }
         }
     }
@@ -1096,11 +1248,11 @@ open class ScrollView: View {
     /// When the motion next needs the UI: at once for whoever follows it,
     /// otherwise as it nears the end of what is prepared, or when it ends.
     var nextMotionWake: UInt64? {
-        guard isMoving else { return nil }
         let now = motionTime
-        guard presented != nil, !motionAwaitsFrame, onScroll == nil, !followsEveryFrame,
-            !uiContext.describesEveryFrame
-        else { return now }
+        // A session says when the fingers moved something the UI must know of.
+        if session != nil, isTracking { return presented == nil ? now : nil }
+        guard isMoving else { return nil }
+        guard presented != nil, !motionAwaitsFrame, !isFollowedClosely else { return now }
         var end = now
         var wake = UInt64.max
         for (axis, engine) in [(ScrollAxis.vertical, vertical), (.horizontal, horizontal)] {
@@ -1109,10 +1261,7 @@ open class ScrollView: View {
             let elapsed = now > began ? Double(now - began) / 1_000_000_000 : 0
             let offset = path.position(at: elapsed)
             let prepared = preparedOffsets(axis)
-            let size = clipView.frame.size
-            let side = PreparationBudget(
-                viewport: axis == .vertical ? size.height : size.width
-            ).side
+            let side = preparedSide(axis)
             // Half of what is prepared ahead is left when the UI comes to add to
             // it, or all of it is used once there is no more to add.
             let isForward = path.end > offset
@@ -1134,9 +1283,21 @@ open class ScrollView: View {
         return min(wake, end)
     }
 
+    /// Whether someone wants to know of every offset shown.
+    private var isFollowedClosely: Bool {
+        onScroll != nil || followsEveryFrame || uiContext.describesEveryFrame
+    }
+
+    /// What is kept prepared on each side of the content on screen.
+    private func preparedSide(_ axis: ScrollAxis) -> Double {
+        let size = clipView.frame.size
+        return PreparationBudget(viewport: axis == .vertical ? size.height : size.width).side
+    }
+
     private func stopMotion() {
-        guard isMoving else { return }
+        closeSession()
         endPresentedMotion()
+        guard isMoving else { return }
         uiContext.movingScrollViews[ObjectIdentifier(self)] = nil
         motionAwaitsFrame = false
         rest(at: shownOffset)
@@ -1178,16 +1339,49 @@ open class ScrollView: View {
     /// prepared. Without it a busy UI would stop the content.
     private func presentMotion() {
         guard !motionAwaitsFrame else { return }
+        let shift = session?.shift ?? (x: 0, y: 0)
         var axes: [PresentedAxis] = []
         for (axis, engine) in [(ScrollAxis.vertical, vertical), (.horizontal, horizontal)] {
-            guard let (path, began) = engine.path else { continue }
-            let content = ScrollTrack(path: path, prepared: preparedOffsets(axis))
+            let source: ScrollTrack.Source
+            let start: UInt64
+            if let session {
+                guard engine.limits.high > engine.limits.low || engine.limits.isElastic
+                else { continue }
+                source = .session(
+                    session, vertical: axis == .vertical,
+                    shift: axis == .vertical ? shift.y : shift.x)
+                start = 0
+            } else {
+                guard let (path, began) = engine.path else { continue }
+                source = .path(path)
+                start = began
+            }
+            let content = ScrollTrack(source: source, prepared: preparedOffsets(axis))
             let knots = thumbKnots(axis)
             axes.append(
                 PresentedAxis(
-                    axis: axis, began: began, content: content,
+                    axis: axis, began: start, content: content,
                     thumb: knots.isEmpty
-                        ? nil : ScrollTrack(path: path, prepared: content.prepared, knots: knots)))
+                        ? nil
+                        : ScrollTrack(source: source, prepared: content.prepared, knots: knots)))
+        }
+        if let session {
+            let prepared = (x: preparedOffsets(.horizontal), y: preparedOffsets(.vertical))
+            /// Until half of what is ready ahead is used, the UI has nothing
+            /// to add.
+            func quiet(_ span: ClosedRange<Double>, _ axis: ScrollAxis) -> ClosedRange<Double>? {
+                let side = preparedSide(axis)
+                let low = span.lowerBound + side
+                let high = span.upperBound - side
+                return low <= high ? low...high : nil
+            }
+            var quietly: (x: ClosedRange<Double>, y: ClosedRange<Double>)?
+            if !isFollowedClosely, let x = quiet(prepared.x, .horizontal),
+                let y = quiet(prepared.y, .vertical)
+            {
+                quietly = (x, y)
+            }
+            session.expect(prepared: prepared, quiet: quietly, releases: releasesAlone)
         }
         let next = PresentedScroll(id: motionID, axes: axes)
         guard next != presented else { return }
@@ -1373,6 +1567,8 @@ open class ScrollView: View {
     }
 
     private func finishInteraction() {
+        closeSession()
+        endPresentedMotion()
         restingTarget = nil
         interactionPhase = .idle
         switch indicatorVisibilityPolicy {
@@ -1442,6 +1638,13 @@ open class ScrollView: View {
     }
 }
 
+/// What a session wakes the UI through, from any thread.
+@MainActor
+private final class SessionWaker: Sendable {
+    private(set) weak var context: UIContext?
+    init(_ context: UIContext) { self.context = context }
+}
+
 /// A scroll view's pan. It begins along an axis that can scroll, and at once
 /// for a finger that stops moving content, which then presses nothing.
 @MainActor
@@ -1474,7 +1677,25 @@ private final class ScrollPanGestureRecognizer: PanGestureRecognizer, ~Sendable 
         scrollView?.drag(by: delta, at: time)
     }
 
-    override func finishedMoving() { scrollView?.showDrag() }
+    override func finishedMoving() {
+        scrollView?.showDrag()
+        // Whoever follows this gesture itself hears of every movement.
+        guard action == nil, let touch = onlyTouch, let arena, arena.isAlone(self, with: touch),
+            let view, let window = view.window, let scene = window.windowScene
+        else { return }
+        scrollView?.offerTouch(touch.sequenceID) { [weak scene, weak view, weak window] point in
+            guard let scene, let view, let window else { return point }
+            return scene.convert(
+                point, toViewIn: WindowHitTestResult(window: window, view: view))
+        }
+    }
+
+    override func handleEvent(_ event: Event) {
+        if !event.endsPress, let travel = scrollView?.takeBackTouch() {
+            catchUp(by: Point(x: -travel.x, y: -travel.y))
+        }
+        super.handleEvent(event)
+    }
 
     override func lifted(at time: UInt64, isCancelled: Bool) {
         scrollView?.endPress(at: time, isCancelled: isCancelled)

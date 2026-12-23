@@ -89,7 +89,7 @@ package extension WlPointerClient {
         let _v_surface_x: Double = swift_wayland_fixed_to_double(surface_x)
         let _v_surface_y: Double = swift_wayland_fixed_to_double(surface_y)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.pointerEntered, to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -104,7 +104,7 @@ package extension WlPointerClient {
         }
         let _v_surface: WaylandBorrowedProxy<WlSurfaceClient> = WaylandBorrowedProxy<WlSurfaceClient>(_object_surface)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.pointerLeft, to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -117,7 +117,7 @@ package extension WlPointerClient {
         let _v_surface_x: Double = swift_wayland_fixed_to_double(surface_x)
         let _v_surface_y: Double = swift_wayland_fixed_to_double(surface_y)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.pointerChanged, to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -131,7 +131,7 @@ package extension WlPointerClient {
         let _v_button: UInt32 = button
         let _v_state: WlPointerButtonState = WlPointerButtonState(rawValue: state)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.pointerChanged, to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -144,7 +144,7 @@ package extension WlPointerClient {
         let _v_axis: WlPointerAxis = WlPointerAxis(rawValue: axis)
         let _v_value: Double = swift_wayland_fixed_to_double(value)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.axis(time: time, vertical: axis == 0, value: _v_value), to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -154,7 +154,7 @@ package extension WlPointerClient {
     private static let frame_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         let _context = unsafe WaylandClientListenerContext.recover(data!)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.pointerFrame, to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -165,7 +165,7 @@ package extension WlPointerClient {
         let _context = unsafe WaylandClientListenerContext.recover(data!)
         let _v_axis_source: WlPointerAxisSource = WlPointerAxisSource(rawValue: axis_source)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.axisSource(axis_source), to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -177,7 +177,7 @@ package extension WlPointerClient {
         let _v_time: UInt32 = time
         let _v_axis: WlPointerAxis = WlPointerAxis(rawValue: axis)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.axisStop(time: time), to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -189,7 +189,7 @@ package extension WlPointerClient {
         let _v_axis: WlPointerAxis = WlPointerAxis(rawValue: axis)
         let _v_discrete: Int32 = discrete
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.axisDetail, to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -201,7 +201,7 @@ package extension WlPointerClient {
         let _v_axis: WlPointerAxis = WlPointerAxis(rawValue: axis)
         let _v_value120: Int32 = value120
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.axisDetail, to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -213,7 +213,7 @@ package extension WlPointerClient {
         let _v_axis: WlPointerAxis = WlPointerAxis(rawValue: axis)
         let _v_direction: WlPointerAxisRelativeDirection = WlPointerAxisRelativeDirection(rawValue: direction)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.axisDetail, to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }
@@ -225,7 +225,7 @@ package extension WlPointerClient {
         let _v_surface_x: Double = swift_wayland_fixed_to_double(surface_x)
         let _v_surface_y: Double = swift_wayland_fixed_to_double(surface_y)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.pointerChanged, to: target) { session in
             guard let h = target.owner as? any WlPointerEvents else {
                 return
             }

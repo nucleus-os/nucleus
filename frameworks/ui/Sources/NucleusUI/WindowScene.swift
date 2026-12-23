@@ -68,6 +68,10 @@ public final class WindowScene: ~Sendable {
 
     package let visualContext: Context
     public let uiContext: UIContext
+    /// Who can move content under a gesture while the UI is busy.
+    package weak var scrollGestureOwner: (any ScrollGestureOwner)?
+    /// The gestures that wait to be handed over, and what they scroll.
+    var offeredGestures: [(view: ScrollView, gesture: ScrollGesture)] = []
     /// Continuous input held for the next frame, oldest first.
     var heldInput: [Event] = []
     /// When the input dispatched since the last frame occurred.

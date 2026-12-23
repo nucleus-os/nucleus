@@ -139,8 +139,8 @@ verification below.
    pointer moves while the renderer, the GPU or the desktop stands still.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
 10. Within rendering Phase 8, complete the [scrolling architecture](frameworks/ui/scrolling-architecture-plan.md)
-    Phases 5 and 6. Phases 1 through 4 and the [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures)
-    they arbitrate through are implemented; the feel awaits acceptance by hand. Complete Phases 8 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
+    Phase 6. Phases 1 through 5 and the [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures)
+    they arbitrate through are implemented. Complete Phases 8 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
     in order. Phases 1 through 6 are complete. It is the only plan for rendering, frame scheduling, hardware
     planes and GPU clocks. Phases 3 through 5 give every display its own
     minimal redraw and execution graph. Phase 6 draws by cost, and

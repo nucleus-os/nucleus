@@ -261,8 +261,16 @@ stopped. The UI sleeps meanwhile. It wakes to prepare more rows, at the end,
 and for each frame only with an `onScroll` observer. Every event first brings
 the offset to what was shown at the event's time, and reading `contentOffset`
 to what is shown now. Between frames `scrollVelocity` and `overscroll` are as
-the last of these left them. Tracking gestures without the UI is open in the
-[scrolling architecture](scrolling-architecture-plan.md).
+the last of these left them.
+
+On Linux a gesture that began to scroll moves the content without the UI too,
+in its release and bounce as well. The UI hears of a gesture's end but not of
+its movement, and learns the offset as above. Writing `contentOffset`,
+disabling scrolling or removing the view takes the gesture back. A subclass
+that handles scroll events itself overrides `isCompatibleWithResponsiveScrolling`
+to return `false`, and then receives each one. Elsewhere the thread that runs
+the UI receives input, so a drag stops with it. The
+[scrolling architecture](scrolling-architecture-plan.md) has the details.
 
 A document that creates its content as needed declares it through
 `View.preparedContentRect` and creates it in `prepareContent(in:)`. The

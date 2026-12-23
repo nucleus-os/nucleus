@@ -51,6 +51,9 @@ import Testing
             #expect(active, "opacity-tick-active")
             #expect(approx(store.snapshot().get(1)?.effectiveOpacity() ?? -1, 0.5), "opacity-mid")
             #expect(store.hasPendingDamage, "opacity-tick-damage")
+            // Its own time needs no sample, but the frame after it does.
+            let ticked = store.publish()
+            #expect(ticked?.samplingAnimations(at: ns(0.5)) == nil && ticked?.isAnimating == true)
 
             let stillActive = store.evaluateAnimations(atPresentationNs: ns(1.0))
             #expect(!stillActive, "opacity-tick-done")

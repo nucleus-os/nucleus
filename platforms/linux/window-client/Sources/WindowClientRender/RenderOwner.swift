@@ -379,9 +379,10 @@ private final class RenderOwner {
             return
         }
         settle(publication.scene.revision)
-        // A step of an animation can round to the pixels already shown. The
-        // next one still needs a tick, which a held UI cannot ask for.
-        if frame.ticking || sample != nil {
+        // A step of an animation can round to the pixels already shown, and
+        // fingers can rest. The next step still needs a tick, which a held UI
+        // cannot ask for.
+        if frame.ticking || latest.scene.isAnimating {
             do {
                 try presenter.frameClock.commit(
                     frame.state, use: nil, target: frame.target,

@@ -103,6 +103,8 @@ actor ClientOwner {
     // local destruction. Never dereference userdata on an argument proxy.
     private var routes: [OpaquePointer: ClientRoute] = unsafe [:]
     private var proxies: [UInt: WaylandClientListenerContext] = [:]
+    /// The `wl_pointer.frame` being read.
+    var pointerFrame: [(event: WaylandInputEvent, delivery: Delivery)] = []
 
     @unsafe init(
         _ owner: ClientOwner, _ channel: ClientChannel, _ display: OpaquePointer,

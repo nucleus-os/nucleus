@@ -394,6 +394,7 @@ import WaylandServerDispatch
                 serial: serial, surface: sres,
                 surface_x: surfaceX, surface_y: surfaceY)
         }
+        pointerFrame(clientKey: key)
         // Record the (serial, client) so a later set_cursor from this client can be
         // validated against the focus it was granted.
         lastPointerEnterSerial = serial
@@ -426,6 +427,9 @@ import WaylandServerDispatch
         for pointer in resources {
             pointer.sendLeave(serial: serial, surface: sres)
         }
+        // The input's own frame goes to the surface that has the pointer next,
+        // which can be another client's or none.
+        pointerFrame(clientKey: key)
     }
 
     /// Whether a wl_pointer.set_cursor from `client` carrying `serial` is authorized:

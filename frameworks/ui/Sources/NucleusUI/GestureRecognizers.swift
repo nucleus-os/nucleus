@@ -311,6 +311,22 @@ open class PanGestureRecognizer: GestureRecognizer, ~Sendable {
         }
     }
 
+    /// The one finger that pans, if one does.
+    final var onlyTouch: InputSequenceKey? {
+        guard touches.count == 1, let key = touches.points.first?.key, key.kind == .touch
+        else { return nil }
+        return key
+    }
+
+    /// The finger moved by `delta` while something else followed it.
+    final func catchUp(by delta: Point) {
+        guard let touch = touches.points.first else { return }
+        touches.move(
+            touch.key, to: Point(x: touch.point.x + delta.x, y: touch.point.y + delta.y))
+        translation.x += delta.x
+        translation.y += delta.y
+    }
+
     private func finishMoving() {
         state = .changed
         finishedMoving()

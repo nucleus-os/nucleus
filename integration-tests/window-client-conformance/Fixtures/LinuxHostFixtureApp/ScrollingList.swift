@@ -13,11 +13,15 @@ final class ScrollingList: ListView {
         var rich: Bool
         /// The main actor works 20 ms of every 50.
         var busy: Bool
+        /// The main thread stops 500 ms after a gesture begins, until this
+        /// file exists.
+        var stall: String?
 
         init(arguments: [String]) {
             variable = arguments.contains("--variable")
             rich = arguments.contains("--rich")
             busy = arguments.contains("--busy")
+            stall = arguments.firstIndex(of: "--stall").map { arguments[$0 + 1] }
         }
     }
 
@@ -34,6 +38,7 @@ final class ScrollingList: ListView {
     private var glide: (wakes: Int, time: UInt64)?
     private var imagesLoaded = 0
     private var load: Task<Void, Never>?
+    private var hasStalled = false
 
     init(options: Options) {
         self.options = options
@@ -73,6 +78,13 @@ final class ScrollingList: ListView {
                 glide = (Self.wakes(), DispatchTime.now().uptimeNanoseconds)
             }
             if interactionPhase == .idle { report() }
+            if interactionPhase == .dragging, let stall = options.stall, !hasStalled {
+                hasStalled = true
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    Self.stall(until: stall)
+                }
+            }
         }
         applySnapshot(try! CollectionSnapshot(ids: Array(0..<Self.rowTotal)))
         if options.busy {
@@ -86,6 +98,15 @@ final class ScrollingList: ListView {
     }
 
     isolated deinit { load?.cancel() }
+
+    private static func stall(until file: String) {
+        FileHandle.standardOutput.write(Data("stalled\n".utf8))
+        let end = DispatchTime.now() + .seconds(30)
+        while !FileManager.default.fileExists(atPath: file), DispatchTime.now() < end {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        FileHandle.standardOutput.write(Data("resumed\n".utf8))
+    }
 
     /// Holds the main actor, as a long callback does.
     private static func work(milliseconds: UInt64) {

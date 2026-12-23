@@ -1433,6 +1433,12 @@ reserve 64 separate releases, each with up to four plane descriptors and
 one acquire fence. Shutdown closes admission, releases GPU resources
 on the render thread and resumes the host asynchronously before exit.
 
+A pointer, touch or hold event passes the seat's gate on the connection
+thread before it is queued for the UI. While a scroll session holds a gesture,
+its movement goes there and never enters the queue. The gate's lock is taken
+before the session's, and neither is held across a call to the UI. The renderer
+samples the session for each target.
+
 A render endpoint admits a buffer's plane descriptors, creation and
 synchronization timeline as one bounded setup batch. A failed allocation
 publishes no partial setup. The buffer may then serve multiple frames.

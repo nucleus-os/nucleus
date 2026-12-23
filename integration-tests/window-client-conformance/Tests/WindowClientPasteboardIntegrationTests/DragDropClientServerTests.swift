@@ -318,6 +318,7 @@ struct DragDropClientServerTests {
             timeMsec: 1,
             button: 0x110,
             state: UInt32(WL_POINTER_BUTTON_STATE_PRESSED.rawValue))
+        runtime.seat.pointerFrame(clientKey: clientID)
     }
 
     private func driveTransfers(

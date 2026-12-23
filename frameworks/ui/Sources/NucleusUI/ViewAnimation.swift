@@ -286,7 +286,7 @@ extension View {
         _ property: AnimatableProperty, along track: ScrollTrack, began: UInt64, id: UInt64
     ) {
         var animation = Animation.scalar(
-            keyPath: property.keyPath, from: 0, to: 0, duration: track.path.duration, id: id)
+            keyPath: property.keyPath, from: 0, to: 0, duration: track.duration, id: id)
         animation.beginNanoseconds = began
         animation.scroll = track
         activeAnimations.requests[property.keyPath] = ViewAnimationRequest(

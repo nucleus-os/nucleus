@@ -268,6 +268,13 @@ final class GestureArena {
         settle()
     }
 
+    /// Whether `recognizer` alone still follows `key`, so that nothing else
+    /// misses the rest of it.
+    func isAlone(_ recognizer: GestureRecognizer, with key: InputSequenceKey) -> Bool {
+        guard let route = routes[key], route.isClaimed else { return false }
+        return !route.recognizers.contains { $0 !== recognizer && $0.isOpen }
+    }
+
     // MARK: Interruption
 
     /// Take `recognizer` out, ending what it was doing.

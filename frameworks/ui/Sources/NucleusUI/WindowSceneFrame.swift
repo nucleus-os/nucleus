@@ -49,6 +49,7 @@ extension WindowScene {
         }
         dispatchHeldInput()
         dispatchRecordingTimestamp(event)
+        handOverGestures()
     }
 
     /// Run one frame at `time`, in the order every host follows: the input
@@ -68,6 +69,7 @@ extension WindowScene {
                 uiContext.frameRequestPending = false
             }
             dispatchHeldInput()
+            handOverGestures()
             guard activationState != .disconnected else {
                 throw .invalidArgument(detail: "scene disconnected during input")
             }

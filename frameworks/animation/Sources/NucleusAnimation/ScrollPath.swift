@@ -162,7 +162,16 @@ package struct ScrollTrack: Equatable, Sendable {
         }
     }
 
-    package var path: ScrollPath
+    /// What says where the content is.
+    package enum Source: Equatable, Sendable {
+        case path(ScrollPath)
+        /// One axis of a scroll that input moves without the UI. A session
+        /// keeps presentation time itself, so its track begins at zero.
+        /// `shift` is how far the document had moved under it.
+        case session(ScrollSession, vertical: Bool, shift: Double)
+    }
+
+    package var source: Source
     /// The offsets whose content is prepared. The content holds at the last
     /// one until the UI has prepared more.
     package var prepared: ClosedRange<Double>
@@ -171,14 +180,36 @@ package struct ScrollTrack: Equatable, Sendable {
     package var knots: [Knot]
 
     package init(path: ScrollPath, prepared: ClosedRange<Double>, knots: [Knot] = []) {
-        self.path = path
+        self.init(source: .path(path), prepared: prepared, knots: knots)
+    }
+
+    package init(source: Source, prepared: ClosedRange<Double>, knots: [Knot] = []) {
+        self.source = source
         self.prepared = prepared
         self.knots = knots
     }
 
-    /// The offset shown `elapsed` seconds after the path began.
+    /// Seconds from the beginning until the content rests: infinite while
+    /// fingers hold it.
+    package var duration: Double {
+        switch source {
+        case .path(let path): path.duration
+        case .session(let session, _, _):
+            session.end.map { Double($0) / 1_000_000_000 } ?? .infinity
+        }
+    }
+
+    /// The offset shown `elapsed` seconds after the beginning.
     package func offset(at elapsed: Double) -> Double {
-        min(max(path.position(at: elapsed), prepared.lowerBound), prepared.upperBound)
+        let offset =
+            switch source {
+            case .path(let path): path.position(at: elapsed)
+            case .session(let session, let vertical, let shift):
+                session.offset(
+                    vertical: vertical,
+                    at: UInt64((max(0, elapsed) * 1_000_000_000).rounded()), shift: shift)
+            }
+        return min(max(offset, prepared.lowerBound), prepared.upperBound)
     }
 
     package func value(at elapsed: Double) -> Double {

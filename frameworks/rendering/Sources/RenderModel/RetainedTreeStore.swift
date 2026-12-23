@@ -36,6 +36,10 @@ package struct RenderSnapshot: Sendable {
             lockComposition: lockComposition, lockGeneration: lockGeneration)
     }
 
+    /// Whether later times show something else. A scene already evaluated for
+    /// a frame needs no sample for it, yet the frame after does.
+    package var isAnimating: Bool { !tree.layers.animated.isEmpty }
+
     package func allowedContexts(on output: UInt64) -> Set<ContextID>? {
         lockComposition.map { $0[output] ?? [] }
     }
@@ -279,7 +283,8 @@ package final class RetainedTreeStore {
         for index in tree.layers.animated {
             for record in tree.layers[index]?.animations ?? [] where !record.beginTimePending {
                 let next = record.animation.beginTime + record.animation.activeDuration
-                end = min(end ?? next, next)
+                // Fingers hold a scroll for as long as they like.
+                if next.isFinite { end = min(end ?? next, next) }
             }
         }
         // Rounded up, so that an evaluation at this time finds it over.

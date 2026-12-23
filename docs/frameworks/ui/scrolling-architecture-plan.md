@@ -1,7 +1,7 @@
 # Scrolling architecture
 
-Status: active. Phases 1 through 4 are implemented. The feel of Phase 3's motion awaits
-acceptance by hand. This plan owns scrolling for every view and host: tracking, motion, prepared content,
+Status: active. Phases 1 through 5 are implemented. Nobody has judged the feel by hand
+yet, so its evidence is the comparison with Apple's recordings. This plan owns scrolling for every view and host: tracking, motion, prepared content,
 floating views and observers. The [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
 owns animation in general, frame timing and late input sampling. The
 [bounds-origin model](bounds-origin-model.md) stays: the scroll position is
@@ -161,15 +161,17 @@ motion keeps the drag's resistance and returns without the spring.
 
 The UI hit tests the first event and grants a session one scroll view: its
 clip layer, axes, limits, snapping, elasticity, prepared range and
-followers, under one generation. A change to any of them updates the grant.
-Removing the view, disabling scrolling, a lock or lost focus revokes it, and
-a revoked session moves nothing. An application write to `contentOffset`
-during a session ends the session at that offset.
+followers. A change to any of them updates the grant.
+Removing the view or disabling scrolling revokes it, and a revoked session
+moves nothing. An application write to `contentOffset` during a session ends
+the session at that offset, and the UI tracks the rest of the gesture. A lock
+takes the pointer from the window, which ends the session where the content
+is. Keyboard focus and modifiers change nothing, as on macOS.
 
 Gesture recognizers settle nested scroll views at the start: the innermost one that can move
 along the gesture's axis takes the whole gesture. One that begins at its
-limit passes it to its ancestor. A consecutive gesture over the same view
-continues the session.
+limit passes it to its ancestor. A consecutive gesture continues a session
+that still moves, unless the pointer moved, pressed or left in between.
 
 ### Prepared content
 
@@ -188,8 +190,7 @@ and is the first to go under pressure.
 
 ### Synchronization
 
-The session leaves one replaceable message for the UI: the newest offset,
-velocity, phase and generation. The UI applies it in its next frame, so
+The UI reads the session's newest state in its next frame, so
 rows, `onScroll` and accessibility see one current value and never a
 backlog. The final offset always arrives. The UI is woken only when
 something needs it: an observer, content to prepare, or the end.
@@ -202,9 +203,9 @@ the UI maps them through the offset the session showed then.
 | Host | Input during a UI stall | Approach |
 | --- | --- | --- |
 | Linux | The [connection's own thread](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation) already receives it | Route a granted gesture from there to the render owner |
-| macOS | AppKit delivers events on the main thread, and its own background tracking is private to `NSScrollView` | Glides and bounces run in the session. When system momentum begins, start our own glide and drop the system's deltas, which honors the user's inertia setting. A drag still needs the main thread |
-| Windows | The window thread, which also runs the UI | Glides run in the session. Evaluate a separate input thread and DirectManipulation for drags |
-| Android | The view's thread | Glides run in the session. Evaluate a native input receiver for drags |
+| macOS | AppKit delivers events on the main thread, and its own background tracking is private to `NSScrollView` | Glides and bounces run in the renderer. When system momentum begins, our own glide starts and the system's deltas are dropped, which honors the user's inertia setting. A drag still needs the main thread |
+| Windows | The window thread, which also runs the UI | Glides run in the renderer. A drag needs the window thread |
+| Android | The view's thread | Glides run in the renderer. A drag needs the view's thread |
 | Web | The page's thread, which also draws | Nothing survives a stall. Each frame of a glide is a turn of the page |
 
 State what each host cannot do. Never claim a drag survives a stall where
@@ -309,26 +310,51 @@ A lost renderer draws the same path again from the scene it adopts.
 
 ## Phase 5 — Track gestures off the UI
 
-Add the session and its grant. The grant is what a scroll view's pan
-recognizer issues when it begins, so one arbitration decides between
-scrolling, dragging, swiping and pressing. The session reports the offset the
-fingers reached, and at their release the motion's path.
-Route the rest of a granted gesture to its session, on Linux first. The pan
-recognizer that began hands its sequence over and stays begun until the
-session reports its end. Add the
-macOS momentum handover. Decide Windows and Android from a trial of each
-platform's input path, and record what stays bound to the UI's thread.
+A [`ScrollSession`](../../../frameworks/animation/Sources/NucleusAnimation/ScrollSession.swift)
+holds the scroll engines of both axes behind one lock. Input feeds it on one
+thread, the renderer samples it on another, and the UI takes in its state.
 
-A scroll view whose application handles scroll events itself opts out with
-one property and tracks through the UI.
+- **Hand-over.** `ScrollView` offers a trackpad gesture once it scrolls, and a
+  finger's once the pan recognizer has won and nothing else follows it. The
+  scene hands it over after dispatching the input received so far. A second
+  finger returns the gesture to the UI, which goes on from where the session
+  left it. A pan recognizer with an `action` keeps its gesture.
+- **Order.** [`ScrollGestureRoute`](../../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/ScrollGestureRoute.swift)
+  sees every pointer, touch and hold message on the connection's thread. It
+  numbers those it lets through to the UI. A grant takes over right after the
+  last one the UI handled, so messages in between go to the session alone.
+  The events of one `wl_pointer.frame` stay together.
+- **Release.** The session starts the glide or bounce itself, unless the
+  application picks the resting offset or motion is reduced. The content then
+  waits for the UI. The UI still hears that the gesture ended.
+- **Presentation.** A scroll track names the session instead of a path. All
+  layers of one frame see one offset. An older scene keeps the document
+  position it was published with.
+- **Wakes.** The session wakes the UI once content prepared ahead is half
+  used, for an observer of the offset, and when a gesture ends or resumes.
+- **Opting out.** `ScrollView.isCompatibleWithResponsiveScrolling`, a class
+  property with AppKit's name and meaning.
+- **macOS.** The system's momentum starts and ends a glide of our own.
 
-**Removes** the UI's handling of gesture events a session owns.
+Drags stay on the UI's thread on macOS, Windows, Android and the web, because
+that thread receives their input. This follows from the platforms' documented
+input paths. A separate input thread on Windows or a native receiver on
+Android was not tried on a device. Reopen it if a stalled drag matters there.
 
-**Gate.** With the UI stopped for 500 ms after a gesture begins, a finger on
-a trackpad keeps moving prepared content on Linux, reverses, flings and
-bounces. No event is lost, applied twice or seen by both owners. Nested
-views, a modifier pressed mid-gesture, focus loss and a lock behave as the
-grant states.
+**Removes** the UI's handling of gesture events a session owns, and the
+following of the system's momentum deltas on macOS.
+
+**Gate.** [`ListScrollingTests`](../../../integration-tests/session/Tests/SessionIntegrationTests/ListScrollingTests.swift)
+stops an application's main thread 500 ms into a trackpad drag in a real
+session. The display shows the list follow the fingers down and back up, fly
+past the top and rest there before the application runs again.
+[`ScrollGestureRouteTests`](../../../platforms/linux/window-client/Tests/WindowClientWaylandTests/ScrollGestureRouteTests.swift)
+hands over with the UI any number of messages behind and finds each movement
+applied once. [`ScrollMotionTests`](../../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollMotionTests.swift)
+covers nested views, a second flick, a second finger and what the application
+changes in mid-gesture. The session test also found that a renderer stopped
+its clock when an animation's step changed no pixel in a frame the UI had
+published. Every host now ticks for as long as its scene animates.
 
 ## Phase 6 — Float views and link effects
 

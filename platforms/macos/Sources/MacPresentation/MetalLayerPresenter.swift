@@ -105,7 +105,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         }
         guard let publication else { dirty = false; sampling = false; return }
         let sample = publication.scene.samplingAnimations(at: target.presentationNanoseconds)
-        sampling = sample != nil
+        sampling = publication.scene.isAnimating
         guard dirty || sampling, output.gate.usage.outstanding < 2 else { return }
         let texture = update.drawable.texture
         guard texture.width == Int(max(1, (attachment.width * attachment.scale).rounded())),

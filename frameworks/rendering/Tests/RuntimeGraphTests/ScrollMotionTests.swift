@@ -1,3 +1,4 @@
+import NucleusAnimation
 import NucleusGeometry
 @testable import RenderModel
 import Testing
@@ -15,7 +16,8 @@ import Testing
     ) {
         let sample = scene.samplingAnimations(at: time) ?? scene
         let layers = sample.tree.layers.keys.compactMap { sample.tree.get($0) }
-        let offset = layers.map { $0.effectiveScrollOffset().y }.max() ?? 0
+        // Past the top it is negative, while layers that never scroll have 0.
+        let offset = layers.map { $0.effectiveScrollOffset().y }.max { abs($0) < abs($1) } ?? 0
         let thumb = layers.first { layer in
             layer.animations.contains { $0.keyPath == .positionY }
         }
@@ -119,6 +121,224 @@ import Testing
         #expect(abs(Float(scroll.contentOffset.y) - stalled) < 0.5)
         let stopped = try stage.frame(at: ScrollStage.ms(316))
         #expect(abs(try shown(stopped, at: ScrollStage.ms(400)).offset - stalled) < 0.5)
+    }
+
+    // MARK: - Input without the UI
+
+    /// A host that receives input elsewhere, driven by hand.
+    private final class Owner: ScrollGestureOwner {
+        var session: ScrollSession?
+        var taken = 0
+        func handOver(_ gesture: ScrollGesture, to session: ScrollSession) -> Bool {
+            self.session = session
+            return true
+        }
+        func takeBack(_ session: ScrollSession) {
+            if self.session === session { self.session = nil }
+            taken += 1
+        }
+    }
+
+    /// A list whose trackpad gesture has begun and gone to a session.
+    private func handedOver() async throws -> (ScrollStage, ListView, UInt64, Owner, ScrollSession)
+    {
+        let (stage, list, time) = try await idleList()
+        let owner = Owner()
+        stage.scene.scrollGestureOwner = owner
+        for step in 0..<2 as Range<UInt64> {
+            stage.scene.receiveInput(trackpad(10, .changed, at: time + step * 8))
+        }
+        _ = try stage.frame(at: ScrollStage.ms(time + 16))
+        let session = try #require(owner.session)
+        #expect(list.contentOffset.y == 20)
+        #expect(list.interactionPhase == .dragging)
+        return (stage, list, time + 16, owner, session)
+    }
+
+    private func trackpad(_ distance: Double, _ phase: ScrollPhase, at time: UInt64) -> Event {
+        Event(
+            type: .scrollWheel, location: Point(x: 50, y: 50),
+            timestampNanoseconds: ScrollStage.ms(time), scrollDeltaY: distance,
+            scrollSource: .finger, scrollPhase: phase)
+    }
+
+    private func flick(_ session: ScrollSession, _ distance: Double, from time: UInt64) {
+        for step in 1...8 as ClosedRange<UInt64> {
+            session.drag(x: 0, y: distance, at: ScrollStage.ms(time + step * 8))
+        }
+    }
+
+    @Test func fingersMoveContentWhileTheUIIsBusy() async throws {
+        let (stage, list, time, _, session) = try await handedOver()
+        let scene = try stage.frame(at: ScrollStage.ms(time + 1))
+        // No UI frame from here. Down, back up, and a fling past the top.
+        flick(session, 20, from: time)
+        let down = try shown(scene, at: ScrollStage.ms(time + 65))
+        #expect(down.offset == 180)
+        flick(session, -10, from: time + 70)
+        let up = try shown(scene, at: ScrollStage.ms(time + 140))
+        #expect(up.offset == 100)
+        #expect(try #require(up.thumb) < #require(down.thumb))
+        flick(session, -10, from: time + 140)
+        session.lift(at: ScrollStage.ms(time + 206))
+        let offsets = try (0..<30).map {
+            try shown(scene, at: ScrollStage.ms(time + 210 + $0 * 10)).offset
+        }
+        #expect(offsets.contains { $0 < -1 })
+
+        // The UI comes back and finds the content where the display has it.
+        let caught = try stage.frame(at: ScrollStage.ms(time + 520))
+        #expect(
+            abs(
+                try shown(caught, at: ScrollStage.ms(time + 520)).offset
+                    - shown(scene, at: ScrollStage.ms(time + 520)).offset) < 0.01)
+        #expect(list.interactionPhase == .decelerating)
+        stage.scene.receiveInput(trackpad(0, .ended, at: time + 206))
+        _ = try await stage.run(from: time + 520, to: time + 2_000)
+        #expect(list.contentOffset.y == 0)
+        #expect(list.interactionPhase == .idle)
+    }
+
+    @Test func contentHoldsWhereItsRowsEndAndCatchesUpWithTheFingers() async throws {
+        let (stage, list, time, _, session) = try await handedOver()
+        let scene = try stage.frame(at: ScrollStage.ms(time + 1))
+        flick(session, 1_000, from: time)
+        let held = try shown(scene, at: ScrollStage.ms(time + 70)).offset
+        #expect(held < 4_000)
+        #expect(stage.uiContext.movingScrollViews.count == 1)
+        for _ in 0..<8 { await Task.yield() }
+        #expect(stage.uiContext.frameRequestPending)
+        let next = try stage.frame(at: ScrollStage.ms(time + 80))
+        #expect(try shown(next, at: ScrollStage.ms(time + 80)).offset == 8_020)
+        #expect(list.contentOffset.y == 8_020)
+    }
+
+    @Test func aFingerOverReadyRowsWakesNoUI() async throws {
+        let (stage, _, time, _, session) = try await handedOver()
+        _ = try await stage.run(from: time, to: time + 200)
+        flick(session, 5, from: time + 200)
+        for _ in 0..<8 { await Task.yield() }
+        #expect(!stage.uiContext.frameRequestPending)
+    }
+
+    @Test func aSecondFlickDuringAStallIsOneInteraction() async throws {
+        let (stage, list, time, _, session) = try await handedOver()
+        var phases: [ScrollInteractionPhase] = []
+        list.onInteractionPhaseChange = { _ in phases.append(list.interactionPhase) }
+        _ = try stage.frame(at: ScrollStage.ms(time + 1))
+        flick(session, 10, from: time)
+        session.lift(at: ScrollStage.ms(time + 66))
+        #expect(session.grab(x: 0, y: 10, at: ScrollStage.ms(time + 100)))
+        flick(session, 10, from: time + 100)
+        // The end of the first is old news.
+        stage.scene.receiveInput(trackpad(0, .ended, at: time + 66))
+        #expect(list.interactionPhase == .dragging)
+        session.lift(at: ScrollStage.ms(time + 166))
+        stage.scene.receiveInput(trackpad(0, .ended, at: time + 166))
+        #expect(list.interactionPhase == .decelerating)
+        _ = try await stage.run(from: time + 166, to: time + 4_000)
+        #expect(phases == [.decelerating, .idle])
+        #expect(list.contentOffset.y > 180)
+    }
+
+    @Test func whatTheApplicationDoesTakesTheGestureBack() async throws {
+        for change in 0..<3 {
+            let (stage, list, time, owner, session) = try await handedOver()
+            _ = try stage.frame(at: ScrollStage.ms(time + 1))
+            flick(session, 10, from: time)
+            switch change {
+            case 0: list.contentOffset = Point(x: 0, y: 500)
+            case 1: list.isScrollEnabled = false
+            default: list.removeFromSuperview()
+            }
+            #expect(owner.session == nil)
+            let expected = change == 0 ? 500.0 : list.contentOffset.y
+            _ = try stage.frame(at: ScrollStage.ms(time + 80))
+            #expect(list.contentOffset.y == expected)
+            // The gesture goes on from there only while the view scrolls.
+            stage.scene.receiveInput(trackpad(10, .changed, at: time + 90))
+            _ = try stage.frame(at: ScrollStage.ms(time + 96))
+            #expect(list.contentOffset.y == expected + (change == 0 ? 10 : 0))
+        }
+    }
+
+    @Test func anApplicationThatPicksTheRestingOffsetIsAsked() async throws {
+        let (stage, list, time) = try await idleList()
+        let owner = Owner()
+        stage.scene.scrollGestureOwner = owner
+        list.restingOffset = { _, _ in Point(x: 0, y: 300) }
+        stage.scene.receiveInput(trackpad(10, .changed, at: time))
+        let session = try #require(owner.session)
+        _ = try stage.frame(at: ScrollStage.ms(time + 16))
+        flick(session, 10, from: time)
+        session.lift(at: ScrollStage.ms(time + 66))
+        stage.scene.receiveInput(trackpad(0, .ended, at: time + 66))
+        #expect(list.restingTarget?.y == 300)
+        _ = try await stage.run(from: time + 66, to: time + 2_000)
+        #expect(list.contentOffset.y == 300)
+    }
+
+    @Test func aViewAtItsLimitLetsTheOneAroundItHaveTheGesture() throws {
+        var outer: ScrollView!
+        var inner: ScrollView!
+        let stage = try ScrollStage {
+            outer = ScrollView()
+            inner = ScrollView()
+            outer.frame = Rect(x: 0, y: 0, width: 200, height: 200)
+            let document = View()
+            document.frame = Rect(x: 0, y: 0, width: 200, height: 4000)
+            inner.frame = Rect(x: 0, y: 0, width: 200, height: 150)
+            let rows = View()
+            rows.frame = Rect(x: 0, y: 0, width: 200, height: 600)
+            inner.documentView = rows
+            document.addSubview(inner)
+            outer.documentView = document
+            return outer
+        }
+        let owner = Owner()
+        stage.scene.scrollGestureOwner = owner
+        _ = try stage.frame(at: ScrollStage.ms(0))
+        inner.contentOffset = inner.maximumOffset
+        _ = try stage.frame(at: ScrollStage.ms(16))
+        stage.scene.receiveInput(trackpad(10, .changed, at: 20))
+        _ = try stage.frame(at: ScrollStage.ms(32))
+        let session = try #require(owner.session)
+        // The rest of the gesture is the outer view's, whichever way it goes.
+        session.drag(x: 0, y: 30, at: ScrollStage.ms(40))
+        #expect(outer.contentOffset.y == 40)
+        session.drag(x: 0, y: -20, at: ScrollStage.ms(48))
+        #expect(outer.contentOffset.y == 20)
+        #expect(inner.contentOffset == inner.maximumOffset)
+        #expect(inner.interactionPhase == .idle)
+    }
+
+    @Test func aFingerIsHandedOverAndASecondOneTakesItBack() async throws {
+        let (stage, list, time) = try await idleList()
+        let owner = Owner()
+        stage.scene.scrollGestureOwner = owner
+        func touch(_ type: EventType, _ y: Double, _ finger: UInt64, at after: UInt64) {
+            stage.scene.receiveInput(
+                Event(
+                    type: type, location: Point(x: 50, y: y),
+                    timestampNanoseconds: ScrollStage.ms(time + after),
+                    sequenceID: InputSequenceID(rawValue: finger), pointerTool: .finger))
+        }
+        touch(.touchDown, 180, 7, at: 0)
+        touch(.touchMoved, 160, 7, at: 8)
+        touch(.touchMoved, 150, 7, at: 16)
+        _ = try stage.frame(at: ScrollStage.ms(time + 24))
+        let session = try #require(owner.session)
+        let start = list.contentOffset.y
+        // The finger moves up another 40 points without the UI.
+        session.drag(x: 0, y: 40, at: ScrollStage.ms(time + 32))
+        #expect(list.contentOffset.y == start + 40)
+        owner.session = nil
+        touch(.touchDown, 100, 8, at: 40)
+        // Then 10 more that the UI sees, shared between two fingers.
+        touch(.touchMoved, 100, 7, at: 48)
+        _ = try stage.frame(at: ScrollStage.ms(time + 56))
+        #expect(list.contentOffset.y == start + 45)
+        #expect(list.interactionPhase == .dragging)
     }
 
     // MARK: - The UI asleep

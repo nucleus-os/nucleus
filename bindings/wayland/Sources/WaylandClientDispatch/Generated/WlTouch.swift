@@ -70,7 +70,7 @@ package extension WlTouchClient {
         let _v_x: Double = swift_wayland_fixed_to_double(x)
         let _v_y: Double = swift_wayland_fixed_to_double(y)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.touchDown(id: id, x: _v_x, y: _v_y), to: target) { session in
             guard let h = target.owner as? any WlTouchEvents else {
                 return
             }
@@ -83,7 +83,7 @@ package extension WlTouchClient {
         let _v_time: UInt32 = time
         let _v_id: Int32 = id
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.touchUp(time: time, id: id), to: target) { session in
             guard let h = target.owner as? any WlTouchEvents else {
                 return
             }
@@ -97,7 +97,7 @@ package extension WlTouchClient {
         let _v_x: Double = swift_wayland_fixed_to_double(x)
         let _v_y: Double = swift_wayland_fixed_to_double(y)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.touchMotion(time: time, id: id, x: _v_x, y: _v_y), to: target) { session in
             guard let h = target.owner as? any WlTouchEvents else {
                 return
             }
@@ -117,7 +117,7 @@ package extension WlTouchClient {
     private static let cancel_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         let _context = unsafe WaylandClientListenerContext.recover(data!)
         let target = _context.target
-        _context.native.post(bytes: 0, rights: 0) { session in
+        _context.native.postInput(.touchCancel, to: target) { session in
             guard let h = target.owner as? any WlTouchEvents else {
                 return
             }

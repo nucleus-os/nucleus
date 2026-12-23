@@ -1630,6 +1630,29 @@ package enum SwiftWaylandGenerator {
                                     "    if let render = _context.target.render { render(_context.target.identity, \(renderEvent)); return }"
                                 )
                             }
+                            // Input passes a gate that the connection's thread asks.
+                            let inputEvent: String? =
+                                switch (iface.name, e.name) {
+                                case ("wl_pointer", "enter"): ".pointerEntered"
+                                case ("wl_pointer", "leave"): ".pointerLeft"
+                                case ("wl_pointer", "axis_source"): ".axisSource(axis_source)"
+                                case ("wl_pointer", "axis"):
+                                    ".axis(time: time, vertical: axis == 0, value: _v_value)"
+                                case ("wl_pointer", "axis_stop"): ".axisStop(time: time)"
+                                case ("wl_pointer", "frame"): ".pointerFrame"
+                                case ("wl_pointer", "axis_discrete"),
+                                    ("wl_pointer", "axis_value120"),
+                                    ("wl_pointer", "axis_relative_direction"):
+                                    ".axisDetail"
+                                case ("wl_pointer", _): ".pointerChanged"
+                                case ("wl_touch", "down"): ".touchDown(id: id, x: _v_x, y: _v_y)"
+                                case ("wl_touch", "motion"):
+                                    ".touchMotion(time: time, id: id, x: _v_x, y: _v_y)"
+                                case ("wl_touch", "up"): ".touchUp(time: time, id: id)"
+                                case ("wl_touch", "cancel"): ".touchCancel"
+                                case ("zwp_pointer_gesture_hold_v1", "begin"): ".hold(time: time)"
+                                default: nil
+                                }
                             if e.name == "configure",
                                 [
                                     "xdg_surface", "zwlr_layer_surface_v1",
@@ -1643,7 +1666,10 @@ package enum SwiftWaylandGenerator {
                             callback +=
                                 descriptors + [
                                     "    let target = _context.target",
-                                    "    _context.native.post(\(charge(e.args, prefix: "_v_"))) { session in",
+                                    inputEvent.map {
+                                        "    _context.native.postInput(\($0), to: target) { session in"
+                                    }
+                                        ?? "    _context.native.post(\(charge(e.args, prefix: "_v_"))) { session in",
                                 ] + children + [
                                     "        guard let h = target.owner as? any \(P)Events else { return }",
                                     "        h.\(esc(lowerCamel(e.name)))(\(args))",
