@@ -82,6 +82,9 @@ type Report struct {
 	Base    string   `json:"base"`
 	Modules []Module `json:"modules"`
 	Lanes   []Lane   `json:"lanes"`
+	// Checks are the host's checks of the SDK that read the change. No lane
+	// builds the SDK's own compiles or compares its interfaces.
+	Checks []string `json:"checks,omitempty"`
 	// Unrecorded are the importers that count as changed because no store
 	// holds what they were at Base.
 	Unrecorded []string `json:"unrecorded,omitempty"`

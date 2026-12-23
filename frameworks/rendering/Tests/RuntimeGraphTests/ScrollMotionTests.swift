@@ -129,11 +129,11 @@ import Testing
     private final class Owner: ScrollGestureOwner {
         var session: ScrollSession?
         var taken = 0
-        func handOver(_ gesture: ScrollGesture, to session: ScrollSession) -> Bool {
-            self.session = session
+        func handOver(_ gesture: ScrollGesture, to session: any ScrollInput) -> Bool {
+            self.session = session as? ScrollSession
             return true
         }
-        func takeBack(_ session: ScrollSession) {
+        func takeBack(_ session: any ScrollInput) {
             if self.session === session { self.session = nil }
             taken += 1
         }
@@ -180,7 +180,7 @@ import Testing
         #expect(up.offset == 100)
         #expect(try #require(up.thumb) < #require(down.thumb))
         flick(session, -10, from: time + 140)
-        session.lift(at: ScrollStage.ms(time + 206))
+        session.lift(at: ScrollStage.ms(time + 206), isCancelled: false)
         let offsets = try (0..<30).map {
             try shown(scene, at: ScrollStage.ms(time + 210 + $0 * 10)).offset
         }
@@ -224,16 +224,18 @@ import Testing
     @Test func aSecondFlickDuringAStallIsOneInteraction() async throws {
         let (stage, list, time, _, session) = try await handedOver()
         var phases: [ScrollInteractionPhase] = []
-        list.onInteractionPhaseChange = { _ in phases.append(list.interactionPhase) }
+        list.onInteractionPhaseChange = { [unowned list] _ in
+            phases.append(list.interactionPhase)
+        }
         _ = try stage.frame(at: ScrollStage.ms(time + 1))
         flick(session, 10, from: time)
-        session.lift(at: ScrollStage.ms(time + 66))
+        session.lift(at: ScrollStage.ms(time + 66), isCancelled: false)
         #expect(session.grab(x: 0, y: 10, at: ScrollStage.ms(time + 100)))
         flick(session, 10, from: time + 100)
         // The end of the first is old news.
         stage.scene.receiveInput(trackpad(0, .ended, at: time + 66))
         #expect(list.interactionPhase == .dragging)
-        session.lift(at: ScrollStage.ms(time + 166))
+        session.lift(at: ScrollStage.ms(time + 166), isCancelled: false)
         stage.scene.receiveInput(trackpad(0, .ended, at: time + 166))
         #expect(list.interactionPhase == .decelerating)
         _ = try await stage.run(from: time + 166, to: time + 4_000)
@@ -271,7 +273,7 @@ import Testing
         let session = try #require(owner.session)
         _ = try stage.frame(at: ScrollStage.ms(time + 16))
         flick(session, 10, from: time)
-        session.lift(at: ScrollStage.ms(time + 66))
+        session.lift(at: ScrollStage.ms(time + 66), isCancelled: false)
         stage.scene.receiveInput(trackpad(0, .ended, at: time + 66))
         #expect(list.restingTarget?.y == 300)
         _ = try await stage.run(from: time + 66, to: time + 2_000)

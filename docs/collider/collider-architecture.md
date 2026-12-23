@@ -1348,6 +1348,11 @@ reaches:
 | Downstream | only code that stayed as it was, linked with the change | lists it, and `--downstream` runs it |
 | Measures | nothing: it times code that uses a module whose files changed | lists it |
 
+`collider test --changed` also runs the host's `sdk.release-check` when the
+change reaches it. The SDK compiles its modules with package optimization,
+which no lane does, and only that check compares the interfaces with their
+baselines.
+
 A benchmark judges a change only against another measurement, so the report
 names the ones whose program uses a changed module and runs none. The
 amount of work an operation does is a test of the module that does it: its

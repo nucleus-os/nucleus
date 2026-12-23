@@ -1,48 +1,5 @@
+internal import NucleusAnimation
 internal import NucleusSynchronization
-
-/// Both axes of a scroll: where the content is, what moves it, and how fast
-/// the fingers go.
-package struct ScrollState: Equatable, Sendable {
-    package var horizontal: ScrollEngine
-    package var vertical: ScrollEngine
-    package var horizontalSpeed = ScrollVelocityTracker()
-    package var verticalSpeed = ScrollVelocityTracker()
-
-    package init(horizontal: ScrollEngine, vertical: ScrollEngine) {
-        self.horizontal = horizontal
-        self.vertical = vertical
-    }
-
-    package var isTracking: Bool {
-        if case .tracking = vertical.phase { true } else { false }
-    }
-
-    package var isMoving: Bool { horizontal.isMoving || vertical.isMoving }
-
-    package func hasEnded(by time: UInt64) -> Bool {
-        horizontal.hasEnded(by: time) && vertical.hasEnded(by: time)
-    }
-
-    package mutating func track(x: Double, y: Double, at time: UInt64) {
-        horizontalSpeed.move(by: x, at: time)
-        verticalSpeed.move(by: y, at: time)
-    }
-
-    package mutating func forgetSpeed() {
-        horizontalSpeed.reset()
-        verticalSpeed.reset()
-    }
-
-    /// The fingers lift. Returns whether the content may glide on.
-    package mutating func lift(at time: UInt64, isCancelled: Bool) -> Bool {
-        let rested = verticalSpeed.rested(until: time)
-        guard vertical.feel == .trackpad else { return !isCancelled && !rested }
-        // NSScrollView forgets the speed of fingers that then rested.
-        // UIScrollView keeps it for content past an edge, and so do touches.
-        if isCancelled || rested { forgetSpeed() }
-        return !isCancelled
-    }
-}
 
 /// A scroll that input moves without the UI.
 ///
@@ -52,7 +9,10 @@ package struct ScrollState: Equatable, Sendable {
 /// happened whenever it runs. The grant lasts until the content rests or the
 /// UI takes the gesture back. After that nothing feeds it, and scenes that
 /// still name it keep showing where it ended.
-package final class ScrollSession: Sendable {
+///
+/// Its lock stays inside this module. Input reaches it as a `ScrollInput` and
+/// the renderer as a `ScrollOffsetSource`.
+final class ScrollSession: ScrollInput, ScrollOffsetSource {
     private struct Storage {
         var scroll: ScrollState
         /// How far the document moved under the content since the session
@@ -77,34 +37,21 @@ package final class ScrollSession: Sendable {
         static let anywhere = -Double.infinity...Double.infinity
     }
 
-    /// The SDK's package optimization reads a class's stored properties from
-    /// the modules that use it. They do not see the lock's module, so the
-    /// property names a type of this one.
-    private final class Guarded: Sendable {
-        private let lock: Lock<Storage>
-        init(_ storage: Storage) { lock = Lock(storage) }
-
-        func withLock<Result>(_ body: (inout Storage) -> Result) -> Result {
-            lock.withLock { body(&$0) }
-        }
-    }
-
-    private let storage: Guarded
+    private let storage: Lock<Storage>
     private let wake: @Sendable () -> Void
 
     /// Take over `scroll`, which fingers hold. `wake` asks the UI to take in
     /// what the session did.
-    package init(
+    init(
         _ scroll: ScrollState, releases: Bool = true, wake: @escaping @Sendable () -> Void = {}
     ) {
-        storage = Guarded(Storage(scroll: scroll, releases: releases))
+        storage = Lock(Storage(scroll: scroll, releases: releases))
         self.wake = wake
     }
 
     // MARK: Input
 
-    /// The fingers moved the content by `x` and `y` at `time`.
-    package func drag(x: Double, y: Double, at time: UInt64) {
+    func drag(x: Double, y: Double, at time: UInt64) {
         let announces = storage.withLock { state -> Bool in
             guard state.isHeld else { return false }
             state.scroll.horizontal.drag(by: x)
@@ -123,8 +70,7 @@ package final class ScrollSession: Sendable {
         if announces { wake() }
     }
 
-    /// The fingers left the content, or the gesture was taken from them.
-    package func lift(at time: UInt64, isCancelled: Bool = false) {
+    func lift(at time: UInt64, isCancelled: Bool) {
         let announces = storage.withLock { state -> Bool in
             guard state.isHeld else { return false }
             state.isHeld = false
@@ -147,9 +93,7 @@ package final class ScrollSession: Sendable {
         if announces { wake() }
     }
 
-    /// Fingers came back to content that still moves, and moved it by `x` and
-    /// `y`. Returns false for a gesture that is not this session's.
-    package func grab(x: Double, y: Double, at time: UInt64) -> Bool {
+    func grab(x: Double, y: Double, at time: UInt64) -> Bool {
         let announces = storage.withLock { state -> Bool? in
             let time = max(time, state.shownTime)
             guard !state.isHeld, state.releases, state.scroll.isMoving,
@@ -166,9 +110,7 @@ package final class ScrollSession: Sendable {
         return true
     }
 
-    /// Fingers rest on the trackpad, which stops a glide but not content on
-    /// its way back from past an edge.
-    package func rest(at time: UInt64) {
+    func rest(at time: UInt64) {
         storage.withLock { state in
             let time = max(time, state.shownTime)
             guard !state.isHeld, state.scroll.isMoving else { return }
@@ -206,9 +148,7 @@ package final class ScrollSession: Sendable {
 
     // MARK: Presentation
 
-    /// The offset to show at `time` along one axis, for a scene whose document
-    /// had moved by `shift` when it was published.
-    package func offset(vertical: Bool, at time: UInt64, shift: Double) -> Double {
+    func offset(vertical: Bool, at time: UInt64, shift: Double) -> Double {
         storage.withLock { state in
             let shown: (time: UInt64, x: Double, y: Double)
             if let known = state.shown.first(where: { $0.time == time }) {
@@ -226,9 +166,7 @@ package final class ScrollSession: Sendable {
         }
     }
 
-    /// When the content comes to rest, in nanoseconds, or nil while fingers
-    /// hold it.
-    package var end: UInt64? {
+    var end: UInt64? {
         storage.withLock { state in
             guard !state.scroll.isTracking else { return nil }
             return [state.scroll.horizontal, state.scroll.vertical].compactMap { engine in
@@ -242,15 +180,15 @@ package final class ScrollSession: Sendable {
     // MARK: The UI
 
     /// Whether fingers hold the content.
-    package var isHeld: Bool { storage.withLock { $0.isHeld } }
+    var isHeld: Bool { storage.withLock { $0.isHeld } }
 
     /// How far the fingers moved the content.
-    package var travel: (x: Double, y: Double) { storage.withLock { $0.travel } }
+    var travel: (x: Double, y: Double) { storage.withLock { $0.travel } }
 
-    package var shift: (x: Double, y: Double) { storage.withLock { $0.shift } }
+    var shift: (x: Double, y: Double) { storage.withLock { $0.shift } }
 
     /// The scroll as it is now. The next change is news again.
-    package func take() -> ScrollState {
+    func take() -> ScrollState {
         storage.withLock { state in
             state.isAnnounced = false
             return state.scroll
@@ -259,7 +197,7 @@ package final class ScrollSession: Sendable {
 
     /// Change the scroll between two events. `x` and `y` are how far the
     /// document moves with it.
-    package func update(
+    func update(
         x: Double = 0, y: Double = 0, _ body: (inout ScrollState) -> Void
     ) -> ScrollState {
         storage.withLock { state in
@@ -272,7 +210,7 @@ package final class ScrollSession: Sendable {
 
     /// What the UI has ready, which of it is no news, and whether a release
     /// needs nothing from the UI.
-    package func expect(
+    func expect(
         prepared: (x: ClosedRange<Double>, y: ClosedRange<Double>),
         quiet: (x: ClosedRange<Double>, y: ClosedRange<Double>)?, releases: Bool
     ) {
@@ -282,8 +220,4 @@ package final class ScrollSession: Sendable {
             state.releases = releases
         }
     }
-}
-
-extension ScrollSession: Equatable {
-    package static func == (one: ScrollSession, other: ScrollSession) -> Bool { one === other }
 }

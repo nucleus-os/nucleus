@@ -79,7 +79,11 @@ type Slice struct {
 	Platform sdk.Platform
 }
 
-func (slice Slice) check() string { return "sdk.release-check." + slice.Owner }
+func (slice Slice) check() string { return CheckTask(slice.Owner) }
+
+// CheckTask names the task that builds a role's SDK slice and compares its
+// interfaces with the role's baselines.
+func CheckTask(role string) string { return "sdk.release-check." + role }
 
 // Package assembles one platform's complete SDK package from its slice: a
 // release tree whose manifest declares that platform alone, the slice's

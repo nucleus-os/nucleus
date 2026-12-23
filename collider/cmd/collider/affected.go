@@ -16,6 +16,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 )
@@ -38,7 +39,7 @@ func affectedCommand() *cobra.Command {
 			"covers the modules it imports from its own area; a module without one is covered by what imports it. The command builds the changed " +
 			"modules, and those that import a changed interface, to compare them with what " +
 			"they were, and runs no test: collider test --changed runs the direct and " +
-			"contract lanes.",
+			"contract lanes, and the SDK's interface check when the change reaches it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			options := plan.Options{Workspace: os.Getenv("NUCLEUS_WORKSPACE_ROOT"), Log: cmd.ErrOrStderr()}
@@ -95,6 +96,9 @@ func findAffected(ctx context.Context, options plan.Options, test framework.Conf
 		return report, err
 	}
 	report.Unread = unread
+	if check := release.CheckTask(host); reached[check] {
+		report.Checks = append(report.Checks, check)
+	}
 
 	build := framework.Build{Graph: graph, Configuration: test, Role: host}
 	modules := affected.Modules(graph, edits)
@@ -185,7 +189,8 @@ func markPassed(ctx context.Context, options plan.Options, test framework.Config
 }
 
 // chosen are the lanes a run of the change selects: what judges it, on this
-// host, and what it only relinks when downstream asks.
+// host, and what it only relinks when downstream asks. The SDK's checks judge
+// it too.
 func chosen(report affected.Report, host string, downstream bool) []string {
 	var names []string
 	for _, lane := range report.Lanes {
@@ -193,7 +198,7 @@ func chosen(report affected.Report, host string, downstream bool) []string {
 			names = append(names, lane.Name)
 		}
 	}
-	return names
+	return append(names, report.Checks...)
 }
 
 // writeAffected prints the change, the lanes a run of it selects, and every
@@ -262,6 +267,9 @@ func writeAffected(output io.Writer, report affected.Report, downstream bool) {
 		default:
 			skipped = append(skipped, lane.Name)
 		}
+	}
+	for _, check := range report.Checks {
+		fmt.Fprintf(output, "  %-10s %s\n", "sdk", check)
 	}
 	if len(skipped) > 0 {
 		fmt.Fprintf(output, "Not run: %s only link the change (--downstream runs them)\n  %s\n", count(len(skipped), "downstream lane"), strings.Join(skipped, "\n  "))

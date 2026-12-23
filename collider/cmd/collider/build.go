@@ -245,7 +245,7 @@ func resolveCommand(mode mode) *cobra.Command {
 		command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish", "share-with-run")
 	}
 	if mode == modeTest {
-		flags.BoolVar(&changed, "changed", false, "Run the lanes that judge the checkout's changes: those that cover a changed module, or one that compiles against a changed interface")
+		flags.BoolVar(&changed, "changed", false, "Run the lanes that judge the checkout's changes: those that cover a changed module, or one that compiles against a changed interface, and the SDK's interface check when they reach it")
 		flags.StringVar(&since, "since", mainline, "With --changed, compare with the merge base of HEAD and this revision")
 		flags.BoolVar(&downstream, "downstream", false, "With --changed, also run the lanes that only link the change")
 	}

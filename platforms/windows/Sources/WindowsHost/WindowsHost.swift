@@ -47,7 +47,8 @@ import WinSDK
     /// Release memory once each time the system runs short of it.
     private func checkMemory() {
         guard let lowMemory = unsafe lowMemory else { return }
-        var state: WindowsBool = false
+        // This module has a WindowsBool of its own.
+        var state: WinSDK.WindowsBool = false
         let known = unsafe QueryMemoryResourceNotification(lowMemory, &state)
         let isLow = known && state.boolValue
         defer { isMemoryLow = isLow }

@@ -31,7 +31,7 @@ Subcommands:
 
 ## `collider affected`
 
-Compare the checkout, uncommitted files included, with where its work left origin/main, and sort the test lanes the change reaches. A direct lane covers a module whose files changed. A contract lane covers one whose own code compiled differently against a changed interface. A downstream lane only links the change. A benchmark that uses a changed module is named and never run. A suite covers the modules it imports from its own area; a module without one is covered by what imports it. The command builds the changed modules, and those that import a changed interface, to compare them with what they were, and runs no test: collider test --changed runs the direct and contract lanes.
+Compare the checkout, uncommitted files included, with where its work left origin/main, and sort the test lanes the change reaches. A direct lane covers a module whose files changed. A contract lane covers one whose own code compiled differently against a changed interface. A downstream lane only links the change. A benchmark that uses a changed module is named and never run. A suite covers the modules it imports from its own area; a module without one is covered by what imports it. The command builds the changed modules, and those that import a changed interface, to compare them with what they were, and runs no test: collider test --changed runs the direct and contract lanes, and the SDK's interface check when the change reaches it.
 
 Usage: `collider affected [flags]`
 
@@ -489,7 +489,7 @@ Usage: `collider test {LANE... | --changed} [flags]`
 Flags:
 
 - `--await` `<duration>`: Execute only the named tasks of this role, and wait up to this long for every other task's product, published or shared with the run by the job that names it (default `0s`)
-- `--changed`: Run the lanes that judge the checkout's changes: those that cover a changed module, or one that compiles against a changed interface
+- `--changed`: Run the lanes that judge the checkout's changes: those that cover a changed module, or one that compiles against a changed interface, and the SDK's interface check when they reach it
 - `--debug`: Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them
 - `--downstream`: With --changed, also run the lanes that only link the change
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them

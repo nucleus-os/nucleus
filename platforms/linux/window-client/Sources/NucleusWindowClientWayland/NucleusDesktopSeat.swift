@@ -250,14 +250,14 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
     }
 
     /// Give `session` the rest of the finger scroll on the trackpad.
-    package func handOverTrackpad(to session: ScrollSession) -> Bool {
+    package func handOverTrackpad(to session: any ScrollInput) -> Bool {
         gestures.handOver(.trackpad, to: session)
     }
 
     /// Give `session` the rest of the touch `sequence`. A step to the right
     /// and one down on the surface are `right` and `down` to the session.
     package func handOverTouch(
-        _ sequence: UInt64, right: Point, down: Point, to session: ScrollSession
+        _ sequence: UInt64, right: Point, down: Point, to session: any ScrollInput
     ) -> Bool {
         guard let id = touchPoints.first(where: { $0.value.sequence == sequence })?.key else {
             return false
@@ -266,7 +266,7 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
     }
 
     /// Deliver what follows here again.
-    package func takeBack(_ session: ScrollSession) { gestures.takeBack(session) }
+    package func takeBack(_ session: any ScrollInput) { gestures.takeBack(session) }
 
     /// A new touch sequence's identity, never reused while the seat lives.
     func beginTouchSequence() -> UInt64 {

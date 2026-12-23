@@ -742,7 +742,9 @@ extension ScrollView {
     @Test func anAnimatedMoveReportsItsPhaseAndTarget() {
         let scroll = makeScrollView()
         var phases: [ScrollInteractionPhase] = []
-        scroll.onInteractionPhaseChange = { _ in phases.append(scroll.interactionPhase) }
+        scroll.onInteractionPhaseChange = { [unowned scroll] _ in
+            phases.append(scroll.interactionPhase)
+        }
 
         scroll.setContentOffset(Point(x: 0, y: 200), animated: true)
         #expect(scroll.interactionPhase == .animating)
@@ -764,7 +766,9 @@ extension ScrollView {
             Point(x: 0, y: (proposed.y / 100).rounded() * 100)
         }
         var phases: [ScrollInteractionPhase] = []
-        scroll.onInteractionPhaseChange = { _ in phases.append(scroll.interactionPhase) }
+        scroll.onInteractionPhaseChange = { [unowned scroll] _ in
+            phases.append(scroll.interactionPhase)
+        }
 
         scroll.press(
             Event(type: .pointerDown, location: Point(x: 50, y: 90), timestampNanoseconds: 0))

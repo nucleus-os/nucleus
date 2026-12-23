@@ -1,6 +1,7 @@
+import NucleusAnimation
 import Testing
 
-@testable import NucleusAnimation
+@testable import NucleusUI
 
 /// A scroll that input moves on one thread and the renderer reads on another.
 @Suite struct ScrollSessionTests {
@@ -37,7 +38,7 @@ import Testing
         flick(session, 20, from: 0)
         #expect(offset(session, 80) == 200)
         #expect(session.end == nil)
-        session.lift(at: Self.ms(84))
+        session.lift(at: Self.ms(84), isCancelled: false)
         let end = try #require(session.end)
         #expect(offset(session, 200) > 200)
         #expect(offset(session, end / 1_000_000 + 1) == offset(session, end / 1_000_000 + 500))
@@ -46,7 +47,7 @@ import Testing
     @Test func aFlingIntoAnEdgeBounces() throws {
         let session = session(at: 300)
         flick(session, -25, from: 0)
-        session.lift(at: Self.ms(84))
+        session.lift(at: Self.ms(84), isCancelled: false)
         let shown = (0..<200).map { offset(session, 90 + $0 * 10) }
         #expect(shown.min()! < -5)
         #expect(shown.last == 0)
@@ -55,7 +56,7 @@ import Testing
     @Test func fingersThatComeBackTakeTheContentWhereItIs() {
         let session = session()
         flick(session, 20, from: 0)
-        session.lift(at: Self.ms(84))
+        session.lift(at: Self.ms(84), isCancelled: false)
         let shown = offset(session, 200)
         #expect(session.grab(x: 0, y: -10, at: Self.ms(200)))
         session.drag(x: 0, y: -10, at: Self.ms(200))
@@ -66,7 +67,7 @@ import Testing
     @Test func onlyAMovingSessionThatCanFollowTakesTheNextGesture() throws {
         let session = session()
         flick(session, 20, from: 0)
-        session.lift(at: Self.ms(84))
+        session.lift(at: Self.ms(84), isCancelled: false)
         // Sideways belongs to another view.
         #expect(!session.grab(x: 10, y: 1, at: Self.ms(100)))
         let end = try #require(session.end)
@@ -76,14 +77,14 @@ import Testing
     @Test func restingFingersStopAGlideButNotABounce() {
         let gliding = session()
         flick(gliding, 20, from: 0)
-        gliding.lift(at: Self.ms(84))
+        gliding.lift(at: Self.ms(84), isCancelled: false)
         gliding.rest(at: Self.ms(150))
         let stopped = offset(gliding, 150)
         #expect(offset(gliding, 400) == stopped)
 
         let pulled = session()
         flick(pulled, -50, from: 0)
-        pulled.lift(at: Self.ms(84))
+        pulled.lift(at: Self.ms(84), isCancelled: false)
         pulled.rest(at: Self.ms(100))
         #expect(offset(pulled, 100) < 0)
         #expect(offset(pulled, 2_000) == 0)
@@ -129,7 +130,7 @@ import Testing
     @Test func aReleaseTheApplicationDecidesWaitsForIt() {
         let session = session(releases: false)
         flick(session, 20, from: 0)
-        session.lift(at: Self.ms(84))
+        session.lift(at: Self.ms(84), isCancelled: false)
         #expect(!session.isHeld)
         #expect(offset(session, 500) == 200)
         session.drag(x: 0, y: 20, at: Self.ms(600))

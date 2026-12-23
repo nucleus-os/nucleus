@@ -21,7 +21,7 @@ package final class ScrollGestureRoute: WaylandInputGate {
     }
 
     private struct Grant {
-        let session: ScrollSession
+        let session: any ScrollInput
         var gesture: Gesture
         var isHeld = true
         /// Whether something came between, so the next gesture is the UI's.
@@ -67,7 +67,7 @@ package final class ScrollGestureRoute: WaylandInputGate {
 
     /// Give `session` what follows the last message the UI got. Returns false
     /// when that gesture is over already.
-    package func handOver(_ gesture: Gesture, to session: ScrollSession) -> Bool {
+    package func handOver(_ gesture: Gesture, to session: any ScrollInput) -> Bool {
         let now = now()
         return state.withLock { state in
             guard state.grant?.isHeld != true else { return false }
@@ -93,7 +93,7 @@ package final class ScrollGestureRoute: WaylandInputGate {
     }
 
     /// Send what follows to the UI again. Nothing moves `session` afterward.
-    package func takeBack(_ session: ScrollSession) {
+    package func takeBack(_ session: any ScrollInput) {
         state.withLock { if $0.grant?.session === session { $0.grant = nil } }
     }
 
@@ -210,7 +210,8 @@ package final class ScrollGestureRoute: WaylandInputGate {
             grant.session.drag(x: moved.x, y: moved.y, at: time)
         }
         if let stopped, grant.isHeld {
-            grant.session.lift(at: state.clock.nanoseconds(of: stopped, readAt: now))
+            grant.session.lift(
+                at: state.clock.nanoseconds(of: stopped, readAt: now), isCancelled: false)
             grant.isHeld = false
             // Moving the pointer during the gesture says nothing about the
             // next one until it moves again.
@@ -241,7 +242,8 @@ package final class ScrollGestureRoute: WaylandInputGate {
                 at: state.clock.nanoseconds(of: time, readAt: now))
             return .none
         case .touchUp(let time, id):
-            grant.session.lift(at: state.clock.nanoseconds(of: time, readAt: now))
+            grant.session.lift(
+                at: state.clock.nanoseconds(of: time, readAt: now), isCancelled: false)
             state.grant = nil
         case .touchCancel:
             grant.session.lift(at: now, isCancelled: true)

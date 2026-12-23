@@ -14,9 +14,9 @@ package enum ScrollGesture {
 package protocol ScrollGestureOwner: AnyObject {
     /// Send the rest of `gesture` to `session` instead of the UI, which then
     /// hears only how it ends. Returns false when the host cannot.
-    func handOver(_ gesture: ScrollGesture, to session: ScrollSession) -> Bool
+    func handOver(_ gesture: ScrollGesture, to session: any ScrollInput) -> Bool
     /// Send what follows to the UI again. Nothing moves `session` afterward.
-    func takeBack(_ session: ScrollSession)
+    func takeBack(_ session: any ScrollInput)
 }
 
 extension WindowScene {

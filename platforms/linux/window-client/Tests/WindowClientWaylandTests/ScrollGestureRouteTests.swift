@@ -1,5 +1,6 @@
 import NucleusAnimation
 import NucleusGeometry
+import NucleusSynchronization
 import NucleusWindowClientWayland
 import Testing
 import WaylandClientDispatch
@@ -46,16 +47,35 @@ import WaylandClientDispatch
         var waitingCount: Int { waiting.count }
     }
 
-    private func session(at offset: Double = 0) -> ScrollSession {
-        let limits = ScrollLimits(low: 0, high: 10_000, viewport: 400, isElastic: true)
-        var engine = ScrollEngine(limits: limits, offset: offset)
-        engine.hold(at: offset, feel: .trackpad)
-        return ScrollSession(ScrollState(horizontal: engine, vertical: engine))
+    /// A scroll that only adds up what it is told.
+    private final class Scroll: ScrollInput {
+        struct Record {
+            var offset: Double
+            var isHeld = true
+            var isCancelled = false
+        }
+        private let record: Lock<Record>
+        init(at offset: Double) { record = Lock(Record(offset: offset)) }
+
+        var offset: Double { record.withLock { $0.offset } }
+        var isHeld: Bool { record.withLock { $0.isHeld } }
+        var isCancelled: Bool { record.withLock { $0.isCancelled } }
+
+        func drag(x: Double, y: Double, at time: UInt64) { record.withLock { $0.offset += y } }
+        func lift(at time: UInt64, isCancelled: Bool) {
+            record.withLock {
+                $0.isHeld = false
+                $0.isCancelled = isCancelled
+            }
+        }
+        func grab(x: Double, y: Double, at time: UInt64) -> Bool {
+            record.withLock { $0.isHeld = true }
+            return true
+        }
+        func rest(at time: UInt64) {}
     }
 
-    private func offset(_ session: ScrollSession) -> Double {
-        session.take().vertical.offset(at: 0)
-    }
+    private func session(at offset: Double = 0) -> Scroll { Scroll(at: offset) }
 
     @Test func eachMovementCountsOnceWhereverTheUIIs() {
         // The UI may be any number of messages behind when it lets go.
@@ -68,7 +88,7 @@ import WaylandClientDispatch
             for step in 9...12 as ClosedRange<UInt32> { harness.scroll(1, at: 900 + step) }
             harness.handle()
             #expect(harness.scrolled == Double(handled))
-            #expect(offset(session) == 12)
+            #expect(session.offset == 12)
             #expect(harness.waitingCount == 0)
         }
     }
@@ -141,10 +161,10 @@ import WaylandClientDispatch
         harness.send([.pointerLeft, .pointerFrame])
         // The screen locked: nothing glides, and later input is another's.
         #expect(!session.isHeld)
-        #expect(session.end == 0)
+        #expect(session.isCancelled)
         harness.scroll(20, at: 960)
         harness.handle()
-        #expect(offset(session) == 120)
+        #expect(session.offset == 120)
         #expect(harness.scrolled == 40)
     }
 
@@ -158,7 +178,7 @@ import WaylandClientDispatch
         harness.scroll(1, at: 910)
         harness.handle()
         #expect(harness.scrolled == 11)
-        #expect(offset(session) == 2)
+        #expect(session.offset == 2)
     }
 
     @Test func aTouchMovesTheContentThroughTheViewsTransform() {
@@ -173,7 +193,7 @@ import WaylandClientDispatch
         #expect(harness.route.handOver(touch, to: session))
         harness.send([.touchMotion(time: 910, id: 3, x: 100, y: 60)])
         harness.send([.touchMotion(time: 910, id: 4, x: 0, y: 0)])
-        #expect(offset(session) == 510)
+        #expect(session.offset == 510)
         harness.send([.touchUp(time: 920, id: 3)])
         harness.handle()
         #expect(harness.ends == 1)
@@ -194,6 +214,6 @@ import WaylandClientDispatch
         harness.send([.touchMotion(time: 920, id: 3, x: 100, y: 50)])
         #expect(harness.waitingCount == 2)
         #expect(session.isHeld)
-        #expect(session.travel.y == 40)
+        #expect(session.offset == 540)
     }
 }

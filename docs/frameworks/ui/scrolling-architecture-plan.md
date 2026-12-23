@@ -310,9 +310,13 @@ A lost renderer draws the same path again from the scene it adopts.
 
 ## Phase 5 — Track gestures off the UI
 
-A [`ScrollSession`](../../../frameworks/animation/Sources/NucleusAnimation/ScrollSession.swift)
+A [`ScrollSession`](../../../frameworks/ui/Sources/NucleusUI/ScrollSession.swift)
 holds the scroll engines of both axes behind one lock. Input feeds it on one
 thread, the renderer samples it on another, and the UI takes in its state.
+The class is internal to NucleusUI, whose scroll view creates and controls it.
+Input sees only `ScrollInput` and the renderer only `ScrollOffsetSource`, two
+protocols beside the engine in NucleusAnimation, which has no lock and imports
+nothing.
 
 - **Hand-over.** `ScrollView` offers a trackpad gesture once it scrolls, and a
   finger's once the pan recognizer has won and nothing else follows it. The

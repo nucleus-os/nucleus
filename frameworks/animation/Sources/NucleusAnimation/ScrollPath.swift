@@ -168,7 +168,19 @@ package struct ScrollTrack: Equatable, Sendable {
         /// One axis of a scroll that input moves without the UI. A session
         /// keeps presentation time itself, so its track begins at zero.
         /// `shift` is how far the document had moved under it.
-        case session(ScrollSession, vertical: Bool, shift: Double)
+        case session(any ScrollOffsetSource, vertical: Bool, shift: Double)
+
+        package static func == (one: Self, other: Self) -> Bool {
+            switch (one, other) {
+            case (.path(let one), .path(let other)): one == other
+            case (
+                .session(let one, let oneVertical, let oneShift),
+                .session(let other, let otherVertical, let otherShift)
+            ):
+                one === other && oneVertical == otherVertical && oneShift == otherShift
+            default: false
+            }
+        }
     }
 
     package var source: Source

@@ -383,7 +383,7 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
 }
 
 extension NucleusDesktopInputRouter: ScrollGestureOwner {
-    package func handOver(_ gesture: ScrollGesture, to session: ScrollSession) -> Bool {
+    package func handOver(_ gesture: ScrollGesture, to session: any ScrollInput) -> Bool {
         guard let seat else { return false }
         switch gesture {
         case .trackpad: return seat.handOverTrackpad(to: session)
@@ -402,5 +402,5 @@ extension NucleusDesktopInputRouter: ScrollGestureOwner {
         }
     }
 
-    package func takeBack(_ session: ScrollSession) { seat?.takeBack(session) }
+    package func takeBack(_ session: any ScrollInput) { seat?.takeBack(session) }
 }
