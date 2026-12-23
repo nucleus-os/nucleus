@@ -1236,11 +1236,7 @@ The renderer counts the work behind each client DMA-BUF. Inside each
 by another attachment, `frame.wrapped` for Graphite images wrapped over
 a new import and `frame.duplicates` for descriptors duplicated for an
 import.
-After each request and release pass it plots what the device holds:
-`swift.renderer.import.held`, `idle`, `orphaned`, `bytes` and the running
-total of `evictions`. An orphaned import is idle after its buffer object
-is gone, and it keeps the allocation alive until the release reaches the
-renderer. A `renderer.buffer_release` span marks each destroyed buffer's
+A `renderer.buffer_release` span marks each destroyed buffer's
 release, and a `display.client_framebuffer` span each KMS framebuffer added for a
 client buffer. `nucleus_imports` carries the counts per attachment and
 the probe's own creation as `probe_created`, and

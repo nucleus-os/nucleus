@@ -708,7 +708,6 @@ package struct RenderDeviceIdentity: Sendable {
     package func releaseClientImports(of identity: AnyObject) {
         core.gpu.releaseClientImports(of: identity)
         presenter?.clientBufferDestroyed(identity)
-        traceClientImportResidency()
     }
 
     // MARK: Carried images
@@ -870,7 +869,6 @@ package struct RenderDeviceIdentity: Sendable {
         core.pollCaptureWork()
         if core.gpu.hasRetiringClientImages {
             core.releaseRetiredGpuResources()
-            traceClientImportResidency()
         }
         core.detectStall()
         if core.isStalled { onStall.take()?() }
@@ -882,8 +880,7 @@ package struct RenderDeviceIdentity: Sendable {
     /// What the device did to show client DMA-BUFs, as running totals.
     package var clientImports: ClientImportCounts { core.gpu.clientImports }
 
-    /// Plot, inside a request's span, the import work it did since `before`,
-    /// then the imports the device holds.
+    /// Plot, inside a request's span, the import work it did since `before`.
     package func traceClientImports(since before: ClientImportCounts) {
         guard Trace.enabled else { return }
         let after = core.gpu.clientImports
@@ -896,17 +893,6 @@ package struct RenderDeviceIdentity: Sendable {
             (after.reuses &- before.reuses) &+ (after.captureReuses &- before.captureReuses))
         Trace.plot("frame.wrapped", after.wraps &- before.wraps)
         Trace.plot("frame.duplicates", after.duplicates &- before.duplicates)
-        traceClientImportResidency()
-    }
-
-    private func traceClientImportResidency() {
-        guard Trace.enabled else { return }
-        let residency = core.gpu.clientImportResidency
-        Trace.plot("swift.renderer.import.held", Int64(residency.held))
-        Trace.plot("swift.renderer.import.idle", Int64(residency.idle))
-        Trace.plot("swift.renderer.import.orphaned", Int64(residency.orphaned))
-        Trace.plot("swift.renderer.import.bytes", Int64(residency.bytes))
-        Trace.plot("swift.renderer.import.evictions", core.gpu.clientImports.evictions)
     }
 
     /// Wait for the device to finish every submission.
