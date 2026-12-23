@@ -1,7 +1,6 @@
 # Scrolling architecture
 
-Status: active. Phase 1 is implemented. Phase 2 is implemented except for the
-hosts' memory signals. Phase 3 is implemented and awaits acceptance of its
+Status: active. Phases 1 and 2 are implemented. Phase 3 is implemented and awaits acceptance of its
 feel by hand. This plan owns scrolling for every view and host: tracking, motion, prepared content,
 floating views and observers. The [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
 owns animation in general, frame timing and late input sampling. The
@@ -229,9 +228,10 @@ Each UI frame prepares at most half a viewport, after its input and motion.
 A changed snapshot starts again from the visible rows.
 [`ScrollPreparationTests`](../../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollPreparationTests.swift)
 covers rest, the 500 ms stall, the bound on rows, memory pressure and a custom
-document. No host calls `UIContext.handleMemoryPressure()` yet: connect
-Android's trim callback, macOS's memory pressure source, Windows's low-memory
-notification and Linux's pressure stall information.
+document. Each host calls `UIContext.handleMemoryPressure()` when its system runs short:
+from Android's trim callback, macOS's memory pressure source, Windows's
+low-memory notification and Linux's pressure stall information. No real
+shortage has been staged on any of them.
 
 **Removes** `overscan` and `overscanRows`.
 

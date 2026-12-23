@@ -3,6 +3,7 @@
 #if os(macOS)
 internal import MacPresentation
 import AppKit
+import Dispatch
 internal import NucleusApp
 import NucleusRendering
 internal import Layers
@@ -18,6 +19,8 @@ final class NucleusMacHost: PlatformAppHost {
     private var colorScheme: SystemColorScheme
     private var appearanceObservation: NSKeyValueObservation?
     private var notificationObservers: [any NSObjectProtocol] = []
+    private let memoryPressure = DispatchSource.makeMemoryPressureSource(
+        eventMask: [.warning, .critical], queue: .main)
     let lifetime = ApplicationLifetime()
 
     init(services: MacApplicationServices) {
@@ -31,6 +34,15 @@ final class NucleusMacHost: PlatformAppHost {
         application.delegate = applicationDelegate
         application.mainMenu = Self.makeMainMenu()
         observeSystemAppearance(of: application)
+        memoryPressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for controller in self.controllers.values {
+                    controller.scene.uiContext.handleMemoryPressure()
+                }
+            }
+        }
+        memoryPressure.activate()
     }
 
     // MARK: PlatformAppHost
@@ -199,6 +211,7 @@ final class NucleusMacHost: PlatformAppHost {
     func tearDownScenes() {
         for controller in Array(controllers.values) { controller.close() }
         appearanceObservation = nil
+        memoryPressure.cancel()
         for observer in notificationObservers {
             NotificationCenter.default.removeObserver(observer)
             NSWorkspace.shared.notificationCenter.removeObserver(observer)

@@ -170,6 +170,10 @@ package final class AndroidApplication: PlatformAppHost {
                 isARepeat: repeats > 0))
     }
 
+    package func trimMemory() {
+        scene?.uiContext.handleMemoryPressure()
+    }
+
     package func touch(action: Int32, x: Float, y: Float, time: Int64) {
         guard let scene, let window = scene.windows.first else { return }
         let location = scene.scenePoint(

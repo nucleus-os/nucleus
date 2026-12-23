@@ -45,6 +45,7 @@ final class NucleusLinuxHost: PlatformAppHost {
     private let applicationID: String
     private let accessibility: AtSPIService
     private let accessibilityBridge: AtSPIBridge
+    private let memoryPressure = LinuxMemoryPressure()
     private var controllers: [SceneID: LinuxSceneController] = [:]
     private var seat: NucleusDesktopSeat?
     private let inputRouter: NucleusDesktopInputRouter
@@ -77,6 +78,12 @@ final class NucleusLinuxHost: PlatformAppHost {
             guard let self, accessibilityBridge.perform(request) else { return false }
             requestRender()
             return true
+        }
+        memoryPressure?.onPressure = { [weak self] in
+            guard let self else { return }
+            for controller in controllers.values {
+                controller.scene.uiContext.handleMemoryPressure()
+            }
         }
         configureSelection()
         desktop.wayland.onGlobalChanged = { [weak self] kind in
@@ -222,6 +229,13 @@ final class NucleusLinuxHost: PlatformAppHost {
                 LinuxReactorInterest(
                     token: Token.accessibility.rawValue, fileDescriptor: bus, events: events))
         }
+        if let memoryPressure, memoryPressure.fileDescriptor >= 0 {
+            interests.append(
+                LinuxReactorInterest(
+                    token: Token.memoryPressure.rawValue,
+                    fileDescriptor: memoryPressure.fileDescriptor,
+                    events: memoryPressure.pollEvents))
+        }
         for descriptor in selection?.pollDescriptors ?? [] {
             interests.append(
                 LinuxReactorInterest(
@@ -266,6 +280,12 @@ final class NucleusLinuxHost: PlatformAppHost {
             case .accessibility:
                 accessibilityEvents |=
                     event.failureCode == nil ? event.returnedEvents : Int16(POLLERR)
+            case .memoryPressure:
+                if event.failureCode == nil, event.returnedEvents & Int16(POLLERR) == 0 {
+                    memoryPressure?.process()
+                } else {
+                    memoryPressure?.transportDidFail(operation: "polling memory pressure")
+                }
             case .selectionTransfer, nil:
                 break
             }
@@ -412,6 +432,7 @@ final class NucleusLinuxHost: PlatformAppHost {
         case exitSignal = 3
         case selectionTransfer = 4
         case accessibility = 5
+        case memoryPressure = 6
     }
 }
 #endif

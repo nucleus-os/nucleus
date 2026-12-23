@@ -267,7 +267,8 @@ scroll view prepares the visible area at once. Each later UI frame adds half
 a viewport, until two viewports or 1,500 points are ready on each side, and
 twice that ahead of a motion. Content further behind is released. Lists
 and grids prepare their rows this way. `UIContext.handleMemoryPressure()`
-returns them to the visible rows until the next scroll.
+returns them to the visible rows until the next scroll and drops decoded
+images. Every application host calls it when the system runs short of memory.
 
 Scrollable content consumes continuous distance. Controls that step through
 discrete values use `ScrollDetentAccumulator` to accumulate fractional steps,

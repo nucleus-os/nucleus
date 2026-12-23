@@ -122,6 +122,12 @@ open class NucleusHost() : AutoCloseable {
         requireNative(host.frame(vsyncNanos), "native frame")
     }
 
+    /** Release prepared content and decoded images that the application can make again. */
+    fun trimMemory() {
+        checkOpen()
+        requireNative(host.trimMemory(), "native memory trim")
+    }
+
     fun touchEvent(event: MotionEvent) {
         checkOpen()
         val pointerCount = event.pointerCount

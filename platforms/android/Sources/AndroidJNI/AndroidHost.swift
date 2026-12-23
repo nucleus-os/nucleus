@@ -123,6 +123,14 @@ public final class AndroidHost {
         }
     }
 
+    /// Release what the application can make again.
+    public func trimMemory() -> Bool {
+        withActiveOwner(operation: "AndroidHost.trimMemory", neutral: false) {
+            core.trimMemory()
+            return true
+        }
+    }
+
     public func touchEvent(
         _ action: Int32,
         _ pointerId: Int32,

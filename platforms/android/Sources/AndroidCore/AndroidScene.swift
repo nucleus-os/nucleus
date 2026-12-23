@@ -51,6 +51,8 @@ final class AndroidScene {
         }
     }
 
+    func trimMemory() { application?.trimMemory() }
+
     func receiveTouch(_ event: TouchEvent) {
         application?.touch(
             action: event.action, x: event.x, y: event.y, time: event.event_time_nanos)

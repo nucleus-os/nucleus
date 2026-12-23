@@ -20,6 +20,9 @@ import WinSDK
     private(set) var colorScheme: SystemColorScheme
     /// Owns what the application writes to the clipboard.
     private let clipboardOwner: HWND?
+    /// Signaled for as long as the system is short of memory.
+    private let lowMemory: HANDLE?
+    private var isMemoryLow = false
     let lifetime = ApplicationLifetime()
 
     init(services: WindowsApplicationServices) {
@@ -31,8 +34,26 @@ import WinSDK
                 "OLE did not start: windows take no drops")
         }
         colorScheme = SystemColorScheme(WindowsSystemSettings.appearance())
+        unsafe lowMemory = unsafe CreateMemoryResourceNotification(LowMemoryResourceNotification)
         unsafe clipboardOwner = unsafe nucleus_windows_instance().flatMap {
             unsafe WindowsClipboard.makeOwner($0)
+        }
+    }
+
+    isolated deinit {
+        if let lowMemory = unsafe lowMemory { _ = unsafe CloseHandle(lowMemory) }
+    }
+
+    /// Release memory once each time the system runs short of it.
+    private func checkMemory() {
+        guard let lowMemory = unsafe lowMemory else { return }
+        var state: WindowsBool = false
+        let known = unsafe QueryMemoryResourceNotification(lowMemory, &state)
+        let isLow = known && state.boolValue
+        defer { isMemoryLow = isLow }
+        guard isLow, !isMemoryLow else { return }
+        for controller in controllers.values {
+            controller.scene.uiContext.handleMemoryPressure()
         }
     }
 
@@ -113,9 +134,16 @@ import WinSDK
             }
             services.publish()
             if controllers.isEmpty { detach() }
+            checkMemory()
             var handles = unsafe [mainQueue, services.delivery]
+            // The handle stays signaled while memory is low, so ask again
+            // now and then until it is not.
+            if let lowMemory = unsafe lowMemory, !isMemoryLow {
+                unsafe handles.append(lowMemory)
+            }
             _ = unsafe MsgWaitForMultipleObjectsEx(
-                2, &handles, INFINITE, DWORD(QS_ALLINPUT), DWORD(MWMO_INPUTAVAILABLE))
+                DWORD(handles.count), &handles, isMemoryLow ? 5_000 : INFINITE,
+                DWORD(QS_ALLINPUT), DWORD(MWMO_INPUTAVAILABLE))
         }
     }
 

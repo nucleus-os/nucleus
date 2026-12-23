@@ -374,6 +374,10 @@ package final class AndroidHostCore {
         return true
     }
 
+    package func trimMemory() {
+        runtime.host.renderer.trimMemory()
+    }
+
     package func touchEvent(
         _ action: Int32,
         _ pointerId: Int32,

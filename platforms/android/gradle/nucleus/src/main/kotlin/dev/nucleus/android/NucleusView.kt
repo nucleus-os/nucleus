@@ -1,5 +1,6 @@
 package dev.nucleus.android
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
@@ -28,6 +29,19 @@ open class NucleusView internal constructor(
     internal val frameLoop = AndroidRenderLoop(host.hostId, ::doFrame)
 
     private val editor = AndroidEditor(this, frameLoop::requestFrame)
+    private val memoryCallbacks = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            if (!closed) {
+                host.trimMemory()
+                frameLoop.requestFrame()
+            }
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) {}
+
+        @Deprecated("Required by ComponentCallbacks and replaced by onTrimMemory")
+        override fun onLowMemory() {}
+    }
     private var closed = false
     private var started = false
     private var windowAttached = false
@@ -115,6 +129,7 @@ open class NucleusView internal constructor(
         }
         windowAttached = true
         host.windowAttached()
+        context.registerComponentCallbacks(memoryCallbacks)
         requestApplyInsets()
         if (hasWindowFocus()) host.windowFocusChanged(true)
         notifyConfiguration()
@@ -122,6 +137,7 @@ open class NucleusView internal constructor(
     }
 
     override fun onDetachedFromWindow() {
+        context.unregisterComponentCallbacks(memoryCallbacks)
         if (!closed && windowAttached) {
             frameLoop.configure(0)
             windowAttached = false

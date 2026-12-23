@@ -118,6 +118,11 @@ struct AndroidRenderer {
         }
     }
 
+    /// The system asks this of applications in the background most of all.
+    func trimMemory() {
+        MainActor.assumeIsolated { [scene] in scene.trimMemory() }
+    }
+
     func receiveTouch(_ event: TouchEvent) {
         guard started && channel.registration != nil && channel.generation != 0 else { return }
         MainActor.assumeIsolated { [scene] in scene.receiveTouch(event) }
