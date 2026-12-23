@@ -1,6 +1,7 @@
 # Nucleus command-line tool plan
 
-Status: active. Phase 1 still needs desktop first-frame reporting.
+Status: active. Phase 1 passed static launch and capture on Linux and
+macOS. Fault injection and native Windows display evidence remain open.
 Android presentation passed on the emulator and Pixel 7 Pro.
 [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
 shared device operations. The [standalone CLI](#standalone-cli-distribution)
@@ -331,7 +332,9 @@ macOS and Windows with the distribution repository's verification workflow.
 ## Desktop launch execution order
 
 1. Build and test the native samples with stock SwiftPM on Windows against
-   published SDK 0.0.3. Keep the same exact pin on Linux and macOS.
+   the published SDK. Complete with 0.0.4. Cape Solis exposed competing
+   Vulkan symbols in 0.0.3. The lazy loader now supplies `vulkan.lib`.
+   [Five Windows applications built and three tests passed](https://github.com/nucleus-os/nucleus-sdk/actions/runs/51212155565/job/158181246914).
 2. Qualify desktop presentation and capture in the SDK. A launch check
    needs evidence from the host even for a static window with no input.
 3. Use that evidence in native CLI launch. Share process supervision,
@@ -345,6 +348,24 @@ macOS and Windows with the distribution repository's verification workflow.
    Keep physical presentation evidence separate from headless checks.
 
 ## Phase 1 — Report the first frame
+
+The [desktop receipt](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+joins the display outcome and optional frame copy. A new private directory
+per invocation prevents an old image satisfying a new check. The Windows
+consumer under Proton verified the receipt and copy dimensions with
+automatic selection, Vulkan and Direct3D 12. Verify Windows on a native
+display separately. SDK 0.0.4 supports ordinary desktop launch and predates
+this receipt.
+
+On the Linux workstation and Mac Studio, a static SwiftPM window opened,
+presented, produced a nonuniform PNG and closed. The first submission
+was discarded during startup on both systems. Keep the check live until
+a replacement presents. The opt-in display check uses
+`collider build sdk.slice.linux --output sdk.slice.linux:package=.nucleus/launch-linux.tar`
+from the repository root, then from `collider/` run
+`collider --go-tool test ./internal/nucleusrun -run '^TestDisplayLaunch$' -count=1 -args -display-package ../../../.nucleus/launch-linux.tar`.
+For macOS replace `linux` with `macos` in both commands. This test opens a
+window on the host display.
 
 The SDK's hosts report that a window's first frame reached the screen, and
 can write that frame to a file. The contract is the same on every platform

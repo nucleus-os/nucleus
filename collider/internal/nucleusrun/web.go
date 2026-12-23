@@ -230,15 +230,10 @@ func serve(ctx context.Context, site, script string, check bool, capture string,
 			return result.err
 		}
 		if capture != "" {
-			f, err := os.OpenFile(capture, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-			if err != nil {
+			return writeCapture(capture, func(w io.Writer) error {
+				_, err := w.Write(result.png)
 				return err
-			}
-			_, err = f.Write(result.png)
-			if err = errors.Join(err, f.Close()); err != nil {
-				os.Remove(capture)
-				return err
-			}
+			})
 		}
 		return nil
 	}

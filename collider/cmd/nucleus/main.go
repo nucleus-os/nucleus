@@ -47,6 +47,9 @@ const usage = `Usage:
   nucleus --version [--json]
   nucleus install --manifest FILE --sha256 DIGEST [--json]
   nucleus update [--check] [--json]
+  nucleus doctor [--platform linux|macos|windows] [--json]
+  nucleus build [--platform linux|macos|windows] [--product NAME] [--json]
+  nucleus run [--platform linux|macos|windows] [--product NAME] [--check [--capture FILE]] [--json]
   nucleus update --manifest FILE --sha256 DIGEST [--rollback] [--json]
   nucleus doctor --platform android [--device SERIAL] [--yes] [--json]
   nucleus doctor --platform web [--archive FILE] [--yes] [--json]
@@ -306,7 +309,10 @@ func execute(args []string) error {
 	}
 	command := args[0]
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
-	var platform, serial, capture string
+	var platform, serial, capture, product string
+	if command == "build" || command == "run" {
+		flags.StringVar(&product, "product", "", "SwiftPM desktop executable product")
+	}
 	var output, webArchive string
 	if command == "build" {
 		flags.StringVar(&output, "output", "", "new directory for the Web site")
@@ -319,18 +325,58 @@ func execute(args []string) error {
 		flags.BoolVar(&yes, "yes", false, "install verified dependencies in the Nucleus cache")
 	}
 	if command != "devices" {
-		flags.StringVar(&platform, "platform", "", "target platform (android or web)")
+		flags.StringVar(&platform, "platform", nucleusbuild.NativePlatform(), "target platform (linux, macos, windows, android or web)")
 	}
 	if command == "run" || command == "doctor" {
 		flags.StringVar(&serial, "device", "", "exact ADB serial")
 	}
 	if command == "run" {
 		flags.StringVar(&capture, "capture", "", "write a focused PNG after presentation")
-		flags.BoolVar(&check, "check", false, "check the first Web frame headlessly (always checked on Android)")
+		flags.BoolVar(&check, "check", false, "verify the first presented frame (always checked on Android)")
 	}
 	machine := flags.Bool("json", false, "print the result as JSON")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
+	}
+	if platform == "linux" || platform == "macos" || platform == "windows" {
+		if flags.NArg() != 0 || output != "" || webArchive != "" || serial != "" || yes || capture != "" && !check {
+			return fmt.Errorf("%s", usage)
+		}
+		if platform != nucleusbuild.NativePlatform() {
+			return fmt.Errorf("building for %s requires a %s host", platform, platform)
+		}
+		project, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		if command == "doctor" {
+			return printDoctor(nucleusdoctor.Desktop(ctx, project), *machine)
+		}
+		app, err := nucleusbuild.BuildDesktop(ctx, project, product)
+		if err != nil {
+			return err
+		}
+		if command == "build" {
+			if *machine {
+				return json.NewEncoder(os.Stdout).Encode(app)
+			}
+			fmt.Println(app.Executable)
+			return nil
+		}
+		result, err := nucleusrun.Desktop(ctx, project, app, check, capture, *machine)
+		if err != nil {
+			return err
+		}
+		if *machine {
+			return json.NewEncoder(os.Stdout).Encode(result)
+		}
+		if check {
+			fmt.Printf("%s presented its first frame\n", app.Product)
+		}
+		return nil
+	}
+	if product != "" {
+		return fmt.Errorf("--product selects a desktop executable")
 	}
 	if platform == "web" && flags.NArg() == 0 {
 		if serial != "" || capture != "" && !check {

@@ -110,6 +110,14 @@ let package = Package(
 
 ## An app
 
+With a CLI that lists desktop platforms in `nucleus --help`, run
+`nucleus doctor`, `nucleus build` or `nucleus run` at the Swift package
+root. The desktop host is the default. Use `--product NAME` for a package
+with multiple executable products. For this SDK's desktop hosts,
+`nucleus run --check --capture frame.png --json` opens a window, verifies
+presentation, writes its content to a new PNG and closes the application.
+SDK 0.0.4 and earlier lack desktop frame reporting.
+
 On Windows x86_64, use Swift 6.4.4, the Visual Studio C++ build tools and
 Windows SDK 10.0.26100.0. Error STL1000 means a target enables
 `.interoperabilityMode(.Cxx)` with build tools 14.52 or newer. Remove it

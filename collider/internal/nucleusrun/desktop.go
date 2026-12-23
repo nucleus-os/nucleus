@@ -1,0 +1,100 @@
+package nucleusrun
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"time"
+
+	"golang.org/x/mod/semver"
+
+	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
+)
+
+// DesktopResult reports the checked application and optional PNG.
+type DesktopResult struct {
+	nucleusbuild.Desktop
+	Presented bool   `json:"presented,omitempty"`
+	Capture   string `json:"capture,omitempty"`
+}
+
+// Desktop runs the built product, keeping its output separate from JSON.
+// A checked launch owns the child until it reports or fails.
+func Desktop(ctx context.Context, project string, app nucleusbuild.Desktop, check bool, capture string, machine bool) (DesktopResult, error) {
+	result := DesktopResult{Desktop: app, Capture: capture}
+	if check && semver.Compare("v"+app.SDK, "v0.0.4") <= 0 {
+		return result, fmt.Errorf("SDK %s predates desktop presentation reporting, update the project SDK or run without --check", app.SDK)
+	}
+	if app.Platform == "linux" && os.Getenv("WAYLAND_SOCKET") == "" && os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("XDG_RUNTIME_DIR") == "" {
+		return result, errors.New("no Wayland display, start the app in a Wayland session")
+	}
+	executable, cleanup, err := prepareDesktop(ctx, app)
+	if err != nil {
+		return result, err
+	}
+	defer cleanup()
+	cmd := exec.CommandContext(ctx, executable)
+	cmd.Dir = project
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if machine {
+		cmd.Stdout = os.Stderr
+	}
+	if !check {
+		return result, cmd.Run()
+	}
+	err = checkDesktop(ctx, cmd, capture)
+	result.Presented = err == nil
+	return result, err
+}
+
+func checkDesktop(ctx context.Context, cmd *exec.Cmd, capture string) error {
+	dir, err := os.MkdirTemp("", "nucleus-launch-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	request := "0"
+	if capture != "" {
+		request = "1"
+	}
+	cmd.Env = append(cmd.Environ(), "NUCLEUS_LAUNCH_DIRECTORY="+dir, "NUCLEUS_LAUNCH_CAPTURE="+request)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(done)
+	}()
+	defer func() {
+		_ = cmd.Process.Kill()
+		<-done
+	}()
+	deadline := time.NewTimer(time.Minute)
+	defer deadline.Stop()
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if ready, err := desktopFrame(dir, capture); ready || err != nil {
+				return err
+			}
+		case <-done:
+			if ready, reportErr := desktopFrame(dir, capture); ready || reportErr != nil {
+				return reportErr
+			}
+			if waitErr != nil {
+				return fmt.Errorf("application failed before its first frame: %w", waitErr)
+			}
+			return errors.New("application exited before reporting presentation")
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return errors.New("no first-frame report, check the display, graphics driver and SDK host diagnostics")
+		}
+	}
+}

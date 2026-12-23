@@ -1,0 +1,97 @@
+package nucleusbuild
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+// Desktop identifies the SwiftPM executable and its locked SDK.
+type Desktop struct {
+	Platform   string `json:"platform"`
+	Product    string `json:"product"`
+	Executable string `json:"executable"`
+	SDK        string `json:"sdk"`
+	Revision   string `json:"revision"`
+}
+
+// NativePlatform names the CLI's desktop host.
+func NativePlatform() string {
+	if runtime.GOOS == "darwin" {
+		return "macos"
+	}
+	return runtime.GOOS
+}
+
+func executableProduct(description []byte, requested string) (string, error) {
+	var pkg struct {
+		Products []struct {
+			Name string
+			Type map[string]json.RawMessage
+		}
+	}
+	if err := json.Unmarshal(description, &pkg); err != nil {
+		return "", err
+	}
+	var names []string
+	for _, product := range pkg.Products {
+		if _, ok := product.Type["executable"]; !ok {
+			continue
+		}
+		name := product.Name
+		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.HasPrefix(name, "-") {
+			return "", fmt.Errorf("invalid executable product %q", name)
+		}
+		if requested == name {
+			return name, nil
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return "", fmt.Errorf("Package.swift declares no executable product")
+	}
+	if requested == "" && len(names) == 1 {
+		return names[0], nil
+	}
+	return "", fmt.Errorf("select an executable with --product from %s", strings.Join(names, ", "))
+}
+
+// BuildDesktop builds one product without changing the project's selection.
+func BuildDesktop(ctx context.Context, project, requested string) (Desktop, error) {
+	pin, err := Selection(project)
+	if err != nil {
+		return Desktop{}, err
+	}
+	description, err := run(ctx, project, "swift", "package", "--disable-automatic-resolution", "describe", "--type", "json")
+	if err != nil {
+		return Desktop{}, err
+	}
+	product, err := executableProduct(description, requested)
+	if err != nil {
+		return Desktop{}, err
+	}
+	args := []string{"build", "--disable-automatic-resolution", "--product", product}
+	if _, err := run(ctx, project, "swift", args...); err != nil {
+		return Desktop{}, err
+	}
+	out, err := run(ctx, project, "swift", append(args, "--show-bin-path")...)
+	if err != nil {
+		return Desktop{}, err
+	}
+	dir := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(dir) {
+		return Desktop{}, fmt.Errorf("SwiftPM returned an invalid products directory %q", dir)
+	}
+	path := filepath.Join(dir, product)
+	if runtime.GOOS == "windows" {
+		path += ".exe"
+	}
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return Desktop{}, fmt.Errorf("SwiftPM did not produce %s", path)
+	}
+	return Desktop{NativePlatform(), product, path, pin.Version, pin.Revision}, nil
+}
