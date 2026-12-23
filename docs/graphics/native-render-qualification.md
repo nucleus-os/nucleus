@@ -1730,8 +1730,8 @@ layers under backdrop effects. A rotating scanout slot cannot replace
 that image without valid history, equivalent working-space precision
 and sampling support. Include slot reuse, missed presentations, color
 changes and cursor movement. Use full repair on unknown history.
-Keep [NVIDIA plane conversion](../desktop/compositor/compositor-hardware-qualification.md#nvidia-plane-color-qualification)
-disabled.
+On NVIDIA the plane converts only with the CRTC's
+[output table](../desktop/compositor/compositor-hardware-qualification.md#logarithmic-output-table).
 
 ## Production matrix
 

@@ -331,12 +331,12 @@ Scattered memory was not put on the display again, so nothing here shows
 that the checksum catches it.
 
 This display's EDID primaries differ slightly from sRGB and its transfer is
-gamma 2.2, so an sRGB window still needs conversion and is composed. Reopen plane conversion with verified neutral ramps and
-primaries across the same profile and transitions.
+gamma 2.2, so an sRGB window reaches it through the
+[logarithmic output table](#logarithmic-output-table).
 
 ### NVIDIA plane color qualification
 
-Keep NVIDIA plane conversion disabled. December 20 on the RTX 4090
+Never encode on an NVIDIA plane. December 20 on the RTX 4090
 with 620.73.04, 3840×2160 fixed 120 Hz HDMI, AB30 and the sRGB
 gamma 2.2 test ICC profile reproduced the green cast with the original
 NVIDIA Full solution. The observer also saw a red/pink tint on returning
