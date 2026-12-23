@@ -33,6 +33,7 @@ func WindowsConsumer(name, pkg string) task.Task {
 	const (
 		manifest = "Package.swift"
 		source   = "Sources/WindowsConsumer/WindowsConsumer.swift"
+		app      = "Sources/WindowsAppConsumer/WindowsAppConsumer.swift"
 	)
 	return task.Task{
 		Name: name, Role: role.Windows, Group: "sdk", Configuration: "sdk", Needs: []string{pkg},
@@ -42,7 +43,7 @@ func WindowsConsumer(name, pkg string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{consumer + "/" + manifest, consumer + "/" + source})
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{consumer + "/" + manifest, consumer + "/" + source, consumer + "/" + app})
 			return identity.Inputs{Sources: sources, Consumed: map[string]string{"release": digest}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -62,7 +63,7 @@ func WindowsConsumer(name, pkg string) task.Task {
 				return nil, err
 			}
 			client := filepath.Join(directory, "client")
-			for _, file := range []string{manifest, source} {
+			for _, file := range []string{manifest, source, app} {
 				destination := filepath.Join(client, filepath.FromSlash(file))
 				if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
 					return nil, err
@@ -116,7 +117,7 @@ func WindowsConsumer(name, pkg string) task.Task {
 			for _, configuration := range []string{"debug", "release"} {
 				actions = append(actions,
 					consumerAction(name+".build-"+configuration, task.Compile, command, 10*time.Minute,
-						arguments([]string{"build"}, "--verbose", "--configuration", configuration, "--product", "WindowsConsumer")...),
+						arguments([]string{"build"}, "--verbose", "--configuration", configuration)...),
 					consumerAction(name+".run-"+configuration, task.Test, command, time.Minute,
 						arguments([]string{"run"}, "--skip-build", "--configuration", configuration, "WindowsConsumer", "--layout-check")...),
 				)

@@ -19,7 +19,7 @@ import (
 
 // The same librarian runs on both builders. Keep member paths relative
 // to the staging directory so no checkout path enters the archive.
-func assemble(ctx context.Context, env *task.Env, build framework.Build, name string, objects []string, loader, directory, link string) error {
+func assemble(ctx context.Context, env *task.Env, build framework.Build, name string, objects []string, directory, link string) error {
 	cmd := process.Command{Dir: directory, Isolated: true}
 	if build.Role == role.Windows {
 		installation, err := winroot.Locate(env.Baseline)
@@ -47,9 +47,6 @@ func assemble(ctx context.Context, env *task.Env, build framework.Build, name st
 		}
 		return archive.Extract(tree, filepath.Join(directory, dest))
 	}
-	if err := extract(loader, "interface", "loader"); err != nil {
-		return err
-	}
 	if err := extract(build.Skia, "tree", "skia"); err != nil {
 		return err
 	}
@@ -59,6 +56,7 @@ func assemble(ctx context.Context, env *task.Env, build framework.Build, name st
 		}
 	}
 	args := []string{"/lib", "/machine:x64", "/out:" + filepath.Join(link, library+".lib")}
+	var loader []string
 	for i, producer := range objects {
 		dir := fmt.Sprintf("m%d", i)
 		if err := extract(producer, "objects", dir); err != nil {
@@ -70,7 +68,12 @@ func assemble(ctx context.Context, env *task.Env, build framework.Build, name st
 		}
 		for _, entry := range entries {
 			if filepath.Ext(entry.Name()) == ".o" {
-				args = append(args, filepath.Join(dir, entry.Name()))
+				object := filepath.Join(dir, entry.Name())
+				if producer == build.CompileTask("WindowsGraphicsLoader") {
+					loader = append(loader, object)
+				} else {
+					args = append(args, object)
+				}
 			}
 		}
 	}
@@ -78,10 +81,13 @@ func assemble(ctx context.Context, env *task.Env, build framework.Build, name st
 		args = append(args, filepath.Join("skia", "lib", lib))
 	}
 	cmd.Args = args
-	imports := cmd
-	imports.Args = []string{"/lib", "/machine:x64", "/def:loader/vulkan.def", "/out:" + filepath.Join(link, "vulkan.lib")}
+	if len(loader) == 0 {
+		return fmt.Errorf("Windows SDK is missing its graphics loader")
+	}
+	graphics := cmd
+	graphics.Args = append([]string{"/lib", "/machine:x64", "/out:" + filepath.Join(link, "vulkan.lib")}, loader...)
 	return env.Execute(ctx, []task.Action{
 		{Name: name + ".library", Class: task.Link, Command: cmd},
-		{Name: name + ".loader", Class: task.Link, Command: imports},
+		{Name: name + ".loader", Class: task.Link, Command: graphics},
 	})
 }

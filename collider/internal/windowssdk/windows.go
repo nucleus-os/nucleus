@@ -43,6 +43,8 @@ const info = `<?xml version="1.0" encoding="UTF-8"?>
 </dict></plist>
 `
 
+// VulkanC autolinks vulkan.lib. Ship the lazy loader under that name so
+// SwiftPM and the archive's default-library directives select the same code.
 var systemLibraries = []string{"vulkan", "dwrite", "user32", "gdi32", "ole32", "advapi32", "delayimp"}
 
 func section(products []string, binary string) string {
@@ -71,10 +73,9 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 		}
 		return sdk.ResolveSourcePackage(ctx, env.Workspace, build.Graph, framework.Windows, nil, []string{sdk.PackageFiles})
 	}
-	loader := build.CompileTask("VulkanC")
 	t := task.Task{
 		Name: name, Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name, Tools: build.RequiredTools(), Recipe: identity.Module + "/internal/windowssdk",
-		Needs: append(needs, prebuilt, loader), Outputs: []string{"package", "assets", "section"},
+		Needs: append(needs, prebuilt), Outputs: []string{"package", "assets", "section"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			source, err := sources(ctx, env)
 			if err != nil {
@@ -86,7 +87,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 			}
 			consumed := map[string]string{}
 			for slot, producers := range map[string][]string{
-				"objects": objects, "interface": append(interfaces, loader), "tree": {prebuilt},
+				"objects": objects, "interface": interfaces, "tree": {prebuilt},
 			} {
 				if err := framework.Consume(env, consumed, slot, producers...); err != nil {
 					return identity.Inputs{}, err
@@ -122,7 +123,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 					return nil, err
 				}
 			}
-			if err := assemble(ctx, env, build, name, objects, loader, directory, filepath.Join(contents, "link")); err != nil {
+			if err := assemble(ctx, env, build, name, objects, directory, filepath.Join(contents, "link")); err != nil {
 				return nil, err
 			}
 

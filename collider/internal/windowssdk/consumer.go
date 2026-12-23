@@ -63,12 +63,14 @@ func CrossConsumer(name, slice string) task.Task {
 			if err := sdk.CopyFile(filepath.Join(directory, link, "icudtl.dat"), filepath.Join(bin, "icudtl.dat")); err != nil {
 				return nil, err
 			}
+			// Match SwiftPM's application link order. Import libraries before
+			// the archive can expose duplicate symbols hidden by the reverse.
 			args := append(layout.SwiftFlags(), "-swift-version", "6",
-				"-parse-as-library", "-I", contents, "-L", link, "-l"+library,
-				"-module-cache-path", "modules", "Consumer.swift", "-o", "tree/bin/WindowsConsumer.exe")
+				"-parse-as-library", "-I", contents, "-L", link)
 			for _, lib := range systemLibraries {
 				args = append(args, "-l"+lib)
 			}
+			args = append(args, "-l"+library, "-module-cache-path", "modules", "Consumer.swift", "-o", "tree/bin/WindowsConsumer.exe")
 			cmd := process.Command{Path: linuxroot.SwiftBin + "/swiftc", Args: args, Env: variables, Root: root, Dir: directory, Isolated: true}
 			if err := env.Execute(ctx, []task.Action{{Name: name + ".compile", Class: task.Link, Command: cmd}}); err != nil {
 				return nil, err

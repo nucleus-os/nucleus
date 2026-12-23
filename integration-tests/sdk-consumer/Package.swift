@@ -24,11 +24,14 @@ let viewShaders: (exclude: [String], resources: [Resource]) = (["Shaders"], [.pr
 let products: [Product] = []
 let targets: [Target] = [
     .executableTarget(
+        name: "WindowsAppConsumer",
+        dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")]),
+    .executableTarget(
         name: "WindowsConsumer",
         dependencies: [
             .product(name: "Nucleus", package: "nucleus-sdk"),
             .product(name: "NucleusGPUView", package: "nucleus-sdk"),
-        ])
+        ]),
 ]
 #else
 let products: [Product] = [
