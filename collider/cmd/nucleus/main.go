@@ -50,6 +50,8 @@ const usage = `Usage:
   nucleus doctor [--platform linux|macos|windows] [--json]
   nucleus build [--platform linux|macos|windows] [--product NAME] [--json]
   nucleus run [--platform linux|macos|windows] [--product NAME] [--check [--capture FILE]] [--json]
+  nucleus doctor|build|run --platform windows --proton [--json]
+  nucleus run --platform windows [--proton] [--graphics vulkan|direct3d12] [--check [--capture FILE]]
   nucleus update --manifest FILE --sha256 DIGEST [--rollback] [--json]
   nucleus doctor --platform android [--device SERIAL] [--yes] [--json]
   nucleus doctor --platform web [--archive FILE] [--yes] [--json]
@@ -310,6 +312,8 @@ func execute(args []string) error {
 	command := args[0]
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	var platform, serial, capture, product string
+	proton := flags.Bool("proton", false, "build for Windows from Linux x86_64")
+	var graphics string
 	if command == "build" || command == "run" {
 		flags.StringVar(&product, "product", "", "SwiftPM desktop executable product")
 	}
@@ -332,17 +336,24 @@ func execute(args []string) error {
 	}
 	if command == "run" {
 		flags.StringVar(&capture, "capture", "", "write a focused PNG after presentation")
+		flags.StringVar(&graphics, "graphics", "", "required Windows graphics API (vulkan or direct3d12)")
 		flags.BoolVar(&check, "check", false, "verify the first presented frame (always checked on Android)")
 	}
 	machine := flags.Bool("json", false, "print the result as JSON")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
+	if *proton && (platform != "windows" || nucleusbuild.NativePlatform() != "linux") {
+		return fmt.Errorf("--proton requires --platform windows on Linux")
+	}
+	if graphics != "" && (platform != "windows" || graphics != "vulkan" && graphics != "direct3d12") {
+		return fmt.Errorf("--graphics requires --platform windows and vulkan or direct3d12")
+	}
 	if platform == "linux" || platform == "macos" || platform == "windows" {
 		if flags.NArg() != 0 || output != "" || webArchive != "" || serial != "" || yes || capture != "" && !check {
 			return fmt.Errorf("%s", usage)
 		}
-		if platform != nucleusbuild.NativePlatform() {
+		if !*proton && platform != nucleusbuild.NativePlatform() {
 			return fmt.Errorf("building for %s requires a %s host", platform, platform)
 		}
 		project, err := os.Getwd()
@@ -350,9 +361,16 @@ func execute(args []string) error {
 			return err
 		}
 		if command == "doctor" {
+			if *proton {
+				return printDoctor(nucleusdoctor.Proton(ctx, project), *machine)
+			}
 			return printDoctor(nucleusdoctor.Desktop(ctx, project), *machine)
 		}
-		app, err := nucleusbuild.BuildDesktop(ctx, project, product)
+		build := nucleusbuild.BuildDesktop
+		if *proton {
+			build = nucleusbuild.BuildProton
+		}
+		app, err := build(ctx, project, product)
 		if err != nil {
 			return err
 		}
@@ -363,7 +381,7 @@ func execute(args []string) error {
 			fmt.Println(app.Executable)
 			return nil
 		}
-		result, err := nucleusrun.Desktop(ctx, project, app, check, capture, *machine)
+		result, err := nucleusrun.Desktop(ctx, project, app, check, capture, *machine, graphics)
 		if err != nil {
 			return err
 		}

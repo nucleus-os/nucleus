@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/wincross"
+	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
 	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
@@ -81,7 +82,7 @@ func swiftTool(ctx context.Context, env *task.Env, build framework.Build, direct
 		}
 		root, variables, err := installation.Action(directory)
 		return process.Command{Path: installation.Tool(name), Dir: directory, Env: variables, Isolated: true, Root: root},
-			[]string{"-target", winroot.Target, "-sdk", installation.SDK()}, err
+			[]string{"-target", winlayout.Target, "-sdk", installation.SDK()}, err
 	}
 	// The Linux role's tool is the toolchain tree's, in a root that holds
 	// the interfaces and the system modules they import.
@@ -96,7 +97,7 @@ func swiftTool(ctx context.Context, env *task.Env, build framework.Build, direct
 	root.Binds = append(root.Binds, wincross.Bind(env.Workspace))
 	layout := wincross.Layout()
 	command.Env = append(command.Env, "INCLUDE="+strings.Join(layout.Headers(), ";"), "LIB="+strings.Join(layout.Libraries(), ";"))
-	return command, []string{"-target", winroot.Target, "-sdk", layout.SDK, "-resource-dir", layout.Resources}, nil
+	return command, []string{"-target", winlayout.Target, "-sdk", layout.SDK, "-resource-dir", layout.Resources}, nil
 }
 
 // stageInterfaces collects each module's public interface in one directory,

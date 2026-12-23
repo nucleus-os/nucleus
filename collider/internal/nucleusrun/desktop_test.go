@@ -59,7 +59,7 @@ func TestDesktopCheck(t *testing.T) {
 			if mode == "capture" {
 				capture = filepath.Join(t.TempDir(), "frame.png")
 			}
-			err := checkDesktop(ctx, cmd, capture)
+			err := checkDesktop(ctx, cmd, capture, "")
 			switch mode {
 			case "exit":
 				if err == nil || !strings.Contains(err.Error(), "exited") {

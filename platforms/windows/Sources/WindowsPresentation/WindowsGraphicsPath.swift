@@ -1,4 +1,5 @@
 #if os(Windows)
+import Foundation
 import NucleusApp
 import NucleusDiagnostics
 import NucleusRendering
@@ -11,7 +12,18 @@ import VulkanC
 import WinSDK
 
 extension WindowsGraphicsRequest {
-    func candidates(packaged: [WindowsGraphicsPath]) -> [WindowsGraphicsPath] {
+    func candidates(
+        packaged: [WindowsGraphicsPath],
+        requested: String? = ProcessInfo.processInfo.environment["NUCLEUS_WINDOWS_GRAPHICS"]
+    ) -> [WindowsGraphicsPath] {
+        // A launch check must exercise the named API. Never silently override
+        // an application's required path or qualify a fallback instead.
+        if let requested {
+            guard let path = WindowsGraphicsPath(rawValue: requested), packaged.contains(path)
+            else { return [] }
+            if case .required(let required) = self, required != path { return [] }
+            return [path]
+        }
         switch self {
         case .required(let path):
             return packaged.contains(path) ? [path] : []

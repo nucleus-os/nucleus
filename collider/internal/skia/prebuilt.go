@@ -21,6 +21,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
 	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
@@ -73,7 +74,7 @@ type Directories struct {
 	// Windows is where a Windows build finds the C++ toolset and the
 	// Windows SDK, and LLVM the Swift toolchain's usr, whose clang-cl and
 	// lld-link it runs.
-	Windows winroot.Layout
+	Windows winlayout.Layout
 	LLVM    string
 }
 
@@ -316,7 +317,7 @@ const (
 
 // keyWindows stands for the Windows role's trees in a task key, which
 // declares their versions and digests.
-var keyWindows = winroot.Layout{
+var keyWindows = winlayout.Layout{
 	Toolset: "<vc>/Tools/MSVC/<msvc>", ToolsetVersion: "<msvc>", Kit: "<windows-sdk>", KitVersion: "<windows-sdk>",
 }
 

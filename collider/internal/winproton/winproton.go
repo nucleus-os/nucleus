@@ -252,7 +252,7 @@ func Direct3D12(proton string) (bindings, env []string) {
 // server it draws to; otherwise it draws to the display HostDisplay shows.
 // Each setting is in the prefix before the program starts.
 func Run(program string, headless bool, settings []Setting) []string {
-	script := "exec " + Mount + "/proton runinprefix " + AppMount + "/" + program + ` "$@"`
+	script := "exec " + Mount + `/proton runinprefix "$@"`
 	for _, setting := range slices.Backward(settings) {
 		script = fmt.Sprintf(`%s/proton runinprefix reg add 'HKCU\%s' /v %s /t REG_DWORD /d %d /f >/dev/null
 %s`, Mount, setting.Key, setting.Name, setting.Value, script)
@@ -260,5 +260,5 @@ func Run(program string, headless bool, settings []Setting) []string {
 	if headless {
 		script = HeadlessDisplay + "\n" + script
 	}
-	return []string{"sh", "-ec", script, "program"}
+	return []string{"sh", "-ec", script, "program", AppMount + "/" + program}
 }

@@ -90,7 +90,7 @@ func validateTarget(data []byte, target, selected string) error {
 			continue
 		}
 		if t.Type != "executable" || t.Path != "" || t.Sources != nil || len(t.Resources)+len(t.Exclude)+len(t.PluginUsages) > 0 {
-			return fmt.Errorf("%s must be an executable with conventional Sources layout and Android assets under Android/assets", target)
+			return fmt.Errorf("%s must be an executable with conventional Sources layout and no SwiftPM resources or plugins", target)
 		}
 		if len(t.Dependencies) != 1 || len(t.Dependencies[0].Product) < 2 || string(t.Dependencies[0].Product[0]) != `"Nucleus"` || string(t.Dependencies[0].Product[1]) != `"nucleus-sdk"` {
 			return fmt.Errorf("%s must depend only on the Nucleus product from nucleus-sdk", target)

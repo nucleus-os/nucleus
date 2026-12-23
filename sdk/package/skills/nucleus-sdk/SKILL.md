@@ -124,6 +124,12 @@ Windows SDK 10.0.26100.0. Error STL1000 means a target enables
 unless the target uses C++ of its own, which needs 14.51 or older as the
 newest build tools installed.
 `App.main()` selects a graphics path automatically.
+Use `nucleus run --platform windows --graphics vulkan` or
+`--graphics direct3d12` to require one graphics path. A conflict with
+the app's required path fails launch. On Linux x86_64, add `--proton`
+after provisioning the Windows toolchain and Proton. Check both with
+`nucleus doctor --platform windows --proton`. A checked Proton run
+uses a private X server and disposable prefix.
 A custom entry point can call `MyApp.main(windowsGraphics: .automatic(preferences: [.direct3D12]))`
 to prefer Dawn, or `.required(.vulkan)` to disallow fallback. Parse overrides
 with `WindowsGraphicsPath(rawValue:)` and reject unknown values. This API

@@ -68,7 +68,7 @@ let package = Package(
 	cmd.Dir = project
 	cmd.Stderr = os.Stderr
 	path := filepath.Join(project, "first.png")
-	if err := checkDesktop(ctx, cmd, path); err != nil {
+	if err := checkDesktop(ctx, cmd, path, ""); err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.Open(path)

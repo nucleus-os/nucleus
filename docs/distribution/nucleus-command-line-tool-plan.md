@@ -456,11 +456,21 @@ Linux archive runs on a clean desktop with no Swift installation.
 
 The [Windows archive](prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
 shipped in SDK 0.0.3. Run `nucleus run --platform windows` on Windows.
-On Linux x86_64, `nucleus run --platform windows --proton` builds for
-Windows and launches in a project-specific prefix. Diagnose missing
-cross-compilation tools separately from Proton and graphics failures.
-Keep paths, process control and bundle assembly behind one platform
-interface. A Proton result cannot qualify the native Windows host.
+On Linux x86_64, `nucleus build --platform windows --proton` builds a
+single Swift executable target depending on Nucleus. Cape Solis built
+against the published 0.0.4 archive. The CLI reads the checksum and link
+order from the pinned SDK manifest. It uses Swift 6.4.4 and lld-link.
+Set `NUCLEUS_WINDOWS_ROOT` to the licensed cross tools directory with
+Swift's Windows SDK in `sdk`, MSVC under `ms/VC/Tools/MSVC/14.44.17.14`,
+Windows SDK 10.0.26100.0 in `kit` and runtime DLLs in `runtime`.
+
+For `nucleus doctor --platform windows --proton` and `run`, set
+`NUCLEUS_PROTON_ROOT` to the verified Proton Experimental tree from
+build 27263902 and `NUCLEUS_TEST_DRM_RENDER_NODE` to the NVIDIA display
+GPU's render node. The sandbox uses bubblewrap, a disposable prefix and
+XWayland or X11. Checked runs use private Xvfb. No prefix data persists.
+Exercise `--graphics vulkan` and `--graphics direct3d12` separately.
+A Proton result cannot qualify the native Windows host.
 
 ## Web
 

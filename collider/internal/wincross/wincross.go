@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/winroot"
+	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
 )
 
 const (
@@ -28,22 +28,8 @@ const (
 	Mount = "/windows"
 )
 
-// Toolset and Kit are the versions of the C++ toolset and the Windows SDK
-// that TestWindowsProvision unpacks, which name their directories.
-const (
-	Toolset = "14.44.17.14"
-	Kit     = "10.0.26100.0"
-)
-
-// Layout is the trees as an action sees them, laid out as their installers
-// lay them out on Windows.
-func Layout() winroot.Layout {
-	return winroot.Layout{
-		SDK: Mount + "/sdk", Resources: Mount + "/sdk/usr/lib/swift",
-		Toolset: Mount + "/ms/VC/Tools/MSVC/" + Toolset, ToolsetVersion: Toolset,
-		Kit: Mount + "/kit", KitVersion: Kit,
-	}
-}
+// Layout locates the cross toolchain inside the build sandbox.
+func Layout() winlayout.Layout { return winlayout.Cross(Mount) }
 
 // Testing is Swift Testing for Windows, as the Swift installer lays it out,
 // relative to Directory. bin64 holds its DLLs.

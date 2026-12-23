@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	"golang.org/x/mod/semver"
 
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
+	"github.com/nucleus-os/nucleus/collider/internal/winproton"
 )
 
 // DesktopResult reports the checked application and optional PNG.
@@ -22,8 +24,11 @@ type DesktopResult struct {
 
 // Desktop runs the built product, keeping its output separate from JSON.
 // A checked launch owns the child until it reports or fails.
-func Desktop(ctx context.Context, project string, app nucleusbuild.Desktop, check bool, capture string, machine bool) (DesktopResult, error) {
+func Desktop(ctx context.Context, project string, app nucleusbuild.Desktop, check bool, capture string, machine bool, graphics string) (DesktopResult, error) {
 	result := DesktopResult{Desktop: app, Capture: capture}
+	if graphics != "" && semver.Compare("v"+app.SDK, "v0.0.4") <= 0 {
+		return result, fmt.Errorf("SDK %s predates Windows graphics selection by the CLI", app.SDK)
+	}
 	if check && semver.Compare("v"+app.SDK, "v0.0.4") <= 0 {
 		return result, fmt.Errorf("SDK %s predates desktop presentation reporting, update the project SDK or run without --check", app.SDK)
 	}
@@ -36,20 +41,34 @@ func Desktop(ctx context.Context, project string, app nucleusbuild.Desktop, chec
 	}
 	defer cleanup()
 	cmd := exec.CommandContext(ctx, executable)
+	var program string
+	if app.Platform == "windows" && nucleusbuild.NativePlatform() == "linux" {
+		cmd, err = protonCommand(ctx, executable, check)
+		if err != nil {
+			return result, err
+		}
+		program = filepath.Base(executable)
+	}
+	if graphics != "" {
+		cmd.Env = append(cmd.Environ(), "NUCLEUS_WINDOWS_GRAPHICS="+graphics)
+	}
 	cmd.Dir = project
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if machine {
 		cmd.Stdout = os.Stderr
 	}
 	if !check {
+		if program != "" {
+			cmd.Args = append(cmd.Args, winproton.Run(program, false, nil)...)
+		}
 		return result, cmd.Run()
 	}
-	err = checkDesktop(ctx, cmd, capture)
+	err = checkDesktop(ctx, cmd, capture, program)
 	result.Presented = err == nil
 	return result, err
 }
 
-func checkDesktop(ctx context.Context, cmd *exec.Cmd, capture string) error {
+func checkDesktop(ctx context.Context, cmd *exec.Cmd, capture, program string) error {
 	dir, err := os.MkdirTemp("", "nucleus-launch-")
 	if err != nil {
 		return err
@@ -59,7 +78,13 @@ func checkDesktop(ctx context.Context, cmd *exec.Cmd, capture string) error {
 	if capture != "" {
 		request = "1"
 	}
-	cmd.Env = append(cmd.Environ(), "NUCLEUS_LAUNCH_DIRECTORY="+dir, "NUCLEUS_LAUNCH_CAPTURE="+request)
+	childDir := dir
+	if program != "" {
+		cmd.Args = append(cmd.Args, "--bind", dir, "/tmp/launch")
+		cmd.Args = append(cmd.Args, winproton.Run(program, true, nil)...)
+		childDir = `Z:\tmp\launch`
+	}
+	cmd.Env = append(cmd.Environ(), "NUCLEUS_LAUNCH_DIRECTORY="+childDir, "NUCLEUS_LAUNCH_CAPTURE="+request)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
