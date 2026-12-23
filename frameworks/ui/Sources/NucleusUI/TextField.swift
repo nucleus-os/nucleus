@@ -119,6 +119,18 @@ open class TextField:
         accessibilityRole = .textField
         isEnabled = true
         editingCommands.installStandardActions(on: self)
+        // A finger places the caret as it lifts, so that dragging scrolls.
+        addTouchTap { [weak self] location in
+            guard let self, isEnabled else { return }
+            if !isFocused { _ = window?.makeFirstResponder(self) }
+            model.setCaret(at: offset(at: location))
+            afterSelectionChange()
+        }
+        addTouchTap(taps: 2) { [weak self] location in
+            guard let self, isEnabled else { return }
+            selectWord(containing: offset(at: location))
+            afterSelectionChange()
+        }
     }
 
     private func makeModel(text: String) -> TextEditorModel {

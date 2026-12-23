@@ -149,6 +149,17 @@ open class TapGestureRecognizer: GestureRecognizer, ~Sendable {
     }
 }
 
+extension View {
+    /// Call `action` with where one finger taps this view `taps` times.
+    /// Pointers press instead.
+    final func addTouchTap(taps: Int = 1, action: @escaping @MainActor (Point) -> Void) {
+        let recognizer = TapGestureRecognizer { action($0.location) }
+        recognizer.numberOfTapsRequired = taps
+        recognizer.buttonMask = []
+        addGestureRecognizer(recognizer)
+    }
+}
+
 /// Recognizes a press that stays in place. Continuous: it begins once the
 /// press has lasted, changes as the press then moves, and ends when it lifts.
 /// Corresponds to `UILongPressGestureRecognizer`.

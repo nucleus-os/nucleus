@@ -340,6 +340,38 @@ import UITestSupport
         #expect(log.entries == ["swipe ended"])
     }
 
+    // MARK: - Fingers on NucleusUI's own views
+
+    @Test func aFingerSelectsTheRowItTapsAndNotTheOneItDrags() {
+        let (scene, list) = reorderableList()
+        send(scene, .touchDown, 50, 150, at: 100)
+        send(scene, .touchMoved, 50, 130, at: 116)
+        send(scene, .touchUp, 50, 130, at: 132)
+        #expect(list.selectedItemIDs.isEmpty)
+        list.contentOffset = .zero
+        send(scene, .touchDown, 50, 50, at: 2_000)
+        #expect(list.selectedItemIDs.isEmpty)
+        send(scene, .touchUp, 50, 50, at: 2_050)
+        #expect(list.selectedItemIDs == [CollectionItemID(1)])
+    }
+
+    @Test func aFingerPlacesTheCaretAndSelectsAWord() {
+        let root = View()
+        let field = TextField()
+        field.stringValue = "hello world"
+        field.frame = Rect(x: 0, y: 0, width: 200, height: 30)
+        root.addSubview(field)
+        let scene = makeScene(root)
+        send(scene, .touchDown, 12, 15, at: 1_000)
+        #expect(!field.isFocused)
+        send(scene, .touchUp, 12, 15, at: 1_050)
+        #expect(field.isFocused && field.model.selection.anchor == field.model.selection.head)
+        #expect(field.model.selection.head < 11)
+        send(scene, .touchDown, 12, 15, at: 1_200)
+        send(scene, .touchUp, 12, 15, at: 1_250)
+        #expect(field.model.selection.anchor != field.model.selection.head)
+    }
+
     // MARK: - Hovering, interruption and subclasses
 
     @Test func hoveringFollowsThePointerWithNoButtonDown() {

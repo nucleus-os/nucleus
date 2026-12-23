@@ -114,6 +114,11 @@ open class ListView: ScrollView, AccessibilityCollection {
         }
         isAccessibilityElement = true
         accessibilityRole = .list
+        addTouchTap { [weak self] location in
+            guard let self, let index = rowIndex(at: location) else { return }
+            _ = window?.makeFirstResponder(self)
+            select(index: index, extending: false, toggling: false)
+        }
     }
 
     isolated deinit {

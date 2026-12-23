@@ -130,20 +130,50 @@ open class NucleusHost() : AutoCloseable {
 
     fun touchEvent(event: MotionEvent) {
         checkOpen()
-        val pointerCount = event.pointerCount
-        var pointerIndex = event.actionIndex
-        if (pointerIndex < 0 || pointerIndex >= pointerCount) {
-            pointerIndex = 0
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                // Android batches the samples since the last frame. A flick's
+                // speed is known only between them.
+                for (sample in 0 until event.historySize) {
+                    for (index in 0 until event.pointerCount) {
+                        touchSample(
+                            event, index,
+                            event.getHistoricalX(index, sample), event.getHistoricalY(index, sample),
+                            event.getHistoricalPressure(index, sample),
+                            event.getHistoricalEventTime(sample),
+                        )
+                    }
+                }
+                touchAll(event)
+            }
+            MotionEvent.ACTION_CANCEL -> touchAll(event)
+            else -> touchNow(event, event.actionIndex.coerceIn(0, event.pointerCount - 1))
         }
+    }
+
+    private fun touchAll(event: MotionEvent) {
+        for (index in 0 until event.pointerCount) touchNow(event, index)
+    }
+
+    private fun touchNow(event: MotionEvent, index: Int) =
+        touchSample(
+            event, index, event.getX(index), event.getY(index), event.getPressure(index),
+            event.eventTime,
+        )
+
+    private fun touchSample(
+        event: MotionEvent, index: Int, x: Float, y: Float, pressure: Float, timeMillis: Long,
+    ) {
         requireNative(
             host.touchEvent(
                 event.actionMasked,
-                event.getPointerId(pointerIndex),
-                pointerCount,
-                event.getX(pointerIndex),
-                event.getY(pointerIndex),
-                event.getPressure(pointerIndex),
-                event.eventTime * 1_000_000L,
+                event.getPointerId(index),
+                event.pointerCount,
+                event.getToolType(index),
+                x,
+                y,
+                pressure,
+                timeMillis * 1_000_000L,
             ),
             "native touch event",
         )

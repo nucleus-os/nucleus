@@ -169,6 +169,11 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
         }
         isAccessibilityElement = true
         accessibilityRole = .grid
+        addTouchTap { [weak self] location in
+            guard let self, let index = itemIndex(at: location) else { return }
+            _ = window?.makeFirstResponder(self)
+            select(index: index, extending: false, toggling: false)
+        }
     }
 
     isolated deinit {

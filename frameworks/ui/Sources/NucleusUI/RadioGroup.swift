@@ -110,7 +110,7 @@ public final class RadioGroup: Control, ~Sendable {
     }
 
     public override func handleEvent(_ event: Event) -> EventHandling {
-        if event.type == .pointerDown {
+        if event.beginsPress {
             pressedIndex = optionIndex(at: event.location)
         }
         if event.type == .keyDown {

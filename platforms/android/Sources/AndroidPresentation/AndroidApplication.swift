@@ -174,22 +174,39 @@ package final class AndroidApplication: PlatformAppHost {
         scene?.uiContext.handleMemoryPressure()
     }
 
-    package func touch(action: Int32, x: Float, y: Float, time: Int64) {
+    /// One sample of a finger, a pen or a mouse, with `MotionEvent`'s action
+    /// and tool constants. Fingers are touches, each its own sequence; a pen
+    /// and a mouse are pointers.
+    package func touch(
+        action: Int32, pointer: Int32, tool: Int32, x: Float, y: Float, pressure: Float,
+        time: Int64
+    ) {
         guard let scene, let window = scene.windows.first else { return }
         let location = scene.scenePoint(
             Point(x: Double(x) / scale, y: Double(y) / scale), in: window)
+        let pointerTool: PointerTool =
+            switch tool {
+            case 2: .stylus
+            case 3: .mouse
+            case 4: .eraser
+            default: .finger
+            }
+        let isTouch = pointerTool == .finger
         let type: EventType
         switch action {
-        case 0: type = .pointerDown
-        case 1: type = .pointerUp
-        case 2: type = .pointerDragged
-        case 3: type = .pointerCancelled
+        case 0, 5: type = isTouch ? .touchDown : .pointerDown
+        case 1, 6: type = isTouch ? .touchUp : .pointerUp
+        case 2: type = isTouch ? .touchMoved : .pointerDragged
+        case 3: type = isTouch ? .touchCancelled : .pointerCancelled
         default: return
         }
         scene.receiveInput(
             Event(
                 type: type,
-                location: location, timestampNanoseconds: UInt64(clamping: time)))
+                location: location, timestampNanoseconds: UInt64(clamping: time),
+                sequenceID: isTouch
+                    ? InputSequenceID(rawValue: UInt64(clamping: pointer)) : .primaryPointer,
+                pressure: Double(pressure), pointerTool: pointerTool))
     }
 
     package func frame(

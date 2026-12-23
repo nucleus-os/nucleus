@@ -128,6 +128,7 @@ struct TouchEvent {
     var action: Int32 = 0
     var pointer_id: Int32 = -1
     var pointer_count: Int32 = 0
+    var tool_type: Int32 = 0
     var x: Float = 0
     var y: Float = 0
     var pressure: Float = 0
@@ -382,6 +383,7 @@ package final class AndroidHostCore {
         _ action: Int32,
         _ pointerId: Int32,
         _ pointerCount: Int32,
+        _ toolType: Int32,
         _ x: Float,
         _ y: Float,
         _ pressure: Float,
@@ -391,6 +393,7 @@ package final class AndroidHostCore {
             action: action,
             pointer_id: pointerId,
             pointer_count: pointerCount,
+            tool_type: toolType,
             x: x,
             y: y,
             pressure: pressure,

@@ -826,7 +826,7 @@ public final class WindowScene: ~Sendable {
             }
         }
 
-        guard event.type == .pointerDown else { return false }
+        guard event.beginsPress else { return false }
 
         // Passive dismissals first, and they never consume: a tooltip describes
         // what is under the pointer, so the click it cancels must still reach

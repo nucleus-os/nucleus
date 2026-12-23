@@ -205,6 +205,17 @@ open class TextView:
         scrollView.indicators = showsScrollIndicators
         syncScrollPolicy()
         editingCommands.installStandardActions(on: self)
+        // A finger places the caret as it lifts, so that dragging scrolls.
+        textContentView.addTouchTap { [weak self] location in
+            guard let self, isEnabled else { return }
+            if !isFocused { _ = window?.makeFirstResponder(self) }
+            model.setCaret(at: documentOffset(at: location))
+            afterSelectionChange(resetPreferredX: true)
+        }
+        textContentView.addTouchTap(taps: 2) { [weak self] location in
+            guard let self, isEnabled else { return }
+            selectWord(containing: documentOffset(at: location))
+        }
         updateDocumentLayout()
     }
 

@@ -55,7 +55,8 @@ final class AndroidScene {
 
     func receiveTouch(_ event: TouchEvent) {
         application?.touch(
-            action: event.action, x: event.x, y: event.y, time: event.event_time_nanos)
+            action: event.action, pointer: event.pointer_id, tool: event.tool_type,
+            x: event.x, y: event.y, pressure: event.pressure, time: event.event_time_nanos)
     }
 
     func frame(

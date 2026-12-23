@@ -330,7 +330,8 @@ open class ScrollView: View {
         get { clipView.boundsOrigin }
         set {
             let clamped = clampedOffset(newValue)
-            guard clamped != clipView.boundsOrigin else { return }
+            // Any write ends a glide, even one to where the content is.
+            guard clamped != clipView.boundsOrigin || isMoving else { return }
             let wasMoving = isMoving
             if isTracking {
                 hold(at: clamped, feel: vertical.feel)

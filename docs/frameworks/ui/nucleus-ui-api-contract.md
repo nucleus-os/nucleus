@@ -326,6 +326,12 @@ the callback runs where every other view callback does.
 
 A finger that stops moving content presses nothing. A finger starts a drag
 after a long press, and a pointer once it moves.
+A finger selects a row or places a caret as it lifts from a tap, so dragging
+from there scrolls. A pointer does both as it presses.
+
+Hosts report each finger as a touch with a sequence of its own, and a mouse
+or a pen as a pointer. Android's host passes on every sample the system
+batched between two frames.
 
 ### Routing
 
