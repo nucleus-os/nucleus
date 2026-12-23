@@ -6,8 +6,11 @@ The isolated Linux consumer passed with local candidates. The CLI is public.
 Linux and macOS passed combined candidate assembly and consumer checks.
 The public CLI built signed Beacon and Cape Solis debug APKs.
 [Published Cape Solis checks](nucleus-command-line-tool-plan.md#desktop-launch-execution-order)
-passed on the Android 17 emulator with CLI v0.0.3 and SDK 0.0.5.
-Repeat the launch on the physical Pixel with these versions.
+passed on the Android 17 emulator and physical Pixel 7 Pro with CLI
+v0.0.3 and SDK 0.0.5. For an in-place debug update, point
+`ANDROID_USER_HOME` at the directory containing the original debug
+keystore. The Pixel rejected a different signer and accepted the
+matching one without uninstalling the sample.
 
 ## Invariant
 

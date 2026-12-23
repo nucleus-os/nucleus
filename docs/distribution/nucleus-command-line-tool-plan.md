@@ -357,6 +357,7 @@ macOS and Windows with the distribution repository's verification workflow.
 | Windows x86_64 | Hosted SwiftPM and CLI builds and SwiftPM tests passed. Native display capture is deferred. |
 | Proton Experimental 27263902, RTX 4090 | Private Xvfb, 792 × 566 PNGs with required Vulkan and Direct3D 12 through Dawn, each confirmed by host diagnostics. |
 | Android 17 Google APIs 37.2 | Headless emulator, Lavapipe Vulkan, 720 × 1280 PNG. Nightfall, text entry, rotation and cold note restoration passed. |
+| Pixel 7 Pro, Android 17 arm64 | In-place update and physical presentation passed. The focused app's 1440 × 3120 screen capture showed the coastline, note field and waypoint list. |
 | WebGPU, Chrome 159 | Headless 780 × 437 canvas PNG matched the [gallery](https://nucleus-os.github.io/samples/cape-solis/) capture. |
 
 ## Phase 1 — Report the first frame
