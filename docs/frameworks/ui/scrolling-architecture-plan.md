@@ -1,8 +1,8 @@
 # Scrolling architecture
 
 Status: active. Phase 1 is implemented. Phase 2 is implemented except for the
-hosts' memory signals. This plan owns
-scrolling for every view and host: tracking, motion, prepared content,
+hosts' memory signals. Phase 3 is implemented and awaits acceptance of its
+feel by hand. This plan owns scrolling for every view and host: tracking, motion, prepared content,
 floating views and observers. The [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
 owns animation in general, frame timing and late input sampling. The
 [bounds-origin model](bounds-origin-model.md) stays: the scroll position is
@@ -32,17 +32,17 @@ AppKit calls this responsive scrolling. Its [10.9 release notes](https://develop
 and [WWDC 2013 session 215](https://nonstrict.eu/wwdcindex/wwdc2013/215/)
 (an unofficial transcript) describe it:
 
-| Behavior | AppKit | Nucleus after Phase 1 |
+| Behavior | AppKit | Nucleus after Phase 3 |
 | --- | --- | --- |
 | First event | Hit tested on the main thread | Same |
 | Later events of the gesture | Captured privately and handled on a background thread until the gesture and its animation end. A consecutive gesture continues the session without a hit test | Each goes through the UI |
 | Reported position | The main thread is asked to synchronize. The visible rectangle can differ from the screen meanwhile | The UI samples each frame, the renderer runs a glide between them |
 | Content beyond the visible area | [`prepareContent(in:)`](https://developer.apple.com/documentation/appkit/nsview/preparecontent(in:)) and [`preparedContentRect`](https://developer.apple.com/documentation/appkit/nsview/preparedcontentrect), grown in small steps when idle in every direction, and in the scroll's direction during one. Backing can be purged under pressure | Two viewports or 1,500 points on each side, twice that ahead of a motion |
-| Reaching unprepared content | Slows to what the main thread can do, never blank | Holds, then jumps to the curve |
+| Reaching unprepared content | Slows to what the main thread can do, never blank | Holds, then jumps to the path |
 | Views that stay in step | [`addFloatingSubview`](https://developer.apple.com/documentation/appkit/nsscrollview/addfloatingsubview(_:for:)), synchronous with the document on the other axis | None |
 | Observers | Bounds changes and [live scroll notifications](https://developer.apple.com/documentation/appkit/nsscrollview/didlivescrollnotification) on the main thread. Consecutive gestures share one start and end, and the end waits for the bounce | `onScroll` and `onInteractionPhaseChange` |
 | Opting out | [`isCompatibleWithResponsiveScrolling`](https://developer.apple.com/documentation/appkit/nsview/iscompatiblewithresponsivescrolling), and implicitly by overriding event handling | None |
-| Edges | Elastic, chosen per axis | A hard stop |
+| Edges | Elastic, chosen per axis | Same |
 
 Two limits carry over. Drawing stays on the main thread, so an application
 slower than the scroll still holds it back. The first event needs the main
@@ -89,8 +89,9 @@ knows no view, so the UI, the renderer and tests run the same code.
   release velocity. A fling into an edge carries past it and comes back. A
   touch catches the content where it is shown, and dragging on from there
   continues the same resistance without a jump.
-- **Glide** is exponential decay from the release velocity. Its resting
-  offset has a closed form, which is what snapping adjusts. A glide that
+- **Glide** starts at the release velocity. A finger's decays exponentially
+  and a trackpad's follows a quartic. Its resting offset has a closed form,
+  which is what snapping adjusts. A glide that
   meets a limit hands its velocity to the edge's spring.
 - **Steps** from a wheel, a page or `setContentOffset(_:animated:)` ease to
   a target. A new step moves the target and keeps the velocity.
@@ -112,17 +113,18 @@ past the edge, overscroll `z` and release velocity `v`:
 
 | Motion | Model | Largest error |
 | --- | --- | --- |
-| Pull past an edge | `h × (1 − 1 / (0.55 x / h + 1))`, after about 10 points that start the drag. The same at both ends, in both viewports and for short content | 0.3 points held at rest |
-| Return after a held pull | `(z + v t) e^(−w t)`, with `w` from 10.1 to 10.2 | 0.7 points |
-| Bounce of a fling | A critically damped spring entered at the edge with the glide's velocity there, `w` near 11 | 0.4 points |
-| Glide | Velocity falls by the deceleration rate each millisecond, 0.998 or 0.99 | 1.6 points in the first second |
-| End of a glide | Stops up to 5 points short of the model's limit | — |
-| Catch | Stops where it is shown. A new drag continues the same resistance from there | 3 points |
+| Start of a drag | The first sample more than 10 points from where the finger landed. Its movement up to there is dropped | Exact, or one sample late |
+| Pull past an edge | `h × (1 − 1 / (0.55 x / h + 1))`. The same at both ends, in both viewports and for short content | 1 point |
+| Release speed | The average over the two samples before the newest one | 1.3% on average, 8.5% at most |
+| Glide | Velocity falls by the deceleration rate each millisecond, 0.998 or 0.99, and stops at 10 points per second. Below 250 points per second there is none | 0.9 points |
+| Return after a pull | `(z + 0.95 v t) e^(−10.1 t)` | 1.04 points |
+| Bounce of a fling | `v t e^(−11 t)`, with the glide's velocity at the edge | 1 point |
+| Catch | Stops where it is shown. A new drag continues the same resistance from there | 1 point |
 
-`z` and `v` are positive outwards. Moving errors include up to a frame of
-uncertainty in time. Phase 3 settles the two spring constants, the drag's start
-and the glide's end against these recordings. The simulator shows the motion
-and says nothing about touch latency.
+`z` and `v` are positive outwards. [`ScrollRecordingTests`](../../../frameworks/animation/Tests/AnimationTests/ScrollRecordingTests.swift)
+holds the engine to these recordings, which [`fixtures.py`](../../../tools/scroll-reference/fixtures.py)
+writes as Swift. It aligns each motion in time within a frame. The simulator
+shows the motion and says nothing about touch latency.
 
 [`record-mac.sh`](../../../tools/scroll-reference/record-mac.sh) plays scripted
 trackpad and wheel events to an `NSScrollView` on the Mac's own display. The
@@ -130,10 +132,10 @@ first 22 recordings, at 120 Hz, give a different motion from touch:
 
 | Motion | Model | Largest error |
 | --- | --- | --- |
-| Pull past an edge | The touch formula with 0.075 in place of 0.55, in whole points | 0.8 points |
+| Pull past an edge | The touch formula with 0.075 in place of 0.55, in whole points | 1 point at the top, 2.75 at the bottom |
 | Return | `(z + 0.31 v t) e^(−12.5 t)` | 2.3 points after a held pull, 0.8 after a moving one |
 | Bounce of a flick | The same, entered at the edge with the glide's velocity there | 1.5 points |
-| Glide | Speed falls by `41.6 × speed^0.685` points per second each second, and stops early if the glide's events end | 2.2 points |
+| Glide | Speed `v` reaches zero after `∛v / 16` seconds and `v` times a quarter of that, as the fourth power of the time left. It stops early if the glide's events end | 2 points, with `v` fitted within 5% |
 | Wheel | One notch of one line moves 10 points at once, with no animation, and stops at the edge without overscroll | — |
 
 The view computes the glide from the release speed: three different scripted
@@ -141,6 +143,10 @@ glides after one release followed the same curve. The events are handed to the
 view directly, so its own scrolling thread and a real trackpad's timing stay
 unrecorded. A macOS host forwards the system's events. Hosts whose trackpads
 report only fingers, as on Linux, use this glide. Accept that feel by hand.
+
+A wheel notch moves `ScrollView.lineScrollDistance`, 40 points by default.
+macOS accelerates a wheel before the application sees it, so its 10 points for
+a single slow notch would make other hosts' wheels crawl.
 
 **Elasticity** follows Apple's defaults per device. Touch and trackpads
 overscroll, and a wheel with detents stops at the edge. Each axis is
@@ -207,8 +213,8 @@ the platform delivers it to the stalled thread.
 
 ## Phase 1 — Hand glides to the renderer
 
-Implemented. A scroll view publishes its glide as animations of the clip's
-offset and the indicator's thumb, on the UI's clock and curve, limited to
+Implemented. A scroll view publishes its motion as animations of the clip's
+offset and the indicator's thumb, along the engine's own path, limited to
 prepared content. [`ScrollMotionTests`](../../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollMotionTests.swift)
 stalls the UI and checks travel, the hold and an interruption. Phase 4
 replaces this path.
@@ -227,8 +233,7 @@ document. No host calls `UIContext.handleMemoryPressure()` yet: connect
 Android's trim callback, macOS's memory pressure source, Windows's low-memory
 notification and Linux's pressure stall information.
 
-**Removes** `overscan`, `overscanRows` and `ScrollCoverage`'s dependence on
-them.
+**Removes** `overscan` and `overscanRows`.
 
 **Gate.** A list at rest grows its prepared area to its budget in steps that
 never delay an input event, then does no more work. With the UI stopped for
@@ -238,13 +243,22 @@ the visible rows.
 
 ## Phase 3 — Write the scroll engine
 
-Write the value type with tracking, glide, edges, steps and snapping, and
-run `ScrollView` on it in the UI. Add elasticity per axis and the named
-deceleration rates. Check the recordings in as fixtures with the tests that
-read them.
+Implemented. [`ScrollEngine`](../../../frameworks/animation/Sources/NucleusAnimation/ScrollEngine.swift)
+holds one axis and [`ScrollPath`](../../../frameworks/animation/Sources/NucleusAnimation/ScrollPath.swift)
+its motion as a function of time. `ScrollView` runs one per axis, and the
+renderer evaluates the same path between UI frames. Applications choose
+`verticalScrollElasticity`, `horizontalScrollElasticity` and
+`decelerationRate`, and read `overscroll`. A motion goes on from the last
+frame shown, so a release never leaps ahead by the display's latency.
 
-**Removes** the timed ease-out glide, `ScrollMotion` and the velocity code
-in `ScrollView`.
+Two differences from Apple's motion remain. Trackpad glides and pulls stay
+within two and three points of `NSScrollView`, because its own speed estimate
+varies between identical releases and it moves in whole points past an edge.
+Animated `setContentOffset` and snapping have no recording: they ease in about
+half a second.
+
+**Removes** the timed ease-out glide, `ScrollMotion`,
+`ScrollPresentationIntent` and the velocity code in `ScrollView`.
 
 **Gate.** Deterministic tests cover a fling into an edge, a drag past one, a
 catch in mid-bounce, a step during a glide, snapping and content that
@@ -266,8 +280,7 @@ and answer accessibility at the presented offset. When prepared content
 arrives after a hold, continue from the held offset at the session's
 velocity and never jump.
 
-**Removes** Phase 1's per-frame publication, `ScrollPresentationIntent` and
-the UI's per-frame scroll callback for views nobody observes.
+**Removes** Phase 1's per-frame publication and the UI's per-frame scroll callback for views nobody observes.
 
 **Gate.** An unobserved glide over prepared rows runs no UI turn. An
 observed one is called once per UI frame and with the final offset. Clicks

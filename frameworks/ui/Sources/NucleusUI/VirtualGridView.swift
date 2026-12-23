@@ -527,12 +527,7 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
             clampScrollPosition()
             return
         }
-        isReconcilingGeometry = true
-        contentOffset = Point(
-            x: contentOffset.x,
-            y: frame.origin.y + max(0, anchor.offsetInsideItem))
-        isReconcilingGeometry = false
-        clampScrollPosition()
+        followDocument(to: frame.origin.y + max(0, anchor.offsetInsideItem))
     }
 
     private func reconcileVisibleCells(keepingRest: Bool = true) {

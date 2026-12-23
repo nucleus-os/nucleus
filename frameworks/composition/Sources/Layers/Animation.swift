@@ -34,9 +34,8 @@ package struct Animation: Sendable, Equatable {
     /// The presentation time it begins at, for a motion its producer follows
     /// on the same clock; nil for the first presentation that evaluates it.
     package var beginNanoseconds: UInt64?
-    /// How much of the way a timed scalar may go before its producer
-    /// publishes it again.
-    package var limit: Double = 1
+    /// The scroll a scalar follows in place of its endpoints and curve.
+    package var scroll: ScrollTrack?
 
     package init(
         id: UInt64 = 0,

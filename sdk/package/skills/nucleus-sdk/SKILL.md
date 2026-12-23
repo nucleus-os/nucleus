@@ -227,6 +227,11 @@ final class RootView: View {
   `acceptsFirstResponder` to return `true`.
 - A scroll in the `.mayBegin` phase means fingers came to rest on the trackpad without moving:
   a view animating its own scroll, as `ScrollView` does when flung, stops.
+- A `ScrollView` lets fingers pull content past its edges and springs back. Choose this per axis
+  with `verticalScrollElasticity` and `horizontalScrollElasticity`: `.always` also stretches
+  content that fits. Pull to refresh reads `overscroll` in `onScroll`; `contentOffset` lies
+  outside `minimumOffset` and `maximumOffset` meanwhile. Set `decelerationRate = .fast` with
+  `restingOffset` for paging.
 - Pointer motion and scrolling arrive once per frame: a drag event's `coalescedEvents` holds
   the samples merged into it, oldest first, for a view that follows the whole stroke.
 - A `Color` names the space its components are in: `Color(r:g:b:a:)` is sRGB, and

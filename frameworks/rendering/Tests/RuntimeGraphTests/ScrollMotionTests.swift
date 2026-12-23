@@ -35,12 +35,12 @@ import Testing
         _ = try stage.frame(at: ScrollStage.ms(0))
         scroll.setContentOffset(Point(x: 0, y: 2000), animated: true)
         let begun = try stage.frame(at: ScrollStage.ms(16))
-        #expect(scroll.contentOffset.y > 0)
+        #expect(scroll.interactionPhase == .animating)
 
         // The renderer alone, for the rest of the motion.
         var last: Float = 0
         var lastThumb: Float = 0
-        for step in 2...17 as ClosedRange<UInt64> {
+        for step in 2...45 as ClosedRange<UInt64> {
             let now = try shown(begun, at: ScrollStage.ms(step * 16))
             #expect(now.offset >= last)
             if let thumb = now.thumb {
@@ -57,10 +57,10 @@ import Testing
         let resumed = try stage.frame(at: ScrollStage.ms(100))
         #expect(abs(Float(scroll.contentOffset.y) - shownThen) < 0.5)
         #expect(abs(try shown(resumed, at: ScrollStage.ms(100)).offset - shownThen) < 0.01)
-        let ended = try stage.frame(at: ScrollStage.ms(400))
+        let ended = try stage.frame(at: ScrollStage.ms(800))
         #expect(scroll.contentOffset.y == 2000)
         #expect(scroll.interactionPhase == .idle)
-        #expect(try shown(ended, at: ScrollStage.ms(400)).offset == 2000)
+        #expect(try shown(ended, at: ScrollStage.ms(800)).offset == 2000)
     }
 
     @Test func aScrollHoldsAtTheLastPreparedRow() throws {
@@ -77,7 +77,7 @@ import Testing
         _ = try stage.frame(at: ScrollStage.ms(0))
         list.setContentOffset(Point(x: 0, y: 4000), animated: true)
         let begun = try stage.frame(at: ScrollStage.ms(16))
-        let prepared = Float(list.preparedCoverage.rect.verticalSpan.high - 200)
+        let prepared = Float(list.preparedCoverage.verticalSpan.high - 200)
         #expect(try shown(begun, at: ScrollStage.ms(200)).offset <= prepared + 0.01)
         #expect(abs(try shown(begun, at: ScrollStage.ms(200)).offset - prepared) < 0.01)
 

@@ -243,23 +243,21 @@ identity; a content `revision` controls reconfiguration independently of
 selection and focus. View and paint counts remain bounded to the prepared
 content and reuse pool.
 
-The UI owner decides whether to glide and where to stop. A
-[scroll intent](../../../frameworks/ui/Sources/NucleusUI/ScrollPresentation.swift)
-carries its motion identity, view and document attachments, geometry and
-offset revisions, travel limits and prepared viewport coverage. Lists and
-grids report the extent of prepared rows for the current snapshot.
-A sample within coverage can move the clip. Beyond that range it requests
-UI preparation. The current frame loop reconciles that range synchronously
-before notifying observers or publishing. Sampling reads no live UI state.
-The owner rejects stale revisions, repeated or regressing progress and
-results issued before a detach.
+One [scroll engine](../../../frameworks/animation/Sources/NucleusAnimation/ScrollEngine.swift)
+per axis decides where scrolled content is. Fingers on the content follow
+`UIScrollView`'s motion and trackpads `NSScrollView`'s. `contentOffset` lies
+outside its limits only while fingers hold content past an edge or it returns,
+and `overscroll` says by how much. Elasticity is chosen per axis. A wheel with
+detents never leaves the edges. Setting `contentOffset` ends a motion. Rows
+inserted or measured above the visible ones carry it along. A trackpad gesture
+that begins at a limit belongs to the nearest ancestor that can scroll, for as
+long as it lasts.
 
-Each UI frame of a glide also publishes the motion itself: the offset and
-the indicator's thumb as animations with the UI's own begin time, curve and
-duration, and a limit at the last prepared row. The renderer runs them
-between UI frames, so a busy UI stops neither the content nor its
-indicator before that limit. A touch, drag or wheel first brings the offset
-to what the renderer shows at the event's time. The rest of
+Each UI frame of a motion publishes its path: the offset and the indicator's
+thumb follow it from the engine's own begin time, up to the last prepared row.
+The renderer runs it between UI frames, so a busy UI stops neither the content
+nor its indicator before that limit. A touch, drag or wheel first brings the
+offset to what the renderer shows at the event's time. The rest of
 [scrolling architecture](scrolling-architecture-plan.md)
 is open: a UI that sleeps through a glide, and gestures tracked without it.
 

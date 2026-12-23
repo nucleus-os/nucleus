@@ -62,8 +62,8 @@ import Testing
             before = list.materializedRowCount
         }
         // At the top there is nothing above to prepare.
-        #expect(list.preparedCoverage.rect.verticalSpan.low == 0)
-        #expect(list.preparedCoverage.rect.verticalSpan.high == 800 + 1_500)
+        #expect(list.preparedCoverage.verticalSpan.low == 0)
+        #expect(list.preparedCoverage.verticalSpan.high == 800 + 1_500)
         let made = content.made
         list.setNeedsLayout()
         _ = try stage.frame(at: ScrollStage.ms(time + 16))
@@ -102,7 +102,7 @@ import Testing
             #expect(now > last, "held at \(now) after \(step * 16) ms")
             last = now
         }
-        #expect(last > 1_000)
+        #expect(last > 700)
         let resumed = try stage.frame(at: ScrollStage.ms(time + 500))
         #expect(try stage.offset(resumed, at: ScrollStage.ms(time + 500)) >= last)
         time += 500
@@ -131,7 +131,7 @@ import Testing
         let bound = Int((800 + 1_500 + 3_000) / Self.rowHeight) + 4
         #expect(most <= bound)
         #expect(content.made <= bound + 34, "rows are reused")
-        #expect(list.preparedCoverage.rect.verticalSpan.low <= list.contentOffset.y)
+        #expect(list.preparedCoverage.verticalSpan.low <= list.contentOffset.y)
     }
 
     @Test func memoryPressureLeavesTheVisibleRows() throws {

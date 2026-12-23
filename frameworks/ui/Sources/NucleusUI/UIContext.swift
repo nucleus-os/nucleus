@@ -202,6 +202,8 @@ public final class UIContext: ~Sendable {
     package var valueAnimationLastPresentationNanoseconds: UInt64?
     var frameCallbackRecords: [UInt64: FrameCallbackRecord] = [:]
     var preparingScrollViews: [ObjectIdentifier: PreparingScrollView] = [:]
+    /// The scroll views whose content moves by itself.
+    var movingScrollViews: [ObjectIdentifier: MovingScrollView] = [:]
 
     package var pendingAccessibilityNotifications: [AccessibilityNotification] = []
 
@@ -444,6 +446,7 @@ public final class UIContext: ~Sendable {
             "UIContext environment generation exhausted")
         if changes.contains(.reducedMotion), next.reducesMotion {
             finishMotionScaledValueAnimationsForReducedMotion()
+            for entry in movingScrollViews.values { entry.view?.finishMotion() }
         }
 
         // A callback can release another view, whose link then reads as nil.

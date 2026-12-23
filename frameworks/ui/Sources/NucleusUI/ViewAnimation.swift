@@ -33,16 +33,6 @@ public enum AnimatableProperty: Sendable, Equatable {
     }
 }
 
-/// The timing the UI and the renderer share for one motion.
-struct PresentedMotion: Equatable {
-    var id: UInt64
-    var beginNanoseconds: UInt64
-    var durationNanoseconds: UInt64
-    var curve: NucleusAnimation.AnimationCurve
-    /// The part of the way the renderer may go by itself.
-    var limit: Double
-}
-
 package enum ViewAnimationOperation: Sendable, Equatable {
     case add(Animation)
     case remove(Layers.LayerAnimationKeyPath)
@@ -290,17 +280,15 @@ extension View {
         return handle
     }
 
-    /// Let the renderer move `property` between the UI's frames, on the clock
-    /// and curve the UI itself follows. The model keeps what the UI sets.
-    func presentMotion(
-        _ property: AnimatableProperty, from: Double, to: Double, along motion: PresentedMotion
+    /// Let the renderer move `property` between the UI's frames, along the
+    /// path the UI itself follows. The model keeps what the UI sets.
+    func presentScroll(
+        _ property: AnimatableProperty, along track: ScrollTrack, began: UInt64, id: UInt64
     ) {
         var animation = Animation.scalar(
-            keyPath: property.keyPath, from: from, to: to,
-            duration: Double(motion.durationNanoseconds) / 1_000_000_000,
-            curve: motion.curve, id: motion.id)
-        animation.beginNanoseconds = motion.beginNanoseconds
-        animation.limit = motion.limit
+            keyPath: property.keyPath, from: 0, to: 0, duration: track.path.duration, id: id)
+        animation.beginNanoseconds = began
+        animation.scroll = track
         activeAnimations.requests[property.keyPath] = ViewAnimationRequest(
             generation: recordMutation(.animation), operation: .add(animation))
     }

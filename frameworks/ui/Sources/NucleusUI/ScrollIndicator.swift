@@ -1,3 +1,4 @@
+internal import NucleusAnimation
 public import NucleusGeometry
 
 public enum ScrollAxis: Sendable, Equatable {
@@ -42,9 +43,9 @@ public final class ScrollIndicator: View, ~Sendable {
     }
 
     /// Move the thumb with a scroll the renderer presents between UI frames.
-    func presentThumb(from: Double, to: Double, along motion: PresentedMotion) {
-        thumb.presentMotion(
-            axis == .vertical ? .positionY : .positionX, from: from, to: to, along: motion)
+    func presentThumb(along track: ScrollTrack, began: UInt64, id: UInt64) {
+        thumb.presentScroll(
+            axis == .vertical ? .positionY : .positionX, along: track, began: began, id: id)
     }
 
     func endThumbMotion() {

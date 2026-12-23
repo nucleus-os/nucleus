@@ -12,6 +12,8 @@
 // `RenderPresentationState.swift`; this file reuses it. `M44` rotate/translate/
 // scale/concat come from `RenderM44Math.swift`.
 
+package import NucleusAnimation
+
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Android)
@@ -417,16 +419,12 @@ package struct BasicAnimation: Equatable, Sendable {
     package var duration: Double = 0.25
     package var timingFunction: TimingFunction = .default
     package var beginTime: Double = 0
-    /// How much of the way it may go. A scroll holds there until its producer
-    /// has prepared more content and publishes the motion again.
-    package var limit: Float = 1
 
     package init(
         keyPath: RenderAnimationKeyPath, fromValue: Float, toValue: Float,
         duration: Double = 0.25, timingFunction: TimingFunction = .default,
-        beginTime: Double = 0, limit: Float = 1
+        beginTime: Double = 0
     ) {
-        self.limit = limit
         self.keyPath = keyPath
         self.fromValue = fromValue
         self.toValue = toValue
@@ -436,7 +434,7 @@ package struct BasicAnimation: Equatable, Sendable {
     }
 
     func value(atElapsed elapsed: Double) -> Float {
-        let eased = min(timingFunction.evaluate(progress(elapsed)), limit)
+        let eased = timingFunction.evaluate(progress(elapsed))
         return eased == 1 ? toValue : fromValue + (toValue - fromValue) * eased
     }
 
@@ -469,6 +467,22 @@ package struct SpringAnimation: Equatable, Sendable {
             from: fromValue, to: toValue, velocity: initialVelocity, mass: mass,
             stiffness: stiffness, damping: damping, threshold: keyPath.restThreshold)
     }
+}
+
+/// A scalar that follows a scroll: the offset itself, or what moves with it.
+/// The scroll view publishes it again whenever its motion or its prepared
+/// content changes.
+package struct ScrollAnimation: Equatable, Sendable {
+    package var keyPath: RenderAnimationKeyPath
+    package var track: ScrollTrack
+    package var beginTime: Double = 0
+
+    package init(keyPath: RenderAnimationKeyPath, track: ScrollTrack) {
+        self.keyPath = keyPath
+        self.track = track
+    }
+
+    func value(atElapsed elapsed: Double) -> Float { Float(track.value(at: elapsed)) }
 }
 
 /// Compound-frame counterpart of `BasicAnimation`. Mirrors
@@ -611,6 +625,7 @@ package struct SpringFrameAnimation: Equatable, Sendable {
 package enum Animation: Equatable, Sendable {
     case basic(BasicAnimation)
     case spring(SpringAnimation)
+    case scroll(ScrollAnimation)
     case basicFrame(BasicFrameAnimation)
     case springFrame(SpringFrameAnimation)
     case basicTransform(BasicTransformAnimation)
@@ -619,6 +634,7 @@ package enum Animation: Equatable, Sendable {
     package var keyPath: RenderAnimationKeyPath {
         switch self {
         case .basic(let a): return a.keyPath
+        case .scroll(let a): return a.keyPath
         case .spring(let a): return a.keyPath
         case .basicFrame(let a): return a.keyPath
         case .springFrame(let a): return a.keyPath
@@ -630,6 +646,7 @@ package enum Animation: Equatable, Sendable {
     package var beginTime: Double {
         switch self {
         case .basic(let a): return a.beginTime
+        case .scroll(let a): return a.beginTime
         case .spring(let a): return a.beginTime
         case .basicFrame(let a): return a.beginTime
         case .springFrame(let a): return a.beginTime
@@ -642,6 +659,7 @@ package enum Animation: Equatable, Sendable {
     package var activeDuration: Double {
         switch self {
         case .basic(let a): return max(a.duration, 0)
+        case .scroll(let a): return a.track.path.duration
         case .basicFrame(let a): return max(a.duration, 0)
         case .basicTransform(let a): return max(a.duration, 0)
         case .spring(let a): return a.curve.settlingDuration
@@ -661,6 +679,7 @@ package enum Animation: Equatable, Sendable {
     func value(atElapsed elapsed: Double) -> AnimationValue {
         switch self {
         case .basic(let a): return .scalar(a.value(atElapsed: elapsed))
+        case .scroll(let a): return .scalar(a.value(atElapsed: elapsed))
         case .basicFrame(let a): return .frame(a.value(atElapsed: elapsed))
         case .basicTransform(let a): return .transform(a.value(atElapsed: elapsed))
         case .spring(let a): return .scalar(a.curve.value(atElapsed: elapsed))
@@ -678,6 +697,7 @@ package enum Animation: Equatable, Sendable {
         case .springFrame(let a): return .frame(a.curve.velocity(atElapsed: elapsed))
         case .springTransform(let a): return .transform(a.curve.velocity(atElapsed: elapsed))
         case .basic(let a): return .scalar(timedRate(at: elapsed, of: a.value(atElapsed:)))
+        case .scroll(let a): return .scalar(timedRate(at: elapsed, of: a.value(atElapsed:)))
         case .basicFrame(let a): return .frame(timedRate(at: elapsed, of: a.value(atElapsed:)))
         case .basicTransform(let a):
             return .transform(timedRate(at: elapsed, of: a.value(atElapsed:)))
@@ -705,6 +725,9 @@ package enum Animation: Equatable, Sendable {
         case .basic(var a):
             a.beginTime = beginTimeS
             self = .basic(a)
+        case .scroll(var a):
+            a.beginTime = beginTimeS
+            self = .scroll(a)
         case .spring(var a):
             a.beginTime = beginTimeS
             self = .spring(a)
@@ -753,7 +776,8 @@ package enum Animation: Equatable, Sendable {
 
     var finalValue: AnimationValue {
         switch self {
-        case .basic(let a): return .scalar(a.value(atElapsed: a.duration))
+        case .basic(let a): return .scalar(a.toValue)
+        case .scroll(let a): return .scalar(a.value(atElapsed: a.track.path.duration))
         case .spring(let a): return .scalar(a.toValue)
         case .basicFrame(let a): return .frame(a.toValue)
         case .springFrame(let a): return .frame(a.toValue)
@@ -765,6 +789,7 @@ package enum Animation: Equatable, Sendable {
     var initialValue: AnimationValue {
         switch self {
         case .basic(let a): return .scalar(a.fromValue)
+        case .scroll(let a): return .scalar(a.value(atElapsed: 0))
         case .spring(let a): return .scalar(a.fromValue)
         case .basicFrame(let a): return .frame(a.fromValue)
         case .springFrame(let a): return .frame(a.fromValue)

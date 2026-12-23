@@ -325,6 +325,8 @@ open class ListView: ScrollView, AccessibilityCollection {
         {
             resizeDocument()
             restoreScrollAnchor(anchor)
+        } else {
+            clampScrollPosition()
         }
         reconcileVisibleRows()
     }
@@ -372,12 +374,7 @@ open class ListView: ScrollView, AccessibilityCollection {
         let inside = min(
             max(0, anchor.offsetInsideItem),
             max(0, height(forRow: index).nextDown))
-        isReconcilingGeometry = true
-        contentOffset = Point(
-            x: contentOffset.x,
-            y: offset(forRow: index) + inside)
-        isReconcilingGeometry = false
-        clampScrollPosition()
+        followDocument(to: offset(forRow: index) + inside)
     }
 
     private func reconcileVisibleRows(keepingRest: Bool = true) {

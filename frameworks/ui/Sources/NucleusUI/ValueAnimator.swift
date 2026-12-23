@@ -224,8 +224,8 @@ extension UIContext {
     }
 
     /// Run the context's main-actor frame work at `time`: every per-frame view
-    /// callback, then every value animation, sampled at the frame's target, then
-    /// one step of preparing content that scroll views may show next.
+    /// callback, then every value animation and scroll in motion, sampled at
+    /// the frame's target, then one step of preparing content that scroll views may show next.
     /// Returns whether animation work remains, in which case the context has
     /// asked for the next frame.
     @discardableResult
@@ -250,6 +250,7 @@ extension UIContext {
             let elapsed = now >= start ? now - start : 0
             sample(record, id: id, elapsedNanoseconds: elapsed)
         }
+        advanceScrollViews(to: now)
         prepareContent()
         isRunningFrame = wasRunning
         let remainsActive = needsAnotherFrame
@@ -257,26 +258,6 @@ extension UIContext {
             requestFrame()
         }
         return remainsActive
-    }
-
-    /// The clock and curve of a value animation that has begun.
-    func presentedMotion(of id: UInt64, limit: Double) -> PresentedMotion? {
-        guard let record = valueAnimationRecords[id], let begin = record.startNanoseconds else {
-            return nil
-        }
-        return PresentedMotion(
-            id: id, beginNanoseconds: begin, durationNanoseconds: record.durationNanoseconds,
-            curve: record.timingCurve, limit: limit)
-    }
-
-    /// How far along its curve a value animation is at `nanoseconds`; nil
-    /// before it begins and at times the UI has already sampled.
-    func progress(of id: UInt64, at nanoseconds: UInt64) -> Double? {
-        guard let record = valueAnimationRecords[id], let begin = record.startNanoseconds,
-            nanoseconds > max(begin, valueAnimationLastPresentationNanoseconds ?? 0)
-        else { return nil }
-        let elapsed = Double(nanoseconds - begin) / Double(record.durationNanoseconds)
-        return sampleTiming(record.timingCurve, progress: min(1, elapsed))
     }
 
     package func finishValueAnimation(

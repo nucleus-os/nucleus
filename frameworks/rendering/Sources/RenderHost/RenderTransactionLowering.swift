@@ -124,39 +124,42 @@ package enum RenderTransactionLowering {
             else { return nil }
             let from = renderFloat(authoredFrom)
             let to = renderFloat(authoredTo)
-            switch animation.curve {
-            case .spring(let stiffness, let damping, let mass, let initialVelocity):
-                loweredAnimation = .spring(
-                    RenderModel.SpringAnimation(
-                        keyPath: keyPath,
-                        fromValue: from,
-                        toValue: to,
-                        mass: mass,
-                        stiffness: stiffness,
-                        damping: damping,
-                        initialVelocity: initialVelocity
-                    ))
-            case .linear:
-                loweredAnimation = .basic(
-                    RenderModel.BasicAnimation(
-                        keyPath: keyPath,
-                        fromValue: from,
-                        toValue: to,
-                        duration: animation.duration,
-                        timingFunction: .linear,
-                        limit: Float(animation.limit)
-                    ))
-            case .bezier(let p1x, let p1y, let p2x, let p2y):
-                loweredAnimation = .basic(
-                    RenderModel.BasicAnimation(
-                        keyPath: keyPath,
-                        fromValue: from,
-                        toValue: to,
-                        duration: animation.duration,
-                        timingFunction: makeRenderTimingFunction(
-                            p1x: p1x, p1y: p1y, p2x: p2x, p2y: p2y),
-                        limit: Float(animation.limit)
-                    ))
+            if let track = animation.scroll {
+                loweredAnimation = .scroll(
+                    RenderModel.ScrollAnimation(keyPath: keyPath, track: track))
+            } else {
+                switch animation.curve {
+                case .spring(let stiffness, let damping, let mass, let initialVelocity):
+                    loweredAnimation = .spring(
+                        RenderModel.SpringAnimation(
+                            keyPath: keyPath,
+                            fromValue: from,
+                            toValue: to,
+                            mass: mass,
+                            stiffness: stiffness,
+                            damping: damping,
+                            initialVelocity: initialVelocity
+                        ))
+                case .linear:
+                    loweredAnimation = .basic(
+                        RenderModel.BasicAnimation(
+                            keyPath: keyPath,
+                            fromValue: from,
+                            toValue: to,
+                            duration: animation.duration,
+                            timingFunction: .linear
+                        ))
+                case .bezier(let p1x, let p1y, let p2x, let p2y):
+                    loweredAnimation = .basic(
+                        RenderModel.BasicAnimation(
+                            keyPath: keyPath,
+                            fromValue: from,
+                            toValue: to,
+                            duration: animation.duration,
+                            timingFunction: makeRenderTimingFunction(
+                                p1x: p1x, p1y: p1y, p2x: p2x, p2y: p2y)
+                        ))
+                }
             }
         }
         if let begin = animation.beginNanoseconds {

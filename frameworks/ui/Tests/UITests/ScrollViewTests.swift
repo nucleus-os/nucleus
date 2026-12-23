@@ -465,8 +465,14 @@ import Testing
             scroll.handleEvent(
                 Event(
                     type: .pointerDragged,
-                    location: Point(x: 20, y: 30),
+                    location: Point(x: 20, y: 35),
                     timestampNanoseconds: 200_000_000)) == .handled)
+        #expect(scroll.contentOffset.y == 100, "what began the scroll is not made up for")
+        _ = scroll.handleEvent(
+            Event(
+                type: .pointerDragged,
+                location: Point(x: 20, y: 15),
+                timestampNanoseconds: 216_000_000))
         #expect(scroll.contentOffset.y == 120)
     }
 
@@ -542,31 +548,209 @@ import Testing
         #expect(scroll.contentOffset.y == 120)
     }
 
-    @Test func motionRejectsOldGeometryDuplicateSamplesAndRetiredDocuments() throws {
+    @Test func removingTheDocumentEndsAMotion() throws {
         let scroll = makeScrollView()
         scroll.setContentOffset(Point(x: 0, y: 200), animated: true)
-        let initial = try #require(scroll.presentationIntent)
-        #expect(initial.sample(progress: .nan) == nil)
-        let pending = try #require(initial.sample(progress: 0.5))
-        scroll.frame.size.height = 150
-        scroll.layoutIfNeeded()
-        #expect(!scroll.applyPresentation(pending))
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 0))
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 50_000_000))
+        let shown = scroll.contentOffset.y
+        #expect(shown > 0 && shown < 200)
+        scroll.documentView = nil
+        #expect(scroll.interactionPhase == .idle)
         #expect(scroll.contentOffset == .zero)
+        #expect(scroll.uiContext.movingScrollViews.isEmpty)
+    }
 
-        let resized = try #require(scroll.presentationIntent)
-        let valid = try #require(resized.sample(progress: 0.5))
-        #expect(scroll.applyPresentation(valid))
-        #expect(!scroll.applyPresentation(valid))
-        #expect(scroll.contentOffset.y == 100)
-        let latest = try #require(scroll.presentationIntent)
-        let old = try #require(latest.sample(progress: 0.25))
-        #expect(!scroll.applyPresentation(old))
-        let final = try #require(latest.sample(progress: 1))
-        let document = try #require(scroll.documentView)
-        document.removeFromSuperview()
-        scroll.documentView = document
-        #expect(!scroll.applyPresentation(final))
-        #expect(scroll.contentOffset.y == 100)
+    // MARK: - Past the edges
+
+    private func finger(
+        _ scroll: ScrollView, _ type: EventType, y: Double, at milliseconds: UInt64
+    ) {
+        _ = scroll.handleEvent(
+            Event(
+                type: type, location: Point(x: 50, y: y),
+                timestampNanoseconds: milliseconds * 1_000_000))
+    }
+
+    private func trackpad(
+        _ scroll: ScrollView, _ delta: Double, _ phase: ScrollPhase, at milliseconds: UInt64
+    ) -> EventHandling {
+        scroll.handleEvent(
+            Event(
+                type: .scrollWheel, timestampNanoseconds: milliseconds * 1_000_000,
+                scrollDeltaY: delta, scrollSource: .finger, scrollPhase: phase))
+    }
+
+    private func frame(_ scroll: ScrollView, at milliseconds: UInt64) {
+        _ = scroll.uiContext.advanceFrame(
+            FrameTime(targetPresentationNanoseconds: milliseconds * 1_000_000))
+    }
+
+    @Test func aFingerPullsContentPastItsEdgeAndItReturns() {
+        let scroll = makeScrollView()
+        var reported: [Double] = []
+        scroll.onScroll = { [unowned scroll] _ in reported.append(scroll.overscroll.y) }
+        finger(scroll, .touchDown, y: 10, at: 1_000)
+        finger(scroll, .touchMoved, y: 21, at: 1_016)
+        #expect(scroll.overscroll == .zero)
+        finger(scroll, .touchMoved, y: 61, at: 1_032)
+        // 40 points of finger, by UIScrollView's rule for a 100 point view.
+        #expect(abs(scroll.contentOffset.y + 100 * (1 - 1 / (0.55 * 40 / 100 + 1))) < 0.001)
+        #expect(scroll.overscroll.y == scroll.contentOffset.y)
+
+        finger(scroll, .touchUp, y: 61, at: 1_300)
+        #expect(scroll.interactionPhase == .decelerating)
+        #expect(scroll.restingTarget == .zero)
+        frame(scroll, at: 1_350)
+        #expect(scroll.overscroll.y < 0)
+        frame(scroll, at: 3_000)
+        #expect(scroll.contentOffset == .zero)
+        #expect(scroll.interactionPhase == .idle)
+        #expect(reported.first! < 0 && reported.last == 0)
+    }
+
+    @Test func aWheelNeverLeavesTheEdges() {
+        let scroll = makeScrollView()
+        #expect(
+            scroll.handleEvent(Event(type: .scrollWheel, scrollDeltaY: -3)) == .notHandled)
+        #expect(scroll.contentOffset == .zero)
+    }
+
+    @Test func elasticityDecidesWhetherContentLeavesItsEdges() {
+        let rigid = makeScrollView()
+        rigid.verticalScrollElasticity = .never
+        _ = trackpad(rigid, -40, .changed, at: 1_000)
+        #expect(rigid.contentOffset == .zero)
+
+        let short = makeScrollView(content: Size(width: 100, height: 40))
+        #expect(trackpad(short, -40, .changed, at: 1_000) == .notHandled)
+        #expect(short.contentOffset == .zero)
+        _ = trackpad(short, 0, .ended, at: 1_010)
+        short.verticalScrollElasticity = .always
+        #expect(trackpad(short, -40, .changed, at: 1_100) == .handled)
+        #expect(short.overscroll.y < 0)
+        #expect(short.overscroll.x == 0)
+    }
+
+    @Test func disablingScrollingPutsPulledContentBack() {
+        let scroll = makeScrollView()
+        _ = trackpad(scroll, -100, .changed, at: 1_000)
+        #expect(scroll.overscroll.y < 0)
+        scroll.isScrollEnabled = false
+        #expect(scroll.contentOffset == .zero)
+        #expect(scroll.interactionPhase == .idle)
+    }
+
+    @Test func layoutLeavesPulledContentWhereItIs() {
+        let scroll = makeScrollView()
+        _ = trackpad(scroll, -100, .changed, at: 1_000)
+        let pulled = scroll.contentOffset.y
+        scroll.documentView?.frame.size.height = 600
+        scroll.setNeedsLayout()
+        scroll.layoutIfNeeded()
+        #expect(abs(scroll.contentOffset.y - pulled) < 0.001)
+    }
+
+    @Test func aReleaseWithReducedMotionIsBackAtOnce() {
+        let scroll = makeScrollView()
+        let environment = scroll.uiContext.environment
+        scroll.uiContext.updateEnvironment(environment.replacing(reducesMotion: true))
+        defer { scroll.uiContext.updateEnvironment(environment) }
+        _ = trackpad(scroll, -100, .changed, at: 1_000)
+        #expect(scroll.overscroll.y < 0)
+        _ = trackpad(scroll, 0, .ended, at: 1_010)
+        #expect(scroll.contentOffset == .zero)
+        #expect(scroll.interactionPhase == .idle)
+    }
+
+    @Test func platformMomentumBouncesFromAnEdge() {
+        let scroll = makeScrollView(content: Size(width: 100, height: 2_000))
+        scroll.contentOffset.y = 40
+        func momentum(_ delta: Double, _ phase: ScrollPhase, at time: UInt64) {
+            _ = scroll.handleEvent(
+                Event(
+                    type: .scrollWheel, timestampNanoseconds: time * 1_000_000,
+                    scrollDeltaY: delta, scrollSource: .finger, scrollMomentumPhase: phase,
+                    deliversScrollMomentum: true))
+        }
+        momentum(-16, .began, at: 1_000)
+        momentum(-16, .changed, at: 1_008)
+        momentum(-16, .changed, at: 1_016)
+        #expect(scroll.contentOffset.y == 0)
+        frame(scroll, at: 1_050)
+        let out = scroll.overscroll.y
+        #expect(out < -5)
+        // The rest of the platform's momentum changes nothing about it.
+        momentum(-16, .changed, at: 1_052)
+        #expect(scroll.overscroll.y == out)
+        momentum(0, .ended, at: 1_060)
+        frame(scroll, at: 3_000)
+        #expect(scroll.contentOffset == .zero)
+        #expect(scroll.interactionPhase == .idle)
+    }
+
+    /// A gesture belongs to one scroll view from its first movement on.
+    @Test func aGestureAtTheEndOfAnInnerViewScrollsTheOuterOne() {
+        let outer = ScrollView()
+        outer.frame = Rect(x: 0, y: 0, width: 100, height: 100)
+        let document = View()
+        document.frame = Rect(x: 0, y: 0, width: 100, height: 400)
+        let inner = ScrollView()
+        inner.frame = Rect(x: 0, y: 0, width: 100, height: 80)
+        let content = View()
+        content.frame = Rect(x: 0, y: 0, width: 100, height: 200)
+        inner.documentView = content
+        document.addSubview(inner)
+        outer.documentView = document
+        outer.layoutIfNeeded()
+        inner.layoutIfNeeded()
+
+        inner.contentOffset = inner.maximumOffset
+        #expect(trackpad(inner, 10, .began, at: 1_000) == .notHandled)
+        #expect(trackpad(inner, -5, .changed, at: 1_008) == .notHandled, "the same gesture")
+        #expect(inner.contentOffset == inner.maximumOffset)
+
+        // The outer view cannot go up either, so the inner one stretches.
+        inner.contentOffset = .zero
+        #expect(trackpad(inner, -10, .began, at: 2_000) == .handled)
+        #expect(inner.overscroll.y < 0)
+    }
+
+    @Test func aMotionAfterAnIdleTimeStartsFromItsFirstFrame() {
+        let scroll = makeScrollView()
+        frame(scroll, at: 1_000)
+        scroll.setContentOffset(Point(x: 0, y: 200), animated: true)
+        frame(scroll, at: 9_000)
+        #expect(scroll.contentOffset.y == 0)
+        frame(scroll, at: 9_050)
+        #expect(scroll.contentOffset.y > 0 && scroll.contentOffset.y < 200)
+    }
+
+    @Test func aReleaseGoesOnFromTheLastFrameWithoutALeap() {
+        let scroll = makeScrollView(content: Size(width: 100, height: 20_000))
+        // Frames reach the screen 30 ms after the fingers they show.
+        for step in 0..<8 as Range<UInt64> {
+            _ = trackpad(scroll, 24, .changed, at: 1_000 + step * 8)
+            frame(scroll, at: 1_030 + step * 8)
+        }
+        let before = scroll.contentOffset.y
+        _ = trackpad(scroll, 0, .ended, at: 1_057)
+        frame(scroll, at: 1_094)
+        let moved = scroll.contentOffset.y - before
+        #expect(moved > 15 && moved < 25, "one frame's worth, as before the lift")
+    }
+
+    @Test func movingTheContentEndsAGlide() {
+        let scroll = makeScrollView(content: Size(width: 100, height: 20_000))
+        for step in 0..<5 as Range<UInt64> {
+            _ = trackpad(scroll, 24, .changed, at: 1_000 + step * 8)
+        }
+        _ = trackpad(scroll, 0, .ended, at: 1_033)
+        #expect(scroll.interactionPhase == .decelerating)
+        scroll.contentOffset = Point(x: 0, y: 5_000)
+        #expect(scroll.interactionPhase == .idle)
+        frame(scroll, at: 1_200)
+        #expect(scroll.contentOffset.y == 5_000)
     }
 
     @Test func anAnimatedMoveReportsItsPhaseAndTarget() {
@@ -600,24 +784,28 @@ import Testing
             Event(type: .pointerDown, location: Point(x: 50, y: 90), timestampNanoseconds: 0))
         _ = scroll.handleEvent(
             Event(
-                type: .pointerDragged, location: Point(x: 50, y: 20),
+                type: .pointerDragged, location: Point(x: 50, y: 78),
+                timestampNanoseconds: 900_000_000))
+        _ = scroll.handleEvent(
+            Event(
+                type: .pointerDragged, location: Point(x: 50, y: 8),
                 timestampNanoseconds: 1_000_000_000))
         _ = scroll.handleEvent(
             Event(
-                type: .pointerUp, location: Point(x: 50, y: 20),
+                type: .pointerUp, location: Point(x: 50, y: 8),
                 timestampNanoseconds: 2_000_000_000))
         #expect(scroll.contentOffset.y == 70)
         #expect(scroll.restingTarget == Point(x: 0, y: 100))
 
-        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 0))
-        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_000_000_000))
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 2_000_000_000))
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 3_000_000_000))
         #expect(scroll.contentOffset.y == 100)
         #expect(phases == [.dragging, .decelerating, .idle])
     }
 
     /// A drag that begins on a view that captures presses becomes a scroll
     /// once it travels: the view's press is cancelled and the content moves
-    /// with the pointer from where the drag began.
+    /// with the pointer from where the scroll took over.
     @Test func aDragThatBeginsOnACapturingViewBecomesAScroll() {
         let scroll = ScrollView()
         scroll.frame = Rect(x: 0, y: 0, width: 100, height: 100)
@@ -644,14 +832,14 @@ import Testing
         _ = scene.dispatchEvent(
             Event(type: .pointerDragged, location: Point(x: 50, y: 30), button: .left))
         #expect(row.events == [.pointerDown, .pointerDragged, .pointerCancelled])
-        #expect(scroll.contentOffset.y == 30)
+        #expect(scroll.contentOffset.y == 0)
         #expect(scroll.interactionPhase == .dragging)
 
         _ = scene.dispatchEvent(
             Event(type: .pointerDragged, location: Point(x: 50, y: 20), button: .left))
         _ = scene.dispatchEvent(
             Event(type: .pointerUp, location: Point(x: 50, y: 20), button: .left))
-        #expect(scroll.contentOffset.y == 40)
+        #expect(scroll.contentOffset.y == 10)
         #expect(row.events.last == .pointerCancelled, "the row saw nothing after it")
     }
 
@@ -719,31 +907,19 @@ private final class PressRecordingView: View {
         return (list, { built })
     }
 
-    @Test func motionUsesPreparedRowsAndExpiresOnSnapshotOrAttachmentChange() throws {
+    @Test func aMotionShowsPreparedRowsAndEndsWithItsList() {
         let (list, built) = makeList(rows: 10_000)
         let parent = View()
         parent.addSubview(list)
         let target = Point(x: 0, y: 2_000)
-        #expect(list.prepareAhead())
         list.setContentOffset(target, animated: true)
-        let initial = try #require(list.presentationIntent)
-        #expect(initial.sample(progress: 0.01)?.sample == .covered(Point(x: 0, y: 20)))
-        let pending = try #require(initial.sample(progress: 1))
-        #expect(pending.sample == .requiresPreparation(target))
         #expect(list.rowView(at: 100) == nil)
-        list.applySnapshot(try CollectionSnapshot(ids: Array((0..<10_000).reversed())))
-        #expect(!list.applyPresentation(pending))
-
-        list.setContentOffset(.zero, animated: false)
-        list.setContentOffset(target, animated: true)
-        let retiring = try #require(list.presentationIntent?.sample(progress: 1))
         list.removeFromSuperview()
         #expect(list.interactionPhase == .idle)
         #expect(list.restingTarget == nil)
+
         parent.addSubview(list)
         list.setContentOffset(target, animated: true)
-        #expect(!list.applyPresentation(retiring))
-        #expect(list.contentOffset == .zero)
         var sawPreparedRows = false
         list.onScroll = { [weak list] offset in
             if offset == target { sawPreparedRows = list?.rowView(at: 100) != nil }
@@ -752,6 +928,30 @@ private final class PressRecordingView: View {
         _ = list.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_000_000_000))
         #expect(sawPreparedRows)
         #expect(built() < 60)
+    }
+
+    /// Rows that arrive above keep the content and its motion where they are.
+    @Test func rowsInsertedAboveCarryAGlideAlong() throws {
+        let (list, _) = makeList(rows: 1_000)
+        list.contentOffset.y = 4_000
+        for step in 0..<5 as Range<UInt64> {
+            _ = list.handleEvent(
+                Event(
+                    type: .scrollWheel, timestampNanoseconds: 1_000_000_000 + step * 8_000_000,
+                    scrollDeltaY: 16, scrollSource: .finger, scrollPhase: .changed))
+        }
+        _ = list.handleEvent(
+            Event(
+                type: .scrollWheel, timestampNanoseconds: 1_033_000_000, scrollSource: .finger,
+                scrollPhase: .ended))
+        _ = list.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_050_000_000))
+        let shown = list.contentOffset.y
+        let target = try #require(list.restingTarget).y
+        list.applySnapshot(try CollectionSnapshot(ids: Array(-50..<1_000)))
+        list.layoutIfNeeded()
+        #expect(abs(list.contentOffset.y - shown - 1_000) < 0.001)
+        #expect(list.interactionPhase == .decelerating)
+        #expect(abs(try #require(list.restingTarget).y - target - 1_000) < 0.001)
     }
 
     /// The point of the class: ten thousand rows, a handful of views.
