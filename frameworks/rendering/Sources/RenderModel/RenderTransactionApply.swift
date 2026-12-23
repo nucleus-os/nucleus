@@ -165,6 +165,7 @@ package struct Transaction: Sendable {
     package var propertyUpdates: [LayerPropertyUpdate] = []
     package var animationsAdded: [AnimationRecord] = []
     package var animationsRemoved: [AnimationRemoval] = []
+    package var linkChanges: [PropertyLinkChange] = []
     /// Completion token fired once every animation created by this transaction
     /// finishes. `0` = none.
     package var completionToken: UInt64 = 0
@@ -175,7 +176,7 @@ package struct Transaction: Sendable {
     package var isEmpty: Bool {
         created.isEmpty && inserted.isEmpty && removed.isEmpty && detached.isEmpty
             && propertyUpdates.isEmpty && animationsAdded.isEmpty && animationsRemoved.isEmpty
-            && completionToken == 0
+            && linkChanges.isEmpty && completionToken == 0
     }
 }
 
@@ -188,6 +189,7 @@ package enum TransactionApplier: Sendable {
         case insertion(nodeID: UInt64, parentID: UInt64, reason: LayerTreeError)
         case propertyUpdateMissingLayer(nodeID: UInt64)
         case invalidTopology(nodeID: UInt64)
+        case link(PropertyLinkError)
     }
 
     /// Per-commit work counters used by retained-tree benchmarks.
@@ -273,11 +275,52 @@ package enum TransactionApplier: Sendable {
         do {
             let removals = Set(txn.removed.lazy.map(\.nodeId))
             try validate(txn, removing: removals, against: tree, diagnostics: &diagnostics)
+            let links = try links(after: txn, in: tree)
             applyValidated(
                 txn, removing: removals, to: &tree, diagnostics: &diagnostics, onRemove: onRemove)
+            apply(links, after: txn, to: &tree)
             return .success(())
         } catch let error {
             return .failure(error)
+        }
+    }
+
+    /// The links as the transaction leaves them, or nil when it changes none.
+    private static func links(
+        after txn: Transaction, in tree: LayerTree
+    ) throws(ApplyError) -> PropertyLinkGraph? {
+        guard !txn.linkChanges.isEmpty else { return nil }
+        let created = Set(txn.created.lazy.map(\.nodeId))
+        for change in txn.linkChanges where change.link != nil {
+            let layer = change.target.layer
+            guard created.contains(layer) || tree.layers.contains(layer) else {
+                throw .link(.missingLayer)
+            }
+        }
+        do {
+            return try tree.links.applying(txn.linkChanges)
+        } catch {
+            throw .link(error)
+        }
+    }
+
+    /// Bring every follower up to date with what the transaction changed.
+    private static func apply(
+        _ links: PropertyLinkGraph?, after txn: Transaction, to tree: inout LayerTree
+    ) {
+        if let links {
+            tree.links = links
+            for change in txn.linkChanges where change.link == nil {
+                tree.unlink(change.target)
+            }
+        }
+        // A layer made and removed between two publications leaves no change
+        // behind, so what followed it is found by looking at every link.
+        if links == nil && txn.removed.isEmpty {
+            tree.resolveLinks(touching: tree.layers.changed)
+        } else {
+            tree.links = tree.links.keeping(tree.layers.contains)
+            tree.resolveLinks()
         }
     }
 

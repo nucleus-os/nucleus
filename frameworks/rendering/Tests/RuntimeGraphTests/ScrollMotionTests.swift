@@ -10,7 +10,8 @@ import Testing
 /// further than what the UI has prepared.
 @MainActor
 @Suite struct ScrollMotionTests {
-    /// The offset of the scrolled layer, and where the moving thumb lies.
+    /// The offset of the scrolled layer, and where the thumb that follows it
+    /// lies.
     private func shown(_ scene: RenderSnapshot, at time: UInt64) throws -> (
         offset: Float, thumb: Float?
     ) {
@@ -18,9 +19,7 @@ import Testing
         let layers = sample.tree.layers.keys.compactMap { sample.tree.get($0) }
         // Past the top it is negative, while layers that never scroll have 0.
         let offset = layers.map { $0.effectiveScrollOffset().y }.max { abs($0) < abs($1) } ?? 0
-        let thumb = layers.first { layer in
-            layer.animations.contains { $0.keyPath == .positionY }
-        }
+        let thumb = layers.first { $0.presentation.linked[.positionY] != nil }
         return (offset, thumb?.effectivePosition().y)
     }
 
@@ -45,10 +44,9 @@ import Testing
         for step in 2...45 as ClosedRange<UInt64> {
             let now = try shown(begun, at: ScrollStage.ms(step * 16))
             #expect(now.offset >= last)
-            if let thumb = now.thumb {
-                #expect(thumb >= lastThumb)
-                lastThumb = thumb
-            }
+            let thumb = try #require(now.thumb)
+            #expect(thumb >= lastThumb)
+            lastThumb = thumb
             last = now.offset
         }
         #expect(last == 2000)

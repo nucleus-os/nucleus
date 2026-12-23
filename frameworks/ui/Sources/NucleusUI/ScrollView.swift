@@ -269,7 +269,6 @@ open class ScrollView: View {
         var axis: ScrollAxis
         var began: UInt64
         var content: ScrollTrack
-        var thumb: ScrollTrack?
     }
     private var indicatorFadeGeneration: UInt64 = 0
     /// The last movement of the offset, whose sign decides which side is
@@ -1356,14 +1355,10 @@ open class ScrollView: View {
                 source = .path(path)
                 start = began
             }
-            let content = ScrollTrack(source: source, prepared: preparedOffsets(axis))
-            let knots = thumbKnots(axis)
             axes.append(
                 PresentedAxis(
-                    axis: axis, began: start, content: content,
-                    thumb: knots.isEmpty
-                        ? nil
-                        : ScrollTrack(source: source, prepared: content.prepared, knots: knots)))
+                    axis: axis, began: start,
+                    content: ScrollTrack(source: source, prepared: preparedOffsets(axis))))
         }
         if let session {
             let prepared = (x: preparedOffsets(.horizontal), y: preparedOffsets(.vertical))
@@ -1391,9 +1386,6 @@ open class ScrollView: View {
             clipView.presentScroll(
                 axis.axis == .vertical ? .scrollOffsetY : .scrollOffsetX, along: axis.content,
                 began: axis.began, id: motionID)
-            if let thumb = axis.thumb {
-                indicator(axis.axis).presentThumb(along: thumb, began: axis.began, id: motionID)
-            }
         }
     }
 
@@ -1401,20 +1393,14 @@ open class ScrollView: View {
         guard let presented else { return }
         self.presented = nil
         for axis in presented.axes {
-            let kept = next?.axes.first { $0.axis == axis.axis }
-            if kept == nil {
+            if next?.axes.contains(where: { $0.axis == axis.axis }) != true {
                 clipView.endMotion(axis.axis == .vertical ? .scrollOffsetY : .scrollOffsetX)
             }
-            if axis.thumb != nil, kept?.thumb == nil { indicator(axis.axis).endThumbMotion() }
         }
     }
 
-    private func indicator(_ axis: ScrollAxis) -> ScrollIndicator {
-        axis == .vertical ? verticalScrollIndicator : horizontalScrollIndicator
-    }
-
     /// Where the thumb of `axis` lies in its indicator, by offset.
-    private func thumbKnots(_ axis: ScrollAxis) -> [ScrollTrack.Knot] {
+    private func thumbKnots(_ axis: ScrollAxis) -> [PropertyExpression.Knot] {
         let limits = limits(of: axis)
         guard let resting = indicatorRect(axis: axis, at: limits.low) else { return [] }
         let length = axis == .vertical ? resting.size.height : resting.size.width
@@ -1422,11 +1408,11 @@ open class ScrollView: View {
         let origin =
             axis == .vertical
             ? verticalScrollIndicator.frame.origin.y : horizontalScrollIndicator.frame.origin.x
-        return [limits.low, limits.high, limits.high + shrinks].compactMap { offset in
+        let ends = [limits.low, limits.high] + (shrinks > 0 ? [limits.high + shrinks] : [])
+        return ends.compactMap { offset in
             indicatorRect(axis: axis, at: offset).map { rect in
-                ScrollTrack.Knot(
-                    offset: offset,
-                    value: (axis == .vertical ? rect.origin.y : rect.origin.x) - origin)
+                PropertyExpression.Knot(
+                    offset, (axis == .vertical ? rect.origin.y : rect.origin.x) - origin)
             }
         }
     }
@@ -1515,6 +1501,8 @@ open class ScrollView: View {
         } else {
             horizontalScrollIndicator.setThumbRect(.zero)
         }
+        verticalScrollIndicator.followScroll(of: clipView, thumbKnots(.vertical))
+        horizontalScrollIndicator.followScroll(of: clipView, thumbKnots(.horizontal))
         updateIndicatorVisibility()
     }
 

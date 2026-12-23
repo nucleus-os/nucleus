@@ -42,14 +42,15 @@ public final class ScrollIndicator: View, ~Sendable {
         thumb.frame = rect
     }
 
-    /// Move the thumb with a scroll the renderer presents between UI frames.
-    func presentThumb(along track: ScrollTrack, began: UInt64, id: UInt64) {
-        thumb.presentScroll(
-            axis == .vertical ? .positionY : .positionX, along: track, began: began, id: id)
-    }
-
-    func endThumbMotion() {
-        thumb.endMotion(axis == .vertical ? .positionY : .positionX)
+    /// Keep the thumb where `knots` puts it by the offset `content` shows, in
+    /// every frame, also between UI frames.
+    func followScroll(of content: View, _ knots: [PropertyExpression.Knot]) {
+        let isVertical = axis == .vertical
+        let property: LinkedProperty = isVertical ? .positionY : .positionX
+        guard !knots.isEmpty else { return thumb.unlink(property) }
+        thumb.link(
+            property, to: .input().interpolated(knots),
+            following: [(content, isVertical ? .scrollOffsetY : .scrollOffsetX)])
     }
 
     /// Dragging the thumb scrolls by itself.

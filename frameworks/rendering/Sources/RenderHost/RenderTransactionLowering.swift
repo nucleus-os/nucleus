@@ -71,6 +71,11 @@ package enum RenderTransactionLowering {
                     keyPath: keyPath
                 ))
         }
+        for change in batch.linkChanges {
+            txn.linkChanges.append(
+                RenderModel.PropertyLinkChange(
+                    layer: change.layer.rawValue, property: change.property, link: change.link))
+        }
         return txn
     }
 

@@ -30,7 +30,7 @@ var frameworkModules = []Module{
 	{Name: "PresentationBackendContractTestSupport", Domain: "validation", Kind: Library, Path: "frameworks/presentation/Tests/Support/PresentationBackendContractTestSupport"},
 	{Name: "RenderHostTests", Domain: "validation", Kind: TestSuite, Path: "frameworks/rendering/Tests/RenderHostTests", Imports: Imports("RenderHost", "Layers", "RenderModel", "NucleusComposition", "NucleusGraphics")},
 	{Name: "RuntimeGraphTests", Domain: "validation", Kind: TestSuite, Path: "frameworks/rendering/Tests/RuntimeGraphTests", Imports: Imports("NucleusAnimation", "AppHostBundle", "ResourceTestSupport", "RenderHost", "RenderModel", "Layers", "NucleusUI", "NucleusGraphics", "NucleusGeometry")},
-	{Name: "RenderModelTests", Domain: "validation", Kind: TestSuite, Path: "frameworks/rendering/Tests/RenderModelTests", Imports: Imports("RenderModel", "NucleusGraphics")},
+	{Name: "RenderModelTests", Domain: "validation", Kind: TestSuite, Path: "frameworks/rendering/Tests/RenderModelTests", Imports: Imports("RenderModel", "NucleusAnimation", "NucleusGraphics")},
 	{Name: "RetainedSceneTestSupport", Domain: "validation", Kind: Library, Path: "frameworks/ui/Tests/Support/RetainedSceneTestSupport", Imports: Imports("NucleusUI")},
 	{Name: "HostProjectionTestSupport", Domain: "validation", Kind: Library, Path: "frameworks/ui/Tests/Support/HostProjectionTestSupport"},
 	{Name: "ResourceTestSupport", Domain: "validation", Kind: Library, Path: "frameworks/ui/Tests/Support/ResourceTestSupport", Imports: Imports("NucleusUI")},

@@ -29,6 +29,7 @@ package struct RenderSnapshot: Sendable {
                 _ = node.evaluateAnimations(at: Double(time) / 1_000_000_000, events: &events)
             }
         }
+        copy.resolveLinks(touching: tree.layers.animated)
         return RenderSnapshot(
             lease: lease, source: Source(), revision: revision,
             baseRevision: nil, presentationNs: time, tree: copy, changed: changed, damage: damage,
@@ -215,6 +216,9 @@ package final class RetainedTreeStore {
                 node.damage.flags.property = true
             }
         }
+        if !txn.animationsAdded.isEmpty || !txn.animationsRemoved.isEmpty {
+            tree.resolveLinks(touching: tree.layers.changed)
+        }
         animationEvents.append(contentsOf: lifecycleEvents)
         processAnimationLifecycle(lifecycleEvents)
         if txn.completionToken != 0,
@@ -317,7 +321,8 @@ package final class RetainedTreeStore {
         var animated = false
         let firstNewEvent = animationEvents.count
         // Completion can remove the current ID from the active set.
-        for index in tree.layers.animated.sorted() {
+        let evaluated = tree.layers.animated
+        for index in evaluated.sorted() {
             tree.layers.update(index) { node in
                 let active = node.evaluateAnimations(
                     at: presentTimeS, events: &animationEvents)
@@ -328,6 +333,7 @@ package final class RetainedTreeStore {
                 if active { anyActive = true }
             }
         }
+        tree.resolveLinks(touching: evaluated)
         processAnimationLifecycle(animationEvents[firstNewEvent...])
         // Every evaluation that animated a layer presents new values, the one
         // that completes an animation included, so every output must draw it.
@@ -355,6 +361,7 @@ package final class RetainedTreeStore {
             if seedStartValue && !replaced { node.seedAnimationStartValue(record) }
             node.damage.flags.property = true
         }
+        tree.resolveLinks(touching: [layerId])
         processAnimationLifecycle(animationEvents[firstNewEvent...])
         revision &+= 1
         presentDirty = true

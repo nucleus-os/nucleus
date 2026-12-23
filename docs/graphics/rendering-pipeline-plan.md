@@ -1,6 +1,7 @@
 # Rendering pipeline
 
-Status: active. Phases 1 through 6 are complete, and Phase 7 is decided. The owners this plan
+Status: active. Phases 1 through 6 are complete, Phase 7 is decided, and Phase 8
+has its scroll motion and presentation graph. The owners this plan
 builds on are in place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
@@ -546,13 +547,13 @@ the GPU owner.
 
 Delivers item 6 of the invariant for animation and scrolling.
 
-Compile presentation relationships into a typed acyclic graph of bounded
-interpolation, arithmetic, clamps, springs and mappings from scroll or
-transition progress to transforms, opacity, geometry, clips and material
-parameters. Reject cycles, invalid values and excess work at publication.
-Evaluate changed dependencies once per target. Callbacks, layout, reflow,
-gesture recognition and semantic changes stay with their owners. Reduced
-motion resolves the graph and its obligations together.
+The presentation graph is implemented: properties follow others through
+bounded expressions, by the [runtime architecture's rules](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+A spring that others follow is an ordinary animation of what they follow, and
+a clip follows its layer's linked size. [`PropertyLinkTests`](../../frameworks/rendering/Tests/RenderModelTests/PropertyLinkTests.swift)
+covers chains, cycles, bounds, removal, replacement and displays with their own
+times. The scroll indicators use it. What remains is input that hits what is
+shown, bounded completions, and the gate's dock, notification and panel cases.
 
 - **Animation is intent.** The snapshot carries property, endpoints,
   curve or spring and begin time. Preparation evaluates it at the target.

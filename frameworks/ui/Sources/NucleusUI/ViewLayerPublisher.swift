@@ -40,6 +40,8 @@ package final class ViewLayerPublisher: ~Sendable {
     var paintCache: [PaintCacheKey: [PaintCacheEntry]] = [:]
     var retainedPaintRegistrationCountStorage = 0
     var publishedRootViewIDs: [ViewID] = []
+    /// The links the renderer holds, by the view that follows.
+    var linkedViews: [ViewID: PublishedLinks] = [:]
     var hiddenVisualLayerCount = 0
     package private(set) var lastMetrics = ViewPublicationMetrics()
 
@@ -267,6 +269,7 @@ package final class ViewLayerPublisher: ~Sendable {
         guard rootCreated, let rootLayer else {
             visualLayers.removeAll()
             placementLayers.removeAll()
+            linkedViews.removeAll()
             paintCache.removeAll()
             retainedPaintRegistrationCountStorage = 0
             publishedRootViewIDs.removeAll()
@@ -292,6 +295,7 @@ package final class ViewLayerPublisher: ~Sendable {
             applyAcceptedMutations(transaction.mutations)
             visualLayers.removeAll()
             placementLayers.removeAll()
+            linkedViews.removeAll()
             paintCache.removeAll()
             retainedPaintRegistrationCountStorage = 0
             self.rootLayer = nil
@@ -610,6 +614,14 @@ package final class ViewLayerPublisher: ~Sendable {
                 didMutate = true
             }
 
+            let mutationCount = transaction.mutations.count
+            let links = publishLinks(
+                snapshots: snapshots,
+                layersChanged: !newLayerIDs.isEmpty || !removedViewIDs.isEmpty,
+                cacheDelta: cacheDelta,
+                transaction: &transaction)
+            if transaction.mutations.count != mutationCount { didMutate = true }
+
             metrics.cacheUpserts = UInt64(
                 cacheDelta.visualUpserts.count + cacheDelta.placementUpserts.count
                     + cacheDelta.traversalUpdates.keys.count {
@@ -628,6 +640,7 @@ package final class ViewLayerPublisher: ~Sendable {
             guard didMutate else {
                 transaction.abort()
                 apply(cacheDelta: &cacheDelta)
+                linkedViews = links
                 for handle in transactionCompletionHandles {
                     handle.resolve(.completed)
                 }
@@ -642,6 +655,7 @@ package final class ViewLayerPublisher: ~Sendable {
             metrics.commits &+= 1
             applyAcceptedMutations(transaction.mutations)
             apply(cacheDelta: &cacheDelta)
+            linkedViews = links
             rootCreated = true
             rootAttached = true
             rootParentID = rootParent?.id

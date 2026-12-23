@@ -149,19 +149,9 @@ package struct ScrollPath: Equatable, Sendable {
     }
 }
 
-/// A scroll in motion as the renderer shows it between UI frames: a path, how
-/// much of it has content to show, and what the animated property makes of it.
+/// A scroll in motion as the renderer shows it between UI frames: a path, and
+/// how much of it has content to show.
 package struct ScrollTrack: Equatable, Sendable {
-    /// One corner of a piecewise linear function of the scroll offset.
-    package struct Knot: Equatable, Sendable {
-        package var offset: Double
-        package var value: Double
-        package init(offset: Double, value: Double) {
-            self.offset = offset
-            self.value = value
-        }
-    }
-
     /// What says where the content is.
     package enum Source: Equatable, Sendable {
         case path(ScrollPath)
@@ -187,18 +177,14 @@ package struct ScrollTrack: Equatable, Sendable {
     /// The offsets whose content is prepared. The content holds at the last
     /// one until the UI has prepared more.
     package var prepared: ClosedRange<Double>
-    /// The property's value by offset, in ascending order, for a property
-    /// that follows the scroll. Empty for the offset itself.
-    package var knots: [Knot]
 
-    package init(path: ScrollPath, prepared: ClosedRange<Double>, knots: [Knot] = []) {
-        self.init(source: .path(path), prepared: prepared, knots: knots)
+    package init(path: ScrollPath, prepared: ClosedRange<Double>) {
+        self.init(source: .path(path), prepared: prepared)
     }
 
-    package init(source: Source, prepared: ClosedRange<Double>, knots: [Knot] = []) {
+    package init(source: Source, prepared: ClosedRange<Double>) {
         self.source = source
         self.prepared = prepared
-        self.knots = knots
     }
 
     /// Seconds from the beginning until the content rests: infinite while
@@ -222,17 +208,5 @@ package struct ScrollTrack: Equatable, Sendable {
                     at: UInt64((max(0, elapsed) * 1_000_000_000).rounded()), shift: shift)
             }
         return min(max(offset, prepared.lowerBound), prepared.upperBound)
-    }
-
-    package func value(at elapsed: Double) -> Double {
-        let offset = offset(at: elapsed)
-        guard let first = knots.first, let last = knots.last else { return offset }
-        guard offset > first.offset else { return first.value }
-        guard offset < last.offset, let next = knots.firstIndex(where: { $0.offset > offset })
-        else { return last.value }
-        let low = knots[next - 1]
-        let high = knots[next]
-        return low.value
-            + (high.value - low.value) * (offset - low.offset) / (high.offset - low.offset)
     }
 }

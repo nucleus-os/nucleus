@@ -253,8 +253,9 @@ inserted or measured above the visible ones carry it along. A trackpad gesture
 that begins at a limit belongs to the nearest ancestor that can scroll, for as
 long as it lasts.
 
-Each UI frame of a motion publishes its path: the offset and the indicator's
-thumb follow it from the engine's own begin time, up to the last prepared row.
+Each UI frame of a motion publishes its path. The offset follows it from the
+engine's own begin time, up to the last prepared row, and the indicator's
+thumb follows the offset.
 The renderer runs it by itself, so a busy UI stops neither the content nor its
 indicator before that limit, and content held there goes on from where it
 stopped. The UI sleeps meanwhile. It wakes to prepare more rows, at the end,

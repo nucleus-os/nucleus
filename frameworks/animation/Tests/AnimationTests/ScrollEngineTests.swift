@@ -185,12 +185,7 @@ import Testing
         let engine = released(limits, from: 1_000, velocity: 2_500)
         let path = try #require(engine.path).path
         let track = ScrollTrack(path: path, prepared: -Double.infinity...1_200)
-        #expect(track.value(at: 0) == 1_000)
-        #expect(track.value(at: 5) == 1_200)
-        let thumb = ScrollTrack(
-            path: path, prepared: -Double.infinity...Double.infinity,
-            knots: [.init(offset: 0, value: 2), .init(offset: 4_000, value: 402)])
-        #expect(abs(thumb.value(at: 0) - 102) < 1e-9)
-        #expect(abs(thumb.value(at: 9) - (2 + path.end / 10)) < 1e-9)
+        #expect(track.offset(at: 0) == 1_000)
+        #expect(track.offset(at: 5) == 1_200)
     }
 }

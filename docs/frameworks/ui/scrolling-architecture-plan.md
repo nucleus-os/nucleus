@@ -213,9 +213,9 @@ the platform delivers it to the stalled thread.
 
 ## Phase 1 — Hand glides to the renderer
 
-Implemented. A scroll view publishes its motion as animations of the clip's
-offset and the indicator's thumb, along the engine's own path, limited to
-prepared content. [`ScrollMotionTests`](../../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollMotionTests.swift)
+Implemented. A scroll view publishes its motion as an animation of the clip's
+offset along the engine's own path, limited to prepared content. The
+indicator's thumb follows the offset. [`ScrollMotionTests`](../../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollMotionTests.swift)
 stalls the UI and checks travel, the hold and an interruption.
 
 ## Phase 2 — Prepare content ahead
@@ -365,7 +365,8 @@ published. Every host now ticks for as long as its scene animates.
 Add floating subviews per axis, sticky section headers for lists, and
 effects that map the offset to a transform, opacity or material parameter.
 They use the rendering plan's [presentation graph](../../graphics/rendering-pipeline-plan.md#phase-8--animate-and-scroll-without-the-ui)
-and follow the session. The indicators become its first users.
+and follow the session. The graph is in place, and the indicators and a view's
+package-level `link(_:to:following:)` use it.
 
 **Gate.** Headers, indicators and a fading title match the offset in every
 frame through a stall, a bounce and a reversal.

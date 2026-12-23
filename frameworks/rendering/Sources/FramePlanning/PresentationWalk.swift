@@ -96,7 +96,7 @@ package enum PresentationWalk {
         let layerOpacity = layer.effectiveOpacity()
         // A layer is at rest while neither it nor anything containing it is
         // animating; only then does it align to the output's pixels.
-        let atRest = parentAtRest && layer.animations.isEmpty
+        let atRest = parentAtRest && !layer.isInMotion
         guard
             let input = lowerLayerInput(
                 layerId: layerId, layer: layer, parentMatrix: parentMatrix,
@@ -347,7 +347,7 @@ package enum PresentationWalk {
                 mask: attachment.mask,
                 tintRgba: tintComponents(attachment.tint, &plan),
                 tintBlend: attachment.tint.a,
-                alpha: attachment.opacity * input.combinedOpacity,
+                alpha: input.layer.effectiveMaterialOpacity() * input.combinedOpacity,
                 foregroundVariant: attachment.appearance == .dark ? .dark : .light))
     }
 

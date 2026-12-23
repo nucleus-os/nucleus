@@ -1,4 +1,5 @@
 internal import NucleusGeometry
+package import NucleusAnimation
 package import NucleusComposition
 internal import NucleusGraphics
 
@@ -247,6 +248,8 @@ package enum LayerMutation: Sendable, Equatable {
     case properties(layer: LayerID, LayerPropertyUpdate)
     case animationAdded(layer: LayerID, Animation)
     case animationRemoved(layer: LayerID, LayerAnimationKeyPath)
+    /// What a property follows from now on; nil means nothing.
+    case linkChanged(layer: LayerID, LinkedProperty, PropertyLink?)
 }
 
 extension LayerMutation {
@@ -256,7 +259,8 @@ extension LayerMutation {
             descriptor.initialContent.retainHandle()
         case .properties(_, let update):
             update.content?.retainHandle()
-        case .inserted, .removed, .detached, .animationAdded, .animationRemoved:
+        case .inserted, .removed, .detached, .animationAdded, .animationRemoved,
+            .linkChanged:
             break
         }
     }
@@ -267,7 +271,8 @@ extension LayerMutation {
             descriptor.initialContent.releaseHandle()
         case .properties(_, let update):
             update.content?.releaseHandle()
-        case .inserted, .removed, .detached, .animationAdded, .animationRemoved:
+        case .inserted, .removed, .detached, .animationAdded, .animationRemoved,
+            .linkChanged:
             break
         }
     }

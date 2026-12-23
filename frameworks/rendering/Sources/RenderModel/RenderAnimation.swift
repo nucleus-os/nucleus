@@ -482,7 +482,7 @@ package struct ScrollAnimation: Equatable, Sendable {
         self.track = track
     }
 
-    func value(atElapsed elapsed: Double) -> Float { Float(track.value(at: elapsed)) }
+    func value(atElapsed elapsed: Double) -> Float { Float(track.offset(at: elapsed)) }
 }
 
 /// Compound-frame counterpart of `BasicAnimation`. Mirrors

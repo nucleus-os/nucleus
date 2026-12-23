@@ -1,4 +1,5 @@
 package import Layers
+internal import NucleusAnimation
 public import NucleusGeometry
 public import NucleusComposition
 public import NucleusGraphics
@@ -61,6 +62,7 @@ open class View: Responder, Accessible, ~Sendable {
         var storedDropDestinationGeneration: UInt64 = 1
         var preparedContentRect: Rect?
         var animations: Animations?
+        var propertyLinks: [LinkedProperty: ViewPropertyLink] = [:]
         #if canImport(Observation)
         var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken] = [:]
         #endif
@@ -339,6 +341,11 @@ open class View: Responder, Accessible, ~Sendable {
     final var animations: Animations? {
         get { extras?.animations }
         set { if newValue != nil || extras != nil { activeExtras.animations = newValue } }
+    }
+    /// What the view's presented properties follow.
+    final var propertyLinks: [LinkedProperty: ViewPropertyLink] {
+        get { extras?.propertyLinks ?? [:] }
+        set { if !newValue.isEmpty || extras != nil { activeExtras.propertyLinks = newValue } }
     }
     var activeAnimations: Animations {
         if let animations { return animations }

@@ -136,6 +136,8 @@ package struct Layer: Sendable {
     /// In-flight animations driving this node's presentation overrides. Folded
     /// in by the producer feed and advanced each frame by `RetainedTreeStore.tick`
     package var animations: [AnimationRecord] = []
+    /// Whether an animation moves the layer itself, or what it follows.
+    package var isInMotion: Bool { !animations.isEmpty || presentation.linked.isMoving }
 
     package init(id: UInt64, kind: LayerKind) {
         self.id = id
@@ -168,7 +170,12 @@ package struct Layer: Sendable {
     }
 
     package func effectiveScrollOffset() -> Point2D {
-        presentation.override_?.scrollOffset ?? model.properties.scrollOffset
+        EffectiveLayer.scrollOffset(model: model.properties, presentation: presentation)
+    }
+
+    /// How strongly the layer's backdrop material covers what is behind it.
+    package func effectiveMaterialOpacity() -> Float {
+        presentation.linked[.materialOpacity] ?? backdropAttachment?.opacity ?? 1
     }
 
     package func effectiveOpacity() -> Float {
@@ -213,6 +220,8 @@ package struct LayerTree: Sendable {
     /// the target context here, while the compositor frame starts from
     /// `compositorContextId`.
     package var contextRoots: [ContextID: LayerOrder] = [:]
+    /// Which properties follow which.
+    package internal(set) var links = PropertyLinkGraph.empty
 
     package init() {}
 

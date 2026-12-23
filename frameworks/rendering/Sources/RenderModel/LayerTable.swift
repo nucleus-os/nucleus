@@ -168,6 +168,7 @@ package struct LayerTable: Sendable {
                     for layer in page.records {
                         layer.children.capture(in: storage, into: &children)
                         storage.buffer(layer.animations, into: &children)
+                        storage.buffer(layer.presentation.linked.entries, into: &children)
                         storage.buffer(
                             layer.presentation.backgroundEffectRegions.rects, into: &children)
                         storage.capture(layer.presentedContent(), into: &children)
@@ -205,6 +206,7 @@ package struct LayerTable: Sendable {
         return result
     }
 
+    func contains(_ id: UInt64) -> Bool { root.contains(id) }
     func index(forKey id: UInt64) -> UInt64? { root.contains(id) ? id : nil }
 
     package subscript(_ id: UInt64) -> Layer? {

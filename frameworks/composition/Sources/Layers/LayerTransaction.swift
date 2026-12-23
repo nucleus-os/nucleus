@@ -1,3 +1,4 @@
+package import NucleusAnimation
 internal import NucleusComposition
 internal import NucleusGraphics
 
@@ -15,6 +16,8 @@ package struct LayerTransactionBatch: Sendable {
     package var propertyUpdates: [(layer: LayerID, properties: LayerPropertyUpdate)]
     package var animationsAdded: [(layer: LayerID, animation: Animation)]
     package var animationsRemoved: [(layer: LayerID, keyPath: LayerAnimationKeyPath)]
+    /// What properties follow from now on, in order; nil means nothing.
+    package var linkChanges: [(layer: LayerID, property: LinkedProperty, link: PropertyLink?)]
 }
 
 @MainActor
@@ -238,6 +241,7 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
         var properties: [(layer: LayerID, properties: LayerPropertyUpdate)] = []
         var animationsAdded: [(layer: LayerID, animation: Animation)] = []
         var animationsRemoved: [(layer: LayerID, keyPath: LayerAnimationKeyPath)] = []
+        var linkChanges: [(layer: LayerID, property: LinkedProperty, link: PropertyLink?)] = []
 
         for mutation in mutations {
             switch mutation {
@@ -255,6 +259,8 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
                 animationsAdded.append((layer, animation))
             case .animationRemoved(let layer, let keyPath):
                 animationsRemoved.append((layer, keyPath))
+            case .linkChanged(let layer, let property, let link):
+                linkChanges.append((layer, property, link))
             }
         }
 
@@ -271,7 +277,8 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
             detached: detached,
             propertyUpdates: properties,
             animationsAdded: animationsAdded,
-            animationsRemoved: animationsRemoved
+            animationsRemoved: animationsRemoved,
+            linkChanges: linkChanges
         )
     }
 

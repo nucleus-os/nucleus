@@ -1569,6 +1569,19 @@ everything in the frame is sampled at that presentation's time.
   view is invisible asks for none until the view shows again.
   Input-to-presentation latency is measured from each event's timestamp to
   the presentation feedback of the frame that shows it.
+- **A property can follow others.** A link gives a layer's position, size,
+  opacity, corner radius, scroll offset, material opacity or a transform on
+  top of its own the value of a bounded expression over what other layers
+  present: arithmetic, minimum, maximum and piecewise linear mapping. The
+  expression has no state and reads no clock. A link lasts until it is
+  replaced, removed or its layer goes. It covers the layer's model and
+  animations and changes neither, and yields to them when a layer it follows
+  is gone. The store orders links so that each comes after those it follows,
+  and refuses a whole transaction that brings a cycle or an expression out of
+  bounds. Each display evaluates links after its animations, only those that
+  a changed layer reaches. A scroll indicator's thumb follows its content this
+  way. Whoever links a view gives it the same value, because hit testing and
+  semantics read the view.
 - **A window's motion is one animated value: its frame.** Layout changes
   are transactions applied at an output's latch once every client they
   resize has drawn, and the scene author springs the window's root frame

@@ -58,7 +58,7 @@ extension ViewLayerPublisher {
             case .removed(let layerID):
                 context.layers[layerID]?.detach()
                 context.layers.removeValue(forKey: layerID)
-            case .animationAdded, .animationRemoved:
+            case .animationAdded, .animationRemoved, .linkChanged:
                 break
             }
         }

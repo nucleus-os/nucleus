@@ -219,6 +219,7 @@ final class SnapshotStorage {
         for order in snapshot.tree.contextRoots.values {
             order.capture(in: self, into: &root.keys)
         }
+        buffer(snapshot.tree.links.entries, into: &root.keys)
         for array in snapshot.rootLayers.values { buffer(array, into: &root.keys) }
         for array in snapshot.rootContexts.values { buffer(array, into: &root.keys) }
         root.bytes =

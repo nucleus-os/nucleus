@@ -262,6 +262,8 @@ package struct BackgroundEffectRegions: Equatable, Sendable {
 /// `PresentationState`.
 package struct PresentationState: Equatable, Sendable {
     package var override_: PresentationOverride?
+    /// What the layer's links give it, above the override and the model.
+    package var linked = LinkedValues()
     package var readiness: PresentationReadiness = .noBacking
     /// Renderer-authoritative content mirrored from `model.content`.
     package var content: LayerContent = .none
@@ -288,9 +290,9 @@ package struct PresentationState: Equatable, Sendable {
 
 // MARK: - Effective accessors (presentation override → model fallback)
 
-/// The `effective*` precedence: each reads
-/// the presentation override (set by an in-flight animation) before falling
-/// back to the model.
+/// The `effective*` precedence: each reads what a link gives the property,
+/// then the presentation override (set by an in-flight animation), then the
+/// model.
 package enum EffectiveLayer: Sendable {
     /// The presented value of the `transform` property, without the effect
     /// components composed on top of it.
@@ -299,25 +301,32 @@ package enum EffectiveLayer: Sendable {
         return model.transform
     }
 
-    /// The transform the layer draws with: the effect components composed on
-    /// the presented `transform`.
+    /// The transform the layer draws with: the linked and then the effect
+    /// components composed on the presented `transform`.
     package static func composedTransform(
         model: ModelProperties, presentation: PresentationState
     ) -> M44 {
         let base = transform(model: model, presentation: presentation)
-        guard let components = presentation.override_?.componentTransform else { return base }
-        return components.concat(base)
+        let components = presentation.override_?.componentTransform
+        let effect = components.map { $0.concat(base) } ?? base
+        guard let linked = presentation.linked.transform else { return effect }
+        return linked.concat(effect)
     }
 
     package static func bounds(model: ModelProperties, presentation: PresentationState) -> Bounds {
-        if let ov = presentation.override_, let b = ov.bounds { return b }
-        return model.bounds
+        let base = presentation.override_?.bounds ?? model.bounds
+        guard !presentation.linked.isEmpty else { return base }
+        return Bounds(
+            w: presentation.linked[.width] ?? base.w, h: presentation.linked[.height] ?? base.h)
     }
 
     package static func position(model: ModelProperties, presentation: PresentationState) -> Point2D
     {
-        if let ov = presentation.override_, let p = ov.position { return p }
-        return model.position
+        let base = presentation.override_?.position ?? model.position
+        guard !presentation.linked.isEmpty else { return base }
+        return Point2D(
+            x: presentation.linked[.positionX] ?? base.x,
+            y: presentation.linked[.positionY] ?? base.y)
     }
 
     package static func anchorPoint(model: ModelProperties, presentation: PresentationState)
@@ -328,15 +337,26 @@ package enum EffectiveLayer: Sendable {
     }
 
     package static func opacity(model: ModelProperties, presentation: PresentationState) -> Float {
-        if let ov = presentation.override_, let o = ov.opacity { return o }
-        return model.opacity
+        presentation.linked[.opacity] ?? presentation.override_?.opacity ?? model.opacity
+    }
+
+    package static func scrollOffset(model: ModelProperties, presentation: PresentationState)
+        -> Point2D
+    {
+        let base = presentation.override_?.scrollOffset ?? model.scrollOffset
+        guard !presentation.linked.isEmpty else { return base }
+        return Point2D(
+            x: presentation.linked[.scrollOffsetX] ?? base.x,
+            y: presentation.linked[.scrollOffsetY] ?? base.y)
     }
 
     /// Per-corner radii at composition time. The override is uniform-only (one
     /// scalar applied to all four corners); per-corner asymmetry comes from the
     /// model's visual style.
     package static func cornerRadii(model: ModelState, presentation: PresentationState) -> Float4 {
-        if let ov = presentation.override_, let r = ov.cornerRadiusUniform {
+        if let r = presentation.linked[.cornerRadius]
+            ?? presentation.override_?.cornerRadiusUniform
+        {
             return (r, r, r, r)
         }
         if let vs = model.visualStyle { return vs.cornerRadii }
