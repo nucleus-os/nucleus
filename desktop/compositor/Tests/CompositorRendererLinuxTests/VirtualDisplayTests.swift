@@ -1025,6 +1025,21 @@ import Testing
                 zip(sent, want).allSatisfy { abs($0 - $1) <= 1 },
                 "the plane sent \(sent) for \(source), the final pass \(want)")
         }
+
+        // The kernel keeps the pipeline until something clears it.
+        let (held, kept) = try await presenter.onDisplay { device in
+            let drm = try requireValue(device.bindings[id], "the output did not bind").drm
+            func pipeline() -> UInt64? {
+                DrmProperties.findValue(
+                    fd: drm.deviceFd, objectId: drm.planeId, kind: .plane, name: "COLOR_PIPELINE")
+            }
+            let held = pipeline()
+            try requireTrue(
+                DrmColorReset.clear(fd: drm.deviceFd) == 1, "the pipeline was not cleared")
+            return (held, pipeline())
+        }
+        #expect(held == solution.pipeline)
+        #expect(kept == 0)
         await shutDown(presenter)
     }
 

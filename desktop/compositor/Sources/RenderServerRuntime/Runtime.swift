@@ -4,6 +4,7 @@
 package import NucleusConfig
 package import ControlTransport
 package import NucleusSessionProtocol
+internal import CompositorRendererLinux
 
 /// How the compositor ended, which its process turns into how it exits.
 package enum CompositorEnding: Sendable, Equatable {
@@ -14,6 +15,13 @@ package enum CompositorEnding: Sendable, Equatable {
     /// anything that runs after might call into the same driver, so the
     /// process ends at once and the kernel takes the devices back.
     case abandoned
+}
+
+/// Clear the color programs a compositor that died left on the displays of the
+/// session `configuration` describes.
+package func clearDisplayColor(configuration: SessionConfiguration) {
+    CompositorRendererLinux.clearDisplayColor(
+        seat: configuration.seat, displays: configuration.displayDevicePaths)
 }
 
 @MainActor

@@ -35,6 +35,8 @@ package struct PlaneColorConversion: Sendable, Hashable {
         case sRGB
         /// Another parametric curve.
         case curve(ParametricCurve)
+        /// The display's own encoding undone.
+        case signal
     }
 
     /// How the display's values encode, where a plane's curve can do it alone.
@@ -84,15 +86,24 @@ package struct PlaneColorConversion: Sendable, Hashable {
     }
 
     /// The conversion of a buffer that already holds the display's signal, as
-    /// the final pass writes it: the display's own decoding, no matrix, and
+    /// the final pass writes it: the display's encoding undone, no matrix, and
     /// the encoding every other conversion to `pipeline` ends with. Nil where
-    /// a gamma ramp or a profile leaves the signal no curve to decode.
+    /// a LUT profile leaves the signal no encoding of each channel, or a
+    /// gamma ramp falls anywhere, so that nothing undoes it.
     package init?(signalOf pipeline: OutputColorPipeline) {
-        guard pipeline.gammaRamp == nil else { return nil }
-        // Night light is in the signal already.
-        self.init(
-            from: pipeline.color.encoding,
-            to: OutputColorPipeline(color: pipeline.color, targetBits: pipeline.targetBits))
+        let finalPass = FinalPassParameters(pipeline)
+        if case .cube = finalPass.encoding { return nil }
+        for channel in 0..<3 {
+            let values = (0...1024).map {
+                finalPass.encode(Float($0) / 1024, channel: channel)
+            }
+            guard zip(values, values.dropFirst()).allSatisfy({ $0 <= $1 }) else { return nil }
+        }
+        self.finalPass = finalPass
+        decoding = .signal
+        matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        staysInUnitCube = true
+        toWorkingSpace = .identity
     }
 
     /// The display's encoding when a plane's named curve does it exactly:
@@ -105,11 +116,22 @@ package struct PlaneColorConversion: Sendable, Hashable {
     package var isStandardRange: Bool { finalPass.headroom <= 1 }
 
     /// The linear value of one encoded component.
-    package func decode(_ value: Double) -> Double {
+    package func decode(_ value: Double, channel: Int) -> Double {
         switch decoding {
         case .sRGB: Double(ColorMath.decodeSRGB(Float(value)))
         case .curve(let curve): Double(curve.decode(Float(value)))
+        case .signal:
+            (0..<32).reduce(into: 0.0) { linear, step in
+                let next = linear + exp2(-Double(step + 1))
+                if encode(next, channel: channel) <= value { linear = next }
+            }
         }
+    }
+
+    private func decode(_ color: SIMD3<Double>) -> SIMD3<Double> {
+        SIMD3(
+            decode(color.x, channel: 0), decode(color.y, channel: 1),
+            decode(color.z, channel: 2))
     }
 
     /// The signal value of one display-linear component, in `0...1`.
@@ -119,7 +141,7 @@ package struct PlaneColorConversion: Sendable, Hashable {
 
     /// One buffer color in the display's linear light.
     package func displayLinear(_ color: SIMD3<Double>) -> SIMD3<Double> {
-        let linear = SIMD3(decode(color.x), decode(color.y), decode(color.z))
+        let linear = decode(color)
         return SIMD3(
             matrix[0] * linear.x + matrix[1] * linear.y + matrix[2] * linear.z,
             matrix[3] * linear.x + matrix[4] * linear.y + matrix[5] * linear.z,
@@ -135,9 +157,11 @@ package struct PlaneColorConversion: Sendable, Hashable {
     }
 
     /// What composing the buffer alone writes, but for dithering: the
-    /// renderer's conversion into the working space, then the final pass.
+    /// renderer's conversion into the working space, then the final pass. The
+    /// display's own signal needs neither.
     package func composed(_ color: SIMD3<Double>) -> SIMD3<Double> {
-        let linear = SIMD3(decode(color.x), decode(color.y), decode(color.z))
+        if decoding == .signal { return color }
+        let linear = decode(color)
         let working = toWorkingSpace.applied(to: linear)
         // The working space is extended sRGB, its curve mirrored through the
         // origin.

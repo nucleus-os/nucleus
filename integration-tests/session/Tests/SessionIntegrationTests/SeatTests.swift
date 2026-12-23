@@ -159,28 +159,13 @@ extension SessionTests {
             }
         }
 
-        /// A storage veto must continue presenting through composition even when
-        /// the output could otherwise convert on the plane.
+        /// Whether `output` came to scan a client's buffer out.
         private static func directScanout(_ session: TestSession, _ output: OutputID) async throws
-            -> Bool?
+            -> Bool
         {
-            let rejection = "output \(output.rawValue): direct-scanout surface:unverifiedStorage"
-            let scanning = try await Self.await(seconds: 5) {
+            try await Self.await(seconds: 5) {
                 try session.frames().first { $0.output == output }?.directScanout == true
-                    || session.log.contains(rejection)
             }
-            if session.log.contains(rejection) {
-                let start = try #require(session.frames().first { $0.output == output })
-                #expect(!start.directScanout)
-                let progressing = try await Self.await(seconds: 3) {
-                    let next = try #require(session.frames().first { $0.output == output })
-                    #expect(!next.directScanout)
-                    return next.presentedFrames >= start.presentedFrames + 5
-                }
-                #expect(progressing)
-                return nil
-            }
-            return scanning
         }
 
         /// A fullscreen kitty allocates from its surface's scanout tranche, and
@@ -205,7 +190,7 @@ extension SessionTests {
                     $0.title == "seat-scanout" && $0.fullscreen && !$0.animating
                 }
                 let output = try #require(window.output)
-                guard let scanning = try await Self.directScanout(session, output) else { return }
+                let scanning = try await Self.directScanout(session, output)
                 let frames = try session.frames().first { $0.output == output }
                 let attached = session.log.split(separator: "\n").first {
                     $0.contains("[renderer-drm]") && $0.contains(": attached ")
@@ -213,7 +198,8 @@ extension SessionTests {
                 // A display that converts sRGB scans kitty out where its
                 // primary plane converts; otherwise the decision names the
                 // conversion.
-                if attached.map({ Self.fields(of: String($0))["preserves_srgb"] }) == "false",
+                let fields = attached.map { Self.fields(of: String($0)) }
+                if fields?["preserves_srgb"] == "false", fields?["plane_conversion"] != "true",
                     !scanning
                 {
                     #expect(
@@ -271,7 +257,7 @@ extension SessionTests {
                 #expect(presented > 100, "\(presented) frames in 3 s")
                 #expect(checksums.count <= 2, "the display showed \(checksums.count) pictures")
                 #expect(
-                    scanning == true && after.directScanout,
+                    scanning && after.directScanout,
                     "\(output.name) composed the window: \(Self.scanoutLines(session.log))")
             }
         }
@@ -304,7 +290,7 @@ extension SessionTests {
                     $0.title == "seat-plane-color" && $0.fullscreen && !$0.animating
                 }
                 let output = try #require(window.output)
-                guard let scanning = try await Self.directScanout(session, output) else { return }
+                let scanning = try await Self.directScanout(session, output)
                 #expect(
                     scanning,
                     "\(output) composed kitty under night light: \(Self.scanoutLines(session.log))")

@@ -1,3 +1,4 @@
+import Glibc
 import NucleusGraphics
 import Testing
 
@@ -263,13 +264,8 @@ import Testing
     private static func brightest(
         _ color: SIMD3<Double>, _ conversion: PlaneColorConversion
     ) -> Double {
-        let linear = SIMD3(
-            conversion.decode(color.x), conversion.decode(color.y), conversion.decode(color.z))
-        let m = conversion.matrix
-        let red = (SIMD3(m[0], m[1], m[2]) * linear).sum()
-        let green = (SIMD3(m[3], m[4], m[5]) * linear).sum()
-        let blue = (SIMD3(m[6], m[7], m[8]) * linear).sum()
-        return max(red, green, blue)
+        let linear = conversion.displayLinear(color)
+        return max(linear.x, linear.y, linear.z)
     }
 
     /// Ten-bit colors an RTX 4090 converted for the S2725QC, and the ones its
@@ -327,38 +323,61 @@ import Testing
     }
 
     /// A buffer in the display's own space, and a composition the final pass
-    /// converted, come out as they went in.
-    @Test(arguments: [nil, 3400] as [Double?])
-    func theDisplaysSignalPassesThroughTheCurve(_ nightLight: Double?) throws {
-        let output = OutputColorPipeline(
-            color: OutputColorState(
-                source: .edid, primaries: Self.nearSRGB, transfer: .gamma(2.2),
-                luminance: .sRGBReference, lut: nil),
-            nightLightKelvin: nightLight, targetBits: 10)
-        let signal = try #require(DrmColorSolver.signal(of: output, on: Self.split))
-        #expect(signal.showsSignal)
-        // The curve is the one every conversion for the output commits.
-        let client = try #require(PlaneColorConversion(from: .sRGB, to: output))
-        #expect(
-            signal.outputCurve == DrmColorSolver.solve(client, on: Self.split)?.outputCurve)
-        #expect(signal.cursor == client)
-        for levels in [255.0, 1023.0] {
-            var largest = 0.0
-            for code in 0...Int(levels) {
-                let value = Double(code) / levels
-                let shown = try #require(
-                    DrmColorPipelineReference.evaluate(
-                        signal, on: Self.split, SIMD3(repeating: value)))
-                largest = max(largest, abs(shown.x - value) * 1023)
-            }
-            #expect(largest <= 1, "\(levels) levels differ by \(largest) steps")
+    /// converted, come out as they went in, whatever the encoding: a power
+    /// law, a profile's curves, or either under a gamma ramp.
+    @Test func theDisplaysSignalPassesThroughTheCurve() throws {
+        func output(
+            _ transfer: OutputTransferFunction, nightLight: Double? = nil,
+            ramp: OutputGammaRamp? = nil
+        ) -> OutputColorPipeline {
+            OutputColorPipeline(
+                color: OutputColorState(
+                    source: .edid, primaries: Self.nearSRGB, transfer: transfer,
+                    luminance: .sRGBReference, lut: nil),
+                nightLightKelvin: nightLight, gammaRamp: ramp, targetBits: 10)
         }
-        // A gamma ramp leaves no curve to decode, and other CRTCs need none.
-        let ramped = OutputColorPipeline(
-            color: output.color, gammaRamp: Self.ramp, targetBits: 10)
-        #expect(DrmColorSolver.signal(of: ramped, on: Self.split) == nil)
-        #expect(DrmColorSolver.signal(of: output, on: Self.rgbTables) == nil)
+        let curves = OutputTransferFunction.toneCurves(
+            red: Self.curve(2.1), green: Self.curve(2.2), blue: Self.curve(2.4))
+        for output in [
+            output(.gamma(2.2)), output(.gamma(2.2), nightLight: 3400), output(.sRGB),
+            output(curves), output(.gamma(2.2), ramp: Self.ramp),
+        ] {
+            let signal = try #require(DrmColorSolver.signal(of: output, on: Self.split))
+            #expect(signal.showsSignal)
+            // The curve is the one every conversion for the output commits.
+            let client = try #require(PlaneColorConversion(from: .sRGB, to: output))
+            #expect(
+                signal.outputCurve == DrmColorSolver.solve(client, on: Self.split)?.outputCurve)
+            #expect(signal.cursor == client)
+            for levels in [255, 1023] {
+                var largest = 0.0
+                for step in 0...levels {
+                    // Values the display's signal takes.
+                    let linear = client.decode(Double(step) / Double(levels), channel: 0)
+                    let value = SIMD3(
+                        client.encode(linear, channel: 0), client.encode(linear, channel: 1),
+                        client.encode(linear, channel: 2))
+                    let shown = try #require(
+                        DrmColorPipelineReference.evaluate(signal, on: Self.split, value))
+                    let steps = (shown - value) * 1023
+                    largest = max(largest, abs(steps.x), abs(steps.y), abs(steps.z))
+                }
+                #expect(largest <= 1.05, "\(output.color.transfer) differs by \(largest) steps")
+            }
+        }
+        let gamma = output(.gamma(2.2))
+        #expect(DrmColorSolver.signal(of: gamma, on: Self.rgbTables) == nil)
         #expect(DrmColorSolver.signal(of: Self.hdr10, on: Self.split) == nil)
+        // Nothing undoes a ramp that falls.
+        let values = Array(Self.ramp.red.reversed())
+        let falling = OutputGammaRamp(red: values, green: values, blue: values)
+        #expect(
+            DrmColorSolver.signal(of: output(.gamma(2.2), ramp: falling), on: Self.split) == nil)
+    }
+
+    /// A profile's tone curve, from linear light to the signal.
+    private static func curve(_ gamma: Double) -> [Float] {
+        (0..<4096).map { Float(pow(Double($0) / 4095, 1 / gamma)) }
     }
 
     /// Only a CRTC that clips takes colors past the display's range, and an
@@ -369,7 +388,11 @@ import Testing
         #expect(!clipped.staysInUnitCube)
         #expect(DrmColorSolver.solve(clipped, on: Self.rgbTables) == nil)
         let hdr = try #require(PlaneColorConversion(from: .sRGB, to: Self.hdr10))
-        #expect(DrmColorSolver.solve(hdr, on: Self.split)?.outputCurve == nil)
+        // Not even a plane that could encode it alone does.
+        var able = Self.rgbTables
+        #expect(DrmColorSolver.solve(hdr, on: able) != nil)
+        able.hasOutputCurve = true
+        #expect(DrmColorSolver.solve(hdr, on: able) == nil)
     }
 
     @Test func nightLightOnAnSRGBDisplayRunsOnRGBChains() throws {

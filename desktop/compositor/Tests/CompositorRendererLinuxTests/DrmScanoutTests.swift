@@ -15,9 +15,17 @@ import Testing
         #expect(DisplayDriverPolicy(driver: "amdgpu").storage.takesClientBuffers)
         #expect(DisplayDriverPolicy(driver: "i915").storage.takesClientBuffers)
         #expect(DisplayDriverPolicy(driver: "vkms").storage.takesClientBuffers)
-        #expect(!DisplayDriverPolicy(driver: "nvidia-drm").allowsPlaneConversion)
-        #expect(!DisplayDriverPolicy(driver: nil).allowsPlaneConversion)
-        #expect(DisplayDriverPolicy(driver: "vkms").allowsPlaneConversion)
+    }
+
+    /// NVIDIA's planes convert only with the CRTC's output curve.
+    @Test func planeConversionRequiresAnIdentifiedDriverThatConvertsCorrectly() {
+        let planes = DrmPlaneColorPipelines(property: 1, bypassValue: 0, pipelines: [])
+        var withCurve = planes
+        withCurve.hasOutputCurve = true
+        #expect(!DisplayDriverPolicy(driver: "nvidia-drm").converts(on: planes))
+        #expect(DisplayDriverPolicy(driver: "nvidia-drm").converts(on: withCurve))
+        #expect(!DisplayDriverPolicy(driver: nil).converts(on: planes))
+        #expect(DisplayDriverPolicy(driver: "vkms").converts(on: planes))
     }
 
     static func candidate() -> FullscreenCandidate {

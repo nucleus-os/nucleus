@@ -1153,9 +1153,10 @@ display shows. This is the macOS model as it shows on desktop monitors:
 ColorSync converts every window into each display's profile, and extended
 sRGB carries wide-gamut and EDR values.
 
-- **Plane qualification.** On `nvidia-drm` or an unidentified display
-  driver, bypass primary-plane conversion explicitly and use the final
-  shader. Qualify conversion independently of [storage eligibility](../desktop/compositor/direct-scanout.md).
+- **Plane qualification.** On an unidentified display driver, bypass
+  primary-plane conversion explicitly and use the final shader. On
+  `nvidia-drm` convert only where the CRTC encodes. Qualify conversion
+  independently of [storage eligibility](../desktop/compositor/direct-scanout.md).
   A plane that accepts a program can still produce a visible cast.
 - **Characterized outputs.** Each output's `OutputState` carries its
   `OutputColorState`: primaries and white, transfer function, luminance
@@ -1205,11 +1206,23 @@ sRGB carries wide-gamut and EDR values.
   the inverses of the fixed curves around it; a pipeline it cannot fill
   leaves the buffer composed. The same plane converts the composition
   itself when the frame is all sRGB and the scanout carries ten bits or
-  more, and the final pass then writes sRGB values. Only the upstream
-  interface is used, never a vendor property. Keep
-  [NVIDIA plane conversion disabled](../desktop/compositor/compositor-hardware-qualification.md#nvidia-plane-color-qualification).
-  The single-channel tone mapper between its fixed PQ curves cannot
-  encode RGB. Explicitly bypass the pipeline on every commit.
+  more, and the final pass then writes sRGB values. The planes use the
+  upstream interface alone.
+- **On NVIDIA the CRTC encodes.** Its planes have no table for encoding
+  RGB. The plane decodes and applies its matrix, and the CRTC encodes for
+  the display through the driver's
+  [logarithmic output table](../desktop/compositor/compositor-hardware-qualification.md#logarithmic-output-table).
+  The table depends on the output alone. Frames already in the display's
+  own space pass through it too, decoded by its inverse, so it stays while
+  frames change between converted and unconverted. The cursor plane blends
+  in linear light before it, so the cursor's image is converted to look as
+  a frame's blending does; one it would show wrongly over more than an edge
+  is composed. HDR outputs, and LUT profiles, compose.
+- **Leave no color program behind.** The kernel keeps a plane's pipeline and
+  the output table after their program ends. Commit both on every frame,
+  neutral where unused, and clear them with the commit that disables an
+  output. After a compositor dies and the session ends, the supervisor
+  starts it once more to clear its displays.
 - **Clients describe their buffers.** `wp_color_manager_v1` version 3 and
   `wp_color_representation_v1` tag each surface's buffers, latched with its
   commit; an untagged surface is sRGB. Parametric descriptions decode with

@@ -675,19 +675,16 @@ Coalesce notifications and never wake an idle display to answer a query.
 ### Convert client colors on the display
 
 A display whose primaries or transfer differ from sRGB, as most do, composes
-every sRGB client until its plane can convert it. On NVIDIA the [logarithmic output table](../desktop/compositor/compositor-hardware-qualification.md#logarithmic-output-table)
-does so within the reference, measured on the controller. Applications that
-render in the display's space need no conversion and stay preferred.
+every sRGB client until its plane can convert it. On NVIDIA the plane and the
+[logarithmic output table](../desktop/compositor/compositor-hardware-qualification.md#logarithmic-output-table)
+convert for SDR outputs, measured on the controller, and the
+[architecture](../architecture/nucleus-runtime-architecture.md#output-color)
+owns the rules. The panel's appearance is open. Applications that render in
+the display's space need no conversion and stay preferred. Keep vendor
+properties in the display adapter: other drivers use their standard
+pipelines through the same solver.
 
-Give the solver a transform split between plane and CRTC, solved for each
-output and source. Program both in the commit that changes them, and return
-them to neutral on every exit path. Carry the cursor through linear light, or
-compose while its picture cannot be. Then remove the driver's exclusion from
-plane conversion. The plane checksum test covers each supported transform.
-Keep vendor properties in the display adapter: other drivers use their
-standard pipelines through the same solver.
-
-Then convert for HDR10 outputs through the same split, in this order:
+Convert for HDR10 outputs through the same split, in this order:
 
 1. Show a client already in the output's encoding and within its luminance
    range without conversion.

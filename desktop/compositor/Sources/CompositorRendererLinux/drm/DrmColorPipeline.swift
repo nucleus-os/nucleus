@@ -270,13 +270,15 @@ enum DrmColorSolver {
         _ conversion: PlaneColorConversion, on planes: DrmPlaneColorPipelines
     ) -> DrmPlaneColorSolution? {
         let decode = Stage(
-            function: { value, _ in conversion.decode(value) },
+            function: { value, channel in conversion.decode(value, channel: channel) },
             curve: conversion.decoding == .sRGB ? .sRGBEOTF : nil)
         let encode = Stage(
             function: { value, channel in conversion.encode(value, channel: channel) },
             curve: conversion.namedEncoding == .sRGB ? .sRGBInverseEOTF : nil)
-        if planes.hasOutputCurve, conversion.isStandardRange {
-            return split(conversion, decode, on: planes)
+        // Such a CRTC always encodes. NVIDIA's planes could encode for HDR,
+        // but a tint has stayed after a program that did.
+        if planes.hasOutputCurve {
+            return conversion.isStandardRange ? split(conversion, decode, on: planes) : nil
         }
         // A plane need not clip.
         guard conversion.staysInUnitCube else { return nil }

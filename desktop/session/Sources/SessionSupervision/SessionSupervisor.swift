@@ -207,6 +207,9 @@ package final class SessionSupervisor {
     /// exit before the supervisor treats the shell's exit as its own.
     private static let compositorLostGraceNanoseconds: UInt64 = 5_000_000_000
     private static let signalToken: UInt64 = 1
+    /// How long clearing the displays may take, the seat's letting go of them
+    /// included.
+    private static let clearDisplayColorNanoseconds: UInt64 = 3_000_000_000
     private static let busToken: UInt64 = 1 << 59
     private static let readinessTokenBit: UInt64 = 1 << 62
     private static let childReadinessDescriptor: Int32 = 198
@@ -1092,8 +1095,31 @@ package final class SessionSupervisor {
         // Applications end before the compositor they draw to.
         applications.stopAll()
         await terminate(children)
+        await clearDisplayColor(after: children)
         accessibility?.terminate()
         bus?.terminate()
+    }
+
+    /// The kernel keeps the color programs of a compositor that died, which
+    /// would color the login screen or console after the session. One that
+    /// ended by itself cleared them.
+    private func clearDisplayColor(after children: [SupervisedChild]) async {
+        guard
+            children.contains(where: { $0.role == .compositor && ($0.exitStatus ?? 0) != 0 }),
+            let executable = arguments.compositor.first,
+            let child = try? spawn(
+                role: .compositor,
+                command: [executable, SessionConfiguration.clearDisplayColorArgument])
+        else { return }
+        let deadline = Self.monotonicNanoseconds() + Self.clearDisplayColorNanoseconds
+        while child.reap() == nil {
+            guard
+                case .exited = try? await nextEvent(
+                    readiness: nil, children: [child], deadline: deadline)
+            else { break }
+        }
+        cgroup.kill(.compositor)
+        child.reapBlocking()
     }
 
     private static func monotonicNanoseconds() -> UInt64 {

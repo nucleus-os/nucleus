@@ -9,6 +9,10 @@ import NucleusSessionProtocol
 LinuxMainRunLoop.run {
     do {
         let session = try SessionConfiguration.inherited()
+        if CommandLine.arguments.contains(SessionConfiguration.clearDisplayColorArgument) {
+            clearDisplayColor(configuration: session)
+            return 0
+        }
         guard
             let configurationChannel =
                 try ConfigurationClientChannel.inherited()

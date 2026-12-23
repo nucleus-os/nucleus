@@ -114,7 +114,7 @@ final class DisplayBinding {
     /// The driver's largest cursor, or 64×64 when it names none.
     private let cursorPlaneSize: CursorPlaneSize
     private let clock: DrmPresentationClock
-    private let convertsOnPlanes: Bool
+    private let driverPolicy: DisplayDriverPolicy
 
     private(set) var bindings: [UInt64: DisplayBinding] = [:]
     /// Bindings that show nothing yet, by generation.
@@ -143,10 +143,7 @@ final class DisplayBinding {
             width: caps.cursorWidth > 0 ? UInt32(caps.cursorWidth) : 64,
             height: caps.cursorHeight > 0 ? UInt32(caps.cursorHeight) : 64)
         clock = DrmPresentationClock(kernelUsesMonotonic: caps.timestampMonotonic)
-        convertsOnPlanes = driverPolicy.allowsPlaneConversion
-        if !convertsOnPlanes {
-            logScanout("primary plane conversion unqualified, using the final pass")
-        }
+        self.driverPolicy = driverPolicy
     }
 
     // MARK: - Bindings
@@ -201,11 +198,14 @@ final class DisplayBinding {
             outputID: outputID, generation: generation, drm: drm, cursorPlane: cursorPlane,
             refreshNs: mode.vblankPeriodNs)
         let color = attachment.color
+        let colorPipelines = drm.colorPipelines.flatMap {
+            driverPolicy.converts(on: $0) ? $0 : nil
+        }
         return PreparedBinding(
             outputID: outputID, generation: generation, width: drm.width, height: drm.height,
             planes: DisplayPlaneFacts(
                 formats: collectPlaneFormats(fd: fd, planeId: drm.planeId),
-                colorPipelines: convertsOnPlanes ? drm.colorPipelines : nil,
+                colorPipelines: colorPipelines,
                 linkBitsPerComponent: drm.props.linkBitsPerComponent),
             cursorPlane: cursorPlane == nil ? nil : cursorPlaneSize,
             vrrCapable: drm.vrr.capable, writesBack: drm.writeback != nil,
@@ -216,7 +216,9 @@ final class DisplayBinding {
                 + "link_bpc=\(drm.props.linkBitsPerComponent) "
                 + (color.hdr != nil
                     ? "hdr10 sdr_white=\(Int(color.luminance.referenceWhite)) " : "")
-                + "color_pipelines=\(drm.colorPipelines?.pipelines.map(\.name) ?? [])")
+                + "color_pipelines=\(drm.colorPipelines?.pipelines.map(\.name) ?? []) "
+                + "plane_conversion=\(colorPipelines != nil) "
+                + "output_curve=\(colorPipelines?.hasOutputCurve == true)")
     }
 
     /// Let go of the prepared bindings no output took, but those named `kept`.

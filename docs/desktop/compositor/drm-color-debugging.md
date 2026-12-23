@@ -70,13 +70,15 @@ fits. When the conversion needs the shader the client composites. Direct
 scanout bypasses shader dithering. Check the actual plane state alongside
 writeback when comparing the two paths.
 
-On NVIDIA, verify that the log reports unqualified primary-plane
-conversion. The primary plane should bypass its pipeline on every
-commit, including the first after a VT switch. A shader conversion
-into the compositor's GBM buffer remains available. Check the
-[physical controls](compositor-hardware-qualification.md#scanout-allocation-and-color)
-before enabling a pipeline. Acceptance of a LUT or matrix only
-establishes that the driver took the program.
+On NVIDIA, the attach log's `output_curve` says whether the CRTC encodes.
+Where it does, `NV_CRTC_REGAMMA_TF` is PQ exactly while the primary plane's
+`COLOR_PIPELINE` is NVIDIA Lite. Either without the other shows wrong
+colors. Both are neutral on an HDR output, after a VT switch away and after
+the session. The driver's link checksum compares what reaches the monitor
+with a picture sent unconverted, as the
+[qualification](compositor-hardware-qualification.md#logarithmic-output-table)
+did. Acceptance of a LUT or matrix only establishes that the driver took
+the program.
 
 ## Physical color chart
 

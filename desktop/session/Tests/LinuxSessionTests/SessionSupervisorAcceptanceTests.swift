@@ -1002,7 +1002,14 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(fixture.status()?["milestone"] == "failed")
         #expect(fixture.status()?["reason"] == String(describing: reason), "\(log)")
         let starts = log.split(separator: "\n").filter { $0.contains("spawned \(role) pid=") }
-        #expect(starts.count == 2, "\(role) started \(starts.count) times")
+        // The last compositor died, so another run clears what it left on the
+        // displays. One the session itself ended is judged by its status.
+        if role == "compositor" {
+            #expect(fixture.waitForFile("display-color", iterations: 1))
+            #expect(starts.count == 3, "\(role) started \(starts.count) times")
+        } else {
+            #expect(starts.count == 2, "\(role) started \(starts.count) times")
+        }
     }
 
     @Test func launchedClientsSeeTheSessionContract() throws {

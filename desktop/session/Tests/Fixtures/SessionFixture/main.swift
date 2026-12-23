@@ -42,6 +42,11 @@ private func run() throws -> Int32 {
     let directory = unsafe String(cString: directoryValue)
     let role = try SessionProcessRole.inherited()
     let roleName = role == .compositor ? "compositor" : "shell"
+    if CommandLine.arguments.contains(SessionConfiguration.clearDisplayColorArgument) {
+        _ = try SessionConfiguration.inherited()
+        try writeText("cleared", to: directory + "/display-color")
+        return 0
+    }
     let waylandDisplay =
         unsafe getenv("WAYLAND_DISPLAY").map {
             unsafe String(cString: $0)

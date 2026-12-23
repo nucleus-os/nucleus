@@ -75,13 +75,20 @@ enum ClientScanoutPolicy: Sendable {
 /// every commit can explicitly bypass stale color state.
 struct DisplayDriverPolicy {
     let storage: ClientScanoutPolicy
-    let allowsPlaneConversion: Bool
+    private let isIdentified: Bool
+    private let isNvidia: Bool
 
     init(driver: String?, displayMemory: () -> NvidiaDisplayMemory? = { nil }) {
         storage = ClientScanoutPolicy(driver: driver, displayMemory: displayMemory)
-        // A visible green cast accompanied NVIDIA plane conversion on an
-        // sRGB profile. Require independent panel evidence before reuse.
-        allowsPlaneConversion = driver?.isEmpty == false && driver != "nvidia-drm"
+        isIdentified = driver?.isEmpty == false
+        isNvidia = driver == "nvidia-drm"
+    }
+
+    /// Whether `planes` convert colors on this driver. NVIDIA's do with the
+    /// CRTC's output curve, whose link checksums match the final pass. A
+    /// visible green cast accompanied conversion on its planes alone.
+    func converts(on planes: DrmPlaneColorPipelines) -> Bool {
+        isIdentified && (!isNvidia || planes.hasOutputCurve)
     }
 
     init(display: DrmDeviceLifetime) {

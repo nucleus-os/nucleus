@@ -360,10 +360,9 @@ encoding. A neutral ramp cannot qualify that approximation. The normal
 shell's tagged buffers also returned the scene to shader conversion.
 
 Use the [chart procedure](drm-color-debugging.md#physical-color-chart)
-with the installed policy. Reopen hardware conversion only with a
-representable transform, independent panel evidence including saturated
-primaries and verified restoration across handoff. Keep client buffer
-storage eligibility independent.
+with the installed policy. Conversion runs on NVIDIA only through the
+[logarithmic output table](#logarithmic-output-table), never through a plane
+program that encodes. Keep client buffer storage eligibility independent.
 
 #### Split plane and CRTC conversion
 
@@ -401,8 +400,8 @@ blue-to-green coefficient (−0.00682), outside the existing unit-cube
 eligibility rule.
 
 The [logarithmic output table](#logarithmic-output-table) below is the
-different sampling domain that meets the reference. Keep the CRTC tables
-at identity in Nucleus until its remaining conditions are met.
+different sampling domain that meets the reference. The evenly sampled
+`GAMMA_LUT` and `DEGAMMA_LUT` stay at identity.
 
 #### Logarithmic output table
 
@@ -433,16 +432,38 @@ equal pictures equal ones.
 | 336: grays, primaries and random colors | 336 | 0.75 | 37 |
 
 An exactly rounded result errs by up to 0.5. This proves the controller's
-arithmetic, not the panel's appearance. Before the compositor uses it:
+arithmetic, not the panel's appearance.
 
-- The hardware cursor and overlay blend upstream of the output table, in
-  linear light, and the cursor plane has no input table.
-- A composed frame and a directly shown one need different programs. Prove
-  that one commit changes plane and output together with no wrong frame.
-- Night light, gamma ramps, ICC curves and 8-bit links need the same check.
-- The colorops and `NV_CRTC_*` properties outlive the program that set them:
-  the probe found a table an earlier program had left. Reset them on exit,
-  on a VT switch and after a crash, and check the desktop that follows.
+The hardware cursor blends before the output table, in linear light. With
+the table set, a cursor of one color was shown over a plain picture, and its
+link checksum found the same color drawn without either. All six cases
+showed the predicted code:
+
+| Cursor value | Coverage | Over sRGB code | Predicted | Shown |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 255 | 0 | 234.71 | 235 |
+| 55 | 255 | 0 | 509.41 | 509 |
+| 128 | 255 | 0 | 747.85 | 748 |
+| 200 | 255 | 0 | 916.04 | 916 |
+| 0 | 170 | 700 | 421.22 | 421 |
+| 60 | 100 | 500 | 642.30 | 642 |
+
+The compositor uses the table for SDR outputs. The seat lane showed a
+fullscreen terminal converted by the display at 1× and 1.75×, and under night
+light with a gamma 2.2 profile. While it ran, the output table and the
+plane's program were always set together. Both were neutral after the session
+ended and the previous desktop returned.
+
+Still open:
+
+- Judge the appearance on the panel: saturated colors, grays near black,
+  night light, cursor edges and the change between composed and directly
+  shown frames.
+- A link below ten bits. The driver does not report the link's depth, and
+  reduces deeper frames itself.
+- An HDR10 output, which composes on NVIDIA.
+- A session whose processes are all killed at once clears nothing. The next
+  Nucleus session does. Another desktop shows through what was left.
 
 ### Linux qualification on 2026-12-16
 

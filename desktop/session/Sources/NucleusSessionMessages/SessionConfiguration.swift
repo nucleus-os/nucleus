@@ -40,6 +40,9 @@ public enum SessionConfigurationFailure: Error, CustomStringConvertible {
 public struct SessionConfiguration: Sendable, Equatable {
     public static let descriptorArgument =
         "--nucleus-session-configuration-fd"
+    /// The argument that has a compositor clear the color programs one that
+    /// died left on the session's displays, and exit without showing anything.
+    package static let clearDisplayColorArgument = "--clear-display-color"
     public static let defaults = try! SessionConfiguration()
     /// The seat a session runs on when none is named.
     public static let defaultSeat = "seat0"

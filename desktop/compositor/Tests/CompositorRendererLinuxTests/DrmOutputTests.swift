@@ -205,6 +205,25 @@ import Testing
         }
     }
 
+    /// Clearing what a dead compositor left touches only what holds a color
+    /// program.
+    @Test func clearingColorTouchesOnlyProgramsThatAreSet() {
+        let crtc = [
+            DrmPropertyEntry(id: 1, value: 1, name: "ACTIVE"),
+            DrmPropertyEntry(id: 2, value: 2, name: "NV_CRTC_REGAMMA_TF"),
+            DrmPropertyEntry(id: 3, value: 77, name: "NV_CRTC_REGAMMA_LUT"),
+            DrmPropertyEntry(id: 4, value: UInt64(2) << 32, name: "NV_CRTC_REGAMMA_DIVISOR"),
+        ]
+        let changes = DrmColorReset.changes(9, crtc)
+        #expect(changes.map(\.propertyId) == [2, 3, 4])
+        #expect(changes.map(\.value) == [0, 0, UInt64(1) << 32])
+        #expect(changes.allSatisfy { $0.objectId == 9 })
+        let cleared = zip(crtc.dropFirst(), changes).map {
+            DrmPropertyEntry(id: $0.id, value: $1.value, name: $0.name)
+        }
+        #expect(DrmColorReset.changes(9, cleared).isEmpty)
+    }
+
     @Test func scanoutCommitOmitsUnavailableFence() {
         var props = Self.syntheticProps()
         props.planeInFenceFd = 0
