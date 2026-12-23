@@ -6,15 +6,23 @@ package import NucleusGraphics
 /// each channel for the display, the gamma ramp included.
 ///
 /// It is the final pass's conversion of that buffer composed alone, and
-/// exists only where the matrix maps every buffer color into the display's
-/// unit cube: no component comes out above one, so none needs the headroom
-/// fit, which scales a color by its largest component, and none below zero,
-/// which the shader clips and a plane need not.
+/// exists only where the matrix maps the buffer's colors into the display's
+/// unit cube, or within `clippedExcess` of it where the display clips: no
+/// component comes out further above one, where the shader scales the whole
+/// color by its largest component, and none further below zero, which the
+/// shader clips and a plane need not.
 package struct PlaneColorConversion: Sendable, Hashable {
     /// The buffer's decoding to linear light.
     package let decoding: Decoding
     /// Row-major, from the buffer's linear values to the display's.
     package let matrix: [Double]
+    /// Whether every buffer color stays in the display's unit cube. One that
+    /// does not needs a pipeline that clips to it.
+    package let staysInUnitCube: Bool
+
+    /// How far outside the unit cube a clipped color may come, in linear
+    /// light. Displays near sRGB pass it by less, for saturated colors alone.
+    package static let clippedExcess = 0.01
     /// The display's encoding, as the final pass computes it.
     let finalPass: FinalPassParameters
     /// The client's linear values to linear sRGB: how the renderer brings the
@@ -54,18 +62,21 @@ package struct PlaneColorConversion: Sendable, Hashable {
                     Double(finalPass.matrix[row * 3]), Double(finalPass.matrix[row * 3 + 1]),
                     Double(finalPass.matrix[row * 3 + 2]))
             })
-        // Every buffer color stays in the unit cube: no entry is negative,
-        // and no row sums past one. An entry within rounding of zero is zero.
-        let tolerance = 1e-4
+        // The lowest value a row gives is the sum of its negative entries, and
+        // the highest that of its positive ones.
         let rows = (display * toWorkingSpace).rows
-        guard
-            rows.allSatisfy({ row in
-                min(row.x, row.y, row.z) >= -tolerance && row.sum() <= 1 + tolerance
-            })
-        else { return nil }
-        let matrix = rows.map { row in
-            SIMD3(max(row.x, 0), max(row.y, 0), max(row.z, 0))
+        func excess(_ row: SIMD3<Double>) -> Double {
+            let positive = SIMD3(max(row.x, 0), max(row.y, 0), max(row.z, 0))
+            return max(positive.sum() - 1, (positive - row).sum())
         }
+        let largest = rows.map(excess).max() ?? 0
+        guard largest <= Self.clippedExcess else { return nil }
+        let staysInside = largest <= 1e-4
+        // An entry within rounding of zero is zero.
+        let matrix = rows.map { row in
+            staysInside ? SIMD3(max(row.x, 0), max(row.y, 0), max(row.z, 0)) : row
+        }
+        self.staysInUnitCube = staysInside
         self.decoding = curve == .sRGB ? .sRGB : .curve(curve)
         self.matrix = matrix.flatMap { [$0.x, $0.y, $0.z] }
         self.finalPass = finalPass
@@ -77,6 +88,9 @@ package struct PlaneColorConversion: Sendable, Hashable {
     package var namedEncoding: NamedEncoding? {
         finalPass.encoding == .sRGB && finalPass.ramp == nil ? .sRGB : nil
     }
+
+    /// Whether linear one is the brightest the display shows.
+    package var isStandardRange: Bool { finalPass.headroom <= 1 }
 
     /// The linear value of one encoded component.
     package func decode(_ value: Double) -> Double {

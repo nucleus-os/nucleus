@@ -249,7 +249,12 @@ final class DrmOutput {
             cursorPlaneId: cursorPlaneId, modeBlobId: modeBlobId, width: width, height: height,
             props: props, cursorProps: cursor,
             colorPipelines: DrmColorPipelineDiscovery.discover(
-                fd: device.fileDescriptor, planeId: planeId),
+                fd: device.fileDescriptor, planeId: planeId
+            ).map {
+                var planes = $0
+                planes.hasOutputCurve = props.crtcOutputCurve != nil
+                return planes
+            },
             writeback: WritebackConnector.find(fd: device.fileDescriptor, crtcId: crtcId),
             vrrCapable: vrrCapable,
             adaptiveSync: adaptiveSync,
@@ -373,6 +378,7 @@ final class DrmOutput {
                 _ = colorPipelines.add(
                     nil, blobs: blobs(), plane: planeId, into: &builder)
             }
+            props.crtcOutputCurve?.add(nil, blob: 0, crtc: crtcId, into: &builder)
             addCursorPlaneState(into: &builder, cursor: nil)
             if let writeback {
                 builder.add(
@@ -415,6 +421,19 @@ final class DrmOutput {
                         active.planeColor, blobs: blobs(), plane: planeId, into: &builder)
                 else { return false }
             } else if active.planeColor != nil {
+                return false
+            }
+            // In the commit of the plane it completes, and neutral in every
+            // other: a CRTC keeps what an earlier program left.
+            let curve = active.planeColor?.outputCurve
+            if let properties = props.crtcOutputCurve {
+                var table: UInt32 = 0
+                if let curve {
+                    guard let blob = blobs().blob(for: curve) else { return false }
+                    table = blob
+                }
+                properties.add(curve, blob: table, crtc: crtcId, into: &builder)
+            } else if curve != nil {
                 return false
             }
             addCursorPlaneState(into: &builder, cursor: active.cursor)

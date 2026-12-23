@@ -177,6 +177,34 @@ import Testing
         #expect(value("crtc.VRR_ENABLED") == 0, "assemble-vrr-disabled-value")
     }
 
+    /// A CRTC keeps the output curve an earlier commit or program left, so a
+    /// frame without one and a disabled output both clear it.
+    @Test func commitsWithoutAnOutputCurveClearIt() {
+        var props = Self.syntheticProps()
+        props.crtcOutputCurve = NvidiaOutputCurveProperties(
+            transferFunction: 40, table: 41, divisor: 42, defaultFunction: 0,
+            perceptualQuantizer: 2)
+        let output = DrmOutput(
+            device: DrmDeviceLifetime(adopting: -1) { _ in },
+            connectorId: 100, crtcId: 200, planeId: 300,
+            modeBlobId: 1, width: 640, height: 480, props: props)
+        let frame = DrmAtomicOutputState.Active(
+            framebufferID: 1, inFenceFD: -1, vrrEnabled: false, cursor: nil)
+        for state in [DrmAtomicOutputState.active(frame), .disabled] {
+            guard var builder = AtomicRequestBuilder() else {
+                Issue.record("builder-alloc")
+                return
+            }
+            #expect(output.addAtomicState(state, into: &builder))
+            func value(_ label: String) -> UInt64? {
+                builder.entries.first { $0.label == label }?.value
+            }
+            #expect(value("crtc.NV_CRTC_REGAMMA_TF") == 0)
+            #expect(value("crtc.NV_CRTC_REGAMMA_LUT") == 0)
+            #expect(value("crtc.NV_CRTC_REGAMMA_DIVISOR") == UInt64(1) << 32)
+        }
+    }
+
     @Test func scanoutCommitOmitsUnavailableFence() {
         var props = Self.syntheticProps()
         props.planeInFenceFd = 0

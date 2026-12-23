@@ -149,6 +149,8 @@ struct AtomicProps: Sendable, Equatable {
     var crtcGammaLutSize: UInt32 = 0
     var crtcDegammaLut: UInt32 = 0
     var crtcCtm: UInt32 = 0
+    /// NVIDIA's transfer function for the CRTC; nil on any other driver.
+    var crtcOutputCurve: NvidiaOutputCurveProperties? = nil
     var planeFbId: UInt32 = 0
     var planeCrtcId: UInt32 = 0
     var planeSrcX: UInt32 = 0
@@ -215,6 +217,7 @@ enum AtomicPropsDiscovery {
             crtcGammaLutSize: findCrtcValue("GAMMA_LUT_SIZE"),
             crtcDegammaLut: findCrtc("DEGAMMA_LUT"),
             crtcCtm: findCrtc("CTM"),
+            crtcOutputCurve: NvidiaOutputCurveProperties.discover(crtc: crtc),
             planeFbId: findPlane("FB_ID"),
             planeCrtcId: findPlane("CRTC_ID"),
             planeSrcX: findPlane("SRC_X"),

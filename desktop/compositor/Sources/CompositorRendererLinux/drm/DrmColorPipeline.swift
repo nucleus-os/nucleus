@@ -3,9 +3,10 @@
 // buffer's conversion to its output, so the buffer scans out converted
 // instead of composed.
 //
-// Only the upstream interface is used: colorop objects and their `TYPE`,
-// `BYPASS`, `NEXT`, `CURVE_1D_TYPE`, `DATA`, `SIZE`, and `MULTIPLIER`
-// properties, after `DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE`.
+// The planes use the upstream interface alone: colorop objects and their
+// `TYPE`, `BYPASS`, `NEXT`, `CURVE_1D_TYPE`, `DATA`, `SIZE`, and `MULTIPLIER`
+// properties, after `DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE`. Where a plane
+// cannot encode, NVIDIA's CRTC can (`NvidiaOutputCurve`).
 
 import Glibc
 import CompositorDrmC
@@ -55,6 +56,8 @@ struct DrmPlaneColorPipelines: Sendable, Equatable {
     var property: UInt32
     var bypassValue: UInt64
     var pipelines: [DrmColorPipeline]
+    /// The CRTC takes a transfer function of its own after the planes.
+    var hasOutputCurve = false
 }
 
 /// A curve the kernel names in `CURVE_1D_TYPE`.
@@ -156,6 +159,9 @@ struct DrmPlaneColorSolution: Sendable, Hashable {
 
     var pipeline: UInt64
     var settings: [Setting]
+    /// What the CRTC encodes the plane's linear light with; nil where the
+    /// plane encodes it.
+    var outputCurve: NvidiaOutputCurve? = nil
 }
 
 enum DrmColorPipelineDiscovery {
@@ -243,7 +249,8 @@ enum DrmColorPipelineDiscovery {
 
 /// Maps a `PlaneColorConversion` onto a plane's pipelines: the decode onto
 /// the per-channel colorops before a matrix colorop, the matrix onto that
-/// colorop, and the encode onto the per-channel colorops after it.
+/// colorop, and the encode onto the per-channel colorops after it, or onto
+/// the CRTC's output curve.
 enum DrmColorSolver {
     /// One per-channel stage: the function, and the named curve that is it
     /// exactly, if any.
@@ -261,6 +268,11 @@ enum DrmColorSolver {
         let encode = Stage(
             function: { value, channel in conversion.encode(value, channel: channel) },
             curve: conversion.namedEncoding == .sRGB ? .sRGBInverseEOTF : nil)
+        if planes.hasOutputCurve, conversion.isStandardRange {
+            return split(conversion, decode, on: planes)
+        }
+        // A plane need not clip.
+        guard conversion.staysInUnitCube else { return nil }
         for pipeline in planes.pipelines {
             let colorops = pipeline.colorops
             for (index, colorop) in colorops.enumerated() {
@@ -268,20 +280,52 @@ enum DrmColorSolver {
                     let before = segment(colorops[..<index], decode),
                     let after = segment(colorops[(index + 1)...], encode)
                 else { continue }
-                var values: [Double] = []
-                for row in 0..<3 {
-                    let start = row * 3
-                    values += conversion.matrix[start..<start + 3]
-                    values.append(0)
-                }
-                let matrix = DrmPlaneColorSolution.Setting(
-                    colorop: colorop.id, bypassProperty: colorop.bypassProperty,
-                    program: .matrix(property: data, values: values))
                 return DrmPlaneColorSolution(
-                    pipeline: pipeline.value, settings: before + [matrix] + after)
+                    pipeline: pipeline.value,
+                    settings: before + [matrix(conversion, colorop, data)] + after)
             }
         }
         return nil
+    }
+
+    /// The plane decodes and converts, and the CRTC clips and encodes. The
+    /// output curve depends on the output alone, so every buffer and
+    /// composition converted for it commits the same one.
+    private static func split(
+        _ conversion: PlaneColorConversion, _ decode: Stage, on planes: DrmPlaneColorPipelines
+    ) -> DrmPlaneColorSolution? {
+        for pipeline in planes.pipelines {
+            let colorops = pipeline.colorops
+            // Fixed curves around the matrix would need a table to undo them.
+            guard colorops.allSatisfy(\.isBypassable) else { continue }
+            for (index, colorop) in colorops.enumerated() {
+                guard case .matrix(let data) = colorop.kind,
+                    let before = segment(colorops[..<index], decode)
+                else { continue }
+                let after = colorops[(index + 1)...].map {
+                    DrmPlaneColorSolution.Setting(
+                        colorop: $0.id, bypassProperty: $0.bypassProperty, program: nil)
+                }
+                return DrmPlaneColorSolution(
+                    pipeline: pipeline.value,
+                    settings: before + [matrix(conversion, colorop, data)] + after,
+                    outputCurve: NvidiaOutputCurve { conversion.encode($0, channel: $1) })
+            }
+        }
+        return nil
+    }
+
+    private static func matrix(
+        _ conversion: PlaneColorConversion, _ colorop: DrmColorop, _ data: UInt32
+    ) -> DrmPlaneColorSolution.Setting {
+        var values: [Double] = []
+        for row in 0..<3 {
+            values += conversion.matrix[row * 3..<row * 3 + 3]
+            values.append(0)
+        }
+        return .init(
+            colorop: colorop.id, bypassProperty: colorop.bypassProperty,
+            program: .matrix(property: data, values: values))
     }
 
     /// The settings that make `colorops`, applied in order, compute
@@ -378,6 +422,11 @@ enum DrmColorPipelineReference {
                 return nil
             }
         }
+        if let curve = solution.outputCurve {
+            return SIMD3(
+                curve.link(value.x, channel: 0), curve.link(value.y, channel: 1),
+                curve.link(value.z, channel: 2)) / 1023
+        }
         return value
     }
 }
@@ -430,6 +479,8 @@ final class DrmPlaneColorBlobs {
     private let fd: Int32
     private(set) var solution: DrmPlaneColorSolution?
     private var blobs: [UInt32: UInt32] = [:]
+    /// The output curve's table, which outlives the solutions that share it.
+    private var outputCurve: (curve: NvidiaOutputCurve, blob: UInt32)?
 
     init(fd: Int32) { self.fd = fd }
 
@@ -437,16 +488,35 @@ final class DrmPlaneColorBlobs {
 
     /// Destroy every blob made; the next commit makes them again.
     func release() {
+        releaseSolution()
+        if let outputCurve { _ = drmModeDestroyPropertyBlob(fd, outputCurve.blob) }
+        outputCurve = nil
+    }
+
+    private func releaseSolution() {
         for blob in blobs.values { _ = drmModeDestroyPropertyBlob(fd, blob) }
         blobs = [:]
         solution = nil
+    }
+
+    /// The blob of `curve`'s table; nil when the kernel refuses it.
+    func blob(for curve: NvidiaOutputCurve) -> UInt32? {
+        if let outputCurve, outputCurve.curve == curve { return outputCurve.blob }
+        var blob: UInt32 = 0
+        let result = curve.bytes.withUnsafeBytes {
+            unsafe drmModeCreatePropertyBlob(fd, $0.baseAddress, $0.count, &blob)
+        }
+        guard result == 0 else { return nil }
+        if let outputCurve { _ = drmModeDestroyPropertyBlob(fd, outputCurve.blob) }
+        outputCurve = (curve, blob)
+        return blob
     }
 
     /// The blob of each matrix and LUT colorop `solution` programs, keyed by
     /// colorop; nil when the kernel refuses one.
     func blobs(for solution: DrmPlaneColorSolution) -> [UInt32: UInt32]? {
         if self.solution == solution { return blobs }
-        release()
+        releaseSolution()
         var made: [UInt32: UInt32] = [:]
         for setting in solution.settings {
             let bytes: [UInt8]

@@ -195,6 +195,148 @@ import Testing
         try Self.expectAgreement(.sRGB, output, on: Self.rgbTables)
     }
 
+    /// NVIDIA's "NVIDIA Full" and "NVIDIA Lite" chains beside a CRTC that
+    /// takes an output curve.
+    private static let split: DrmPlaneColorPipelines = {
+        var planes = discover(
+            [
+                .matrix, .curve(["PQ 125 EOTF"], current: "PQ 125 EOTF"), .lut(1024), .multiplier,
+                .matrix,
+            ], name: "NVIDIA Lite")
+        planes.pipelines.insert(nvidia.pipelines[0], at: 0)
+        planes.hasOutputCurve = true
+        return planes
+    }()
+
+    /// A Dell S2725QC's EDID: near sRGB, with a green its blue passes below.
+    private static let nearSRGB = DisplayPrimaries(
+        red: .init(x: 0.6748, y: 0.3223), green: .init(x: 0.3008, y: 0.6143),
+        blue: .init(x: 0.1387, y: 0.0576), white: .init(x: 0.3135, y: 0.3291))
+
+    /// What the link carries stays within a step of what composing gives:
+    /// half a step of rounding, and the table's own error. Every gray counts,
+    /// since an even table fails near black alone.
+    @Test(arguments: [OutputTransferFunction.gamma(2.2), .gamma(2.4), .sRGB])
+    func theOutputCurveEncodesWhatThePlaneConverts(_ transfer: OutputTransferFunction) throws {
+        let displays: [(DisplayPrimaries, Double?)] = [
+            (.sRGB, nil), (.displayP3, nil), (Self.nearSRGB, 3400),
+            (Self.nearSRGB, nil),
+        ]
+        for (primaries, nightLight) in displays {
+            let output = OutputColorPipeline(
+                color: OutputColorState(
+                    source: .edid, primaries: primaries, transfer: transfer,
+                    luminance: .sRGBReference, lut: nil),
+                nightLightKelvin: nightLight, targetBits: 10)
+            let conversion = try #require(PlaneColorConversion(from: .sRGB, to: output))
+            let solution = try #require(DrmColorSolver.solve(conversion, on: Self.split))
+            #expect(solution.pipeline == Self.split.pipelines[1].value)
+            var colors = (0...1023).map { SIMD3(repeating: Double($0) / 1023) }
+            for r in 0...17 {
+                for g in 0...17 {
+                    for b in 0...17 {
+                        colors.append(SIMD3(Double(r), Double(g), Double(b)) / 17)
+                    }
+                }
+            }
+            // The shader scales a color past the display's range, which the
+            // CRTC clips.
+            var inside = 0.0
+            var clipped = 0.0
+            for color in colors {
+                let shown = try #require(
+                    DrmColorPipelineReference.evaluate(solution, on: Self.split, color))
+                let steps = (shown - conversion.composed(color)) * 1023
+                let error = max(abs(steps.x), abs(steps.y), abs(steps.z))
+                if Self.brightest(color, conversion) > 1.0001 {
+                    clipped = max(clipped, error)
+                } else {
+                    inside = max(inside, error)
+                }
+            }
+            #expect(inside <= 1, "\(primaries) differs by \(inside) steps")
+            #expect(clipped <= 5, "\(primaries) differs by \(clipped) steps where it clips")
+        }
+    }
+
+    /// The largest linear component `color` converts to.
+    private static func brightest(
+        _ color: SIMD3<Double>, _ conversion: PlaneColorConversion
+    ) -> Double {
+        let linear = SIMD3(
+            conversion.decode(color.x), conversion.decode(color.y), conversion.decode(color.z))
+        let m = conversion.matrix
+        let red = (SIMD3(m[0], m[1], m[2]) * linear).sum()
+        let green = (SIMD3(m[3], m[4], m[5]) * linear).sum()
+        let blue = (SIMD3(m[6], m[7], m[8]) * linear).sum()
+        return max(red, green, blue)
+    }
+
+    /// Ten-bit colors an RTX 4090 converted for the S2725QC, and the ones its
+    /// link carried: each checksum matched that color sent unconverted.
+    @Test func theOutputCurveIsWhatTheControllerComputes() throws {
+        let output = OutputColorPipeline(
+            color: OutputColorState(
+                source: .edid, primaries: Self.nearSRGB, transfer: .gamma(2.2),
+                luminance: .sRGBReference, lut: nil),
+            targetBits: 10)
+        let conversion = try #require(PlaneColorConversion(from: .sRGB, to: output))
+        let solution = try #require(DrmColorSolver.solve(conversion, on: Self.split))
+        let measured: [(sent: SIMD3<Double>, carried: SIMD3<Double>)] = [
+            (SIMD3(0, 0, 0), SIMD3(0, 0, 0)),
+            (SIMD3(1, 1, 1), SIMD3(14, 14, 14)),
+            (SIMD3(2, 2, 2), SIMD3(19, 19, 19)),
+            (SIMD3(3, 3, 3), SIMD3(23, 23, 23)),
+            (SIMD3(5, 5, 5), SIMD3(28, 28, 28)),
+            (SIMD3(8, 8, 8), SIMD3(35, 35, 35)),
+            (SIMD3(12, 12, 12), SIMD3(42, 42, 42)),
+            (SIMD3(20, 20, 20), SIMD3(53, 53, 53)),
+            (SIMD3(33, 33, 33), SIMD3(67, 67, 67)),
+            (SIMD3(1023, 1023, 1023), SIMD3(1023, 1023, 1023)),
+            (SIMD3(1022, 1022, 1022), SIMD3(1022, 1022, 1022)),
+            (SIMD3(1023, 1023, 1023), SIMD3(1023, 1023, 1023)),
+            (SIMD3(600, 0, 0), SIMD3(577, 118, 88)),
+            (SIMD3(0, 600, 0), SIMD3(97, 589, 103)),
+            (SIMD3(0, 0, 600), SIMD3(144, 0, 585)),
+            (SIMD3(1023, 0, 0), SIMD3(993, 202, 151)),
+            (SIMD3(0, 0, 1023), SIMD3(247, 0, 1006)),
+            (SIMD3(800, 500, 300), SIMD3(776, 509, 325)),
+            (SIMD3(120, 60, 30), SIMD3(139, 92, 67)),
+            (SIMD3(300, 800, 900), SIMD3(374, 785, 889)),
+            (SIMD3(12, 3, 8), SIMD3(42, 23, 35)),
+            (SIMD3(742, 13, 420), SIMD3(720, 146, 422)),
+        ]
+        for (sent, carried) in measured {
+            let shown = try #require(
+                DrmColorPipelineReference.evaluate(solution, on: Self.split, sent / 1023))
+            let steps = shown * 1023 - carried
+            #expect(
+                max(abs(steps.x), abs(steps.y), abs(steps.z)) < 1.01,
+                "\(sent) computes \(shown * 1023), measured \(carried)")
+        }
+    }
+
+    /// The curve stays while what the plane shows changes.
+    @Test func everyBufferSharesItsOutputsCurve() throws {
+        let output = Self.output(.displayP3)
+        let curves = try [SurfaceColorSpace.sRGB, Self.displayP3Client].map { space in
+            let conversion = try #require(PlaneColorConversion(from: space, to: output))
+            return try #require(DrmColorSolver.solve(conversion, on: Self.split)?.outputCurve)
+        }
+        #expect(curves[0] == curves[1])
+    }
+
+    /// Only a CRTC that clips takes colors past the display's range, and an
+    /// HDR display's range needs a curve of its own.
+    @Test func theOutputCurveIsForClippedStandardRange() throws {
+        let clipped = try #require(
+            PlaneColorConversion(from: .sRGB, to: Self.output(Self.nearSRGB)))
+        #expect(!clipped.staysInUnitCube)
+        #expect(DrmColorSolver.solve(clipped, on: Self.rgbTables) == nil)
+        let hdr = try #require(PlaneColorConversion(from: .sRGB, to: Self.hdr10))
+        #expect(DrmColorSolver.solve(hdr, on: Self.split)?.outputCurve == nil)
+    }
+
     @Test func nightLightOnAnSRGBDisplayRunsOnRGBChains() throws {
         let output = Self.output(.sRGB, nightLight: 3400)
         try Self.expectAgreement(.sRGB, output, on: Self.vkms)
@@ -226,9 +368,11 @@ import Testing
     /// A buffer wider than its display would clip, which only the shader
     /// does: a plane need not clamp. Display P3's red lies just outside
     /// BT.2020. An ICC profile stays composed too.
-    @Test func whatOnlyTheShaderDoesStaysComposed() {
+    @Test func whatOnlyTheShaderDoesStaysComposed() throws {
         #expect(PlaneColorConversion(from: Self.displayP3Client, to: Self.output(.sRGB)) == nil)
-        #expect(PlaneColorConversion(from: Self.displayP3Client, to: Self.output(.bt2020)) == nil)
+        let red = try #require(
+            PlaneColorConversion(from: Self.displayP3Client, to: Self.output(.bt2020)))
+        #expect(DrmColorSolver.solve(red, on: Self.rgbTables) == nil)
         #expect(PlaneColorConversion(from: .icc([0, 1, 2]), to: Self.output(.displayP3)) == nil)
     }
 
