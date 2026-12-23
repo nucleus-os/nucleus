@@ -27,6 +27,25 @@ import Testing
         handle.cancel()
     }
 
+    /// A context that drew nothing for a while still shows the whole of it.
+    @Test func anAnimationAfterAnIdleTimeStartsFromItsFirstFrame() {
+        let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
+        let owner = Owner()
+        _ = context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_000_000_000))
+        var value = 0.0
+        context.animateValue(
+            owner: owner,
+            property: AnimationPropertyKey(rawValue: "progress"),
+            from: 0,
+            to: 10,
+            options: ValueAnimationOptions(timing: AnimationTiming(duration: 1, curve: .linear))
+        ) { value = $0 }
+        _ = context.advanceFrame(FrameTime(targetPresentationNanoseconds: 9_000_000_000))
+        #expect(value == 0)
+        _ = context.advanceFrame(FrameTime(targetPresentationNanoseconds: 9_500_000_000))
+        #expect(value == 5)
+    }
+
     @Test func samplesAgainstPredictedPresentationTime() {
         let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
         let owner = Owner()

@@ -193,7 +193,11 @@ extension UIContext {
             handle: handle,
             update: update
         )
-        record.startNanoseconds = valueAnimationLastPresentationNanoseconds
+        // One that follows another starts in the frame that ended it. Otherwise
+        // the last frame may be long ago, and the next one starts it.
+        if isAdvancingAnimations {
+            record.startNanoseconds = valueAnimationLastPresentationNanoseconds
+        }
         valueAnimationRecords[id] = record
         valueAnimationSlots[slot] = id
         requestFrame()
@@ -235,6 +239,7 @@ extension UIContext {
         isRunningFrame = true
         frameRequestPending = false
         valueAnimationLastPresentationNanoseconds = now
+        isAdvancingAnimations = true
         deliverFrameCallbacks(time)
         let ids = valueAnimationRecords.keys.sorted()
         for id in ids {
@@ -251,6 +256,7 @@ extension UIContext {
             sample(record, id: id, elapsedNanoseconds: elapsed)
         }
         advanceScrollViews(to: now)
+        isAdvancingAnimations = false
         prepareContent()
         isRunningFrame = wasRunning
         let remainsActive = needsAnotherFrame

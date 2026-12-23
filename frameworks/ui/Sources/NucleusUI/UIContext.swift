@@ -200,6 +200,8 @@ public final class UIContext: ~Sendable {
     /// frame's own and asks for no other.
     var isRunningFrame = false
     package var valueAnimationLastPresentationNanoseconds: UInt64?
+    /// Whether a frame is sampling animations at the time above.
+    var isAdvancingAnimations = false
     var frameCallbackRecords: [UInt64: FrameCallbackRecord] = [:]
     var preparingScrollViews: [ObjectIdentifier: PreparingScrollView] = [:]
     /// The scroll views whose content moves by itself.
