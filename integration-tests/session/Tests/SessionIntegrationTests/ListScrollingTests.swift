@@ -195,12 +195,21 @@ extension SessionTests {
                 /// are 64 points tall.
                 @MainActor func shown() throws -> Double {
                     let capture = try session.capture(output, source: .composited)
-                    let x = Int((window.frame.x + 8 - Double(display.x)) * display.scale)
+                    let left = (window.frame.x - Double(display.x)) * display.scale
+                    let tag = Int(left + 2 * display.scale)..<Int(left + 14 * display.scale)
+                    // A display's final colors are dithered, so one pixel can
+                    // be a level off. The tag's mean is not.
+                    func levels(_ y: Int) -> [Double] {
+                        let colors = tag.map { capture.color(x: $0, y: y) }
+                        return [
+                            colors.map { Double($0.red) }, colors.map { Double($0.green) },
+                            colors.map { Double($0.blue) },
+                        ].map { $0.reduce(0, +) / Double(tag.count) }
+                    }
                     func row(_ y: Int) -> Int? {
-                        let color = capture.color(x: x, y: y)
-                        let levels = [color.red, color.green, color.blue].map { Int($0) - 40 }
-                        guard levels.allSatisfy({ (0...31).contains($0) }) else { return nil }
-                        return levels[0] / 2 + levels[1] / 2 * 16 + levels[2] / 2 * 256
+                        let digits = levels(y).map { Int((($0 - 40) / 2).rounded()) }
+                        guard digits.allSatisfy({ (0...15).contains($0) }) else { return nil }
+                        return digits[0] + digits[1] * 16 + digits[2] * 256
                     }
                     // The first row to begin below the middle of the window.
                     let middle = window.frame.y + window.frame.height / 2 - Double(display.y)
@@ -208,9 +217,7 @@ extension SessionTests {
                     let above = try #require(
                         row(y),
                         """
-                        no row in the middle of the window: \((y - 3...y + 3).map {
-                            "\(capture.color(x: x, y: $0))"
-                        })
+                        no row in the middle of the window: \((y - 3...y + 3).map(levels))
                         """)
                     while row(y) == above { y += 1 }
                     return Double(above + 1) * 64 - (Double(y) / display.scale - middle)

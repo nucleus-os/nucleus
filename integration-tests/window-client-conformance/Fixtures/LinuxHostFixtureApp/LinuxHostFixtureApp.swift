@@ -10,7 +10,8 @@
 // `headroom <value> window <name>`. With `NUCLEUS_FIXTURE_LATE_VIEW` set its
 // window draws once and goes idle until a task adds the reporting view, named
 // `late`, after printing `adding late view`. With `--list` it shows a list of
-// 10,000 rows and reports each time it comes to rest.
+// 10,000 rows and reports each time it comes to rest. With `--spring` a click
+// starts a spring and then stops the application for half a second.
 
 import Foundation
 import Nucleus
@@ -21,6 +22,8 @@ struct LinuxHostFixtureApp: App {
         WindowGroup("Linux host fixture") {
             if CommandLine.arguments.contains("--frame-response") {
                 FrameResponseView()
+            } else if CommandLine.arguments.contains("--spring") {
+                SpringView()
             } else if CommandLine.arguments.contains("--list") {
                 ScrollingList(options: .init(arguments: CommandLine.arguments))
             } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_LATE_VIEW"] != nil {
