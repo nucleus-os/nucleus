@@ -157,8 +157,8 @@ reordering, starts from a recognizer of its own: a pointer drags once it
 moves, and a finger after a long press.
 `View.shouldTakeCapturedSequence` is deleted.
 
-The grant that hands the rest of a sequence to another owner lands with its
-first user, in [scrolling Phase 5](scrolling-architecture-plan.md#phase-5--track-gestures-off-the-ui).
+The grant that hands the rest of a sequence to another owner landed with its
+first user, the [scroll session](scrolling-architecture.md#tracking-sessions).
 
 Gate evidence: `GestureRecognizerTests` drives pointer, touch and trackpad
 event values through a scene and covers a single tap that waits for a double

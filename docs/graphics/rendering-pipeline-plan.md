@@ -553,7 +553,7 @@ a clip follows its layer's linked size. [`PropertyLinkTests`](../../frameworks/r
 covers chains, cycles, bounds, removal, replacement and displays with their own
 times. The scroll indicators use it, and an indeterminate
 [progress indicator](../../frameworks/ui/Sources/NucleusUI/ProgressIndicator.swift)
-loops on it. [Section headers, floating views and scroll effects](../frameworks/ui/scrolling-architecture-plan.md#phase-6--float-views-and-link-effects)
+loops on it. [Section headers, floating views and scroll effects](../frameworks/ui/scrolling-architecture.md#followers)
 follow the offset through it. Compositor input goes by the [windows each display last
 presented](../desktop/compositor/shell-agnostic-compositor-architecture.md), held by
 [`ShownWindowsTests`](../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/ShownWindowsTests.swift).
@@ -566,15 +566,15 @@ are [`PresentedMotionTests`](../../frameworks/rendering/Tests/RuntimeGraphTests/
 half a second without the UI, continuous position and speed when interrupted,
 and one outcome each. A busy UI finds at most the latest reply of each kind for
 each surface, by [`RenderMailboxTests`](../../platforms/linux/window-client/Tests/WindowClientRenderTests/RenderMailboxTests.swift).
-Those runs judge correctness. Missed deadlines during a stall are unmeasured,
-and the [scrolling plan's Phase 7](../frameworks/ui/scrolling-architecture-plan.md)
-measures them on a physical display.
+Those runs judge correctness. On a physical display a stopped application's
+[scroll and spring](render-benchmarking.md#list-scrolling) missed no refresh of
+their own.
 
 - **Animation is intent.** The snapshot carries property, endpoints,
   curve or spring and begin time. Preparation evaluates it at the target.
   Completion, and an interrupted animation's presented value and velocity,
   return as messages naming their revision.
-- **Scrolling has its own plan.** The [scrolling architecture](../frameworks/ui/scrolling-architecture-plan.md)
+- **Scrolling has its own document.** The [scrolling architecture](../frameworks/ui/scrolling-architecture.md)
   owns tracking, glides, overscroll, prepared rows and observers. This
   phase supplies the graph its sticky headers, indicators and
   scroll-linked effects use.
@@ -815,7 +815,7 @@ assignment can change beyond that coverage. A directly shown image
 freezes its sample before its first copy or atomic validation. Security
 invalidation always wins.
 
-Scroll gestures arrive through [tracking sessions](../frameworks/ui/scrolling-architecture-plan.md#phase-5--track-gestures-off-the-ui),
+Scroll gestures arrive through [tracking sessions](../frameworks/ui/scrolling-architecture.md#tracking-sessions),
 and this phase samples them later. Prove a window drag, a scroll viewport
 and a slider with a delayed or
 rejected service response. Predict viewport coverage. At an unprepared

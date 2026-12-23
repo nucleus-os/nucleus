@@ -49,7 +49,7 @@ pending work.
 - [Swift SDK distribution](distribution/swift-sdk-distribution.md)
 - [UI authoring model](frameworks/ui/ui-authoring-model.md)
 - [Bounds-origin model](frameworks/ui/bounds-origin-model.md)
-- [Scrolling architecture](frameworks/ui/scrolling-architecture-plan.md)
+- [Scrolling architecture](frameworks/ui/scrolling-architecture.md)
 - [Image loading](frameworks/ui/image-file-loading.md)
 - [Configuration system](desktop/compositor/compositor-configuration-system.md)
 - [Session contract](desktop/session/nucleus-session-contract.md)
@@ -138,9 +138,9 @@ verification below.
    cursor plane and commits frames once their fences signal, so the
    pointer moves while the renderer, the GPU or the desktop stands still.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
-10. Complete the [scrolling architecture](frameworks/ui/scrolling-architecture-plan.md)
-    Phase 7. Phases 1 through 6 and the [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures)
-    they arbitrate through are implemented. Complete Phases 9 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
+10. The [scrolling architecture](frameworks/ui/scrolling-architecture.md) and the
+    [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) it
+    arbitrates through are complete. Preserve their rules. Complete Phases 9 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
     in order. Phases 1 through 8 are complete. It is the only plan for rendering, frame scheduling, hardware
     planes and GPU clocks. Phases 3 through 5 give every display its own
     minimal redraw and execution graph. Phase 6 draws by cost, and

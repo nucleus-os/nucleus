@@ -273,7 +273,7 @@ disabling scrolling or removing the view takes the gesture back. A subclass
 that handles scroll events itself overrides `isCompatibleWithResponsiveScrolling`
 to return `false`, and then receives each one. Elsewhere the thread that runs
 the UI receives input, so a drag stops with it. The
-[scrolling architecture](scrolling-architecture-plan.md) has the details.
+[scrolling architecture](scrolling-architecture.md) has the details.
 
 A document that creates its content as needed declares it through
 `View.preparedContentRect` and creates it in `prepareContent(in:)`. The

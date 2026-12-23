@@ -88,7 +88,7 @@ rendering commands, clock policy and presentation path on both sides.
 | [Application and shell](#application-and-shell-traces) | Rendering Phases 2 through 6 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
 | [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Rendering Phases 2 through 6 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
 | [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | Rendering Phases 11 and 12 | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware before Phase 11 and idle power before Phase 12. Keep unsupported configurations unmeasured. |
-| [List scrolling](#list-scrolling) | Rendering Phases 2 through 6 | The scrolling test replays a drag, fling, reversal and jump over 10,000 rows. Physical traces found the [accessibility cost](#list-scrolling) and the stale frame times since removed. | Time the corrected frame times and a stopped application on the physical display, then a browser and a terminal. |
+| [List scrolling](#list-scrolling) | Rendering Phases 2 through 6 | The scrolling test replays a drag, fling, reversal and jump over 10,000 rows. Physical traces found the [accessibility cost](#list-scrolling) and the stale frame times since removed. | Time a browser and a terminal. Name the wait behind a rare long main-thread sleep and the slow atomic commits. |
 
 Review each missing result against the [measurement rules](rendering-pipeline-plan.md#measurement-rules).
 Do not infer a passing baseline from a single clean run or substitute
@@ -235,12 +235,25 @@ for. By the time the renderer took it, the frame before had already shown
 that time, so it drew the same picture and committed nothing new. In the
 first four cases 102 of 114 held refreshes, counted over the whole motion,
 follow such a commit. The renderer now draws a waiting frame for the refresh
-it can still reach. The rest are unexplained, and the correction has not been
-timed on the physical display.
+it can still reach. With its application stopped, the list also showed rows
+between pixels, and a scroll now shows whole pixels.
 
-With its application stopped, the list also showed rows between pixels. A
-scroll now shows whole pixels. Near the end of a glide the content moves less
-than a pixel a refresh, so a refresh without new content there is no miss.
+The same cases ran again that day with both corrections. While fingers moved
+the content, the refreshes without new content, of 148 a case, fell from 11,
+20, 12, 11 and 13 to 3, 2, 1, 2 and 9. The last case keeps the most, for a
+reason not yet found. A glide holds 10 to 16, all but a few in its last 300 ms,
+in steps that lengthen from one refresh to five: content that moves less than a
+pixel a refresh shows nothing new. Exclude that stretch when counting misses.
+A busy UI also reports the end of a glide late, which adds up to 17. The
+compositor presented one frame of the five cases late.
+
+A stopped application missed nothing of its own. Its list followed three drags
+with one refresh held in all, and no frame of the fling and bounce was late.
+A spring over 600 ms, 500 of them with the application stopped, showed 70 new
+frames and two late ones. In one the kernel's atomic commit ran for 5 ms. In the
+other the compositor's main thread slept 8.7 ms in the kernel, once in 918
+drains, on a wait the trace does not name. The test took 20 screen captures
+meanwhile, whose pixels are copied and written off that thread. `StoppedApplicationTests` repeats it.
 
 | Vary | Cases |
 | --- | --- |
