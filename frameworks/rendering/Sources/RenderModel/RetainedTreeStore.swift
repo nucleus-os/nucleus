@@ -279,16 +279,20 @@ package final class RetainedTreeStore {
     /// then a publisher has nothing to add. An animation that no evaluation has
     /// started yet does not count.
     package var nextAnimationEndNanoseconds: UInt64? {
-        var end: Double?
+        // A closure here, `??` included, would check for the main actor when it
+        // runs and link the task runtime into programs that have no tasks.
+        var end = Double.infinity
         for index in tree.layers.animated {
-            for record in tree.layers[index]?.animations ?? [] where !record.beginTimePending {
+            guard let layer = tree.layers[index] else { continue }
+            for record in layer.animations where !record.beginTimePending {
+                // Fingers hold a scroll for as long as they like, without end.
                 let next = record.animation.beginTime + record.animation.activeDuration
-                // Fingers hold a scroll for as long as they like.
-                if next.isFinite { end = min(end ?? next, next) }
+                if next < end { end = next }
             }
         }
+        guard end.isFinite else { return nil }
         // Rounded up, so that an evaluation at this time finds it over.
-        return end.map { UInt64(max(0, ($0 * 1_000_000_000).rounded(.up))) + 1_000 }
+        return UInt64(max(0, (end * 1_000_000_000).rounded(.up))) + 1_000
     }
 
     /// Evaluate every layer's in-flight animations at the presentation time
