@@ -320,9 +320,15 @@ SDK has no Swift Testing. Run it with
 
 ## Phase 7 — Prove it outside
 
-Move two independent applications onto `GPUView` and compare their frames, idle
-work and frame times before and after. Replace the remaining producer in the
-[SDK consumer](../../integration-tests/sdk-consumer).
+Two independent applications draw through `GPUView` on Linux and macOS, from the
+published SDK. They keep only their renderers and what each frame needs. On
+Linux their frames matched the ones they drew before, and they used no more
+processor time. Their renderers are final classes that hold
+other classes, and read `pixelSize` for pointer input.
+
+The [SDK consumer](../../integration-tests/sdk-consumer)'s application shows its
+`GPUViewConsumer` on both desktops, and no longer has a Metal producer of its
+own. None of the three needs `ExternalImageView` directly.
 
 **Gate.** Both applications delete their own lifecycle code, draw matching
 frames and use no more time or idle work than before. Record any case that

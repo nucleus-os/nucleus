@@ -51,7 +51,9 @@ let targets: [Target] =
             dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")]),
         .executableTarget(
             name: "SDKConsumer",
-            dependencies: ["Renderer", .product(name: "Nucleus", package: "nucleus-sdk")]),
+            dependencies: [
+                "GPUViewConsumer", "Renderer", .product(name: "Nucleus", package: "nucleus-sdk"),
+            ]),
         // An application's module can share its name with one inside Nucleus.
         .target(name: "Renderer"),
         .executableTarget(
@@ -72,6 +74,6 @@ let package = Package(
     platforms: [.macOS("27")],
     products: products,
     dependencies: [
-        .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.0.1")
+        .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.0.6")
     ],
     targets: targets)
