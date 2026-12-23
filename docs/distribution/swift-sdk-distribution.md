@@ -140,7 +140,8 @@ there.
 
 Starting with [0.0.2](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.2),
 the platforms are Linux x86_64, macOS arm64, [Android arm64](android-sdk-and-samples-plan.md)
-and [Web](#web-distribution). The next release adds Windows x86_64
+and [Web](#web-distribution).
+[0.0.3](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.3) adds Windows x86_64
 with Vulkan and Direct3D 12 through Dawn. A platform whose checks fail holds
 back every version of that revision. One SwiftPM selection pins every download.
 

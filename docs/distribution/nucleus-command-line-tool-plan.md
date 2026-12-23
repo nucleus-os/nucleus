@@ -328,6 +328,22 @@ macOS and Windows with the distribution repository's verification workflow.
    trusted provenance and the artifact digest, then repeat the consumer
    check using the public downloads. SDK publication is a separate operation.
 
+## Desktop launch execution order
+
+1. Build and test the native samples with stock SwiftPM on Windows against
+   published SDK 0.0.3. Keep the same exact pin on Linux and macOS.
+2. Qualify desktop presentation and capture in the SDK. A launch check
+   needs evidence from the host even for a static window with no input.
+3. Use that evidence in native CLI launch. Share process supervision,
+   diagnostics and capture decoding with Collider. Keep SwiftPM project
+   selection and application packaging independent of Collider's graph.
+4. Add Linux Windows-target builds and Proton launch. Test both graphics
+   paths independently before accepting automatic selection.
+5. Run Cape Solis from the samples checkout with the published CLI and
+   SDK on Linux, macOS, Windows, Proton, Android and Web. Record the
+   versions, device or browser, graphics path and checked PNG per target.
+   Keep physical presentation evidence separate from headless checks.
+
 ## Phase 1 — Report the first frame
 
 The SDK's hosts report that a window's first frame reached the screen, and
@@ -417,10 +433,13 @@ Linux archive runs on a clean desktop with no Swift installation.
 
 ## Windows
 
-Support `nucleus run --platform windows` and the other native commands after the
-[Windows archive](prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
-ships. Keep paths, process control and bundle assembly behind one platform
-interface from Phase 2 on.
+The [Windows archive](prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
+shipped in SDK 0.0.3. Run `nucleus run --platform windows` on Windows.
+On Linux x86_64, `nucleus run --platform windows --proton` builds for
+Windows and launches in a project-specific prefix. Diagnose missing
+cross-compilation tools separately from Proton and graphics failures.
+Keep paths, process control and bundle assembly behind one platform
+interface. A Proton result cannot qualify the native Windows host.
 
 ## Web
 
