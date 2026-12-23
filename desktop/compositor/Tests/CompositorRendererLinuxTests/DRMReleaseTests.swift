@@ -111,7 +111,7 @@ import Vulkan
             wake: RendererTestWakeSink())
         _ = presenter.renderOutput(
             1, adopted: try requireValue(scene.publish(), "the store had no room for the scene"),
-            cursor: nil)
+            targetNs: 0, cursor: nil)
         return built
     }
 

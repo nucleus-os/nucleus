@@ -104,7 +104,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             if link.isPaused { previous = nil }
         }
         guard let publication else { dirty = false; sampling = false; return }
-        let sample = publication.scene.samplingAnimations(at: target.presentationNanoseconds)
+        let sample = publication.sampled(at: target.presentationNanoseconds)
         sampling = publication.scene.isAnimating
         guard dirty || sampling, output.gate.usage.outstanding < 2 else { return }
         let texture = update.drawable.texture
@@ -114,7 +114,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         else { return }
         offered = update.drawable
         defer { offered = nil; acquired = nil }
-        let scene = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? publication
+        let scene = sample ?? publication
         let revision = scene.scene.revision
         if let observe = output.gate.observe, output.gate.usage.submitted == 0 {
             observe(.recording)

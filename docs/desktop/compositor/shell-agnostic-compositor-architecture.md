@@ -320,8 +320,11 @@ owns the per-window relay and its first consumer.
   one that closed, minimized or was locked away gets none where a frame still shows it. A
   window that moves under a resting pointer enters, moves or leaves it.
 - **The renderer moves windows.** A window's layers ease to the frame in the
-  renderer's store, which each output evaluates at its own presentation target; nothing
-  re-authors a window per frame. A motion that starts while another runs continues from
+  published scene, which the renderer samples for each output at that output's own
+  presentation target. Nothing re-authors a window or publishes a revision per frame: the
+  store changes when an animation starts or ends. What the desktop itself needs of a
+  moving window, for input, pacing or a capture, it samples at the latest frame's target.
+  A motion that starts while another runs continues from
   what the window presents.
 - **Layout changes are transactions.** A window-manager action that changes frames (a tile,
   maximize, fullscreen, restore, a step of an interactive resize) records each window's new

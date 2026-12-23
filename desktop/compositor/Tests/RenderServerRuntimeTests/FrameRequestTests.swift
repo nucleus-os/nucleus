@@ -388,6 +388,40 @@ private final class RequestScene {
         #expect(scene.discarded(second) == 0)
     }
 
+    /// A window opens on two displays that compose at their own times. Each
+    /// frame shows the motion further along, of one unchanged revision.
+    @Test func displaysAnimateOneRevisionAtTheirOwnTimes() throws {
+        let scene = try RequestScene(outputs: 2)
+        scene.settle()
+        let window = try scene.window(on: 1)
+        for output in 1...2 as ClosedRange<UInt64> {
+            try scene.compose([output])
+            try scene.flip()
+        }
+        let store = scene.desktop.store
+        #expect(store.hasActiveAnimations)
+        let revision = store.revision
+        let author = scene.desktop.sceneAuthor
+        let surface = UInt64(window.surface.objectId)
+        var scales: [Double] = []
+        for output in [1, 2, 1, 2] as [UInt64] {
+            try scene.compose([output])
+            guard case .submitted = scene.backend.replies[output]?.result else {
+                Issue.record("\(String(describing: scene.backend.replies[output]?.result))")
+                return
+            }
+            scales.append(try #require(author.presentedPlace(surfaceID: surface)).scale.x)
+            try scene.flip()
+        }
+        #expect(store.revision == revision)
+        #expect(scales == scales.sorted() && Set(scales).count > 1, "\(scales)")
+
+        scene.settle()
+        #expect(store.revision > revision)
+        #expect(!store.hasActiveAnimations && !store.presentDirty)
+        #expect(author.presentedPlace(surfaceID: surface)?.scale.x == 1)
+    }
+
     @Test func anUnchangedReplyPacesTheClientWithoutPresentingIt() throws {
         let scene = try RequestScene()
         let window = try scene.window(on: 1)

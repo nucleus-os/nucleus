@@ -358,8 +358,8 @@ private final class RenderOwner {
             if !frame.retained { mailbox.report(.idle(id)); mailbox.uiWake.signalRenderWork() }
             return
         }
-        let sample = latest.scene.samplingAnimations(at: frame.target.presentationNanoseconds)
-        let publication = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? latest
+        let sample = latest.sampled(at: frame.target.presentationNanoseconds)
+        let publication = sample ?? latest
         presenter.sampling = sample != nil
         presenter.configure(frame.config)
         presenter.state = frame.state

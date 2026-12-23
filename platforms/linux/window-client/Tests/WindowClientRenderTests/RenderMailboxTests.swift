@@ -24,6 +24,31 @@ private final class Wake: AsyncRenderWakeSink {
     #expect(mailbox.next() == nil)
 }
 
+/// The renderer animates two surfaces while the UI is busy for 10,000 ticks.
+@Test func aBusyUIFindsTheLatestReplyForEachSurface() {
+    var replies = RenderReplies()
+    var deliveries = 0
+    for tick in 1...10_000 as ClosedRange<UInt64> {
+        for id in 1...2 as ClosedRange<UInt64> {
+            for reply in [RenderReply.idle(id), .posted(id, [:]), .settled(tick)]
+            where replies.add(reply) { deliveries += 1 }
+        }
+        // Every buffer handed back is told.
+        if tick % 1_000 == 0 { _ = replies.add(.released(tick)) }
+    }
+    #expect(deliveries == 1)
+    let taken = replies.take()
+    #expect(taken.clocks.count == 2 && taken.posted.count == 2)
+    guard case .settled(10_000) = taken.settled else {
+        Issue.record("not the latest revision: \(String(describing: taken.settled))")
+        return
+    }
+    #expect(taken.retired == (1...10).map { $0 * 1_000 })
+    #expect(replies.clocks.isEmpty && replies.retired.isEmpty)
+    let again = replies.add(.idle(1))
+    #expect(again, "the next reply schedules a delivery again")
+}
+
 @Test func reentrantRenderDemandSurvivesTheCurrentTurn() {
     let mailbox = RenderMailbox(wake: Wake()) { _ in }
     mailbox.send(.poll)

@@ -244,8 +244,8 @@ import WindowsImages
         _ output: WindowsSwapchainOutput<Device.Swapchain>, publication: ScenePublication,
         target: FrameTarget, window: UInt
     ) {
-        let sample = publication.scene.samplingAnimations(at: target.presentationNanoseconds)
-        let frame = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? publication
+        let sample = publication.sampled(at: target.presentationNanoseconds)
+        let frame = sample ?? publication
         output.sampling = publication.scene.isAnimating
         output.swapchain.targetPresentationNanoseconds = target.presentationNanoseconds
         defer { output.swapchain.targetPresentationNanoseconds = nil }

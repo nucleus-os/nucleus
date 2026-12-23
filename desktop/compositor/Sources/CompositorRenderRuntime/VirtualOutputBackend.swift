@@ -612,7 +612,8 @@ package final class VirtualOutputBackend: OutputBackend {
             let start = DesktopTimeSource.monotonicNowNs()
             presenter.renderer.setColorAdjustment(request.colorAdjustment, outputID: id)
             let frame = presenter.renderOutput(
-                id, adopted: request.publication, cursor: cursorPlan.composed)
+                id, adopted: request.publication, targetNs: request.targetNs,
+                cursor: cursorPlan.composed)
             copies = frame.report.copies.map { RenderTakenCopies($0) }
             switch frame.report.outcome {
             case .submitted: break
@@ -628,15 +629,17 @@ package final class VirtualOutputBackend: OutputBackend {
             contributions = frame.contributions
             compiled = frame.report.telemetry?.compiledPipelines ?? 0
         } else {
+            let sample = scene.samplingAnimations(at: request.targetNs)
             guard
-                output.presentedRevision != scene.revision || scene.lockComposition != nil
+                sample != nil || output.presentedRevision != scene.revision
+                    || scene.lockComposition != nil
                     || output.presentedLockGeneration != scene.lockGeneration
                     || output.cursor.changesImage(cursorPlan)
                     || output.presentedAdjustment != request.colorAdjustment
             else { return reply(.unchanged) }
             let attachment = output.attachment
             contributions = FrameSampling.contributions(
-                tree: scene.tree,
+                tree: (sample ?? scene).tree,
                 outputID: id,
                 logicalRect: GlobalLogicalRect(
                     x: attachment.logicalX, y: attachment.logicalY,

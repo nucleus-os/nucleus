@@ -384,6 +384,8 @@ reversal and a bounce past the top.
 ## Phase 7 — Qualify
 
 Run every host's gates again on its own hardware. Repeat [list scrolling](../../graphics/render-benchmarking.md#list-scrolling)
-for held frames and unprepared rows. Move the rules into the
+for held frames and unprepared rows. With the UI blocked for 500 ms, record
+the missed deadlines of a spring and a fling on a physical display, which
+rendering Phase 8 left unmeasured. Move the rules into the
 [UI contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
 and the SDK skill, then delete this plan.

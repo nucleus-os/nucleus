@@ -1,7 +1,6 @@
 # Rendering pipeline
 
-Status: active. Phases 1 through 6 are complete, Phase 7 is decided, and Phase 8
-has its scroll motion and presentation graph. The owners this plan
+Status: active. Phases 1 through 6 and 8 are complete, and Phase 7 is decided. The owners this plan
 builds on are in place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
@@ -555,12 +554,21 @@ covers chains, cycles, bounds, removal, replacement and displays with their own
 times. The scroll indicators use it, and an indeterminate
 [progress indicator](../../frameworks/ui/Sources/NucleusUI/ProgressIndicator.swift)
 loops on it. [Section headers, floating views and scroll effects](../frameworks/ui/scrolling-architecture-plan.md#phase-6--float-views-and-link-effects)
-follow the offset through it. The compositor still evaluates loops in its store, where each
-display's frame makes a new revision, so its own scene holds none until those
-evaluations go. Compositor input goes by the [windows each display last
+follow the offset through it. Compositor input goes by the [windows each display last
 presented](../desktop/compositor/shell-agnostic-compositor-architecture.md), held by
 [`ShownWindowsTests`](../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/ShownWindowsTests.swift).
-What remains is bounded completions, and the gate's dock, notification and panel cases.
+
+The compositor's displays animate one published revision, each at its own
+target. Its store changes only when an animation starts or ends, so its scene
+may hold loops. [`FrameRequestTests`](../../desktop/compositor/Tests/RenderServerRuntimeTests/FrameRequestTests.swift)
+hold that for two displays. The dock, notification and panel cases of the gate
+are [`PresentedMotionTests`](../../frameworks/rendering/Tests/RuntimeGraphTests/PresentedMotionTests.swift):
+half a second without the UI, continuous position and speed when interrupted,
+and one outcome each. A busy UI finds at most the latest reply of each kind for
+each surface, by [`RenderMailboxTests`](../../platforms/linux/window-client/Tests/WindowClientRenderTests/RenderMailboxTests.swift).
+Those runs judge correctness. Missed deadlines during a stall are unmeasured,
+and the [scrolling plan's Phase 7](../frameworks/ui/scrolling-architecture-plan.md)
+measures them on a physical display.
 
 - **Animation is intent.** The snapshot carries property, endpoints,
   curve or spring and begin time. Preparation evaluates it at the target.
@@ -581,7 +589,7 @@ What remains is bounded completions, and the gate's dock, notification and panel
 Keep a window's animated root and its chrome together. The compositor,
 macOS, Linux, Windows and Android hosts all present this way.
 
-**Removes** per-target animation ticks on the scene owner.
+**Removed** per-target animation ticks on the scene owner.
 
 **Gate.** With the main actor blocked for 500 ms, a spring and a fling
 keep presenting at the display's rate without a missed deadline and their

@@ -156,8 +156,7 @@ package final class AndroidRenderEngine {
         }
 
         presenter.audit?.holdingSubmissions = holdRetirement
-        let sample = publication.scene.samplingAnimations(at: target)
-        let frame = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? publication
+        let frame = publication.sampled(at: target) ?? publication
         presenter.sampling = publication.scene.isAnimating
         adopt(images)
         core.adopt(frame)

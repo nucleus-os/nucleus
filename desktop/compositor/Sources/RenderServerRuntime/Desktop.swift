@@ -106,7 +106,7 @@ package final class Desktop<Backend: OutputBackend> {
                     requestFrame: { frameDemand.requestFrame() })
             },
             layerPlace: { layerID in
-                guard let layer = store.tree.get(layerID) else { return nil }
+                guard let layer = store.presentedTree.get(layerID) else { return nil }
                 let position = layer.effectivePosition()
                 let bounds = layer.effectiveBounds()
                 let unit = layer.composedTransform().mapRect(0, 0, 1, 1)
@@ -223,7 +223,7 @@ package final class Desktop<Backend: OutputBackend> {
             display.clock.sceneLatched(nowNs: latchedNs)
         }
         latchLock()
-        wayland.choosePacingOutputs(tree: store.snapshot(), lock: lockComposition)
+        wayland.choosePacingOutputs(tree: store.presentedTree, lock: lockComposition)
         for (display, _, _) in due { wayland.latchCaptureCursor(outputID: display.id) }
         let scanout = scanoutCandidates()
         let dispatch = Trace.beginZone("desktop.render_dispatch")
@@ -292,9 +292,7 @@ package final class Desktop<Backend: OutputBackend> {
             display.clock.retry(id, nowNs: backend.time.nowNs)
             return
         }
-        let evaluation = Trace.beginZone("renderer.evaluate_animations")
-        store.evaluateAnimations(atPresentationNs: targetNs)
-        evaluation.end()
+        store.prepareFrame(atPresentationNs: targetNs)
         guard let publication = publishScene() else {
             display.clock.publicationDenied(id)
             if traceFrameDemand {
@@ -324,6 +322,7 @@ package final class Desktop<Backend: OutputBackend> {
 extension Desktop: CurrentScenePublisher {
     package func publishCurrentScene() -> ScenePublication? {
         latchLock()
+        store.settleOnPreparedFrame()
         return publishScene()
     }
 }

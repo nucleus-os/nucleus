@@ -31,6 +31,8 @@ internal import VulkanC
     private var forced: Set<UInt64> = []
     /// The cursor the frame being made draws.
     private var requestedCursor: OutputCursor?
+    /// Whether the frame shows an animated scene at its own time.
+    private var samplesScene = false
     /// What that frame drew of each client, once it presented.
     private var contributions: [FrameContribution] = []
     private var displayedCursors: [UInt64: OutputCursor] = [:]
@@ -141,9 +143,11 @@ internal import VulkanC
     // MARK: Frames
 
     /// Compose `id`'s next frame of the scene the renderer adopted, with
-    /// `cursor` drawn over it. Only a submitted frame has contributions.
+    /// `cursor` drawn over it, as it is at `targetNs`. Only a submitted frame
+    /// has contributions.
     package func renderOutput(
-        _ id: UInt64, adopted publication: ScenePublication, cursor: OutputCursor?
+        _ id: UInt64, adopted publication: ScenePublication, targetNs: UInt64,
+        cursor: OutputCursor?
     ) -> (report: OutputFrameReport, contributions: [FrameContribution]) {
         releaseCompletedWork()
         requestedCursor = cursor
@@ -152,7 +156,11 @@ internal import VulkanC
             contributions = []
         }
         var report: OutputFrameReport?
-        core.renderReady(backend: self, outputs: [id], adopted: publication) { report = $0 }
+        let shown = publication.sampled(at: targetNs)
+        samplesScene = shown != nil
+        core.renderReady(backend: self, outputs: [id], adopted: shown ?? publication) {
+            report = $0
+        }
         guard let report else { preconditionFailure("each output asked for has a report") }
         renderer.recoverIfLost()
         return (report, contributions)
@@ -208,6 +216,8 @@ internal import VulkanC
     package func wantsPresent(_ outputID: UInt64) -> Bool {
         forced.contains(outputID) || requestedCursor != displayedCursors[outputID]
     }
+
+    package func samplesAnimation(_ outputID: UInt64) -> Bool { samplesScene }
 
     package func cursorComposition(_ outputID: UInt64) -> CursorComposition {
         CursorComposition(previous: displayedCursors[outputID], image: requestedCursor)

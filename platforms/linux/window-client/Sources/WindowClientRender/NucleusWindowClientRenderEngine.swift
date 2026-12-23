@@ -105,39 +105,49 @@ private final class ClientSurface {
     }
 }
 
-/// One scheduled delivery, even while the UI is occupied for many ticks.
-/// A newer opportunity replaces only an unclaimed one. Buffer retirement
+/// What the renderer has to tell the UI. A UI that is occupied for many ticks
+/// finds the latest of each kind for each surface. Buffer retirement
 /// notifications are never coalesced and have their own admission credits.
+struct RenderReplies {
+    private(set) var clocks: [UInt64: RenderReply] = [:]
+    private(set) var posted: [UInt64: RenderReply] = [:]
+    private(set) var settled: RenderReply?
+    private(set) var retired: [UInt64] = []
+    private(set) var lost = false
+    private(set) var scheduled = false
+    /// Whether the UI wants to know when a surface is ready for a frame.
+    var awaited = true
+
+    /// Returns whether to schedule a delivery, of which one is ever underway.
+    mutating func add(_ reply: RenderReply) -> Bool {
+        switch reply {
+        case .due(let id, _, _), .idle(let id): clocks[id] = reply
+        case .posted(let id, _): posted[id] = reply
+        case .settled: settled = reply
+        case .released(let id): retired.append(id)
+        case .lost: lost = true
+        }
+        // The renderer may be moving content by itself, which is no reason
+        // to run a UI that has nothing to add.
+        if case .due = reply, !awaited { return false }
+        defer { scheduled = true }
+        return !scheduled
+    }
+
+    mutating func take() -> RenderReplies {
+        let taken = self
+        self = RenderReplies()
+        awaited = taken.awaited
+        return taken
+    }
+}
+
 private final class RenderReceiver: Sendable {
     @MainActor weak var engine: NucleusWindowClientRenderEngine?
-    private struct Batch {
-        var clocks: [UInt64: RenderReply] = [:]
-        var posted: [UInt64: RenderReply] = [:]
-        var settled: RenderReply?
-        var retired: [UInt64] = []
-        var lost = false
-        var scheduled = false
-        /// Whether the UI wants to know when a surface is ready for a frame.
-        var awaited = true
-    }
-    private let pending = Lock(Batch())
+    private let pending = Lock(RenderReplies())
 
     func post(_ reply: RenderReply) {
-        let schedule = pending.withLock { batch in
-            switch reply {
-            case .due(let id, _, _), .idle(let id): batch.clocks[id] = reply
-            case .posted(let id, _): batch.posted[id] = reply
-            case .settled: batch.settled = reply
-            case .released(let id): batch.retired.append(id)
-            case .lost: batch.lost = true
-            }
-            // The renderer may be moving content by itself, which is no reason
-            // to run a UI that has nothing to add.
-            if case .due = reply, !batch.awaited { return false }
-            defer { batch.scheduled = true }
-            return !batch.scheduled
-        }
-        if schedule { Task { @MainActor in deliver() } }
+        if pending.withLock({ $0.add(reply) }) { Task { @MainActor in deliver() } }
     }
 
     /// Returns whether replies the UI did not await are here now that it does.
@@ -149,10 +159,7 @@ private final class RenderReceiver: Sendable {
     }
 
     @MainActor func deliver() {
-        let batch = pending.withLock { current in
-            defer { current = Batch(awaited: current.awaited) }
-            return current
-        }
+        let batch = pending.withLock { $0.take() }
         guard let engine else { return }
         if batch.lost { engine.receive(.lost) }
         for id in batch.retired { engine.receive(.released(id)) }

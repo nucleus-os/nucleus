@@ -1,3 +1,18 @@
+extension LayerTree {
+    /// The tree as a frame at `time` shows it. This one keeps its values.
+    func samplingAnimations(at time: UInt64) -> LayerTree {
+        var copy = self
+        var events: [AnimationEvent] = []
+        for index in layers.animated.sorted() {
+            copy.layers.update(index) { node in
+                _ = node.evaluateAnimations(at: Double(time) / 1_000_000_000, events: &events)
+            }
+        }
+        copy.resolveLinks(touching: layers.animated, at: time)
+        return copy
+    }
+}
+
 /// One immutable publication. The model holds semantic handles only.
 /// Client uses, callbacks and GPU resources stay with their owners.
 package struct RenderSnapshot: Sendable {
@@ -22,17 +37,10 @@ package struct RenderSnapshot: Sendable {
     /// presentation sample from becoming the publisher's next baseline.
     package func samplingAnimations(at time: UInt64) -> RenderSnapshot? {
         guard isAnimating, time != presentationNs else { return nil }
-        var copy = tree
-        var events: [AnimationEvent] = []
-        for index in tree.layers.animated.sorted() {
-            copy.layers.update(index) { node in
-                _ = node.evaluateAnimations(at: Double(time) / 1_000_000_000, events: &events)
-            }
-        }
-        copy.resolveLinks(touching: tree.layers.animated, at: time)
         return RenderSnapshot(
             lease: lease, source: Source(), revision: revision,
-            baseRevision: nil, presentationNs: time, tree: copy, changed: changed, damage: damage,
+            baseRevision: nil, presentationNs: time, tree: tree.samplingAnimations(at: time),
+            changed: changed, damage: damage,
             rootContexts: rootContexts, rootLayers: rootLayers,
             lockComposition: lockComposition, lockGeneration: lockGeneration)
     }
@@ -58,6 +66,13 @@ package struct ScenePublication: Sendable {
     package init(scene: RenderSnapshot, elapsedNs: UInt64) {
         self.scene = scene
         self.elapsedNs = elapsedNs
+    }
+
+    /// The publication as a frame at `time` shows it. Nil when that is what
+    /// it holds.
+    package func sampled(at time: UInt64) -> ScenePublication? {
+        guard let scene = scene.samplingAnimations(at: time) else { return nil }
+        return ScenePublication(scene: scene, elapsedNs: 0)
     }
 }
 
@@ -131,6 +146,8 @@ package final class RetainedTreeStore {
     /// set.
     package private(set) var presentDirty = false
     private var lastSample: (time: UInt64, revision: UInt64)?
+    /// When the frame prepared last is seen.
+    private var frameNs: UInt64 = 0
 
     /// Accumulated animation lifecycle events (started on add, stopped on evaluation),
     /// for the producer feed's transaction-completion matching. Drained by
@@ -298,6 +315,37 @@ package final class RetainedTreeStore {
         guard end.isFinite else { return nil }
         // Rounded up, so that an evaluation at this time finds it over.
         return UInt64(max(0, (end * 1_000_000_000).rounded(.up))) + 1_000
+    }
+
+    /// Prepare for a frame at `presentationNs`. Renderers sample animations by
+    /// themselves, so the tree changes only when one starts or ends by then.
+    /// An animation starts with the first frame that can show it.
+    package func prepareFrame(atPresentationNs presentationNs: UInt64) {
+        frameNs = presentationNs
+        for index in tree.layers.animated {
+            guard let layer = tree.layers[index] else { continue }
+            for record in layer.animations {
+                if !record.beginTimePending {
+                    let end = record.animation.beginTime + record.animation.activeDuration
+                    if end * 1_000_000_000 > Double(presentationNs) { continue }
+                }
+                evaluateAnimations(atPresentationNs: presentationNs)
+                return
+            }
+        }
+    }
+
+    /// The tree as the frame prepared last shows it.
+    package var presentedTree: LayerTree {
+        guard hasActiveAnimations else { return tree }
+        if let lastSample, lastSample.time == frameNs { return tree }
+        return tree.samplingAnimations(at: frameNs)
+    }
+
+    /// Write what the frame prepared last shows into the tree, for a reader
+    /// that takes no time of its own.
+    package func settleOnPreparedFrame() {
+        if hasActiveAnimations { evaluateAnimations(atPresentationNs: frameNs) }
     }
 
     /// Evaluate every layer's in-flight animations at the presentation time

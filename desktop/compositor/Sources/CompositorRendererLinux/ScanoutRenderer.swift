@@ -70,6 +70,8 @@ internal import VulkanC
     /// that comes to nothing, or a client's buffer that is refused, is drawn
     /// again from it.
     private var newest: ScenePublication?
+    /// Whether the frame shows an animated scene at its own time.
+    private var samplesScene = false
 
     /// A write the GPU finished returned the buffer that the binding
     /// `generation` of `outputID` waited for.
@@ -212,8 +214,11 @@ internal import VulkanC
     ) -> ScanoutStep {
         serving(request, reason: "no-candidate") { swapchain in
             swapchain.compositionColor = nil
+            let shown = publication.sampled(at: request.targetNs)
+            samplesScene = shown != nil
             switch core.startFrame(
-                request.outputID, backend: self, adopted: publication, scansOut: scansOut,
+                request.outputID, backend: self, adopted: shown ?? publication,
+                scansOut: scansOut,
                 isWhole: isWhole)
             {
             case .reported(let report): return .drawn(drawing(report, on: swapchain))
@@ -479,6 +484,8 @@ internal import VulkanC
 
     /// The cursor changed, or a capture waits for what the display scans out.
     func wantsPresent(_ outputID: UInt64) -> Bool { request?.wantsPresent ?? false }
+
+    func samplesAnimation(_ outputID: UInt64) -> Bool { samplesScene }
 
     func cursorComposition(_ outputID: UInt64) -> CursorComposition { request?.cursor ?? .init() }
 

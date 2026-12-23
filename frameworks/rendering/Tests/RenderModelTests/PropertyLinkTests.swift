@@ -256,6 +256,38 @@ import Testing
         #expect(store.publish()?.samplingAnimations(at: ns(90_000)) == nil)
     }
 
+    /// Frames in between take their own times from the publication, so the
+    /// tree and its revision change only at an animation's start and end.
+    @Test func framesChangeTheTreeOnlyWhereAnAnimationStartsOrEnds() throws {
+        let store = try store()
+        try commit(store, [loop(2)])
+        glide(store, 1, to: 100)
+        let added = store.revision
+        store.prepareFrame(atPresentationNs: ns(1))
+        let started = store.revision
+        #expect(started > added)
+        let first = try #require(y(store.presentedTree, 1))
+        store.prepareFrame(atPresentationNs: ns(1.5))
+        let later = try #require(y(store.presentedTree, 1))
+        #expect(later > first && later < 100)
+        // Another display, whose frame is seen earlier.
+        store.prepareFrame(atPresentationNs: ns(1.25))
+        let earlier = try #require(y(store.presentedTree, 1))
+        #expect(earlier > first && earlier < later)
+        #expect(store.revision == started)
+        #expect(y(store.tree, 1) == first)
+        // A reader without a time of its own sees the frame prepared last.
+        store.settleOnPreparedFrame()
+        #expect(y(store.tree, 1) == earlier)
+        let settled = store.revision
+        store.prepareFrame(atPresentationNs: ns(2.1))
+        #expect(store.revision > settled)
+        #expect(y(store.tree, 1) == 100)
+        let ended = store.revision
+        store.prepareFrame(atPresentationNs: ns(2.5))
+        #expect(store.revision == ended, "a loop alone changes nothing")
+    }
+
     @Test func aLoopLetsOtherAnimationsComplete() throws {
         let store = try store()
         try commit(store, [loop(2)])
