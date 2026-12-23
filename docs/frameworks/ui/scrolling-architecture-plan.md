@@ -271,7 +271,6 @@ touch, a trackpad and a wheel before it reaches `main`.
 
 ## Phase 4 — Move the offset to a session
 
-Follows [gesture recognizers](nucleus-ui-desktop-foundations-plan.md#phase-2--recognize-gestures).
 The grant is what a scroll view's pan recognizer issues when it begins, so
 one arbitration decides between scrolling, dragging, swiping and pressing.
 
@@ -291,7 +290,9 @@ state on both sides.
 
 ## Phase 5 — Track gestures off the UI
 
-Route the rest of a granted gesture to its session, on Linux first. Add the
+Route the rest of a granted gesture to its session, on Linux first. The pan
+recognizer that began hands its sequence over and stays begun until the
+session reports its end. Add the
 macOS momentum handover. Decide Windows and Android from a trial of each
 platform's input path, and record what stays bound to the UI's thread.
 

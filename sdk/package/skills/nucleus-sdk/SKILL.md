@@ -225,6 +225,13 @@ final class RootView: View {
   cover pointer, touch, scroll, magnify, rotate, and keys. A pen arrives as pointer events whose
   `pointerTool` is `.stylus` or `.eraser`, with its `pressure`. A view that takes keys overrides
   `acceptsFirstResponder` to return `true`.
+- Recognize gestures with `addGestureRecognizer(_:)` rather than by tracking raw events:
+  `TapGestureRecognizer`, `LongPressGestureRecognizer`, `PanGestureRecognizer`,
+  `SwipeGestureRecognizer`, `PinchGestureRecognizer`, `RotationGestureRecognizer`, and
+  `HoverGestureRecognizer`. Each calls its `action` as `state` changes. They follow UIKit: one
+  wins, `require(toFail:)` orders two, and a `GestureRecognizerDelegate` lets two recognize
+  together. Subclass `GestureRecognizer` for others. A recognized gesture cancels the press of
+  the view under it. `ScrollView.panGestureRecognizer` is the scroll view's own.
 - A scroll in the `.mayBegin` phase means fingers came to rest on the trackpad without moving:
   a view animating its own scroll, as `ScrollView` does when flung, stops.
 - A `ScrollView` lets fingers pull content past its edges and springs back. Choose this per axis

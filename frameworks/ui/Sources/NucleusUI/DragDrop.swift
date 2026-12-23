@@ -188,6 +188,7 @@ package final class DragSession {
 extension View {
     public func setDragSource(_ source: DragSourceConfiguration?) {
         storedDragSource = source
+        updateDragRecognizer()
         if source == nil {
             clearAccessibilityAction(.startDrag)
             clearAccessibilityAction(.cancelDrag)
@@ -240,23 +241,78 @@ extension View {
     }
 }
 
-extension WindowScene {
-    package func beginConfiguredDrag(
-        startingAt view: View,
-        sceneLocation: Point
-    ) -> Bool {
-        var candidate: View? = view
-        while let current = candidate {
-            if current.storedDragSource != nil {
-                return beginDrag(
-                    from: current,
-                    at: sceneLocation) != nil
-            }
-            candidate = current.superview
+extension View {
+    /// Attach the recognizer that starts drags while there are drags to start.
+    func updateDragRecognizer() {
+        let current = gestureRecognizers.first { $0 is DragStartGestureRecognizer }
+        if offersDrags {
+            if current == nil { addGestureRecognizer(DragStartGestureRecognizer()) }
+        } else if let current {
+            removeGestureRecognizer(current)
         }
-        return false
+    }
+}
+
+/// Starts a drag from its view: with a pointer once it moves, and with a
+/// finger once it has pressed long enough that it is not scrolling.
+@MainActor
+private final class DragStartGestureRecognizer: GestureRecognizer, ~Sendable {
+    private var start: Point?
+    private var source: DragSourceConfiguration?
+
+    private static let pointerDistance = 3.0
+    private static let pressDuration = 0.5
+
+    isolated deinit {}
+
+    override func shouldReceive(_ event: Event) -> Bool {
+        event.type == .touchDown || event.type == .pointerDown && event.button == .left
     }
 
+    override func handleEvent(_ event: Event) {
+        guard state == .possible else { return }
+        let point = steady(event.location)
+        switch event.type {
+        case .pointerDown, .touchDown:
+            guard start == nil, let source = view?.dragSource(at: event.location) else {
+                state = .failed
+                return
+            }
+            start = point
+            self.source = source
+            if event.type == .touchDown {
+                setDeadline(after: Self.pressDuration, from: event.timestampNanoseconds)
+            }
+        case .pointerDragged, .touchMoved:
+            guard let start else { return }
+            let distance = Point(x: point.x - start.x, y: point.y - start.y)
+            let moved = (distance.x * distance.x + distance.y * distance.y).squareRoot()
+            if event.type == .touchMoved {
+                if moved > Self.slop { state = .failed }
+            } else if moved > Self.pointerDistance {
+                begin()
+            }
+        default:
+            state = .failed
+        }
+    }
+
+    override func deadlinePassed() { begin() }
+
+    private func begin() {
+        state = .ended
+        guard state == .ended, let view, let source else { return }
+        _ = view.window?.windowScene?.beginDrag(from: view, source: source, at: sceneLocation)
+    }
+
+    override func reset() {
+        super.reset()
+        start = nil
+        source = nil
+    }
+}
+
+extension WindowScene {
     @discardableResult
     public func beginDrag(
         from sourceView: View,

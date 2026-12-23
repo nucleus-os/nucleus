@@ -3,6 +3,15 @@ import Testing
 
 @testable import NucleusUI
 
+extension ScrollView {
+    /// Drag the content without a scene, as the scene delivers it to the
+    /// scroll view's pan.
+    fileprivate func press(_ event: Event) {
+        panGestureRecognizer.handleEvent(event)
+        if event.endsPress { panGestureRecognizer.finishGesture() }
+    }
+}
+
 /// Scrolling, on the bounds-origin model. The scroll position *is* the clip
 /// view's bounds origin; nothing else moves.
 @MainActor
@@ -315,7 +324,7 @@ import Testing
                 scrollPhase: .ended))
         #expect(scroll.interactionPhase == .decelerating)
 
-        _ = scroll.handleEvent(
+        scroll.press(
             Event(
                 type: .pointerDown,
                 location: Point(x: 20, y: 20),
@@ -456,19 +465,18 @@ import Testing
     @Test func pointerDraggingScrollsOppositeThePointer() {
         let scroll = makeScrollView()
         scroll.contentOffset.y = 100
-        _ = scroll.handleEvent(
+        scroll.press(
             Event(
                 type: .pointerDown,
                 location: Point(x: 20, y: 50),
                 timestampNanoseconds: 100_000_000))
-        #expect(
-            scroll.handleEvent(
-                Event(
-                    type: .pointerDragged,
-                    location: Point(x: 20, y: 35),
-                    timestampNanoseconds: 200_000_000)) == .handled)
+        scroll.press(
+            Event(
+                type: .pointerDragged,
+                location: Point(x: 20, y: 35),
+                timestampNanoseconds: 200_000_000))
         #expect(scroll.contentOffset.y == 100, "what began the scroll is not made up for")
-        _ = scroll.handleEvent(
+        scroll.press(
             Event(
                 type: .pointerDragged,
                 location: Point(x: 20, y: 15),
@@ -566,7 +574,7 @@ import Testing
     private func finger(
         _ scroll: ScrollView, _ type: EventType, y: Double, at milliseconds: UInt64
     ) {
-        _ = scroll.handleEvent(
+        scroll.press(
             Event(
                 type: type, location: Point(x: 50, y: y),
                 timestampNanoseconds: milliseconds * 1_000_000))
@@ -780,17 +788,17 @@ import Testing
         var phases: [ScrollInteractionPhase] = []
         scroll.onInteractionPhaseChange = { _ in phases.append(scroll.interactionPhase) }
 
-        _ = scroll.handleEvent(
+        scroll.press(
             Event(type: .pointerDown, location: Point(x: 50, y: 90), timestampNanoseconds: 0))
-        _ = scroll.handleEvent(
+        scroll.press(
             Event(
                 type: .pointerDragged, location: Point(x: 50, y: 78),
                 timestampNanoseconds: 900_000_000))
-        _ = scroll.handleEvent(
+        scroll.press(
             Event(
                 type: .pointerDragged, location: Point(x: 50, y: 8),
                 timestampNanoseconds: 1_000_000_000))
-        _ = scroll.handleEvent(
+        scroll.press(
             Event(
                 type: .pointerUp, location: Point(x: 50, y: 8),
                 timestampNanoseconds: 2_000_000_000))

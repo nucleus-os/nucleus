@@ -774,12 +774,11 @@ open class ListView: ScrollView, AccessibilityCollection {
                     index: current,
                     extending: false,
                     toggling: false)
-                self.installDragSource(for: current)
-                guard let scene = self.window?.windowScene else {
-                    return false
-                }
+                guard let scene = self.window?.windowScene,
+                    let source = self.reorderSource(for: current)
+                else { return false }
                 return scene.beginDrag(
-                    from: self,
+                    from: self, source: source,
                     at: scene.dragCenter(of: self)) != nil
             default:
                 return false
@@ -820,9 +819,6 @@ open class ListView: ScrollView, AccessibilityCollection {
                     extending: event.modifierFlags.contains(.shift),
                     toggling: event.modifierFlags.contains(.command)
                         || event.modifierFlags.contains(.control))
-                if event.pointerTool != .finger {
-                    installDragSource(for: index)
-                }
                 if event.clickCount >= 2 {
                     onActivateItem?(snapshot.items[index], index)
                 }
@@ -943,35 +939,38 @@ open class ListView: ScrollView, AccessibilityCollection {
             setDragSource(nil)
             return
         }
-        installDragSource(for: index)
+        setDragSource(reorderSource(for: index))
     }
 
-    private func installDragSource(for index: Int) {
+    override var offersDrags: Bool { reordering != nil || super.offersDrags }
+
+    override func dragSource(at point: Point) -> DragSourceConfiguration? {
+        guard reordering != nil else { return super.dragSource(at: point) }
+        return rowIndex(at: point).flatMap(reorderSource(for:))
+    }
+
+    private func reorderSource(for index: Int) -> DragSourceConfiguration? {
         guard let reordering,
             snapshot.items.indices.contains(index),
             let token = itemTokens[snapshot.items[index].id]
-        else {
-            setDragSource(nil)
-            return
-        }
+        else { return nil }
         let payload = CollectionReorderPayload(
             collectionID: id.rawValue,
             snapshotGeneration: snapshotGeneration,
             itemToken: token,
             sourceIndex: index
         ).data
-        setDragSource(
-            DragSourceConfiguration(
-                payloadProviders: [
-                    collectionReorderContentType: { payload }
-                ],
-                allowedOperations: reordering.allowedOperations,
-                maximumPayloadBytes: 32,
-                completion: { [weak self] _ in
-                    guard let self else { return }
-                    self.hideInsertionPreview()
-                    self.refreshAccessibleDragSource()
-                }))
+        return DragSourceConfiguration(
+            payloadProviders: [
+                collectionReorderContentType: { payload }
+            ],
+            allowedOperations: reordering.allowedOperations,
+            maximumPayloadBytes: 32,
+            completion: { [weak self] _ in
+                guard let self else { return }
+                self.hideInsertionPreview()
+                self.refreshAccessibleDragSource()
+            })
     }
 
     private func reorderProposal(

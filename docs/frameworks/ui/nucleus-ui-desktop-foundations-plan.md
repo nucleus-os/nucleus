@@ -3,8 +3,7 @@
 Status: active. Phase 1 lands in the [shell order](../../README.md#desktop-shell-parity)
 before shell configuration and control Phase 5. It also precedes Phase 7 of the
 [macOS Metal app host plan](../../platforms/macos/macos-metal-app-host-plan.md), whose menus present
-its commands. Phase 2 is independent of Phase 1 and lands between Phases 3
-and 4 of the [scrolling architecture](scrolling-architecture-plan.md). It
+its commands. Phase 2 is complete. It
 follows the completed Phase 2 of the
 [Linux application host plan](../../platforms/linux/linux-app-host-plan.md), whose touch and
 trackpad gesture events it recognizes, and precedes Phase 4 of the
@@ -149,42 +148,25 @@ registers no command.
 
 ## Phase 2 — Recognize gestures
 
-`GestureRecognizer` follows UIKit's `UIGestureRecognizer`, with AppKit's
-buttons and trackpad gestures folded in. A recognizer attaches to a view and
-is a state machine: possible, began, changed, ended, cancelled, or failed,
-and a discrete recognizer such as a tap goes from possible straight to ended.
-For each pointer, touch, scroll, magnify, and rotate sequence, the window
-scene delivers events to the recognizers attached along the hit-test path
-before the hit view, and resolves among them:
+Complete. The [API contract](nucleus-ui-api-contract.md#gestures) owns the
+rules. NucleusUI has tap, long press, pan, swipe, pinch, rotation and hover
+recognizers, applications subclass `GestureRecognizer`, and one arbiter in
+each `WindowScene` decides between them. `ScrollView` scrolls through its
+public `panGestureRecognizer`. Drag and drop, and with it collection
+reordering, starts from a recognizer of its own: a pointer drags once it
+moves, and a finger after a long press.
+`View.shouldTakeCapturedSequence` is deleted.
 
-- Recognizers are exclusive by default. A delegate allows two to recognize
-  simultaneously, and a recognizer can require another to fail before it
-  begins, so a single tap waits for a double tap to fail.
-- A recognizer that begins cancels the sequence for the view that captured
-  it, unless it opts out, as UIKit's `cancelsTouchesInView` allows. Until
-  then the view tracks its own sequence through `EventHandling`, as a control
-  does.
-- NucleusUI provides tap (with a tap count and a button mask), long press,
-  pan, swipe, pinch, rotation, and hover recognizers. Pinch and rotation take
-  trackpad `magnify` and `rotate` events as well as two touches, and a pan can
-  accept continuous scrolling as panning, as `UIPanGestureRecognizer`'s
-  allowed scroll types do.
-- Applications subclass `GestureRecognizer` for gestures of their own.
+The grant that hands the rest of a sequence to another owner lands with its
+first user, in [scrolling Phase 5](scrolling-architecture-plan.md#phase-5--track-gestures-off-the-ui).
 
-`View.shouldTakeCapturedSequence` is deleted with its callers: `ScrollView`
-takes drags through its pan recognizer. Once begun, a recognizer can hand the
-rest of its sequence to another owner, which
-[scrolling](scrolling-architecture-plan.md#the-grant) uses. Drag and drop starts from a pan or
-long-press recognizer, and collection reordering from a long press.
-
-Gate: tests drive pointer, touch, and trackpad sequences of both hosts' event
-values through a window scene and observe a double tap recognized while the
-single tap requires it to fail; a pinch and a rotation recognized together
-from a trackpad and from two touches; a button's press cancelled when an
-enclosing scroll view's pan begins; a drag in a reorderable list reordering
-after a long press and scrolling otherwise; a hover recognizer following the
-pointer with no button down; and `ScrollView`, drag and drop, and collection
-reordering passing their existing tests on recognizers.
+Gate evidence: `GestureRecognizerTests` drives pointer, touch and trackpad
+event values through a scene and covers a single tap that waits for a double
+tap, a pinch and a rotation together from a trackpad and from two touches, a
+control's press cancelled by a scroll, a reorderable list that scrolls and
+that reorders after a long press, and hovering. The scroll, drag and
+reordering tests pass on recognizers. No finger on a real touch screen has
+tried them.
 
 ## Phase 3 — Report frame time
 

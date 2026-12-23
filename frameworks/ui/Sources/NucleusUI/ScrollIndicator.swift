@@ -52,6 +52,11 @@ public final class ScrollIndicator: View, ~Sendable {
         thumb.endMotion(axis == .vertical ? .positionY : .positionX)
     }
 
+    /// Dragging the thumb scrolls by itself.
+    public override func gestureRecognizerShouldBegin(_ recognizer: GestureRecognizer) -> Bool {
+        recognizer.view === self
+    }
+
     public override func handleEvent(_ event: Event) -> EventHandling {
         let coordinate = axis == .vertical ? event.location.y : event.location.x
         let thumbOrigin =

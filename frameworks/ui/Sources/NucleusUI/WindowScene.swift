@@ -81,34 +81,21 @@ public final class WindowScene: ~Sendable {
     /// Called after the host changes this retained scene's activation state.
     public var onActivationChange: (@MainActor (SceneActivationState) -> Void)?
 
-    private enum SequenceKind: Hashable {
-        case pointer
-        case touch
-    }
-
-    private struct SequenceKey: Hashable {
-        var kind: SequenceKind
-        var deviceID: InputDeviceID
-        var sequenceID: InputSequenceID
-    }
-
     private final class CaptureRecord {
         weak var window: Window?
         weak var view: View?
-        /// Where the sequence began, for an ancestor deciding to take it.
-        let startSceneLocation: Point
         var lastSceneLocation: Point
 
         init(window: Window, view: View, lastSceneLocation: Point) {
             self.window = window
             self.view = view
-            self.startSceneLocation = lastSceneLocation
             self.lastSceneLocation = lastSceneLocation
         }
     }
 
     /// Independent capture per pointer/touch sequence.
-    private var captures: [SequenceKey: CaptureRecord] = [:]
+    private var captures: [InputSequenceKey: CaptureRecord] = [:]
+    private lazy var gestures = GestureArena(scene: self)
     package var activeDragSession: DragSession?
     /// The view the pointer is currently over, for enter/exit.
     private weak var trackedView: View?
@@ -464,6 +451,7 @@ public final class WindowScene: ~Sendable {
             return .notHandled
         }
         if let menuPresentation {
+            endGesture(event)
             return menuPresentation.handleEvent(event)
         }
         // Dismissal comes first: a click that closes a menu must not also press
@@ -471,6 +459,7 @@ public final class WindowScene: ~Sendable {
         if applyPopoverDismissal(event) { return .handled }
 
         if activeDragSession != nil {
+            endGesture(event)
             switch event.type {
             case .pointerMoved, .pointerDragged, .touchMoved:
                 _ = updateDrag(at: event.location)
@@ -495,38 +484,20 @@ public final class WindowScene: ~Sendable {
             return keyWindow.deliverKeyEvent(event)
         }
 
-        if let key = sequenceKey(for: event),
-            eventContinuesCapturedSequence(event),
-            let capture = captures[key]
-        {
+        if gestures.receive(event, hitTest: { hitTest(at: event.location) }) { return .handled }
+        // A gesture may have started a drag or opened a menu.
+        guard activationState != .disconnected else { return .notHandled }
+
+        if let key = event.sequenceKey, !event.beginsPress, let capture = captures[key] {
             guard let window = capture.window, let view = capture.view else {
                 captures[key] = nil
                 return .notHandled
             }
             capture.lastSceneLocation = event.location
-            if event.type == .pointerDragged
-                || event.type == .touchMoved,
-                beginConfiguredDrag(
-                    startingAt: view,
-                    sceneLocation: event.location)
-            {
-                captures[key] = nil
-                return .handled
-            }
-            if event.type == .pointerDragged || event.type == .touchMoved,
-                let taker = ancestorTakingSequence(
-                    capturedBy: view, in: window, event: event, record: capture)
-            {
-                cancelCapturedSequence(key: key, record: capture)
-                capture.view = taker
-                let hit = WindowHitTestResult(window: window, view: taker)
-                let local = event.relocated { convert($0, toViewIn: hit) }
-                return normalized(taker.deliverEventRoute(local).handling)
-            }
             let hit = WindowHitTestResult(window: window, view: view)
             let route = view.deliverEventRoute(
                 event.relocated { convert($0, toViewIn: hit) })
-            if eventEndsSequence(event) {
+            if event.endsPress {
                 captures[key] = nil
             }
             return normalized(route.handling)
@@ -549,15 +520,6 @@ public final class WindowScene: ~Sendable {
             return .notHandled
         }
         let localEvent = event.relocated { convert($0, toViewIn: hit) }
-
-        if event.type == .pointerDragged
-            || event.type == .touchMoved,
-            beginConfiguredDrag(
-                startingAt: hit.view,
-                sceneLocation: event.location)
-        {
-            return .handled
-        }
 
         if event.type == .pointerDown, event.button == .right,
             let menu = contextMenu(startingAt: hit.view)
@@ -584,9 +546,9 @@ public final class WindowScene: ~Sendable {
         // pointer has just been told it entered.
         if event.type == .pointerEntered { return .handled }
         let route = hit.view.deliverEventRoute(localEvent)
-        if eventBeginsSequence(event),
+        if event.beginsPress,
             route.handling != .notHandled,
-            let key = sequenceKey(for: event)
+            let key = event.sequenceKey
         {
             let capturedView = route.responder as? View ?? hit.view
             captures[key] = CaptureRecord(
@@ -597,6 +559,17 @@ public final class WindowScene: ~Sendable {
         return normalized(route.handling)
     }
 
+    /// The menu or the drag above the views has the input now.
+    private func endGesture(_ event: Event) {
+        if event.endsPress, let key = event.sequenceKey { gestures.interrupt(key) }
+    }
+
+    /// A gesture took the sequence, so the view handling it hears no more.
+    func gestureDidTake(_ key: InputSequenceKey) {
+        guard let record = captures.removeValue(forKey: key) else { return }
+        cancelCapturedSequence(key: key, record: record)
+    }
+
     /// Give up every pointer capture without delivering cancellation.
     public func releasePointerCapture() {
         captures = captures.filter { $0.key.kind != .pointer }
@@ -605,14 +578,17 @@ public final class WindowScene: ~Sendable {
     /// Cancel every captured input sequence. Hosts call this on surface leave
     /// and teardown; cancellation clears control state before references drop.
     public func cancelInputSequences() {
+        gestures.cancelAll()
         cancelInputSequences(where: { _ in true })
     }
 
     public func cancelInputSequences(for deviceID: InputDeviceID) {
+        gestures.interrupt { $0.deviceID == deviceID }
         cancelInputSequences { $0.key.deviceID == deviceID }
     }
 
     package func cancelInputSequences(capturedBy subtree: View) {
+        gestures.cancel(in: subtree)
         cancelInputSequences { entry in
             guard let captured = entry.value.view else { return true }
             return captured === subtree || captured.isDescendant(of: subtree)
@@ -620,11 +596,12 @@ public final class WindowScene: ~Sendable {
     }
 
     private func cancelInputSequences(in window: Window) {
+        gestures.cancel(in: window)
         cancelInputSequences { $0.value.window === window }
     }
 
     private func cancelInputSequences(
-        where shouldCancel: ((key: SequenceKey, value: CaptureRecord)) -> Bool
+        where shouldCancel: ((key: InputSequenceKey, value: CaptureRecord)) -> Bool
     ) {
         let victims = captures.filter(shouldCancel)
         for (key, record) in victims {
@@ -635,7 +612,7 @@ public final class WindowScene: ~Sendable {
 
     /// Delivers the cancellation of a captured sequence to the view that
     /// captured it.
-    private func cancelCapturedSequence(key: SequenceKey, record: CaptureRecord) {
+    private func cancelCapturedSequence(key: InputSequenceKey, record: CaptureRecord) {
         guard let window = record.window, let view = record.view else { return }
         let hit = WindowHitTestResult(window: window, view: view)
         let local = convert(record.lastSceneLocation, toViewIn: hit)
@@ -648,67 +625,6 @@ public final class WindowScene: ~Sendable {
             sequenceID: key.sequenceID)
         event.activeButtons = []
         _ = view.deliverEvent(event)
-    }
-
-    /// The nearest ancestor of `view` that takes its captured sequence at
-    /// this move, if any.
-    private func ancestorTakingSequence(
-        capturedBy view: View,
-        in window: Window,
-        event: Event,
-        record: CaptureRecord
-    ) -> View? {
-        var node = view.parentView
-        while let ancestor = node {
-            let hit = WindowHitTestResult(window: window, view: ancestor)
-            let local = event.relocated { convert($0, toViewIn: hit) }
-            let start = convert(record.startSceneLocation, toViewIn: hit)
-            if ancestor.shouldTakeCapturedSequence(local, startedAt: start) {
-                return ancestor
-            }
-            node = ancestor.parentView
-        }
-        return nil
-    }
-
-    private func sequenceKey(for event: Event) -> SequenceKey? {
-        switch event.type {
-        case .pointerDown, .pointerDragged, .pointerUp, .pointerCancelled:
-            SequenceKey(
-                kind: .pointer,
-                deviceID: event.deviceID,
-                sequenceID: event.sequenceID)
-        case .touchDown, .touchMoved, .touchUp, .touchCancelled:
-            SequenceKey(
-                kind: .touch,
-                deviceID: event.deviceID,
-                sequenceID: event.sequenceID)
-        default:
-            nil
-        }
-    }
-
-    private func eventBeginsSequence(_ event: Event) -> Bool {
-        event.type == .pointerDown || event.type == .touchDown
-    }
-
-    private func eventContinuesCapturedSequence(_ event: Event) -> Bool {
-        switch event.type {
-        case .pointerDragged, .pointerUp, .pointerCancelled,
-            .touchMoved, .touchUp, .touchCancelled:
-            true
-        default:
-            false
-        }
-    }
-
-    private func eventEndsSequence(_ event: Event) -> Bool {
-        switch event.type {
-        case .pointerUp, .pointerCancelled, .touchUp, .touchCancelled:
-            true
-        default:
-            false
-        }
     }
 
     private func normalized(_ handling: EventHandling) -> EventHandling {
@@ -946,6 +862,7 @@ public final class WindowScene: ~Sendable {
     /// containing the point. A bar widget that lit up only when the pointer
     /// missed its own text would be useless.
     private func updateHover(_ hit: WindowHitTestResult?, event: Event) {
+        gestures.hover(over: hit, event: event)
         let chain = hit.map { hoverChain(for: $0, at: event.location) } ?? []
         let entered = chain.map(\.view)
 
@@ -1100,7 +1017,7 @@ public final class WindowScene: ~Sendable {
     /// is why this no longer walks frame origins by hand: that walk ignored
     /// `boundsOrigin`, so a click inside a scrolled view landed at the wrong
     /// place.
-    private func convert(_ point: Point, toViewIn hit: WindowHitTestResult) -> Point {
+    func convert(_ point: Point, toViewIn hit: WindowHitTestResult) -> Point {
         let inWindow = hit.window.windowPoint(fromScene: point)
         return hit.view.convert(inWindow, from: nil)
     }

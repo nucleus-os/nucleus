@@ -301,6 +301,34 @@ Keyboard events carry the physical key in `keyCode` and composed text in
 `characters`. Unmapped platform key codes resolve to `.unknown`. Text entry
 uses the composed text.
 
+### Gestures
+
+A `GestureRecognizer` belongs to a view and follows the input that lands on
+the view or inside it, before those views do. Each `WindowScene` arbitrates:
+
+- A recognizer goes from `possible` to `began`, `changed` and `ended`, or
+  straight to `ended` when it is discrete. `cancelled` interrupts one that
+  began and `failed` rejects the input. It resets once its input has ended.
+- The first to recognize wins. Others following the same input fail when
+  their views are one another's ancestors, unless a delegate lets both
+  recognize. Fingers on two views apart make two gestures.
+- One that requires another to fail waits for it, and a tap leaves a
+  recognizer that needs more taps its chance.
+- Winning cancels the press for the view that captured it, which hears
+  nothing after. `cancelsInputInView` opts out.
+- `View.gestureRecognizerShouldBegin(_:)` is asked from the view the input
+  landed on outward. A control keeps single taps from the views around it.
+- Focus loss, removing the view, disabling the recognizer and scene teardown
+  cancel. A menu or a drag that opens takes the rest of the input.
+
+Time that passes with no input, as in a long press, is counted in frames, so
+the callback runs where every other view callback does.
+
+A finger that stops moving content presses nothing. A finger starts a drag
+after a long press, and a pointer once it moves.
+
+### Routing
+
 Every event sequence has stable device and sequence identity. Pointer/touch
 capture belongs to the routed sequence and is cancelled on focus loss, window
 removal, or scene deactivation. Hit testing applies bounds origins, affine

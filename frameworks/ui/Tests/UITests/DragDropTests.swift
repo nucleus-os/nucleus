@@ -128,6 +128,10 @@ import Testing
                     fixture.scene.dragCenter(of: fixture.source)
                 let targetPoint =
                     fixture.scene.dragCenter(of: fixture.target)
+                _ = fixture.scene.dispatchEvent(
+                    Event(
+                        type: .pointerDown,
+                        location: Point(x: sourcePoint.x - 4, y: sourcePoint.y)))
                 #expect(
                     fixture.scene.dispatchEvent(
                         Event(

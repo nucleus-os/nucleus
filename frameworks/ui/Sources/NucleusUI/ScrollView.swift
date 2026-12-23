@@ -120,6 +120,7 @@ open class ScrollView: View {
     /// `UIScrollView.isScrollEnabled`.
     public var isScrollEnabled = true {
         didSet {
+            panGestureRecognizer.isEnabled = isScrollEnabled
             guard !isScrollEnabled, oldValue else { return }
             press = nil
             if interactionPhase == .dragging || interactionPhase == .decelerating {
@@ -127,6 +128,11 @@ open class ScrollView: View {
             }
         }
     }
+
+    /// The recognizer that scrolls as a finger or a pointer drags the content.
+    /// Another recognizer can require it to fail, or wait for it. Corresponds
+    /// to `UIScrollView.panGestureRecognizer`.
+    public let panGestureRecognizer: PanGestureRecognizer = ScrollPanGestureRecognizer()
 
     /// Scrollable space around the document, as `UIScrollView.contentInset`:
     /// the offset ranges from `-left` and `-top` to the document's far edges
@@ -204,11 +210,7 @@ open class ScrollView: View {
     private static let indicatorOverscrolledLength: Double = 8
 
     /// A finger or pointer on the content.
-    private struct Press {
-        var start: Point
-        /// Its newest location once it scrolls.
-        var last: Point?
-    }
+    private enum Press { case still, scrolling }
 
     private var press: Press?
     private var horizontal = ScrollEngine(
@@ -262,6 +264,7 @@ open class ScrollView: View {
         addSubview(clipView)
         addSubview(verticalScrollIndicator)
         addSubview(horizontalScrollIndicator)
+        addGestureRecognizer(panGestureRecognizer)
 
         verticalScrollIndicator.onBeginInteraction = { [weak self] in
             self?.beginIndicatorInteraction()
@@ -620,34 +623,7 @@ open class ScrollView: View {
 
     open override func handleEvent(_ event: Event) -> EventHandling {
         guard isScrollEnabled else { return .notHandled }
-        switch event.type {
-        case .scrollWheel:
-            return handleScrollWheel(event)
-        case .pointerDown, .touchDown:
-            beginPress(event)
-            return .handled
-        case .pointerDragged, .touchMoved:
-            return continuePress(event)
-        case .pointerUp, .touchUp:
-            return endPress(at: event.timestampNanoseconds, isCancelled: false)
-        case .touchCancelled:
-            return endPress(at: event.timestampNanoseconds, isCancelled: true)
-        default:
-            return .notHandled
-        }
-    }
-
-    /// Takes a drag that began on a view inside the content once it travels
-    /// far enough along an axis that can scroll.
-    open override func shouldTakeCapturedSequence(
-        _ event: Event, startedAt start: Point
-    ) -> Bool {
-        guard isScrollEnabled, press?.last == nil, beginsScroll(from: start, to: event.location)
-        else { return false }
-        beginPress(event)
-        press?.start = start
-        beginDrag(at: event.location)
-        return true
+        return event.type == .scrollWheel ? handleScrollWheel(event) : .notHandled
     }
 
     // MARK: Fingers on the content
@@ -656,70 +632,62 @@ open class ScrollView: View {
         .touch(retaining: decelerationRate == .fast ? 0.99 : 0.998)
     }
 
-    private func beginPress(_ event: Event) {
-        press = Press(start: event.location)
-        trackSpeed(.zero, at: event.timestampNanoseconds, restarting: true)
-        guard isMoving else { return }
-        // A touch stops the content where it is shown.
-        catchUp(to: event.timestampNanoseconds)
+    /// Fingers or a pointer landed on the content. Returns whether they
+    /// stopped it where it is shown.
+    fileprivate func beginPress(at time: UInt64) -> Bool {
+        press = .still
+        trackSpeed(.zero, at: time, restarting: true)
+        guard isMoving else { return false }
+        catchUp(to: time)
         hold(at: contentOffset, feel: touchFeel)
         interactionPhase = .dragging
         showIndicators()
+        return true
     }
 
-    private func beginsScroll(from start: Point, to location: Point) -> Bool {
-        func travel(_ axis: ScrollAxis, _ distance: Double) -> Double {
+    /// Whether a drag of `travel` goes along an axis that can scroll.
+    fileprivate func beginsScroll(after travel: Point) -> Bool {
+        func length(_ axis: ScrollAxis, _ distance: Double) -> Double {
             let limits = limits(of: axis)
             return limits.high > limits.low || limits.isElastic ? abs(distance) : 0
         }
-        return max(
-            travel(.horizontal, location.x - start.x), travel(.vertical, location.y - start.y))
+        return max(length(.horizontal, travel.x), length(.vertical, travel.y))
             > ScrollDragStart.distance
     }
 
-    private func beginDrag(at location: Point) {
-        press?.last = location
+    fileprivate func beginDrag(after travel: Point, at time: UInt64) {
+        guard press != nil else { return }
+        trackSpeed(Point(x: -travel.x, y: -travel.y), at: time)
+        startDrag()
+    }
+
+    private func startDrag() {
+        press = .scrolling
         if !isTracking { hold(at: contentOffset, feel: touchFeel) }
         interactionPhase = .dragging
         showIndicators()
     }
 
-    private func continuePress(_ event: Event) -> EventHandling {
-        guard press != nil else { return .notHandled }
-        var previous = press?.last
-        for sample in event.coalescedEvents + [event] {
-            guard let press else { return .handled }
-            if let last = previous {
-                let distance = Point(
-                    x: last.x - sample.location.x, y: last.y - sample.location.y)
-                horizontal.drag(by: distance.x)
-                vertical.drag(by: distance.y)
-                trackSpeed(distance, at: sample.timestampNanoseconds)
-                previous = sample.location
-            } else if beginsScroll(from: press.start, to: sample.location) {
-                trackSpeed(
-                    Point(
-                        x: press.start.x - sample.location.x,
-                        y: press.start.y - sample.location.y),
-                    at: sample.timestampNanoseconds)
-                beginDrag(at: sample.location)
-                previous = sample.location
-            }
-        }
-        guard previous != nil else { return .handled }
-        press?.last = previous
-        showTracking()
-        return .handled
+    fileprivate func drag(by delta: Point, at time: UInt64) {
+        guard let press else { return }
+        // A pan that had to wait for another gesture starts here.
+        if press == .still { startDrag() }
+        horizontal.drag(by: -delta.x)
+        vertical.drag(by: -delta.y)
+        trackSpeed(Point(x: -delta.x, y: -delta.y), at: time)
     }
 
-    private func endPress(at time: UInt64, isCancelled: Bool) -> EventHandling {
-        guard let press else { return .notHandled }
+    fileprivate func showDrag() {
+        if press == .scrolling { showTracking() }
+    }
+
+    fileprivate func endPress(at time: UInt64, isCancelled: Bool) {
+        guard let press else { return }
         self.press = nil
-        guard isTracking else { return .handled }
+        guard isTracking else { return }
         release(
             at: time,
-            glides: !isCancelled && press.last != nil && !verticalSpeed.rested(until: time))
-        return .handled
+            glides: !isCancelled && press == .scrolling && !verticalSpeed.rested(until: time))
     }
 
     // MARK: Wheels and trackpads
@@ -1389,5 +1357,50 @@ open class ScrollView: View {
             contentOffset.x += delta
         }
         endDirectInteraction()
+    }
+}
+
+/// A scroll view's pan. It begins along an axis that can scroll, and at once
+/// for a finger that stops moving content, which then presses nothing.
+@MainActor
+private final class ScrollPanGestureRecognizer: PanGestureRecognizer, ~Sendable {
+    private var scrollView: ScrollView? { view as? ScrollView }
+    private var lastTime: UInt64 = 0
+
+    isolated deinit {}
+
+    /// The scroll view stays where it is.
+    override func trackingPoint(_ point: Point) -> Point { point }
+
+    override func begins(after travel: Point) -> Bool {
+        scrollView?.beginsScroll(after: travel) ?? false
+    }
+
+    override func pressed(_ event: Event) {
+        lastTime = event.timestampNanoseconds
+        let stoppedContent = scrollView?.beginPress(at: lastTime) ?? false
+        if stoppedContent, event.type == .touchDown { state = .began }
+    }
+
+    override func started(after travel: Point, at time: UInt64) {
+        lastTime = time
+        scrollView?.beginDrag(after: travel, at: time)
+    }
+
+    override func moved(by delta: Point, at time: UInt64) {
+        lastTime = time
+        scrollView?.drag(by: delta, at: time)
+    }
+
+    override func finishedMoving() { scrollView?.showDrag() }
+
+    override func lifted(at time: UInt64, isCancelled: Bool) {
+        scrollView?.endPress(at: time, isCancelled: isCancelled)
+    }
+
+    /// Another gesture won, or the scene took the input away.
+    override func reset() {
+        super.reset()
+        scrollView?.endPress(at: lastTime, isCancelled: true)
     }
 }

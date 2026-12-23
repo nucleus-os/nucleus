@@ -240,6 +240,7 @@ extension UIContext {
         frameRequestPending = false
         valueAnimationLastPresentationNanoseconds = now
         isAdvancingAnimations = true
+        checkGestureDeadlines(at: now)
         deliverFrameCallbacks(time)
         let ids = valueAnimationRecords.keys.sorted()
         for id in ids {

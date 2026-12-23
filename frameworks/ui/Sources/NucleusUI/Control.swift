@@ -208,6 +208,13 @@ open class Control: View, ~Sendable {
         }
     }
 
+    /// A control keeps taps on it from the views around it.
+    open override func gestureRecognizerShouldBegin(_ recognizer: GestureRecognizer) -> Bool {
+        guard isEnabled, recognizer.view !== self, let tap = recognizer as? TapGestureRecognizer
+        else { return true }
+        return tap.numberOfTapsRequired > 1 || tap.numberOfTouchesRequired > 1
+    }
+
     private func setTrackingState(pressed: Bool, highlighted: Bool) {
         guard
             pressed != storedIsPressed

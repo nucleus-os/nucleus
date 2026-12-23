@@ -206,6 +206,8 @@ public final class UIContext: ~Sendable {
     var preparingScrollViews: [ObjectIdentifier: PreparingScrollView] = [:]
     /// The scroll views whose content moves by itself.
     var movingScrollViews: [ObjectIdentifier: MovingScrollView] = [:]
+    /// The gesture recognizers waiting for time to pass.
+    var timedGestures: [GestureRecognizer] = []
 
     package var pendingAccessibilityNotifications: [AccessibilityNotification] = []
 

@@ -139,8 +139,8 @@ verification below.
    pointer moves while the renderer, the GPU or the desktop stands still.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
 10. Within rendering Phase 8, complete the [scrolling architecture](frameworks/ui/scrolling-architecture-plan.md)
-    Phases 2 and 3, [gesture recognizers](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-2--recognize-gestures),
-    then scrolling Phases 4 through 6. Complete Phases 8 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
+    Phases 4 through 6. Phases 1 through 3 and the [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures)
+    they arbitrate through are implemented; the feel awaits acceptance by hand. Complete Phases 8 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
     in order. Phases 1 through 6 are complete. It is the only plan for rendering, frame scheduling, hardware
     planes and GPU clocks. Phases 3 through 5 give every display its own
     minimal redraw and execution graph. Phase 6 draws by cost, and
@@ -417,10 +417,8 @@ consumer before verifying published packages.
    `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and
    NitroUI runtime. Bind its provider in native layout Phase 5 and
    verify the runtime in Hermes Phase 5.
-2. Use the gesture recognizers of the
-   [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md),
-   which land with [scrolling](#compositor-responsiveness-and-display-correctness).
-   Phase 1 establishes commands and the keymap in the [shell order](#desktop-shell-parity).
+2. The [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) are complete.
+   Phase 1 of the [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md) establishes commands and the keymap in the [shell order](#desktop-shell-parity).
 3. Phase 7 of the [macOS Metal app host plan](platforms/macos/macos-metal-app-host-plan.md):
    text input, pasteboard, accessibility, and menus.
 4. In NitroUI platform Phase 3, mount NitroUI views over NucleusUI with

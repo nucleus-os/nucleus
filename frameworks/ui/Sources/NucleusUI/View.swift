@@ -70,6 +70,7 @@ open class View: Responder, Accessible, ~Sendable {
         var focusKey: String?
         var ringVisual: GraphicsContext.Visual<RingInputs>?
         var trackingAreas: [TrackingArea] = []
+        var gestureRecognizers: [GestureRecognizer] = []
     }
     private final var extras: Extras?
     private final var activeExtras: Extras {
@@ -77,6 +78,10 @@ open class View: Responder, Accessible, ~Sendable {
         let created = Extras()
         extras = created
         return created
+    }
+    final var storedGestureRecognizers: [GestureRecognizer] {
+        get { extras?.gestureRecognizers ?? [] }
+        set { if !newValue.isEmpty || extras != nil { activeExtras.gestureRecognizers = newValue } }
     }
     final var parentWindow: Window? {
         get { extras?.parentWindow }
@@ -1399,18 +1404,19 @@ open class View: Responder, Accessible, ~Sendable {
         semanticHitTest(point)
     }
 
-    /// Whether this view takes a pointer or touch sequence that one of its
-    /// descendants captured, the way a scroll view takes a drag that began
-    /// on a button inside it.
+    /// Whether `recognizer`, attached to this view or to one it is in, may
+    /// recognize a gesture that landed on this view or inside it.
     ///
-    /// The scene asks the capturing view's ancestors, nearest first, with
-    /// every move of the sequence before delivering it. `event` and `start`,
-    /// where the sequence began, are in this view's coordinates. When a view
-    /// returns `true`, the capturing view receives a cancellation, and this
-    /// view receives `event` and the rest of the sequence. The default
-    /// returns `false`.
-    open func shouldTakeCapturedSequence(_ event: Event, startedAt start: Point) -> Bool {
-        false
-    }
+    /// Asked of each view from the one the input landed on out to the
+    /// recognizer's. A view overrides it to keep a gesture for itself, the way
+    /// a control keeps taps from the views around it. The default is `true`.
+    /// Corresponds to `UIView.gestureRecognizerShouldBegin(_:)`.
+    open func gestureRecognizerShouldBegin(_ recognizer: GestureRecognizer) -> Bool { true }
+
+    /// The drag that starts at `point`, if one can.
+    func dragSource(at point: Point) -> DragSourceConfiguration? { storedDragSource }
+
+    /// Whether pressing and moving can start a drag from this view.
+    var offersDrags: Bool { storedDragSource != nil }
 
 }

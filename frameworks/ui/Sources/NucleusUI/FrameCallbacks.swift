@@ -160,7 +160,7 @@ extension UIContext {
             deliverable = true
         }
         return deliverable || !valueAnimationRecords.isEmpty || !movingScrollViews.isEmpty
-            || needsPreparation
+            || needsPreparation || !timedGestures.isEmpty
     }
 
     func removeFrameCallback(id: UInt64) {
