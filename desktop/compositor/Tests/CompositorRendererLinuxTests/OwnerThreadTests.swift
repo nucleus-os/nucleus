@@ -131,6 +131,10 @@ import Testing
     @Test func aThreadIsBusySinceThePieceItRunsBegan() throws {
         let thread = try #require(OwnerThread(name: "nucleus-test"))
         defer { thread.end() }
+        // A thread that has not started yet is not busy either.
+        let started = Lock(false)
+        thread.perform { started.withLock { $0 = true } }
+        Self.wait { started.withLock { $0 } }
         Self.wait { thread.busySinceNanoseconds == nil }
         #expect(thread.busySinceNanoseconds == nil, "an idle thread is busy")
 

@@ -169,13 +169,23 @@ open class ScrollView: View {
     /// positive past the bottom or right, and zero inside them. `onScroll`
     /// reports each change, so pull to refresh reads it there.
     public var overscroll: Point {
-        let inside = clampedOffset(contentOffset)
-        return Point(x: contentOffset.x - inside.x, y: contentOffset.y - inside.y)
+        let inside = clampedOffset(shownOffset)
+        return Point(x: shownOffset.x - inside.x, y: shownOffset.y - inside.y)
     }
 
-    /// Called after the scroll position changes, whatever moved it.
-    public var onScroll: ((Point) -> Void)?
+    /// Called after the scroll position changes, whatever moved it: once per
+    /// frame while content moves, and with the offset it rests at.
+    ///
+    /// Without it, content that glides or animates moves on the renderer alone,
+    /// and the application does no work for its frames.
+    public var onScroll: ((Point) -> Void)? {
+        didSet { if isMoving { uiContext.requestFrame() } }
+    }
+    /// Told of the changes the UI sees. A motion shows it every one only with
+    /// `followsEveryFrame`.
     package var onInternalScroll: ((Point) -> Void)?
+    /// Whether what is shown depends on every offset of a motion.
+    var followsEveryFrame = false
 
     /// Called after `interactionPhase` changes, with the phase it left.
     public var onInteractionPhaseChange: ((_ previous: ScrollInteractionPhase) -> Void)?
@@ -231,6 +241,9 @@ open class ScrollView: View {
     /// Whether the motion begins with the next frame, for lack of a time.
     private var motionAwaitsFrame = false
     private var motionID: UInt64 = 0
+    /// The time the offset was last brought up to between frames.
+    private var caughtUpTime: UInt64 = 0
+    private var isCatchingUp = false
     /// The motion the renderer presents between UI frames.
     private var presented: PresentedScroll?
 
@@ -311,7 +324,7 @@ open class ScrollView: View {
         stopMotion()
         press = nil
         gesture = nil
-        show(clampedOffset(contentOffset))
+        show(clampedOffset(shownOffset))
         restingTarget = nil
         interactionPhase = .idle
         indicatorFadeGeneration &+= 1
@@ -327,7 +340,11 @@ open class ScrollView: View {
     /// an edge or it springs back. Setting it clamps to them and ends a motion
     /// in progress.
     public var contentOffset: Point {
-        get { clipView.boundsOrigin }
+        get {
+            // The renderer may have moved the content since the last frame.
+            catchUpWithDisplay()
+            return shownOffset
+        }
         set {
             let clamped = clampedOffset(newValue)
             // Any write ends a glide, even one to where the content is.
@@ -343,6 +360,9 @@ open class ScrollView: View {
             if wasMoving, !isMoving { finishInteraction() }
         }
     }
+
+    /// The offset as the UI last brought it up to date.
+    private var shownOffset: Point { clipView.boundsOrigin }
 
     public var contentSize: Size {
         documentView?.frame.size ?? .zero
@@ -383,8 +403,9 @@ open class ScrollView: View {
     /// one in progress; a drag or a wheel stops it.
     public func setContentOffset(_ offset: Point, animated: Bool) {
         press = nil
+        catchUpWithDisplay()
         let target = clampedOffset(offset)
-        guard animated, !uiContext.environment.reducesMotion, target != contentOffset else {
+        guard animated, !uiContext.environment.reducesMotion, target != shownOffset else {
             stopMotion()
             rest(at: target)
             show(target)
@@ -413,6 +434,7 @@ open class ScrollView: View {
     /// moves inside it, and content in motion goes on from where it is.
     public func clampScrollPosition() {
         guard !isReconcilingGeometry else { return }
+        catchUpWithDisplay()
         let now = motionTime
         horizontal.setLimits(limits(of: .horizontal), at: now)
         vertical.setLimits(limits(of: .vertical), at: now)
@@ -428,13 +450,13 @@ open class ScrollView: View {
     /// now lies at `y`: keep it there, along with any motion.
     func followDocument(to y: Double) {
         guard overscroll == .zero else { return clampScrollPosition() }
-        let distance = y - contentOffset.y
+        let distance = y - shownOffset.y
         isReconcilingGeometry = true
         horizontal.setLimits(limits(of: .horizontal), at: motionTime)
         vertical.shift(by: distance, into: limits(of: .vertical), at: motionTime)
         if isMoving {
             restingTarget = motionTarget
-            show(clampedOffset(Point(x: contentOffset.x, y: y)))
+            show(clampedOffset(Point(x: shownOffset.x, y: y)))
         } else {
             show(
                 Point(x: horizontal.offset(at: motionTime), y: vertical.offset(at: motionTime)))
@@ -481,8 +503,8 @@ open class ScrollView: View {
     /// Scroll the minimum distance needed to reveal a document-space rectangle.
     @discardableResult
     public func scrollToVisible(_ rect: Rect) -> Bool {
-        let visible = Rect(origin: contentOffset, size: clipView.frame.size)
-        var offset = contentOffset
+        let visible = Rect(origin: shownOffset, size: clipView.frame.size)
+        var offset = shownOffset
 
         if rect.origin.x < visible.origin.x {
             offset.x = rect.origin.x
@@ -500,9 +522,9 @@ open class ScrollView: View {
             offset.y = rect.origin.y + rect.size.height - visible.size.height
         }
 
-        let before = contentOffset
+        let before = shownOffset
         contentOffset = offset
-        return contentOffset != before
+        return shownOffset != before
     }
 
     // MARK: - Layout
@@ -531,7 +553,7 @@ open class ScrollView: View {
     /// The visible part of the document, in its coordinates.
     private var visibleContent: Rect {
         let content = Rect(origin: .zero, size: contentSize)
-        let shown = Rect(origin: contentOffset, size: clipView.frame.size)
+        let shown = Rect(origin: shownOffset, size: clipView.frame.size)
         func clip(_ span: PreparedSpan, to limit: PreparedSpan) -> PreparedSpan {
             let low = min(max(limit.low, span.low), limit.high)
             return PreparedSpan(low: low, high: max(low, min(limit.high, span.high)))
@@ -640,7 +662,7 @@ open class ScrollView: View {
         trackSpeed(.zero, at: time, restarting: true)
         guard isMoving else { return false }
         catchUp(to: time)
-        hold(at: contentOffset, feel: touchFeel)
+        hold(at: shownOffset, feel: touchFeel)
         interactionPhase = .dragging
         showIndicators()
         return true
@@ -664,7 +686,7 @@ open class ScrollView: View {
 
     private func startDrag() {
         press = .scrolling
-        if !isTracking { hold(at: contentOffset, feel: touchFeel) }
+        if !isTracking { hold(at: shownOffset, feel: touchFeel) }
         interactionPhase = .dragging
         showIndicators()
     }
@@ -723,7 +745,7 @@ open class ScrollView: View {
         interactionPhase = .dragging
         showIndicators()
         let distance = event.scrollDistance(lineHeight: lineScrollDistance)
-        let before = contentOffset
+        let before = shownOffset
         let offset = clampedOffset(Point(x: before.x + distance.x, y: before.y + distance.y))
         rest(at: offset)
         show(offset)
@@ -755,11 +777,11 @@ open class ScrollView: View {
             if gesture == .scrolls {
                 catchUp(to: event.timestampNanoseconds)
                 trackSpeed(.zero, at: 0, restarting: true)
-                hold(at: contentOffset, feel: .trackpad)
+                hold(at: shownOffset, feel: .trackpad)
             }
         }
         guard gesture == .scrolls else { return .notHandled }
-        if !isTracking { hold(at: contentOffset, feel: .trackpad) }
+        if !isTracking { hold(at: shownOffset, feel: .trackpad) }
         interactionPhase = .dragging
         showIndicators()
 
@@ -772,14 +794,14 @@ open class ScrollView: View {
             trackSpeed(delta, at: sample.timestampNanoseconds)
         }
         trackSpeed(remaining, at: event.timestampNanoseconds)
-        let before = contentOffset
+        let before = shownOffset
         if isElastic {
             horizontal.drag(by: distance.x)
             vertical.drag(by: distance.y)
             showTracking()
         } else {
             contentOffset = Point(x: before.x + distance.x, y: before.y + distance.y)
-            guard contentOffset != before else {
+            guard shownOffset != before else {
                 gesture = nil
                 rest(at: before)
                 finishInteraction()
@@ -826,7 +848,7 @@ open class ScrollView: View {
             trackSpeed(.zero, at: 0, restarting: true)
         } else if event.deliversScrollMomentum, overscroll == .zero {
             // The platform's own momentum arrives as momentum-phase events.
-            rest(at: contentOffset)
+            rest(at: shownOffset)
             finishInteraction()
             return .notHandled
         }
@@ -862,7 +884,7 @@ open class ScrollView: View {
         showIndicators()
         let distance = event.scrollDistance(lineHeight: lineScrollDistance)
         trackSpeed(distance, at: event.timestampNanoseconds)
-        let wanted = Point(x: contentOffset.x + distance.x, y: contentOffset.y + distance.y)
+        let wanted = Point(x: shownOffset.x + distance.x, y: shownOffset.y + distance.y)
         let offset = clampedOffset(wanted)
         rest(at: offset)
         show(offset)
@@ -903,14 +925,14 @@ open class ScrollView: View {
     /// The time the content on screen is at.
     private var motionTime: UInt64 {
         max(
-            uiContext.valueAnimationLastPresentationNanoseconds ?? 0,
+            uiContext.valueAnimationLastPresentationNanoseconds ?? 0, caughtUpTime,
             horizontal.path?.began ?? 0, vertical.path?.began ?? 0)
     }
 
     private var motionTarget: Point {
         Point(
-            x: horizontal.path?.path.end ?? contentOffset.x,
-            y: vertical.path?.path.end ?? contentOffset.y)
+            x: horizontal.path?.path.end ?? shownOffset.x,
+            y: vertical.path?.path.end ?? shownOffset.y)
     }
 
     private func hold(at offset: Point, feel: ScrollFeel) {
@@ -932,7 +954,7 @@ open class ScrollView: View {
     /// settles where `restingOffset` says. Returns whether it is now moving.
     @discardableResult
     private func release(at time: UInt64, glides: Bool) -> Bool {
-        let start = contentOffset
+        let start = shownOffset
         // The last frame showed the content as the fingers had it then, so the
         // motion goes on from that frame. Counted from an earlier lift it
         // would leap ahead by the time a frame takes to reach the screen.
@@ -967,8 +989,8 @@ open class ScrollView: View {
     /// Bring content that stands still to where `restingOffset` wants it.
     private func settle(velocity: Point, at time: UInt64) -> Bool {
         guard let restingOffset else { return false }
-        let target = clampedOffset(restingOffset(contentOffset, velocity))
-        guard target != contentOffset else { return false }
+        let target = clampedOffset(restingOffset(shownOffset, velocity))
+        guard target != shownOffset else { return false }
         guard !uiContext.environment.reducesMotion else {
             rest(at: target)
             show(target)
@@ -986,8 +1008,8 @@ open class ScrollView: View {
         let awaitsFrame = (time ?? 0) == 0 && (!isMoving || motionAwaitsFrame)
         let velocity = Point(x: horizontal.velocity(at: now), y: vertical.velocity(at: now))
         let began = max(time ?? 0, now)
-        horizontal.step(to: target.x, at: began, from: contentOffset.x, velocity: velocity.x)
-        vertical.step(to: target.y, at: began, from: contentOffset.y, velocity: velocity.y)
+        horizontal.step(to: target.x, at: began, from: shownOffset.x, velocity: velocity.x)
+        vertical.step(to: target.y, at: began, from: shownOffset.y, velocity: velocity.y)
         return beginMotion(awaitingFrame: awaitsFrame, phase: phase)
     }
 
@@ -995,7 +1017,7 @@ open class ScrollView: View {
         let duration = max(
             horizontal.path?.path.duration ?? 0, vertical.path?.path.duration ?? 0)
         guard duration > 0 else {
-            rest(at: clampedOffset(contentOffset))
+            rest(at: clampedOffset(shownOffset))
             scrollVelocity = .zero
             finishInteraction()
             return false
@@ -1018,6 +1040,9 @@ open class ScrollView: View {
             horizontal.begin(at: time)
             vertical.begin(at: time)
         }
+        // The frame before this one is the last that can have shown the content
+        // held where the prepared rows ended.
+        resumeHeld(until: time - min(time, uiContext.frameIntervalNanoseconds))
         scrollVelocity = Point(x: horizontal.velocity(at: time), y: vertical.velocity(at: time))
         let id = motionID
         show(Point(x: horizontal.offset(at: time), y: vertical.offset(at: time)))
@@ -1041,16 +1066,72 @@ open class ScrollView: View {
 
     /// Bring the offset to what the renderer shows at `time`, so what
     /// interrupts a motion starts from there however late the UI is.
-    private func catchUp(to time: UInt64) {
-        guard let presented,
-            time > uiContext.valueAnimationLastPresentationNanoseconds ?? 0
-        else { return }
-        var offset = contentOffset
-        for axis in presented.axes where time > axis.began {
-            let shown = axis.content.offset(at: Double(time - axis.began) / 1_000_000_000)
-            if axis.axis == .vertical { offset.y = shown } else { offset.x = shown }
+    func catchUp(to time: UInt64) {
+        guard presented != nil, isMoving, !isCatchingUp, time > motionTime else { return }
+        isCatchingUp = true
+        defer { isCatchingUp = false }
+        resumeHeld(until: time)
+        caughtUpTime = time
+        scrollVelocity = Point(x: horizontal.velocity(at: time), y: vertical.velocity(at: time))
+        show(Point(x: horizontal.offset(at: time), y: vertical.offset(at: time)))
+    }
+
+    /// Between frames, bring the offset up to the frame on the display now.
+    private func catchUpWithDisplay() {
+        guard presented != nil, !uiContext.isRunningFrame else { return }
+        let now = uiContext.presentationNanoseconds
+        if now >= motionTime + uiContext.frameIntervalNanoseconds { catchUp(to: now) }
+    }
+
+    private func resumeHeld(until time: UInt64) {
+        for axis in presented?.axes ?? [] {
+            if axis.axis == .vertical {
+                vertical.resume(holding: axis.content.prepared, until: time)
+            } else {
+                horizontal.resume(holding: axis.content.prepared, until: time)
+            }
         }
-        show(offset)
+    }
+
+    /// When the motion next needs the UI: at once for whoever follows it,
+    /// otherwise as it nears the end of what is prepared, or when it ends.
+    var nextMotionWake: UInt64? {
+        guard isMoving else { return nil }
+        let now = motionTime
+        guard presented != nil, !motionAwaitsFrame, onScroll == nil, !followsEveryFrame,
+            !uiContext.describesEveryFrame
+        else { return now }
+        var end = now
+        var wake = UInt64.max
+        for (axis, engine) in [(ScrollAxis.vertical, vertical), (.horizontal, horizontal)] {
+            guard let (path, began) = engine.path else { continue }
+            end = max(end, began + UInt64((path.duration * 1_000_000_000).rounded(.up)))
+            let elapsed = now > began ? Double(now - began) / 1_000_000_000 : 0
+            let offset = path.position(at: elapsed)
+            let prepared = preparedOffsets(axis)
+            let size = clipView.frame.size
+            let side = PreparationBudget(
+                viewport: axis == .vertical ? size.height : size.width
+            ).side
+            // Half of what is prepared ahead is left when the UI comes to add to
+            // it, or all of it is used once there is no more to add.
+            let isForward = path.end > offset
+            let marks =
+                isForward
+                ? [prepared.upperBound - side, prepared.upperBound]
+                : [prepared.lowerBound + side, prepared.lowerBound]
+            guard
+                let mark = marks.first(where: { isForward ? $0 > offset : $0 < offset }),
+                mark.isFinite
+            else {
+                if marks[1].isFinite { return now }
+                continue
+            }
+            if let time = path.time(passing: mark, after: elapsed) {
+                wake = min(wake, began + UInt64(time * 1_000_000_000))
+            }
+        }
+        return min(wake, end)
     }
 
     private func stopMotion() {
@@ -1058,7 +1139,7 @@ open class ScrollView: View {
         endPresentedMotion()
         uiContext.movingScrollViews[ObjectIdentifier(self)] = nil
         motionAwaitsFrame = false
-        rest(at: contentOffset)
+        rest(at: shownOffset)
         scrollVelocity = .zero
     }
 
@@ -1066,7 +1147,7 @@ open class ScrollView: View {
     private func endInteraction() {
         guard isMoving || isTracking || interactionPhase != .idle else { return }
         stopMotion()
-        let inside = clampedOffset(contentOffset)
+        let inside = clampedOffset(shownOffset)
         rest(at: inside)
         show(inside)
         scrollVelocity = .zero
@@ -1087,7 +1168,7 @@ open class ScrollView: View {
         let span = isVertical ? preparedCoverage.verticalSpan : preparedCoverage.horizontalSpan
         let content = isVertical ? contentSize.height : contentSize.width
         let viewport = isVertical ? clipView.frame.size.height : clipView.frame.size.width
-        let shown = isVertical ? contentOffset.y : contentOffset.x
+        let shown = isVertical ? shownOffset.y : shownOffset.x
         let low = span.low <= 0 ? -Double.infinity : span.low
         let high = span.high >= content ? Double.infinity : span.high - viewport
         return min(low, shown)...max(high, shown)
@@ -1169,7 +1250,7 @@ open class ScrollView: View {
     }
 
     private func indicatorRect(axis: ScrollAxis, at offset: Double? = nil) -> Rect? {
-        let shown = offset ?? (axis == .vertical ? contentOffset.y : contentOffset.x)
+        let shown = offset ?? (axis == .vertical ? shownOffset.y : shownOffset.x)
         let enabled =
             axis == .vertical
             ? indicators.contains(.vertical)

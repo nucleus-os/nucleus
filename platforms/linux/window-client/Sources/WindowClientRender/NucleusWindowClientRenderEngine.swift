@@ -117,6 +117,8 @@ private final class RenderReceiver: Sendable {
         var retired: [UInt64] = []
         var lost = false
         var scheduled = false
+        /// Whether the UI wants to know when a surface is ready for a frame.
+        var awaited = true
     }
     private let pending = Lock(Batch())
 
@@ -129,15 +131,26 @@ private final class RenderReceiver: Sendable {
             case .released(let id): batch.retired.append(id)
             case .lost: batch.lost = true
             }
+            // The renderer may be moving content by itself, which is no reason
+            // to run a UI that has nothing to add.
+            if case .due = reply, !batch.awaited { return false }
             defer { batch.scheduled = true }
             return !batch.scheduled
         }
         if schedule { Task { @MainActor in deliver() } }
     }
 
-    @MainActor private func deliver() {
+    /// Returns whether replies the UI did not await are here now that it does.
+    func setAwaited(_ awaited: Bool) -> Bool {
+        pending.withLock { batch in
+            batch.awaited = awaited
+            return awaited && !batch.scheduled && !batch.clocks.isEmpty
+        }
+    }
+
+    @MainActor func deliver() {
         let batch = pending.withLock { current in
-            defer { current = Batch() }
+            defer { current = Batch(awaited: current.awaited) }
             return current
         }
         guard let engine else { return }
@@ -177,6 +190,7 @@ package final class WindowRenderShutdown {
     private let store: RetainedTreeStore
     private let connection: NucleusDesktopConnection
     private let mailbox: RenderMailbox
+    private let receiver: RenderReceiver
     private var outputs: [UInt64: ClientSurface] = [:]
     private var contexts: [UInt64: [RenderModel.ContextID]] = [:]
     private var roots: [UInt64: [UInt64]] = [:]
@@ -184,6 +198,11 @@ package final class WindowRenderShutdown {
     fileprivate var headroomHandlers: [UInt64: (Float) -> Void] = [:]
     private var residency: [UInt64: RenderImageResidency] = [:]
     package var onPosted: ((Set<UInt64>) -> Void)?
+    /// Whether the host has work for the next frame, and must be woken as a
+    /// surface becomes ready for one. A host says so each time it goes to wait.
+    package var awaitsFrame = true {
+        didSet { if receiver.setAwaited(awaitsFrame) { receiver.deliver() } }
+    }
     private var stopped = false
     package private(set) var deviceLost = false
 
@@ -212,6 +231,7 @@ package final class WindowRenderShutdown {
                 })
         else { return nil }
         self.mailbox = mailbox
+        self.receiver = receiver
         self.connection = connection
         self.store = store
         validation = startup.validation
@@ -238,7 +258,7 @@ package final class WindowRenderShutdown {
             output.busy = false
             output.target = target
             output.latency = latency
-            mailbox.uiWake.signalRenderWork()
+            if awaitsFrame { mailbox.uiWake.signalRenderWork() }
         case .idle(let id):
             guard let output = outputs[id] else { return }
             output.busy = false
@@ -346,6 +366,7 @@ package final class WindowRenderShutdown {
     package func inputLatency(of id: UInt64) -> InputLatencyLog? { outputs[id]?.latency }
 
     package func frameTargets() -> [UInt64: FrameTarget] {
+        receiver.deliver()
         for output in outputs.values where output.busy { output.requested = true }
         return outputs.compactMapValues(\.due)
     }

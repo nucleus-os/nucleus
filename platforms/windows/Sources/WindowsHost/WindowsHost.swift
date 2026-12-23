@@ -62,10 +62,7 @@ import WinSDK
     func makeContext(
         for request: ScenePresentationRequest
     ) throws(PlatformAppHostError) -> Context {
-        let sceneID = request.id
-        return try services.makeContext { [weak self] in
-            self?.controllers[sceneID]?.requestFrame()
-        }
+        return try services.makeContext()
     }
 
     func makeServices(
@@ -132,7 +129,9 @@ import WinSDK
                 }
                 if let tick = replies.ticks[controller.outputID] { controller.renderFrame(tick) }
             }
-            services.publish()
+            if let end = services.publish() {
+                for controller in controllers.values { controller.requestFrame(at: end) }
+            }
             if controllers.isEmpty { detach() }
             checkMemory()
             var handles = unsafe [mainQueue, services.delivery]

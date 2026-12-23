@@ -200,6 +200,14 @@ public final class UIContext: ~Sendable {
     /// frame's own and asks for no other.
     var isRunningFrame = false
     package var valueAnimationLastPresentationNanoseconds: UInt64?
+    /// The clock's time at that frame, and the interval frames follow at.
+    var lastFrameInstant: UIClock.Instant?
+    var frameIntervalNanoseconds: UInt64 = 16_666_667
+    /// Whether someone reads the scene as each frame shows it, as an assistive
+    /// client that cannot be answered on demand does.
+    package var describesEveryFrame = false
+    /// The frame asked for ahead of time, while nothing needs one sooner.
+    var scheduledFrame: (time: UInt64, task: Task<Void, Never>)?
     /// Whether a frame is sampling animations at the time above.
     var isAdvancingAnimations = false
     var frameCallbackRecords: [UInt64: FrameCallbackRecord] = [:]

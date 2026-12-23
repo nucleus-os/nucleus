@@ -152,15 +152,26 @@ extension UIContext {
         return request
     }
 
-    /// Whether a value animation, a scroll in motion, a deliverable callback
-    /// or content to prepare needs another frame. Visits every record, since each one withheld must be marked.
+    /// Whether a value animation, a scroll someone follows, a deliverable
+    /// callback or content to prepare needs the next frame. Visits every
+    /// record, since each one withheld must be marked.
     var needsAnotherFrame: Bool {
         var deliverable = false
         for record in frameCallbackRecords.values where record.isDeliverable() {
             deliverable = true
         }
-        return deliverable || !valueAnimationRecords.isEmpty || !movingScrollViews.isEmpty
+        return deliverable || !valueAnimationRecords.isEmpty
+            || nextScrollWake.map(isNextFrame) == true
             || needsPreparation || !timedGestures.isEmpty
+    }
+
+    /// Ask for the frame that remaining work needs, now or when it is due.
+    func requestRemainingFrames() {
+        if needsAnotherFrame {
+            requestFrame()
+        } else if let wake = nextScrollWake {
+            requestFrame(at: wake)
+        }
     }
 
     func removeFrameCallback(id: UInt64) {

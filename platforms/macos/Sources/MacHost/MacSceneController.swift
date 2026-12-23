@@ -125,10 +125,11 @@ final class MacSceneController: NSObject, NSWindowDelegate {
                 $0.id == window.id.rawValue && $0.visible && $0.rootLayerID != 0
             }?.rootLayerID
             guard !isClosed else { return }
-            presenter.publish(
+            let animationEnd = presenter.publish(
                 target: target,
                 contextID: scene.visualContext.id.rawValue, root: root,
                 input: frame.inputTimestampsNanoseconds)
+            if let animationEnd { scene.uiContext.requestFrame(at: animationEnd) }
         } catch {
             NucleusLogger(subsystem: "mac-host").error(
                 "scene \(request.id.rawValue) publication failed: \(error)")

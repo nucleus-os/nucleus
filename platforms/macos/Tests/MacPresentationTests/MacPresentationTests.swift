@@ -50,7 +50,7 @@ import Testing
 
     @Test @MainActor func unattachedLayerRunsAndStopsOnRenderOwner() async throws {
         let services = try #require(MacApplicationServices(wakeSink: Wake()))
-        let context = try services.makeContext {}
+        let context = try services.makeContext()
         var creation = Layers.LayerTransaction(context: context)
         let root = creation.createLayer(.init(frame: .init(x: 0, y: 0, width: 48, height: 48)))
         try creation.insert(root)

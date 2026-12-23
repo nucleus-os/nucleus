@@ -262,6 +262,18 @@ package struct ScrollEngine: Equatable, Sendable {
         phase = .moving(path, began: time)
     }
 
+    /// Content that ran out of prepared rows stood still at one end of
+    /// `prepared` until `time`. Let it go on from there, as fast as it was,
+    /// instead of leaping to where it would have been.
+    package mutating func resume(holding prepared: ClosedRange<Double>, until time: UInt64) {
+        guard case .moving(let path, let began) = phase, time > began else { return }
+        let reached = path.position(at: Self.seconds(from: began, to: time))
+        guard !prepared.contains(reached) else { return }
+        let edge = min(max(reached, prepared.lowerBound), prepared.upperBound)
+        guard let held = path.time(passing: edge) else { return }
+        phase = .moving(path, began: time - min(time, UInt64(held * 1_000_000_000)))
+    }
+
     package mutating func rest(at offset: Double) {
         phase = .resting(limits.clamp(offset))
     }

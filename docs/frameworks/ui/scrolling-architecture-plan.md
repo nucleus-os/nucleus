@@ -1,7 +1,7 @@
 # Scrolling architecture
 
-Status: active. Phases 1 and 2 are implemented. Phase 3 is implemented and awaits acceptance of its
-feel by hand. This plan owns scrolling for every view and host: tracking, motion, prepared content,
+Status: active. Phases 1 through 4 are implemented. The feel of Phase 3's motion awaits
+acceptance by hand. This plan owns scrolling for every view and host: tracking, motion, prepared content,
 floating views and observers. The [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
 owns animation in general, frame timing and late input sampling. The
 [bounds-origin model](bounds-origin-model.md) stays: the scroll position is
@@ -12,9 +12,9 @@ the clip view's bounds origin.
 Content under a scroll gesture moves with the display, whatever the UI is
 doing, and never shows content that is not ready.
 
-1. **One owner of the offset at a time.** A tracking session owns it from
-   the first accepted event until the motion that follows has ended. The
-   UI owns it otherwise.
+1. **One owner of the offset at a time.** A tracking session owns it while
+   fingers hold the content. The motion that follows is fixed when it begins,
+   and whoever interrupts it first takes the offset it shows.
 2. **The UI synchronizes, and never paces.** The session shows an offset,
    then tells the UI. What the UI reports can trail what is on screen.
 3. **Content is prepared before it is needed.** The UI draws beyond the
@@ -205,7 +205,7 @@ the UI maps them through the offset the session showed then.
 | macOS | AppKit delivers events on the main thread, and its own background tracking is private to `NSScrollView` | Glides and bounces run in the session. When system momentum begins, start our own glide and drop the system's deltas, which honors the user's inertia setting. A drag still needs the main thread |
 | Windows | The window thread, which also runs the UI | Glides run in the session. Evaluate a separate input thread and DirectManipulation for drags |
 | Android | The view's thread | Glides run in the session. Evaluate a native input receiver for drags |
-| Web | The page's thread | Glides run where rendering has its own worker |
+| Web | The page's thread, which also draws | Nothing survives a stall. Each frame of a glide is a turn of the page |
 
 State what each host cannot do. Never claim a drag survives a stall where
 the platform delivers it to the stalled thread.
@@ -215,8 +215,7 @@ the platform delivers it to the stalled thread.
 Implemented. A scroll view publishes its motion as animations of the clip's
 offset and the indicator's thumb, along the engine's own path, limited to
 prepared content. [`ScrollMotionTests`](../../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollMotionTests.swift)
-stalls the UI and checks travel, the hold and an interruption. Phase 4
-replaces this path.
+stalls the UI and checks travel, the hold and an interruption.
 
 ## Phase 2 — Prepare content ahead
 
@@ -269,27 +268,51 @@ the recorded `UIScrollView` and `NSScrollView` offsets at every sample, once
 aligned to the recording's frames. The user accepts the feel on
 touch, a trackpad and a wheel before it reaches `main`.
 
-## Phase 4 — Move the offset to a session
+## Phase 4 — Let the UI sleep through motion
 
-The grant is what a scroll view's pan recognizer issues when it begins, so
-one arbitration decides between scrolling, dragging, swiping and pressing.
+Implemented without a session. Once a motion begins, its path, begin time and
+prepared range fix every later offset, so the UI and the renderer compute the
+same one and neither tells the other. Only fingers make the offset
+unpredictable, which is why the session arrives with them in Phase 5.
 
-Run the engine with presentation. Publish grants, evaluate once per target,
-and synchronize the UI by one replaceable message. Let the UI sleep. Hit test
-and answer accessibility at the presented offset. When prepared content
-arrives after a hold, continue from the held offset at the session's
-velocity and never jump.
+- **Wakes.** `ScrollView` names the time it next needs the UI: each frame for
+  an `onScroll` observer, once half of the content prepared ahead is used, and
+  the end. `UIContext.requestFrame(at:)` sleeps until the earliest.
+- **Holds.** Content that ran out of prepared rows goes on from where it held,
+  at the speed it had. Its path starts later by the time it stood still.
+- **Between frames.** An event first brings moving content to where it was
+  shown at the event's time, so it hits the row that was on screen. Reading
+  `contentOffset` and an accessibility query do the same for the present.
+- **Hosts.** Every renderer already samples layer animations at its own
+  targets. The hosts ran a UI frame for each as well, to notice the end. They
+  now ask the store when the next animation ends and come back then.
+  This covers every layer animation, not only scrolling. A frame's own commit
+  no longer asks for another, which had kept idle windows drawing, and on Linux
+  the renderer tells a UI without work nothing about frames it drew alone.
 
-**Removes** Phase 1's per-frame publication and the UI's per-frame scroll callback for views nobody observes.
+On the web the page's one thread also draws, so it runs a turn for each frame.
+Windows runs the UI for each frame while an assistive client listens, because
+those clients read a tree of their own.
 
-**Gate.** An unobserved glide over prepared rows runs no UI turn. An
-observed one is called once per UI frame and with the final offset. Clicks
-during a stalled glide hit the row on screen. Revocation, removal, a
-resize, a write to `contentOffset` and a lost renderer each end in one
-state on both sides.
+**Removes** the UI's per-frame scroll callback for views nobody observes, and
+each host's UI frame per animation tick.
+
+**Gate.** [`ScrollMotionTests`](../../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollMotionTests.swift)
+runs the UI only when asked and covers a glide over prepared rows with no UI
+frame, an observed one called once per frame and with the final offset, a
+click during a stall, a hold, a write to `contentOffset`, a resize and removal.
+[`ListScrollingTests`](../../../integration-tests/session/Tests/SessionIntegrationTests/ListScrollingTests.swift)
+flings a list in a real session. Its application's main thread woke 20 times
+in a glide of one second at 60 Hz, to prepare rows, and may wake at most once
+in two frames.
+A lost renderer draws the same path again from the scene it adopts.
 
 ## Phase 5 — Track gestures off the UI
 
+Add the session and its grant. The grant is what a scroll view's pan
+recognizer issues when it begins, so one arbitration decides between
+scrolling, dragging, swiping and pressing. The session reports the offset the
+fingers reached, and at their release the motion's path.
 Route the rest of a granted gesture to its session, on Linux first. The pan
 recognizer that began hands its sequence over and stays begun until the
 session reports its end. Add the

@@ -344,6 +344,8 @@ import UITestSupport
 
     @Test func aFingerSelectsTheRowItTapsAndNotTheOneItDrags() {
         let (scene, list) = reorderableList()
+        var opened: [Int] = []
+        list.onActivateItem = { _, index in opened.append(index) }
         send(scene, .touchDown, 50, 150, at: 100)
         send(scene, .touchMoved, 50, 130, at: 116)
         send(scene, .touchUp, 50, 130, at: 132)
@@ -353,6 +355,13 @@ import UITestSupport
         #expect(list.selectedItemIDs.isEmpty)
         send(scene, .touchUp, 50, 50, at: 2_050)
         #expect(list.selectedItemIDs == [CollectionItemID(1)])
+        #expect(opened == [1])
+
+        list.selectionMode = .multiple
+        send(scene, .touchDown, 50, 90, at: 3_000)
+        send(scene, .touchUp, 50, 90, at: 3_050)
+        #expect(list.selectedItemIDs == [CollectionItemID(1), CollectionItemID(2)])
+        #expect(opened == [1])
     }
 
     @Test func aFingerPlacesTheCaretAndSelectsAWord() {

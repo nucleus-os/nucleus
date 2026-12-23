@@ -82,7 +82,7 @@ extension WindowScene {
         let timestamps = frameInputTimestamps
         frameInputTimestamps.removeAll(keepingCapacity: true)
         // Layout can start animation work or show a waiting view, so ask last.
-        if uiContext.needsAnotherFrame { uiContext.requestFrame() }
+        uiContext.requestRemainingFrames()
         return SceneFrame(published: published, inputTimestampsNanoseconds: timestamps)
     }
 

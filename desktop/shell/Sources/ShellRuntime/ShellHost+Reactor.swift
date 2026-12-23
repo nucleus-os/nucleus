@@ -208,6 +208,8 @@ extension ShellHost {
                     || outcome.hadHostEvent
             case .accessibility:
                 outcome.processedAccessibility = true
+                // A question is about what the display shows now.
+                if inputScene?.catchUpWithDisplay() == true { accessibilityBridge?.publish() }
                 outcome.hadHostEvent =
                     processLinuxReactorSource(
                         accessibilityAdapter,

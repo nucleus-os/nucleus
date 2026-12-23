@@ -24,7 +24,11 @@ package protocol MacWindowOutput: AnyObject {
     func setVisible(_ visible: Bool)
     func resize(width: Double, height: Double, scale: Double, maximumFPS: Int)
     func setHeadroom(_ headroom: Float)
+    /// Returns when the first of the scene's layer animations ends, which is
+    /// the next the renderer needs of the UI.
+    @discardableResult
     func publish(target: FrameTarget, contextID: UInt32, root: UInt64?, input: [UInt64])
+        -> UInt64?
     func detach()
 }
 
@@ -63,13 +67,10 @@ package final class MacApplicationServices {
         executor.start(device: device, resources: resourceHost, wake: wakeSink)
     }
 
-    package func makeContext(requestFrame: @escaping @MainActor () -> Void)
-        throws(PlatformAppHostError)
-        -> Context
-    {
+    package func makeContext() throws(PlatformAppHostError) -> Context {
         let sink = RenderCommitSink(
             store: store, resourceHost: resourceHost,
-            runtimeHost: hostBundle.layersHost, requestFrame: requestFrame)
+            runtimeHost: hostBundle.layersHost)
         do {
             return try Context(commitSink: sink)
         } catch {
@@ -108,20 +109,23 @@ package final class MacApplicationServices {
         executor.send(.detach(id))
     }
 
+    /// Returns whether the scene must be published again, for want of room.
     func publish(
         id: UInt64, target: FrameTarget, context: UInt32, root: UInt64?, input: [UInt64],
         headroom: Float
     ) -> Bool {
         contexts[id] = context == 0 ? [] : [RenderModel.ContextID(raw: context)]
         roots[id] = root.map { [$0] } ?? []
-        let active = store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
+        store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
         guard let scene = store.publishScene(rootContexts: contexts, rootLayers: roots) else {
             if store.snapshotUsage.pending == 0 { executor.send(.dropBaseline) }
             return true
         }
         executor.send(.publish(id, scene, Array(input.suffix(256)), headroom))
-        return active
+        return false
     }
+
+    var nextAnimationEnd: UInt64? { store.nextAnimationEndNanoseconds }
 
     func settle(_ revision: UInt64) {
         if store.revision == revision { store.markPresented() }

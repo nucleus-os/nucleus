@@ -270,6 +270,22 @@ package final class RetainedTreeStore {
         !tree.layers.animated.isEmpty
     }
 
+    /// When the first of the running animations ends, in nanoseconds on the
+    /// presentation clock. Renderers sample animations by themselves, so until
+    /// then a publisher has nothing to add. An animation that no evaluation has
+    /// started yet does not count.
+    package var nextAnimationEndNanoseconds: UInt64? {
+        var end: Double?
+        for index in tree.layers.animated {
+            for record in tree.layers[index]?.animations ?? [] where !record.beginTimePending {
+                let next = record.animation.beginTime + record.animation.activeDuration
+                end = min(end ?? next, next)
+            }
+        }
+        // Rounded up, so that an evaluation at this time finds it over.
+        return end.map { UInt64(max(0, ($0 * 1_000_000_000).rounded(.up))) + 1_000 }
+    }
+
     /// Evaluate every layer's in-flight animations at the presentation time
     /// `presentationNs` (nanoseconds on the platform's presentation clock) of
     /// the frame about to render, writing their values to presentation

@@ -40,7 +40,8 @@ final class RetainedPaint {
         resolveSurface: (UInt64) -> nucleus.skia.Image?
     ) throws -> Int32 {
         _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: time))
-        _ = store.evaluateAnimations(atPresentationNs: time)
+        // Nothing but this turn draws, so what moves needs the next one.
+        if store.evaluateAnimations(atPresentationNs: time) { scene.uiContext.requestFrame() }
         let w = frame.size.width, h = frame.size.height
         let target = RenderTargetAssembly.make(
             OutputTargetMetadata(

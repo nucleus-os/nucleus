@@ -111,6 +111,14 @@ extension SessionTests {
                     fling > dragged.offset * 50 / 30 * 1.2 && fling < 4_000,
                     "a 50 mm fling moved \(fling)")
 
+                // The renderer moves the rows. The application wakes to prepare
+                // more, so less than once in two frames at 60 Hz.
+                if rows == .fixedText {
+                    #expect(
+                        flung.wakes < flung.glided / 33,
+                        "\(flung.wakes) wakes in a glide of \(flung.glided) ms")
+                }
+
                 try await touchpad.scroll(millimeters: 50, over: .milliseconds(120))
                 try await Task.sleep(for: .milliseconds(150))
                 try await touchpad.scroll(millimeters: -60, over: .milliseconds(120))
@@ -156,6 +164,9 @@ extension SessionTests {
         private struct Rest {
             var offset, maximum, y, height, viewport: Double
             var made, first: Int
+            /// How long the glide before it took, and how often the
+            /// application's main thread slept and woke meanwhile.
+            var glided, wakes: Int
             var time: UInt64
 
             init?(_ line: Substring) {
@@ -165,13 +176,15 @@ extension SessionTests {
                 }
                 guard let offset = value("offset"), let maximum = value("maximum"),
                     let y = value("y"), let height = value("height"), let made = value("made"),
-                    let first = value("first"), let viewport = value("viewport"),
+                    let first = value("first"), let glided = value("glided"),
+                    let wakes = value("wakes"), let viewport = value("viewport"),
                     let time = words.last.flatMap({ UInt64($0) })
                 else { return nil }
                 (self.offset, self.maximum, self.y, self.height) = (offset, maximum, y, height)
                 self.viewport = viewport
                 self.time = time
                 (self.made, self.first) = (Int(made), Int(first))
+                (self.glided, self.wakes) = (Int(glided), Int(wakes))
             }
         }
     }

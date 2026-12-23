@@ -50,10 +50,7 @@ final class NucleusMacHost: PlatformAppHost {
     func makeContext(
         for request: ScenePresentationRequest
     ) throws(PlatformAppHostError) -> Context {
-        let sceneID = request.id
-        return try services.makeContext { [weak self] in
-            self?.controllers[sceneID]?.requestFrame()
-        }
+        return try services.makeContext()
     }
 
     func makeServices(

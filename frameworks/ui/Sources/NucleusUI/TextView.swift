@@ -197,6 +197,8 @@ open class TextView:
         accessibilityTraits = traits
         textContentView.editor = self
         scrollView.documentView = textContentView
+        // The text lays out and draws what is visible.
+        scrollView.followsEveryFrame = true
         scrollView.onInternalScroll = { [weak self] _ in
             self?.prepareVisibleParagraphLayouts()
             self?.textContentView.setNeedsDisplay()

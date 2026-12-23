@@ -81,27 +81,29 @@ package final class WindowsApplicationServices {
         frames[id] = tick
     }
 
-    package func publish() {
+    /// Publish what the staged frames changed. Returns when the first of the
+    /// running layer animations ends, which is the next the renderer needs of
+    /// the UI.
+    package func publish() -> UInt64? {
         guard let time = frames.values.map({ $0.target.presentationNanoseconds }).max() else {
-            return
+            return nil
         }
         let due = frames
         frames.removeAll()
-        let animated = store.evaluateAnimations(atPresentationNs: time)
+        store.evaluateAnimations(atPresentationNs: time)
         guard let publication = store.publishScene(rootContexts: contexts, rootLayers: roots) else {
             bridge.releaseBaseline()
-            return
+            return store.nextAnimationEndNanoseconds
         }
-        bridge.publish(publication, frames: due, animated: animated)
+        bridge.publish(
+            publication, frames: due, animated: store.hasActiveAnimations)
+        return store.nextAnimationEndNanoseconds
     }
 
-    package func makeContext(requestFrame: @escaping @MainActor () -> Void)
-        throws(PlatformAppHostError)
-        -> Context
-    {
+    package func makeContext() throws(PlatformAppHostError) -> Context {
         let sink = RenderCommitSink(
             store: store, resourceHost: resourceHost,
-            runtimeHost: hostBundle.layersHost, requestFrame: requestFrame)
+            runtimeHost: hostBundle.layersHost)
         do {
             return try Context(commitSink: sink)
         } catch {

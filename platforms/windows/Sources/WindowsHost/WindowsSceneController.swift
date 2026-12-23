@@ -113,11 +113,18 @@ import WinSDK
         if !isClosed { host.services.request(outputID) }
     }
 
+    /// Ask for the frame that shows `time`, in presentation nanoseconds.
+    func requestFrame(at time: UInt64) {
+        if !isClosed { scene.uiContext.requestFrame(at: time) }
+    }
+
     func renderFrame(_ tick: WindowsTick) {
         guard !isClosed, scene.activationState != .disconnected,
             host.services.accepts(outputID, tick: tick)
         else { return }
         let target = tick.target
+        // Its clients read a tree of their own, which only a frame refreshes.
+        scene.uiContext.describesEveryFrame = UiaClientsAreListening()
         do {
             let frame = try scene.runFrame(
                 FrameTime(
@@ -128,7 +135,7 @@ import WinSDK
                 $0.id == window.id.rawValue && $0.visible && $0.rootLayerID != 0
             }?.rootLayerID
             guard !isClosed else { return }
-            if UiaClientsAreListening() { publishAccessibility() }
+            if scene.uiContext.describesEveryFrame { publishAccessibility() }
             host.services.stage(
                 outputID, tick: tick, contextID: scene.visualContext.id.rawValue, root: root)
         } catch {

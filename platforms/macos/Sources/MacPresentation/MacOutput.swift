@@ -173,14 +173,17 @@ final class MacOutput: MacWindowOutput {
 
     func setHeadroom(_ headroom: Float) { self.headroom = headroom }
 
-    func publish(target: FrameTarget, contextID: UInt32, root: UInt64?, input: [UInt64]) {
-        guard !detached, awaitingPublication == target else { return }
+    func publish(target: FrameTarget, contextID: UInt32, root: UInt64?, input: [UInt64])
+        -> UInt64?
+    {
+        guard !detached, awaitingPublication == target else { return nil }
         awaitingPublication = nil
         if services.publish(
             id: id, target: target, context: contextID, root: root, input: input, headroom: headroom
         ) {
             arm()
         }
+        return services.nextAnimationEnd
     }
 
     func detach() {

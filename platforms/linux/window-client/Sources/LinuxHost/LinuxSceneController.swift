@@ -168,6 +168,12 @@ final class LinuxSceneController {
         onFrameRequest()
     }
 
+    /// Ask for the frame that shows `time`, in presentation nanoseconds.
+    func requestFrame(at time: UInt64) {
+        guard !isClosed else { return }
+        scene.uiContext.requestFrame(at: time)
+    }
+
     /// Run the scene's frame at `target` and route the window's root to its
     /// surface, handing the input the frame shows to the surface's clock,
     /// whose presentation feedback closes its latency. The scene asks for its

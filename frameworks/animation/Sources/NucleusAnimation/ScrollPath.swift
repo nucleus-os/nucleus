@@ -105,6 +105,24 @@ package struct ScrollPath: Equatable, Sendable {
         return second.curve.velocity(at: t - first.duration)
     }
 
+    /// When the content, on its way from where it is after `elapsed` seconds to
+    /// where it rests, reaches `position`, or nil if it never does.
+    package func time(passing position: Double, after elapsed: Double = 0) -> Double? {
+        let rises = position >= self.position(at: elapsed)
+        func passed(_ time: Double) -> Bool {
+            let shown = self.position(at: time)
+            return rises ? shown >= position : shown <= position
+        }
+        var low = max(0, elapsed)
+        var high = duration
+        guard high > low, passed(high) else { return passed(low) ? low : nil }
+        while high - low > 1e-6 {
+            let middle = (low + high) / 2
+            if passed(middle) { high = middle } else { low = middle }
+        }
+        return high
+    }
+
     /// The return to `target`, over once it stays within a quarter of a point.
     static func settling(
         to target: Double, displacement: Double, push: Double, rate: Double

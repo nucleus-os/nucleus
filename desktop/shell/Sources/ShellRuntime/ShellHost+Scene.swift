@@ -25,10 +25,7 @@ extension ShellHost {
             let commitSink = RenderCommitSink(
                 store: retainedStore,
                 resourceHost: resourceHost,
-                runtimeHost: hostBundle.layersHost,
-                requestFrame: { [weak self] in
-                    self?.requestRender()
-                })
+                runtimeHost: hostBundle.layersHost)
             let services = UIHostServices(
                 textSystem: textSystem,
                 pasteboard: Pasteboard(

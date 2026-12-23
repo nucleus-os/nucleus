@@ -179,6 +179,10 @@ private final class RenderOwner {
     private var geometry: [UInt64: UInt64] = [:]
     private var pending: [UInt64: SurfaceFrame] = [:]
     private var submitted: [UInt64: UInt64] = [:]
+    /// The surfaces whose submission carries what the UI published, rather
+    /// than one more sample of it.
+    private var announced: Set<UInt64> = []
+    private var settledRevision: UInt64?
     private var plans: [UInt64: SurfaceFrame] = [:]
     private var latest: ScenePublication?
     private var observe: (@Sendable (WindowRenderMilestone) -> Void)?
@@ -284,12 +288,14 @@ private final class RenderOwner {
             }
             core.adopt(publication)
             latest = publication
+            settledRevision = nil
         case .remove(let id):
             plans[id] = nil
             outputs[id] = nil
             geometry[id] = nil
             pending[id] = nil
             submitted[id] = nil
+            announced.remove(id)
             core.detachOutputGeometry(outputID: id)
             if outputs.isEmpty { latest = nil; core.releaseSceneBaseline() }
         case .event(let id, let key, let event):
@@ -300,13 +306,15 @@ private final class RenderOwner {
                 if let revision = submitted.removeValue(forKey: id) {
                     if outcome == .committed {
                         observe?(.committed(revision))
-                        mailbox.report(
-                            .posted(
-                                id,
-                                Dictionary(
-                                    uniqueKeysWithValues: images.map {
-                                        ($0, core.imageResidency(for: $0))
-                                    })))
+                        if announced.remove(id) != nil || !images.isEmpty {
+                            mailbox.report(
+                                .posted(
+                                    id,
+                                    Dictionary(
+                                        uniqueKeysWithValues: images.map {
+                                            ($0, core.imageResidency(for: $0))
+                                        })))
+                        }
                         settle(revision)
                     } else {
                         geometry[id] = nil
@@ -334,7 +342,8 @@ private final class RenderOwner {
     }
 
     private func settle(_ revision: UInt64) {
-        if submitted.isEmpty && core.everyOutputShows(revision) {
+        if submitted.isEmpty, settledRevision != revision, core.everyOutputShows(revision) {
+            settledRevision = revision
             mailbox.report(.settled(revision))
         }
     }
@@ -365,6 +374,7 @@ private final class RenderOwner {
         }
         if core.renderReady(backend: presenter, adopted: publication) {
             submitted[id] = publication.scene.revision
+            if !frame.retained { announced.insert(id) }
             observe?(.retiring(publication.scene.revision))
             return
         }

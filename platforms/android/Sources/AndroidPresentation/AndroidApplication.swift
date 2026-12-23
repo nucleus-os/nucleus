@@ -50,8 +50,7 @@ package final class AndroidApplication: PlatformAppHost {
     {
         let sink = RenderCommitSink(
             store: store, resourceHost: resourceHost,
-            runtimeHost: hostBundle.layersHost,
-            requestFrame: { [weak self] in self?.requestFrame() })
+            runtimeHost: hostBundle.layersHost)
         do {
             return try Context(commitSink: sink)
         } catch {

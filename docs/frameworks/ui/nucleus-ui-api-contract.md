@@ -255,11 +255,14 @@ long as it lasts.
 
 Each UI frame of a motion publishes its path: the offset and the indicator's
 thumb follow it from the engine's own begin time, up to the last prepared row.
-The renderer runs it between UI frames, so a busy UI stops neither the content
-nor its indicator before that limit. A touch, drag or wheel first brings the
-offset to what the renderer shows at the event's time. The rest of
-[scrolling architecture](scrolling-architecture-plan.md)
-is open: a UI that sleeps through a glide, and gestures tracked without it.
+The renderer runs it by itself, so a busy UI stops neither the content nor its
+indicator before that limit, and content held there goes on from where it
+stopped. The UI sleeps meanwhile. It wakes to prepare more rows, at the end,
+and for each frame only with an `onScroll` observer. Every event first brings
+the offset to what was shown at the event's time, and reading `contentOffset`
+to what is shown now. Between frames `scrollVelocity` and `overscroll` are as
+the last of these left them. Tracking gestures without the UI is open in the
+[scrolling architecture](scrolling-architecture-plan.md).
 
 A document that creates its content as needed declares it through
 `View.preparedContentRect` and creates it in `prepareContent(in:)`. The
@@ -326,8 +329,10 @@ the callback runs where every other view callback does.
 
 A finger that stops moving content presses nothing. A finger starts a drag
 after a long press, and a pointer once it moves.
-A finger selects a row or places a caret as it lifts from a tap, so dragging
-from there scrolls. A pointer does both as it presses.
+A finger acts as it lifts from a tap, so dragging from there scrolls. A tap
+places a caret, and selects and activates a row, or toggles it where several
+can be selected. A pointer selects as it presses and activates
+on a double click.
 
 Hosts report each finger as a touch with a sequence of its own, and a mouse
 or a pen as a pointer. Android's host passes on every sample the system

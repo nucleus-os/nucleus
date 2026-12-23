@@ -928,12 +928,16 @@ private final class PressRecordingView: View {
 
         parent.addSubview(list)
         list.setContentOffset(target, animated: true)
-        var sawPreparedRows = false
+        var sawPreparedRows = true
         list.onScroll = { [weak list] offset in
-            if offset == target { sawPreparedRows = list?.rowView(at: 100) != nil }
+            if list?.rowView(at: Int(offset.y / 20)) == nil { sawPreparedRows = false }
         }
-        _ = list.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 0))
-        _ = list.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_000_000_000))
+        for frame in 0..<60 as Range<UInt64> {
+            _ = list.uiContext.advanceFrame(
+                FrameTime(targetPresentationNanoseconds: frame * 16_000_000))
+        }
+        #expect(list.contentOffset == target)
+        #expect(list.rowView(at: 100) != nil)
         #expect(sawPreparedRows)
         #expect(built() < 60)
     }

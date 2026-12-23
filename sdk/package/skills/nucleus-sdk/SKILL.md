@@ -239,6 +239,9 @@ final class RootView: View {
   content that fits. Pull to refresh reads `overscroll` in `onScroll`; `contentOffset` lies
   outside `minimumOffset` and `maximumOffset` meanwhile. Set `decelerationRate = .fast` with
   `restingOffset` for paging.
+- Content that glides or animates moves without the application. Setting `onScroll` runs the
+  application for each of those frames, so set it only on a view that must follow the offset,
+  and read `contentOffset` when a single answer is enough.
 - Pointer motion and scrolling arrive once per frame: a drag event's `coalescedEvents` holds
   the samples merged into it, oldest first, for a view that follows the whole stroke.
 - A `Color` names the space its components are in: `Color(r:g:b:a:)` is sRGB, and

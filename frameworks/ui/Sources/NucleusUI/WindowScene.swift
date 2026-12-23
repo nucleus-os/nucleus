@@ -450,6 +450,8 @@ public final class WindowScene: ~Sendable {
         guard activationState != .disconnected else {
             return .notHandled
         }
+        // The event is about what was on screen when it happened.
+        uiContext.catchUpScrollViews(to: event.timestampNanoseconds)
         if let menuPresentation {
             endGesture(event)
             return menuPresentation.handleEvent(event)

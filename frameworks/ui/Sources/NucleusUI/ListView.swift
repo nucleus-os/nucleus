@@ -117,7 +117,11 @@ open class ListView: ScrollView, AccessibilityCollection {
         addTouchTap { [weak self] location in
             guard let self, let index = rowIndex(at: location) else { return }
             _ = window?.makeFirstResponder(self)
-            select(index: index, extending: false, toggling: false)
+            // As on iOS: a tap opens an item, or adds it where several are
+            // selected.
+            let isMultiple = selectionMode == .multiple
+            select(index: index, extending: false, toggling: isMultiple)
+            if !isMultiple { onActivateItem?(snapshot.items[index], index) }
         }
     }
 

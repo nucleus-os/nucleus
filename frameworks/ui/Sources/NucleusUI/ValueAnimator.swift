@@ -118,7 +118,7 @@ extension UIContext {
         frameRequestScene = scene
         frameRequestHandler = handler
         frameRequestPending = false
-        if handler != nil, needsAnotherFrame { requestFrame() }
+        if handler != nil { requestRemainingFrames() }
     }
 
     /// Animate arbitrary scalar semantic state on the main actor.
@@ -230,8 +230,9 @@ extension UIContext {
     /// Run the context's main-actor frame work at `time`: every per-frame view
     /// callback, then every value animation and scroll in motion, sampled at
     /// the frame's target, then one step of preparing content that scroll views may show next.
-    /// Returns whether animation work remains, in which case the context has
-    /// asked for the next frame.
+    /// Returns whether animation work remains, in which case the context asks
+    /// for the frame that continues it: the next one, or for a scroll the
+    /// renderer moves by itself, the one that needs this context again.
     @discardableResult
     public func advanceFrame(_ time: FrameTime) -> Bool {
         let now = time.targetPresentationNanoseconds
@@ -239,6 +240,11 @@ extension UIContext {
         isRunningFrame = true
         frameRequestPending = false
         valueAnimationLastPresentationNanoseconds = now
+        lastFrameInstant = clock.now
+        if let interval = time.refreshIntervalNanoseconds, interval > 0 {
+            frameIntervalNanoseconds = interval
+        }
+        forgetScheduledFrame()
         isAdvancingAnimations = true
         checkGestureDeadlines(at: now)
         deliverFrameCallbacks(time)
@@ -260,11 +266,8 @@ extension UIContext {
         isAdvancingAnimations = false
         prepareContent()
         isRunningFrame = wasRunning
-        let remainsActive = needsAnotherFrame
-        if remainsActive, !isRunningFrame {
-            requestFrame()
-        }
-        return remainsActive
+        if !isRunningFrame { requestRemainingFrames() }
+        return needsAnotherFrame || !movingScrollViews.isEmpty
     }
 
     package func finishValueAnimation(

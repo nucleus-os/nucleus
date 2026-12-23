@@ -30,7 +30,8 @@ final class ScrollingList: ListView {
     private let images: [String]
     private var made = 0
     private var configured = 0
-    private var moves = 0
+    /// How often the main thread had slept, and the time, as a glide began.
+    private var glide: (wakes: Int, time: UInt64)?
     private var imagesLoaded = 0
     private var load: Task<Void, Never>?
 
@@ -58,15 +59,20 @@ final class ScrollingList: ListView {
                 image: images.isEmpty ? nil : images[index % images.count]
             ) { [weak self] in self?.imagesLoaded += 1 }
         }
-        onScroll = { [weak self] _ in
-            guard let self else { return }
-            moves += 1
-            // A jump moves the list without an interaction.
-            if interactionPhase == .idle { report() }
+        // Nothing follows the offset, so that a glide runs as it does in most
+        // applications. The End key moves the list without an interaction.
+        onSelectionChange = { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.interactionPhase == .idle else { return }
+                self.report()
+            }
         }
         onInteractionPhaseChange = { [weak self] _ in
-            guard let self, interactionPhase == .idle else { return }
-            report()
+            guard let self else { return }
+            if interactionPhase == .decelerating {
+                glide = (Self.wakes(), DispatchTime.now().uptimeNanoseconds)
+            }
+            if interactionPhase == .idle { report() }
         }
         applySnapshot(try! CollectionSnapshot(ids: Array(0..<Self.rowTotal)))
         if options.busy {
@@ -90,6 +96,13 @@ final class ScrollingList: ListView {
     private func lines(ofRow index: Int) -> Int { options.variable ? 1 + index * 7 % 3 : 1 }
     private func height(ofRow index: Int) -> Double { 44 + 20 * Double(lines(ofRow: index)) }
 
+    /// How often this process's main thread has gone to sleep.
+    private static func wakes() -> Int {
+        let status = (try? String(contentsOfFile: "/proc/self/status", encoding: .utf8)) ?? ""
+        return status.split(separator: "\n").first { $0.hasPrefix("voluntary_ctxt_switches") }
+            .flatMap { $0.split(separator: "\t").last }.flatMap { Int($0) } ?? 0
+    }
+
     /// The list at rest: where it stopped, what it cost since the last
     /// report, and the first row that is whole on screen, for a capture to
     /// check. Written only at rest, so reporting costs no scrolled frame.
@@ -98,11 +111,14 @@ final class ScrollingList: ListView {
         let first =
             visibleRowRange().first { offset(forRow: $0) >= top } ?? visibleRowRange().lowerBound
         let y = offset(forRow: first) - top
+        let wakes = glide.map { Self.wakes() - $0.wakes } ?? 0
+        let glided = glide.map { (DispatchTime.now().uptimeNanoseconds - $0.time) / 1_000_000 } ?? 0
+        glide = nil
         FileHandle.standardOutput.write(
             Data(
-                "rest offset \(top) maximum \(maximumOffset.y) moves \(moves) made \(made) configured \(configured) images \(imagesLoaded) first \(first) y \(y) height \(height(forRow: first)) viewport \(bounds.size.height) time \(DispatchTime.now().uptimeNanoseconds)\n"
+                "rest offset \(top) maximum \(maximumOffset.y) glided \(glided) wakes \(wakes) made \(made) configured \(configured) images \(imagesLoaded) first \(first) y \(y) height \(height(forRow: first)) viewport \(bounds.size.height) time \(DispatchTime.now().uptimeNanoseconds)\n"
                     .utf8))
-        (moves, made, configured, imagesLoaded) = (0, 0, 0, 0)
+        (made, configured, imagesLoaded) = (0, 0, 0)
     }
 }
 

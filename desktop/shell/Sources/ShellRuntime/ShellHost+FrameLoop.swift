@@ -31,6 +31,7 @@ extension ShellHost {
             let waitPlan = makeReactorWaitPlan(
                 nowNanoseconds: monotonicNowNs())
 
+            engine.awaitsFrame = renderWorkDue
             let batch: LinuxReactorBatch
             do {
                 batch = try await reactor.wait(
@@ -124,11 +125,9 @@ extension ShellHost {
             }
         }
 
-        // External frames awaiting release and layer animations continue past
-        // this frame; the scene asks for its own next frame while it animates.
-        if engine.externalImages.awaitingRelease || retainedStore.hasActiveAnimations {
-            renderWorkDue = true
-        }
+        // External frames awaiting release continue past this frame; the scene
+        // asks for its own next frame while it has work for one.
+        if engine.externalImages.awaitingRelease { renderWorkDue = true }
         if readinessReporter != nil {
             engine.watchImages(
                 Set(wallpaperSurfaces.values.compactMap { $0.product.imageView.image?.id }))
@@ -137,6 +136,10 @@ extension ShellHost {
         engine.renderDueSurfaces(
             targets: targets,
             ticking: renderWorkDue ? [engine.surfaceIDs] : [])
+        // The renderer runs layer animations by itself, up to the end of each.
+        if let end = retainedStore.nextAnimationEndNanoseconds {
+            inputScene?.uiContext.requestFrame(at: end)
+        }
         if engine.deviceLost {
             Self.log.error(
                 "nucleus-shell: renderer device lost; terminating client")

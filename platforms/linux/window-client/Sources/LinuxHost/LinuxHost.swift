@@ -100,14 +100,10 @@ final class NucleusLinuxHost: PlatformAppHost {
     func makeContext(
         for request: ScenePresentationRequest
     ) throws(PlatformAppHostError) -> Context {
-        let sceneID = request.id
         let sink = RenderCommitSink(
             store: desktop.retainedStore,
             resourceHost: desktop.resourceHost,
-            runtimeHost: desktop.applicationHost.layersHost,
-            requestFrame: { [weak self] in
-                self?.controllers[sceneID]?.requestFrame()
-            })
+            runtimeHost: desktop.applicationHost.layersHost)
         do {
             return try Context(commitSink: sink)
         } catch {
@@ -247,6 +243,7 @@ final class NucleusLinuxHost: PlatformAppHost {
 
         let batch: LinuxReactorBatch
         do {
+            desktop.renderer.awaitsFrame = controllers.values.contains(where: \.needsFrame)
             isWaiting = true
             defer { isWaiting = false }
             batch = try await desktop.reactor.wait(
@@ -303,6 +300,9 @@ final class NucleusLinuxHost: PlatformAppHost {
         if NucleusWindowClientPollResult(revents: accessibilityEvents).isTerminal {
             accessibility.transportDidFail(operation: "polling AT-SPI")
         } else if accessibilityEvents != 0 || accessibility.timeoutMicroseconds() == 0 {
+            // A question is about what the display shows now.
+            let moved = controllers.values.map { $0.scene.catchUpWithDisplay() }
+            if moved.contains(true) { accessibilityBridge.publish() }
             _ = accessibility.process()
         }
         let afterDispatch = NucleusWindowClientMonotonicClock.nowNanoseconds()
@@ -352,14 +352,16 @@ final class NucleusLinuxHost: PlatformAppHost {
             controller.prepareFrame(
                 target: controller.presentedOutputID.flatMap { targets[$0] } ?? .immediate(now))
         }
-        // Retained-layer animations and external frames awaiting release
-        // belong to no one scene.
-        if renderer.externalImages.awaitingRelease || desktop.retainedStore.hasActiveAnimations {
-            requestRender()
-        }
+        // External frames awaiting release belong to no one scene.
+        if renderer.externalImages.awaitingRelease { requestRender() }
         let ticking = controllers.values.filter(\.needsFrame)
             .compactMap(\.presentedOutputID).map { Set([$0]) }
         renderer.renderDueSurfaces(targets: targets, ticking: ticking)
+        // The renderer runs layer animations by itself. A scene comes back for
+        // the end of each, which belongs to no one scene either.
+        if let end = desktop.retainedStore.nextAnimationEndNanoseconds {
+            for controller in controllers.values { controller.requestFrame(at: end) }
+        }
         // After the frame, which no assistive technology may delay.
         accessibilityBridge.publish()
     }

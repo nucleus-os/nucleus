@@ -26,6 +26,10 @@ package final class RenderCommitSink: Layers.CommitSink {
     private var completionObserverID: UInt64 = 0
     private let requestFrame: @MainActor () -> Void
 
+    /// - Parameter requestFrame: Called after each commit, for a publisher that
+    ///   commits outside a frame. A `WindowScene` asks for its own frames, and
+    ///   what a frame commits is shown by that frame: asking for another here
+    ///   would keep an idle window drawing.
     package init(
         store: RenderModel.RetainedTreeStore,
         resourceHost: RenderModel.SwiftResourceHost,

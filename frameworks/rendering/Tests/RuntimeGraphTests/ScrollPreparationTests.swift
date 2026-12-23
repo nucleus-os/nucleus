@@ -71,7 +71,7 @@ import Testing
         #expect(content.made == made)
     }
 
-    @Test func aFlingOutlastsAStalledUI() throws {
+    @Test func aFlingOutlastsAStalledUI() async throws {
         let (stage, content) = try makeList()
         let list = content.list!
         var time: UInt64 = 0
@@ -106,7 +106,7 @@ import Testing
         let resumed = try stage.frame(at: ScrollStage.ms(time + 500))
         #expect(try stage.offset(resumed, at: ScrollStage.ms(time + 500)) >= last)
         time += 500
-        _ = try settle(stage, from: &time)
+        _ = try await stage.run(from: time, to: time + 4_000)
         #expect(list.interactionPhase == .idle)
     }
 

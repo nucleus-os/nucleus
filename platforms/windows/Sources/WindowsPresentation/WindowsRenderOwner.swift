@@ -150,7 +150,7 @@ import WindowsImages
                     let tick = FrameTarget(
                         presentationNanoseconds: output.next,
                         deadlineNanoseconds: nil, refreshIntervalNanoseconds: size.interval)
-                    if output.requested || animated {
+                    if output.requested {
                         bridge.tick(id, WindowsTick(generation: window.generation, target: tick))
                         output.requested = false
                     }
