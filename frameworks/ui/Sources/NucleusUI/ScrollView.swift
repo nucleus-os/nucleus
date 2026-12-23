@@ -65,6 +65,8 @@ open class ScrollView: View {
     public let clipView = ClipView()
     public let verticalScrollIndicator = ScrollIndicator(axis: .vertical)
     public let horizontalScrollIndicator = ScrollIndicator(axis: .horizontal)
+    /// At most one for each axis.
+    var floatingContainers: [FloatingContainer] = []
 
     /// The scrolled content. Assigning replaces whatever was there.
     public var documentView: View? {
@@ -141,6 +143,7 @@ open class ScrollView: View {
         didSet {
             guard contentInsets != oldValue else { return }
             clampScrollPosition()
+            setNeedsLayout()
         }
     }
 
@@ -520,6 +523,7 @@ open class ScrollView: View {
         let before = clipView.boundsOrigin
         guard offset != before else { return }
         clipView.boundsOrigin = offset
+        for container in floatingContainers { container.follow(offset) }
         updateIndicatorGeometry()
         notifyScroll(from: before, to: offset)
     }
@@ -563,6 +567,7 @@ open class ScrollView: View {
 
     open override func layout() {
         clipView.frame = Rect(origin: .zero, size: bounds.size)
+        for container in floatingContainers { container.frame = clipView.frame }
 
         let hit = ScrollView.indicatorHitThickness
         verticalScrollIndicator.frame = Rect(

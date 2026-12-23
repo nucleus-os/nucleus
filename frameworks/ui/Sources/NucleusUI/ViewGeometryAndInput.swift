@@ -61,12 +61,14 @@ extension View {
     }
 
     package func transformAboutAnchor() -> AffineTransform? {
-        guard storedTransform != .identity else { return nil }
+        let effect = scrollEffects?.transform
+        guard storedTransform != .identity || effect != nil else { return nil }
+        let own = storedTransform.affine2D
         let size = frame.size
         let anchorX = size.width * 0.5
         let anchorY = size.height * 0.5
         return AffineTransform.translation(x: anchorX, y: anchorY)
-            .concatenating(storedTransform.affine2D)
+            .concatenating(effect.map { $0.concatenating(own) } ?? own)
             .concatenating(
                 AffineTransform.translation(x: -anchorX, y: -anchorY))
     }

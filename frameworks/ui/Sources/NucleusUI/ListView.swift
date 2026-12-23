@@ -1,4 +1,6 @@
+internal import NucleusAnimation
 import NucleusGeometry
+
 /// A vertically scrolling, stable-identity virtualized collection.
 ///
 /// Only rows in the prepared part of the document are materialized.
@@ -36,6 +38,48 @@ open class ListView: ScrollView, AccessibilityCollection {
     public var reordering: CollectionReorderingConfiguration? {
         didSet { configureReorderingLifecycle() }
     }
+
+    // MARK: Sections
+
+    /// Makes the view of a section's header. Give it `.heading` as its
+    /// accessibility role. Headers are reused like rows, and like them leave
+    /// the pointer to the list, except over a `Control`.
+    public var makeSectionHeader: (() -> View)?
+    /// Fills in a header, with the section and its position.
+    public var configureSectionHeader: ((View, CollectionSection, Int) -> Void)?
+
+    /// The height of every section's header.
+    public var sectionHeaderHeight: Double = 28 {
+        didSet {
+            if !sectionHeaderHeight.isFinite || sectionHeaderHeight < 0 {
+                sectionHeaderHeight = 28
+            }
+            if sectionHeaderHeight != oldValue { invalidateMeasuredGeometry() }
+        }
+    }
+
+    /// Whether the header of the section at the top stays there until the next
+    /// one pushes it away, as in a plain `UITableView`. The renderer holds it
+    /// in place, so it never lags behind the rows.
+    public var floatsSectionHeaders = true {
+        didSet {
+            if floatsSectionHeaders != oldValue { reconcileVisibleRows() }
+        }
+    }
+
+    private struct HeaderBinding {
+        var section: CollectionSection
+        var view: View
+    }
+
+    private var activeHeaders: [Int: HeaderBinding] = [:]
+    private var headerPool: [View] = []
+    /// Holds the headers above every row.
+    private lazy var headerContainer: PassThroughView = {
+        let container = uiContext.construct { PassThroughView() }
+        document.addSubview(container)
+        return container
+    }()
 
     private var selectionAnchorID: CollectionItemID?
 
@@ -98,7 +142,7 @@ open class ListView: ScrollView, AccessibilityCollection {
     private var itemIDsByToken: [UInt64: CollectionItemID] = [:]
     private var nextItemToken: UInt64 = 1
     private var acceptedDropGeneration: UInt64?
-    private var proposedInsertionIndex: Int?
+    private var proposedInsertion: Insertion?
     private var insertionPreview: CollectionInsertionPreview?
 
     public override init() {
@@ -107,6 +151,7 @@ open class ListView: ScrollView, AccessibilityCollection {
         documentView = document
         onInternalScroll = { [weak self] _ in
             self?.describeVisibleRows()
+            self?.moveFloatingHeaders()
         }
         document.prepare = { [weak self] rect in
             guard let self else { return rect }
@@ -184,12 +229,16 @@ open class ListView: ScrollView, AccessibilityCollection {
         recordMutation(.accessibility)
     }
 
-    /// Explicitly reconfigure materialized content without changing revisions.
+    /// Explicitly reconfigure materialized rows and headers without changing
+    /// revisions.
     public func reloadVisibleRows() {
         for index in activeRows.keys.sorted() {
             guard let binding = activeRows[index] else { continue }
             configureRow?(binding.view, binding.item, binding.index)
             updateState(for: binding)
+        }
+        for (index, binding) in activeHeaders {
+            configureSectionHeader?(binding.view, binding.section, index)
         }
     }
 
@@ -268,13 +317,69 @@ open class ListView: ScrollView, AccessibilityCollection {
         rowOffsets = offsets
     }
 
+    /// Where a row begins in the document, below the headers of its section
+    /// and those before.
     public func offset(forRow index: Int) -> Double {
+        rowsHeight(before: index)
+            + Double(headerCount(before: index)) * sectionHeaderHeight
+    }
+
+    private func rowsHeight(before index: Int) -> Double {
         guard let offsets = rowOffsets else {
             return Double(max(0, index)) * rowHeight
         }
         guard index >= 0 else { return 0 }
         guard index < offsets.count else { return offsets.last ?? 0 }
         return offsets[index]
+    }
+
+    /// The first index for which `isPast` holds, given that it then holds for
+    /// all that follow.
+    private func partition(_ count: Int, _ isPast: (Int) -> Bool) -> Int {
+        var low = 0
+        var high = count
+        while low < high {
+            let middle = (low + high) / 2
+            if isPast(middle) { high = middle } else { low = middle + 1 }
+        }
+        return low
+    }
+
+    private func headerCount(before row: Int) -> Int {
+        let starts = snapshot.sectionStarts
+        return partition(starts.count) { starts[$0] > row }
+    }
+
+    /// Where a section's header begins in the document while it does not float.
+    private func headerOffset(_ section: Int) -> Double {
+        guard section < snapshot.sectionStarts.count else { return contentHeight }
+        return rowsHeight(before: snapshot.sectionStarts[section])
+            + Double(section) * sectionHeaderHeight
+    }
+
+    /// Where a section's header is with the content at rest at its offset.
+    private func shownHeaderOffset(_ section: Int) -> Double {
+        let own = headerOffset(section)
+        guard floatsSectionHeaders else { return own }
+        return max(
+            own,
+            min(
+                contentOffset.y + contentInsets.top,
+                headerOffset(section + 1) - sectionHeaderHeight))
+    }
+
+    /// The part of the document a section's header is in, or nil when it has
+    /// no such section.
+    public func rect(forHeaderOfSection section: Int) -> Rect? {
+        guard snapshot.sections.indices.contains(section) else { return nil }
+        return Rect(
+            x: 0, y: shownHeaderOffset(section), width: document.frame.size.width,
+            height: sectionHeaderHeight)
+    }
+
+    /// The header view of a section, while it exists.
+    public func headerView(forSection section: Int) -> View? {
+        activeHeaders[section]?.view
     }
 
     public func height(forRow index: Int) -> Double {
@@ -286,31 +391,23 @@ open class ListView: ScrollView, AccessibilityCollection {
     }
 
     public var contentHeight: Double {
-        rowOffsets?.last ?? Double(rowCount) * rowHeight
+        rowsHeight(before: rowCount)
+            + Double(snapshot.sections.count) * sectionHeaderHeight
     }
 
     private func rowIndex(atDocumentY y: Double) -> Int? {
         guard rowCount > 0, y >= 0, y < contentHeight else { return nil }
-        guard let offsets = rowOffsets else {
-            return min(rowCount - 1, Int((y / rowHeight).rounded(.down)))
-        }
+        let index = firstRow(endingAfter: y)
+        return index < rowCount && offset(forRow: index) <= y ? index : nil
+    }
 
-        var low = 0
-        var high = rowCount - 1
-        while low < high {
-            let middle = (low + high + 1) / 2
-            if offsets[middle] <= y {
-                low = middle
-            } else {
-                high = middle - 1
-            }
+    /// The row at `y`, or the one below the header there. It skips rows without
+    /// height.
+    private func firstRow(endingAfter y: Double) -> Int {
+        if rowOffsets == nil, snapshot.sections.isEmpty {
+            return min(rowCount, max(0, Int((y / rowHeight).rounded(.down))))
         }
-        // Zero-height rows at the same offset are skipped in favour of the
-        // first subsequent row that actually contains the point.
-        while low + 1 < rowCount, offsets[low + 1] <= y {
-            low += 1
-        }
-        return height(forRow: low) > 0 ? low : nil
+        return partition(rowCount) { offset(forRow: $0) + height(forRow: $0) > y }
     }
 
     private func resizeDocument() {
@@ -351,20 +448,19 @@ open class ListView: ScrollView, AccessibilityCollection {
         let top = max(0, top)
         let bottom = min(contentHeight, bottom)
         guard rowCount > 0, bottom > top else { return 0..<0 }
-        if rowOffsets == nil {
-            let first = min(rowCount, Int((top / rowHeight).rounded(.down)))
-            let end = min(rowCount, Int((bottom / rowHeight).rounded(.up)))
-            return first..<max(first, end)
+        let first = firstRow(endingAfter: top)
+        if rowOffsets == nil, snapshot.sections.isEmpty {
+            return first..<max(first, min(rowCount, Int((bottom / rowHeight).rounded(.up))))
         }
-        let first = rowIndex(atDocumentY: top) ?? 0
-        let last = rowIndex(atDocumentY: bottom.nextDown) ?? rowCount - 1
-        return first..<max(first, last + 1)
+        return first..<max(first, partition(rowCount) { offset(forRow: $0) >= bottom })
     }
 
     private func captureScrollAnchor() -> ScrollAnchor? {
-        guard let index = rowIndex(atDocumentY: contentOffset.y),
-            snapshot.items.indices.contains(index)
-        else { return nil }
+        let top = contentOffset.y
+        guard top >= 0, top < contentHeight else { return nil }
+        // Under a header that is the row below it, at an offset less than 0.
+        let index = firstRow(endingAfter: top)
+        guard snapshot.items.indices.contains(index) else { return nil }
         return ScrollAnchor(
             itemID: snapshot.items[index].id,
             previousIndex: index,
@@ -380,8 +476,10 @@ open class ListView: ScrollView, AccessibilityCollection {
             snapshot.items.firstIndex {
                 $0.id == anchor.itemID
             } ?? min(anchor.previousIndex, snapshot.items.count - 1)
+        // It may no longer be the first of its section.
+        let above = snapshot.sectionStarts.contains(index) ? sectionHeaderHeight : 0
         let inside = min(
-            max(0, anchor.offsetInsideItem),
+            max(-above, anchor.offsetInsideItem),
             max(0, height(forRow: index).nextDown))
         followDocument(to: offset(forRow: index) + inside)
     }
@@ -404,12 +502,29 @@ open class ListView: ScrollView, AccessibilityCollection {
         super.releasePreparedContent()
         for row in reusePool { row.removeFromSuperview() }
         reusePool.removeAll()
+        for header in headerPool { header.removeFromSuperview() }
+        headerPool.removeAll()
         mostRows = materializedRange.count
     }
 
     private func prepareRows(in rect: Rect) -> Rect {
         let wanted = rows(from: rect.origin.y, to: rect.origin.y + rect.size.height)
         materializeRows(wanted)
+        materializeHeaders(from: rect.origin.y, to: rect.origin.y + rect.size.height)
+        guard snapshot.sections.isEmpty else {
+            // A header can cover either end.
+            let low = min(max(0, rect.origin.y), contentHeight)
+            let high = min(max(low, rect.origin.y + rect.size.height), contentHeight)
+            let top = wanted.isEmpty ? low : min(low, offset(forRow: wanted.lowerBound))
+            let bottom =
+                wanted.isEmpty
+                ? high
+                : max(
+                    high,
+                    offset(forRow: wanted.upperBound - 1)
+                        + height(forRow: wanted.upperBound - 1))
+            return Rect(x: 0, y: top, width: document.frame.size.width, height: bottom - top)
+        }
         let top = offset(forRow: wanted.lowerBound)
         return Rect(
             x: 0, y: top, width: document.frame.size.width,
@@ -487,8 +602,89 @@ open class ListView: ScrollView, AccessibilityCollection {
     private func dequeueRow() -> View {
         if let recycled = reusePool.popLast() { return recycled }
         let row = makeRow?() ?? View()
-        document.addSubview(row)
+        addBelowHeaders(row)
         return row
+    }
+
+    private func addBelowHeaders(_ view: View) {
+        let count = document.childViews.count
+        let hasHeaders = document.childViews.last is PassThroughView
+        document.insertSubview(view, at: hasHeaders ? count - 1 : count)
+    }
+
+    // MARK: - Section headers
+
+    /// Give every section that meets a part of the document its header. The
+    /// header can float anywhere in its section.
+    private func materializeHeaders(from top: Double, to bottom: Double) {
+        let count = snapshot.sections.count
+        guard count > 0 || !activeHeaders.isEmpty else { return }
+        let first = partition(count) { headerOffset($0 + 1) > top }
+        let end = max(first, partition(count) { headerOffset($0) >= bottom })
+        headerContainer.frame = Rect(origin: .zero, size: document.frame.size)
+        var available: [CollectionItemID: HeaderBinding] = [:]
+        for binding in activeHeaders.values { available[binding.section.id] = binding }
+        var next: [Int: HeaderBinding] = [:]
+        var missing: [Int] = []
+        for index in first..<end {
+            let section = snapshot.sections[index]
+            guard var binding = available.removeValue(forKey: section.id) else {
+                missing.append(index)
+                continue
+            }
+            let changed = binding.section.revision != section.revision
+            binding.section = section
+            if changed { configureSectionHeader?(binding.view, section, index) }
+            next[index] = binding
+        }
+        for binding in available.values {
+            binding.view.isHidden = true
+            headerPool.append(binding.view)
+        }
+        for index in missing {
+            let view: View
+            if let recycled = headerPool.popLast() {
+                view = recycled
+            } else {
+                view = makeSectionHeader?() ?? uiContext.construct { View() }
+                headerContainer.addSubview(view)
+            }
+            view.isHidden = false
+            configureSectionHeader?(view, snapshot.sections[index], index)
+            next[index] = HeaderBinding(section: snapshot.sections[index], view: view)
+        }
+        activeHeaders = next
+        for (index, binding) in next { place(header: binding.view, of: index) }
+    }
+
+    private func place(header: View, of section: Int) {
+        header.frame = Rect(
+            x: 0, y: shownHeaderOffset(section), width: document.frame.size.width,
+            height: sectionHeaderHeight)
+        guard floatsSectionHeaders else { return header.unlink(.positionY) }
+        header.link(
+            .positionY,
+            to: .maximum(
+                .constant(headerOffset(section)),
+                .minimum(
+                    .input() + .constant(contentInsets.top),
+                    .constant(headerOffset(section + 1) - sectionHeaderHeight))),
+            following: [.view(clipView, .scrollOffsetY)])
+    }
+
+    /// Give the headers the place the renderer gives them.
+    private func moveFloatingHeaders() {
+        guard floatsSectionHeaders else { return }
+        for (section, binding) in activeHeaders {
+            binding.view.frame.origin.y = shownHeaderOffset(section)
+        }
+    }
+
+    private func isHeader(atDocumentY y: Double) -> Bool {
+        activeHeaders.keys.contains {
+            let top = shownHeaderOffset($0)
+            return y >= top && y < top + sectionHeaderHeight
+        }
     }
 
     private func recycle(_ row: View) {
@@ -797,8 +993,10 @@ open class ListView: ScrollView, AccessibilityCollection {
 
     // MARK: - Input
 
+    /// The row shown at a point of the list, or nil over a section's header.
     public func rowIndex(at point: Point) -> Int? {
-        rowIndex(atDocumentY: point.y + contentOffset.y)
+        let y = point.y + contentOffset.y
+        return isHeader(atDocumentY: y) ? nil : rowIndex(atDocumentY: y)
     }
 
     open override func hitTest(_ point: Point) -> View? {
@@ -810,6 +1008,7 @@ open class ListView: ScrollView, AccessibilityCollection {
         {
             return hit
         }
+        if isFloating(hit) { return hit }
         var node: View? = hit
         while let current = node, current !== self {
             if current is Control { return hit }
@@ -873,12 +1072,16 @@ open class ListView: ScrollView, AccessibilityCollection {
 
     public func scrollRowToVisible(_ index: Int) {
         guard snapshot.items.indices.contains(index) else { return }
+        // A floating header would cover the row at the top.
+        let covered =
+            floatsSectionHeaders && !snapshot.sections.isEmpty
+            ? min(sectionHeaderHeight, clipView.frame.size.height / 2) : 0
         scrollToVisible(
             Rect(
                 x: 0,
-                y: offset(forRow: index),
+                y: offset(forRow: index) - covered,
                 width: document.frame.size.width,
-                height: height(forRow: index)))
+                height: height(forRow: index) + covered))
     }
 
     // MARK: - Reordering
@@ -1003,19 +1206,34 @@ open class ListView: ScrollView, AccessibilityCollection {
             return
         }
         autoscrollForReorder(at: info.location)
-        let insertion = insertionIndex(at: info.location)
-        proposedInsertionIndex = insertion
+        let insertion = insertion(at: info.location)
+        proposedInsertion = insertion
         showInsertionPreview(at: insertion)
     }
 
-    private func insertionIndex(at point: Point) -> Int {
+    /// A boundary between rows. Where a section ends, the section tells its end
+    /// from the beginning of the next.
+    private struct Insertion {
+        var index: Int
+        var section: Int?
+    }
+
+    private func insertion(at point: Point) -> Insertion {
         let y = min(max(0, point.y + contentOffset.y), contentHeight)
-        guard let row = rowIndex(atDocumentY: y) else {
-            return y <= 0 ? 0 : rowCount
-        }
-        return y < offset(forRow: row) + height(forRow: row) / 2
-            ? row
-            : row + 1
+        let row = firstRow(endingAfter: y)
+        let isPastMiddle =
+            row < rowCount && y >= offset(forRow: row) + height(forRow: row) / 2
+        var index = isPastMiddle ? row + 1 : row
+        guard !snapshot.sections.isEmpty else { return Insertion(index: index) }
+        let section = max(0, partition(snapshot.sections.count) { headerOffset($0) > y } - 1)
+        let rows = rows(inSection: section)
+        index = min(max(rows.lowerBound, index), rows.upperBound)
+        return Insertion(index: index, section: section)
+    }
+
+    private func rows(inSection section: Int) -> Range<Int> {
+        let start = snapshot.sectionStarts[section]
+        return start..<start + snapshot.sections[section].items.count
     }
 
     private func autoscrollForReorder(at point: Point) {
@@ -1028,16 +1246,20 @@ open class ListView: ScrollView, AccessibilityCollection {
         }
     }
 
-    private func showInsertionPreview(at insertion: Int) {
+    private func showInsertionPreview(at insertion: Insertion) {
         let preview: CollectionInsertionPreview
         if let insertionPreview {
             preview = insertionPreview
         } else {
             preview = CollectionInsertionPreview()
             insertionPreview = preview
-            document.addSubview(preview)
+            addBelowHeaders(preview)
         }
-        let y = offset(forRow: min(max(0, insertion), rowCount))
+        let y =
+            insertion.section.map {
+                headerOffset($0) + sectionHeaderHeight + rowsHeight(before: insertion.index)
+                    - rowsHeight(before: snapshot.sectionStarts[$0])
+            } ?? offset(forRow: insertion.index)
         preview.frame = Rect(
             x: 0,
             y: max(0, y - 1),
@@ -1048,7 +1270,7 @@ open class ListView: ScrollView, AccessibilityCollection {
 
     private func hideInsertionPreview() {
         acceptedDropGeneration = nil
-        proposedInsertionIndex = nil
+        proposedInsertion = nil
         insertionPreview?.isHidden = true
     }
 
@@ -1068,7 +1290,7 @@ open class ListView: ScrollView, AccessibilityCollection {
                 $0.id == itemID
             }),
             sourceIndex == Int(record.sourceIndex),
-            let insertionIndex = proposedInsertionIndex,
+            let insertion = proposedInsertion,
             let operation = info.proposal?.operation,
             reordering.allowedOperations.contains(operation)
         else {
@@ -1076,27 +1298,54 @@ open class ListView: ScrollView, AccessibilityCollection {
             return false
         }
 
-        var items = snapshot.items
+        let inserted: CollectionItem
         switch operation {
         case .move:
-            let item = items.remove(at: sourceIndex)
-            let destination =
-                insertionIndex > sourceIndex
-                ? insertionIndex - 1
-                : insertionIndex
-            items.insert(item, at: min(max(0, destination), items.count))
+            inserted = snapshot.items[sourceIndex]
         case .copy:
-            guard let copy = reordering.copyItem?(items[sourceIndex]) else {
+            guard let copy = reordering.copyItem?(snapshot.items[sourceIndex]) else {
                 hideInsertionPreview()
                 return false
             }
-            items.insert(copy, at: min(max(0, insertionIndex), items.count))
+            inserted = copy
         case .link:
             hideInsertionPreview()
             return false
         }
+        let insertionIndex = insertion.index
+        // The rows of one run, which begins at `start`, after the drop.
+        func edited(_ items: [CollectionItem], from start: Int, receives: Bool)
+            -> [CollectionItem]
+        {
+            var items = items
+            if receives { items.insert(inserted, at: insertionIndex - start) }
+            if operation == .move {
+                let source = sourceIndex + (receives && insertionIndex <= sourceIndex ? 1 : 0)
+                if items.indices.contains(source - start),
+                    items[source - start].id == inserted.id
+                {
+                    items.remove(at: source - start)
+                }
+            }
+            return items
+        }
 
-        guard let next = try? CollectionSnapshot(items: items) else {
+        let next: CollectionSnapshot
+        do {
+            if let target = insertion.section {
+                next = try CollectionSnapshot(
+                    sections: snapshot.sections.enumerated().map { index, section in
+                        CollectionSection(
+                            knownID: section.id, revision: section.revision,
+                            items: edited(
+                                section.items, from: snapshot.sectionStarts[index],
+                                receives: index == target))
+                    })
+            } else {
+                next = try CollectionSnapshot(
+                    items: edited(snapshot.items, from: 0, receives: true))
+            }
+        } catch {
             hideInsertionPreview()
             return false
         }

@@ -554,7 +554,8 @@ a clip follows its layer's linked size. [`PropertyLinkTests`](../../frameworks/r
 covers chains, cycles, bounds, removal, replacement and displays with their own
 times. The scroll indicators use it, and an indeterminate
 [progress indicator](../../frameworks/ui/Sources/NucleusUI/ProgressIndicator.swift)
-loops on it. The compositor still evaluates loops in its store, where each
+loops on it. [Section headers, floating views and scroll effects](../frameworks/ui/scrolling-architecture-plan.md#phase-6--float-views-and-link-effects)
+follow the offset through it. The compositor still evaluates loops in its store, where each
 display's frame makes a new revision, so its own scene holds none until those
 evaluations go. What remains is input that hits what is
 shown, bounded completions, and the gate's dock, notification and panel cases.

@@ -1,6 +1,6 @@
 # Scrolling architecture
 
-Status: active. Phases 1 through 5 are implemented. Nobody has judged the feel by hand
+Status: active. Phases 1 through 6 are implemented. Nobody has judged the feel by hand
 yet, so its evidence is the comparison with Apple's recordings. This plan owns scrolling for every view and host: tracking, motion, prepared content,
 floating views and observers. The [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
 owns animation in general, frame timing and late input sampling. The
@@ -38,7 +38,7 @@ and [WWDC 2013 session 215](https://nonstrict.eu/wwdcindex/wwdc2013/215/)
 | Reported position | The main thread is asked to synchronize. The visible rectangle can differ from the screen meanwhile | The UI samples each frame, the renderer runs a glide between them |
 | Content beyond the visible area | [`prepareContent(in:)`](https://developer.apple.com/documentation/appkit/nsview/preparecontent(in:)) and [`preparedContentRect`](https://developer.apple.com/documentation/appkit/nsview/preparedcontentrect), grown in small steps when idle in every direction, and in the scroll's direction during one. Backing can be purged under pressure | Two viewports or 1,500 points on each side, twice that ahead of a motion |
 | Reaching unprepared content | Slows to what the main thread can do, never blank | Holds, then jumps to the path |
-| Views that stay in step | [`addFloatingSubview`](https://developer.apple.com/documentation/appkit/nsscrollview/addfloatingsubview(_:for:)), synchronous with the document on the other axis | None |
+| Views that stay in step | [`addFloatingSubview`](https://developer.apple.com/documentation/appkit/nsscrollview/addfloatingsubview(_:for:)), synchronous with the document on the other axis | `addFloatingSubview`, list section headers and scroll effects, placed by the renderer |
 | Observers | Bounds changes and [live scroll notifications](https://developer.apple.com/documentation/appkit/nsscrollview/didlivescrollnotification) on the main thread. Consecutive gestures share one start and end, and the end waits for the bounce | `onScroll` and `onInteractionPhaseChange` |
 | Opting out | [`isCompatibleWithResponsiveScrolling`](https://developer.apple.com/documentation/appkit/nsview/iscompatiblewithresponsivescrolling), and implicitly by overriding event handling | None |
 | Edges | Elastic, chosen per axis | Same |
@@ -362,14 +362,24 @@ published. Every host now ticks for as long as its scene animates.
 
 ## Phase 6 — Float views and link effects
 
-Add floating subviews per axis, sticky section headers for lists, and
-effects that map the offset to a transform, opacity or material parameter.
-They use the rendering plan's [presentation graph](../../graphics/rendering-pipeline-plan.md#phase-8--animate-and-scroll-without-the-ui)
-and follow the session. The graph is in place, and the indicators and a view's
-package-level `link(_:to:following:)` use it.
+**Done.** Everything here follows the offset through the rendering plan's
+[presentation graph](../../graphics/rendering-pipeline-plan.md#phase-8--animate-and-scroll-without-the-ui),
+so the renderer places it in the frame that shows the content, whoever moves it.
 
-**Gate.** Headers, indicators and a fading title match the offset in every
-frame through a stall, a bounce and a reversal.
+- `ScrollView.addFloatingSubview(_:for:)` keeps a view in place on one axis and
+  scrolls it with the document on the other, as AppKit does. Each axis has one
+  container whose scroll offset follows the clip view's.
+- A `CollectionSnapshot` can hold sections. A `ListView` gives each a header,
+  which stays at the top until the next pushes it away, as in a plain
+  `UITableView`. Headers are made for the prepared part and reused like rows.
+  A row dragged across a header joins that section.
+- `View.setScrollEffects(_:following:)` maps the offset to opacity, material
+  opacity, translation, scale or rotation through up to 16 stops. The view
+  takes the pointer where the effects show it.
+
+**Gate.** Met by `ScrollFollowerTests`: headers, a floating view and a fading,
+scaling title match the offset at every sampled time through a stall, a
+reversal and a bounce past the top.
 
 ## Phase 7 — Qualify
 

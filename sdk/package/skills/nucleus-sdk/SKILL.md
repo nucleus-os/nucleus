@@ -242,6 +242,12 @@ final class RootView: View {
 - Content that glides or animates moves without the application. Setting `onScroll` runs the
   application for each of those frames, so set it only on a view that must follow the offset,
   and read `contentOffset` when a single answer is enough.
+- To keep something in step with a scroll, let the renderer move it instead of `onScroll`:
+  `setScrollEffects(_:following:)` maps the offset to opacity, translation, scale or rotation,
+  and `ScrollView.addFloatingSubview(_:for:)` holds a view in place on one axis.
+- Give a `ListView` titled sections with `CollectionSnapshot(sections:)`, `makeSectionHeader` and
+  `configureSectionHeader`. Headers stay at the top unless `floatsSectionHeaders` is `false`.
+- Show work of unknown length with `ProgressIndicator().indeterminate()`.
 - On Linux, dragged content also moves without the application, so a `ScrollView` subclass sees
   only the start and end of a gesture in `handleEvent(_:)`. One that needs every scroll event
   overrides `class var isCompatibleWithResponsiveScrolling` to return `false`.

@@ -63,6 +63,7 @@ open class View: Responder, Accessible, ~Sendable {
         var preparedContentRect: Rect?
         var animations: Animations?
         var propertyLinks: [LinkedProperty: ViewPropertyLink] = [:]
+        var scrollEffects: ViewScrollEffects?
         #if canImport(Observation)
         var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken] = [:]
         #endif
@@ -343,6 +344,10 @@ open class View: Responder, Accessible, ~Sendable {
         set { if newValue != nil || extras != nil { activeExtras.animations = newValue } }
     }
     /// What the view's presented properties follow.
+    final var scrollEffects: ViewScrollEffects? {
+        get { extras?.scrollEffects }
+        set { if newValue != nil || extras != nil { activeExtras.scrollEffects = newValue } }
+    }
     final var propertyLinks: [LinkedProperty: ViewPropertyLink] {
         get { extras?.propertyLinks ?? [:] }
         set { if !newValue.isEmpty || extras != nil { activeExtras.propertyLinks = newValue } }

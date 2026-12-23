@@ -89,7 +89,7 @@ public final class ProgressIndicator: View, ~Sendable {
 
     /// What moves while the bar is indeterminate.
     private lazy var segment: View = {
-        let segment = View()
+        let segment = uiContext.construct { View() }
         // The bar handles the pointer over all of itself.
         segment.isHitTestingEnabled = false
         segment.backgroundColor = resolve(fillColor)
