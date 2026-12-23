@@ -88,7 +88,7 @@ rendering commands, clock policy and presentation path on both sides.
 | [Application and shell](#application-and-shell-traces) | Rendering Phases 2 through 6 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
 | [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Rendering Phases 2 through 6 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
 | [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | Rendering Phases 11 and 12 | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware before Phase 11 and idle power before Phase 12. Keep unsupported configurations unmeasured. |
-| [List scrolling](#list-scrolling) | Rendering Phases 2 through 6 | The scrolling test replays a drag, fling, reversal and jump over 10,000 rows. Physical traces found the [accessibility cost](#list-scrolling) since removed. | Time the corrected list on the physical display, then a browser and a terminal. |
+| [List scrolling](#list-scrolling) | Rendering Phases 2 through 6 | The scrolling test replays a drag, fling, reversal and jump over 10,000 rows. Physical traces found the [accessibility cost](#list-scrolling) and the stale frame times since removed. | Time the corrected frame times and a stopped application on the physical display, then a browser and a terminal. |
 
 Review each missing result against the [measurement rules](rendering-pipeline-plan.md#measurement-rules).
 Do not infer a passing baseline from a single clean run or substitute
@@ -215,8 +215,32 @@ On December 22 the application drew one frame about every 100 ms on a
 The accessibility tree described all 10,000 rows on every scrolled frame,
 before drawing. It now describes the rows around the viewport, after the
 frame. In a virtual session, which shows the work removed and not pacing,
-its share fell from 71 to 1.3 ms a frame. The corrected list has not been
+its share fell from 71 to 1.3 ms a frame.
+
+On December 23 the corrected list ran once per case at 3840×2160 and 120 Hz
+on the RTX 4090 (driver 620.73.04), with a browser and other applications
+open. The compositor presented every frame of every motion when it aimed to.
+The application left refreshes without new content:
+
+| Case | Drag | Fling | Reversal |
+| --- | --- | --- | --- |
+| Fixed text | 2 of 171 | 18 of 137 | 4 of 145 |
+| Fixed, icons and images | 17 of 173 | 15 of 137 | 3 of 145 |
+| Variable, icons and images | 7 of 173 | 13 of 137 | 5 of 146 |
+| The same, busy UI | 6 of 173 | 15 of 136 | 6 of 145 |
+| The same, beside an animation | 13 of 173 | 5 of 137 | 0 of 146 |
+
+A UI frame that waited for its surface kept the presentation time it was made
+for. By the time the renderer took it, the frame before had already shown
+that time, so it drew the same picture and committed nothing new. In the
+first four cases 102 of 114 held refreshes, counted over the whole motion,
+follow such a commit. The renderer now draws a waiting frame for the refresh
+it can still reach. The rest are unexplained, and the correction has not been
 timed on the physical display.
+
+With its application stopped, the list also showed rows between pixels. A
+scroll now shows whole pixels. Near the end of a glide the content moves less
+than a pixel a refresh, so a refresh without new content there is no miss.
 
 | Vary | Cases |
 | --- | --- |
