@@ -8,32 +8,27 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
+	"github.com/nucleus-os/nucleus/collider/internal/winprovision"
 )
 
 // WindowsTools locates the developer's licensed cross-compilation inputs.
-func WindowsTools() (winlayout.Layout, error) {
-	root := os.Getenv("NUCLEUS_WINDOWS_ROOT")
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || !filepath.IsAbs(root) {
-		return winlayout.Layout{}, fmt.Errorf("on Linux x86_64 set NUCLEUS_WINDOWS_ROOT to the absolute Windows cross toolchain directory")
-	}
-	layout := winlayout.Cross(root)
-	for _, path := range append(append(layout.Headers(), layout.Libraries()...), layout.Resources) {
-		if info, err := os.Stat(path); err != nil || !info.IsDir() {
-			return winlayout.Layout{}, fmt.Errorf("Windows cross toolchain missing %s", path)
-		}
-	}
+func WindowsTools(ctx context.Context, install bool) (winlayout.Layout, error) {
 	for _, name := range []string{"swift", "swiftc", "lld-link"} {
 		if _, err := exec.LookPath(name); err != nil {
 			return winlayout.Layout{}, err
 		}
 	}
+	root, err := winprovision.Tools(ctx, install)
+	if err != nil {
+		return winlayout.Layout{}, err
+	}
+	layout := winlayout.Cross(root)
 	return layout, nil
 }
 
@@ -95,7 +90,7 @@ func windowsSources(description []byte, product string) (string, []string, error
 // BuildProton builds a Windows executable with the project's locked binary
 // SDK. Only the application, never the licensed toolchain, is staged.
 func BuildProton(ctx context.Context, project, requested string) (Desktop, error) {
-	layout, err := WindowsTools()
+	layout, err := WindowsTools(ctx, false)
 	if err != nil {
 		return Desktop{}, err
 	}
@@ -122,11 +117,10 @@ func BuildProton(ctx context.Context, project, requested string) (Desktop, error
 	if err := validateTarget(pkg, target, pin.Version); err != nil {
 		return Desktop{}, err
 	}
-	root, err := os.UserCacheDir()
+	root, err := winprovision.CacheRoot()
 	if err != nil {
 		return Desktop{}, err
 	}
-	root = filepath.Join(root, "nucleus-windows")
 	git := cache.At(filepath.Join(root, "git"))
 	manifest, err := releaseDescriptor(ctx, project, pin, &git, "Package.swift")
 	if err != nil {

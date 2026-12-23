@@ -48,7 +48,7 @@ func TestApplicationOnlyDependencies(t *testing.T) {
 			for _, path := range strings.Fields(string(out)) {
 				if relative, ok := strings.CutPrefix(path, prefix); ok {
 					switch relative {
-					case "internal/winlayout", "internal/winproton":
+					case "internal/winlayout", "internal/winproton", "internal/winprovision":
 					case "internal/nucleusinstall", "internal/nucleusdoctor", "internal/toolarchive", "internal/acquire", "internal/maven", "internal/archive", "internal/androiddevice", "internal/cache", "internal/filelock", "internal/nucleusrun",
 						"cmd/nucleus", "internal/nucleusbuild", "internal/androidapp", "internal/androidlink", "internal/swiftpmstage":
 					default:

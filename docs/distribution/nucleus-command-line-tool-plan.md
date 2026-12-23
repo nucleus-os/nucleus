@@ -1,10 +1,11 @@
 # Nucleus command-line tool plan
 
 Status: active. Phase 1 passed static launch and capture on Linux and
-macOS. The historical Mac display-link fault still needs an injected
-failure check. Native Windows display evidence is deferred. Published
+macOS. Injection of the historical Mac display-link fault and native
+Windows display evidence are deferred. Published
 CLI v0.0.3 and SDK 0.0.5 passed [Cape Solis checks](#desktop-launch-execution-order)
-on both desktops, Proton, Android and Web.
+on both desktops, Proton, Android and Web. The CLI now provisions the
+Windows cross tools and GE-Proton independently of Steam on Linux x86_64.
 
 ## Invariant
 
@@ -51,7 +52,8 @@ nucleus new MyApp && cd MyApp && nucleus run
 - **The tool asks before it installs.** It names the exact command and what
   it changes. On Linux it can install Swift through Swiftly. On macOS it
   names the Xcode version to install, because only the App Store or an Apple
-  account provides it. `--yes` gives consent in advance.
+  account provides it. `--yes` authorizes installation. Any required
+  third-party license acceptance is separate.
 - **No telemetry.** Resolve dependencies from the project's declared
   sources and the SDK's toolchain manifest. Contact only the selected
   device for deployment and observation. Keep logs and captures local.
@@ -385,12 +387,12 @@ can write that frame to a file. The contract is the same on every platform
 and names the failure when no frame comes: no display, no suitable GPU, or
 a surface error.
 
-Make it a release check at once. The
+Keep the macOS first-frame presentation check. The historical
 [display-link fault](prebuilt-swift-sdk-plan.md#phase-3--ship-the-macos-archive)
-ended every windowed application on one Mac and reached a published version,
-because no hosted job opens a window. Establish whether the hosted macOS
-runner can present one. If it cannot, the check runs on a development Mac and
-its record is required before a release.
+involved a frame-rate range AppKit rejected. MacHost corrected the range
+and subsequent windowed checks passed. Defer fault injection until a
+current build reproduces the failure or a crash report implicates the
+display-link range again.
 
 The [Android qualification lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
 pairs a live submission with a screen observation for two known scenes.
@@ -401,8 +403,8 @@ presentation on a new SurfaceView buffer layer belonging to the SDK
 activity. Recheck process, layer and focus before success and after
 capture. Missing layer evidence fails the check.
 
-**Gate.** A windowed client passes the check on macOS and Linux. With
-that fault restored, the check fails and names it. On Android bind the
+**Gate.** A windowed client passes the check on macOS and Linux.
+A launch without a presented frame fails. On Android bind the
 report to the newly launched app's SurfaceView. Reject an activity start,
 a previous process's frame and a frame from a revoked surface as evidence.
 
@@ -473,14 +475,34 @@ On Linux x86_64, `nucleus build --platform windows --proton` builds a
 single Swift executable target depending on Nucleus. Cape Solis built
 against the published 0.0.4 archive. The CLI reads the checksum and link
 order from the pinned SDK manifest. It uses Swift 6.4.4 and lld-link.
-Set `NUCLEUS_WINDOWS_ROOT` to the licensed cross tools directory with
-Swift's Windows SDK in `sdk`, MSVC under `ms/VC/Tools/MSVC/14.44.17.14`,
-Windows SDK 10.0.26100.0 in `kit` and runtime DLLs in `runtime`.
+Run `nucleus doctor --platform windows --proton` inside the resolved
+package to inspect the host and the per-user cache. Install Swift 6.4.4,
+lld-link, dpkg-deb, tar, bubblewrap and Xvfb on the Linux host. Doctor
+reports the sandbox and GPU separately. The CLI selects the only render
+node or the only GPU driving an enabled display. If ambiguous, set
+`NUCLEUS_TEST_DRM_RENDER_NODE` to the NVIDIA display GPU's render node.
 
-For `nucleus doctor --platform windows --proton` and `run`, set
-`NUCLEUS_PROTON_ROOT` to the verified Proton Experimental tree from
-build 27263902 and `NUCLEUS_TEST_DRM_RENDER_NODE` to the NVIDIA display
-GPU's render node. The sandbox uses bubblewrap, a disposable prefix and
+After accepting the Microsoft license, provision the missing inputs with
+
+```sh
+XWIN_ACCEPT_LICENSE=1 nucleus doctor --platform windows --proton --yes
+```
+
+The [shared provisioner](../../collider/internal/winprovision/) verifies
+pinned downloads, extracts Swift's Windows SDK and runtime, MSVC
+14.44.17.14 and Windows SDK 10.0.26100.0, and publishes the complete
+toolchain under the user's `nucleus-windows` cache. The CLI downloads
+[GE-Proton11-19](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-19)
+directly and verifies SHA-256 for the archive and installed tree. Steam
+updates cannot change the runner. Later runs reuse these inputs without
+license flags. Absolute `NUCLEUS_WINDOWS_ROOT` and `NUCLEUS_PROTON_ROOT`
+overrides select an existing toolchain and verified runner respectively.
+The latter accepts the pinned GE tree or Collider's normalized Valve
+Proton Experimental build 27263902. Doctor never installs into an override.
+
+Cape Solis on SDK 0.0.5 with GE-Proton presented and captured
+792 × 566 PNGs with both graphics paths without root overrides.
+The sandbox uses bubblewrap, a disposable prefix and
 XWayland or X11. Checked runs use private Xvfb. No prefix data persists.
 Exercise `--graphics vulkan` and `--graphics direct3d12` separately.
 A Proton result cannot qualify the native Windows host.

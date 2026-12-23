@@ -127,9 +127,13 @@ newest build tools installed.
 Use `nucleus run --platform windows --graphics vulkan` or
 `--graphics direct3d12` to require one graphics path. A conflict with
 the app's required path fails launch. On Linux x86_64, add `--proton`
-after provisioning the Windows toolchain and Proton. Check both with
-`nucleus doctor --platform windows --proton`. A checked Proton run
-uses a private X server and disposable prefix.
+and inspect prerequisites with `nucleus doctor --platform windows --proton`.
+With CLI v0.0.4 or later, add `--yes` to provision the Windows toolchain
+and verified GE-Proton runner without Steam. For ambiguous GPU selection,
+set `NUCLEUS_TEST_DRM_RENDER_NODE` to the NVIDIA display GPU's render node.
+Only set `XWIN_ACCEPT_LICENSE=1` for installation after the user accepts
+the Microsoft license. A checked Proton run uses a private X server and
+disposable prefix.
 A custom entry point can call `MyApp.main(windowsGraphics: .automatic(preferences: [.direct3D12]))`
 to prefer Dawn, or `.required(.vulkan)` to disallow fallback. Parse overrides
 with `WindowsGraphicsPath(rawValue:)` and reject unknown values. This API

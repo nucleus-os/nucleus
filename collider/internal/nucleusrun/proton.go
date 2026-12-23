@@ -9,27 +9,62 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/winproton"
+	"github.com/nucleus-os/nucleus/collider/internal/winprovision"
 )
 
-// ProtonInputs checks the local runner separately from compiler readiness.
-func ProtonInputs() (string, []string, error) {
-	root := os.Getenv("NUCLEUS_PROTON_ROOT")
-	if !filepath.IsAbs(root) {
-		return "", nil, fmt.Errorf("set NUCLEUS_PROTON_ROOT to Proton Experimental build 27263902")
-	}
+// ProtonSandbox checks the host programs required by the isolated runner.
+func ProtonSandbox() error {
 	for _, tool := range []string{"bwrap", "Xvfb"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			return "", nil, err
+			return fmt.Errorf("install bubblewrap and Xvfb: %w", err)
 		}
 	}
-	digest, err := winproton.TreeDigest(root)
+	return nil
+}
+
+func displayNode(override string, nodes []string, active func(string) bool) (string, error) {
+	if override != "" {
+		return override, nil
+	}
+	if len(nodes) == 0 {
+		return "", fmt.Errorf("no DRM render nodes found under /dev/dri")
+	}
+	if len(nodes) == 1 {
+		return nodes[0], nil
+	}
+	var enabled []string
+	for _, node := range nodes {
+		if active(node) {
+			enabled = append(enabled, node)
+		}
+	}
+	if len(enabled) == 1 {
+		return enabled[0], nil
+	}
+	return "", fmt.Errorf("cannot select one display GPU from %s; set NUCLEUS_TEST_DRM_RENDER_NODE explicitly", strings.Join(nodes, ", "))
+}
+
+func drivesDisplay(node string) bool {
+	connectors, _ := filepath.Glob(filepath.Join("/sys/class/drm", filepath.Base(node), "device/drm/card*/card*-*/enabled"))
+	for _, path := range connectors {
+		if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == "enabled" {
+			return true
+		}
+	}
+	return false
+}
+
+// ProtonGPU resolves the display render node and its sandbox bindings.
+// Never choose a secondary GPU just because its driver is supported.
+func ProtonGPU() (string, []string, error) {
+	nodes, err := filepath.Glob("/dev/dri/renderD[0-9]*")
 	if err != nil {
 		return "", nil, err
 	}
-	if digest != winproton.Tree {
-		return "", nil, fmt.Errorf("unexpected Proton tree %s, use Proton Experimental build 27263902", digest)
+	node, err := displayNode(os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE"), nodes, drivesDisplay)
+	if err != nil {
+		return "", nil, err
 	}
-	node := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE")
 	gpu, err := winproton.GPU(node)
 	if err != nil {
 		return "", nil, fmt.Errorf("set NUCLEUS_TEST_DRM_RENDER_NODE to the NVIDIA display GPU render node: %w", err)
@@ -39,20 +74,33 @@ func ProtonInputs() (string, []string, error) {
 		return "", nil, err
 	}
 	gpu = append(gpu, "--setenv", "VK_LOADER_DEVICE_ID_FILTER", strings.TrimSpace(string(id)))
-	libraries, err := filepath.Glob(filepath.Join(os.Getenv("NUCLEUS_WINDOWS_ROOT"), "runtime", "*.dll"))
-	if err != nil || len(libraries) == 0 {
-		return "", nil, fmt.Errorf("missing runtime DLLs under NUCLEUS_WINDOWS_ROOT/runtime")
-	}
-	for _, library := range libraries {
-		gpu = append(gpu, "--ro-bind", library, winproton.AppMount+"/"+filepath.Base(library))
-	}
-	return root, gpu, nil
+	return node, gpu, nil
 }
 
 func protonCommand(ctx context.Context, executable string, check bool) (*exec.Cmd, error) {
-	root, bindings, err := ProtonInputs()
+	if err := ProtonSandbox(); err != nil {
+		return nil, err
+	}
+	_, bindings, err := ProtonGPU()
 	if err != nil {
 		return nil, err
+	}
+	root, err := winprovision.Runner(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	tools, err := winprovision.Tools(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	libraries, err := os.ReadDir(filepath.Join(tools, "runtime"))
+	if err != nil {
+		return nil, err
+	}
+	for _, lib := range libraries {
+		if !lib.IsDir() && strings.EqualFold(filepath.Ext(lib.Name()), ".dll") {
+			bindings = append(bindings, "--ro-bind", filepath.Join(tools, "runtime", lib.Name()), winproton.AppMount+"/"+lib.Name())
+		}
 	}
 	args := append(winproton.Sandbox(root, filepath.Dir(executable)), bindings...)
 	d3d, env := winproton.Direct3D12(root)
@@ -64,6 +112,9 @@ func protonCommand(ctx context.Context, executable string, check bool) (*exec.Cm
 		args = append(args, winproton.HostDisplay(os.Getenv("DISPLAY"), os.Getenv("XAUTHORITY"))...)
 	}
 	cmd := exec.CommandContext(ctx, "bwrap", args...)
-	cmd.Env = append(winproton.Environment("-all"), env...)
+	// runinprefix has no 32-bit prefix for GE's DirectDraw setup. The SDK
+	// uses only 64-bit Vulkan and Direct3D 12.
+	cmd.Env = append(winproton.Environment("-all"), "PROTON_NO_D7VK=1")
+	cmd.Env = append(cmd.Env, env...)
 	return cmd, nil
 }

@@ -10,36 +10,10 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusrun"
+	"github.com/nucleus-os/nucleus/collider/internal/winprovision"
 )
 
-// Proton reports compiler, locked SDK and runner problems independently.
-func Proton(ctx context.Context, project string) Report {
-	report := Report{Ready: true}
-	if pin, err := nucleusbuild.Selection(project); err != nil {
-		report.add("sdk", "", err.Error())
-	} else {
-		report.add("sdk", pin.Version, "")
-	}
-	if layout, err := nucleusbuild.WindowsTools(); err != nil {
-		report.add("toolchain", "", err.Error())
-	} else {
-		report.add("toolchain", layout.SDK, "")
-	}
-	if root, _, err := nucleusrun.ProtonInputs(); err != nil {
-		report.add("proton", "", err.Error())
-	} else {
-		report.add("proton", root, "")
-	}
-	return report
-}
-
-// Desktop inspects the native Swift toolchain, project lock and display prerequisites.
-func Desktop(ctx context.Context, project string) Report {
-	report := Report{Ready: true}
-	platform := nucleusbuild.NativePlatform()
-	if platform == "macos" && runtime.GOARCH != "arm64" || platform != "macos" && runtime.GOARCH != "amd64" {
-		report.add("host", "", "use Apple silicon on macOS or x86_64 on Linux and Windows")
-	}
+func (report *Report) desktopProject(ctx context.Context, project string) {
 	version, err := exec.CommandContext(ctx, "swift", "--version").Output()
 	if err != nil || !strings.Contains(string(version), "Swift version 6.4.4 ") {
 		report.add("swift", "", "install Swift 6.4.4 and put swift on PATH")
@@ -51,6 +25,44 @@ func Desktop(ctx context.Context, project string) Report {
 	} else {
 		report.add("sdk", pin.Version, "")
 	}
+}
+
+// Proton reports compiler, locked SDK and runner problems independently.
+// Installation requires a usable project and never implies license acceptance.
+func Proton(ctx context.Context, project string, install bool) Report {
+	report := Report{Ready: true}
+	report.desktopProject(ctx, project)
+	if layout, err := nucleusbuild.WindowsTools(ctx, install && report.Ready); err != nil {
+		report.add("toolchain", "", err.Error())
+	} else {
+		report.add("toolchain", layout.SDK, "")
+	}
+	if root, err := winprovision.Runner(ctx, install && report.Ready); err != nil {
+		report.add("proton", "", err.Error())
+	} else {
+		report.add("proton", root, "")
+	}
+	if err := nucleusrun.ProtonSandbox(); err != nil {
+		report.add("sandbox", "", err.Error())
+	} else {
+		report.add("sandbox", "bubblewrap, Xvfb", "")
+	}
+	if node, _, err := nucleusrun.ProtonGPU(); err != nil {
+		report.add("gpu", "", err.Error())
+	} else {
+		report.add("gpu", node, "")
+	}
+	return report
+}
+
+// Desktop inspects the native Swift toolchain, project lock and display prerequisites.
+func Desktop(ctx context.Context, project string) Report {
+	report := Report{Ready: true}
+	platform := nucleusbuild.NativePlatform()
+	if platform == "macos" && runtime.GOARCH != "arm64" || platform != "macos" && runtime.GOARCH != "amd64" {
+		report.add("host", "", "use Apple silicon on macOS or x86_64 on Linux and Windows")
+	}
+	report.desktopProject(ctx, project)
 	switch platform {
 	case "linux":
 		display := os.Getenv("WAYLAND_DISPLAY")

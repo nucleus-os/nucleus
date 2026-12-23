@@ -50,7 +50,8 @@ const usage = `Usage:
   nucleus doctor [--platform linux|macos|windows] [--json]
   nucleus build [--platform linux|macos|windows] [--product NAME] [--json]
   nucleus run [--platform linux|macos|windows] [--product NAME] [--check [--capture FILE]] [--json]
-  nucleus doctor|build|run --platform windows --proton [--json]
+  nucleus doctor --platform windows --proton [--yes] [--json]
+  nucleus build|run --platform windows --proton [--json]
   nucleus run --platform windows [--proton] [--graphics vulkan|direct3d12] [--check [--capture FILE]]
   nucleus update --manifest FILE --sha256 DIGEST [--rollback] [--json]
   nucleus doctor --platform android [--device SERIAL] [--yes] [--json]
@@ -350,7 +351,7 @@ func execute(args []string) error {
 		return fmt.Errorf("--graphics requires --platform windows and vulkan or direct3d12")
 	}
 	if platform == "linux" || platform == "macos" || platform == "windows" {
-		if flags.NArg() != 0 || output != "" || webArchive != "" || serial != "" || yes || capture != "" && !check {
+		if flags.NArg() != 0 || output != "" || webArchive != "" || serial != "" || yes && !*proton || capture != "" && !check {
 			return fmt.Errorf("%s", usage)
 		}
 		if !*proton && platform != nucleusbuild.NativePlatform() {
@@ -362,7 +363,7 @@ func execute(args []string) error {
 		}
 		if command == "doctor" {
 			if *proton {
-				return printDoctor(nucleusdoctor.Proton(ctx, project), *machine)
+				return printDoctor(nucleusdoctor.Proton(ctx, project, yes), *machine)
 			}
 			return printDoctor(nucleusdoctor.Desktop(ctx, project), *machine)
 		}
