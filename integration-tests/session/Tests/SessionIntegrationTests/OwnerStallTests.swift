@@ -74,6 +74,7 @@ extension SessionTests {
             try await TestSession.run(connectors: 2, configuration: Self.configuration) { session in
                 let client = try DrawingClient(session)
                 var shown = false
+                var tries: [String] = []
                 // Nothing tells a stopped desktop's client that a frame
                 // flipped. The kernel's time of the flip does afterwards, so
                 // each try lets the desktop stand longer than the one before.
@@ -92,9 +93,15 @@ extension SessionTests {
                     shown = DrawingClient.panelIndices.allSatisfy { panel in
                         flips.first { $0.panel == panel }.map { $0.timeNs < endNs } ?? false
                     }
+                    let after = DrawingClient.panelIndices.map { panel in
+                        flips.first { $0.panel == panel }.map {
+                            "\((Int64($0.timeNs) - Int64(desktop.startNs)) / 1000)"
+                        } ?? "none"
+                    }
+                    tries.append("stopped \((endNs - desktop.startNs) / 1000), flips \(after)")
                     try client.drawOnEachPanel()
                 }
-                #expect(shown, "the frames waited for the desktop")
+                #expect(shown, "the frames waited for the desktop, in µs: \(tries)")
             }
         }
 
