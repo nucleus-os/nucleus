@@ -1,13 +1,10 @@
 # Nucleus command-line tool plan
 
 Status: active. Phase 1 passed static launch and capture on Linux and
-macOS. Fault injection and native Windows display evidence remain open.
-Android presentation passed on the emulator and Pixel 7 Pro.
-[Android SDK delivery](android-sdk-and-samples-plan.md) extracted
-shared device operations. The [standalone CLI](#standalone-cli-distribution)
-is public. The Linux CLI passed isolated Android launch and two updates
-on the Pixel with a candidate SDK. CLI v0.0.2 built Android and Web
-applications against public SDK 0.0.2 on Linux x86_64.
+macOS. The historical Mac display-link fault still needs an injected
+failure check. Native Windows display evidence is deferred. Published
+CLI v0.0.3 and SDK 0.0.5 passed [Cape Solis checks](#desktop-launch-execution-order)
+on both desktops, Proton, Android and Web.
 
 ## Invariant
 
@@ -335,17 +332,32 @@ macOS and Windows with the distribution repository's verification workflow.
    the published SDK. Complete with 0.0.4. Cape Solis exposed competing
    Vulkan symbols in 0.0.3. The lazy loader now supplies `vulkan.lib`.
    [Five Windows applications built and three tests passed](https://github.com/nucleus-os/nucleus-sdk/actions/runs/51212155565/job/158181246914).
-2. Qualify desktop presentation and capture in the SDK. A launch check
-   needs evidence from the host even for a static window with no input.
-3. Use that evidence in native CLI launch. Share process supervision,
-   diagnostics and capture decoding with Collider. Keep SwiftPM project
-   selection and application packaging independent of Collider's graph.
-4. Add Linux Windows-target builds and Proton launch. Test both graphics
-   paths independently before accepting automatic selection.
-5. Run Cape Solis from the samples checkout with the published CLI and
-   SDK on Linux, macOS, Windows, Proton, Android and Web. Record the
-   versions, device or browser, graphics path and checked PNG per target.
-   Keep physical presentation evidence separate from headless checks.
+2. [SDK 0.0.5](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.5)
+   reports presentation and copies the same submission for capture. Static
+   windows passed without input. A missing Wayland display reported the
+   failed connection and exited without a receipt.
+3. [CLI v0.0.3](https://github.com/nucleus-os/cli/releases/tag/v0.0.3)
+   uses SwiftPM's locked product and supervises checked launches. Published
+   [installation and update discovery](https://github.com/nucleus-os/cli/actions/runs/51229515993)
+   passed on all three desktop hosts.
+4. Collider and the CLI share Windows compiler inputs and Proton sandbox
+   construction. The SDK consumer passed automatic selection and each
+   required API. Cape Solis produced the same PNG for each API as its
+   corresponding candidate capture.
+5. [Cape Solis](https://github.com/nucleus-os/samples/tree/55a6b79/cape-solis)
+   ran from independent samples checkouts using those published versions.
+   Run `nucleus run --check --capture first.png --json` with a fresh path
+   per target. The [native workflow](https://github.com/nucleus-os/samples/actions/runs/51233850822)
+   also builds the application with the public CLI on all three hosts.
+
+| Target | Presentation evidence |
+|---|---|
+| Linux Wayland, RTX 4090, Vulkan | Physical display and 1884 × 1949 PNG. The stacked layout grew the illustration while retaining three waypoints. |
+| Mac Studio, Metal | Physical display and 1600 × 1200 PNG with the side-by-side layout. |
+| Windows x86_64 | Hosted SwiftPM and CLI builds and SwiftPM tests passed. Native display capture is deferred. |
+| Proton Experimental 27263902, RTX 4090 | Private Xvfb, 792 × 566 PNGs with required Vulkan and Direct3D 12 through Dawn, each confirmed by host diagnostics. |
+| Android 17 Google APIs 37.2 | Headless emulator, Lavapipe Vulkan, 720 × 1280 PNG. Nightfall, text entry, rotation and cold note restoration passed. |
+| WebGPU, Chrome 159 | Headless 780 × 437 canvas PNG matched the [gallery](https://nucleus-os.github.io/samples/cape-solis/) capture. |
 
 ## Phase 1 — Report the first frame
 

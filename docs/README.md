@@ -230,7 +230,8 @@ delivery starts here and has no NitroUI or engine dependency.
 1. [Android SDK and samples](distribution/android-sdk-and-samples-plan.md)
    Phase 1 qualified two in-tree applications with displayed pixel checks.
    [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md) Phase 1
-   still needs desktop first-frame reporting.
+   reports desktop presentation. Verify the historical Mac display-link
+   failure and track native Windows display evidence separately.
 2. The isolated APK passed the [navigation host boundary](frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary)
    on the emulator and Pixel 7 Pro. Android SDK Phase 2 passed artifact
    checks, bundled resources, text editing and cold restoration. Android SDK
@@ -238,13 +239,13 @@ delivery starts here and has no NitroUI or engine dependency.
    from Collider. The CLI verifies and installs a local Android archive,
    provisions build tools and checks presentation across updates. Public
    [CLI installation and update discovery](distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
-   passed on all three hosts. Linux and macOS qualified the combined SDK
-   locally. Verify hosted Android qualification and delivery, then test the
-   published CLI and SDK together before migrating the sample.
-3. Move Cape Solis to the samples repository in Phase 4. Keep the
-   internal qualification fixture independent. Qualify the shared app
-   and extend public sample checks in Phases 5 and 6. Add Windows and
-   Web independently as their distribution gates permit.
+   passed on all three hosts. The combined SDK passed hosted delivery.
+   [Cape Solis qualification](distribution/nucleus-command-line-tool-plan.md#desktop-launch-execution-order)
+   covers the public CLI and SDK together.
+3. Cape Solis runs from the samples repository. Finish replacing the
+   in-tree artwork with an independent fixture in Phase 4. Qualify the
+   shared application's interactions and extend public sample checks
+   in Phases 5 and 6.
 4. Continue CLI Phases 4 and 5 for agents and application distribution.
 
 ### Application navigation

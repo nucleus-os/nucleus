@@ -4,9 +4,10 @@ Status: active. Phase 3 provisions the Android toolchain and launches debug APKs
 The emulator and Pixel passed. Local CLI installation and rollback passed.
 The isolated Linux consumer passed with local candidates. The CLI is public.
 Linux and macOS passed combined candidate assembly and consumer checks.
-SDK 0.0.2 passed hosted qualification and publication. The public CLI
-built signed Beacon and Cape Solis debug APKs. Repeat the launch checks
-on the emulator and Pixel with the published artifacts.
+The public CLI built signed Beacon and Cape Solis debug APKs.
+[Published Cape Solis checks](nucleus-command-line-tool-plan.md#desktop-launch-execution-order)
+passed on the Android 17 emulator with CLI v0.0.3 and SDK 0.0.5.
+Repeat the launch on the physical Pixel with these versions.
 
 ## Invariant
 
@@ -282,9 +283,9 @@ path before making a sample depend on the new distribution.
 
 ## Phase 4 — Move Cape Solis to samples
 
-Create `cape-solis/` in the samples repository with its own
-`Package.swift`, sources, bundled resources, tests and README. Import
-`Nucleus` through the published package. Preserve the custom coastal
+[Cape Solis](https://github.com/nucleus-os/samples/tree/main/cape-solis)
+has its own manifest, sources, tests and README in the samples repository.
+It imports `Nucleus` through the published package. Preserve the custom coastal
 drawing, animated boat, water and lighthouse, sky transition, scrollable
 waypoints and trail note. Make the note persist across launches. Use
 the full-window theme, safe areas and keyboard insets. Keep platform
@@ -311,9 +312,9 @@ scene at different scales and with system and keyboard insets. Compare
 observable states and important image regions. Keep host-specific
 expectations with the relevant test.
 
-Use the [Web SDK](swift-sdk-distribution.md#web-distribution) for the
-browser build and the [Windows SDK](prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
-once available. Keep the same scene sources. Record unavailable APIs
+The [Web SDK](swift-sdk-distribution.md#web-distribution) and
+[Windows SDK](prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
+build the same scene sources. Record unavailable APIs
 or packaging gaps in the owning platform plan. Qualify each additional
 target independently as its public distribution becomes available.
 
