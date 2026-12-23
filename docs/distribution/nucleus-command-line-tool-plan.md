@@ -6,11 +6,11 @@ Windows display evidence are deferred. Published
 CLI v0.0.3 and SDK 0.0.5 passed [Cape Solis checks](#desktop-launch-execution-order)
 on both desktops, Proton, Android and Web. The CLI now provisions the
 Windows cross tools and GE-Proton independently of Steam on Linux x86_64.
+Project generation is [deferred pending sample review](#phase-2--create-run-and-diagnose).
 
 ## Invariant
 
-One command takes a person or an agent from a clean machine to a running
-Nucleus application:
+The eventual workflow for a new application is
 
 ```sh
 nucleus new MyApp && cd MyApp && nucleus run
@@ -98,7 +98,7 @@ each shipping host and run the installed binary outside the repository.
 
 | Command | Result |
 | --- | --- |
-| `nucleus new NAME` | A package with a window, a control, a test, a `.gitignore` and the agent instructions that name the SDK skill. It refuses a directory that is not empty. |
+| `nucleus new NAME` | Deferred. A package with a window, a control, a test, a `.gitignore` and the agent instructions that name the SDK skill. It refuses a directory that is not empty. |
 | `nucleus run` | Builds and opens the application. On macOS it assembles and ad hoc signs an application bundle below `.build`, so the Dock, the menu bar and permissions behave as in a shipped application. Program output stays attached. |
 | `nucleus run --check` | Ends after the first frame is on screen, with success, or with the reason no frame came. `--capture FILE` also writes that frame as a PNG. |
 | `nucleus doctor` | Each requirement, whether it is met, and the command that meets it: Swift, the system version, the processor, the GPU and its driver, and on Linux the system libraries and a Wayland compositor. |
@@ -410,7 +410,16 @@ a previous process's frame and a frame from a revoked surface as evidence.
 
 ## Phase 2 — Create, run and diagnose
 
-Build `new`, `run` and `doctor`, and put the template in the SDK package. The
+Defer `new` and the SDK starter template until review of the
+[public samples](https://github.com/nucleus-os/samples) identifies a
+project structure we want new applications to follow. Review how the
+samples organize shared code, platform entry points, resources and tests.
+Check that developers can build, run and modify them using the published
+SDK and CLI. A successful first frame alone cannot settle those choices.
+
+Continue qualifying `run`, `doctor` and installation with existing samples.
+Once the sample review supports a starter project, put the template in
+the SDK package and implement `new`. The
 release check creates a project with the tool from the candidate, builds it
 with the tool and with plain SwiftPM, and runs its test.
 Use the SDK integration for the Android build and the shared device

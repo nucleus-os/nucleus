@@ -230,8 +230,8 @@ delivery starts here and has no NitroUI or engine dependency.
 1. [Android SDK and samples](distribution/android-sdk-and-samples-plan.md)
    Phase 1 qualified two in-tree applications with displayed pixel checks.
    [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md) Phase 1
-   reports desktop presentation. Verify the historical Mac display-link
-   failure and track native Windows display evidence separately.
+   reports desktop presentation. Historical Mac display-link fault
+   injection and native Windows display evidence remain deferred.
 2. The isolated APK passed the [navigation host boundary](frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary)
    on the emulator and Pixel 7 Pro. Android SDK Phase 2 passed artifact
    checks, bundled resources, text editing and cold restoration. Android SDK
@@ -246,7 +246,10 @@ delivery starts here and has no NitroUI or engine dependency.
    in-tree artwork with an independent fixture in Phase 4. Qualify the
    shared application's interactions and extend public sample checks
    in Phases 5 and 6.
-4. Continue CLI Phases 4 and 5 for agents and application distribution.
+4. Defer [`nucleus new`](distribution/nucleus-command-line-tool-plan.md#phase-2--create-run-and-diagnose)
+   until the samples demonstrate a project structure worth teaching.
+   Use existing sample packages for CLI installation and launch checks
+   in the meantime.
 
 ### Application navigation
 
