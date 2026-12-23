@@ -1,4 +1,5 @@
 #if os(Linux)
+import NucleusPresentation
 import NucleusRendering
 import NucleusSynchronization
 import Testing
@@ -47,6 +48,30 @@ private final class Wake: AsyncRenderWakeSink {
     #expect(replies.clocks.isEmpty && replies.retired.isEmpty)
     let again = replies.add(.idle(1))
     #expect(again, "the next reply schedules a delivery again")
+}
+
+/// While the renderer draws a moving scene for one refresh, the UI publishes
+/// what it made for the same one.
+@Test func aFrameThatWaitedIsDrawnForTheRefreshItReaches() {
+    struct Frame: TargetedFrame {
+        var name: String
+        var target: FrameTarget
+    }
+    var turns = FrameTurns<Frame>()
+    let plan = Frame(name: "retained", target: .immediate(0))
+    let first = turns.tick(1, at: .immediate(8), retained: plan)
+    #expect(first)
+    #expect(turns.pending[1]?.name == "retained")
+    #expect(turns.pending[1]?.target == .immediate(8))
+    turns.remove(1)
+    turns.add(Frame(name: "published", target: .immediate(8)), for: 1)
+    let second = turns.tick(1, at: .immediate(16), retained: plan)
+    #expect(!second)
+    #expect(turns.pending[1]?.name == "published")
+    #expect(turns.pending[1]?.target == .immediate(16))
+    turns.remove(1)
+    let free = turns.tick(1, at: .immediate(24), retained: nil)
+    #expect(free && turns.pending.isEmpty)
 }
 
 @Test func reentrantRenderDemandSurvivesTheCurrentTurn() {

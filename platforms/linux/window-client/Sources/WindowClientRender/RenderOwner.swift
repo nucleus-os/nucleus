@@ -177,7 +177,7 @@ private final class RenderOwner {
     private let thread = pthread_self()
     private var outputs: [UInt64: WaylandBufferPresenter] = [:]
     private var geometry: [UInt64: UInt64] = [:]
-    private var pending: [UInt64: SurfaceFrame] = [:]
+    private var turns = FrameTurns<SurfaceFrame>()
     private var revisions = OutputRevisions()
     /// The surfaces whose submission carries what the UI published, rather
     /// than one more sample of it.
@@ -234,7 +234,7 @@ private final class RenderOwner {
         while let batch = mailbox.next(pollAfter: core.capturePollDelay) {
             precondition(pthread_equal(thread, pthread_self()) != 0)
             for command in batch { consume(command) }
-            for frame in pending.values.sorted(by: {
+            for frame in turns.pending.values.sorted(by: {
                 ($0.target.presentationNanoseconds, $0.id) < (
                     $1.target.presentationNanoseconds, $1.id
                 )
@@ -280,7 +280,7 @@ private final class RenderOwner {
                     core.clearOutputColor(outputID: id)
                 }
                 core.setOutputHeadroom(outputID: id, headroom: c.headroom)
-                pending[id] = frame
+                turns.add(frame, for: id)
                 var plan = frame
                 plan.input = []
                 plan.retained = true
@@ -293,7 +293,7 @@ private final class RenderOwner {
             plans[id] = nil
             outputs[id] = nil
             geometry[id] = nil
-            pending[id] = nil
+            turns.remove(id)
             revisions.remove(id)
             announced.remove(id)
             core.detachOutputGeometry(outputID: id)
@@ -324,19 +324,17 @@ private final class RenderOwner {
                 }
             }
             if clock.ready, let target = clock.takeTarget() {
-                if pending[id] == nil {
+                let plan = latest == nil ? nil : plans[id]
+                let retained = plan?.state.current == true ? plan : nil
+                if turns.tick(id, at: target, retained: retained) {
                     mailbox.report(.due(id, target, clock.latency))
-                    if var plan = plans[id], plan.state.current, latest != nil {
-                        plan.target = target
-                        pending[id] = plan
-                    }
                 }
             }
         case .image(let image):
             if !image.install(core) { mailbox.report(.lost); mailbox.stop() }
         case .release(let id): core.releaseSurfaceTexture(clientSurfaceID: id)
         case .baseline:
-            if pending.isEmpty { latest = nil; core.releaseSceneBaseline() }
+            if turns.pending.isEmpty { latest = nil; core.releaseSceneBaseline() }
         case .poll: break
         }
     }
@@ -353,7 +351,7 @@ private final class RenderOwner {
     private func draw(_ frame: SurfaceFrame) {
         let id = frame.id
         guard let presenter = outputs[id], presenter.frameClock.ready else { return }
-        pending[id] = nil
+        turns.remove(id)
         guard frame.state.current, let latest else {
             if !frame.retained { mailbox.report(.idle(id)); mailbox.uiWake.signalRenderWork() }
             return
@@ -365,7 +363,7 @@ private final class RenderOwner {
         presenter.state = frame.state
         presenter.frameTarget = frame.target
         presenter.frameClock.input = frame.input
-        guard presenter.isReadyToPresent(id) else { pending[id] = frame; return }
+        guard presenter.isReadyToPresent(id) else { turns.add(frame, for: id); return }
         observe?(.recording(publication.scene.revision))
         if presenter.launchCheck == nil {
             presenter.launchCheck = core.beginLaunchCheck(outputID: id)
