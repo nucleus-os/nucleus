@@ -500,8 +500,14 @@ overrides select an existing toolchain and verified runner respectively.
 The latter accepts the pinned GE tree or Collider's normalized Valve
 Proton Experimental build 27263902. Doctor never installs into an override.
 
-Cape Solis on SDK 0.0.5 with GE-Proton presented and captured
-792 × 566 PNGs with both graphics paths without root overrides.
+[CLI v0.0.4](https://github.com/nucleus-os/cli/releases/tag/v0.0.4)
+passed [public installation checks](https://github.com/nucleus-os/nucleus/actions/runs/51271049133)
+on Linux, macOS and Windows. Starting with an empty Windows cache, the
+published Linux executable provisioned the toolchain and runner for an
+independent Cape Solis checkout on SDK 0.0.5. Doctor selected the RTX 4090
+on a two-GPU host. With that node pinned and no toolchain or runner
+overrides, each required API reported presentation and captured a
+792 × 566 PNG. Both images showed the landscape and waypoint list.
 The sandbox uses bubblewrap, a disposable prefix and
 XWayland or X11. Checked runs use private Xvfb. No prefix data persists.
 Exercise `--graphics vulkan` and `--graphics direct3d12` separately.
