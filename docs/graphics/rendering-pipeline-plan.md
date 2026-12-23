@@ -674,8 +674,8 @@ Coalesce notifications and never wake an idle display to answer a query.
 
 ### Convert client colors on the display
 
-A wide-gamut display composes every sRGB client until its plane can convert
-it. On NVIDIA the [logarithmic output table](../desktop/compositor/compositor-hardware-qualification.md#logarithmic-output-table)
+A display whose primaries or transfer differ from sRGB, as most do, composes
+every sRGB client until its plane can convert it. On NVIDIA the [logarithmic output table](../desktop/compositor/compositor-hardware-qualification.md#logarithmic-output-table)
 does so within the reference, measured on the controller. Applications that
 render in the display's space need no conversion and stay preferred.
 
@@ -699,7 +699,11 @@ Then convert for HDR10 outputs through the same split, in this order:
    [unexplained tint](../desktop/compositor/compositor-hardware-qualification.md#nvidia-plane-color-qualification).
    Compose such content until the return to neutral is proven.
 
-Measure each with the link checksum, then judge it by eye on the panel.
+Check the conversion, path choice, SDR white and mode changes on virtual
+displays against exact pixels. Measure the controller's arithmetic by link
+checksum with the display left in SDR. Appearance needs a panel with real HDR
+contrast and brightness: one that only accepts the HDR10 signal does not
+qualify it. Leave it open until such a display is connected.
 
 ### Choose and commit planes
 

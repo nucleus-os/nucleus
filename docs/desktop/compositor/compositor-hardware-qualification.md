@@ -330,8 +330,8 @@ checksum of what it sent, read ten times, was one picture's or the other's.
 Scattered memory was not put on the display again, so nothing here shows
 that the checksum catches it.
 
-This display is wide gamut, so an sRGB window still needs conversion
-and is composed. Reopen plane conversion with verified neutral ramps and
+This display's EDID primaries differ slightly from sRGB and its transfer is
+gamma 2.2, so an sRGB window still needs conversion and is composed. Reopen plane conversion with verified neutral ramps and
 primaries across the same profile and transitions.
 
 ### NVIDIA plane color qualification
