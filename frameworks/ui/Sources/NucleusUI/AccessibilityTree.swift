@@ -731,7 +731,7 @@ public final class AccessibilityTree: ~Sendable {
                 current: slider.value,
                 increment: slider.step)
         }
-        if let progress = view as? ProgressIndicator {
+        if let progress = view as? ProgressIndicator, !progress.isIndeterminate {
             return AccessibilityRangeValue(
                 minimum: 0,
                 maximum: 1,

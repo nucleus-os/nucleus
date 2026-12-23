@@ -28,6 +28,21 @@ import Testing
         #expect(expression.value([10, 4]) == 16)
     }
 
+    @Test func aCycleRepeatsWithoutDrift() {
+        let cycle = PropertyCycle(period: 1_500_000_000)
+        // A machine up for ten years, and one just started.
+        let old: UInt64 = 210_000_000 * cycle.period
+        for step in 0..<150 as Range<UInt64> {
+            let time = step * 10_000_000
+            #expect(cycle.phase(at: time) == Double(step) / 150)
+            #expect(cycle.phase(at: old + time) == cycle.phase(at: time))
+        }
+        let late = PropertyCycle(period: 1_000, delay: 250)
+        #expect(late.phase(at: 0) == 0.75)
+        #expect(late.phase(at: 250) == 0)
+        #expect(PropertyCycle(period: 1_000, delay: 1_250).phase(at: 500) == 0.25)
+    }
+
     @Test func whatIsOutOfBoundsIsInvalid() {
         #expect(!Expression.input(1).isValid(inputs: 1))
         #expect(!Expression.input(-1).isValid(inputs: 1))

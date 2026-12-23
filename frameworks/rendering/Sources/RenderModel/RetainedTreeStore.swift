@@ -21,7 +21,7 @@ package struct RenderSnapshot: Sendable {
     /// Retain the same resource lease. A separate source keeps a compiled
     /// presentation sample from becoming the publisher's next baseline.
     package func samplingAnimations(at time: UInt64) -> RenderSnapshot? {
-        guard !tree.layers.animated.isEmpty, time != presentationNs else { return nil }
+        guard isAnimating, time != presentationNs else { return nil }
         var copy = tree
         var events: [AnimationEvent] = []
         for index in tree.layers.animated.sorted() {
@@ -29,7 +29,7 @@ package struct RenderSnapshot: Sendable {
                 _ = node.evaluateAnimations(at: Double(time) / 1_000_000_000, events: &events)
             }
         }
-        copy.resolveLinks(touching: tree.layers.animated)
+        copy.resolveLinks(touching: tree.layers.animated, at: time)
         return RenderSnapshot(
             lease: lease, source: Source(), revision: revision,
             baseRevision: nil, presentationNs: time, tree: copy, changed: changed, damage: damage,
@@ -39,7 +39,7 @@ package struct RenderSnapshot: Sendable {
 
     /// Whether later times show something else. A scene already evaluated for
     /// a frame needs no sample for it, yet the frame after does.
-    package var isAnimating: Bool { !tree.layers.animated.isEmpty }
+    package var isAnimating: Bool { !tree.layers.animated.isEmpty || tree.isLooping }
 
     package func allowedContexts(on output: UInt64) -> Set<ContextID>? {
         lockComposition.map { $0[output] ?? [] }
@@ -271,11 +271,12 @@ package final class RetainedTreeStore {
         return false
     }
 
-    /// True when any retained node has an in-flight animation. Continuous
+    /// True when any retained node has an in-flight animation, or a loop
+    /// shows. Continuous
     /// animation demand drives the frame loop independently of committed-content
     /// damage. Mirrors `RenderServer.hasActiveAnimations`.
     package var hasActiveAnimations: Bool {
-        !tree.layers.animated.isEmpty
+        !tree.layers.animated.isEmpty || tree.isLooping
     }
 
     /// When the first of the running animations ends, in nanoseconds on the
@@ -333,7 +334,8 @@ package final class RetainedTreeStore {
                 if active { anyActive = true }
             }
         }
-        tree.resolveLinks(touching: evaluated)
+        // What loops moves with the time alone.
+        if tree.resolveLinks(touching: evaluated, at: presentationNs) { animated = true }
         processAnimationLifecycle(animationEvents[firstNewEvent...])
         // Every evaluation that animated a layer presents new values, the one
         // that completes an animation included, so every output must draw it.
@@ -341,7 +343,7 @@ package final class RetainedTreeStore {
             revision &+= 1
             presentDirty = true
         }
-        return anyActive
+        return anyActive || tree.isLooping
     }
 
     /// Add (or velocity-preservingly replace) an animation record on a layer and

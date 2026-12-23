@@ -222,6 +222,8 @@ package struct LayerTree: Sendable {
     package var contextRoots: [ContextID: LayerOrder] = [:]
     /// Which properties follow which.
     package internal(set) var links = PropertyLinkGraph.empty
+    /// The presentation time what loops was last evaluated at.
+    var linkTime: UInt64 = 0
 
     package init() {}
 

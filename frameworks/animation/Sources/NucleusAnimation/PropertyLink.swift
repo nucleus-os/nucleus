@@ -150,17 +150,45 @@ package struct PropertyExpression: Equatable, Sendable {
     }
 }
 
-/// What a property follows: other layers' presented properties, through an
-/// expression. It stays until it is replaced or removed, and holds at rest as
-/// it does in motion.
+/// One property of one layer.
+package struct LayerProperty: Hashable, Sendable {
+    package var layer: UInt64
+    package var property: LinkedProperty
+    package init(_ layer: UInt64, _ property: LinkedProperty) {
+        self.layer = layer
+        self.property = property
+    }
+}
+
+/// The time within a repeating period, from 0 up to 1. It counts from the
+/// origin of the presentation clock, so everything with one period keeps step
+/// wherever and whenever it appears, and nothing has to begin or resume.
+package struct PropertyCycle: Hashable, Sendable {
+    /// Nanoseconds from one repetition to the next.
+    package var period: UInt64
+    /// Nanoseconds by which it runs behind others of its period.
+    package var delay: UInt64
+
+    package init(period: UInt64, delay: UInt64 = 0) {
+        self.period = period
+        self.delay = delay
+    }
+
+    /// The phase at `time`, in nanoseconds on the presentation clock.
+    package func phase(at time: UInt64) -> Double {
+        // The clock's age costs no precision: only the remainder is divided.
+        let behind = delay % period
+        return Double((time % period + period - behind) % period) / Double(period)
+    }
+}
+
+/// What a property follows: other layers' presented properties and repeating
+/// time, through an expression. It stays until it is replaced or removed, and
+/// holds at rest as it does in motion.
 package struct PropertyLink: Equatable, Sendable {
-    package struct Input: Hashable, Sendable {
-        package var layer: UInt64
-        package var property: LinkedProperty
-        package init(layer: UInt64, property: LinkedProperty) {
-            self.layer = layer
-            self.property = property
-        }
+    package enum Input: Hashable, Sendable {
+        case property(LayerProperty)
+        case cycle(PropertyCycle)
     }
 
     package static let maximumInputs = 4
@@ -174,7 +202,12 @@ package struct PropertyLink: Equatable, Sendable {
     }
 
     package var isValid: Bool {
-        inputs.count <= Self.maximumInputs && inputs.allSatisfy(\.property.canBeFollowed)
-            && expression.isValid(inputs: inputs.count)
+        inputs.count <= Self.maximumInputs && expression.isValid(inputs: inputs.count)
+            && inputs.allSatisfy { input in
+                switch input {
+                case .property(let source): source.property.canBeFollowed
+                case .cycle(let cycle): cycle.period > 0
+                }
+            }
     }
 }

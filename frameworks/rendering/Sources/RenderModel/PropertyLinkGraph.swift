@@ -4,11 +4,11 @@ package import NucleusAnimation
 
 /// Set or remove what one property of a layer follows.
 package struct PropertyLinkChange: Equatable, Sendable {
-    package var target: PropertyLink.Input
+    package var target: LayerProperty
     package var link: PropertyLink?
 
     package init(layer: UInt64, property: LinkedProperty, link: PropertyLink?) {
-        target = PropertyLink.Input(layer: layer, property: property)
+        target = LayerProperty(layer, property)
         self.link = link
     }
 }
@@ -75,13 +75,15 @@ package struct LinkedValues: Equatable, Sendable {
 /// Every link of a tree, ordered so that each comes after those it follows.
 package struct PropertyLinkGraph: Sendable {
     struct Entry: Sendable {
-        var target: PropertyLink.Input
+        var target: LayerProperty
         var link: PropertyLink
     }
 
     private(set) var entries: [Entry] = []
     /// The positions in `entries` that read a layer, ascending.
     private(set) var readers: [UInt64: [Int]] = [:]
+    /// The positions in `entries` that follow repeating time, ascending.
+    private(set) var looping: [Int] = []
 
     package var isEmpty: Bool { entries.isEmpty }
     package var count: Int { entries.count }
@@ -110,9 +112,9 @@ package struct PropertyLinkGraph: Sendable {
     static let empty = Self()
 
     /// Orders `links` by depth-first search, from targets in a fixed order.
-    private init(_ links: [PropertyLink.Input: PropertyLink]) throws(PropertyLinkError) {
+    private init(_ links: [LayerProperty: PropertyLink]) throws(PropertyLinkError) {
         enum Mark { case open, done }
-        var marks: [PropertyLink.Input: Mark] = [:]
+        var marks: [LayerProperty: Mark] = [:]
         let targets = links.keys.sorted {
             ($0.layer, $0.property.rawValue) < ($1.layer, $1.property.rawValue)
         }
@@ -130,8 +132,8 @@ package struct PropertyLinkGraph: Sendable {
                     continue
                 }
                 path[path.count - 1].next += 1
-                let input = link.inputs[next]
-                guard links[input] != nil else { continue }
+                guard case .property(let input) = link.inputs[next], links[input] != nil
+                else { continue }
                 switch marks[input] {
                 case .open: throw .cycle
                 case .done: continue
@@ -146,9 +148,17 @@ package struct PropertyLinkGraph: Sendable {
 
     private mutating func index() {
         readers = [:]
+        looping = []
         for (position, entry) in entries.enumerated() {
-            for layer in Set(entry.link.inputs.map(\.layer)) {
-                readers[layer, default: []].append(position)
+            for input in entry.link.inputs {
+                switch input {
+                case .property(let source):
+                    if readers[source.layer]?.last != position {
+                        readers[source.layer, default: []].append(position)
+                    }
+                case .cycle:
+                    if looping.last != position { looping.append(position) }
+                }
             }
         }
     }
@@ -156,15 +166,19 @@ package struct PropertyLinkGraph: Sendable {
 
 extension LayerTree {
     /// Bring linked properties up to date with what they follow, visiting only
-    /// what `touched` layers reach, or every link when nil. Returns whether any
-    /// changed.
+    /// what `touched` layers reach, or every link when nil. A new `time`, in
+    /// nanoseconds on the presentation clock, visits what loops too. Returns
+    /// whether any changed.
     @discardableResult
-    mutating func resolveLinks(touching touched: Set<UInt64>? = nil) -> Bool {
+    mutating func resolveLinks(
+        touching touched: Set<UInt64>? = nil, at time: UInt64? = nil
+    ) -> Bool {
+        if let time { linkTime = time }
         guard !links.isEmpty else { return false }
         var positions: [Int]
         if let touched {
             // Whichever is shorter: a commit can touch thousands of layers.
-            var found = Set<Int>()
+            var found = Set(time == nil ? [] : links.looping)
             if touched.count <= links.readers.count {
                 for layer in touched { found.formUnion(links.readers[layer] ?? []) }
             } else {
@@ -196,7 +210,7 @@ extension LayerTree {
     }
 
     /// Give a property that follows nothing back to its animation or model.
-    mutating func unlink(_ target: PropertyLink.Input) {
+    mutating func unlink(_ target: LayerProperty) {
         guard layers[target.layer]?.presentation.linked[target.property] != nil else { return }
         layers.update(target.layer) { layer in
             layer.presentation.linked.set(target.property, to: nil)
@@ -212,10 +226,16 @@ extension LayerTree {
         var inputs: [Double] = []
         var isMoving = false
         for input in entry.link.inputs {
-            // What it follows is gone: the model stands.
-            guard let layer = layers[input.layer] else { break }
-            inputs.append(layer.presentedValue(of: input.property))
-            isMoving = isMoving || layer.isMoving(input.property)
+            switch input {
+            case .property(let source):
+                // What it follows is gone: the model stands.
+                guard let layer = layers[source.layer] else { continue }
+                inputs.append(layer.presentedValue(of: source.property))
+                isMoving = isMoving || layer.isMoving(source.property)
+            case .cycle(let cycle):
+                inputs.append(cycle.phase(at: linkTime))
+                isMoving = true
+            }
         }
         if inputs.count == entry.link.inputs.count, let value = entry.link.expression.value(inputs)
         {
@@ -230,6 +250,97 @@ extension LayerTree {
             layer.damage.flags.property = true
         }
         return true
+    }
+}
+
+// MARK: - Loops that show
+
+extension LayerTree {
+    /// Whether later times show something else because a link follows repeating
+    /// time. A loop nobody can see does not count, so it asks for no frames. It
+    /// needs none to resume: whatever brings it into view is a change of its
+    /// own, and its phase follows from the time.
+    package var isLooping: Bool {
+        guard let first = links.looping.first else { return false }
+        // What a loop drives comes later in the order, so go backwards.
+        var needed = Set<LayerProperty>()
+        for position in (first..<links.entries.count).reversed() {
+            let entry = links.entries[position]
+            guard needed.contains(entry.target) || canShow(entry.target) else { continue }
+            for input in entry.link.inputs {
+                switch input {
+                case .property(let source): needed.insert(source)
+                case .cycle: return true
+                }
+            }
+        }
+        return false
+    }
+
+    /// Whether a change of `target` could be seen. It may move its layer into
+    /// view, so what counts is whether the layer's container shows: neither
+    /// transparent nor clipped away by what contains it.
+    private func canShow(_ target: LayerProperty) -> Bool {
+        guard let layer = layers[target.layer] else { return false }
+        if target.property != .opacity, layer.effectiveOpacity() <= 0 { return false }
+        // The container's bounds, in the space of the ancestor reached so far.
+        var rect: (x: Float, y: Float, w: Float, h: Float)?
+        var isExact = true
+        var current = layer
+        while let id = current.parent {
+            guard let parent = layers[id] else { return false }
+            if parent.effectiveOpacity() <= 0 { return false }
+            let properties = parent.model.properties
+            let bounds = parent.effectiveBounds()
+            if let shown = rect {
+                let scroll = parent.effectiveScrollOffset()
+                rect = (shown.x - scroll.x, shown.y - scroll.y, shown.w, shown.h)
+            } else {
+                rect = (0, 0, bounds.w, bounds.h)
+                // Something without a size of its own can still hold others.
+                isExact = bounds.w > 0 && bounds.h > 0
+            }
+            // Autoresizing resolves only while a frame is planned.
+            if case .none = properties.resizing {} else { isExact = false }
+            guard isExact, let shown = rect else { return isAttached(parent) }
+            if properties.clip != nil,
+                shown.x >= bounds.w || shown.y >= bounds.h || shown.x + shown.w <= 0
+                    || shown.y + shown.h <= 0
+            {
+                return false
+            }
+            let mapped = M44.layerComposition(
+                position: parent.effectivePosition(), anchorPoint: parent.effectiveAnchorPoint(),
+                transform: parent.composedTransform(), width: bounds.w, height: bounds.h
+            ).mapRect(shown.x, shown.y, shown.w, shown.h)
+            rect = (mapped.x, mapped.y, mapped.w, mapped.h)
+            current = parent
+        }
+        return current.rootContext != nil
+    }
+
+    /// Whether `layer` is under a root, and nothing on the way is transparent.
+    private func isAttached(_ layer: Layer) -> Bool {
+        var current = layer
+        while let id = current.parent {
+            guard let parent = layers[id], parent.effectiveOpacity() > 0 else { return false }
+            current = parent
+        }
+        return current.rootContext != nil
+    }
+}
+
+extension M44 {
+    /// A layer's local to parent matrix: `transform` applied around the anchor
+    /// (0 to 1 of the bounds), then translated to `position`.
+    package static func layerComposition(
+        position: Point2D, anchorPoint: Point2D, transform: M44, width: Float, height: Float
+    ) -> M44 {
+        let ox = anchorPoint.x * width
+        let oy = anchorPoint.y * height
+        return M44.translate(position.x + ox, position.y + oy, 0)
+            .concat(transform)
+            .concat(.translate(-ox, -oy, 0))
     }
 }
 

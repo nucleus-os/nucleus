@@ -23,7 +23,7 @@ import Testing
             title.frame = Rect(x: 0, y: 0, width: 200, height: 40)
             title.link(
                 .opacity, to: .input().interpolated([.init(0, 1), .init(400, 0)]),
-                following: [(scroll.clipView, .scrollOffsetY)])
+                following: [.view(scroll.clipView, .scrollOffsetY)])
             // The title comes first, and names a layer that is yet to be made.
             root.addSubview(title)
             root.addSubview(scroll)
@@ -81,5 +81,82 @@ import Testing
         let unlinked = try stage.frame(at: ScrollStage.ms(48))
         #expect(
             unlinked.tree.layers.values.allSatisfy { $0.presentation.linked[.opacity] == nil })
+    }
+
+    // MARK: Indeterminate progress
+
+    private func loadingBar() throws -> (ScrollStage, ScrollView, ProgressIndicator) {
+        var parts: (ScrollView, ProgressIndicator)!
+        let stage = try ScrollStage {
+            let scroll = ScrollView()
+            scroll.frame = Rect(x: 0, y: 0, width: 200, height: 200)
+            let document = View()
+            document.frame = Rect(x: 0, y: 0, width: 200, height: 4_000)
+            let bar = ProgressIndicator()
+            bar.frame = Rect(x: 0, y: 20, width: 100, height: 4)
+            bar.isIndeterminate = true
+            document.addSubview(bar)
+            scroll.documentView = document
+            parts = (scroll, bar)
+            return scroll
+        }
+        return (stage, parts.0, parts.1)
+    }
+
+    /// Where the bar's segment lies in it, or nil when nothing travels.
+    private func segment(_ scene: RenderSnapshot, at time: UInt64) -> Float? {
+        let sample = scene.samplingAnimations(at: time) ?? scene
+        return sample.tree.layers.values.compactMap {
+            $0.presentation.linked[.translationX]
+        }.first
+    }
+
+    @Test func aLoadingBarMovesWhileTheUIIsBusyAndLetsItSleep() async throws {
+        let (stage, _, bar) = try loadingBar()
+        let scene = try stage.frame(at: ScrollStage.ms(0))
+        // Five seconds without the UI: several rounds, each from out of sight
+        // on one side to out of sight on the other.
+        var rounds = 0
+        var last = try #require(segment(scene, at: ScrollStage.ms(0)))
+        for step in 1...312 as ClosedRange<UInt64> {
+            let now = try #require(segment(scene, at: ScrollStage.ms(step * 16)))
+            #expect(now >= -40 && now <= 100)
+            if now < last { rounds += 1 } else { #expect(now - last < 2) }
+            last = now
+        }
+        #expect(rounds == 3 || rounds == 4)
+        #expect(try await stage.run(from: 0, to: 1_000) == 0)
+
+        bar.progress = 0.5
+        bar.isIndeterminate = false
+        let done = try stage.frame(at: ScrollStage.ms(1_016))
+        #expect(!done.isAnimating)
+        #expect(segment(done, at: ScrollStage.ms(1_100)) == nil)
+    }
+
+    @Test func aLoadingBarOutOfViewAsksForNoFrames() throws {
+        let (stage, scroll, bar) = try loadingBar()
+        #expect(try stage.frame(at: ScrollStage.ms(0)).isAnimating)
+        scroll.contentOffset = Point(x: 0, y: 100)
+        #expect(try !stage.frame(at: ScrollStage.ms(16)).isAnimating)
+        scroll.contentOffset = .zero
+        #expect(try stage.frame(at: ScrollStage.ms(32)).isAnimating)
+        bar.isHidden = true
+        #expect(try !stage.frame(at: ScrollStage.ms(48)).isAnimating)
+    }
+
+    @Test func reducedMotionPulsesInsteadOfTravelling() throws {
+        let (stage, _, _) = try loadingBar()
+        _ = try stage.frame(at: ScrollStage.ms(0))
+        stage.uiContext.updateEnvironment(
+            stage.uiContext.environment.replacing(reducesMotion: true))
+        let scene = try stage.frame(at: ScrollStage.ms(16))
+        #expect(segment(scene, at: ScrollStage.ms(100)) == nil)
+        let shades = try (0..<150).map {
+            try opacity(scene, at: ScrollStage.ms(16 + $0 * 16))
+        }
+        #expect(shades.min()! >= 0.4 && shades.min()! < 0.45)
+        #expect(shades.max()! > 0.95)
+        #expect(zip(shades, shades.dropFirst()).allSatisfy { abs($0 - $1) < 0.02 })
     }
 }

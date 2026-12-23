@@ -50,7 +50,7 @@ public final class ScrollIndicator: View, ~Sendable {
         guard !knots.isEmpty else { return thumb.unlink(property) }
         thumb.link(
             property, to: .input().interpolated(knots),
-            following: [(content, isVertical ? .scrollOffsetY : .scrollOffsetX)])
+            following: [.view(content, isVertical ? .scrollOffsetY : .scrollOffsetX)])
     }
 
     /// Dragging the thumb scrolls by itself.

@@ -1582,6 +1582,16 @@ everything in the frame is sampled at that presentation's time.
   a changed layer reaches. A scroll indicator's thumb follows its content this
   way. Whoever links a view gives it the same value, because hit testing and
   semantics read the view.
+- **A loop follows repeating time.** A link can take the phase of a cycle as
+  an input, so an indefinite motion has no beginning, end or completion. The
+  phase counts from the origin of the presentation clock: loops of one period
+  keep step, and rebuilding a view does not restart its loop. A delay staggers
+  followers, and a mapping that rises and falls reverses. A loop asks for
+  frames only while something it drives could show, meaning the container of a
+  driven layer is attached, not transparent and not clipped away. Whatever brings it back
+  into view is a change of its own. Frames that never stop hold back no other
+  animation's completion: a revision settles once every output has shown it,
+  whatever they have on the way since.
 - **A window's motion is one animated value: its frame.** Layout changes
   are transactions applied at an output's latch once every client they
   resize has drawn, and the scene author springs the window's root frame

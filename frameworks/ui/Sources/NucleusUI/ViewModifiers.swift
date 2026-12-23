@@ -303,6 +303,13 @@ extension ProgressIndicator {
         return self
     }
 
+    /// Show that work goes on without saying how much is left.
+    @discardableResult
+    public func indeterminate(_ isIndeterminate: Bool = true) -> Self {
+        self.isIndeterminate = isIndeterminate
+        return self
+    }
+
     @discardableResult
     public func orientation(_ orientation: ProgressIndicator.Orientation) -> Self {
         self.orientation = orientation

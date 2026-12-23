@@ -134,7 +134,7 @@ func resolveLayerGeometry(
     }
     return ResolvedLayerGeometry(
         bounds: bounds,
-        localMatrix: ComposeHelpers.localCompositionMatrix(
+        localMatrix: M44.layerComposition(
             position: position,
             anchorPoint: anchor,
             transform: layer.composedTransform(),

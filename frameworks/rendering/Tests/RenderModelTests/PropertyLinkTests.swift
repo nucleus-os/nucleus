@@ -32,7 +32,7 @@ import Testing
         PropertyLinkChange(
             layer: layer, property: property,
             link: PropertyLink(
-                inputs: [.init(layer: source, property: followed)], expression: expression))
+                inputs: [.property(LayerProperty(source, followed))], expression: expression))
     }
 
     private func commit(
@@ -225,5 +225,121 @@ import Testing
             })
         try move(store, 1, toY: 1)
         #expect(y(store.tree, 400) == 400)
+    }
+
+    // MARK: Loops
+
+    private func loop(_ layer: UInt64, _ property: LinkedProperty = .translationX)
+        -> PropertyLinkChange
+    {
+        PropertyLinkChange(
+            layer: layer, property: property,
+            link: PropertyLink(
+                inputs: [.cycle(PropertyCycle(period: 1_000_000_000))],
+                expression: .input() * .constant(100)))
+    }
+
+    @Test func aLoopMovesWithTimeAlone() throws {
+        let store = try store()
+        try commit(store, [loop(2, .positionX)])
+        #expect(store.evaluateAnimations(atPresentationNs: ns(3.25)))
+        #expect(store.tree.get(2)?.effectivePosition().x == 25)
+        let scene = try #require(store.publish())
+        #expect(scene.isAnimating)
+        // Long after the store last heard of it.
+        let sample = try #require(scene.samplingAnimations(at: ns(86_400.5)))
+        #expect(sample.tree.get(2)?.effectivePosition().x == 50)
+        // It never ends, so there is no end to wake the UI for.
+        #expect(store.nextAnimationEndNanoseconds == nil)
+        try commit(store, [PropertyLinkChange(layer: 2, property: .positionX, link: nil)])
+        #expect(!store.hasActiveAnimations)
+        #expect(store.publish()?.samplingAnimations(at: ns(90_000)) == nil)
+    }
+
+    @Test func aLoopLetsOtherAnimationsComplete() throws {
+        let store = try store()
+        try commit(store, [loop(2)])
+        glide(store, 1, to: 100)
+        store.evaluateAnimations(atPresentationNs: ns(1))
+        #expect(store.nextAnimationEndNanoseconds != nil)
+        store.evaluateAnimations(atPresentationNs: ns(2.1))
+        #expect(y(store.tree, 1) == 100)
+        #expect(store.tree.get(1)?.isInMotion == false)
+        #expect(store.hasActiveAnimations)
+    }
+
+    /// Layers 1 to 4, each inside the one before. 2 clips to 100 by 100 and
+    /// scrolls, and 4 loops within 3.
+    private func nested() throws -> RetainedTreeStore {
+        let store = try store()
+        try commit(store, [loop(4)]) {
+            for id in 2...4 as ClosedRange<UInt64> {
+                $0.inserted.append(LayerInserted(nodeId: id, parentId: id - 1, index: 0))
+            }
+            var clip = LayerPropertyUpdate(nodeId: 2)
+            clip.clip = .some(
+                RenderClip(
+                    rect: (0, 0, 100, 100), radii: (0, 0, 0, 0), antiAlias: false,
+                    transform: .identity))
+            $0.propertyUpdates.append(clip)
+        }
+        return store
+    }
+
+    private func set(
+        _ store: RetainedTreeStore, _ layer: UInt64, _ edit: (inout LayerPropertyUpdate) -> Void
+    ) throws {
+        try commit(store, []) {
+            var update = LayerPropertyUpdate(nodeId: layer)
+            edit(&update)
+            $0.propertyUpdates.append(update)
+        }
+    }
+
+    @Test func aLoopNobodySeesAsksForNoFrames() throws {
+        let store = try nested()
+        #expect(store.hasActiveAnimations)
+        for (offset, shows) in [(99, true), (100, false), (-99, true), (-100, false), (0, true)]
+            as [(Float, Bool)]
+        {
+            try set(store, 2) { $0.scrollOffset = Point2D(x: 0, y: offset) }
+            #expect(store.hasActiveAnimations == shows, "scrolled by \(offset)")
+        }
+        for layer in 1...4 as ClosedRange<UInt64> {
+            try set(store, layer) { $0.opacity = 0 }
+            #expect(!store.hasActiveAnimations, "layer \(layer) is transparent")
+            try set(store, layer) { $0.opacity = 1 }
+            #expect(store.hasActiveAnimations)
+        }
+        try commit(store, []) { $0.detached.append(LayerDetached(nodeId: 3)) }
+        #expect(!store.hasActiveAnimations)
+    }
+
+    @Test func aHiddenLoopCountsWhenSomethingShownFollowsIt() throws {
+        let store = try nested()
+        try commit(store, [loop(4, .opacity), change(1, .positionY, follows: 4, .opacity)]) {
+            var update = LayerPropertyUpdate(nodeId: 2)
+            update.scrollOffset = Point2D(x: 0, y: 500)
+            $0.propertyUpdates.append(update)
+            $0.linkChanges.append(
+                PropertyLinkChange(layer: 4, property: .translationX, link: nil))
+        }
+        #expect(store.hasActiveAnimations)
+        try commit(store, [PropertyLinkChange(layer: 1, property: .positionY, link: nil)])
+        #expect(!store.hasActiveAnimations)
+    }
+
+    @Test func aCycleNeedsAPeriod() throws {
+        var transaction = Transaction(contextId: Self.context)
+        transaction.linkChanges = [
+            PropertyLinkChange(
+                layer: 1, property: .opacity,
+                link: PropertyLink(
+                    inputs: [.cycle(PropertyCycle(period: 0))], expression: .input()))
+        ]
+        guard case .failure(.link(.invalid)) = try store().ingest(transaction) else {
+            Issue.record("a cycle without a period was accepted")
+            return
+        }
     }
 }

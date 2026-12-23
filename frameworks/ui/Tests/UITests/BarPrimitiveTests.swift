@@ -265,6 +265,23 @@ import Testing
         #expect(bar.backgroundColor == Palette.light.surfaceVariant)
     }
 
+    // MARK: - Indeterminate
+
+    @Test func anIndeterminateBarHasNoValueUntilItHasProgressAgain() {
+        let bar = makeBar()
+        bar.progress = 0.25
+        bar.isIndeterminate = true
+        bar.progress = 0.5
+        #expect(bar.accessibilityValue == nil)
+        #expect(bar.accessibilityRole == .progressIndicator)
+        #expect(paintedFill(bar).isEmpty)
+        #expect(bar.hitTest(Point(x: 10, y: 4)) === bar)
+        bar.isIndeterminate = false
+        #expect(bar.accessibilityValue == "0.5")
+        #expect(paintedFill(bar).size.width == 50)
+        #expect(bar.subviews.isEmpty)
+    }
+
     @Test func aBarDescribesItselfAsAProgressIndicator() {
         #expect(ProgressIndicator().accessibilityRole == .progressIndicator)
     }

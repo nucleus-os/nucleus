@@ -178,7 +178,7 @@ private final class RenderOwner {
     private var outputs: [UInt64: WaylandBufferPresenter] = [:]
     private var geometry: [UInt64: UInt64] = [:]
     private var pending: [UInt64: SurfaceFrame] = [:]
-    private var submitted: [UInt64: UInt64] = [:]
+    private var revisions = OutputRevisions()
     /// The surfaces whose submission carries what the UI published, rather
     /// than one more sample of it.
     private var announced: Set<UInt64> = []
@@ -294,7 +294,7 @@ private final class RenderOwner {
             outputs[id] = nil
             geometry[id] = nil
             pending[id] = nil
-            submitted[id] = nil
+            revisions.remove(id)
             announced.remove(id)
             core.detachOutputGeometry(outputID: id)
             if outputs.isEmpty { latest = nil; core.releaseSceneBaseline() }
@@ -303,7 +303,7 @@ private final class RenderOwner {
             presenter.receive(key, event)
             let clock = presenter.frameClock
             if case .submission(let outcome) = event {
-                if let revision = submitted.removeValue(forKey: id) {
+                if let revision = revisions.finish(id, committed: outcome == .committed) {
                     if outcome == .committed {
                         observe?(.committed(revision))
                         if announced.remove(id) != nil || !images.isEmpty {
@@ -342,7 +342,9 @@ private final class RenderOwner {
     }
 
     private func settle(_ revision: UInt64) {
-        if submitted.isEmpty, settledRevision != revision, core.everyOutputShows(revision) {
+        if settledRevision != revision, core.everyOutputShows(revision),
+            !revisions.awaits(revision)
+        {
             settledRevision = revision
             mailbox.report(.settled(revision))
         }
@@ -373,7 +375,7 @@ private final class RenderOwner {
             check.resolve("The Wayland compositor does not provide wp_presentation feedback.")
         }
         if core.renderReady(backend: presenter, adopted: publication) {
-            submitted[id] = publication.scene.revision
+            revisions.submit(publication.scene.revision, to: id)
             if !frame.retained { announced.insert(id) }
             observe?(.retiring(publication.scene.revision))
             return

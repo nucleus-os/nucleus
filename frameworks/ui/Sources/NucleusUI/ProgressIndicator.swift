@@ -1,3 +1,4 @@
+internal import NucleusAnimation
 public import NucleusGeometry
 
 /// A bar showing progress through a task, or a level.
@@ -41,6 +42,7 @@ public final class ProgressIndicator: View, ~Sendable {
             guard clamped != storedProgress else { return }
             let before = fillBounds
             storedProgress = clamped
+            guard !isIndeterminate else { return }
             accessibilityValue = String(clamped)
             let after = fillBounds
             switch orientation {
@@ -62,6 +64,37 @@ public final class ProgressIndicator: View, ~Sendable {
     }
 
     private var storedProgress: Double = 0
+
+    /// Whether the bar shows that work goes on without saying how much is left.
+    ///
+    /// A segment then travels the bar until this is set back to `false`, which
+    /// shows `progress` again. The renderer moves it, so it keeps moving while
+    /// the application is busy, and it costs nothing while the bar is hidden or
+    /// scrolled out of view. With reduced motion the whole bar brightens and
+    /// dims slowly instead. Accessibility reports a progress indicator without
+    /// a value.
+    public var isIndeterminate = false {
+        didSet {
+            guard isIndeterminate != oldValue else { return }
+            accessibilityValue = isIndeterminate ? nil : String(storedProgress)
+            if isIndeterminate {
+                addSubview(segment)
+            } else {
+                segment.removeFromSuperview()
+            }
+            setNeedsLayout()
+            setNeedsDisplay()
+        }
+    }
+
+    /// What moves while the bar is indeterminate.
+    private lazy var segment: View = {
+        let segment = View()
+        // The bar handles the pointer over all of itself.
+        segment.isHitTestingEnabled = false
+        segment.backgroundColor = resolve(fillColor)
+        return segment
+    }()
 
     public var trackColor: ColorSpec = .role(.surfaceVariant) {
         didSet { if trackColor != oldValue { applyColors() } }
@@ -93,6 +126,7 @@ public final class ProgressIndicator: View, ~Sendable {
 
     private func applyColors() {
         backgroundColor = resolve(trackColor)
+        if isIndeterminate { segment.backgroundColor = resolve(fillColor) }
         setNeedsDisplay()
     }
 
@@ -102,7 +136,12 @@ public final class ProgressIndicator: View, ~Sendable {
     }
 
     public override var environmentDependencies: UIEnvironmentChanges {
-        super.environmentDependencies
+        super.environmentDependencies.union(.reducedMotion)
+    }
+
+    public override func environmentDidChange(_ changes: UIEnvironmentChanges) {
+        super.environmentDidChange(changes)
+        if changes.contains(.reducedMotion) { setNeedsLayout() }
     }
 
     /// The single layer masks both the track and fill at its rounded ends.
@@ -110,7 +149,41 @@ public final class ProgressIndicator: View, ~Sendable {
         super.layout()
         let size = bounds.size
         cornerRadius = CornerRadius(barCornerRadius ?? (min(size.width, size.height) / 2))
+        if isIndeterminate { layOutSegment() }
     }
+
+    private func layOutSegment() {
+        let size = bounds.size
+        if uiContext.environment.reducesMotion {
+            segment.frame = bounds
+            segment.unlink(.translationX)
+            segment.unlink(.translationY)
+            segment.link(
+                .opacity, to: .input().interpolated([.init(0, 0.4), .init(0.5, 1), .init(1, 0.4)]),
+                following: [.cycle(Self.pulse)])
+            return
+        }
+        // It enters and leaves out of sight, so each round joins the next.
+        let isVertical = orientation == .vertical
+        let length = isVertical ? size.height : size.width
+        let part = length * Self.segmentShare
+        segment.frame =
+            isVertical
+            ? Rect(x: 0, y: size.height - part, width: size.width, height: part)
+            : Rect(x: 0, y: 0, width: part, height: size.height)
+        let direction = isVertical ? -1.0 : 1.0
+        segment.unlink(.opacity)
+        segment.unlink(isVertical ? .translationX : .translationY)
+        segment.link(
+            isVertical ? .translationY : .translationX,
+            to: .input().interpolated([.init(0, -part * direction), .init(1, length * direction)]),
+            following: [.cycle(Self.round)])
+    }
+
+    /// One trip of the segment, and one rise and fall of the whole bar.
+    private static let round = PropertyCycle(period: 1_500_000_000)
+    private static let pulse = PropertyCycle(period: 2_400_000_000)
+    private static let segmentShare = 0.4
 
     private var fillBounds: Rect {
         let size = bounds.size
@@ -128,6 +201,7 @@ public final class ProgressIndicator: View, ~Sendable {
 
     /// Paints the revealed part of the fill over the track in the same backing.
     public override func draw(in context: GraphicsContext) {
+        guard !isIndeterminate else { return }
         context.fillRect(fillBounds, color: resolve(fillColor), cornerRadius: 0)
     }
 
