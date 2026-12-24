@@ -7,7 +7,7 @@ import (
 )
 
 // Sample reads the machine's pressure now. What a platform does not report
-// stays zero: Linux reports every field, macOS and Windows the free space.
+// stays zero. Compare available memory only within the same OS.
 func Sample(checkout, cache string) Pressure {
 	var pressure Pressure
 	if data, err := os.ReadFile("/proc/loadavg"); err == nil {
@@ -15,15 +15,7 @@ func Sample(checkout, cache string) Pressure {
 			pressure.Load1, _ = strconv.ParseFloat(fields[0], 64)
 		}
 	}
-	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
-		for line := range strings.Lines(string(data)) {
-			if rest, ok := strings.CutPrefix(line, "MemAvailable:"); ok {
-				if fields := strings.Fields(rest); len(fields) > 0 {
-					pressure.MemoryAvailableKB, _ = strconv.ParseInt(fields[0], 10, 64)
-				}
-			}
-		}
-	}
+	pressure.MemoryTotalKB, pressure.MemoryAvailableKB = memoryKB()
 	pressure.CPUStall = stall("/proc/pressure/cpu")
 	pressure.MemoryStall = stall("/proc/pressure/memory")
 	pressure.IOStall = stall("/proc/pressure/io")

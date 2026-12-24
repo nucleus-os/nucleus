@@ -46,10 +46,12 @@ type graph map[string]task.Task
 func index(catalog []task.Task) (graph, error) {
 	tasks := make(graph, len(catalog))
 	for _, t := range catalog {
+		if _, exists := tasks[t.Name]; exists {
+			return nil, fmt.Errorf("duplicate task %s", t.Name)
+		}
 		if t.Measures && t.Hardware == "" {
 			return nil, fmt.Errorf("%s is a measurement and names no hardware it needs", t.Name)
 		}
-		tasks[t.Name] = t
 		for _, need := range t.Needs {
 			producer, ok := tasks[need]
 			if !ok {
@@ -59,6 +61,7 @@ func index(catalog []task.Task) (graph, error) {
 				return nil, fmt.Errorf("%s needs %s, which needs %s", t.Name, need, producer.Hardware)
 			}
 		}
+		tasks[t.Name] = t
 	}
 	return tasks, nil
 }

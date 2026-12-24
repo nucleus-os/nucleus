@@ -1,8 +1,8 @@
 # CI role execution
 
-Status: active. Phase 1 is open. The existing push, reproduction and
-delivery gates remain in force. Phase 2 requires a decision on when to
-verify reproducibility.
+Status: active. Phase 1 has a baseline and role replay. Phase 2 moves
+fresh reproduction to explicit protected qualification. Keep the push
+gate until the replacement passes the failure and retention checks.
 
 ## Goal
 
@@ -29,6 +29,12 @@ per-target results and artifact identities used by the
 as job boundaries change.
 
 ## Phase 1 — Establish the baseline and define the role contract
+
+The [baseline](collider-build-qualification.md#role-replay-baseline)
+compares historical attempts and the warm and cold catalog. The
+[role projection](ci-architecture.md#jobs) runs during planning without
+changing assignments or signing authority. Measure memory on new Mac
+and Windows runs before adopting their combined schedules.
 
 Trace [selection](../../collider/internal/cijobs/selection.go),
 [job budgets](../../collider/internal/cijobs/jobs.go), the
@@ -81,7 +87,7 @@ exposed a Swift code generation difference even with identical optimized
 IR. The [compiler investigation](collider-build-qualification.md#linux-compiler-reproduction)
 found nine differences in a hundred executions on a fixed input.
 
-**Proposed decision.** Move fresh-machine reproduction of missing release
+**Decision.** Move fresh-machine reproduction of missing release
 evidence from every protected push to explicit candidate qualification.
 Keep the [weekly and manual sweep](../../.github/workflows/reproduce.yml)
 for older products and undeclared inputs. A sweep signs its own inventory.
@@ -91,11 +97,9 @@ machine also cannot supply independent machine evidence.
 Review the cost explicitly. A push would give earlier build and test
 feedback. A release could discover a mismatch later and wait for a new Mac
 allocation. Measure the combined cost through qualification for revisions
-selected for release. If retaining verification on every push is preferable,
-keep the independent reproduction job as a documented exception and
-continue consolidating the other work.
+selected for release.
 
-If the proposed decision is accepted, implement the following together.
+Implement the following together.
 
 1. Close each protected push with signed evidence of its revision, target
    requirements, checks and exact products. Distinguish a tested candidate

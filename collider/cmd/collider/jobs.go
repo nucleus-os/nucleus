@@ -133,6 +133,10 @@ func jobsCommand() *cobra.Command {
 					decided.Keys[result.Task] = result.Key
 				}
 			}
+			decided.Executions, err = selection.Executions(decided.Jobs, decided.Keys, stage == product.Opened)
+			if err != nil {
+				return err
+			}
 			decided.Jobs, decided.Reproduce, decided.Sweep = listed(decided.Jobs), listed(decided.Reproduce), listed(decided.Sweep)
 			decided.Fetches = selection.Fetches(decided.Releases)
 			if stage != "" {
@@ -182,11 +186,12 @@ func jobsCommand() *cobra.Command {
 // work, what is repeated before a release, the sweep, every key, and what
 // each release requires.
 type hostedPlan struct {
-	Jobs      []cijobs.Job      `json:"jobs"`
-	Reproduce []cijobs.Job      `json:"reproduce"`
-	Sweep     []cijobs.Job      `json:"sweep"`
-	Keys      map[string]string `json:"keys"`
-	Releases  []cijobs.Release  `json:"releases"`
+	Executions []cijobs.Execution `json:"executions"`
+	Jobs       []cijobs.Job       `json:"jobs"`
+	Reproduce  []cijobs.Job       `json:"reproduce"`
+	Sweep      []cijobs.Job       `json:"sweep"`
+	Keys       map[string]string  `json:"keys"`
+	Releases   []cijobs.Release   `json:"releases"`
 	// Fetches are the releases each role retrieves in a sweep.
 	Fetches []cijobs.Fetch `json:"fetches"`
 	// Inventory is the digest of the inventory the plan recorded, when it

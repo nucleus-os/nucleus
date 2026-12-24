@@ -1386,6 +1386,76 @@ change to the lane recipe alone starts every lane of a job at once, with
 nothing left to compile between them, which is where a result that
 depends on which thread finishes last shows first.
 
+### Role replay baseline
+
+Across the 18 pushes above, nine first attempts obtained every requested
+Mac runner. Seven obtained every non-skipped runner across all roles.
+Include canceled attempts in those denominators. Do not infer why a job
+went unassigned without its check annotation. Deduplicate inherited jobs
+on retry by name, runner and original start time. Run 51670164605 added
+two Linux assignments and one Mac on retry, consuming another 359 runner
+seconds. The first verdict came at 974 seconds and the passing one at
+1,715 seconds from creation.
+
+Read each run ID under [verification](https://github.com/nucleus-os/nucleus/actions/workflows/ci.yml).
+Counts below include planning, preparation, checks, reproduction, verdict
+and assembly when present. L/M/W count assigned Linux, Mac and Windows
+runners. Queue sums creation to start for assigned jobs. Occupied sums
+start to finish. Last gives elapsed seconds to the last independent job
+on each OS before verdict and join. A dash means the workflow then lacked
+that job. These are first attempts on different revisions.
+
+| Workload | Run | L/M/W | Queue s | Occupied min | Last L/M/W s | Verdict s |
+|---|---|---|---:|---:|---|---:|
+| Warm | 51197296088 | 6/1/1 | 348 | 19.9 | 263/505/360 | 581 |
+| Wayland test | 50597708448 | 8/1/0 | 75 | 15.7 | 393/264/– | – |
+| Linux compositor | 50639424338 | 10/1/0 | 103 | 30.3 | 598/189/– | – |
+| Shared Swift | 51504658524 | 14/3/4 | 149 | 148.0 | 1023/652/1053 | 1122 |
+| SDK fixtures and packaging | 51512617969 | 11/3/3 | 198 | 69.7 | 572/335/968 | 1032 |
+| Cold Web toolchain | 51487892452 | 14/3/4 | 450 | 183.5 | 1414/974/1082 | 1496 |
+| Read-only PR | 51196620222 | 8/1/1 | 68 | 27.5 | 453/214/287 | 485 |
+
+Compare the `hosted-plan` artifact with every retained
+`collider-runs-*` result stream. Each selected name appeared in exactly
+one product job and each comparable result key matched the plan. A task
+can resolve to a hit after an upstream miss. Count repeated reads across
+jobs in hits. Setup measures assigned start to the first main check,
+production, planning, join or reproduction step when exposed by Actions.
+It excludes setup inside composite steps. Wait, execute and upload sum
+task seconds including reproduction and can overlap. Pressure gives the
+lowest sampled available Linux memory and free checkout disk across
+reporting hosts in GiB. Warm jobs kept no product trace.
+
+| Run | Selected / executed / hits | Setup s | Peer wait s | Execute s | Upload s | Memory / disk |
+|---|---|---:|---:|---:|---:|---|
+| 51197296088 | 0/0/0 | 96 | – | – | – | – |
+| 50597708448 | 6/6/36 | 31 | 0 | 120 | 10 | 13.5/77.1 |
+| 50639424338 | 174/174/836 | 37 | 0 | 2998 | 795 | 12.7/72.0 |
+| 51504658524 | 424/304/1584 | 193 | 1983 | 13405 | 1962 | 9.7/13.8 |
+| 51512617969 | 15/15/503 | 179 | 304 | 987 | 27 | 9.5/12.5 |
+| 51487892452 | 428/333/1538 | 195 | 3633 | 19931 | 1797 | 8.2/13.2 |
+| 51196620222 | 5/5/13 | 109 | 11 | 400 | 0 | 9.9/60.7 |
+
+On the 2,171-task hosted catalog the cold replay assigned 1,769 to
+Linux, 290 to macOS and 112 to Windows. The live warm plan retained all
+three role checks with zero product tasks. Replay both and each workload
+above on the same graph before adopting a placement change. Compare
+per-platform release checks, consumer results and reproduction inputs
+even on a warm plan. The repository had no branch rule requiring an
+individual job name at the baseline. Check again before renaming one.
+
+For each workload use the same acceptance limits on matched trials.
+Require identical results and keys, no increase in median occupied runner
+minutes, and at most 10% growth in median time to each independent result
+and verdict after excluding queue delay. Report acquisition and retries
+separately and count qualification for a revision selected for release.
+Reserve at least 2 GiB available memory and 5 GiB free disk on both
+volumes throughout execution. These are trial budgets. Historical records
+lack Mac and Windows memory. On new traces subtract available physical
+memory from total for sampled peak use. Linux uses MemAvailable, Windows
+uses available physical pages and macOS counts free and speculative
+pages. Compare within one OS. A missing sample cannot establish headroom.
+
 ### Hosted check selection
 
 The [Linguist and documentation push](https://github.com/nucleus-os/nucleus/actions/runs/49005857499)

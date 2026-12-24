@@ -129,6 +129,7 @@ type Usage struct {
 // free space of the checkout's filesystem and the account cache's.
 type Pressure struct {
 	Load1             float64 `json:"load1"`
+	MemoryTotalKB     int64   `json:"memoryTotalKB,omitempty"`
 	MemoryAvailableKB int64   `json:"memoryAvailableKB,omitempty"`
 	CPUStall          float64 `json:"cpuStall,omitempty"`
 	MemoryStall       float64 `json:"memoryStall,omitempty"`

@@ -174,6 +174,33 @@ with its reason. A job that ends without recording one, as when GitHub
 never gives it a runner, stops them too: they watch the job the plan names
 for the task. A retried attempt waits afresh.
 
+The retained plan's `executions` projects the same tasks onto one
+invocation per role. Each names a host, runner, mandatory Collider
+check, owned tasks in catalog order and the role producing each pending
+foreign input. Import individual products as they arrive. A whole-job
+barrier can deadlock two roles that exchange products in both directions.
+The catalog rejects forward edges, self-dependencies and duplicate names.
+Every miss has one owner. A role with no misses still owns its check.
+The plan's `keys` cover every resolved input. A task waiting on an output
+digest derives its key once that input arrives. The plan can limit
+publication to an opened inventory but cannot grant signing authority.
+The projection leaves current job placement and gate names intact.
+
+When changing placement, update the job and step pairs in
+[`cirun`](../../collider/internal/cirun/coverage.go), release gates in
+[`cijobs`](../../collider/internal/cijobs/selection.go), registry shares,
+producer monitoring, results and trace artifact names together. Preserve
+the attempt number across failure records and the verdict. Keep each
+task's key, result, log and blocked dependents available if another task
+on the same runner fails.
+
+Move missing release comparisons to an explicit protected qualification
+of the tested revision once the
+[reproduction gate](ci-role-execution-plan.md#phase-2--decide-where-reproduction-belongs)
+passes. This trades a possible later mismatch and runner wait for fewer
+allocations on revisions that never ship. Until then every protected push
+still requests the independent comparisons.
+
 Each role's work is a chain of jobs of its own: its Collider check, its
 product jobs and its reproduction. A job waits only for jobs of its own
 chain and for the shared gates. `verdict` follows every chain and judges
