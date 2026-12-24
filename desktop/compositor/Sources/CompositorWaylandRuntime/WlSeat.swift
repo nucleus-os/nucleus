@@ -945,7 +945,7 @@ extension WlPointer: WlPointerRequests {
         else { return }
         guard let surfaceObject = surface?.owner(as: WlSurface.self)
         else {
-            seat.inputState.hideCursor()
+            seat.inputState.hideCursor(for: clientKey)
             return
         }
         guard surfaceObject.claimCursorRole() else {
@@ -1025,6 +1025,6 @@ final class WlShortcutsInhibitor {
 @MainActor
 protocol SeatInputState: AnyObject {
     func pressedKeys() -> [UInt32]
-    func hideCursor()
+    func hideCursor(for client: WaylandClientID?)
     func showCursor(_ surface: WlSurface, hotspotX: Int32, hotspotY: Int32)
 }

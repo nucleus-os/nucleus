@@ -220,5 +220,6 @@ final class RouterSeatDriver {
         server.cursor.hide()
         server.policy?.cursorApplyDefault()
         server.updateCursor()
+        model.pointerCursorSurface.shown = .named("default")
     }
 }

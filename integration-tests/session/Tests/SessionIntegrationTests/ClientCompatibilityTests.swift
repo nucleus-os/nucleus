@@ -77,6 +77,17 @@ extension SessionTests {
             <textarea autofocus oninput="document.title = this.value"></textarea>
             """
 
+        /// Chrome on Wayland with a new profile of its own in `scratch`.
+        private static func chromeArguments(profile scratch: URL) -> [String] {
+            [
+                "--ozone-platform=wayland",
+                "--user-data-dir=\(scratch.appendingPathComponent("profile").path)",
+                "--no-first-run", "--no-default-browser-check",
+                "--disable-search-engine-choice-screen", "--password-store=basic",
+                "--disable-background-networking", "--disable-component-update",
+            ]
+        }
+
         /// Chrome maps a window, reads typed text from the seat's keyboard,
         /// and what it copies pastes into a terminal focused afterwards.
         @Test(.enabled(if: Application.chrome != nil))
@@ -87,14 +98,9 @@ extension SessionTests {
                 try await TestSession.run { session in
                     _ = try session.launch(
                         chrome,
-                        arguments: [
-                            "--ozone-platform=wayland",
-                            "--user-data-dir=\(scratch.appendingPathComponent("profile").path)",
-                            "--no-first-run", "--no-default-browser-check",
-                            "--disable-search-engine-choice-screen", "--password-store=basic",
-                            "--disable-background-networking", "--disable-component-update",
+                        arguments: Self.chromeArguments(profile: scratch) + [
                             "--app=data:text/html;base64,"
-                                + Data(Self.page.utf8).base64EncodedString(),
+                                + Data(Self.page.utf8).base64EncodedString()
                         ])
                     _ = try await session.awaitWindow(timeoutSeconds: 60) {
                         $0.title == "compat-chrome" && $0.focused && !$0.animating
@@ -103,6 +109,48 @@ extension SessionTests {
                     _ = try await session.awaitWindow { $0.title == "nucleus" }
 
                     try await Self.expectCopiedWordPastes(into: pasted, in: session)
+                }
+            }
+        }
+
+        /// Dragging a window's only tab hides the window for the drag, and
+        /// letting go where nothing takes it shows the window again on the
+        /// same surface.
+        @Test(.enabled(if: Application.chrome != nil))
+        func chromeShowsItsWindowAgainAfterItsOnlyTabIsDragged() async throws {
+            let chrome = try #require(Application.chrome)
+            let configuration = """
+                {"config_version": 1,
+                 "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                """
+            try await Self.withScratch { scratch in
+                try await TestSession.run(configuration: configuration) { session in
+                    let client = try session.launch(
+                        chrome,
+                        arguments: Self.chromeArguments(profile: scratch) + [
+                            "data:text/html;base64," + Data(Self.page.utf8).base64EncodedString()
+                        ])
+                    let window = try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title.hasPrefix("compat-chrome") && $0.focused && !$0.animating
+                    }
+                    // On the tab's title, left of its close button.
+                    session.pointer.move(dx: -10_000, dy: -10_000)
+                    session.pointer.move(
+                        dx: Int32(window.frame.x) + 100, dy: Int32(window.frame.y) + 49)
+                    session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
+                    let deadline = ContinuousClock.now + .seconds(10)
+                    var taken = false
+                    while !taken, ContinuousClock.now < deadline {
+                        session.pointer.move(dx: 1, dy: 1)
+                        try await Task.sleep(for: .milliseconds(16))
+                        taken = try !session.windows().contains { $0.id == window.id }
+                    }
+                    #expect(taken, "the drag did not take the window")
+                    session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
+                    _ = try await session.awaitWindow {
+                        $0.title.hasPrefix("compat-chrome") && !$0.animating
+                    }
+                    #expect(client.isRunning)
                 }
             }
         }
@@ -304,14 +352,9 @@ extension SessionTests {
                     try session.perform(.tile(.right))
                     _ = try session.launch(
                         chrome,
-                        arguments: [
-                            "--ozone-platform=wayland",
-                            "--user-data-dir=\(scratch.appendingPathComponent("profile").path)",
-                            "--no-first-run", "--no-default-browser-check",
-                            "--disable-search-engine-choice-screen", "--password-store=basic",
-                            "--disable-background-networking", "--disable-component-update",
+                        arguments: Self.chromeArguments(profile: scratch) + [
                             "--app=data:text/html;base64,"
-                                + Data(Self.draggablePage.utf8).base64EncodedString(),
+                                + Data(Self.draggablePage.utf8).base64EncodedString()
                         ])
                     let browser = try await session.awaitWindow(timeoutSeconds: 60) {
                         $0.title == "compat-drag" && $0.focused && !$0.animating
@@ -363,14 +406,9 @@ extension SessionTests {
                 try await TestSession.run { session in
                     _ = try session.launch(
                         chrome,
-                        arguments: [
-                            "--ozone-platform=wayland",
-                            "--user-data-dir=\(scratch.appendingPathComponent("profile").path)",
-                            "--no-first-run", "--no-default-browser-check",
-                            "--disable-search-engine-choice-screen", "--password-store=basic",
-                            "--disable-background-networking", "--disable-component-update",
+                        arguments: Self.chromeArguments(profile: scratch) + [
                             "--app=data:text/html;base64,"
-                                + Data(Self.page.utf8).base64EncodedString(),
+                                + Data(Self.page.utf8).base64EncodedString()
                         ])
                     let mapped = try await session.awaitWindow(timeoutSeconds: 60) {
                         $0.title == "compat-chrome" && $0.focused && !$0.animating
@@ -593,14 +631,9 @@ extension SessionTests {
                     session in
                     _ = try session.launch(
                         chrome,
-                        arguments: [
-                            "--ozone-platform=wayland",
-                            "--user-data-dir=\(scratch.appendingPathComponent("profile").path)",
-                            "--no-first-run", "--no-default-browser-check",
-                            "--disable-search-engine-choice-screen", "--password-store=basic",
-                            "--disable-background-networking", "--disable-component-update",
+                        arguments: Self.chromeArguments(profile: scratch) + [
                             "--app=data:text/html;base64,"
-                                + Data(Self.page.utf8).base64EncodedString(),
+                                + Data(Self.page.utf8).base64EncodedString()
                         ])
                     try await Self.expectFollowsTheDesktop(
                         titled: "compat-chrome",

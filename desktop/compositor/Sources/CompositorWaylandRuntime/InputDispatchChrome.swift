@@ -171,10 +171,11 @@ extension InputDispatch {
     package func applyNamedCursor(_ name: String) {
         server.policy?.cursorApplyNamed(name)
         server.updateCursor()
+        model.pointerCursorSurface.shown = .named(name)
     }
 
     package func applyCursorIntent(_ intent: CursorIntent) {
-        guard intent != appliedCursorIntent else { return }
+        guard intent != model.pointerCursorSurface.shown else { return }
         switch intent {
         case .named(let name):
             applyNamedCursor(name)
@@ -182,11 +183,11 @@ extension InputDispatch {
             if cursorFromXwayland {
                 _ = xwaylandHost?.xwm?.applyCurrentCursor()
             } else {
-                _ = model.pointerCursorSurface.reapplyCurrent(from: graph.compositor)
+                model.pointerCursorSurface.showChoice(from: graph.compositor)
             }
             server.updateCursor()
+            model.pointerCursorSurface.shown = .client
         }
-        appliedCursorIntent = intent
     }
 
     // MARK: - interactive move/resize grab

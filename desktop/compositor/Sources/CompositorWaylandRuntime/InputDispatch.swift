@@ -97,7 +97,6 @@ final class InputDispatch {
     var pointerHit: HitResult?
     package var cursorFromXwayland = false
     package var cursorOverShellControl = false
-    package var appliedCursorIntent: CursorIntent?
     package var inputRouteDiagnosticsRemaining = 24
 
     package struct TouchGrab {

@@ -41,10 +41,6 @@ import WaylandServerDispatch
         self.wmBaseResource = wmBaseResource
     }
 
-    isolated deinit {
-        surface?.releaseXdgConstruction()
-    }
-
     /// Reserve before the first event of the role-specific configure sequence.
     @discardableResult
     func sendConfigure(initial: Bool, roleState: () -> XdgRoleConfigure) -> XdgConfigureSerial? {
@@ -230,7 +226,7 @@ extension XdgSurface: XdgSurfaceRequests {
                 message: "destroy the XDG role object before xdg_surface")
             return
         }
-        surface?.releaseXdgConstruction()
+        surface?.releaseRole(self)
         request.destroy()
     }
 
@@ -241,10 +237,14 @@ extension XdgSurface: XdgSurfaceRequests {
         guard let surface else { return }
         _ = id.create(
             owner: { handle -> XdgToplevel? in
-                guard !self.roleAssigned, surface.assignRole(self) else {
+                guard !self.roleAssigned else {
                     self.resource.postError(
                         .alreadyConstructed,
                         message: "xdg_surface already has a role")
+                    return nil
+                }
+                guard surface.identifyXdgSurface(self, as: .xdgToplevel) else {
+                    self.postWmError(.role, "wl_surface already has another role")
                     return nil
                 }
                 self.roleAssigned = true
@@ -284,10 +284,14 @@ extension XdgSurface: XdgSurfaceRequests {
         }
         _ = id.create(
             owner: { handle -> XdgPopup? in
-                guard !self.roleAssigned, surface.assignRole(self) else {
+                guard !self.roleAssigned else {
                     self.resource.postError(
                         .alreadyConstructed,
                         message: "xdg_surface already has a role")
+                    return nil
+                }
+                guard surface.identifyXdgSurface(self, as: .xdgPopup) else {
+                    self.postWmError(.role, "wl_surface already has another role")
                     return nil
                 }
                 self.roleAssigned = true

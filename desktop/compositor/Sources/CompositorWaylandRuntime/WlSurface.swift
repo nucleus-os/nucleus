@@ -292,32 +292,31 @@ import WaylandServerDispatch
 
     // MARK: role (xdg_surface / layer surface)
     //
-    // A surface takes at most one such role; once taken it cannot change (xdg's
-    // `role`/`already_constructed` invariants are enforced by the role factory).
-    // The role's protocol resource owns it.
-    weak var role: (any WlSurfaceRole)?
+    // A surface has one role object at a time, and the kind of role it first
+    // takes is its kind for life. Once the object is destroyed the surface may
+    // take that kind again: Chrome hides a window and shows it again this way.
+    // The role's protocol resource owns the object.
+    private(set) weak var role: (any WlSurfaceRole)?
     var xwaylandAssociation: XwaylandAssociation?
     private(set) var roleIdentity: SurfaceRoleIdentity?
-    private var hasXdgConstructionClaim = false
-    var hasRole: Bool { roleIdentity != nil }
 
-    /// Attach a configure-driving role. Returns false if one is already attached
-    /// (the caller raises the protocol's "already has a role" error).
-    @discardableResult
-    func assignRole(_ role: any WlSurfaceRole) -> Bool {
-        let identity: SurfaceRoleIdentity
-        switch role {
-        case is XdgSurface: identity = .xdg
-        case is ZwlrLayerSurface: identity = .layerShell
-        case is ExtSessionLockSurface: identity = .sessionLock
-        case is InputPopupSurfaceV2: identity = .inputPopup
-        case is XwaylandSurfaceRole: identity = .xwayland
-        default: return false
-        }
-        guard roleIdentity == nil else { return false }
+    /// Whether the surface can take a role of `identity` now: it has no role
+    /// object, and never had a role of another kind.
+    func canTakeRole(_ identity: SurfaceRoleIdentity) -> Bool {
+        role == nil && (roleIdentity == nil || roleIdentity == identity)
+    }
+
+    /// Give the surface `role`, of kind `identity`. The caller asked
+    /// `canTakeRole` before it created the object.
+    func takeRole(_ identity: SurfaceRoleIdentity, _ role: any WlSurfaceRole) {
+        precondition(canTakeRole(identity))
         roleIdentity = identity
         self.role = role
-        return true
+    }
+
+    /// `role`'s object is destroyed. The surface keeps its kind.
+    func releaseRole(_ role: any WlSurfaceRole) {
+        if self.role === role { self.role = nil }
     }
 
     func claimSubsurfaceRole() -> Bool {
@@ -353,21 +352,25 @@ import WaylandServerDispatch
     /// asks for an xdg_surface.
     var hasBufferAttachedOrCommitted: Bool { hasCurrentBuffer || pending.buffer != nil }
 
-    func claimXdgConstruction() -> Bool {
-        guard !hasXdgConstructionClaim, roleIdentity == nil, !hasBufferAttachedOrCommitted
+    /// Whether an xdg_surface can be made for the surface, as a toplevel or a
+    /// popup: which one is not known until its role object is.
+    var canTakeXdgSurface: Bool {
+        canTakeRole(.xdgToplevel) || canTakeRole(.xdgPopup)
+    }
+
+    /// The surface has an xdg_surface, which has no role object yet.
+    func takeXdgSurface(_ xdgSurface: XdgSurface) {
+        precondition(canTakeXdgSurface)
+        role = xdgSurface
+    }
+
+    /// The surface's xdg_surface becomes a toplevel or a popup. Returns false
+    /// for a surface that was the other.
+    func identifyXdgSurface(_ xdgSurface: XdgSurface, as identity: SurfaceRoleIdentity) -> Bool {
+        guard role === xdgSurface, roleIdentity == nil || roleIdentity == identity
         else { return false }
-        hasXdgConstructionClaim = true
+        roleIdentity = identity
         return true
-    }
-
-    func releaseXdgConstruction() {
-        hasXdgConstructionClaim = false
-        if roleIdentity == nil { role = nil }
-    }
-
-    func bindXdgConstructionRole(_ role: XdgSurface) {
-        guard hasXdgConstructionClaim, roleIdentity == nil else { return }
-        self.role = role
     }
 
     init(

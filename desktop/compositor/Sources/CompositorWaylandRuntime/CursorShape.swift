@@ -12,7 +12,9 @@ import WaylandServerDispatch
 /// the router turns into the protocol's invalid_shape error.
 @MainActor
 protocol CursorShapeDelegate: AnyObject {
-    func applyCursorShape(_ shape: WpCursorShapeDeviceV1Shape) -> Bool
+    func applyCursorShape(
+        _ shape: WpCursorShapeDeviceV1Shape, for client: WaylandClientID?
+    ) -> Bool
 }
 
 @MainActor
@@ -95,7 +97,7 @@ extension CursorShapeDevice: WpCursorShapeDeviceV1Requests {
         shape: WpCursorShapeDeviceV1Shape
     ) {
         guard authorizationSource?.authorizesCursor(serial: serial) == true else { return }
-        let ok = manager.delegate?.applyCursorShape(shape) ?? false
+        let ok = manager.delegate?.applyCursorShape(shape, for: resource.clientID) ?? false
         if !ok {
             request.postError(.invalidShape, message: "unknown cursor shape")
         }

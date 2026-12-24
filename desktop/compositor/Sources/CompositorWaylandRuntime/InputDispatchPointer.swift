@@ -84,16 +84,16 @@ extension InputDispatch {
         // Cursor-image swap on an xwayland<->client transition (device crossing).
         if decision.shouldApplyXwaylandCursor {
             cursorFromXwayland = xwaylandHost?.xwm?.applyCurrentCursor() ?? false
-            appliedCursorIntent = cursorFromXwayland ? .client : nil
+            model.pointerCursorSurface.shown = cursorFromXwayland ? .client : nil
         } else if decision.shouldRestoreDefaultCursor {
-            // Pointer focus left the client: drop its set_cursor binding so its later
-            // surface commits no longer control the cursor, then restore the default.
-            model.pointerCursorSurface.clear()
-            server.policy?.cursorApplyDefault()
-            server.updateCursor()
             cursorFromXwayland = false
-            appliedCursorIntent = .named("default")
+            model.pointerCursorSurface.shown = nil
         }
+        model.pointerCursorSurface.pointerIsOver(
+            decision.target.surfaceID.flatMap {
+                graph.compositor.surface(id: UInt32(truncatingIfNeeded: $0))?
+                    .protocolResource?.clientID
+            })
         pointerFocusWasXwayland = decision.rememberPointerXwayland
 
         // Compositor-policy cursor/chrome hints are suppressed while locked.
@@ -108,7 +108,7 @@ extension InputDispatch {
             applyCursorIntent(
                 resolveCursorIntent(
                     resizeName: resizeName,
-                    clientOwnsCursor: model.pointerCursorSurface.surfaceId != 0
+                    clientOwnsCursor: model.pointerCursorSurface.choice != .none
                         || cursorFromXwayland,
                     shellControl: false))
             updateChromeButtonVisual(

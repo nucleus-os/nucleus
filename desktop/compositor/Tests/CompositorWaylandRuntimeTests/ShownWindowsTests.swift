@@ -212,4 +212,62 @@ import WaylandTestSupport
         stage.present(stage.submit([(window, 300, 1)]))
         #expect(stage.pointerEvents() == [leave])
     }
+
+    /// The cursors asked for by name, in order.
+    @MainActor
+    private final class CursorPolicy: CompositorPolicy {
+        var names: [String] = []
+
+        func cursorApplyDefault() { names.append("default") }
+        func cursorApplyNamed(_ name: String) { names.append(name) }
+        func gestureOutputWillRemove(_: DisplayID) {}
+        func dispatchKeybind(keycode _: UInt32, modifiers _: UInt64, pressed _: Bool)
+            -> KeybindOutcome
+        { KeybindOutcome(kind: .pass, action: 0, value: 0) }
+        func dispatchGesture(_: NormalizedGestureEvent, target _: GesturePolicyTarget?)
+            -> GesturePolicyOutcome
+        { .client }
+        func cancelActiveGesture() {}
+        func acceptedShellAction(action _: UInt8, configurationIndex _: UInt32, value _: UInt32) {}
+        func showWindowMenu(
+            windowID _: UInt64, x _: Double, y _: Double, capabilities _: UInt32
+        ) {}
+    }
+
+    /// A client's cursor holds while the pointer is over it, and goes with
+    /// the window it was chosen over.
+    @Test func aClientsCursorGoesWithItsWindow() throws {
+        let stage = try Stage()
+        let policy = CursorPolicy()
+        stage.graph.server.policy = policy
+        let window = try stage.map(at: 0)
+        stage.present(stage.submit([(window, 0, 1)]))
+        stage.input.cursorX = 50
+        stage.input.cursorY = 50
+        stage.input.retargetPointer()
+        let client = try #require(
+            stage.runtime.compositor.surface(id: window.surfaceObjectId)?.protocolResource?
+                .clientID)
+        #expect(stage.runtime.windowDriver.applyCursorShape(.grabbing, for: client))
+        stage.input.retargetPointer()
+        #expect(policy.names.last == "grabbing", "the pointer is still over its client")
+        window.mapped = false
+        stage.input.retargetPointer()
+        #expect(policy.names.last == "default")
+    }
+
+    /// A press on a titlebar takes hold of the window; the hand goes with it.
+    @Test func theHandGoesWhenAMoveEnds() throws {
+        let stage = try Stage()
+        let policy = CursorPolicy()
+        stage.graph.server.policy = policy
+        let window = try stage.map(at: 0)
+        stage.present(stage.submit([(window, 0, 1)]))
+        stage.input.cursorX = 300
+        stage.input.cursorY = 50
+        stage.input.retargetPointer()
+        stage.input.applyNamedCursor("grabbing")
+        stage.input.finishInteractiveGrab(timeMsec: 1)
+        #expect(policy.names.last == "default")
+    }
 }

@@ -4,7 +4,8 @@ import NucleusGraphics
 /// `wl_surface` role.
 enum SurfaceRoleIdentity: Equatable {
     case subsurface
-    case xdg
+    case xdgToplevel
+    case xdgPopup
     case layerShell
     case sessionLock
     case cursor

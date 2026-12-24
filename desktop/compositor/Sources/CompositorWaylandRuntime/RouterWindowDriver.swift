@@ -995,8 +995,11 @@ extension RouterWindowDriver: CursorShapeDelegate {
     /// theme pixels into the cursor model), then show it on the outputs under the
     /// pointer. Returns false only for an out-of-range shape, which the router reports
     /// as `invalid_shape`.
-    func applyCursorShape(_ shape: WpCursorShapeDeviceV1Shape) -> Bool {
+    func applyCursorShape(
+        _ shape: WpCursorShapeDeviceV1Shape, for client: WaylandClientID?
+    ) -> Bool {
         guard let name = cursorShapeName(shape) else { return false }
+        model.pointerCursorSurface.choose(.shape(name), by: client)
         server.policy?.cursorApplyNamed(name)
         server.updateCursor()
         return true

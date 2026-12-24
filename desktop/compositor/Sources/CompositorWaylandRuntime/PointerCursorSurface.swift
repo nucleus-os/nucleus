@@ -7,22 +7,40 @@
 // SHM cursor buffers are copied directly. Imported dmabuf cursor buffers are read back
 // through the renderer's registered-texture seam.
 //
-// The binding is tied to pointer focus: the focused client owns the cursor, so when
-// focus leaves (InputDispatch restores the default), the binding is cleared and later
-// commits from the now-unfocused surface no longer touch the cursor.
+// A client's choice, whether a surface, a named shape or no cursor, holds while the
+// pointer is over that client. Once it is over anything else InputDispatch drops the
+// choice and resolves the cursor again, so nothing a client left behind stays, and
+// later commits to its cursor surface no longer touch the cursor.
 
 import Glibc
 internal import CompositorServer
 import WaylandServer
 import WaylandServerDispatch
 
-/// The current client cursor-surface binding (the focused client's `set_cursor`).
+/// The cursor the client under the pointer chose, and which cursor shows.
 /// Main-actor: set/read on the single compositor thread.
 @MainActor
 final class PointerCursorSurface {
+    /// What a client chose for its cursor.
+    enum Choice: Equatable {
+        case none
+        case hidden
+        case shape(String)
+        case surface(UInt32)
+    }
+
     private let server: NucleusCompositorServer
+    private(set) var choice = Choice.none
+    /// The client that chose.
+    private(set) var client: WaylandClientID?
+    /// The cursor that shows. Whatever changes the cursor records it here: a
+    /// resolved cursor equal to it is not applied again.
+    var shown: CursorIntent?
     /// The wire id of the surface acting as the cursor, or 0 when none is bound.
-    private(set) var surfaceId: UInt32 = 0
+    var surfaceId: UInt32 {
+        if case .surface(let id) = choice { return id }
+        return 0
+    }
     private(set) var hotspotX: Int32 = 0
     private(set) var hotspotY: Int32 = 0
     /// The read whose pixels become the cursor; an answer to any other is
@@ -33,18 +51,43 @@ final class PointerCursorSurface {
         self.server = server
     }
 
-    func bind(surfaceId: UInt32, hotspotX: Int32, hotspotY: Int32) {
-        cancelPendingRead()
-        self.surfaceId = surfaceId
+    func bind(
+        surfaceId: UInt32, hotspotX: Int32, hotspotY: Int32, client: WaylandClientID? = nil
+    ) {
+        choose(.surface(surfaceId), by: client)
         self.hotspotX = hotspotX
         self.hotspotY = hotspotY
     }
 
-    /// Clear the binding (nil surface, or focus left the client). Does not itself change
-    /// the cursor image — the caller applies the default/hidden cursor.
+    /// `client` chose its cursor and the caller shows it.
+    func choose(_ choice: Choice, by client: WaylandClientID?) {
+        cancelPendingRead()
+        self.choice = choice
+        self.client = client
+        shown = .client
+    }
+
+    /// Drop the client's choice. Does not itself change the cursor image: the
+    /// caller resolves the cursor again.
     func clear() {
         cancelPendingRead()
-        surfaceId = 0
+        choice = .none
+        client = nil
+    }
+
+    /// The pointer is over `client`, or over none. Another's choice is over.
+    func pointerIsOver(_ client: WaylandClientID?) {
+        if choice != .none, client == nil || client != self.client { clear() }
+    }
+
+    /// Show the client's choice again.
+    func showChoice(from compositor: WlCompositor) {
+        switch choice {
+        case .none: break
+        case .hidden: server.cursor.hide()
+        case .shape(let name): server.policy?.cursorApplyNamed(name)
+        case .surface: reapplyCurrent(from: compositor)
+        }
     }
 
     func unbind(surfaceID: UInt32) {

@@ -312,7 +312,9 @@ extension WaylandProtocolConformanceTests {
         var parentID: WlSurfaceID?
         var childID: WlSurfaceID?
 
-        func applyCursorShape(_ shape: WpCursorShapeDeviceV1Shape) -> Bool {
+        func applyCursorShape(
+            _ shape: WpCursorShapeDeviceV1Shape, for client: WaylandClientID?
+        ) -> Bool {
             guard cursorShapeName(shape) != nil else { return false }
             applied.append(shape.rawValue)
             return true

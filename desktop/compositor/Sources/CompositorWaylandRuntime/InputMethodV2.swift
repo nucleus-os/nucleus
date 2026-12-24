@@ -213,7 +213,7 @@ extension TextInputSeat: ZwpInputMethodManagerV2Requests {
             surfaceResource.clientID == id.clientID,
             let surface = surfaceResource.owner(as: WlSurface.self)
         else { return }
-        guard !surface.hasRole else {
+        guard surface.canTakeRole(.inputPopup) else {
             request.postError(.role, message: "input popup surface already has a role")
             return
         }
@@ -225,7 +225,7 @@ extension TextInputSeat: ZwpInputMethodManagerV2Requests {
                     surface: surface)
             },
             installed: { popup in
-                precondition(surface.assignRole(popup))
+                surface.takeRole(.inputPopup, popup)
                 self.popupSurfaces.append(popup)
                 if self.isActive, let rectangle = self.cursorRectangle {
                     popup.send(rectangle)
@@ -384,6 +384,7 @@ final class InputPopupSurfaceV2: ZwpInputPopupSurfaceV2Requests,
     }
 
     func destroy(_ request: WaylandRequest<ZwpInputPopupSurfaceV2Server>) {
+        surface?.releaseRole(self)
         request.destroy()
     }
 

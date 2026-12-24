@@ -153,7 +153,7 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
         // second locker must not be able to create lock surfaces.
         guard !inert else { return }
         let output = outputRes.output
-        guard !surface.hasRole else {
+        guard surface.canTakeRole(.sessionLock) else {
             request.postError(.role, message: "surface already has a role")  // role
             return
         }
@@ -183,7 +183,7 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
                 if let output {
                     self.lockedOutputs.insert(ObjectIdentifier(output))
                 }
-                precondition(surface.assignRole(lockSurface))
+                surface.takeRole(.sessionLock, lockSurface)
                 lockSurface.sendConfigure()
             })
     }
@@ -319,6 +319,11 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
 }
 
 extension ExtSessionLockSurface: ExtSessionLockSurfaceV1Requests {
+    func destroy(_ request: WaylandRequest<ExtSessionLockSurfaceV1Server>) {
+        surface?.releaseRole(self)
+        request.destroy()
+    }
+
     // ack_configure(serial)
     func ackConfigure(_ request: WaylandRequest<ExtSessionLockSurfaceV1Server>, serial: UInt32) {
         guard !outputGone else { return }

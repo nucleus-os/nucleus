@@ -52,6 +52,7 @@ extension InputDispatch {
         if old == 0 { return }
         server.policy?.cancelActiveGesture()
         seatFocus.clearPointerFocus()
+        model.pointerCursorSurface.clear()
         seatDelivery.pointerLeave(surfaceID: old)
     }
 

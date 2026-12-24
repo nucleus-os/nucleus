@@ -571,7 +571,7 @@ import WaylandServerDispatch
             let manager
         else { return }
         guard let surfaceObject = surface?.owner(as: WlSurface.self) else {
-            manager.inputState.hideCursor()
+            manager.inputState.hideCursor(for: resource.clientID)
             return
         }
         guard surface?.clientID == resource.clientID else { return }

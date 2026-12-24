@@ -22,7 +22,7 @@ extension XwaylandShellManager: XwaylandShellV1Requests {
         surface: WaylandBorrowedObject<WlSurfaceServer>
     ) {
         guard let surface = surface.owner(as: WlSurface.self) else { return }
-        guard !surface.hasRole else {
+        guard surface.canTakeRole(.xwayland) else {
             request.postError(.role, message: "surface already has a role")
             return
         }
@@ -32,7 +32,7 @@ extension XwaylandShellManager: XwaylandShellV1Requests {
                     resource: handle, surface: surface, manager: self)
             },
             installed: { role in
-                precondition(surface.assignRole(role))
+                surface.takeRole(.xwayland, role)
             })
     }
 }
@@ -89,6 +89,11 @@ extension XwaylandShellManager: XwaylandShellV1Requests {
 }
 
 extension XwaylandSurfaceRole: XwaylandSurfaceV1Requests {
+    func destroy(_ request: WaylandRequest<XwaylandSurfaceV1Server>) {
+        surface?.releaseRole(self)
+        request.destroy()
+    }
+
     // set_serial(serial_lo, serial_hi): double-buffered, latched on commit.
     func setSerial(
         _ request: WaylandRequest<XwaylandSurfaceV1Server>, serial_lo lo: UInt32,

@@ -80,7 +80,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
             return
         }
         let ns = namespacePtr
-        guard !surface.hasRole else {
+        guard surface.canTakeRole(.layerShell) else {
             request.postError(.role, message: "surface already has a role")
             return
         }
@@ -96,7 +96,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
                     namespace: ns)
             },
             installed: { layerSurface in
-                precondition(surface.assignRole(layerSurface))
+                surface.takeRole(.layerShell, layerSurface)
             })
     }
 }
@@ -435,6 +435,11 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
 // MARK: requests
 
 extension ZwlrLayerSurface: ZwlrLayerSurfaceV1Requests {
+    func destroy(_ request: WaylandRequest<ZwlrLayerSurfaceV1Server>) {
+        surface?.releaseRole(self)
+        request.destroy()
+    }
+
     func setSize(
         _ request: WaylandRequest<ZwlrLayerSurfaceV1Server>, width w: UInt32, height h: UInt32
     ) {

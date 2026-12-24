@@ -157,15 +157,16 @@ package final class RouterHost {
 extension RouterModel {
     func pressedKeys() -> [UInt32] { server.inputControl?.currentPressedEvdevKeys() ?? [] }
 
-    func hideCursor() {
-        pointerCursorSurface.clear()
+    func hideCursor(for client: WaylandClientID?) {
+        pointerCursorSurface.choose(.hidden, by: client)
         server.cursor.hide()
         server.updateCursor()
     }
 
     func showCursor(_ surface: WlSurface, hotspotX: Int32, hotspotY: Int32) {
         pointerCursorSurface.bind(
-            surfaceId: surface.objectId, hotspotX: hotspotX, hotspotY: hotspotY)
+            surfaceId: surface.objectId, hotspotX: hotspotX, hotspotY: hotspotY,
+            client: surface.protocolResource?.clientID)
         // A client can commit the buffer before it sets the cursor.
         pointerCursorSurface.applyCommittedImage(surface)
         server.updateCursor()

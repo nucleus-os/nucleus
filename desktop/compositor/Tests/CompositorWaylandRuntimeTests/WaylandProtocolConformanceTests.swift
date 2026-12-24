@@ -913,6 +913,72 @@ struct WaylandProtocolConformanceTests {
         #expect(error.code == 4)
     }
 
+    /// Chrome hides a window by destroying its xdg objects and shows it again
+    /// on the same wl_surface, which may only be a toplevel from then on.
+    @Test func aSurfaceTakesItsRoleAgainAndNoOther() throws {
+        let router = try #require(NucleusWaylandRouter())
+        graph.compositor().register(in: router)
+        XdgShell(display: router.display).register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        let globals = client.globals()
+        let (compositorID, wmBaseID, surfaceID): (UInt32, UInt32, UInt32) = (3, 4, 5)
+        var request = WireBuilder()
+        try bind(&request, "wl_compositor", compositorID, globals)
+        try bind(&request, "xdg_wm_base", wmBaseID, globals)
+        request.request(object: compositorID, opcode: WlCompositorRequestOpcode.createSurface) {
+            $0.newId(surfaceID)
+        }
+        func getXdgSurface(_ id: UInt32) {
+            request.request(object: wmBaseID, opcode: XdgWmBaseRequestOpcode.getXdgSurface) {
+                $0.newId(id)
+                $0.object(surfaceID)
+            }
+        }
+        for xdgSurface: UInt32 in [6, 8] {
+            getXdgSurface(xdgSurface)
+            request.request(object: xdgSurface, opcode: XdgSurfaceRequestOpcode.getToplevel) {
+                $0.newId(xdgSurface + 1)
+            }
+            request.request(object: surfaceID, opcode: WlSurfaceRequestOpcode.commit) { _ in }
+            #expect(client.send(request))
+            client.pump()
+            let events = client.drainEvents()
+            #expect(WireError.first(events) == nil)
+            #expect(events.contains { $0.objectId == xdgSurface && $0.opcode == 0 })
+            request = WireBuilder()
+            request.request(object: xdgSurface + 1, opcode: XdgToplevelRequestOpcode.destroy) {
+                _ in
+            }
+            request.request(object: xdgSurface, opcode: XdgSurfaceRequestOpcode.destroy) { _ in }
+        }
+
+        let (positioner, popup): (UInt32, UInt32) = (10, 12)
+        request.request(object: wmBaseID, opcode: XdgWmBaseRequestOpcode.createPositioner) {
+            $0.newId(positioner)
+        }
+        request.request(object: positioner, opcode: XdgPositionerRequestOpcode.setSize) {
+            $0.int(10)
+            $0.int(10)
+        }
+        request.request(object: positioner, opcode: XdgPositionerRequestOpcode.setAnchorRect) {
+            $0.int(0)
+            $0.int(0)
+            $0.int(10)
+            $0.int(10)
+        }
+        getXdgSurface(11)
+        request.request(object: 11, opcode: XdgSurfaceRequestOpcode.getPopup) {
+            $0.newId(popup)
+            $0.object(0)
+            $0.object(positioner)
+        }
+        #expect(client.send(request))
+        client.pump()
+        let error = try #require(WireError.first(client.drainEvents()))
+        #expect(error.objectID == wmBaseID)
+        #expect(error.code == 0)
+    }
+
     @Test func xdgToplevelRejectsSelfParent() throws {
         let router = try #require(NucleusWaylandRouter())
         graph.compositor().register(in: router)
