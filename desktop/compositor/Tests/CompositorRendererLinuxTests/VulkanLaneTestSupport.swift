@@ -152,7 +152,7 @@ func withRequiredVulkanGraphite<Result>(
                 base: VK.loadBaseDispatch(),
                 applicationName: applicationName,
                 contract: contract,
-                enableValidation: RenderDocCapture.enabled
+                enableValidation: VulkanFrameCapture.enabled
             )
         else {
             throw VulkanLaneTestFailure.instance(presentation)

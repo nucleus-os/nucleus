@@ -140,7 +140,7 @@ import TextBackend
                     content: resolver)
                 let variant = padding == 0 ? "direct" : "textured"
                 let name = "paint-\(pixelSide)-\(variant)"
-                return try RenderDocCapture.record(name, device: device) {
+                return try VulkanFrameCapture.record(name, device: device) {
                     let result = try unsafe requireValue(
                         driver.render(frame, into: surface, resolver: resolver) { recording, _ in
                             unsafe context.submitAsync(recording, serial)
@@ -152,7 +152,7 @@ import TextBackend
                     let pixels = try requireValue(
                         unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
                         "no readback")
-                    try RenderDocCapture.save(
+                    try VulkanFrameCapture.save(
                         name, shown: pixels, repair: frame.damage.repair,
                         written: result.encoded.written)
                     return (

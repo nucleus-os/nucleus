@@ -49,7 +49,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	var shareWithRun bool
 	var outputs []string
 	var asJSON, debug, interruptDesktop, trace, changed, downstream bool
-	var since, renderDoc string
+	var since, renderDoc, nsight string
 	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
 	switch mode {
 	case modeBuild:
@@ -172,6 +172,12 @@ func resolveCommand(mode mode) *cobra.Command {
 				return err
 			}
 		}
+		if cmd.Flags().Changed("nsight") {
+			options.Test.Nsight, err = testlane.NewNsightCapture(options.Workspace, nsight, patterns, options.Test)
+			if err != nil {
+				return err
+			}
+		}
 		if changed {
 			// The modules build as any build does; only the lanes take the
 			// test selection.
@@ -263,7 +269,8 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.IntVar(&options.Test.Repetitions, "repeat", 0, "Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter")
 		flags.BoolVar(&trace, "trace", false, "Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs")
 		flags.StringVar(&renderDoc, "renderdoc", "", "Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .nucleus/renderdoc using this unpacked RenderDoc directory")
-		command.MarkFlagsMutuallyExclusive("renderdoc", "trace")
+		flags.StringVar(&nsight, "nsight", "", "Capture one named Vulkan frame under .nucleus/nsight with ngfx-capture on PATH and one gpu-headless.linux-x86_64 --filter")
+		command.MarkFlagsMutuallyExclusive("renderdoc", "nsight", "trace")
 	}
 	return command
 }

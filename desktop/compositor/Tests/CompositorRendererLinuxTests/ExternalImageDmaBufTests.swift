@@ -172,7 +172,7 @@ private final class CopyLog {
     /// are no more transparent for it.
     @Test func gpuDRM_aBufferWithoutAlphaCoversWhatIsBehindIt() throws {
         let node = try NodeCore(
-            applicationName: "OpaqueFormatTests", enableValidation: RenderDocCapture.enabled)
+            applicationName: "OpaqueFormatTests", enableValidation: VulkanFrameCapture.enabled)
         let scene = node.scene
         let core = node.core
         defer { withExtendedLifetime(node) {} }
@@ -197,7 +197,7 @@ private final class CopyLog {
         var green = nucleus.skia.Color()
         green.g = 1
         green.a = 0.5
-        let ready = try RenderDocCapture.record(
+        let ready = try VulkanFrameCapture.record(
             "client-argb", device: core.gpu.device,
             target: ("Client backing", clientBuffer.imageHandle)
         ) {
@@ -251,7 +251,7 @@ private final class CopyLog {
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
             kind: .clientBackingStore)
-        let image = try RenderDocCapture.record(
+        let image = try VulkanFrameCapture.record(
             "opaque-xrgb", device: core.gpu.device,
             target: ("Composition target", outputBuffer.imageHandle)
         ) {

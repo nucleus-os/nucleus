@@ -363,6 +363,49 @@ They do not identify a specific driver lock or NVML operation. Repeat
 the opening with automatic clocks, holding blur footprint and image
 keys fixed. Attribute any remaining waits separately.
 
+### Nsight Graphics captures
+
+Use the Linux x64 Nsight Graphics host directory containing
+`ngfx-capture` on `PATH`. Select the display GPU's render node with
+`NUCLEUS_TEST_DRM_RENDER_NODE`. Capture one named frame per invocation.
+The [fixture](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VulkanFrameCapture.swift)
+marks the start and end explicitly because offscreen rendering has no
+swapchain present. Collider runs the complete filtered test first.
+The launcher then runs it serially with Vulkan validation, terminates
+it when the capture closes and leaves a `.ngfx-capture` under
+`.nucleus/nsight`. Keep the files local. Use a separate invocation
+for RenderDoc or Perfetto.
+
+```sh
+for frame in backdrop-full-2 backdrop-cold-5
+do
+    collider test gpu-headless.linux-x86_64 --filter gpuHeadless_fractionalBackdropScratchPreservesPixels --nsight "$frame"
+done
+collider test gpu-headless.linux-x86_64 --filter RepairPixelTests --nsight repair-composed-9-partial
+```
+
+Open the captures offline in Nsight Graphics. With the native
+`ngfx-mcp` server, use `graphics_debugging_replay.open_capture`,
+`get_event_info`, `get_event_details` and `get_shaders`. Walk the
+submitted commands under each queue submission. Compare render areas
+and shader hashes across files. Handles and event indices are local
+to one capture. Close each file before opening the next.
+
+On the RTX 4090 with Nsight Graphics 2026.4.1 the full-copy and cold
+captures of the middle fractional position each submitted once and
+recorded 13 render passes and 14 draws. The render areas and all eight
+vertex and eight fragment shader hashes matched. The cold path removed
+both image copies and reduced pipeline barrier commands from 15 to 13.
+The two blur stages at 352 × 16 and the two at 199 × 20 remained.
+
+For `repair-composed-9-partial`, count the first submission alone.
+Nsight and RenderDoc agreed on 17 render passes, 29 draws, 18 barrier
+commands and no image-to-image copies. The two later submissions each
+convert and read back one output. The [fixture's wait loop](../../desktop/compositor/Tests/CompositorRendererLinuxTests/GraphiteAsyncTestSupport.swift)
+polls completion before readback. Exclude that polling when reasoning
+about compositor scheduling. Use the physical display and a separate
+profiling run to attribute cost.
+
 ### RenderDoc captures
 
 Use RenderDoc to inspect Vulkan commands and replay pixels. Keep the
