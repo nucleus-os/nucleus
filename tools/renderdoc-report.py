@@ -14,6 +14,7 @@ def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="Collider's capture directory")
     parser.add_argument("--passes", action="store_true", help="show each render area and scissor")
+    parser.add_argument("--history", action="store_true", help="probe target writes inside and between repair rectangles")
     parser.add_argument("--baseline", type=Path, help="require identical readbacks to this run")
     args = parser.parse_args()
     for key in ("RENDERDOC", "NUCLEUS_TEST_DRM_RENDER_NODE"):
@@ -33,6 +34,8 @@ def run():
                    VK_LOADER_DEVICE_ID_FILTER=gpu, NUCLEUS_REPLAY=str(args.directory.resolve()))
         if args.passes:
             env["NUCLEUS_REPLAY_PASSES"] = "1"
+        if args.history:
+            env["NUCLEUS_REPLAY_HISTORY"] = "1"
         if args.baseline:
             env["NUCLEUS_REPLAY_BASELINE"] = str(args.baseline.resolve())
         result = subprocess.run(["xvfb-run", "-a", "timeout", "180", str(root / "bin/qrenderdoc"),
@@ -65,22 +68,58 @@ def describe_passes(work):
         if c.name == "vkCmdBeginRenderPass":
             area = rect(c.FindChild("RenderPassBegin").FindChild("renderArea"))
             scissors = []
-            draws = 0
+            instances = []
         elif c.name == "vkCmdSetScissor":
             boxes = c.FindChild("pScissors")
             scissors.extend(rect(boxes.GetChild(i)) for i in range(boxes.NumChildren()))
         elif c.name in ("vkCmdDraw", "vkCmdDrawIndexed"):
-            draws += 1
+            instances.append(c.FindChild("instanceCount").AsInt())
         elif c.name == "vkCmdEndRenderPass":
-            print(f"  {area}  draws {draws}  scissors {' '.join(scissors)}")
+            print(f"  {area}  draws {len(instances)}  instances {instances}  scissors {' '.join(scissors)}")
 
 
-def check_damage(controller, texture, last, written, width, height):
+def contains(boxes, x, y):
+    return any(left <= x < left + w and top <= y < top + h for left, top, w, h in boxes)
+
+
+def check_history(controller, target, last, written):
+    """Probe the shown target, including writes that restore the original value."""
+    import renderdoc as rd
+
+    # Partition the bounding box at every edge. Each resulting cell is
+    # entirely inside or outside. Bound expensive gap queries by cell area.
+    xs = sorted({edge for x, y, w, h in written for edge in (x, x + w)})
+    ys = sorted({edge for x, y, w, h in written for edge in (y, y + h)})
+    gaps = sorted(((r - l) * (b - t), (l + r) // 2, (t + b) // 2)
+                  for l, r in zip(xs, xs[1:]) for t, b in zip(ys, ys[1:])
+                  if not contains(written, l, t))
+
+    def writes(x, y):
+        history = controller.PixelHistory(target, x, y, rd.Subresource(), rd.CompType.Typeless)
+        return [p.eventId for p in history if p.eventId <= last and p.Passed()]
+
+    controller.SetFrameEvent(last, True)
+    for left, top, w, h in written:
+        x, y = left + w // 2, top + h // 2
+        events = writes(x, y)
+        print(f"  target ({x}, {y}) passing events {events}")
+        if not events:
+            raise ValueError(f"no pixel history at write rectangle center ({x}, {y})")
+    probes = gaps[-16:]
+    for _, x, y in probes:
+        events = writes(x, y)
+        if events:
+            raise ValueError(f"target ({x}, {y}) outside write region has passing events {events}")
+    print(f"  no passing events at {len(probes)} sampled gaps")
+
+
+def check_damage(controller, texture, last, written, width, height, copy=None):
     """Compare only visible BGRA8 texels, ignoring padding in Graphite's scratch images."""
     import renderdoc as rd
 
     if texture.format.Name() != "B8G8R8A8_UNORM" or width > texture.width or height > texture.height:
-        raise ValueError("expected a BGRA8 repair target")
+        raise ValueError(f"expected a BGRA8 repair target, got {texture.format.Name()} "
+                         f"{texture.width}x{texture.height}")
 
     def image(event):
         controller.SetFrameEvent(event, True)
@@ -91,11 +130,27 @@ def check_damage(controller, texture, last, written, width, height):
     for y in range(height):
         for x in range(width):
             i = (y * texture.width + x) * 4
+            if copy is not None:
+                j = (y * width + x) * 4
+                b, g, r, a = after[i:i + 4]
+                if copy[j:j + 4] != bytes((r, g, b, a)):
+                    raise ValueError(f"cursor-free copy differs from retained scene at ({x}, {y})")
             if before[i:i + 4] != after[i:i + 4]:
-                if not any(left <= x < left + w and top <= y < top + h for left, top, w, h in written):
+                if not contains(written, x, y):
                     raise ValueError(f"pixel ({x}, {y}) changed outside the planned write region")
                 changed += 1
     return changed
+
+
+def sampled_target(controller, events, targets, source, before):
+    import renderdoc as rd
+
+    draw = next(e for e in reversed(events) if e.eventId < before
+                and e.flags & rd.ActionFlags.Drawcall and e.outputs[0] == source)
+    controller.SetFrameEvent(draw.eventId, True)
+    inputs = controller.GetPipelineState().GetReadOnlyResources(rd.ShaderStage.Pixel)
+    target, = {d.descriptor.resource for d in inputs if d.descriptor.resource in targets}
+    return target
 
 
 def readback(controller, textures, chunks, events, targets, a):
@@ -105,11 +160,7 @@ def readback(controller, textures, chunks, events, targets, a):
     # full-size attachment can be a cursor-free copy of the scene.
     source = a.copySource
     if source not in targets:
-        draw = next(e for e in reversed(events) if e.eventId < a.eventId
-                    and e.flags & rd.ActionFlags.Drawcall and e.outputs[0] == source)
-        controller.SetFrameEvent(draw.eventId, True)
-        inputs = controller.GetPipelineState().GetReadOnlyResources(rd.ShaderStage.Pixel)
-        source, = {d.descriptor.resource for d in inputs if d.descriptor.resource in targets}
+        source = sampled_target(controller, events, targets, source, a.eventId)
 
     # Read at this event: the two copies can share one padded image.
     controller.SetFrameEvent(a.eventId, True)
@@ -191,10 +242,19 @@ def analyze(controller, name):
           f" {len(intermediate):6} {sum(textures[t].byteSize for t in intermediate):10}")
     if "NUCLEUS_REPLAY_PASSES" in os.environ:
         describe_passes(work)
+    last = max(a.eventId for a in events if a.events and a.events[-1].chunkIndex < stop)
+    if len(outputs) == 2:
+        # Follow the cursor-free copy to the retained scene.
+        # Its repair applies even when a fresh display image needs a full draw.
+        scene = sampled_target(controller, events, targets, output_ids[1], reads[0].eventId)
+        changed = check_damage(controller, textures[scene], last, meta["repair"], *shown_size,
+                               copy=outputs[1])
+        print(f"  {changed} retained scene pixels changed, all inside the scene repair")
     if "written" in meta:
-        last = max(a.eventId for a in events if a.events and a.events[-1].chunkIndex < stop)
         changed = check_damage(controller, textures[output_ids[0]], last, meta["written"], *shown_size)
         print(f"  {changed} target pixels changed, all inside {len(meta['written'])} write rectangles")
+        if "NUCLEUS_REPLAY_HISTORY" in os.environ:
+            check_history(controller, output_ids[0], last, meta["written"])
     return outputs
 
 
