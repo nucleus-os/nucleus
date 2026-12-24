@@ -2,7 +2,7 @@
 
 Status: active. Phase 1 has a baseline and role replay. Phase 2 has
 separate tested and qualified records. Phase 3 combines the Mac check
-and products on one runner. Hosted validation is open.
+and products on one runner. Hosted validation of check isolation is open.
 
 ## Goal
 
@@ -127,12 +127,18 @@ Implement the following together.
    and the publication contract together. Verify existing signed records
    remain readable.
 
+[Warm verification](https://github.com/nucleus-os/nucleus/actions/runs/51679911291)
+published a tested record for four platforms and withheld macOS after a
+failed role check. [Explicit qualification](https://github.com/nucleus-os/nucleus/actions/runs/51681636349)
+needed zero fresh comparisons and recorded exactly those four targets.
+The missing Mac result could not enter the qualification.
+
 **Gate.** Record the decision in CI architecture. Exercise a warm candidate
 requiring zero comparisons, a missing record, mismatched bytes, a lost
 runner, retry, expired inputs and a newer push during qualification. Prove
 that no route to delivery bypasses the
-[release requirements](ci-architecture.md#release-qualification). Until
-this gate passes, retain push reproduction.
+[release requirements](ci-architecture.md#release-qualification). Keep exercising qualification
+independently of ordinary pushes.
 
 ## Phase 3 — Run the shared contract on macOS
 
