@@ -1,5 +1,6 @@
 #include <nucleus/text/TextRegistry.hpp>
 
+#include <include/core/SkBBHFactory.h>
 #include <include/core/SkFontMgr.h>
 #include <include/core/SkPicture.h>
 #include <include/core/SkPictureRecorder.h>
@@ -89,11 +90,13 @@ uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept {
       handle = g_next_handle.fetch_add(1, std::memory_order_relaxed);
     }
 
-    // Include overhangs and shadows outside the layout box.
+    // Record without clipping overhangs or shadows. With a spatial index
+    // Skia tightens the finished picture's cull rect to its recorded ink.
     SkPictureRecorder recorder;
+    SkRTreeFactory index;
     constexpr float extent = 2147483647.0f;
     const auto bounds = SkRect::MakeLTRB(-extent, -extent, extent, extent);
-    paragraph->paint(recorder.beginRecording(bounds), 0, 0);
+    paragraph->paint(recorder.beginRecording(bounds, &index), 0, 0);
     ParagraphRecord record{
         .paragraph = std::move(paragraph),
         .picture = recorder.finishRecordingAsPicture(),

@@ -78,7 +78,9 @@ the render model.
 Built-in controls retain named drawings within a view. A slider or toggle
 updates a thumb's placement and material independently of its track. A
 progress bar keeps the track under the layer's rounded clip. Plain labels,
-buttons and fields supply foreground at paint time. Selection, composition
+buttons and fields supply foreground RGBA at paint time. Foreground alpha
+colors the glyphs directly. A separate paragraph fade applies once to the
+composited ink, including overlapping runs and backgrounds. Selection, composition
 underlines, the caret and the focus ring can change while the paragraph
 and its glyphs remain live. Rich text keeps its run paints. Each control
 still has one hit target and one backing.

@@ -619,7 +619,10 @@ public:
     /// `installTextLayoutBorrow`; the paragraph pointer never escapes the body.
     /// A zero or unknown handle is ignored. Renderer composition must install a
     /// provider before this method is reachable.
-    void drawTextLayout(uint64_t handle, RectF dst, Color color, bool overrideForeground) const noexcept;
+    /// Plain text takes its full foreground RGBA from color. Group opacity
+    /// applies once after compositing all runs of either kind of paragraph.
+    void drawTextLayout(uint64_t handle, RectF dst, Color color, bool overrideForeground,
+                        float groupOpacity) const noexcept;
     /// Draw a short run of text in the platform's default typeface at `dst`'s
     /// origin, faded by `alpha` as `drawTextLayout` fades a layout: the glyph
     /// draws a frame's text makes, for warming their pipelines.

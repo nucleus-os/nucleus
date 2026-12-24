@@ -142,7 +142,8 @@ internal import FramePlanning
             unsafe canvas.drawTextLayout(
                 command.textLayoutHandle,
                 scaledRect(command, deviceScaleX, deviceScaleY), paintColor(command.color),
-                command.overridesForeground)
+                command.overridesForeground,
+                command.overridesForeground ? command.alpha : command.alpha * command.color.a)
         case .clipPath, .save, .restore:
             break
         }

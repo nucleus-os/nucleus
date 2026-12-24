@@ -11,14 +11,15 @@ struct TextRenderingBridgeTests {
     private func makeLayout(
         in system: TextSystem,
         text: String = "Borrowed",
-        color: Color = Color(1, 1, 1, 1)
+        color: Color = Color(1, 1, 1, 1),
+        background: Color? = nil
     ) throws -> TextLayoutResult {
         system.layout(
             AttributedText(
                 text,
                 style: TextStyle(
                     font: .systemFont(ofSize: 24),
-                    color: color)
+                    color: color, backgroundColor: background)
             ),
             containerWidth: 180,
             paragraphStyle: ParagraphStyle(
@@ -109,15 +110,26 @@ struct TextRenderingBridgeTests {
         try #require(SkiaTextLayoutBackend.install(in: system))
         let text = "Å שלום مرحبا"
         let original = try makeLayout(in: system, text: text)
-        let colored = try makeLayout(in: system, text: text, color: Color(1, 0, 0, 1))
-        func pixels(_ layout: TextLayoutResult, override: Bool) throws -> [UInt8] {
+        let colored = try makeLayout(in: system, text: text, color: Color(1, 0, 0, 128 / 255))
+        func pixels(
+            _ layout: TextLayoutResult, override: Bool, opacity: Float = 1,
+            externalLayer: Bool = false
+        ) throws -> [UInt8] {
             let handle = try #require(layout.storage?.handle.rawValue)
             let surface = unsafe nucleus.skia.makeRasterSurface(180, 64)
             let canvas = unsafe surface.getCanvas()
             unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
+            if externalLayer {
+                unsafe canvas.saveLayerAlpha(
+                    nucleus.skia.RectF(x: 0, y: 0, width: 180, height: 64), opacity)
+            }
+            // The destination scales the paragraph by width. Its height
+            // must not clip descenders or combining marks in the group.
             unsafe canvas.drawTextLayout(
-                handle, nucleus.skia.RectF(x: 0, y: 0, width: 180, height: 64),
-                nucleus.skia.Color(r: 1, g: 0, b: 0, a: 0.5), override)
+                handle, nucleus.skia.RectF(x: 7, y: 5, width: 162, height: 8),
+                nucleus.skia.Color(r: 1, g: 0, b: 0, a: 128 / 255), override,
+                externalLayer ? 1 : opacity)
+            if externalLayer { unsafe canvas.restore() }
             var bytes = [UInt8](repeating: 0, count: 180 * 64 * 4)
             var span = bytes.mutableSpan
             let read = unsafe surface.readPixelsRGBA(&span, 180 * 4)
@@ -129,6 +141,17 @@ struct TextRenderingBridgeTests {
         let white = try pixels(original, override: false)
         #expect(result == reference)
         #expect(result != white)
+        let faded = try pixels(colored, override: false, opacity: 0.5, externalLayer: true)
+        #expect(faded != reference)
+        #expect(try pixels(original, override: true, opacity: 0.5) == faded)
+        #expect(try pixels(colored, override: false, opacity: 0.5) == faded)
+        #expect(try pixels(original, override: true, opacity: 0).allSatisfy { $0 == 0 })
+
+        // Run backgrounds and glyphs overlap. Fading each paint separately
+        // would leave the background visible through opaque glyph interiors.
+        let rich = try makeLayout(in: system, text: text, background: Color(0, 0, 1, 1))
+        let grouped = try pixels(rich, override: false, opacity: 0.5, externalLayer: true)
+        #expect(try pixels(rich, override: false, opacity: 0.5) == grouped)
     }
 
     @Test
@@ -157,7 +180,7 @@ struct TextRenderingBridgeTests {
         unsafe canvas.drawTextLayout(
             handle,
             destination,
-            nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1), false)
+            nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1), false, 1)
 
         var pixels = [UInt8](
             repeating: 0,

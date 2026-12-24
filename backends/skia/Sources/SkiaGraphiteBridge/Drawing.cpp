@@ -878,7 +878,7 @@ namespace {
 class ForegroundPainter final : public SkPaintFilterCanvas {
 public:
     ForegroundPainter(SkCanvas *canvas, Color color)
-        : SkPaintFilterCanvas(canvas), color_{color.r, color.g, color.b, 1} {}
+        : SkPaintFilterCanvas(canvas), color_{color.r, color.g, color.b, color.a} {}
 
     bool onFilter(SkPaint& paint) const override {
         paint.setColor(color_, nullptr);
@@ -894,6 +894,7 @@ struct TextLayoutPaintContext final {
     RectF dst;
     Color color;
     bool overrideForeground;
+    float groupOpacity;
 };
 
 void paintBorrowedTextLayout(
@@ -914,14 +915,12 @@ void paintBorrowedTextLayout(
         : 1.0f;
     context->canvas->save();
     context->canvas->translate(context->dst.x, context->dst.y);
-    if (context->color.a < 1.0f) {
-        SkPaint layerPaint;
-        layerPaint.setAlphaf(
-            std::clamp(context->color.a, 0.0f, 1.0f));
-        context->canvas->saveLayer(nullptr, &layerPaint);
-    }
     if (scale > 0.0f && scale != 1.0f) {
         context->canvas->scale(scale, scale);
+    }
+    if (context->groupOpacity < 1.0f) {
+        const auto bounds = picture->cullRect();
+        context->canvas->saveLayerAlphaf(&bounds, context->groupOpacity);
     }
     if (context->overrideForeground) {
         ForegroundPainter filtered(context->canvas, context->color);
@@ -929,7 +928,7 @@ void paintBorrowedTextLayout(
     } else {
         picture->playback(context->canvas);
     }
-    if (context->color.a < 1.0f) {
+    if (context->groupOpacity < 1.0f) {
         context->canvas->restore();
     }
     context->canvas->restore();
@@ -941,12 +940,14 @@ void Canvas::drawTextLayout(
     uint64_t handle,
     RectF dst,
     Color color,
-    bool overrideForeground) const noexcept {
+    bool overrideForeground,
+    float groupOpacity) const noexcept {
     interopVoid([&] {
-        if (!isValid() || handle == 0) {
+        if (!isValid() || handle == 0 || groupOpacity <= 0 ||
+            (overrideForeground && color.a <= 0)) {
             return;
         }
-        TextLayoutPaintContext context{impl_->canvas, dst, color, overrideForeground};
+        TextLayoutPaintContext context{impl_->canvas, dst, color, overrideForeground, groupOpacity};
         (void)nucleus_skia_borrow_text_layout(
             handle,
             &context,
