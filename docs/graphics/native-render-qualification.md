@@ -363,6 +363,38 @@ They do not identify a specific driver lock or NVML operation. Repeat
 the opening with automatic clocks, holding blur footprint and image
 keys fixed. Attribute any remaining waits separately.
 
+### RenderDoc captures
+
+Use RenderDoc to inspect Vulkan commands and replay pixels. Keep the
+ordinary test's readback as the reference. Measure on a separate physical
+display run without capture or validation.
+
+Unpack the [Linux RenderDoc distribution](https://renderdoc.org/builds)
+and set `RENDERDOC` to its root. Select the display GPU through
+`NUCLEUS_TEST_DRM_RENDER_NODE` as for the ordinary GPU lanes.
+
+```sh
+collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuHeadless_fractionalBackdropScratchPreservesPixels
+collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuDRM_regionalBackdropMatchesFullCopy
+collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuDRM_aBufferWithoutAlphaCoversWhatIsBehindIt
+```
+
+Each invocation prints a fresh directory below `.nucleus/renderdoc`.
+The renderer tests run serially with validation and a private layer
+manifest. A filter that records nothing fails. Open the `.rdc` files in
+RenderDoc or export the commands with
+`"$RENDERDOC/bin/renderdoccmd" convert -f "$CAPTURE" -c xml -o "$CAPTURE.xml"`.
+
+Compare the last color attachment of each full backdrop draw (1–3)
+with its regional (4–6) and primed (7–9) counterparts. For the middle
+position inspect both `vkCmdCopyImage` extents and the pixel history at
+(511, 100). The [regional backdrop](#regional-backdrop-copies) must
+preserve the blurred edge. Compare the half-alpha green in the client
+ARGB capture with blue at (2, 2) and opaque green at (30, 30) in the
+XRGB composition. The second capture starts after the client buffer
+import. Replay checks composition of that content and leaves
+cross-process synchronization and scanout to the live checks.
+
 ### Backdrop scratch storage
 
 Run `gpuHeadless_fractionalBackdropScratchPreservesPixels` in

@@ -171,7 +171,8 @@ private final class CopyLog {
     /// its unused bits hold. An X server leaves them zero, and its windows
     /// are no more transparent for it.
     @Test func gpuDRM_aBufferWithoutAlphaCoversWhatIsBehindIt() throws {
-        let node = try NodeCore(applicationName: "OpaqueFormatTests")
+        let node = try NodeCore(
+            applicationName: "OpaqueFormatTests", enableValidation: RenderDocCapture.enabled)
         let scene = node.scene
         let core = node.core
         defer { withExtendedLifetime(node) {} }
@@ -196,7 +197,12 @@ private final class CopyLog {
         var green = nucleus.skia.Color()
         green.g = 1
         green.a = 0.5
-        let ready = try paint(clientBuffer, width: 48, height: 48, color: green, core: core)
+        let ready = try RenderDocCapture.record(
+            "client-argb", device: core.gpu.device,
+            target: ("Client backing", clientBuffer.imageHandle)
+        ) {
+            try paint(clientBuffer, width: 48, height: 48, color: green, core: core)
+        }
         defer {
             core.waitForGpuIdle()
             withExtendedLifetime(ready) {}
@@ -245,7 +251,12 @@ private final class CopyLog {
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
             kind: .clientBackingStore)
-        let image = try captureComposition(scene: scene, target: target)
+        let image = try RenderDocCapture.record(
+            "opaque-xrgb", device: core.gpu.device,
+            target: ("Composition target", outputBuffer.imageHandle)
+        ) {
+            try captureComposition(scene: scene, target: target)
+        }
         // BGRA: the blue behind the buffer shows beside it and not through it.
         #expect(pixel(image, x: 2, y: 2) == [255, 0, 0, 255])
         let covered = pixel(image, x: 30, y: 30)

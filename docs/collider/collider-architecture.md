@@ -508,6 +508,13 @@ displays and input devices, executes only while no other task holding it
 does, in any checkout of the account; holding schedules a run and enters no
 key.
 
+An optional [RenderDoc capture](../graphics/native-render-qualification.md#renderdoc-captures)
+adds a unique output directory and local library path to the selected
+Linux GPU lane's key. Only the compositor renderer test process loads
+the explicit Vulkan layer. The host supplies RenderDoc at execution,
+outside every build root. Capture files stay under `.nucleus/renderdoc`
+and no product consumes them.
+
 The [Windows Dispatch experiment](../../collider/internal/fixture/testdata/windows/README.md#static-runtime-source-experiment)
 uses Linux task execution with a Windows x64 target. Local `plan`,
 `build` and `explain` accept the exact names `dispatch.windows-x86_64.games`

@@ -131,6 +131,7 @@ func (lane Lane) selection(env *task.Env) task.TestSelection {
 		Skips:       append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
 		Repetitions: env.Test.Repetitions,
 		Trace:       env.Test.Trace,
+		RenderDoc:   env.Test.RenderDoc,
 	}
 }
 
@@ -400,6 +401,15 @@ func (lane Lane) Task() task.Task {
 				// display there, and expects the name back when it ends. A
 				// measurement runs as its references were taken.
 				environment := variables
+				if capture := selection.RenderDoc; capture != nil && root == "CompositorRendererLinuxTests" {
+					layer, err := renderDocEnvironment(capture)
+					if err != nil {
+						return nil, err
+					}
+					environment = append(slices.Clone(variables), layer...)
+					args = append(args, "--no-parallel")
+					fmt.Fprintf(env.Log, "%s: capturing Vulkan work in %s\n", lane.Name, capture.Directory)
+				}
 				// A root has a /tmp of its own already.
 				private := chain.Isolated && chain.Root == nil && lane.Runtime == "" && !lane.Measure
 				if run.StartsSessions && private {
@@ -476,6 +486,11 @@ func (lane Lane) Task() task.Task {
 				}
 			} else if err := env.Execute(ctx, actions); err != nil {
 				return nil, err
+			}
+			if capture := selection.RenderDoc; capture != nil {
+				if err := checkCaptures(capture.Directory); err != nil {
+					return nil, err
+				}
 			}
 			data, err := json.Marshal(Record{Runs: lane.Roots(), Selection: selection})
 			if err != nil {

@@ -69,22 +69,24 @@ import VulkanC
     @Test func gpuHeadless_fractionalBackdropScratchPreservesPixels() throws {
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "BackdropScratch"
-        ) { _, context, cold in
-            try unsafe Self.checkCopies(context, cold)
+        ) { device, context, cold in
+            try unsafe Self.checkCopies(device, context, cold)
         }
     }
 
     @Test func gpuDRM_regionalBackdropMatchesFullCopy() throws {
-        try unsafe ScanoutBufferTests.withScanoutDevice { _, _, context, recorder in
-            try unsafe Self.checkCopies(context, recorder)
+        try unsafe ScanoutBufferTests.withScanoutDevice { _, device, context, recorder in
+            try unsafe Self.checkCopies(device, context, recorder)
         }
     }
 
     private static func checkCopies(
-        _ context: nucleus.skia.GraphiteContext, _ cold: nucleus.skia.Recorder
+        _ device: VulkanDeviceLifetime, _ context: nucleus.skia.GraphiteContext,
+        _ cold: nucleus.skia.Recorder
     ) throws {
+        enum Variant: String { case full, regional, primed }
         func render(
-            _ recorder: nucleus.skia.Recorder, region: PlanRect, serial: UInt64, regional: Bool
+            _ recorder: nucleus.skia.Recorder, region: PlanRect, serial: UInt64, variant: Variant
         ) throws -> [UInt8] {
             let surface = unsafe recorder.makeOffscreenSurface(1024, 160, .extended)
             try requireTrue(unsafe surface.isValid(), "backdrop target")
@@ -101,7 +103,7 @@ import VulkanC
                 mask: .none)
             func draw(_ effect: ExecSpec) {
                 let draws: Int
-                if regional {
+                if variant != .full {
                     draws = unsafe Backdrop.draw(effect, on: surface, onto: canvas)
                 } else {
                     let prefix = unsafe surface.imageCopy()
@@ -117,10 +119,12 @@ import VulkanC
                 blending: .withinWindow, shape: .rect((-4.5, 107.25, 600, 64)))
             overlap.region = PlanRect(x: -4.5, y: 107.25, w: 600, h: 64)
             draw(overlap)
-            try requireTrue(
-                unsafe submitGraphiteAndWait(
-                    context: context, recording: recorder.snapRecording(), serial: serial),
-                "backdrop submission")
+            try RenderDocCapture.record("backdrop-\(variant.rawValue)-\(serial)", device: device) {
+                try requireTrue(
+                    unsafe submitGraphiteAndWait(
+                        context: context, recording: recorder.snapRecording(), serial: serial),
+                    "backdrop submission")
+            }
             return try requireValue(
                 unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
                 "backdrop readback")
@@ -136,21 +140,21 @@ import VulkanC
         var reference: [[UInt8]] = []
         for (index, region) in regions.enumerated() {
             let pixels = try unsafe render(
-                cold, region: region, serial: UInt64(index + 1), regional: false)
+                cold, region: region, serial: UInt64(index + 1), variant: .full)
             let edge = pixels[(100 * 1024 + 511) * 4]
             #expect(edge > 0 && edge < 255)
             reference.append(pixels)
         }
         for (index, region) in regions.enumerated() {
             let pixels = try unsafe render(
-                cold, region: region, serial: UInt64(index + 4), regional: true)
+                cold, region: region, serial: UInt64(index + 4), variant: .regional)
             #expect(pixels.elementsEqual(reference[index]), "cold region \(index)")
         }
         let warm = unsafe context.makeRecorder()
         try requireTrue(unsafe warm.warmBackdropScratch(), "prime backdrop scratch")
         for (index, region) in regions.enumerated() {
             let pixels = try unsafe render(
-                warm, region: region, serial: UInt64(index + 7), regional: true)
+                warm, region: region, serial: UInt64(index + 7), variant: .primed)
             #expect(pixels.elementsEqual(reference[index]), "warm region \(index)")
         }
     }

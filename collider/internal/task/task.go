@@ -156,7 +156,15 @@ type TestSelection struct {
 	Repetitions int `json:"repetitions,omitempty"`
 	// Trace is the directory a run records each lane's system trace in,
 	// named for the run so a traced run never reuses a passing record.
-	Trace string `json:"trace,omitempty"`
+	Trace     string            `json:"trace,omitempty"`
+	RenderDoc *RenderDocCapture `json:"renderdoc,omitempty"`
+}
+
+// RenderDocCapture belongs to one invocation. Its unique directory keeps
+// capture runs out of the pool of reusable passing records.
+type RenderDocCapture struct {
+	Library   string `json:"library"`
+	Directory string `json:"directory"`
 }
 
 // The classes of action.

@@ -364,6 +364,7 @@ Flags:
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--filter` `<stringArray>`: Run only the tests matching this filter (repeatable)
 - `--json`: Print the results as JSON instead of a table
+- `--renderdoc` `<string>`: Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .nucleus/renderdoc using this unpacked RenderDoc directory
 - `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
@@ -499,6 +500,7 @@ Flags:
 - `--output` `<stringArray>`: Copy a resolved output to a path (TASK:SLOT=PATH)
 - `--prove`: With --reproduce, record each reproduction that matched in the product store, signed with the job's identity and written with the registry credentials
 - `--publish`: Publish executed results with the registry credentials
+- `--renderdoc` `<string>`: Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .nucleus/renderdoc using this unpacked RenderDoc directory
 - `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products; with --await, a task whose product another job is still building executes at once and is compared when that job publishes it
