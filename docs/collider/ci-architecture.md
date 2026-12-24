@@ -209,7 +209,10 @@ recognizes an unassigned runner for both outcomes.
 The hosted Mac checks run as an unprivileged account with an empty
 environment, a disposable clone and private caches. The runner's home,
 command files and checkout are inaccessible. Workflow commands are
-disabled while the check runs. No product step follows the check.
+disabled while the check runs. The runner streams only Collider sandbox
+reports to a read-only file. This lets the test match a real kernel
+denial to its random report tag without access to the unified log store.
+No product step follows the check.
 Linux and Windows still allocate independent check jobs. Explicit
 reproduction uses fresh machines.
 

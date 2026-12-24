@@ -23,6 +23,8 @@ type Runner struct {
 	Escalate <-chan struct{}
 	Silence  time.Duration
 	Grace    time.Duration
+	// A restricted runner can read a filtered stream from its supervisor.
+	sandboxLog string
 }
 
 // Usage is the processor time and peak memory of a command's processes that
@@ -47,7 +49,7 @@ func (runner Runner) Run(ctx context.Context, command process.Command, output io
 	cmd := command.Exec()
 	peak, err := runner.run(ctx, command, cmd, output)
 	if confined && err != nil && ctx.Err() == nil {
-		for _, denied := range denials(ctx, command.Report, started) {
+		for _, denied := range runner.denials(ctx, command.Report, started) {
 			fmt.Fprintf(output, "denied: %s\n", denied)
 		}
 	}

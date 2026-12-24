@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -30,15 +31,15 @@ var denial = regexp.MustCompile(`^(?:\d+ duplicate reports? for )?Sandbox: (.+)\
 
 // denials returns what the kernel denied the command that carries report
 // since it started: each operation and its path or service once, with the
-// programs that asked, sorted. The unified log keeps the reports, and any
-// account reads them. A log that cannot be read denies nothing here: the
+// programs that asked, sorted. The unified log keeps the reports, subject
+// to account permissions. A log that cannot be read denies nothing here: the
 // command's own failure stands.
 //
 // The kernel reports a denial to the log after the refused call returns,
 // so a command that fails on its first refusal can end before the log
 // holds the report. A read that finds nothing is repeated over the waits
 // below, which only a command that failed for another reason spends whole.
-func denials(ctx context.Context, report string, since time.Time) []string {
+func (runner Runner) denials(ctx context.Context, report string, since time.Time) []string {
 	// The log matches a start time to the second.
 	start := since.Add(-time.Second).Format("2006-01-02 15:04:05")
 	for _, wait := range denialWaits {
@@ -47,8 +48,14 @@ func denials(ctx context.Context, report string, since time.Time) []string {
 			return nil
 		case <-time.After(wait):
 		}
-		output, err := exec.CommandContext(ctx, "/usr/bin/log", "show", "--style", "ndjson", "--start", start,
-			"--predicate", fmt.Sprintf(`sender == "Sandbox" AND eventMessage CONTAINS %q`, report)).Output()
+		var output []byte
+		var err error
+		if runner.sandboxLog != "" {
+			output, err = os.ReadFile(runner.sandboxLog)
+		} else {
+			output, err = exec.CommandContext(ctx, "/usr/bin/log", "show", "--style", "ndjson", "--start", start,
+				"--predicate", fmt.Sprintf(`sender == "Sandbox" AND eventMessage CONTAINS %q`, report)).Output()
+		}
 		if err != nil {
 			return nil
 		}

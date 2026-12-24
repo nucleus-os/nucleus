@@ -11,5 +11,10 @@ runs:
       run: |
         if ! xcrun metal --version 2> /dev/null; then
           xcodebuild -downloadComponent MetalToolchain
-          xcrun metal --version
+          # The downloaded asset can finish mounting after xcodebuild exits.
+          for delay in 1 2 4 8 16; do
+            if xcrun --no-cache metal --version; then exit 0; fi
+            sleep "$delay"
+          done
+          xcrun --no-cache metal --version
         fi

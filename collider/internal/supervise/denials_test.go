@@ -45,10 +45,11 @@ func TestAFailureInsideAMacRootNamesWhatTheKernelDenied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runner := Runner{sandboxLog: os.Getenv("COLLIDER_TEST_SANDBOX_LOG")}
 	var output bytes.Buffer
 	// The package's directory, where the test runs, is none of the root's.
 	command := process.Command{Path: "/bin/cat", Args: []string{host}, Dir: "/", Isolated: true, Root: &process.Root{}}
-	if _, err := (Runner{}).Run(context.Background(), command, &output); err == nil {
+	if _, err := runner.Run(context.Background(), command, &output); err == nil {
 		t.Fatalf("a file the root does not declare was read: %s", output.String())
 	}
 	if expected := "denied: file-read-data " + resolved + " (cat)"; !strings.Contains(output.String(), expected) {
@@ -58,7 +59,7 @@ func TestAFailureInsideAMacRootNamesWhatTheKernelDenied(t *testing.T) {
 	// A command that succeeds reports nothing, whatever it was refused.
 	output.Reset()
 	command = process.Command{Path: "/bin/sh", Args: []string{"-c", "cat " + host + " 2>/dev/null; true"}, Dir: "/", Isolated: true, Root: &process.Root{}}
-	if _, err := (Runner{}).Run(context.Background(), command, &output); err != nil || output.Len() != 0 {
+	if _, err := runner.Run(context.Background(), command, &output); err != nil || output.Len() != 0 {
 		t.Fatalf("a passing command wrote %q: %v", output.String(), err)
 	}
 }
