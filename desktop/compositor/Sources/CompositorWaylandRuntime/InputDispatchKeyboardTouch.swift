@@ -18,7 +18,7 @@ extension InputDispatch {
             locked: locked,
             group: group)
         streamFlags = xkb.flagsRaw()
-        let target = keyboardFocusID()
+        let target = keyWindowID()
         guard target != 0, !lockBlocks(target) else { return }
         let modifiers = xkb.serializedModifiers()
         seatDelivery.keyboardModifiers(
@@ -34,6 +34,11 @@ extension InputDispatch {
         switch event.kind {
         case .touchDown:
             let hit = graph.hitTester.hitTest(sx: event.x, sy: event.y)
+            // A touch off the menus that hold the seat closes them.
+            guard graph.seat.popupGrabAdmits(surface(hit.surfaceId)) else {
+                graph.seat.cancelPopupGrabs()
+                return
+            }
             guard hit.surfaceId != 0, !lockBlocks(hit.surfaceId) else { return }
             touchGrabs[id] = TouchGrab(
                 surfaceID: hit.surfaceId,
@@ -188,7 +193,7 @@ extension InputDispatch {
         let keycode = UInt32(truncatingIfNeeded: event.data0)
         let pressed = event.kind == .keyDown
 
-        let target = keyboardFocusID()
+        let target = keyWindowID()
         if target == 0 { return .delivered }
         if lockBlocks(target) { return .delivered }
 

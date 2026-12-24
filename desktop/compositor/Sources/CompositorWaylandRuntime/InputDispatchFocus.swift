@@ -12,6 +12,17 @@ extension InputDispatch {
     package func pointerFocusID() -> UInt64 { seatFocus.pointerSurfaceID }
     package func keyboardFocusID() -> UInt64 { seatFocus.keyboardSurfaceID }
 
+    /// The window keys are for: the one whose menu has the keyboard, else the
+    /// one with focus.
+    func keyWindowID() -> UInt64 {
+        guard let menu = graph.seat.popupGrabKeyboardSurface else { return keyboardFocusID() }
+        return UInt64(graph.compositor.rootSurface(of: menu).objectId)
+    }
+
+    func surface(_ id: UInt64) -> WlSurface? {
+        graph.compositor.surface(id: UInt32(truncatingIfNeeded: id))
+    }
+
     // MARK: - session-lock gate
 
     package func lockActive() -> Bool {

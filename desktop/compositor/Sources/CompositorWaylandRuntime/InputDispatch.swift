@@ -169,6 +169,7 @@ final class InputDispatch {
             let id = driver.windowId(forSurfaceId: surface)
             return id == 0 || policy.nativeCommandPolicy(windowID: id)
         }
+        graph.seat.popupGrabChanged = { [weak self] in self?.retargetPointer() }
     }
 
     func attach(inputHost: InputHost?) { self.inputHost = inputHost }

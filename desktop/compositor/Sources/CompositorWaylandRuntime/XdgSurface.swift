@@ -152,6 +152,13 @@ import WaylandServerDispatch
     func roleSurfaceCommit(
         _ surface: WlSurface, isInitial _: Bool, state: SurfaceRoleState
     ) {
+        let start = surface.contentStart
+        var moved = false
+        defer {
+            if moved || surface.contentStart != start {
+                surface.compositor?.sceneDelegate?.surfaceChildrenMoved(surface)
+            }
+        }
         if let state = state.xdgSurface {
             if state.windowGeometryChanged {
                 windowGeometry = clampedWindowGeometry(
@@ -163,6 +170,7 @@ import WaylandServerDispatch
             if mapped {
                 mapped = false
                 shell.dismissPopups(parent: self)
+                popup?.mappedChanged()
                 if let toplevel {
                     shell.toplevelDidUnmap(toplevel)
                     shell.delegate?.toplevelDidCommit(
@@ -183,8 +191,13 @@ import WaylandServerDispatch
             }
             return
         }
-        configureLedger.consumeApplied()
+        let consumed = configureLedger.consumeApplied()
+        let appears = !mapped
         mapped = true
+        if let popup {
+            if case .popup(let rect) = consumed?.roleState { moved = popup.show(at: rect) }
+            if appears { popup.mappedChanged() }
+        }
         if let toplevel, let consumed = lastConsumedConfigure {
             shell.delegate?.toplevelDidCommit(
                 toplevel,

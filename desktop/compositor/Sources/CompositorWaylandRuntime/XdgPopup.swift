@@ -18,8 +18,13 @@ import WaylandServerDispatch
     private let resource: WaylandResourceHandle<XdgPopupServer>
     /// The resolved parent-local placement (the last configure's geometry).
     private(set) var placement = WlRect(x: 0, y: 0, width: 1, height: 1)
+    /// Where the popup shows from its parent's content: the place of the
+    /// configure its client last drew for.
+    private(set) var position: (x: Int32, y: Int32) = (0, 0)
     private var positioner: XdgPositionerSnapshot?
     private(set) var popupDoneSent = false
+    /// The seat this popup holds a grab of.
+    private weak var grabbedSeat: WlSeat?
 
     init(
         resource: WaylandResourceHandle<XdgPopupServer>,
@@ -37,14 +42,41 @@ import WaylandServerDispatch
 
     package func installed() {
         shell?.registerPopup(self)
+        parent?.surface?.addPopup(self)
     }
 
-    var grabOriginSurface: WlSurface? {
+    /// The window, panel or popup this one is over.
+    var parentSurface: WlSurface? {
         parent?.surface ?? layerParent
     }
 
     var hasValidParent: Bool {
-        grabOriginSurface != nil
+        parentSurface != nil
+    }
+
+    /// Whether the popup shows and its client was not told to close it.
+    var takesInput: Bool {
+        !popupDoneSent && xdgSurface?.isMapped == true
+    }
+
+    /// The client drew for the configure that put the popup at `rect`. Returns
+    /// whether that moves it.
+    func show(at rect: WlRect) -> Bool {
+        guard position != (rect.x, rect.y) else { return false }
+        position = (rect.x, rect.y)
+        return true
+    }
+
+    /// The popup came on screen or left it.
+    func mappedChanged() {
+        guard let grabbedSeat else { return }
+        if takesInput { grabbedSeat.popupGrabMoved() } else { endGrab() }
+    }
+
+    private func endGrab() {
+        let seat = grabbedSeat
+        grabbedSeat = nil
+        seat?.endPopupGrab(self)
     }
 
     func adoptLayerParent(_ surface: WlSurface?) {
@@ -57,6 +89,7 @@ import WaylandServerDispatch
             return
         }
         layerParent = surface
+        surface.addPopup(self)
         reconfigureUnderNewParent()
     }
 
@@ -110,6 +143,7 @@ import WaylandServerDispatch
         guard !popupDoneSent else { return }
         popupDoneSent = true
         resource.sendPopupDone()
+        endGrab()
     }
 
     /// Re-resolve the current placement and send it under a fresh xdg_surface
@@ -127,10 +161,15 @@ import WaylandServerDispatch
         reconfigureUnderNewParent()
     }
 
-    isolated deinit {
+    /// The client destroyed the popup, or went away.
+    private func destroyed() {
         shell?.unregisterPopup(self)
+        parentSurface?.removePopup(self)
         xdgSurface?.roleObjectDestroyed(self)
+        endGrab()
     }
+
+    isolated deinit { destroyed() }
 }
 
 extension XdgPopup: XdgPopupRequests {
@@ -141,8 +180,7 @@ extension XdgPopup: XdgPopupRequests {
                 "popup destruction must proceed topmost-first")
             return
         }
-        shell?.unregisterPopup(self)
-        xdgSurface?.roleObjectDestroyed(self)
+        destroyed()
         request.destroy()
     }
 
@@ -150,19 +188,20 @@ extension XdgPopup: XdgPopupRequests {
         _ request: WaylandRequest<XdgPopupServer>, seat: WaylandBorrowedObject<WlSeatServer>,
         serial: UInt32
     ) {
+        // A grab the user's input does not back closes the popup.
         guard let seatOwner = seat.owner(as: SeatBinding.self)?.seat,
             let seatClientID = seat.clientID,
-            shell?.delegate?.popupGrabRequested(
+            shell?.delegate?.authorizePopupGrab(
                 self,
                 seat: seatOwner,
                 seatClientID: seatClientID,
                 serial: serial) == true
         else {
-            xdgSurface?.postWmError(
-                .invalidSurfaceState,
-                "popup grab serial or seat is not authorized")
+            sendPopupDone()
             return
         }
+        grabbedSeat = seatOwner
+        seatOwner.beginPopupGrab(self)
     }
 
     func reposition(

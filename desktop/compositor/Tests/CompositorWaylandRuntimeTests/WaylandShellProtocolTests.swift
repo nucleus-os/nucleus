@@ -20,6 +20,7 @@ extension WaylandProtocolConformanceTests {
         }
         func surfaceDestroyed(surfaceID: WlSurfaceID, clientSurfaceID: UInt32) {}
         func surfaceOutputsChanged(_ surface: WlSurface) {}
+        func surfaceChildrenMoved(_ surface: WlSurface) {}
 
         var initialSerial: UInt32?
         var mappedSerial: UInt32?
@@ -57,7 +58,7 @@ extension WaylandProtocolConformanceTests {
         func resolvePopup(
             _ popup: XdgPopup, positioner: XdgPositionerSnapshot, base: WlRect
         ) -> WlRect { base }
-        func popupGrabRequested(
+        func authorizePopupGrab(
             _ popup: XdgPopup, seat: WlSeat, seatClientID: WaylandClientID, serial: UInt32
         ) -> Bool { false }
         func defaultLayerOutputID() -> UInt64 { 77 }

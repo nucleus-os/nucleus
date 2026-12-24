@@ -2401,6 +2401,7 @@ struct WaylandProtocolConformanceTests {
         }
 
         func surfaceOutputsChanged(_ surface: WlSurface) {}
+        func surfaceChildrenMoved(_ surface: WlSurface) {}
     }
 
     @Test func fragmentedRegionFailsOnlyItsOwnConnection() throws {

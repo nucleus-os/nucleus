@@ -76,6 +76,12 @@ import WaylandServerDispatch
     }
 
     func handle(_ event: NormalizedTabletEvent) {
+        // A pen off the menus that hold the seat closes them.
+        if case .tip(_, _, _, down: true, let axes) = event,
+            !seat.popupGrabAdmits(target(for: axes)?.surface)
+        {
+            seat.cancelPopupGrabs()
+        }
         handle(event, resolveTarget: target(for:))
     }
 

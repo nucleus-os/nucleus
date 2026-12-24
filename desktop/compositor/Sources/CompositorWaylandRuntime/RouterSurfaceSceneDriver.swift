@@ -384,7 +384,7 @@ final class RouterSurfaceSceneDriver {
             outputIDs.formUnion(parent.enteredOutputIDs)
         } else if let xdg = surface.role as? XdgSurface,
             let popup = xdg.popup,
-            let parent = popup.grabOriginSurface
+            let parent = popup.parentSurface
         {
             outputIDs.formUnion(parent.enteredOutputIDs)
         }
@@ -573,37 +573,17 @@ final class RouterSurfaceSceneDriver {
             window.committedLogicalSize = RenderSize(
                 w: max(1, logicalSize.width), h: max(1, logicalSize.height))
         }
-        if let parent = surface.subsurfaceParent {
-            let logicalW = surface.committedLogicalWidth
-            let logicalH = surface.committedLogicalHeight
-            feeder?.subsurfaceCommitted(
+        if surface.subsurfaceParent != nil || surface.popup?.parentSurface != nil {
+            let place = surface.placeInWindow
+            feeder?.childCommitted(
                 surfaceID: surface.objectId,
-                parentSurfaceID: parent.objectId,
-                x: Double(surface.subsurfaceX), y: Double(surface.subsurfaceY),
-                width: logicalW, height: logicalH,
+                windowSurfaceID: compositor.rootSurface(of: surface).objectId,
+                kind: place.popup == nil ? .subsurface : .popup,
+                frame: childFrame(surface, at: place),
                 clientSurfaceID: surface.renderClientSurfaceID,
                 sample: contentSample(
-                    for: surface, logical: RenderSize(w: logicalW, h: logicalH)),
-                damage: damage(at: logicalW, logicalH))
-            return
-        }
-        // An xdg popup composites under its parent window's popup layer at its
-        // resolved parent-local placement (logical coordinates).
-        if let xdg = surface.role as? XdgSurface, let popup = xdg.popup,
-            let parentSurface = popup.parent?.surface
-        {
-            let place = popup.placement
-            let logicalW = Double(max(1, place.width))
-            let logicalH = Double(max(1, place.height))
-            feeder?.popupCommitted(
-                surfaceID: surface.objectId,
-                parentSurfaceID: parentSurface.objectId,
-                x: Double(place.x), y: Double(place.y),
-                width: logicalW, height: logicalH,
-                clientSurfaceID: surface.renderClientSurfaceID,
-                sample: contentSample(
-                    for: surface, logical: RenderSize(w: logicalW, h: logicalH)),
-                damage: damage(at: logicalW, logicalH))
+                    for: surface, logical: RenderSize(w: logicalSize.width, h: logicalSize.height)),
+                damage: damage(at: logicalSize.width, logicalSize.height))
             return
         }
         // A zwlr layer surface is an independent, output-anchored window (panel /
@@ -626,6 +606,32 @@ final class RouterSurfaceSceneDriver {
             clientSurfaceID: surface.renderClientSurfaceID,
             sample: contentSample(for: surface),
             damage: damage(at: logicalSize.width, logicalSize.height))
+    }
+
+    /// A subsurface or popup shows at the size it drew, its margins included.
+    private func childFrame(_ surface: WlSurface, at place: SurfacePlace) -> GeometryRect {
+        GeometryRect(
+            x: place.origin.x, y: place.origin.y,
+            width: max(1, surface.committedLogicalWidth),
+            height: max(1, surface.committedLogicalHeight))
+    }
+
+    /// Put the subsurfaces and popups over `surface`, and a popup itself, where
+    /// they are in its window now.
+    func layoutChildren(of surface: WlSurface) {
+        var moved = surface.popup == nil ? [] : [surface]
+        var next = [surface]
+        while let current = next.popLast() {
+            let children =
+                current.subsurfaceChildren + current.popups.compactMap { $0.xdgSurface?.surface }
+            moved += children
+            next += children
+        }
+        for child in moved {
+            feeder?.childMoved(
+                surfaceID: child.objectId, frame: childFrame(child, at: child.placeInWindow))
+        }
+        if !moved.isEmpty { requestRedraw(for: surface) }
     }
 
     private func publishAlpha(_ surface: WlSurface) {

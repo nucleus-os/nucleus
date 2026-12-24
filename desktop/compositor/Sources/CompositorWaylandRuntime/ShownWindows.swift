@@ -16,19 +16,36 @@ struct ShownWindow: Equatable {
     /// Where the content starts in its client's surface, past the margins the
     /// client draws its own shadow in.
     let contentOrigin: GeometryPoint
+    /// The popups over it, back to front.
+    let popups: [ShownPopup]
+
+    /// The point of the window's content area that shows at a point of the
+    /// desktop, on it or not; nil while the window is scaled to nothing. A
+    /// popup keeps its size here while the window's content stretches.
+    func contentPoint(sx: Double, sy: Double) -> GeometryPoint? {
+        guard place.scale.x > 0, place.scale.y > 0 else { return nil }
+        return GeometryPoint(
+            x: (sx - place.frame.x) / place.scale.x - insets.left,
+            y: (sy - place.frame.y) / place.scale.y - insets.top)
+    }
 
     /// The point of the client's surface that shows at a point of the desktop;
     /// nil while the window is scaled to nothing.
     func surfacePoint(sx: Double, sy: Double) -> GeometryPoint? {
-        guard place.scale.x > 0, place.scale.y > 0 else { return nil }
+        guard let point = contentPoint(sx: sx, sy: sy) else { return nil }
         let width = max(1, place.frame.width - insets.left - insets.right)
         let height = max(1, place.frame.height - insets.top - insets.bottom)
-        let x = (sx - place.frame.x) / place.scale.x - insets.left
-        let y = (sy - place.frame.y) / place.scale.y - insets.top
         return GeometryPoint(
-            x: x * contentWidth / width + contentOrigin.x,
-            y: y * contentHeight / height + contentOrigin.y)
+            x: point.x * contentWidth / width + contentOrigin.x,
+            y: point.y * contentHeight / height + contentOrigin.y)
     }
+}
+
+/// Where a frame shows a popup's surface from the corner of its window's
+/// content area.
+struct ShownPopup: Equatable {
+    let surfaceID: UInt32
+    let origin: GeometryPoint
 }
 
 /// The windows each display shows, by the last frame that reached the screen.

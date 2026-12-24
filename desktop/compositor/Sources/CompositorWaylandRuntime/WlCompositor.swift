@@ -349,22 +349,17 @@ final class WlCompositor {
         }
     }
 
+    /// The popups that show over the window with the root surface `id`, back to
+    /// front.
+    func popups(over id: UInt32) -> [ShownPopup] { surface(id: id)?.popupsAbove ?? [] }
+
     /// The window surface `surface` belongs to: the surface its subsurface
     /// and popup parents lead to, or `surface` itself.
     func rootSurface(of surface: WlSurface) -> WlSurface {
         var current = surface
         var visited: Set<WlSurfaceID> = [current.id]
         while true {
-            let parent: WlSurface?
-            if let subsurfaceParent = current.subsurfaceTopology.parent {
-                parent = subsurfaceParent
-            } else if let xdg = current.role as? XdgSurface,
-                let popupParent = xdg.popup?.parent?.surface
-            {
-                parent = popupParent
-            } else {
-                parent = nil
-            }
+            let parent = current.subsurfaceParent ?? current.popup?.parentSurface
             guard let parent, visited.insert(parent.id).inserted else { return current }
             current = parent
         }

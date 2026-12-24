@@ -170,7 +170,8 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     /// Where the scene as last evaluated shows each window, front to back.
     func shownWindows() -> [ShownWindow] {
         sceneOrder(sceneWindows()).reversed().map { window in
-            var shown = ShownWindow(modelOf: window)
+            var shown = ShownWindow(
+                modelOf: window, popups: compositor?.popups(over: window.surfaceObjectId) ?? [])
             if let place = author.presentedPlace(surfaceID: UInt64(window.surfaceObjectId)) {
                 shown.place = place
             }
@@ -718,22 +719,20 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         }
     }
 
-    /// Publish a subsurface's committed content: ensure its backing layer exists
-    /// under the parent window's content viewport, position/size it at the
-    /// subsurface offset, then set its content. Idempotent attach, so safe to call
-    /// on every subsurface commit. No-ops until the parent window has a scene.
-    func subsurfaceCommitted(
-        surfaceID: UInt32, parentSurfaceID: UInt32,
-        x: Double, y: Double, width: Double, height: Double,
-        clientSurfaceID: UInt32, sample: ContentSample? = nil,
+    /// Publish the committed content of a subsurface or popup, at any depth, of
+    /// the window with the root surface `windowSurfaceID`. `frame` is where it
+    /// shows from the corner of the window's content. No-ops until the window
+    /// has a scene.
+    func childCommitted(
+        surfaceID: UInt32, windowSurfaceID: UInt32, kind: WindowSceneAuthor.ChildSurfaceKind,
+        frame: GeometryRect, clientSurfaceID: UInt32, sample: ContentSample? = nil,
         damage: [GeometryRect]? = nil
     ) {
         guard clientSurfaceID != 0 else { return }
-        let frame = GeometryRect(x: x, y: y, width: max(1, width), height: max(1, height))
-        authoring("commit subsurface", surfaceID: UInt64(surfaceID)) {
+        authoring("commit child surface", surfaceID: UInt64(surfaceID)) {
             try author.childSurfaceAttached(
-                surfaceID: UInt64(surfaceID), parentSurfaceID: UInt64(parentSurfaceID),
-                kind: .subsurface, frame: frame)
+                surfaceID: UInt64(surfaceID), parentSurfaceID: UInt64(windowSurfaceID),
+                kind: kind, frame: frame)
             try author.layoutChildSurface(surfaceID: UInt64(surfaceID), frame: frame)
             try author.setContent(
                 surfaceID: UInt64(surfaceID),
@@ -743,26 +742,10 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         windowContentChanged(surfaceID: UInt64(surfaceID))
     }
 
-    /// Publish an xdg popup's committed content: ensure its backing layer exists
-    /// under the parent window's popup layer (above the window content), position it
-    /// at the parent-local placement, then set its content. Idempotent attach.
-    func popupCommitted(
-        surfaceID: UInt32, parentSurfaceID: UInt32,
-        x: Double, y: Double, width: Double, height: Double,
-        clientSurfaceID: UInt32, sample: ContentSample? = nil,
-        damage: [GeometryRect]? = nil
-    ) {
-        guard clientSurfaceID != 0 else { return }
-        let frame = GeometryRect(x: x, y: y, width: max(1, width), height: max(1, height))
-        authoring("commit popup", surfaceID: UInt64(surfaceID)) {
-            try author.childSurfaceAttached(
-                surfaceID: UInt64(surfaceID), parentSurfaceID: UInt64(parentSurfaceID),
-                kind: .popup, frame: frame)
+    /// A subsurface or popup shows at `frame` of its window's content now.
+    func childMoved(surfaceID: UInt32, frame: GeometryRect) {
+        authoring("move child surface", surfaceID: UInt64(surfaceID)) {
             try author.layoutChildSurface(surfaceID: UInt64(surfaceID), frame: frame)
-            try author.setContent(
-                surfaceID: UInt64(surfaceID),
-                content: .external(ClientSurfaceContent(handle: UInt64(clientSurfaceID))),
-                contentDamage: damage, contentSample: sample)
         }
         windowContentChanged(surfaceID: UInt64(surfaceID))
     }

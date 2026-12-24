@@ -910,9 +910,10 @@ extension RouterWindowDriver: XdgShellDelegate {
         positioner: XdgPositionerSnapshot,
         base: WlRect
     ) -> WlRect {
-        let parentSurfaceID = popup.parent?.surface?.objectId ?? 0
-        let parentWindowID = windowId(forSurfaceId: parentSurfaceID)
-        guard parentWindowID != 0 else { return base }
+        guard let parent = popup.parentSurface else { return base }
+        let windowID = windowId(forSurfaceId: compositor.rootSurface(of: parent).objectId)
+        guard windowID != 0 else { return base }
+        let (place, start) = (parent.placeInWindow.origin, parent.contentStart)
         var wire = WirePopupPositioner()
         wire.sizeW = positioner.sizeW
         wire.sizeH = positioner.sizeH
@@ -927,29 +928,22 @@ extension RouterWindowDriver: XdgShellDelegate {
         wire.offsetY = positioner.offsetY
         guard
             let resolved = windowManager.resolvePopup(
-                parentID: parentWindowID, positioner: wire)
+                windowID: windowID, parentX: place.x + start.x, parentY: place.y + start.y,
+                positioner: wire)
         else { return base }
         return WlRect(
             x: resolved.x, y: resolved.y,
             width: resolved.w, height: resolved.h)
     }
 
-    func popupGrabRequested(
+    func authorizePopupGrab(
         _ popup: XdgPopup,
         seat: WlSeat,
         seatClientID: WaylandClientID,
         serial: UInt32
     ) -> Bool {
-        let surfaceID = popup.grabOriginSurface?.objectId ?? 0
-        guard
-            seatDriver.authorizeUserIntent(
-                serial: serial,
-                seat: seat,
-                clientID: seatClientID,
-                surfaceID: surfaceID)
-        else { return false }
-        seatDriver.beginPopupGrab(popup)
-        return true
+        seatDriver.authorizePopupGrab(
+            popup, serial: serial, seat: seat, clientID: seatClientID)
     }
 }
 
@@ -966,6 +960,9 @@ extension RouterWindowDriver: SurfaceSceneDelegate {
     }
     func surfaceOutputsChanged(_ surface: WlSurface) {
         sceneDriver.carryContent(of: surface)
+    }
+    func surfaceChildrenMoved(_ surface: WlSurface) {
+        sceneDriver.layoutChildren(of: surface)
     }
 }
 

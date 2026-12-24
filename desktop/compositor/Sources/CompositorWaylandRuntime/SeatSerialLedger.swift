@@ -8,11 +8,12 @@ import WaylandServer
 /// one owner prevents XDG grabs and other privileged requests from treating an
 /// arbitrary display serial as proof of user intent.
 ///
-/// Two kinds of request ask for that proof. A grab, move, resize, or drag
-/// needs the press still held. Setting the selection or asking for an
-/// activation token needs only that the user acted: an application runs a
-/// menu's Copy when the button comes up, and copies asynchronously after a
-/// key, so a released press, and the release itself, still authorize it.
+/// Two kinds of request ask for that proof. A move, resize, or drag needs the
+/// press still held. Setting the selection, opening a menu, or asking for an
+/// activation token needs only that the user acted: an application opens a
+/// menu and runs its Copy when the button comes up, and copies asynchronously
+/// after a key, so a released press, and the release itself, still authorize
+/// it.
 enum SeatSerialKind: Hashable, Sendable {
     case pointerEnter
     case pointerButton

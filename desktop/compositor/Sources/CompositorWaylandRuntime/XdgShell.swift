@@ -102,7 +102,8 @@ protocol XdgShellDelegate: AnyObject {
         positioner: XdgPositionerSnapshot,
         base: WlRect
     ) -> WlRect
-    func popupGrabRequested(
+    /// Whether the user's input backs the grab `popup` asks for.
+    func authorizePopupGrab(
         _ popup: XdgPopup,
         seat: WlSeat,
         seatClientID: WaylandClientID,

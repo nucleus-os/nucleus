@@ -110,6 +110,9 @@ protocol SurfaceSceneDelegate: AnyObject {
     func surfaceDestroyed(surfaceID: WlSurfaceID, clientSurfaceID: UInt32)
     /// The outputs that show `surface` changed.
     func surfaceOutputsChanged(_ surface: WlSurface)
+    /// The subsurfaces and popups over `surface` have a new place in its
+    /// window, and so has `surface` if it is a popup.
+    func surfaceChildrenMoved(_ surface: WlSurface)
 }
 
 /// The sole accumulator for double-buffered core-surface state. Sticky values

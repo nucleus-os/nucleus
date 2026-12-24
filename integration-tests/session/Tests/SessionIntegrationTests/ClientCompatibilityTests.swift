@@ -32,6 +32,17 @@ private enum Application {
         return (flatpak, directory, "org.freedesktop.Platform//\(branch)")
     }()
     static let python = find("python3")
+    /// The machine's Python, where it has GTK 4.
+    static let gtkPython: String? = {
+        guard let python else { return nil }
+        let check = Process()
+        check.executableURL = URL(fileURLWithPath: python)
+        check.arguments = ["-c", "import gi; gi.require_version('Gtk', '4.0')"]
+        check.standardError = FileHandle.nullDevice
+        guard (try? check.run()) != nil else { return nil }
+        check.waitUntilExit()
+        return check.terminationStatus == 0 ? python : nil
+    }()
     /// A Qt Widgets example the distribution's `qt6-base-examples` installs.
     static let qtWidgets = ["/usr/lib/x86_64-linux-gnu/qt6/examples/widgets/tools"]
         .map { "\($0)/regularexpression/bin/regularexpression" }
@@ -225,6 +236,101 @@ extension SessionTests {
                     }
                     _ = try await session.awaitWindow { $0.title.hasPrefix("second") }
                 }
+            }
+        }
+
+        /// A GTK window whose button opens a menu, which it grabs the pointer
+        /// for and draws a shadow around. The menu's button opens a second one
+        /// beside it, and that one's entry titles the window. Each is one flat
+        /// color.
+        private static let gtkMenus = """
+            import gi
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk, Gdk
+            css = b'''
+            window { background: #303030; }
+            button { background: none; border: none; box-shadow: none; border-radius: 0;
+                     padding: 0; min-width: 160px; min-height: 60px; }
+            .open { background: #507030; } .more { background: #704050; }
+            .pick { background: #305070; }
+            '''
+            def button(name, action):
+                made = Gtk.Button(css_classes=[name], halign=Gtk.Align.CENTER,
+                                  valign=Gtk.Align.CENTER)
+                made.connect("clicked", action)
+                return made
+            def menu(parent, child, side):
+                made = Gtk.Popover(child=child, position=side)
+                made.set_parent(parent)
+                return made
+            def started(app):
+                style = Gtk.CssProvider()
+                style.load_from_data(css)
+                Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), style, 900)
+                window = Gtk.ApplicationWindow(application=app, title="compat-gtk",
+                                               default_width=500, default_height=300)
+                pick = button("pick", lambda _: window.set_title("picked"))
+                more = button("more", lambda _: second.popup())
+                open = button("open", lambda _: first.popup())
+                second = menu(more, pick, Gtk.PositionType.RIGHT)
+                first = menu(open, more, Gtk.PositionType.BOTTOM)
+                window.set_child(open)
+                window.present()
+            app = Gtk.Application()
+            app.connect("activate", started)
+            app.run()
+            """
+
+        /// Menus show at their own size where they were asked for, and the
+        /// click on an entry reaches it, in a menu of a menu too. A click off
+        /// them closes them.
+        @Test(.enabled(if: Application.gtkPython != nil), arguments: [1.0, 1.5])
+        func gtkTakesClicksInItsMenus(scale: Double) async throws {
+            let python = try #require(Application.gtkPython)
+            let configuration = """
+                {"config_version": 1,
+                 "outputs": [{"name": "@CONNECTOR-1@", "scale": \(scale)}],
+                 "input": {"mouse": {
+                    "accel_profile": "flat",
+                    "accel_speed": \(TestSession.pixelPointerSpeed(at: scale))}}}
+                """
+            let open = TestColor(red: 0x50, green: 0x70, blue: 0x30)
+            let more = TestColor(red: 0x70, green: 0x40, blue: 0x50)
+            let pick = TestColor(red: 0x30, green: 0x50, blue: 0x70)
+            try await TestSession.run(configuration: configuration) { session in
+                _ = try session.launch(python, arguments: ["-c", Self.gtkMenus])
+                let window = try await session.awaitWindow(timeoutSeconds: 60) {
+                    $0.title == "compat-gtk" && $0.focused && !$0.animating
+                }
+                let output = try #require(window.output)
+                @MainActor func click(_ color: TestColor) async throws {
+                    let place = try await Self.middle(of: color, on: output, in: session)
+                    session.pointer.move(dx: -20_000, dy: -20_000)
+                    session.pointer.move(dx: Int32(place.x), dy: Int32(place.y))
+                    session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
+                }
+                try await click(open)
+                _ = try await Self.middle(of: more, on: output, in: session)
+                let entry = try #require(
+                    try session.capture(output, source: .composited).bounds(of: more))
+                let button = Double(entry.maxX - entry.minX + 1) / scale
+                #expect(abs(button - 160) <= 2, "the menu's button shows \(button) points wide")
+
+                try await click(more)
+                try await click(pick)
+                _ = try await session.awaitWindow { $0.title == "picked" }
+
+                // The corner of the display is off the window and its menus.
+                session.pointer.move(dx: -20_000, dy: -20_000)
+                session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
+                let deadline = Date().addingTimeInterval(5)
+                var shown = true
+                while shown, Date() < deadline {
+                    shown =
+                        try session.capture(output, source: .composited).bounds(of: more) != nil
+                    try await Task.sleep(for: .milliseconds(60))
+                }
+                #expect(!shown, "a click off the menus leaves them open")
             }
         }
 

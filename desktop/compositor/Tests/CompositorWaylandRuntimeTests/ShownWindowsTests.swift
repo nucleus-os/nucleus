@@ -100,7 +100,9 @@ import WaylandTestSupport
             nextSubmission += 1
             runtime.hitTester.shown.submit(
                 windows.map { window, x, scale in
-                    var shown = ShownWindow(modelOf: window)
+                    var shown = ShownWindow(
+                        modelOf: window,
+                        popups: runtime.compositor.popups(over: window.surfaceObjectId))
                     shown.place.frame.x = x
                     shown.place.scale = GeometryPoint(x: scale, y: scale)
                     return shown
@@ -173,7 +175,7 @@ import WaylandTestSupport
 
         // Drawn 100 wide on the way to 200, with the content of 200 in it.
         let key = SubmittedFrameKey(outputID: 1, outputGeneration: 1, submissionID: 90)
-        var shown = ShownWindow(modelOf: window)
+        var shown = ShownWindow(modelOf: window, popups: [])
         let insets = window.chromeInsets
         shown.place.frame.width = 100
         stage.runtime.hitTester.shown.submit([shown], as: key)

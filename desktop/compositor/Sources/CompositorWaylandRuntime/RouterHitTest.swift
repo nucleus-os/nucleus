@@ -11,7 +11,8 @@
 //
 // Coordinate model: `sx`/`sy` are logical screen pixels. A window's frame is where
 // the display's last presented frame shows it, widened by the resize-grab outset so the invisible
-// resize border just outside the frame still claims the window. Chrome wins at the
+// resize border just outside the frame still claims the window. A window's popups come
+// before all of it, inside its frame and out. Chrome wins at the
 // frame boundary: a point is classified against `WindowFrameView` first, and only a
 // `content` classification falls through to the client surface tree (the root
 // surface fills the content area = frame inset by `chromeInsets`, less the margins
@@ -85,7 +86,9 @@ final class RouterHitTester {
         }
         let occluded = server.fullscreenOccludedWindowIDs()
         return server.windows.windowsFrontToBack.filter { !occluded.contains($0.id) }
-            .map { ($0, ShownWindow(modelOf: $0)) }
+            .map {
+                ($0, ShownWindow(modelOf: $0, popups: compositor.popups(over: $0.surfaceObjectId)))
+            }
     }
 
     func hitTest(sx: Double, sy: Double) -> HitResult {
@@ -97,6 +100,21 @@ final class RouterHitTester {
             guard window.surfaceObjectId != 0, window.eligibleForInput(),
                 !locked || window.source == .lock
             else { continue }
+            // Popups are above the window's content and chrome, and reach past
+            // its frame.
+            if let point = shown.contentPoint(sx: sx, sy: sy) {
+                for popup in shown.popups.reversed() {
+                    guard let surface = compositor.surface(id: popup.surfaceID),
+                        let hit = hitTestSurfaceTree(
+                            surface, localX: point.x - popup.origin.x,
+                            localY: point.y - popup.origin.y)
+                    else { continue }
+                    return HitResult(
+                        surfaceId: UInt64(hit.surfaceId), windowId: window.id,
+                        windowSource: window.source.rawValue, localX: hit.localX,
+                        localY: hit.localY)
+                }
+            }
             let frame = shown.place.frame
             let scale = shown.place.scale
             guard scale.x > 0, scale.y > 0 else { continue }
@@ -145,16 +163,25 @@ final class RouterHitTester {
             offset.y += Double(surface.subsurfaceY)
             surface = parent
         }
-        let window = windows(sx: sx, sy: sy)
-            .first { $0.window.surfaceObjectId == surface.objectId }
-        guard let point = window?.shown.surfacePoint(sx: sx, sy: sy) else { return nil }
-        return GeometryPoint(x: point.x - offset.x, y: point.y - offset.y)
+        for (window, shown) in windows(sx: sx, sy: sy) {
+            var point: GeometryPoint?
+            if window.surfaceObjectId == surface.objectId {
+                point = shown.surfacePoint(sx: sx, sy: sy)
+            } else if let popup = shown.popups.first(where: { $0.surfaceID == surface.objectId }) {
+                point = shown.contentPoint(sx: sx, sy: sy)
+                offset.x += popup.origin.x
+                offset.y += popup.origin.y
+            }
+            guard let point else { continue }
+            return GeometryPoint(x: point.x - offset.x, y: point.y - offset.y)
+        }
+        return nil
     }
 }
 
 extension ShownWindow {
     /// `window` where its model has it.
-    @MainActor init(modelOf window: Window) {
+    @MainActor init(modelOf window: Window, popups: [ShownPopup]) {
         let insets = window.chromeInsets
         let width = window.frame.width
         let height = window.frame.height
@@ -166,7 +193,8 @@ extension ShownWindow {
             contentWidth: max(1, width - insets.left - insets.right),
             contentHeight: max(1, height - insets.top - insets.bottom), insets: insets,
             contentOrigin: GeometryPoint(
-                x: -window.contentOffsetInSlot.x, y: -window.contentOffsetInSlot.y))
+                x: -window.contentOffsetInSlot.x, y: -window.contentOffsetInSlot.y),
+            popups: popups)
     }
 }
 

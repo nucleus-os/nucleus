@@ -82,8 +82,14 @@ import WaylandServerDispatch
     private weak var pointerFocusSurface: WlSurface?
     /// Where the pointer is on `pointerFocusSurface`.
     private var pointerPlace = (x: 0.0, y: 0.0)
+    /// The surface keyboard focus was given to.
+    private weak var keySurface: WlSurface?
+    /// The surface the keyboard entered: a menu that grabbed it, else
+    /// `keySurface`.
     private weak var keyboardFocusSurface: WlSurface?
     private let popupGrabs = PopupGrabState()
+    /// A menu took the seat, or gave it back.
+    var popupGrabChanged: (() -> Void)?
 
     // set_cursor validation: the protocol honors wl_pointer.set_cursor only from the
     // client that currently holds pointer focus, and only when its `serial` matches the
@@ -332,19 +338,38 @@ import WaylandServerDispatch
 
     func beginPopupGrab(_ popup: XdgPopup) {
         popupGrabs.begin(popup)
+        popupGrabMoved()
     }
 
-    func popupGrabDeliverySurface(fallback: WlSurface) -> WlSurface {
-        popupGrabs.deliverySurface(fallback: fallback)
+    /// The topmost menu that holds the seat.
+    var popupGrab: XdgPopup? { popupGrabs.top }
+
+    /// The menu on screen that keys go to.
+    var popupGrabKeyboardSurface: WlSurface? { popupGrabs.keyboardSurface }
+
+    /// Whether `surface` may have the pointer or a touch: while a menu holds
+    /// the seat, only its client's surfaces do.
+    func popupGrabAdmits(_ surface: WlSurface?) -> Bool {
+        guard let popup = popupGrabs.top else { return true }
+        return surface?.protocolResource?.clientID == popup.clientID
     }
 
-    /// Dismiss the grabbed popup subtree and swallow the outside interaction.
-    func dismissPopupGrabIfOutside(_ target: WlSurface) -> Bool {
-        popupGrabs.dismissIfOutside(target)
+    func endPopupGrab(_ popup: XdgPopup) {
+        popupGrabs.end(popup)
+        popupGrabMoved()
     }
 
+    /// Close every menu that holds the seat.
     func cancelPopupGrabs() {
+        guard popupGrabs.top != nil else { return }
         popupGrabs.cancel()
+        popupGrabMoved()
+    }
+
+    /// The menus that hold the seat, or those of them on screen, changed.
+    func popupGrabMoved() {
+        routeKeyboard()
+        popupGrabChanged?()
     }
 
     /// Serial authority for requests scoped to a client rather than one exact
@@ -662,6 +687,23 @@ import WaylandServerDispatch
     /// client holds a `wl_keyboard` yet: a keyboard the client binds later
     /// enters it then.
     func keyboardEnter(_ surface: WlSurface) {
+        keySurface = surface
+        routeKeyboard()
+    }
+
+    /// Have the keyboard on the menu that grabbed it, else where focus is.
+    private func routeKeyboard() {
+        let target = popupGrabs.keyboardSurface ?? keySurface
+        guard target !== keyboardFocusSurface else { return }
+        if let old = keyboardFocusSurface {
+            textInputSeat?.keyboardLeave(old)
+            keyboardFocusSurface = nil
+            sendKeyboardLeave(old)
+        }
+        if let target { enterKeyboard(target) }
+    }
+
+    private func enterKeyboard(_ surface: WlSurface) {
         textInputSeat?.keyboardEnter(surface)
         keyboardFocusSurface = surface
         guard let (key, _) = client(of: surface) else { return }
@@ -677,7 +719,7 @@ import WaylandServerDispatch
     /// Enter `surface` afresh: leave it first if it holds focus now, so its
     /// keyboards see one leave and one enter with a new serial.
     func reenterKeyboardFocus(_ surface: WlSurface) {
-        if keyboardFocusSurface === surface { keyboardLeave(surface) }
+        keyboardLeave(surface)
         keyboardEnter(surface)
     }
 
@@ -712,9 +754,8 @@ import WaylandServerDispatch
     }
 
     func keyboardLeave(_ surface: WlSurface) {
-        textInputSeat?.keyboardLeave(surface)
-        if keyboardFocusSurface === surface { keyboardFocusSurface = nil }
-        sendKeyboardLeave(surface)
+        if keySurface === surface { keySurface = nil }
+        routeKeyboard()
     }
 
     /// Send `wl_keyboard.leave` for `surface` to its client's keyboards.

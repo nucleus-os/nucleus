@@ -59,8 +59,17 @@ final class RouterSeatDriver {
             kinds: [.pointerButton, .touchDown])
     }
 
-    func beginPopupGrab(_ popup: XdgPopup) {
-        seat.beginPopupGrab(popup)
+    /// Whether the user's input backs a menu's grab. The press that opened it
+    /// can be over: an application opens a menu when the button comes up. A
+    /// menu of the menu that holds the seat needs no input of its own.
+    func authorizePopupGrab(
+        _ popup: XdgPopup, serial: UInt32, seat candidate: WlSeat, clientID: WaylandClientID
+    ) -> Bool {
+        guard candidate === seat, !model.sessionLockGate.isActive() else { return false }
+        if let holder = seat.popupGrab, holder === popup.parent?.popup { return true }
+        return seat.authorize(
+            serial: serial, clientKey: clientID,
+            kinds: [.pointerButton, .touchDown, .keyboardKey], held: false, consume: false)
     }
 
     /// Move keyboard focus to the surface with `newId` (0 clears it). While the
@@ -128,6 +137,12 @@ final class RouterSeatDriver {
     private func moveKeyboardFocus(toSurfaceId newId: UInt32) {
         let oldId = focusedSurfaceId
         if oldId == newId { return }
+        // Menus close when focus moves to a window that is not theirs.
+        if let menu = seat.popupGrab?.xdgSurface?.surface,
+            compositor.rootSurface(of: menu).objectId != newId
+        {
+            seat.cancelPopupGrabs()
+        }
         if oldId != 0, let previous = compositor.surface(id: oldId) {
             seat.keyboardLeave(previous)
         }
@@ -188,6 +203,7 @@ final class RouterSeatDriver {
 
     /// The session locked: remember the focus to restore and clear it.
     func sessionLocked() {
+        seat.cancelPopupGrabs()
         resetPointerImage()
         focusBeforeLock = focusedSurfaceId
         moveKeyboardFocus(toSurfaceId: 0)

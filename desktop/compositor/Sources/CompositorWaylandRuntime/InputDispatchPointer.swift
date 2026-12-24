@@ -21,7 +21,8 @@ extension InputDispatch {
     /// and the traffic-light highlight follow the new hit. No motion is
     /// delivered; a newly entered surface learns the position from its enter.
     package func retargetPointer() {
-        guard !windowManager.interactiveGrabActive(), seatFocus.buttonCount == 0
+        guard !windowManager.interactiveGrabActive(),
+            seatFocus.buttonCount == 0 || graph.seat.popupGrab != nil
         else { return }
         targetPointer(
             WireEventRecord(timestampNs: LinuxMonotonicClock.nowNanoseconds()),
@@ -32,7 +33,8 @@ extension InputDispatch {
     /// under a resting pointer changes what the pointer is over, or where in it.
     func shownWindowsChanged() {
         guard !windowManager.interactiveGrabActive(),
-            seatFocus.buttonCount == 0 || graph.dataDevice.dragActive == true,
+            seatFocus.buttonCount == 0 || graph.dataDevice.dragActive == true
+                || graph.seat.popupGrab != nil,
             let pointerHit, graph.hitTester.hitTest(sx: cursorX, sy: cursorY) != pointerHit
         else { return }
         targetPointer(
@@ -56,12 +58,16 @@ extension InputDispatch {
         }
         // A press holds the pointer until the last button is up: its surface has
         // every motion, wherever that is, and one that began on no surface
-        // gives the pointer to none.
+        // gives the pointer to none. While a menu holds the seat, the pointer is
+        // on whichever of its client's surfaces it is over, pressed or not, so
+        // a press can open a menu and end on an entry.
         let pointerFocus = pointerFocusID()
-        let pressed = seatFocus.buttonCount > 0
+        let menuHolds = graph.seat.popupGrab != nil
+        let pressed = seatFocus.buttonCount > 0 && !menuHolds
         let chromeRegion = ChromeRegion(rawValue: hit.chromeRegion) ?? .content
         let chromeIsChrome =
-            chromeRegion != .content && hit.windowId != 0 && !(pressed && pointerFocus != 0)
+            chromeRegion != .content && hit.windowId != 0 && !menuHolds
+            && !(pressed && pointerFocus != 0)
 
         var candidate = PointerCandidate(surfaceID: nil, surfaceX: sx, surfaceY: sy)
         if pressed {
@@ -72,7 +78,7 @@ extension InputDispatch {
                     surfaceID: pointerFocus, surfaceX: point.x, surfaceY: point.y,
                     origin: pointerFocusWasXwayland ? .xwayland : .none)
             }
-        } else if hit.surfaceId != 0 {
+        } else if hit.surfaceId != 0, graph.seat.popupGrabAdmits(surface(hit.surfaceId)) {
             candidate = PointerCandidate(
                 surfaceID: hit.surfaceId, surfaceX: hit.localX, surfaceY: hit.localY,
                 windowID: hit.windowId != 0 ? hit.windowId : nil,
@@ -168,6 +174,15 @@ extension InputDispatch {
             return
         }
 
+        // A press off the menus that hold the seat closes them and does
+        // nothing else.
+        if down, graph.seat.popupGrab != nil {
+            let admitted = pointerFocusID() != 0
+            deliverPointerButton(event, button: button, down: down)
+            if !admitted { graph.seat.cancelPopupGrabs() }
+            return
+        }
+
         // A release with an armed control button fires/cancels its verb, then delivers
         // only to balance the button bookkeeping (focus is null over chrome).
         if !down && armedChromeButton != nil {
@@ -234,9 +249,9 @@ extension InputDispatch {
     /// Click-to-focus + raise-on-click: a press inside a window focuses it (unless it
     /// already holds keyboard focus) before the press is delivered.
     package func focusAndRaiseWindowUnderPointer() {
-        let surfaceID = pointerFocusID()
-        if surfaceID == 0 { return }
-        guard let wd = windowDriver else { return }
+        guard let pressed = surface(pointerFocusID()), let wd = windowDriver else { return }
+        // A subsurface or popup is part of its window.
+        let surfaceID = UInt64(graph.compositor.rootSurface(of: pressed).objectId)
         if wd.focusSurfaceForPress(surfaceId: UInt32(truncatingIfNeeded: surfaceID)) {
             if keyboardFocusID() == surfaceID { return }
             setKeyboardFocusSurface(surfaceID)

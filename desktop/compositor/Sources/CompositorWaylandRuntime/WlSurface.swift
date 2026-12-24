@@ -330,6 +330,13 @@ import WaylandServerDispatch
 
     let subsurfaceTopology = SubsurfaceTopology()
 
+    private var popupList = WeakObjectList<XdgPopup>()
+    /// The popups over this surface, in the order they opened.
+    var popups: [XdgPopup] { popupList.liveValues() }
+
+    func addPopup(_ popup: XdgPopup) { popupList.append(popup) }
+    func removePopup(_ popup: XdgPopup) { popupList.remove(popup) }
+
     var objectId: UInt32 { id.rawValue }
 
     /// The client-scoped protocol object id. Use only for wire diagnostics;
@@ -961,6 +968,9 @@ import WaylandServerDispatch
 
         role?.roleSurfaceCommit(self, isInitial: latch.isInitial, state: latch.roleState)
         subsurfaceTopology.apply(latch.topology, owner: self)
+        if !latch.topology.positions.isEmpty {
+            compositor?.sceneDelegate?.surfaceChildrenMoved(self)
+        }
         for descendant in latch.descendants {
             guard let child = descendant.surface.value, child.subsurfaceParent === self else {
                 descendant.surface.value?.damageWasLost = true

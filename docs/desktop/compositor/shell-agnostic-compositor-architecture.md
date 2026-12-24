@@ -87,15 +87,29 @@ and versions and the absence of every unregistered or privileged global; every r
 change updates it.
 
 A request that claims the user's intent quotes the serial of the input that caused it, and
-the seat's serial ledger checks it against what that client was sent. A grab, move, resize,
-or drag needs the press still held. Asking for an activation token needs only that the user
-acted: a key, button, or touch the client received, pressed or released, until its keyboard
-focus leaves. Setting the selection needs the seat's attention on the client: it holds
+the seat's serial ledger checks it against what that client was sent. A move, resize, or
+drag needs the press still held. Opening a menu that grabs the seat, or asking for an
+activation token, needs only that the user acted: a key, button, or touch the client
+received, pressed or released, until its keyboard focus leaves. Setting the selection needs the seat's attention on the client: it holds
 keyboard focus, whatever serial it quotes, or it quotes a button or touch it received. A
 terminal copies for a program it runs long after the last key, and some applications quote
 a serial that names no input, so a focused client's serial is not consulted.
 Applications copy and paste through the core data device's selection; `ext-data-control`
 serves clipboard managers and the shell, and confined clients never see it.
+
+A press holds the pointer for the surface it began on until the last button is up, wherever
+the pointer goes. One that began on no surface gives the pointer to none until then.
+
+A popup is part of its window. Drawing and hit testing place it, at any depth, by the same
+rule: from its parent's content to its own, past the margins each client draws its shadow
+in. It is above the window's content and chrome and takes input outside the window's frame.
+
+A menu that grabs the seat has it until it closes. Its client alone has the pointer and
+touch, on whichever of its surfaces they are over, so a press can open a menu and its
+release pick an entry. The topmost menu has the keyboard, Escape included, while its window
+stays the key window. A press anywhere else closes every menu and does nothing more, as on
+macOS. So do focus moving to another window and the session locking. A grab the user's
+input does not back closes the menu and leaves its client running.
 
 A drag grabs the pointer from its start to its drop or cancellation, and no longer. The
 drop ends the grab while the receiver still reads what it accepted: the pointer belongs at

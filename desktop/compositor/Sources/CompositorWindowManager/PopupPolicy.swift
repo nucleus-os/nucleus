@@ -118,12 +118,19 @@ private struct PopupPositioner {
 
 @MainActor
 extension WindowManager {
-    package func resolvePopup(parentID: UInt64, positioner cPositioner: WirePopupPositioner)
-        -> WirePopupResolvedRect?
-    {
+    /// Keep a popup on its window's display. Its parent's content starts at
+    /// `parentX`, `parentY` in the window's: at zero for the window itself,
+    /// elsewhere for another popup.
+    package func resolvePopup(
+        windowID: UInt64, parentX: Double = 0, parentY: Double = 0,
+        positioner cPositioner: WirePopupPositioner
+    ) -> WirePopupResolvedRect? {
         let positioner = PopupPositioner(wireValue: cPositioner)
         var rect = positioner.resolve()
-        guard let constraint = popupConstraintRect(parentID: parentID) else {
+        guard
+            let constraint = popupConstraintRect(
+                windowID: windowID, parentX: parentX, parentY: parentY)
+        else {
             return rect.wireValue
         }
         var offsets = constraintOffsets(constraint: constraint, rect: rect)
@@ -143,19 +150,22 @@ extension WindowManager {
         return rect.wireValue
     }
 
-    private func popupConstraintRect(parentID: UInt64) -> PopupRect? {
-        guard let parent = server.window(id: parentID) else { return nil }
+    /// The window's display, from the corner of the popup's parent's content.
+    private func popupConstraintRect(
+        windowID: UInt64, parentX: Double, parentY: Double
+    ) -> PopupRect? {
+        guard let window = server.window(id: windowID) else { return nil }
         guard
-            let outputID = parent.currentOutputID
+            let outputID = window.currentOutputID
                 ?? server.spaces.policyOutputID(
-                    for: parent,
+                    for: window,
                     layout: server.layout),
             let output = server.layout.display(id: outputID)
         else { return nil }
-        let parentRect = parent.frame
+        let content = window.contentRect()
         return PopupRect(
-            x: Int32((output.logicalRect.x - parentRect.x).rounded()),
-            y: Int32((output.logicalRect.y - parentRect.y).rounded()),
+            x: Int32((output.logicalRect.x - content.x - parentX).rounded()),
+            y: Int32((output.logicalRect.y - content.y - parentY).rounded()),
             w: Int32(max(1, output.logicalRect.width.rounded())),
             h: Int32(max(1, output.logicalRect.height.rounded()))
         )

@@ -486,11 +486,22 @@ struct WindowManagerBehaviorTests {
         positioner.offsetY = -3
 
         let resolved = try #require(
-            windowManager.resolvePopup(parentID: parentID, positioner: positioner))
+            windowManager.resolvePopup(windowID: parentID, positioner: positioner))
         #expect(resolved.x == 115)
         #expect(resolved.y == 57)
         #expect(resolved.w == 50)
         #expect(resolved.h == 20)
+
+        // A menu of a menu near the display's right edge opens to its left.
+        let display = try #require(server.layout.display(id: 7)).logicalRect
+        let content = parent.contentRect()
+        positioner.constraintAdjustment = 4
+        let flipped = try #require(
+            windowManager.resolvePopup(
+                windowID: parentID, parentX: display.x + display.width - content.x - 120,
+                positioner: positioner))
+        #expect(flipped.x == 10 - 50 + 5)
+        #expect(flipped.y == 57)
     }
 
     @MainActor

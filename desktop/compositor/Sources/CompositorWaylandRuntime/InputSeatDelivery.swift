@@ -25,21 +25,22 @@ final class SeatDelivery {
         surface.protocolResource?.clientID
     }
 
-    private func pointerDeliverySurface(_ id: UInt64) -> WlSurface? {
-        guard let target = surface(id) else { return nil }
-        return seat.popupGrabDeliverySurface(fallback: target)
+    /// Where keys meant for the window `id` go: a menu that grabbed the
+    /// keyboard has them first.
+    private func keyboardSurface(_ id: UInt64) -> WlSurface? {
+        seat.popupGrabKeyboardSurface ?? surface(id)
     }
 
     // MARK: - pointer
 
     func pointerEnter(surfaceID: UInt64, x: Double, y: Double) {
-        guard let s = pointerDeliverySurface(surfaceID) else { return }
+        guard let s = surface(surfaceID) else { return }
         let scale = s.clientScale
         _ = seat.pointerEnter(s, surfaceX: x * scale, surfaceY: y * scale)
     }
 
     func pointerLeave(surfaceID: UInt64) {
-        guard let s = pointerDeliverySurface(surfaceID) else { return }
+        guard let s = surface(surfaceID) else { return }
         seat.pointerLeave(s)
     }
 
@@ -55,9 +56,7 @@ final class SeatDelivery {
         surfaceID: UInt64, timeMsec: UInt32, surfaceX: Double, surfaceY: Double,
         dx: Double, dy: Double, dxUnaccel: Double, dyUnaccel: Double
     ) {
-        guard let s = pointerDeliverySurface(surfaceID), let key = clientKey(s) else {
-            return
-        }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
         let scale = s.clientScale
         seat.pointerMotionRaw(
             s, clientKey: key, timeMsec: timeMsec, surfaceX: surfaceX * scale,
@@ -68,10 +67,7 @@ final class SeatDelivery {
     /// Returns the button event serial (0 if undelivered), for interactive-grab serials.
     func pointerButton(surfaceID: UInt64, timeMsec: UInt32, button: UInt32, state: UInt32) -> UInt32
     {
-        guard let original = surface(surfaceID) else { return 0 }
-        if state != 0, seat.dismissPopupGrabIfOutside(original) { return 0 }
-        let s = seat.popupGrabDeliverySurface(fallback: original)
-        guard let key = clientKey(s) else { return 0 }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return 0 }
         return seat.pointerButton(
             clientKey: key, surface: s, timeMsec: timeMsec,
             button: button, state: state)
@@ -81,18 +77,14 @@ final class SeatDelivery {
         surfaceID: UInt64, timeMsec: UInt32, axis: UInt32, delta: Double, value120: Int32,
         source: UInt32
     ) {
-        guard let s = pointerDeliverySurface(surfaceID), let key = clientKey(s) else {
-            return
-        }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
         seat.pointerAxis(
             clientKey: key, timeMsec: timeMsec, axis: axis, delta: delta,
             value120: value120, source: source)
     }
 
     func pointerFrame(surfaceID: UInt64) {
-        guard let s = pointerDeliverySurface(surfaceID), let key = clientKey(s) else {
-            return
-        }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
         seat.pointerFrame(clientKey: key)
     }
 
@@ -119,18 +111,14 @@ final class SeatDelivery {
     }
 
     func keyboardKey(surfaceID: UInt64, timeMsec: UInt32, keycode: UInt32, keyState: UInt32) {
-        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
-        if keycode == 1, keyState != 0 {
-            seat.cancelPopupGrabs()
-            return
-        }
+        guard let s = keyboardSurface(surfaceID), let key = clientKey(s) else { return }
         seat.keyboardKey(clientKey: key, timeMsec: timeMsec, keycode: keycode, keyState: keyState)
     }
 
     func keyboardModifiers(
         surfaceID: UInt64, depressed: UInt32, latched: UInt32, locked: UInt32, group: UInt32
     ) {
-        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
+        guard let s = keyboardSurface(surfaceID), let key = clientKey(s) else { return }
         seat.keyboardModifiers(
             clientKey: key, depressed: depressed, latched: latched,
             locked: locked, group: group)
@@ -147,9 +135,7 @@ final class SeatDelivery {
     func touchDown(
         surfaceID: UInt64, timeMsec: UInt32, id: Int32, x: Double, y: Double
     ) {
-        guard let original = surface(surfaceID) else { return }
-        if seat.dismissPopupGrabIfOutside(original) { return }
-        let s = seat.popupGrabDeliverySurface(fallback: original)
+        guard let s = surface(surfaceID) else { return }
         let scale = s.clientScale
         _ = seat.touchDown(
             s, timeMsec: timeMsec, id: id, surfaceX: x * scale, surfaceY: y * scale)
