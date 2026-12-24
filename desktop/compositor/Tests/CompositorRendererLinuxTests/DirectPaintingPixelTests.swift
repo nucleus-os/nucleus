@@ -108,7 +108,7 @@ import TextBackend
                 pixelSize: .init(width: pixelSide, height: pixelSide), fractionalScale: scale))
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "DirectPaintingPixelTests"
-        ) { _, context, _ in
+        ) { device, context, _ in
             let texels: [UInt8] = (0..<64).flatMap {
                 [UInt8($0 * 4), 90, UInt8(255 - $0 * 4), 255]
             }
@@ -138,18 +138,27 @@ import TextBackend
                         snapshot: snapshot, damage: snapshot.damage, target: target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
                     content: resolver)
-                let result = try unsafe requireValue(
-                    driver.render(frame, into: surface, resolver: resolver) { recording, _ in
-                        unsafe context.submitAsync(recording, serial)
-                    }, "frame \(serial) failed")
-                try requireTrue(result.submitted, "frame \(serial) was not submitted")
-                try requireTrue(
-                    unsafe waitForGraphiteSerial(context: context, serial: serial),
-                    "frame \(serial) did not complete")
-                let pixels = try requireValue(
-                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                    "no readback")
-                return (pixels, driver.producer.drainStats(), driver.producer.cachedTextureCount)
+                let variant = padding == 0 ? "direct" : "textured"
+                let name = "paint-\(pixelSide)-\(variant)"
+                return try RenderDocCapture.record(name, device: device) {
+                    let result = try unsafe requireValue(
+                        driver.render(frame, into: surface, resolver: resolver) { recording, _ in
+                            unsafe context.submitAsync(recording, serial)
+                        }, "frame \(serial) failed")
+                    try requireTrue(result.submitted, "frame \(serial) was not submitted")
+                    try requireTrue(
+                        unsafe waitForGraphiteSerial(context: context, serial: serial),
+                        "frame \(serial) did not complete")
+                    let pixels = try requireValue(
+                        unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
+                        "no readback")
+                    try RenderDocCapture.save(
+                        name, shown: pixels, repair: frame.damage.repair,
+                        written: result.encoded.written)
+                    return (
+                        pixels, driver.producer.drainStats(), driver.producer.cachedTextureCount
+                    )
+                }
             }
 
             // The warm-up knows every draw these make.

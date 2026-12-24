@@ -667,6 +667,14 @@ shadow removal, layer destruction or output detach. Discarding a recording
 releases every reference to shadows first drawn in that recording.
 See the [shadow cache checks](../graphics/native-render-qualification.md#shadow-cache).
 
+Publish a paint or shadow cache entry as an image view after its last
+write. The view keeps the Graphite surface alive. A replacement draws
+into a fresh surface, even when it samples the preceding revision to
+preserve pixels outside a local edit. No writer returns to the old
+backing while another layer, output or queued submission can sample it.
+The [paired captures](../graphics/native-render-qualification.md#paired-painting-and-repair)
+check the resulting copies and pixels.
+
 The [frame planner](../../frameworks/rendering/Sources/FramePlanning/PresentationWalk.swift)
 walks the retained revision for one target. It keeps ordered appearances
 separate from unique resource uses. A [paint production](../../frameworks/rendering/Sources/FramePlanning/PaintProduction.swift)
