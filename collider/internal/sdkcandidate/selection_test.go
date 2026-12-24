@@ -91,6 +91,31 @@ func TestRunIdentity(t *testing.T) {
 	}
 }
 
+func TestSignedPackages(t *testing.T) {
+	now := time.Now()
+	i := Index{Event: "push", Proof: "proof", Run: 17, VerdictAttempt: 1, Attempt: 2, Revision: "commit", Targets: map[string]Target{
+		"linux": {Standing: "tested", Product: "manifest", Digest: "release", Key: "key"},
+		"macos": {Standing: "failed"},
+	}}
+	proof := []byte(fmt.Sprintf(`{"revision":"commit","run":17,"attempt":1,"expires":%q,
+ "verdicts":[{"release":"sdk.package.macos","standing":"failed"},
+ {"release":"sdk.package.linux","standing":"tested","qualification":{
+ "revision":"commit","release":"sdk.package.linux","inputs":[
+ {"task":"sdk.package.linux","key":"key","product":"manifest","outputs":{"release":"release"}}]}}]}`, now.Add(time.Hour).Format(time.RFC3339)))
+	if err := i.verify(proof, i.Proof, now); err != nil {
+		t.Fatal(err)
+	}
+	if i.verify(proof, "different proof", now) == nil || i.verify(proof, i.Proof, now.Add(2*time.Hour)) == nil {
+		t.Fatal("accepted expired or unrelated proof")
+	}
+	for _, field := range []string{"manifest", "commit", "key", "tested", "failed", "sdk.package.linux", "release"} {
+		forged := bytes.ReplaceAll(proof, []byte(field), []byte("different"))
+		if i.verify(forged, i.Proof, now) == nil {
+			t.Fatalf("accepted change to %s", field)
+		}
+	}
+}
+
 func TestOfflineProjectSelection(t *testing.T) {
 	root := t.TempDir()
 	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "LocalAppData", "AppData"} {
