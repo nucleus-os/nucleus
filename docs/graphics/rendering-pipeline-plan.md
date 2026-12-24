@@ -804,10 +804,12 @@ currently move both the cursor and desktop clocks, and the client
 anchors a third grid to the feedback.
 
 The [presentation contract](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
-already separates flip order from retrace count and hardware completion
-from hardware timestamps. The scheduler still takes phase from flips.
-Complete the following steps in order. Stock driver settings must support
-correct presentation even when the output supplies no retrace counter.
+separates flip order from retrace count and hardware completion from
+hardware timestamps. The scheduler still takes phase from usable flips.
+The first three steps have deterministic and
+[virtual KMS evidence](native-render-qualification.md#physical-refresh-comparison).
+The physical comparison in step 4 remains open. Stock driver settings
+must support correct presentation even without a retrace counter.
 
 1. **Keep completion independent.** Match the kernel token, generation
    and pending commit before using timing. Preserve atomic acceptance,
@@ -818,19 +820,23 @@ correct presentation even when the output supplies no retrace counter.
    acknowledge another submission. When the timestamp fails validation,
    use receipt time as an explicitly approximate completion. Keep the
    existing release fences, lock acknowledgements and copy obligations.
-2. **Establish the source per CRTC.** On binding or reactivation check
-   `DRM_IOCTL_CRTC_GET_SEQUENCE` on the display thread. An active CRTC
-   with advancing counts and coherent timestamps supplies a reference.
+2. **Establish the source per CRTC.** After binding or reactivation the
+   display thread checks `DRM_IOCTL_CRTC_GET_SEQUENCE` on up to three
+   completions. Stop on unsupported queries or advancing counts and
+   times. An active CRTC with coherent samples supplies a reference.
    Correlate by retrace number, accounting for wrap and skipped counts.
    A later query can describe a different refresh. Never assign its
    count to the intervening flip. Treat unsupported queries, stale
-   startup samples and temporarily inactive outputs separately. Use a
-   bounded one-shot sequence event when work needs a fresh reference.
+   startup samples and temporarily inactive outputs separately. If
+   step 5 needs a fresh reference beyond discovery, use a bounded
+   one-shot sequence event.
    Keep idle outputs asleep. No polling, synthetic commits or driver
    name checks. Timestamp provenance remains independent of count support.
-3. **Trace the existing decisions.** Join each observation to its binding,
+3. **Trace the existing decisions.** The [frame inspector](render-benchmarking.md#frame-inspector)
+   joins each frame observation to its binding,
    commit and previously issued target. Record the source, counter
-   validity, phase age, confidence and reason for rejecting a sample.
+   validity, phase age, evidence for the anchor and reason for rejecting
+   a sample.
    Distinguish a missing reference from a missed refresh. Check the
    joins with a stepped clock and verify that enabling diagnostics
    leaves targets and cursor arbitration unchanged.

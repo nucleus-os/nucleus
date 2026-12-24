@@ -324,6 +324,23 @@ input 212341860463597 through 212341967609000 was ambiguous. Surface
 38 identified commit 13 on submission 42 at 212341867616000, a 7.152 ms
 response. Using the last flip would have reported 107.145 ms.
 
+- Inspect `nucleus_refresh` for DRM frame completions. Join the
+  `display.flip` event to the desktop by process, binding and submission.
+  Cursor-only events stay in `nucleus_events` with `cursor_only=1`
+  and their binding's flip order. A cursor start precedes the ioctl.
+  Frame acceptance follows it. Compare `raw_ns` to `received_ns`
+  directly only when `monotonic=1`. The `timing` column explains why
+  an event needed receipt time. Such frames retain `reported_flip_ns`
+  in `nucleus_frames` and have no usable `flip_ns` or target error.
+- Read `phase_source` and `phase_age_ns` at target selection separately
+  from `evidence` at completion. The latter distinguishes receipt,
+  uncounted events, counted events and agreement with a fresh CRTC
+  sample at microsecond event precision. A repeated `probe_ns` means
+  the same query result. Count a query once per binding. A later
+  retrace never supplies the frame's counter. Positive `target_error_ns`
+  means the event followed the target. Neither counter agreement nor a
+  small error establishes visible latency. Report missing references
+  separately using the [refresh comparison](native-render-qualification.md#physical-refresh-comparison).
 - Join `nucleus_frames`, `nucleus_views`, `nucleus_stages`, `nucleus_gpu`
   and `nucleus_transfers` by process (`upid`), output, generation and
   submission. Keep the one-to-many views separate when counting frames.

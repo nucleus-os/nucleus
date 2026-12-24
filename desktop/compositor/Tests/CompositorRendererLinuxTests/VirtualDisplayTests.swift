@@ -555,7 +555,10 @@ import Testing
                 #expect(flips[id]?.submissionID == accepted[id]?.submissionID)
             }
             let lastAccepted = accepted.values.map(\.acceptedNs).max()
-            let firstFlipped = flips.values.compactMap { $0.time?.timestampNs }.min()
+            // A receipt can follow both acceptances even if the kernel
+            // already flipped one output. Require event times on both.
+            guard flips.values.allSatisfy({ $0.time.isVblank }) else { continue }
+            let firstFlipped = flips.values.map { $0.time.timestampNs }.min()
             overlapped = try #require(lastAccepted) < #require(firstFlipped)
         }
         #expect(overlapped, "one output took no frame while the other awaited its flip")

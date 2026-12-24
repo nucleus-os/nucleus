@@ -66,8 +66,7 @@ package final class FrameCopyScheduler {
         var directScanout = false
         var frame: UInt64 = 0
         var frameDamage: [RenderCaptureRegion]?
-        /// The presentation, once known: `.some(nil)` for a frame whose
-        /// presentation has no usable time.
+        /// A discarded submission settles with `.some(nil)`.
         var presentation: FrameCopyPresentation??
         var copied = false
         var writeTo: WaylandShmBuffer?
@@ -245,7 +244,7 @@ package final class FrameCopyScheduler {
         settle(SubmissionKey(outputID: outputID, submissionID: submissionID), presentation)
     }
 
-    /// `submissionID` flipped on `outputID` without a usable time.
+    /// The backend discarded `submissionID` before it flipped on `outputID`.
     package func noteDiscarded(outputID: UInt64, submissionID: UInt64) {
         settle(SubmissionKey(outputID: outputID, submissionID: submissionID), nil)
     }

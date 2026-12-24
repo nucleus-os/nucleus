@@ -61,6 +61,12 @@ extern "C" {
 typedef void (*nucleus_drm_page_flip_cb)(void *user_data, uint64_t timestamp_ns,
                                          uint32_t sequence, uint32_t crtc_id);
 
+/* Swift cannot import the _IOWR expression. Keep the active bit which
+ * drmCrtcGetSequence omits. */
+static inline int nucleus_drm_get_sequence(int fd, struct drm_crtc_get_sequence *sample) {
+    return drmIoctl(fd, DRM_IOCTL_CRTC_GET_SEQUENCE, sample);
+}
+
 /*
  * Swift-compatible façade over libdrm's `drmHandleEvent`. The libdrm
  * `drmEventContext` dispatches through bare C function pointers that cannot

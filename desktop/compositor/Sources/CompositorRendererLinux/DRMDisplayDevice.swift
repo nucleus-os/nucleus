@@ -64,6 +64,7 @@ final class DisplayBinding {
     /// which waits until then to try again.
     var cursorHeldUntilNs: UInt64?
     var presentationEvents = DrmPresentationEventState()
+    var retraceProbe = DrmRetraceProbe()
     var vblanks = VblankPhase()
     /// The capture that waits for a commit, the one whose commit awaits its
     /// flip, and the flipped one that the controller still writes.
@@ -369,6 +370,7 @@ private final class CoveredBuffer {
     /// display.
     func showAgain() {
         guard suspensions.isEmpty else { return }
+        for binding in bindings.values { binding.retraceProbe = DrmRetraceProbe() }
         isSuspended = false
     }
 
@@ -691,22 +693,69 @@ private final class CoveredBuffer {
     /// replacement binding.
     private func noteFlip(_ outputID: UInt64, _ generation: UInt64, _ event: DrmPageFlipEvent) {
         guard let binding = binding(outputID, generation) else { return }
+        guard event.crtcId == 0 || event.crtcId == binding.drm.crtcId else { return }
+        let receivedNs = rendererMonotonicNowNs()
         guard binding.drm.notePageFlipComplete() else {
             rendererDrmLog.warning(
                 "output \(outputID) generation \(generation): ignored duplicate or late page flip")
             return
         }
-        let time = binding.presentationEvents.accept(event, clock: clock)
+        // Writeback can accompany a plane change with no desktop submission.
+        // Its fence settles independently of presentation timing.
+        if !binding.cursorFlipPending, let capture = binding.committedCapture.take() {
+            binding.writtenCapture = capture
+            binding.finishWrittenCapture()
+        }
+        guard binding.cursorFlipPending || binding.pending != nil else { return }
+        let acceptedNs = binding.pending?.acceptedNs ?? binding.cursorCommittedNs
+        let time = binding.presentationEvents.complete(
+            event, clock: clock, acceptedNs: acceptedNs, receivedNs: receivedNs)
+        if !isSuspended && !binding.isStale {
+            binding.retraceProbe.probe(fd: fd, crtc: binding.drm.crtcId)
+        }
+        if Trace.enabled {
+            let zone = Trace.beginZone("display.flip")
+            Trace.plot("frame.output", outputID)
+            Trace.plot("frame.generation", generation)
+            if let pending = binding.pending {
+                Trace.plot("frame.submission", pending.submissionID)
+                Trace.plot("frame.accepted_ns", acceptedNs)
+            } else {
+                Trace.plot("frame.cursor_start_ns", acceptedNs)
+            }
+            Trace.plot("frame.cursor_only", UInt64(binding.cursorFlipPending ? 1 : 0))
+            Trace.plot("frame.flip_order", time.sequence)
+            Trace.plot("frame.crtc", UInt64(binding.drm.crtcId))
+            Trace.plot("frame.event_ns", time.timestampNs)
+            Trace.plot("frame.received_ns", receivedNs)
+            Trace.plot("frame.raw_ns", event.timestampNs)
+            Trace.plot("frame.monotonic", UInt64(clock.kernelUsesMonotonic ? 1 : 0))
+            Trace.plot("frame.raw_sequence", UInt64(event.sequence))
+            if let count = time.refreshCount { Trace.plot("frame.msc", count) }
+            Trace.plot("frame.rejection", binding.presentationEvents.rejection.rawValue)
+            Trace.plot("frame.period_ns", binding.refreshNs)
+            Trace.plot("frame.vrr", UInt64(binding.drm.vrr.enabled ? 1 : 0))
+            let probe = binding.retraceProbe
+            Trace.plot("frame.probe", probe.state.rawValue)
+            Trace.plot("frame.probe_ns", probe.queriedNs)
+            Trace.plot("frame.probe_errno", Int64(probe.error))
+            if let sample = probe.sample {
+                Trace.plot("frame.probe_count", sample.count)
+                Trace.plot("frame.probe_time", sample.timestampNs)
+            }
+            zone.end()
+        }
         // One flip is in flight per output, so what the last commit shows is
         // what this flip put on the screen.
         let cursor = binding.cursor.shown.map { CursorPlace(x: $0.x, y: $0.y) }
         if binding.cursorFlipPending {
             binding.cursorFlipPending = false
-            let shown = time.map { time in
+            var shown = time
+            if time.isVblank {
                 let (presentationNs, isVblank) = binding.vblanks.cursorFlipped(
                     atNs: time.timestampNs, committedNs: binding.cursorCommittedNs,
                     refreshNs: binding.refreshNs, variableRefresh: binding.drm.vrr.enabled)
-                return ScanoutFlip.Time(
+                shown = ScanoutFlip.Time(
                     timestampNs: presentationNs, sequence: time.sequence,
                     refreshCount: isVblank ? time.refreshCount : nil, isVblank: isVblank)
             }
@@ -715,17 +764,8 @@ private final class CoveredBuffer {
                     outputID: outputID, generation: generation, time: shown, place: cursor))
             return
         }
-        if let time { binding.vblanks.frameFlipped(atNs: time.timestampNs) }
-        if let capture = binding.committedCapture.take() {
-            binding.writtenCapture = capture
-            binding.finishWrittenCapture()
-        }
+        if time.isVblank { binding.vblanks.frameFlipped(atNs: time.timestampNs) }
         guard let pending = binding.pending.take() else { return }
-        if time == nil {
-            rendererDrmLog.warning(
-                "output \(outputID) generation \(generation): rejected page flip "
-                    + "timestamp=\(event.timestampNs) sequence=\(event.sequence)")
-        }
         report(
             .flipped(
                 ScanoutFlip(

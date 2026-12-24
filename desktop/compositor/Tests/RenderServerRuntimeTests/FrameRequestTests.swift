@@ -447,7 +447,8 @@ private final class RequestScene {
 
     /// A frame that scans the client's buffer out settles like a composed
     /// one, but a client's pixels never blank a locked output.
-    @Test func aDirectReplySettlesItsRequestAndNeverCoversTheLock() throws {
+    @Test(arguments: [false, true])
+    func aDirectReplySettlesItsRequestAndNeverCoversTheLock(receiptOnly: Bool) throws {
         let scene = try RequestScene()
         let window = try scene.window(on: 1)
         scene.settle()
@@ -477,11 +478,12 @@ private final class RequestScene {
                 submissionID: submission.submissionID,
                 presentationNs: scene.backend.nowNs + 1, sequence: 1, refreshCount: nil,
                 variableRefresh: false,
-                hardwareFlip: true, readyNs: nil))
+                hardwareFlip: true, readyNs: nil, receiptOnly: receiptOnly))
         scene.release(first: 0)
         let after = try #require(scene.desktop.observation.path(for: 1))
         #expect(after.acceptedDirect == before.acceptedDirect + 1)
         #expect(after.presentedDirect == before.presentedDirect + 1)
+        #expect(scene.discarded(commit) == 0)
         #expect(try scene.clock(1).flight == nil)
         #expect(scene.presented(commit) == 1)
         #expect(scene.locked(lock) == 0)

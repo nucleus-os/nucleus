@@ -279,7 +279,7 @@ struct PresentedDisplay {
     /// A commit of the cursor plane alone flipped, which shows the cursor at
     /// the place given, or none. Without a time nothing tells when it showed.
     package var onCursorFlipped:
-        (@MainActor (_ outputID: UInt64, ScanoutFlip.Time?, CursorPlace?) -> Void)?
+        (@MainActor (_ outputID: UInt64, ScanoutFlip.Time, CursorPlace?) -> Void)?
     /// The cursor plane refused the image the desktop authorized, which only
     /// a frame shows from now on.
     package var onCursorRefused: (@MainActor (_ outputID: UInt64) -> Void)?

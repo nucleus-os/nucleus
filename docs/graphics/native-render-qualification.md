@@ -624,6 +624,26 @@ needs separate measurements of the timing source and the scheduler.
 The [December observation](#physical-resize-after-sharing-the-backdrop-prefix)
 identifies a wake-up case. Both instrumented baselines remain open.
 
+Check the plumbing on virtual KMS before using a physical output.
+Run the [replacement fixture](render-benchmarking.md#resize-and-turnover)
+with `--trace` and load the [frame inspector](../../tools/frame-inspector.sql).
+
+```sql
+SELECT phase_source, timing, evidence, terminal, count(*) AS frames,
+       count(target) AS targets, count(target_error_ns) AS comparable
+FROM nucleus_refresh GROUP BY 1,2,3,4;
+```
+
+The final December 24 virtual replacement check matched all 136 display
+completions to distinct submissions, targets and desktop flips. One
+initial timestamp preceded acceptance. Its receipt completed the frame
+and the inspector excluded it from target error. The next target had
+no phase. The trace skipped 17 perf samples and reported no record loss.
+All 14 virtual display tests passed, including independent outputs,
+cursor motion and writeback without a desktop submission. This checks
+correctness only. The earlier physical trace retained
+all 136 watched frames and produced no new refresh rows without markers.
+
 | Scheduler | Stock DRM settings | Temporary vblank notifications |
 | --- | --- | --- |
 | Existing decisions with timing diagnostics | Establish baseline first | Isolate the driver option on the same build |

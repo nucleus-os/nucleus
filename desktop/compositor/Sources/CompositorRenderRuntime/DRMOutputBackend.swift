@@ -308,23 +308,17 @@ package final class DRMOutputBackend: OutputBackend {
             presentationSink?.outputReady(outputID: outputID, request: request)
         }
         runtime.onOutputFlipped = { [weak self] flip in
-            guard let time = flip.time else {
-                self?.presentationSink?.outputPresentationDiscarded(
-                    outputID: flip.outputID, outputGeneration: flip.outputGeneration,
-                    submissionID: flip.submissionID)
-                return
-            }
+            let time = flip.time
             self?.presentationSink?.outputPresented(
                 OutputPresentation(
                     outputID: flip.outputID, outputGeneration: flip.outputGeneration,
                     submissionID: flip.submissionID, presentationNs: time.timestampNs,
                     sequence: time.sequence, refreshCount: time.refreshCount,
                     variableRefresh: flip.variableRefresh,
-                    hardwareFlip: true, readyNs: flip.readyNs, cursor: flip.cursor))
+                    hardwareFlip: true, readyNs: flip.readyNs, cursor: flip.cursor,
+                    receiptOnly: !time.isVblank))
         }
         runtime.onCursorFlipped = { [weak self] outputID, time, place in
-            // A flip without a usable time phases nothing and counts nowhere.
-            guard let time else { return }
             self?.presentationSink?.outputCursorPresented(
                 OutputCursorPresentation(
                     outputID: outputID, presentationNs: time.timestampNs, sequence: time.sequence,

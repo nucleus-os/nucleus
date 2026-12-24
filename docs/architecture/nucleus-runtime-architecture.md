@@ -1926,7 +1926,13 @@ The compositor's contracts to clients:
   sequence words when the count is unknown. A virtual output that
   counts only submitted flips has no retrace count either.
   The [physical resize trace](../graphics/native-render-qualification.md#physical-resize-after-sharing-the-backdrop-prefix)
-  shows why event delivery alone cannot establish that.
+  shows why event delivery alone cannot establish refresh phase.
+  Match the binding and pending commit before interpreting the timestamp.
+  A missing, unconvertible, repeated, regressing or out-of-window time
+  still completes that submission. Use monotonic receipt as the estimate,
+  report zero refresh and retrace count and leave both clocks' phase and
+  missed-frame counts alone. Keep readiness and release evidence. An
+  invalid counter alone leaves a valid event time usable.
   Superseded content no frame showed receives a discard.
 
 [Callback visibility](../../desktop/compositor/Sources/CompositorWaylandRuntime/SceneFeeder.swift)

@@ -191,7 +191,7 @@ private final class CopyScene {
         #expect(delivered.presentation == FrameCopyPresentation(sequence: 4, presentationNs: 9_000))
     }
 
-    /// A flip without a usable time delivers the copy without a presentation.
+    /// A discarded submission delivers the copy without a presentation.
     @Test func aDiscardedPresentationDeliversWithoutOne() throws {
         let scene = CopyScene()
         let id = scene.copy()

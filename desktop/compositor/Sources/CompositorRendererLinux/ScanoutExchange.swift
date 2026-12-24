@@ -253,7 +253,7 @@ enum DisplayReport: Sendable {
     /// `place`. The time is nil when the kernel reported none a presentation
     /// can carry.
     case cursorFlipped(
-        outputID: UInt64, generation: UInt64, time: ScanoutFlip.Time?, place: CursorPlace?)
+        outputID: UInt64, generation: UInt64, time: ScanoutFlip.Time, place: CursorPlace?)
     /// The cursor plane does not take the authorized image of generation
     /// `image`, which a frame has to hold.
     case cursorRefused(outputID: UInt64, generation: UInt64, image: UInt64)
@@ -285,8 +285,7 @@ package struct ScanoutFlip: Sendable {
         package let sequence: UInt64
         /// Extended CRTC retrace counter, absent when DRM supplies none.
         package let refreshCount: UInt64?
-        /// The kernel timed the vblank. Otherwise the time estimates it, for
-        /// a commit of the cursor plane alone that completed before it.
+        /// Whether the existing clock can use this event for phase.
         package var isVblank = true
     }
 
@@ -296,8 +295,7 @@ package struct ScanoutFlip: Sendable {
     package let submissionID: UInt64
     /// The composed frame's serial; nil for a client's buffer.
     package let frameSerial: UInt64?
-    /// Nil when the kernel reported no usable time.
-    package let time: Time?
+    package let time: Time
     package let variableRefresh: Bool
     /// When the commit returned, on `CLOCK_MONOTONIC`.
     package let acceptedNs: UInt64
