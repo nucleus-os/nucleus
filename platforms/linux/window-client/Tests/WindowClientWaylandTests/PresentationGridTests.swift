@@ -1,3 +1,4 @@
+import NucleusPresentation
 import Testing
 
 @testable import NucleusWindowClientWayland
@@ -35,6 +36,18 @@ import Testing
         grid.presented(at: last + 2 * refresh, refreshNanoseconds: refresh, variableRate: true)
         let now = last + 2 * refresh + 1
         #expect(grid.target(tickedAt: now, earlyCallback: now) == grid.target(tickedAt: now))
+    }
+
+    @Test func aTargetKeptWhileASurfaceRestsMovesToTheNextRefresh() {
+        var grid = PresentationGrid()
+        let last: UInt64 = 1_000_000_000
+        grid.presented(at: last, refreshNanoseconds: refresh, variableRate: false)
+        let target = grid.target(tickedAt: last + 1)
+        #expect(target.reachable(at: last + refresh - 1) == target)
+        for now in [last + refresh, last + 180 * refresh, last + 180 * refresh + 5] {
+            #expect(target.reachable(at: now) == grid.target(tickedAt: now))
+        }
+        #expect(FrameTarget.immediate(5).reachable(at: 9) == .immediate(9))
     }
 
     @Test func skippedRefreshesAndTicksWithoutFeedbackStayOnTheGrid() {

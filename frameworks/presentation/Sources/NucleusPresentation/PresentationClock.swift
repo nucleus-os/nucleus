@@ -30,6 +30,18 @@ package struct FrameTarget: Equatable, Sendable {
             presentationNanoseconds: nanoseconds, deadlineNanoseconds: nil,
             refreshIntervalNanoseconds: nil)
     }
+
+    /// What a frame begun at `now` aims at when this was the target a tick
+    /// named. A surface that rests keeps the target of its last tick, and an
+    /// animation begun at one long past would already be over.
+    package func reachable(at now: UInt64) -> FrameTarget {
+        guard presentationNanoseconds <= now else { return self }
+        guard let refresh = refreshIntervalNanoseconds, refresh > 0 else { return .immediate(now) }
+        let missed = (now - presentationNanoseconds) / refresh + 1
+        return FrameTarget(
+            presentationNanoseconds: presentationNanoseconds + missed * refresh,
+            deadlineNanoseconds: nil, refreshIntervalNanoseconds: refresh)
+    }
 }
 
 /// One presented surface's frame clock, supplied by the platform that

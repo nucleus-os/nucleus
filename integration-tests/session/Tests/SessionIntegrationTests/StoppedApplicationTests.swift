@@ -42,6 +42,9 @@ extension SessionTests {
                     }
                 }
 
+                // Longer than the spring takes: it starts with the click, not
+                // where the application last drew.
+                try await Task.sleep(for: .seconds(3))
                 let before = try #require(try edge(), "no block in the window")
                 session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
                 let deadline = ContinuousClock.now + .seconds(10)

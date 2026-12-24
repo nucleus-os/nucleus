@@ -111,7 +111,8 @@ private final class ClientSurface {
 
     var due: FrameTarget? {
         guard !busy, proxy.presentationPermit != nil else { return nil }
-        return target ?? .immediate(renderNow())
+        let now = renderNow()
+        return target?.reachable(at: now) ?? .immediate(now)
     }
 }
 
