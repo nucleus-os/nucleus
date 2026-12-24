@@ -37,6 +37,8 @@ struct SurfaceTransaction {
     let auxAlphaMultiplierSet: Bool
     let auxColor: SurfaceColor?
     let auxColorSet: Bool
+    let auxEncoding: YCbCrEncoding?
+    let auxEncodingSet: Bool
     let syncAcquire: ClientSyncPoint?
     let syncRelease: ClientSyncPoint?
     /// Whether the attached buffer may be shown yet; nil when it may.
@@ -128,6 +130,13 @@ struct SurfaceTransaction {
             auxColorSet:
                 auxColorSet
                 || previous.auxColorSet,
+            auxEncoding:
+                auxEncodingSet
+                ? auxEncoding
+                : previous.auxEncoding,
+            auxEncodingSet:
+                auxEncodingSet
+                || previous.auxEncodingSet,
             syncAcquire:
                 bufferAttached
                 ? syncAcquire

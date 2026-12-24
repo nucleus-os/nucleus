@@ -93,11 +93,14 @@ package struct ImportedClientBuffer {
     package var planes: [DmaBufPlane]
     /// The client surface's own generation of this content.
     package var content: UInt64
+    /// How a YCbCr buffer encodes its colors.
+    package var encoding: YCbCrEncoding
 
     package init(
         identity: AnyObject, client: UInt64,
         clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
-        drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane], content: UInt64
+        drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane], content: UInt64,
+        encoding: YCbCrEncoding = .undeclared
     ) {
         self.identity = identity
         self.client = client
@@ -109,6 +112,7 @@ package struct ImportedClientBuffer {
         self.modifier = modifier
         self.planes = planes
         self.content = content
+        self.encoding = encoding
     }
 }
 
@@ -607,7 +611,7 @@ package struct RenderDeviceIdentity: Sendable {
                 drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: buffer.planes,
                 contentGeneration: core.freshContentGeneration(), acquireFenceFd: consumed,
                 retaining: attachment, bufferIdentity: buffer.identity, client: buffer.client,
-                content: buffer.content)
+                content: buffer.content, encoding: buffer.encoding)
         else {
             // The device that replaces a lost one shows it.
             guard core.isDeviceLost, !stopped else { return false }
@@ -664,6 +668,21 @@ package struct RenderDeviceIdentity: Sendable {
         change(clientSurfaceID) {
             $0.core.setClientSurfaceColor(clientSurfaceID: clientSurfaceID, color)
         }
+    }
+
+    /// Decode the YCbCr buffer `clientSurfaceID` shows as `encoding`.
+    package func setClientSurfaceEncoding(clientSurfaceID: UInt64, _ encoding: YCbCrEncoding) {
+        change(clientSurfaceID) { $0.showBuffer(of: clientSurfaceID, as: encoding) }
+    }
+
+    private func showBuffer(of clientSurfaceID: UInt64, as encoding: YCbCrEncoding) {
+        guard
+            case .buffer(var buffer, let attachment, let acquire) = shownContents[clientSurfaceID],
+            buffer.encoding != encoding
+        else { return }
+        buffer.encoding = encoding
+        shownContents[clientSurfaceID] = .buffer(buffer, attachment, acquire: acquire)
+        if heldSurfaces.contains(clientSurfaceID) { hold(clientSurfaceID) }
     }
 
     /// `clientSurfaceID` shows nothing any more.

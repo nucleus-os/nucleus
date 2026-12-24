@@ -131,6 +131,12 @@ final class RouterSurfaceSceneDriver {
                 commit.logicalContentSize.height
             if surface.renderClientSurfaceID != 0 {
                 applyColor(surface, commit: commit)
+                if commit.buffer?.retainedSemanticOwner(as: DmabufBuffer.self)?.holdsYCbCr
+                    == true
+                {
+                    server.renderService?.setSurfaceEncoding(
+                        surface.renderClientSurfaceID, commit.aux.encoding ?? .undeclared)
+                }
                 publishContent(surface, commit: commit)
                 requestRedraw(for: surface)
             }
@@ -229,7 +235,8 @@ final class RouterSurfaceSceneDriver {
             renderService.importDmabuf(
                 RenderDmabufImport(
                     clientSurfaceID: id, buffer: contents, content: content,
-                    acquireFence: acquireFence, traceUse: use.serial),
+                    encoding: commit.aux.encoding ?? .undeclared, acquireFence: acquireFence,
+                    traceUse: use.serial),
                 refused: { [weak self, weak surface] in
                     // A later commit has content of its own.
                     guard let self, let surface, surface.renderClientSurfaceID == id,

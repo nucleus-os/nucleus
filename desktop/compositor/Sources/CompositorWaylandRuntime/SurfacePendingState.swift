@@ -28,6 +28,9 @@ struct SurfaceAuxState: Equatable, Sendable {
     /// The colors the client declared for the surface's content; nil
     /// when it declared none, which reads as sRGB.
     var color: SurfaceColor?
+    /// How the client declared the content's Y'CbCr encodes its colors; nil
+    /// when it declared nothing.
+    var encoding: YCbCrEncoding?
     var syncAcquire: ClientSyncPoint?
     var syncRelease: ClientSyncPoint?
 }
@@ -119,6 +122,8 @@ struct SurfacePendingState {
     var alphaMultiplierSet = false
     var color: SurfaceColor?
     var colorSet = false
+    var encoding: YCbCrEncoding?
+    var encodingSet = false
     var constraints = ContentUpdateConstraints()
 
     mutating func capture(
@@ -157,6 +162,8 @@ struct SurfacePendingState {
             auxAlphaMultiplierSet: alphaMultiplierSet,
             auxColor: color,
             auxColorSet: colorSet,
+            auxEncoding: encoding,
+            auxEncodingSet: encodingSet,
             syncAcquire: syncAcquire,
             syncRelease: syncRelease,
             readiness: readiness,
@@ -181,6 +188,7 @@ struct SurfacePendingState {
         viewportDestinationSet = false
         alphaMultiplierSet = false
         colorSet = false
+        encodingSet = false
         constraints = ContentUpdateConstraints()
         return transaction
     }

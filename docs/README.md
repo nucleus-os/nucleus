@@ -542,8 +542,8 @@ and the following work independent of each other.
    carry the qualified operations into applications, record in parallel
    only where that pays, then close the contract.
 5. Phase 5 of the
-   [GPU driver capability adoption plan](graphics/gpu-driver-capability-adoption-plan.md)
-   once its entry condition holds.
+   [GPU driver capability adoption plan](graphics/gpu-driver-capability-adoption-plan.md):
+   show YCbCr video on display planes.
 6. Complete the [distributed actors plan](desktop/session/distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and

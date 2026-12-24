@@ -19,6 +19,7 @@ import VulkanC
 #if os(Linux)
 package import DmaBufLayout
 import Glibc
+import NucleusGraphics
 
 extension VkRequirements.PresentationMode {
     func discoverFormats(_ query: (DmaBufImageUse) -> [DmaBufFormatModifier]) -> (
@@ -43,6 +44,8 @@ extension VkRequirements.PresentationMode {
     var identity: AnyObject?
     /// The client the device charges for the import.
     var client: UInt64 = 0
+    /// How a YCbCr allocation encodes its colors.
+    var encoding = YCbCrEncoding.undeclared
 }
 
 /// What the device did to show client DMA-BUFs since it started, each a
@@ -128,6 +131,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// The DMA-BUF formats and modifiers this device can copy a client image
     /// from, for a GPU that does not sample its layout.
     package let copySourceDmaBufFormats: [DmaBufFormatModifier]
+    /// How the device samples each YCbCr layout in `sampledDmaBufFormats`.
+    private let ycbcrSampling: [DmaBufFormatModifier: YCbCrSampling]
 
     /// A device-local import can outlive one use, but must never hold a
     /// client buffer, its release authority or a previous frame's wait.
@@ -135,10 +140,13 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         let image: VkOwned<VK.Image>
         weak var buffer: AnyObject?
         let client: UInt64
-        /// The buffer's size and format, which never change.
+        /// The buffer's size and layout, which never change.
         let width: UInt32
         let height: UInt32
-        let drmFormat: UInt32
+        let layout: DmaBufFormatModifier
+        /// How `sampled` decodes a YCbCr buffer. Attachments that declare
+        /// another encoding while one holds this import have their own.
+        var encoding = YCbCrEncoding.undeclared
         /// The recorder's image of `image`, wrapped for the first attachment
         /// in a context and sampled by every later one. Graphite tracks the
         /// image's layout and queue family in it, so attachments that share
@@ -148,14 +156,20 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
 
         init(
             _ image: consuming VkOwned<VK.Image>, buffer: AnyObject?, client: UInt64,
-            width: UInt32, height: UInt32, drmFormat: UInt32
+            width: UInt32, height: UInt32, layout: DmaBufFormatModifier
         ) {
             self.image = image
             self.buffer = buffer
             self.client = client
             self.width = width
             self.height = height
-            self.drmFormat = drmFormat
+            self.layout = layout
+        }
+
+        /// Whether attachments that declare `encoding` read this import as
+        /// the ones that hold it do.
+        func shows(_ encoding: YCbCrEncoding) -> Bool {
+            !DrmFourcc.isYCbCr(layout.format) || self.encoding == encoding
         }
     }
 
@@ -293,6 +307,9 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         renderTargetDmaBufFormats = formats.renderTarget
         copyDestinationDmaBufFormats = formats.copyDestination
         copySourceDmaBufFormats = formats.copySource
+        ycbcrSampling = unsafe queryYCbCrSampling(
+            formats.sampled, physicalDevice: device.physicalDevice,
+            instanceDispatch: device.instance.dispatch)
         #endif
     }
 
@@ -558,17 +575,29 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// still holds, the one kept idle for it, or a new one.
     private func storage(for commit: VulkanClientImage) -> ClientStorage? {
         if let identity = commit.identity,
-            let kept = heldStorage(of: identity) ?? idleImports.take(identity)
+            let kept = heldStorage(of: identity, in: commit.encoding)
+                ?? idleImports.take(identity)
         {
             clientImports.reuses &+= 1
+            decode(kept, as: commit.encoding)
             return kept
         }
         let image = commit.allocation
         clientImports.imports &+= 1
-        return importStorage(
+        let imported = importStorage(
             fd: image.fd, width: image.width, height: image.height, drmFormat: image.drmFormat,
             modifier: image.modifier, planes: image.planes, buffer: commit.identity,
             client: commit.client)
+        if let imported { decode(imported, as: commit.encoding) }
+        return imported
+    }
+
+    /// Have `storage` sample as `encoding` says. Nothing but attachments that
+    /// already do holds it.
+    private func decode(_ storage: ClientStorage, as encoding: YCbCrEncoding) {
+        guard !storage.shows(encoding) else { return }
+        storage.encoding = encoding
+        unsafe storage.sampled = nil
     }
 
     /// Import a client allocation for sampling. The caller keeps its fds.
@@ -576,6 +605,14 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
         planes: [DmaBufPlane], buffer: AnyObject?, client: UInt64
     ) -> ClientStorage? {
+        let layout = DmaBufFormatModifier(format: drmFormat, modifier: modifier)
+        if DrmFourcc.isYCbCr(drmFormat), ycbcrSampling[layout]?.bindsPlanesSeparately != true,
+            Set(planes.map { $0.fd >= 0 ? $0.fd : fd }).count > 1
+        {
+            NucleusLogger(subsystem: "dmabuf-import").error(
+                "format=\(drmFormat) modifier=\(modifier) binds planes of one buffer only")
+            return nil
+        }
         guard
             let descriptor = duplicatedImportDescriptor(
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
@@ -585,13 +622,17 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         else { return nil }
         return ClientStorage(
             imported, buffer: buffer, client: client, width: width, height: height,
-            drmFormat: drmFormat)
+            layout: layout)
     }
 
-    /// The import an attachment shown or still retiring holds for `buffer`.
-    private func heldStorage(of buffer: AnyObject) -> ClientStorage? {
-        importedSurfaceImages.values.first { $0.storage.buffer === buffer }?.storage
-            ?? retiredSurfaceImages.first { $0.image.storage.buffer === buffer }?.image.storage
+    /// The import an attachment shown or still retiring holds for `buffer`
+    /// and samples as `encoding` says.
+    private func heldStorage(of buffer: AnyObject, in encoding: YCbCrEncoding) -> ClientStorage? {
+        func matches(_ storage: ClientStorage) -> Bool {
+            storage.buffer === buffer && storage.shows(encoding)
+        }
+        return importedSurfaceImages.values.first { matches($0.storage) }?.storage
+            ?? retiredSurfaceImages.first { matches($0.image.storage) }?.image.storage
     }
 
     /// Whether an attachment shown or still retiring holds `storage`.
@@ -656,15 +697,26 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         let params = unsafe ScanoutImageParams(
             image: storage.image.handle.raw, memory: nil, allocSize: 0,
             width: Int32(storage.width), height: Int32(storage.height),
-            format: vulkanFormatForDrm(storage.drmFormat),
+            format: vulkanFormatForDrm(storage.layout.format),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_GENERAL,
             usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: VK_QUEUE_FAMILY_FOREIGN_EXT,
-            hasAlpha: DrmFourcc.hasAlpha(storage.drmFormat))
+            hasAlpha: DrmFourcc.hasAlpha(storage.layout.format))
         var sampling = unsafe ScanoutSurface.descriptor(params)
-        // A format without alpha leaves those bits to the client, so the
-        // image samples as opaque whatever they hold.
-        unsafe sampling.alphaUndefined = !DrmFourcc.hasAlpha(storage.drmFormat)
+        if let ycbcr = ycbcrSampling[storage.layout] {
+            // The conversion yields an alpha of one.
+            let encoding = storage.encoding
+            unsafe sampling.ycbcrModel = VK.bits(encoding.matrix.model)
+            unsafe sampling.ycbcrRange = VK.bits(encoding.range.samplerRange)
+            unsafe sampling.xChromaOffset = VK.bits(ycbcr.location(encoding.chromaX))
+            unsafe sampling.yChromaOffset = VK.bits(ycbcr.location(encoding.chromaY))
+            unsafe sampling.chromaFilter = VK.bits(ycbcr.chromaFilter)
+            unsafe sampling.formatFeatures = ycbcr.features
+        } else {
+            // A format without alpha leaves those bits to the client, so the
+            // image samples as opaque whatever they hold.
+            unsafe sampling.alphaUndefined = !DrmFourcc.hasAlpha(storage.layout.format)
+        }
         let wrapped = unsafe recorder.wrapBackendImage(sampling)
         clientImports.wraps &+= 1
         guard unsafe wrapped.isValid() else { return nil }
@@ -1013,8 +1065,20 @@ extension VulkanDeviceLifetime {
         contract: VkRequirements.Contract, pipelineCachePath: String?,
         pipelineCacheSource: String? = nil
     ) -> nucleus.skia.GraphiteContext {
+        unsafe withRequiredFeatureEnableChain(contract: contract) { features in
+            unsafe makeGraphiteContext(
+                contract: contract, features: features, pipelineCachePath: pipelineCachePath,
+                pipelineCacheSource: pipelineCacheSource)
+        }
+    }
+
+    private func makeGraphiteContext(
+        contract: VkRequirements.Contract, features: UnsafePointer<VkPhysicalDeviceFeatures2>,
+        pipelineCachePath: String?, pipelineCacheSource: String?
+    ) -> nucleus.skia.GraphiteContext {
         unsafe withCStringArray(contract.deviceExtensions) { extPtr, extCount in
             var descriptor = unsafe nucleus.skia.VulkanContextDescriptor()
+            unsafe descriptor.deviceFeatures = UnsafeRawPointer(features)
             unsafe descriptor.deviceOwner = Unmanaged.passRetained(self).toOpaque()
             unsafe descriptor.releaseDeviceOwner = { owner in
                 guard let owner = unsafe owner else { return }

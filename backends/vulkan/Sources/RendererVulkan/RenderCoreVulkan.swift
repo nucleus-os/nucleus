@@ -12,6 +12,7 @@ package import Renderer
 #if os(Linux)
 package import DmaBufLayout
 import Glibc
+package import NucleusGraphics
 #endif
 
 extension RenderCore where GPU == VulkanRenderGPU {
@@ -59,12 +60,14 @@ extension RenderCore where GPU == VulkanRenderGPU {
     /// caller keeps its buffer fds; `acquireFenceFd`, when present, is consumed
     /// on every path and gates the first submission that samples the image.
     /// Supply a stable identity only for immutable storage and layout. A new
-    /// producer frame on that storage still needs its own wait and owner.
+    /// producer frame on that storage still needs its own wait and owner. A
+    /// YCbCr image decodes as `encoding` says.
     package func registerSurfaceTexture(
         clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
         drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane],
         contentGeneration: UInt64, acquireFenceFd: Int32 = -1, retaining owner: AnyObject? = nil,
-        bufferIdentity: AnyObject? = nil, client: UInt64 = 0, content: UInt64? = nil
+        bufferIdentity: AnyObject? = nil, client: UInt64 = 0, content: UInt64? = nil,
+        encoding: YCbCrEncoding = .undeclared
     ) -> Bool {
         let allocation = DmaBufImageDescriptor(
             fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
@@ -91,7 +94,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
             clientSurfaceID: clientSurfaceID,
             image: VulkanClientImage(
                 allocation: allocation, acquire: acquire, owner: owner, identity: bufferIdentity,
-                client: client),
+                client: client, encoding: encoding),
             width: width, height: height,
             contentGeneration: contentGeneration, content: content)
     }

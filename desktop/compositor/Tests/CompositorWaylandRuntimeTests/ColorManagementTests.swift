@@ -749,13 +749,15 @@ struct ColorManagementTests {
             $0.opcode
                 == WpColorRepresentationManagerV1EventOpcode.supportedCoefficientsAndRanges.rawValue
         }
+        typealias Coefficients = WpColorRepresentationSurfaceV1Coefficients
+        typealias Range = WpColorRepresentationSurfaceV1Range
+        let expected: [(Coefficients, Range)] = [
+            (.identity, .full), (.bt601, .full), (.bt601, .limited), (.bt709, .full),
+            (.bt709, .limited), (.bt2020, .full), (.bt2020, .limited),
+        ]
         #expect(
-            combinations.map { [$0.u32(0), $0.u32(4)] } == [
-                [
-                    WpColorRepresentationSurfaceV1Coefficients.identity.rawValue,
-                    WpColorRepresentationSurfaceV1Range.full.rawValue,
-                ]
-            ])
+            combinations.map { [$0.u32(0), $0.u32(4)] }
+                == expected.map { [$0.0.rawValue, $0.1.rawValue] })
         #expect(events.last?.opcode == WpColorRepresentationManagerV1EventOpcode.done.rawValue)
     }
 
@@ -779,12 +781,28 @@ struct ColorManagementTests {
                 (representation, SurfaceError.alphaMode.rawValue)
             ),
             (
-                "limited-range BT.709", .setCoefficientsAndRange,
+                "limited-range identity", .setCoefficientsAndRange,
                 [
-                    WpColorRepresentationSurfaceV1Coefficients.bt709.rawValue,
+                    WpColorRepresentationSurfaceV1Coefficients.identity.rawValue,
                     WpColorRepresentationSurfaceV1Range.limited.rawValue,
                 ], .nothing,
                 (representation, SurfaceError.coefficients.rawValue)
+            ),
+            (
+                "ICtCp", .setCoefficientsAndRange,
+                [
+                    WpColorRepresentationSurfaceV1Coefficients.ictcp.rawValue,
+                    WpColorRepresentationSurfaceV1Range.limited.rawValue,
+                ], .nothing,
+                (representation, SurfaceError.coefficients.rawValue)
+            ),
+            (
+                "BT.709 on an RGB buffer", .setCoefficientsAndRange,
+                [
+                    WpColorRepresentationSurfaceV1Coefficients.bt709.rawValue,
+                    WpColorRepresentationSurfaceV1Range.limited.rawValue,
+                ], .commitWithBuffer,
+                (representation, SurfaceError.pixelFormat.rawValue)
             ),
             (
                 "chroma location zero", .setChromaLocation, [0], .nothing,

@@ -220,6 +220,11 @@ extension DesktopRenderService: CompositorRenderService {
         everywhere { $0.setClientSurfaceColor(clientSurfaceID: UInt64(id), color) }
     }
 
+    package func setSurfaceEncoding(_ id: UInt32, _ encoding: YCbCrEncoding) {
+        guard id != 0 else { return }
+        everywhere { $0.setClientSurfaceEncoding(clientSurfaceID: UInt64(id), encoding) }
+    }
+
     /// The renderers that sample the buffer's layout try it in turn, the
     /// primary GPU's first, until one imports it.
     package func probeDmabuf(

@@ -5,6 +5,7 @@ package import DmaBufLayout
 
 #if os(Linux)
 import NucleusDiagnostics
+import NucleusGraphics
 package import Vulkan
 package import VulkanC
 
@@ -64,6 +65,10 @@ package func vulkanFormatForDrm(_ fourcc: UInt32) -> VkFormat {
         return VK_FORMAT_R16G16B16A16_SFLOAT
     case DrmFourcc.abgr2101010:
         return VK_FORMAT_A2B10G10R10_UNORM_PACK32
+    case DrmFourcc.nv12:
+        return VK_FORMAT_G8_B8R8_2PLANE_420_UNORM
+    case DrmFourcc.p010:
+        return VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16
     default:
         return VK_FORMAT_UNDEFINED
     }
@@ -73,12 +78,13 @@ package func vulkanFormatForDrm(_ fourcc: UInt32) -> VkFormat {
 /// can import as DMA-BUF memory for `use`: each modifier offers the use's format
 /// features and admits an image created with exactly the use's usage. The
 /// sampled table is the source for zwp_linux_dmabuf feedback; the render-target
-/// table bounds scanout allocation and capture targets.
+/// table bounds scanout allocation and capture targets. YCbCr is only sampled,
+/// and a client's buffer has its format's planes alone, so the sampled table
+/// leaves out modifiers that add planes.
 package func queryDmaBufFormats(
     physicalDevice: VkPhysicalDevice,
     instanceDispatch: VK.InstanceDispatch,
-    use: DmaBufImageUse,
-    drmFormats: [UInt32] = DrmFourcc.dmaBufFormats
+    use: DmaBufImageUse
 ) -> [DmaBufFormatModifier] {
     guard let getFormatProperties = unsafe instanceDispatch.vkGetPhysicalDeviceFormatProperties2,
         let getImageFormatProperties =
@@ -88,15 +94,18 @@ package func queryDmaBufFormats(
     }
 
     var out: [DmaBufFormatModifier] = []
-    for drmFormat in drmFormats {
+    for drmFormat in use == .sampled ? DrmFourcc.dmaBufFormats : DrmFourcc.rgbFormats {
         let vulkanFormat = vulkanFormatForDrm(drmFormat)
         guard vulkanFormat != VK_FORMAT_UNDEFINED else { continue }
+        let planeCount = DrmFourcc.planes(drmFormat).count
         let modifiers = unsafe drmModifiers {
             unsafe getFormatProperties(physicalDevice, vulkanFormat, $0)
         }
         for modifier in modifiers {
             let features = modifier.drmFormatModifierTilingFeatures
             if features & use.requiredFeatures != use.requiredFeatures { continue }
+            if use == .sampled, Int(modifier.drmFormatModifierPlaneCount) != planeCount { continue }
+            if DrmFourcc.isYCbCr(drmFormat), YCbCrSampling(features: features) == nil { continue }
 
             let value = modifier.drmFormatModifier
             guard
@@ -115,6 +124,84 @@ package func queryDmaBufFormats(
         }
     }
     return out
+}
+
+/// How the device samples one YCbCr format and modifier.
+struct YCbCrSampling: Equatable {
+    /// The modifier's `VkFormatFeatureFlags`.
+    let features: UInt32
+
+    /// Nil when the device places no chroma samples for it.
+    init?(features: UInt64) {
+        self.features = UInt32(truncatingIfNeeded: features)
+        guard
+            offers(VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT)
+                || offers(VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT)
+        else { return nil }
+    }
+
+    /// Whether planes in memory of their own bind to one image.
+    var bindsPlanesSeparately: Bool { offers(VK_FORMAT_FEATURE_DISJOINT_BIT) }
+
+    var chromaFilter: VkFilter {
+        offers(VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT)
+            ? VK_FILTER_LINEAR : VK_FILTER_NEAREST
+    }
+
+    /// `position`, or the other where the device places samples there alone.
+    func location(_ position: YCbCrEncoding.ChromaPosition) -> VkChromaLocation {
+        let cosited = offers(VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT)
+        let midpoint = offers(VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT)
+        return switch position {
+        case .cosited: cosited ? VK_CHROMA_LOCATION_COSITED_EVEN : VK_CHROMA_LOCATION_MIDPOINT
+        case .midpoint: midpoint ? VK_CHROMA_LOCATION_MIDPOINT : VK_CHROMA_LOCATION_COSITED_EVEN
+        }
+    }
+
+    private func offers(_ feature: VkFormatFeatureFlagBits) -> Bool {
+        features & feature.rawValue != 0
+    }
+}
+
+extension YCbCrEncoding.Matrix {
+    var model: VkSamplerYcbcrModelConversion {
+        switch self {
+        case .bt601: VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_601
+        case .bt709: VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_709
+        case .bt2020: VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_2020
+        }
+    }
+}
+
+extension YCbCrEncoding.Range {
+    var samplerRange: VkSamplerYcbcrRange {
+        switch self {
+        case .full: VK_SAMPLER_YCBCR_RANGE_ITU_FULL
+        case .limited: VK_SAMPLER_YCBCR_RANGE_ITU_NARROW
+        }
+    }
+}
+
+/// How the device samples each YCbCr layout in `layouts`.
+func queryYCbCrSampling(
+    _ layouts: [DmaBufFormatModifier], physicalDevice: VkPhysicalDevice,
+    instanceDispatch: VK.InstanceDispatch
+) -> [DmaBufFormatModifier: YCbCrSampling] {
+    guard let getFormatProperties = unsafe instanceDispatch.vkGetPhysicalDeviceFormatProperties2
+    else { return [:] }
+    var sampling: [DmaBufFormatModifier: YCbCrSampling] = [:]
+    for drmFormat in DrmFourcc.ycbcrFormats {
+        let properties = unsafe drmModifiers {
+            unsafe getFormatProperties(physicalDevice, vulkanFormatForDrm(drmFormat), $0)
+        }
+        for entry in properties {
+            let layout = DmaBufFormatModifier(
+                format: drmFormat, modifier: entry.drmFormatModifier)
+            guard layouts.contains(layout) else { continue }
+            sampling[layout] = YCbCrSampling(features: entry.drmFormatModifierTilingFeatures)
+        }
+    }
+    return sampling
 }
 
 /// Build the `VkImageCreateInfo` chain for an imported DRM-modifier DMA-BUF and
@@ -338,7 +425,8 @@ func importDmaBufImage(
             : UInt32(typeBits.trailingZeroBitCount)
 
         var dedicated = unsafe VkMemoryDedicatedAllocateInfo()
-        unsafe dedicated.image = image
+        // Memory of one plane among several is dedicated to no image.
+        if !separatePlaneMemory { unsafe dedicated.image = image }
         var importInfo = unsafe VkImportMemoryFdInfoKHR()
         unsafe importInfo.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
         unsafe importInfo.fd = fd
@@ -433,11 +521,12 @@ func importDmaBufImage(
         })
 }
 
+/// An image laid out by a DRM modifier binds memory planes.
 private func dmaBufPlaneAspect(_ index: Int) -> VkImageAspectFlagBits {
     switch index {
-    case 0: return VK_IMAGE_ASPECT_PLANE_0_BIT
-    case 1: return VK_IMAGE_ASPECT_PLANE_1_BIT
-    default: return VK_IMAGE_ASPECT_PLANE_2_BIT
+    case 0: return VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT
+    case 1: return VK_IMAGE_ASPECT_MEMORY_PLANE_1_BIT_EXT
+    default: return VK_IMAGE_ASPECT_MEMORY_PLANE_2_BIT_EXT
     }
 }
 #endif

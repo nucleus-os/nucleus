@@ -1354,6 +1354,19 @@ static VkImageTiling graphiteImageTiling(uint32_t tiling) {
         : vkTiling;
 }
 
+static skgpu::VulkanYcbcrConversionInfo ycbcrConversion(const VulkanImageDescriptor &desc) {
+    const auto model = static_cast<VkSamplerYcbcrModelConversion>(desc.ycbcrModel);
+    if (model == VK_SAMPLER_YCBCR_MODEL_CONVERSION_RGB_IDENTITY) return {};
+    return skgpu::VulkanYcbcrConversionInfo(
+        static_cast<VkFormat>(desc.format), model,
+        static_cast<VkSamplerYcbcrRange>(desc.ycbcrRange),
+        static_cast<VkChromaLocation>(desc.xChromaOffset),
+        static_cast<VkChromaLocation>(desc.yChromaOffset),
+        static_cast<VkFilter>(desc.chromaFilter),
+        /*forceExplicitReconstruction=*/VK_FALSE,
+        /*components=*/{}, static_cast<VkFormatFeatureFlags>(desc.formatFeatures));
+}
+
 Image Recorder::wrapBackendImage(const VulkanImageDescriptor &desc) const noexcept {
     return interopOr(Image(nullptr), [&] {
     if (!isValid() || desc.image == nullptr || desc.width <= 0 || desc.height <= 0) {
@@ -1368,7 +1381,7 @@ Image Recorder::wrapBackendImage(const VulkanImageDescriptor &desc) const noexce
         static_cast<VkImageUsageFlags>(desc.imageUsageFlags),
         VK_SHARING_MODE_EXCLUSIVE,
         VK_IMAGE_ASPECT_COLOR_BIT,
-        skgpu::VulkanYcbcrConversionInfo{});
+        ycbcrConversion(desc));
 
     skgpu::VulkanAlloc alloc;
     alloc.fMemory = static_cast<VkDeviceMemory>(desc.memory);
@@ -2057,6 +2070,8 @@ GraphiteContext makeGraphiteVulkanContext(
     backend.fGraphicsQueueIndex = descriptor.graphicsQueueIndex;
     backend.fMaxAPIVersion = apiVersion;
     backend.fVkExtensions = &impl->extensions;
+    backend.fDeviceFeatures2 =
+        static_cast<const VkPhysicalDeviceFeatures2 *>(descriptor.deviceFeatures);
     backend.fMemoryAllocator = impl->allocator;
     backend.fGetProc = getProc;
     backend.fProtectedContext = skgpu::Protected::kNo;

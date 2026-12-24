@@ -1,4 +1,5 @@
 import Glibc
+package import NucleusGraphics
 
 /// A file descriptor handed to the renderer. It closes with its last
 /// reference, so a request holds everything it needs whenever the renderer
@@ -75,6 +76,8 @@ package struct RenderDmabufImport: Sendable {
     /// The surface's generation of this content. A frame that reads it
     /// reports it with its contribution.
     package let content: UInt64
+    /// How a YCbCr buffer encodes its colors.
+    package let encoding: YCbCrEncoding
     /// The sync_file that signals when the client finished drawing. Nil when
     /// the buffer carries its own implicit fences.
     package let acquireFence: RenderDescriptor?
@@ -83,11 +86,12 @@ package struct RenderDmabufImport: Sendable {
 
     package init(
         clientSurfaceID: UInt32, buffer: RenderDmabuf, content: UInt64,
-        acquireFence: RenderDescriptor?, traceUse: UInt64
+        encoding: YCbCrEncoding = .undeclared, acquireFence: RenderDescriptor?, traceUse: UInt64
     ) {
         self.clientSurfaceID = clientSurfaceID
         self.buffer = buffer
         self.content = content
+        self.encoding = encoding
         self.acquireFence = acquireFence
         self.traceUse = traceUse
     }

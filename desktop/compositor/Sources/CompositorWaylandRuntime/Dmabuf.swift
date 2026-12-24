@@ -13,6 +13,7 @@
 import Glibc
 import Tracy
 import CompositorServer
+internal import DmaBufLayout
 import LinuxPrimitives
 import WaylandProtocolTypes
 import WaylandServer
@@ -30,6 +31,24 @@ extension RenderDmabufPlane {
     fileprivate var bufferSize: UInt64? {
         let end = withExtendedLifetime(descriptor) { lseek(descriptor.rawValue, 0, SEEK_END) }
         return end < 0 ? nil : UInt64(end)
+    }
+
+    /// The buffer behind the plane, which every descriptor of it names alike;
+    /// nil when it cannot be told.
+    private var buffer: (device: dev_t, inode: ino_t)? {
+        var status = stat()
+        let result = withExtendedLifetime(descriptor) {
+            unsafe fstat(descriptor.rawValue, &status)
+        }
+        return result == 0 ? (status.st_dev, status.st_ino) : nil
+    }
+
+    /// The plane with `other`'s descriptor when both lie in one buffer. A
+    /// client sends a descriptor for each plane, and a device imports a
+    /// buffer once.
+    fileprivate func sharing(_ other: RenderDmabufPlane) -> RenderDmabufPlane {
+        guard let buffer, let theirs = other.buffer, buffer == theirs else { return self }
+        return RenderDmabufPlane(descriptor: other.descriptor, offset: offset, stride: stride)
     }
 }
 
@@ -331,7 +350,8 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
                 message: "format/modifier not supported")
             return nil
         }
-        let ordered = (0..<planes.count).map { planes[$0]! }
+        let first = planes[0]!
+        let ordered = [first] + (1..<planes.count).map { planes[$0]!.sharing(first) }
         planes = [:]
         return RenderDmabuf(
             width: UInt32(width), height: UInt32(height), drmFormat: format, modifier: modifier,
@@ -347,7 +367,7 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
         case .unsupportedFormat: (.invalidFormat, "format is not a supported DMA-BUF format")
         case .invalidDimensions: (.invalidDimensions, "non-positive dimensions")
         case .unsupportedFlags: (.invalidFormat, "unsupported linux-dmabuf flags")
-        case .invalidPlaneCount: (.invalidFormat, "format requires exactly one plane")
+        case .invalidPlaneCount: (.invalidFormat, "the planes are not the format's")
         case .zeroStride: (.outOfBounds, "zero plane stride")
         case .undersizedStride: (.outOfBounds, "plane stride is below the format's row size")
         case .layoutOverflow: (.outOfBounds, "plane layout overflows")
@@ -460,6 +480,8 @@ final class DmabufBuffer {
     private weak var manager: ZwpLinuxDmabuf?
     /// Diagnose reuse while an earlier synchronized attachment still has readers.
     weak var lastUse: SurfaceBufferUse?
+    var holdsYCbCr: Bool { DrmFourcc.isYCbCr(contents.drmFormat) }
+
     init(
         resource: WaylandResourceHandle<WlBufferServer>, contents: RenderDmabuf,
         manager: ZwpLinuxDmabuf

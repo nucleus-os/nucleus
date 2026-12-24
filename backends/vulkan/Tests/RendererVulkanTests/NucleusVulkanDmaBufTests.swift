@@ -135,6 +135,20 @@ private enum FakeDmaBufImporter {
         #expect(!valid(1 << 34, width: .max))
     }
 
+    @Test func aPlanarLayoutIsCheckedPlaneByPlane() {
+        func valid(_ planes: [DmaBufPlane], format: UInt32 = DrmFourcc.nv12) -> Bool {
+            DmaBufImageDescriptor(
+                fd: 5, width: 15, height: 3, drmFormat: format, modifier: 0, planes: planes
+            ).hasValidLayout
+        }
+        let luma = DmaBufPlane(offset: 0, rowPitch: 16)
+        #expect(valid([luma, DmaBufPlane(offset: 48, rowPitch: 16)]))
+        #expect(!valid([luma]))
+        #expect(!valid([luma, DmaBufPlane(offset: 48, rowPitch: 15)]))
+        #expect(!valid([luma, DmaBufPlane(offset: UInt64.max - 31, rowPitch: 16)]))
+        #expect(!valid([luma, luma], format: DrmFourcc.p010))
+    }
+
     @Test func importFailureClosesDescriptorsBeforeAnyVulkanCall() {
         let descriptor = descriptorWithPipe()
         defer { _ = close(descriptor.writeFD) }

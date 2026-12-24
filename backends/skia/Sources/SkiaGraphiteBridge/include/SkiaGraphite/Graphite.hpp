@@ -81,6 +81,10 @@ struct VulkanContextDescriptor {
     uint32_t deviceExtensionCount = 0;
     const char *const * NUCLEUS_COUNTED_BY_OR_NULL(deviceExtensionCount)
         deviceExtensions = nullptr;
+    /// The VkPhysicalDeviceFeatures2 chain the device was created with.
+    /// Graphite uses no feature it does not name. Read during the make call
+    /// only.
+    const void *deviceFeatures = nullptr;
     /// The file `GraphiteContext::syncPipelineData` stores the context's
     /// pipeline cache to, so later contexts on the same device skip the
     /// compiles this one made. Its directory must exist. Null keeps nothing
@@ -739,6 +743,14 @@ struct VulkanImageDescriptor {
     uint32_t queueFamilyIndex = 0;
     bool hasAlpha = true;           // premultiplied RGBA vs opaque
     bool alphaUndefined = false;    // the alpha byte holds nothing (XRGB): sample RGB1
+    // How a sampled image of a YCbCr format decodes to R'G'B'. An RGB
+    // format's model is VK_SAMPLER_YCBCR_MODEL_CONVERSION_RGB_IDENTITY.
+    uint32_t ycbcrModel = 0;        // VkSamplerYcbcrModelConversion
+    uint32_t ycbcrRange = 0;        // VkSamplerYcbcrRange
+    uint32_t xChromaOffset = 0;     // VkChromaLocation
+    uint32_t yChromaOffset = 0;     // VkChromaLocation
+    uint32_t chromaFilter = 0;      // VkFilter
+    uint32_t formatFeatures = 0;    // the image's VkFormatFeatureFlags
 };
 #endif
 

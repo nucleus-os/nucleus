@@ -294,6 +294,9 @@ package protocol CompositorRenderService: AnyObject {
     /// Read `id`'s buffers in `space`, from the one it shows now on. Nil, or
     /// a space the renderer cannot convert from, reads them as sRGB.
     func setSurfaceColor(_ id: UInt32, _ color: SurfaceColor?)
+    /// Decode the YCbCr buffer `id` shows as `encoding`, which its client
+    /// declared without attaching another.
+    func setSurfaceEncoding(_ id: UInt32, _ encoding: YCbCrEncoding)
 
     /// Try whether the renderer can show `buffer`, and answer once. The
     /// renderer keeps what a successful probe imported for the buffer's

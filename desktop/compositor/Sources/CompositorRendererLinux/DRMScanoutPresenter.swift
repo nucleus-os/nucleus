@@ -599,8 +599,10 @@ struct PresentedDisplay {
             clientLayouts: ClientScanoutLayouts(
                 layouts: presented.scansOutClients
                     ? renderer.identity.sampledFormats.filter {
-                        binding.planes.formats.get($0.format)?.modifiers.contains($0.modifier)
-                            ?? false
+                        opaqueScanoutFormat($0.format) != nil
+                            && binding.planes.formats.get($0.format)?.modifiers.contains(
+                                $0.modifier)
+                                ?? false
                     } : [],
                 planeConverts: binding.planes.colorPipelines != nil,
                 color: OutputColorPipeline(

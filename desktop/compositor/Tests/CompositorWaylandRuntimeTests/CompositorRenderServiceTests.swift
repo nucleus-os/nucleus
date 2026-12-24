@@ -87,6 +87,7 @@ final class RenderServiceSpy: CompositorRenderService {
         sampledFormats: [
             RenderDmabufFormat(format: 0x3432_5258, modifier: 11),
             RenderDmabufFormat(format: 0x3432_5241, modifier: 12),
+            RenderDmabufFormat(format: 0x3231_564E, modifier: 0),
         ],
         prepareColorSpace: { $0.preparedForRendering() })
 
@@ -172,6 +173,13 @@ final class RenderServiceSpy: CompositorRenderService {
 
     func setSurfaceColor(_ id: UInt32, _ color: SurfaceColor?) {
         surfaceColors[id] = .some(color)
+    }
+
+    /// The encodings declared without a new buffer, in order.
+    var surfaceEncodings: [(id: UInt32, encoding: YCbCrEncoding)] = []
+
+    func setSurfaceEncoding(_ id: UInt32, _ encoding: YCbCrEncoding) {
+        surfaceEncodings.append((id, encoding))
     }
 
     func probeDmabuf(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void) {
@@ -361,6 +369,7 @@ final class RenderServiceSpy: CompositorRenderService {
     let primary = [
         DmabufFormat(format: 0x3432_5258, modifier: 11),
         DmabufFormat(format: 0x3432_5241, modifier: 12),
+        DmabufFormat(format: 0x3231_564E, modifier: 0),
     ]
     #expect(
         driver.dmabufReaders(surfaceObjectID: nil, current: [])

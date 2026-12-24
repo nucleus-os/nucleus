@@ -45,7 +45,7 @@ extension CompositorRenderer {
                     clientSurfaceID: UInt64(request.clientSurfaceID),
                     fd: planes.first?.fd ?? -1, width: buffer.width, height: buffer.height,
                     drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes,
-                    content: request.content),
+                    content: request.content, encoding: request.encoding),
                 attachment: attachment,
                 acquireFence: request.acquireFence?.rawValue)
         }

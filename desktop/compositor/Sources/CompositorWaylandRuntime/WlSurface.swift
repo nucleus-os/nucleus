@@ -66,6 +66,11 @@ import WaylandServerDispatch
     /// Whether the surface has content.
     var hasCurrentBuffer: Bool { currentBuffer != nil }
 
+    /// The kind of pixels the buffer of the client's newest commit holds,
+    /// which may still wait to apply; nil without one.
+    private(set) var committedPixels: PixelKind?
+    enum PixelKind { case rgb, ycbcr }
+
     private(set) var bufferScale: Int32 {
         get { current.bufferScale }
         set { current.bufferScale = newValue }
@@ -663,6 +668,13 @@ import WaylandServerDispatch
             attachedBufferIsNonNull
             && pending.buffer?.retainedSemanticOwner(
                 as: DmabufBuffer.self) != nil
+        if pending.bufferAttached {
+            committedPixels =
+                attachedBufferIsNonNull
+                ? pending.buffer?.retainedSemanticOwner(as: DmabufBuffer.self)?.holdsYCbCr == true
+                    ? .ycbcr : .rgb
+                : nil
+        }
         var capturedAux = SurfaceAuxState()
         var effects: [() -> Void] = []
         var observerStateValid = true
@@ -824,6 +836,7 @@ import WaylandServerDispatch
             && (!latch.auxViewportDestinationSet
                 || latch.auxViewportDestination == aux.viewportDestination)
             && (!latch.auxColorSet || latch.auxColor == aux.color)
+            && (!latch.auxEncodingSet || latch.auxEncoding == aux.encoding)
         if latch.bufferAttached {
             damageWasLost = false
         } else if !latch.surfaceDamage.isEmpty || !latch.bufferDamage.isEmpty {
@@ -855,7 +868,7 @@ import WaylandServerDispatch
             || !latch.bufferDamage.isEmpty || bufferScale != latch.bufferScale
             || bufferTransform != latch.bufferTransform || latch.auxViewportSourceSet
             || latch.auxViewportDestinationSet || latch.auxAlphaMultiplierSet
-            || latch.auxColorSet
+            || latch.auxColorSet || latch.auxEncodingSet
         bufferScale = latch.bufferScale
         bufferTransform = latch.bufferTransform
         if case .set(let s) = latch.opaque { opaqueRegion = s }
@@ -887,6 +900,9 @@ import WaylandServerDispatch
         }
         if latch.auxColorSet {
             aux.color = latch.auxColor
+        }
+        if latch.auxEncodingSet {
+            aux.encoding = latch.auxEncoding
         }
         aux.syncAcquire = latch.syncAcquire
         aux.syncRelease = latch.syncRelease
@@ -1064,6 +1080,13 @@ import WaylandServerDispatch
     func setPendingColor(_ color: SurfaceColor?) {
         pending.color = color
         pending.colorSet = true
+    }
+
+    /// Declare how the surface's Y'CbCr content encodes its colors from the
+    /// next commit on; nil declares nothing.
+    func setPendingEncoding(_ encoding: YCbCrEncoding?) {
+        pending.encoding = encoding
+        pending.encodingSet = true
     }
 
     /// The scale the surface is asked to draw at: the largest among the

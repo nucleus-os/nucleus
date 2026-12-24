@@ -1,10 +1,9 @@
-// wp_color_representation_v1 on the router. The compositor imports RGB
-// buffers whose color channels already carry premultiplied alpha, so it
-// advertises the identity coefficients at full range and premultiplied
-// electrical alpha. YCbCr coefficients, ranges, and chroma locations, and the
-// other alpha modes, join the advertisement with the planar import of the GPU
-// driver capability plan's Phase 5, which wraps each buffer with them.
+// wp_color_representation_v1 on the router. A YCbCr buffer decodes with the
+// coefficients, range and chroma location its client declares, and an RGB
+// buffer is read as it is: its color channels carry premultiplied electrical
+// alpha.
 
+import NucleusGraphics
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
@@ -13,9 +12,11 @@ import WaylandServerDispatch
 final class WpColorRepresentationManager {
     static let alphaModes: [WpColorRepresentationSurfaceV1AlphaMode] = [.premultipliedElectrical]
     static let coefficientsAndRanges:
-        [(WpColorRepresentationSurfaceV1Coefficients, WpColorRepresentationSurfaceV1Range)] = [
-            (.identity, .full)
-        ]
+        [(WpColorRepresentationSurfaceV1Coefficients, WpColorRepresentationSurfaceV1Range)] =
+            [(.identity, .full)]
+            + [WpColorRepresentationSurfaceV1Coefficients.bt601, .bt709, .bt2020].flatMap {
+                [($0, .full), ($0, .limited)]
+            }
 
     /// Advertise what the compositor imports to a freshly bound manager.
     func advertise(to handle: WaylandResourceHandle<WpColorRepresentationManagerV1Server>) {
@@ -51,14 +52,27 @@ extension WpColorRepresentationManager: WpColorRepresentationManagerV1Requests {
     }
 }
 
+extension YCbCrEncoding.Matrix {
+    /// Nil for the identity, which RGB alone has.
+    fileprivate init?(_ coefficients: WpColorRepresentationSurfaceV1Coefficients) {
+        switch coefficients {
+        case .bt601: self = .bt601
+        case .bt709: self = .bt709
+        case .bt2020: self = .bt2020
+        default: return nil
+        }
+    }
+}
+
 /// A surface's color representation: double-buffered, latched by
 /// wl_surface.commit, which checks it against the committed contents.
 @MainActor
 final class WpColorRepresentationSurface: WlSurfaceCommitObserver {
     private let resource: WaylandResourceHandle<WpColorRepresentationSurfaceV1Server>
     private weak var surface: WlSurface?
-    /// The chroma location the next commit latches, when one was set.
-    private var pendingChromaLocation: WpColorRepresentationSurfaceV1ChromaLocation??
+    // What the client last set, which the next commit latches.
+    private var coefficients: WpColorRepresentationSurfaceV1Coefficients?
+    private var range: YCbCrEncoding.Range?
     private var chromaLocation: WpColorRepresentationSurfaceV1ChromaLocation?
 
     init(resource: WaylandResourceHandle<WpColorRepresentationSurfaceV1Server>, surface: WlSurface)
@@ -68,6 +82,7 @@ final class WpColorRepresentationSurface: WlSurfaceCommitObserver {
     }
 
     isolated deinit {
+        surface?.setPendingEncoding(nil)
         surface?.releaseAux(.colorRepresentation)
     }
 
@@ -79,18 +94,39 @@ final class WpColorRepresentationSurface: WlSurfaceCommitObserver {
         aux: inout SurfaceAuxState,
         effects: inout [() -> Void]
     ) -> Bool {
-        let latched = pendingChromaLocation ?? chromaLocation
-        pendingChromaLocation = nil
-        let hasContents = bufferAttached ? attachedBufferIsNonNull : surface.hasCurrentBuffer
-        // Every buffer the compositor imports is RGB, which has no
-        // subsampled chroma to locate.
-        if latched != nil, hasContents {
+        guard let pixels = surface.committedPixels else { return true }
+        if let coefficients, (YCbCrEncoding.Matrix(coefficients) != nil) != (pixels == .ycbcr) {
+            resource.postError(
+                .pixelFormat,
+                message: "coefficients \(coefficients.rawValue) do not decode the buffer's format")
+            return false
+        }
+        if chromaLocation != nil, pixels != .ycbcr {
             resource.postError(
                 .pixelFormat, message: "a chroma location requires a 4:2:0 YCbCr buffer")
             return false
         }
-        chromaLocation = latched
         return true
+    }
+
+    /// Have the next commit latch what the client set, the rest as if it had
+    /// set nothing.
+    private func declare() {
+        var encoding = YCbCrEncoding.undeclared
+        if let coefficients, let range, let matrix = YCbCrEncoding.Matrix(coefficients) {
+            encoding.matrix = matrix
+            encoding.range = range
+        }
+        switch chromaLocation {
+        // The renderer places no sample on the last of the pixels it covers,
+        // as types 4 and 5 do down the image; halfway is the nearest it does.
+        case .type0, .type4: (encoding.chromaX, encoding.chromaY) = (.cosited, .midpoint)
+        case .type1, .type5: (encoding.chromaX, encoding.chromaY) = (.midpoint, .midpoint)
+        case .type2: (encoding.chromaX, encoding.chromaY) = (.cosited, .cosited)
+        case .type3: (encoding.chromaX, encoding.chromaY) = (.midpoint, .cosited)
+        default: break
+        }
+        surface?.setPendingEncoding(encoding)
     }
 
     private func requireSurface(
@@ -136,7 +172,9 @@ extension WpColorRepresentationSurface: WpColorRepresentationSurfaceV1Requests {
             )
             return
         }
-        // The identity at full range is how every RGB buffer is read already.
+        self.coefficients = coefficients
+        self.range = range == .full ? .full : .limited
+        declare()
     }
 
     func setChromaLocation(
@@ -149,6 +187,7 @@ extension WpColorRepresentationSurface: WpColorRepresentationSurfaceV1Requests {
                 .chromaLocation, message: "chroma location \(chroma_location.rawValue) is invalid")
             return
         }
-        pendingChromaLocation = .some(chroma_location)
+        chromaLocation = chroma_location
+        declare()
     }
 }

@@ -20,16 +20,29 @@ import Testing
 
     @Test func everyAdvertisedFormatRequiresItsOwnRowSize() throws {
         for format in DrmFourcc.dmaBufFormats {
-            let bytesPerPixel = try #require(DrmFourcc.bytesPerPixel(format))
-            let exact = [0: DmabufPlaneLayout(offset: 0, stride: 16 * bytesPerPixel)]
+            // The bytes of each plane's rows, and how many there are.
+            let rows: [(stride: UInt32, count: UInt64)] =
+                switch format {
+                case DrmFourcc.abgr16161616f: [(128, 2)]
+                case DrmFourcc.nv12: [(16, 2), (16, 1)]
+                case DrmFourcc.p010: [(32, 2), (32, 1)]
+                default: [(64, 2)]
+                }
+            var layout: [Int: DmabufPlaneLayout] = [:]
+            for (index, plane) in rows.enumerated() {
+                layout[index] = DmabufPlaneLayout(offset: 0, stride: plane.stride)
+            }
             #expect(
                 try DmabufLayoutValidator.validate(
-                    width: 16, height: 2, format: format, flags: 0, indexedPlanes: exact
-                ).first?.requiredEnd == UInt64(32 * bytesPerPixel))
-            let short = [0: DmabufPlaneLayout(offset: 0, stride: 16 * bytesPerPixel - 1)]
-            #expect(throws: DmabufLayoutError.undersizedStride) {
-                try DmabufLayoutValidator.validate(
-                    width: 16, height: 2, format: format, flags: 0, indexedPlanes: short)
+                    width: 16, height: 2, format: format, flags: 0, indexedPlanes: layout
+                ).map(\.requiredEnd) == rows.map { UInt64($0.stride) * $0.count })
+            for (index, plane) in rows.enumerated() {
+                var short = layout
+                short[index] = DmabufPlaneLayout(offset: 0, stride: plane.stride - 1)
+                #expect(throws: DmabufLayoutError.undersizedStride) {
+                    try DmabufLayoutValidator.validate(
+                        width: 16, height: 2, format: format, flags: 0, indexedPlanes: short)
+                }
             }
         }
         // A half-float buffer at an 8-bit stride would let the renderer sample
@@ -44,8 +57,31 @@ import Testing
     @Test func aFormatOutsideTheTableIsRejected() {
         #expect(throws: DmabufLayoutError.unsupportedFormat) {
             try DmabufLayoutValidator.validate(
-                width: 16, height: 8, format: 0x3231_564e /* NV12 */, flags: 0,
+                width: 16, height: 8, format: 0x3132_564e /* NV21 */, flags: 0,
                 indexedPlanes: Self.valid)
+        }
+    }
+
+    /// The last pixel of an odd width or height has a chroma sample of its
+    /// own, so the chroma plane rounds up.
+    @Test func anOddSizeRoundsTheChromaPlaneUp() throws {
+        let planes = try DmabufLayoutValidator.validate(
+            width: 15, height: 3, format: DrmFourcc.nv12, flags: 0,
+            indexedPlanes: [
+                0: DmabufPlaneLayout(offset: 0, stride: 16),
+                1: DmabufPlaneLayout(offset: 48, stride: 16),
+            ])
+        #expect(planes.map(\.requiredEnd) == [48, 80])
+        #expect(throws: DmabufLayoutError.planeOutOfBounds) {
+            try DmabufLayoutValidator.validateExtent(planes[1], bufferSize: 79)
+        }
+        #expect(throws: DmabufLayoutError.undersizedStride) {
+            try DmabufLayoutValidator.validate(
+                width: 15, height: 3, format: DrmFourcc.nv12, flags: 0,
+                indexedPlanes: [
+                    0: DmabufPlaneLayout(offset: 0, stride: 16),
+                    1: DmabufPlaneLayout(offset: 48, stride: 15),
+                ])
         }
     }
 
@@ -88,6 +124,26 @@ import Testing
                 indexedPlanes: [
                     0: DmabufPlaneLayout(offset: 0, stride: 16),
                     1: DmabufPlaneLayout(offset: 0, stride: 16),
+                ])
+        }
+        #expect(throws: DmabufLayoutError.invalidPlaneCount) {
+            try DmabufLayoutValidator.validate(
+                width: 4, height: 4, format: DrmFourcc.nv12, flags: 0, indexedPlanes: Self.valid)
+        }
+        #expect(throws: DmabufLayoutError.incompletePlanes) {
+            try DmabufLayoutValidator.validate(
+                width: 4, height: 4, format: DrmFourcc.p010, flags: 0,
+                indexedPlanes: [
+                    0: DmabufPlaneLayout(offset: 0, stride: 16),
+                    2: DmabufPlaneLayout(offset: 0, stride: 16),
+                ])
+        }
+        #expect(throws: DmabufLayoutError.zeroStride) {
+            try DmabufLayoutValidator.validate(
+                width: 4, height: 4, format: DrmFourcc.nv12, flags: 0,
+                indexedPlanes: [
+                    0: DmabufPlaneLayout(offset: 0, stride: 16),
+                    1: DmabufPlaneLayout(offset: 0, stride: 0),
                 ])
         }
     }

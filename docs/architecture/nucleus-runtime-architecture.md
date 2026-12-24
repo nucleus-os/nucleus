@@ -1258,6 +1258,14 @@ sRGB carries wide-gamut and EDR values.
   through its own final pass to the preferred description, when that is an
   SDR space the pass encodes, and its buffers show unconverted. It reads
   its display's headroom into `WindowScene.displayHeadroom`.
+- **Video decodes as its client declares.** An `NV12` or `P010` buffer is
+  sampled through a Vulkan YCbCr conversion built from the coefficients,
+  range and chroma location latched with the commit. The result is R'G'B',
+  which the surface's color description then reads like any other buffer. A
+  client that declares nothing gets BT.709 at limited range. A declaration
+  that does not fit the buffer's format is a protocol error at the commit.
+  The two chroma locations on the last row a sample covers have no Vulkan
+  equivalent and decode as if halfway.
 - **Capture reads the working space.** A capture reads the composition
   before the final pass, so it does not depend on the monitor's profile; a
   writeback capture reads what the display is sent.

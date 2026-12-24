@@ -30,6 +30,8 @@ final class ClientBufferSession {
     private let timelineObject: UInt32 = 11
     private let syncObject: UInt32 = 12
     private var nextObject: UInt32 = 13
+    private let representationGlobal: (interface: String, name: UInt32, version: UInt32)
+    private var representationObject: UInt32?
 
     init() throws {
         graph.server.renderService = renderer
@@ -40,6 +42,11 @@ final class ClientBufferSession {
         client = try #require(WaylandTestClient(display: runtime.router.display))
 
         let globals = client.globals()
+        let representation = try #require(
+            globals.first { $0.interface == "wp_color_representation_manager_v1" })
+        representationGlobal = (
+            representation.interface, representation.name, representation.version
+        )
         let (compositor, manager) = (UInt32(3), UInt32(5))
         var setup = WireBuilder()
         for (interface, id) in [
@@ -106,6 +113,83 @@ final class ClientBufferSession {
             $0.uint(0)
         }
         try client.send(create, fds: memory)
+    }
+
+    /// An NV12 buffer of four by four pixels, both planes in one memfd the
+    /// client sends a descriptor of for each.
+    func createVideoBuffer() throws -> UInt32 {
+        let (params, buffer) = (nextObject, nextObject + 1)
+        nextObject += 2
+        let memory = OwnedTestFD(unsafe memfd_create("client-video", UInt32(MFD_CLOEXEC)))
+        try #require(memory.rawValue >= 0 && ftruncate(memory.rawValue, 384) == 0)
+        let second = OwnedTestFD(dup(memory.rawValue))
+        var create = WireBuilder()
+        create.request(object: dmabufObject, opcode: ZwpLinuxDmabufV1RequestOpcode.createParams) {
+            $0.newId(params)
+        }
+        for (plane, offset) in [(UInt32(0), UInt32(0)), (1, 256)] {
+            create.request(object: params, opcode: ZwpLinuxBufferParamsV1RequestOpcode.add) {
+                $0.uint(plane)
+                $0.uint(offset)
+                $0.uint(64)
+                $0.uint(0)
+                $0.uint(0)
+            }
+        }
+        create.request(object: params, opcode: ZwpLinuxBufferParamsV1RequestOpcode.createImmed) {
+            $0.newId(buffer)
+            $0.int(4)
+            $0.int(4)
+            $0.uint(0x3231_564E)
+            $0.uint(0)
+        }
+        try client.send(create, fds: memory, second)
+        try settle(WireBuilder())
+        return buffer
+    }
+
+    /// Declare how the surface's video encodes its colors from the next
+    /// commit on.
+    func declareRepresentation(
+        _ coefficients: WpColorRepresentationSurfaceV1Coefficients,
+        _ range: WpColorRepresentationSurfaceV1Range,
+        chroma: WpColorRepresentationSurfaceV1ChromaLocation
+    ) throws {
+        var declare = WireBuilder()
+        let representation: UInt32
+        if let known = representationObject {
+            representation = known
+        } else {
+            let (interface, name, version) = representationGlobal
+            let manager = nextObject
+            representation = nextObject + 1
+            nextObject += 2
+            representationObject = representation
+            declare.request(object: 2, opcode: WlRegistryRequestOpcode.bind) {
+                $0.uint(name)
+                $0.string(interface)
+                $0.uint(version)
+                $0.newId(manager)
+            }
+            declare.request(
+                object: manager, opcode: WpColorRepresentationManagerV1RequestOpcode.getSurface
+            ) { [surfaceObject] in
+                $0.newId(representation)
+                $0.object(surfaceObject)
+            }
+        }
+        declare.request(
+            object: representation,
+            opcode: WpColorRepresentationSurfaceV1RequestOpcode.setCoefficientsAndRange
+        ) {
+            $0.uint(coefficients.rawValue)
+            $0.uint(range.rawValue)
+        }
+        declare.request(
+            object: representation,
+            opcode: WpColorRepresentationSurfaceV1RequestOpcode.setChromaLocation
+        ) { $0.uint(chroma.rawValue) }
+        try settle(declare)
     }
 
     /// Ask for another buffer; returns the params object that answers.

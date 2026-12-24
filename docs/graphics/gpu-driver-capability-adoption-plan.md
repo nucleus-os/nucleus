@@ -1,7 +1,7 @@
 # GPU driver capability adoption plan
 
-Status: active. Phases 1 through 4 are complete. Phase 5 begins once its
-entry condition holds. Phase 6 is superseded by the
+Status: active. Phases 1 through 4 are complete. Phase 5 draws YCbCr
+buffers and has yet to show them on a plane. Phase 6 is superseded by the
 [output color contract](../architecture/nucleus-runtime-architecture.md#output-color).
 
 ## Invariant
@@ -181,41 +181,24 @@ withdrawal immediate.
 
 ## Phase 5 — Multiplanar YCbCr client buffers
 
-Most of the import machinery exists. `importDmaBufImage` already accepts one to
-three planes with either a single aliased fd or one distinct fd per plane,
-tracks fd ownership by value so an aliased fd is neither double-closed nor
-closed after Vulkan owns it, and already populates
-`drmFormatModifierPlaneCount`. `samplerYcbcrConversion` is a required feature
-and is enabled at device creation.
-
-Nothing consumes any of it. No `VkSamplerYcbcrConversion` object is created
-anywhere, and Graphite receives an empty `VulkanYcbcrConversionInfo` at both
-texture-wrap sites. The reachable blockers are the fourcc-to-Vulkan format
-table, the probed format list, the single-plane acceptance rule from Phase 2,
-and the missing conversion object. The required feature currently buys nothing
-and begins paying here.
-
-Starts after Phase 12 of the
-[rendering pipeline](rendering-pipeline-plan.md#phase-12--meet-deadlines).
-Any Wayland video client may submit these buffers, so it waits for no named
-application. Nvidia supplies multiplanar YCbCr DRM format modifiers from the
-610 branch.
+Any Wayland video client may submit these buffers, so the phase waits for no
+named application. Drawing them is complete. Showing them on a plane and the
+other alpha modes remain.
 
 ### Draw YCbCr buffers
 
-Extend the fourcc table and probed format list to `NV12` and `P010`, validate
-each plane's offset and stride against that plane's subsampled dimensions and
-bytes per pixel, accept the plane counts the renderer already handles, create
-the `VkSamplerYcbcrConversion` matching the model and range the client declares,
-and give it to Graphite with that image's texture wrap. Any native
-transfer binds the matching sampler. The
-`wp_color_representation_v1` advertisement grows by the coefficients, ranges,
-and chroma locations the conversion handles, and by the straight and
-premultiplied optical alpha modes applied during sampling.
+Complete. A client may attach `NV12` and `P010`. Each plane's offset and
+stride is checked against its own subsampled size. The
+[runtime architecture](../architecture/nucleus-runtime-architecture.md#output-color)
+owns the decoding rules. Graphite now learns which features the device was
+created with, which it needs to sample these formats.
 
-Gate: import, sample, and release a planar buffer end to end, and reject every
-malformed planar layout with a named error. The `NucleusCompositor*` lanes and
-`collider test gpu-drm`.
+Gate evidence: on the RTX 4090, `gpu-drm` samples linear buffers of both
+formats within two 8-bit steps of the reference for BT.601, BT.709 and
+BT.2020 at full and limited range, with chroma where the client declares it
+and no validation error. Malformed planar layouts are refused by name. Only
+linear buffers were filled and compared. Block-linear layouts from a video
+decoder are advertised and remain untested.
 
 ### Show YCbCr buffers on a plane
 
@@ -233,6 +216,14 @@ in SDR, and compose YCbCr there until it is proven.
 
 Gate: virtual KMS shows the same pixels direct and composed for every
 advertised model and range.
+
+### Accept the other alpha modes
+
+`wp_color_representation_v1` also defines straight and premultiplied optical
+alpha. Advertise each once sampling applies it.
+
+Gate: a translucent buffer in each mode blends as its premultiplied
+electrical equivalent does.
 
 ## Phase 6 — Output color management
 

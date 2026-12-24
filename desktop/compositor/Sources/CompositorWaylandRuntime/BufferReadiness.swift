@@ -10,35 +10,36 @@ internal import CompositorServer
 import WaylandServer
 import WaylandServerDispatch
 
-/// A descriptor that turns readable once a committed buffer is ready. It
-/// is closed once it has, or with the update that carries it.
+/// Descriptors that have all turned readable once a committed buffer is
+/// ready. Each is closed once it has, or with the update that carries them.
 @MainActor
 final class BufferReadiness {
-    private var fileDescriptor: Int32
+    private var fileDescriptors: [Int32]
 
-    /// Owns `descriptor`.
-    init(owning descriptor: Int32) {
-        fileDescriptor = descriptor
+    /// Owns `descriptors`.
+    init(owning descriptors: [Int32]) {
+        fileDescriptors = descriptors
     }
 
     isolated deinit {
-        if fileDescriptor >= 0 { close(fileDescriptor) }
+        for descriptor in fileDescriptors { close(descriptor) }
     }
 
-    /// The descriptor to wake on, until ``isReady`` has seen the buffer
+    /// The descriptor to wake on next, until ``isReady`` has seen the buffer
     /// ready. Reading it observes nothing.
-    var pendingDescriptor: Int32? { fileDescriptor >= 0 ? fileDescriptor : nil }
+    var pendingDescriptor: Int32? { fileDescriptors.last }
 
-    /// Whether the buffer is ready, polling the descriptor until it is. The
-    /// first true answer closes the descriptor, so only code that then
+    /// Whether the buffer is ready, polling the descriptors until it is. The
+    /// first true answer closes the last of them, so only code that then
     /// applies or arms the update asks: a caller that learned the buffer was
     /// ready and did nothing would leave no descriptor to wake the loop.
     var isReady: Bool {
-        guard fileDescriptor >= 0 else { return true }
-        var entry = pollfd(fd: fileDescriptor, events: Int16(POLLIN), revents: 0)
-        guard unsafe poll(&entry, 1, 0) == 1, entry.revents != 0 else { return false }
-        close(fileDescriptor)
-        fileDescriptor = -1
+        while let descriptor = fileDescriptors.last {
+            var entry = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            guard unsafe poll(&entry, 1, 0) == 1, entry.revents != 0 else { return false }
+            close(descriptor)
+            fileDescriptors.removeLast()
+        }
         return true
     }
 }
@@ -56,22 +57,29 @@ extension WlCompositor {
         outputIDs: Set<UInt64>
     ) -> BufferReadiness? {
         let deadlineNs = scheduling.nextLatchNs(outputIDs: outputIDs)
-        let descriptor: Int32?
+        var descriptors: [Int32] = []
         if let acquire {
-            descriptor = acquire.timeline.readinessDescriptor(
+            if let descriptor = acquire.timeline.readinessDescriptor(
                 point: acquire.point, deadlineNs: deadlineNs)
-        } else if let plane = buffer?.retainedSemanticOwner(as: DmabufBuffer.self)?.contents.planes
-            .first
-        {
-            descriptor = withExtendedLifetime(plane) {
-                scheduling.readinessDescriptor(
-                    dmabufPlane: plane.descriptor.rawValue, deadlineNs: deadlineNs)
+            {
+                descriptors.append(descriptor)
             }
-        } else {
-            descriptor = nil
+        } else if let planes = buffer?.retainedSemanticOwner(as: DmabufBuffer.self)?.contents.planes
+        {
+            // Planes in one buffer share its descriptor and its fences.
+            for (index, plane) in planes.enumerated()
+            where !planes[..<index].contains(where: { $0.descriptor === plane.descriptor }) {
+                withExtendedLifetime(plane.descriptor) {
+                    if let descriptor = scheduling.readinessDescriptor(
+                        dmabufPlane: plane.descriptor.rawValue, deadlineNs: deadlineNs)
+                    {
+                        descriptors.append(descriptor)
+                    }
+                }
+            }
         }
-        guard let descriptor else { return nil }
-        let readiness = BufferReadiness(owning: descriptor)
+        guard !descriptors.isEmpty else { return nil }
+        let readiness = BufferReadiness(owning: descriptors)
         return readiness.isReady ? nil : readiness
     }
 }

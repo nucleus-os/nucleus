@@ -4,6 +4,7 @@
 
 import CompositorServer
 import Glibc
+import NucleusGraphics
 import Testing
 import WaylandTestSupport
 
@@ -32,6 +33,53 @@ struct DmabufImportTests {
         #expect(timeline.signaled.isEmpty)
         session.renderer.retireDmabuf()
         #expect(timeline.signaled == [10])
+    }
+
+    /// Planes in separate buffers carry fences of their own, which may signal
+    /// in either order.
+    @Test(arguments: [[0, 1], [1, 0]])
+    func aBufferIsReadyOnceEveryPlaneIs(_ order: [Int]) throws {
+        var pipes: [[Int32]] = []
+        for _ in 0..<2 {
+            var ends: [Int32] = [-1, -1]
+            try #require(unsafe pipe(&ends) == 0)
+            pipes.append(ends)
+        }
+        let readiness = BufferReadiness(owning: pipes.map { $0[0] })
+        #expect(!readiness.isReady)
+        close(pipes[order[0]][1])
+        #expect(!readiness.isReady)
+        #expect(readiness.pendingDescriptor == pipes[order[1]][0])
+        close(pipes[order[1]][1])
+        #expect(readiness.isReady)
+        #expect(readiness.pendingDescriptor == nil)
+    }
+
+    /// Video reaches the renderer with the encoding its client declared, or
+    /// the usual one when it declared none, and as one buffer although the
+    /// client sent a descriptor for each plane.
+    @Test func videoCarriesItsDeclaredEncoding() throws {
+        let session = try ClientBufferSession()
+        let fence = try ClientBufferSession.fence()
+        _ = try session.timeline(holding: fence.rawValue)
+        let video = try session.createVideoBuffer()
+        try session.commit(video, acquire: 5, release: 10)
+        let first = try #require(session.renderer.dmabufImports.last?.request)
+        #expect(first.encoding == .undeclared)
+        #expect(first.buffer.planes.map(\.offset) == [0, 256])
+        #expect(first.buffer.planes[0].descriptor === first.buffer.planes[1].descriptor)
+
+        try session.declareRepresentation(.bt2020, .full, chroma: .type2)
+        #expect(session.renderer.surfaceEncodings.isEmpty, "a declaration waits for its commit")
+        let declared = YCbCrEncoding(
+            matrix: .bt2020, range: .full, chromaX: .cosited, chromaY: .cosited)
+        try session.commit(damage: [])
+        #expect(session.renderer.dmabufImports.count == 1)
+        #expect(session.renderer.surfaceEncodings.map(\.id) == [session.shownContent])
+        #expect(session.renderer.surfaceEncodings.map(\.encoding) == [declared])
+
+        try session.commit(video, acquire: 6, release: 11)
+        #expect(session.renderer.dmabufImports.last?.request.encoding == declared)
     }
 
     /// A commit whose point turns out to hold no fence cannot be read in

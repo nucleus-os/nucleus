@@ -26,8 +26,8 @@ enum DmabufLayoutError: Error, Equatable {
     case implicitModifier
 }
 
-/// Pure creation-time validation for the single-plane formats Nucleus
-/// advertises, each at its own bytes per pixel. Keeping this separate from FD
+/// Pure creation-time validation for the formats Nucleus advertises, each
+/// plane at its own row size and height. Keeping this separate from FD
 /// ownership makes all rejection paths deterministic and behavior-testable
 /// without manufacturing kernel objects.
 enum DmabufLayoutValidator {
@@ -38,32 +38,31 @@ enum DmabufLayoutValidator {
         flags: UInt32,
         indexedPlanes: [Int: DmabufPlaneLayout]
     ) throws(DmabufLayoutError) -> [DmabufValidatedPlane] {
-        guard let bytesPerPixel = DrmFourcc.bytesPerPixel(format) else {
-            throw .unsupportedFormat
-        }
+        let formats = DrmFourcc.planes(format)
+        guard !formats.isEmpty else { throw .unsupportedFormat }
         guard width > 0, height > 0 else { throw .invalidDimensions }
         guard flags == 0 else { throw .unsupportedFlags }
         let count = indexedPlanes.count
         guard count > 0,
             (0..<count).allSatisfy({ indexedPlanes[$0] != nil })
         else { throw .incompletePlanes }
-        // Every advertised format is single-plane; multiplanar YCbCr replaces
-        // this rule deliberately when it lands.
-        guard count == 1 else { throw .invalidPlaneCount }
+        // No advertised modifier adds planes of its own.
+        guard count == formats.count else { throw .invalidPlaneCount }
 
-        let ordered = (0..<count).map { indexedPlanes[$0]! }
-        guard let plane = ordered.first, plane.stride != 0 else {
-            throw .zeroStride
+        var validated: [DmabufValidatedPlane] = []
+        for (index, planeFormat) in formats.enumerated() {
+            let plane = indexedPlanes[index]!
+            guard plane.stride != 0 else { throw .zeroStride }
+            guard UInt64(plane.stride) >= planeFormat.rowBytes(width: UInt32(width)) else {
+                throw .undersizedStride
+            }
+            let end = try checkedEnd(
+                offset: UInt64(plane.offset),
+                stride: UInt64(plane.stride),
+                height: planeFormat.rows(height: UInt32(height)))
+            validated.append(DmabufValidatedPlane(layout: plane, requiredEnd: end))
         }
-        let minimumStride = UInt64(UInt32(width)) * UInt64(bytesPerPixel)
-        guard UInt64(plane.stride) >= minimumStride else {
-            throw .undersizedStride
-        }
-        let end = try checkedEnd(
-            offset: UInt64(plane.offset),
-            stride: UInt64(plane.stride),
-            height: UInt64(UInt32(height)))
-        return [DmabufValidatedPlane(layout: plane, requiredEnd: end)]
+        return validated
     }
 
     /// Checks a plane's layout against the size of the buffer behind it.

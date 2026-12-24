@@ -25,21 +25,21 @@ package struct DmaBufImageDescriptor: Sendable {
     /// dimensions for drawing. Only a linear modifier defines a byte interval
     /// from row pitch alone. Device support and allocation size are checked
     /// by the importer, and protocol-specific limits by the client adapter.
+    /// A modifier can add planes of its own to the format's.
     package var hasValidLayout: Bool {
+        let formats = DrmFourcc.planes(drmFormat)
         guard width > 0, height > 0, Int32(exactly: width) != nil, Int32(exactly: height) != nil,
-            let bytes = DrmFourcc.bytesPerPixel(drmFormat), (1...3).contains(planes.count),
+            !formats.isEmpty, (formats.count...3).contains(planes.count),
             planes.allSatisfy({ ($0.fd >= 0 || fd >= 0) && $0.rowPitch > 0 })
         else { return false }
-        if modifier == 0 {
-            let primary = planes[0]
-            let row = UInt64(width) * UInt64(bytes)
-            let (span, overflow) = primary.rowPitch.multipliedReportingOverflow(
-                by: UInt64(height - 1))
-            guard primary.rowPitch >= row, !overflow, span <= UInt64.max - row,
-                primary.offset <= UInt64.max - row - span
-            else { return false }
+        guard modifier == 0 else { return true }
+        return zip(planes, formats).allSatisfy { plane, format in
+            let row = format.rowBytes(width: width)
+            let (span, overflow) = plane.rowPitch.multipliedReportingOverflow(
+                by: format.rows(height: height) - 1)
+            return plane.rowPitch >= row && !overflow && span <= UInt64.max - row
+                && plane.offset <= UInt64.max - row - span
         }
-        return true
     }
 
     package init(
@@ -77,7 +77,7 @@ package enum DmaBufImageUse: Sendable, CaseIterable {
     case copySource
 }
 
-package struct DmaBufFormatModifier: Equatable, Sendable {
+package struct DmaBufFormatModifier: Hashable, Sendable {
     package let format: UInt32
     package let modifier: UInt64
 
