@@ -158,6 +158,14 @@ type TestSelection struct {
 	// named for the run so a traced run never reuses a passing record.
 	Trace     string            `json:"trace,omitempty"`
 	RenderDoc *RenderDocCapture `json:"renderdoc,omitempty"`
+	Nsight    *NsightCapture    `json:"nsight,omitempty"`
+}
+
+// NsightCapture records one named offscreen frame per launch.
+type NsightCapture struct {
+	Launcher  string `json:"launcher"`
+	Frame     string `json:"frame"`
+	Directory string `json:"directory"`
 }
 
 // RenderDocCapture belongs to one invocation. Its unique directory keeps

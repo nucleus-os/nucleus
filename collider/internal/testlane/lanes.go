@@ -132,6 +132,7 @@ func (lane Lane) selection(env *task.Env) task.TestSelection {
 		Repetitions: env.Test.Repetitions,
 		Trace:       env.Test.Trace,
 		RenderDoc:   env.Test.RenderDoc,
+		Nsight:      env.Test.Nsight,
 	}
 }
 
@@ -451,6 +452,14 @@ func (lane Lane) Task() task.Task {
 					command.Mounts = testMounts(command)
 				}
 				runs := []task.Action{{Name: lane.Name + "." + root, After: previous, Class: task.Test, Command: command}}
+				if capture := selection.Nsight; capture != nil && root == "CompositorRendererLinuxTests" {
+					action, err := nsightAction(runs[0], capture)
+					if err != nil {
+						return nil, err
+					}
+					fmt.Fprintf(env.Log, "%s: capturing %s in %s\n", lane.Name, capture.Frame, capture.Directory)
+					runs = append(runs, action)
+				}
 				if lane.Runtime != "" && !lane.OwnSeat {
 					claims := filepath.Join(directory, "claims", root)
 					if err := os.MkdirAll(claims, 0755); err != nil {
@@ -489,6 +498,11 @@ func (lane Lane) Task() task.Task {
 			}
 			if capture := selection.RenderDoc; capture != nil {
 				if err := checkCaptures(capture.Directory); err != nil {
+					return nil, err
+				}
+			}
+			if capture := selection.Nsight; capture != nil {
+				if err := checkNsightCapture(capture); err != nil {
 					return nil, err
 				}
 			}

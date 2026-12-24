@@ -249,7 +249,7 @@ import Testing
                     content: resolver, colorPipeline: pipeline, cursor: cursor,
                     copies: isCopied ? [1] : [],
                     targetHoldsComposition: isDirect && slot != nil)
-                if RenderDocCapture.enabled, seed == 1, !capturedReuse, slot != nil,
+                if VulkanFrameCapture.enabled, seed == 1, !capturedReuse, slot != nil,
                     step > 0, step % 3 == 0, !frame.damage.full,
                     frame.damage.repair.rectangleCount > 1, frame.isDirect == isDirect
                 {
@@ -258,7 +258,7 @@ import Testing
                 let path = isDirect ? "direct" : "composed"
                 let variant = slot == nil ? "whole" : "partial"
                 let name = captureStep == step ? "repair-\(path)-\(step)-\(variant)" : nil
-                return try RenderDocCapture.record(name, device: device) {
+                return try VulkanFrameCapture.record(name, device: device) {
                     let result = try unsafe requireValue(
                         driver.render(
                             frame, into: surface, resolver: resolver,
@@ -284,7 +284,7 @@ import Testing
                             unsafe readGraphiteSurfaceRGBA(context: context, surface: copy),
                             "no readback of the copy") : []
                     if let name {
-                        try RenderDocCapture.save(
+                        try VulkanFrameCapture.save(
                             name, shown: shown, copied: copied, repair: frame.damage.repair,
                             written: result.encoded.written)
                     }
@@ -372,7 +372,7 @@ import Testing
                     return
                 }
             }
-            if RenderDocCapture.enabled && seed == 1 { #expect(capturedReuse) }
+            if VulkanFrameCapture.enabled && seed == 1 { #expect(capturedReuse) }
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(partial > 20, "only \(partial) frames were repaired in part")
             #expect(sparse > 5, "only \(sparse) client edits were repaired as separate areas")

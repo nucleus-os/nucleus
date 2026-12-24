@@ -119,7 +119,8 @@ import VulkanC
             overlap.region = PlanRect(x: -4.5, y: 107.25, w: 600, h: 64)
             if minimumBlur { overlap.materialSigma = 0 }
             draw(overlap)
-            try RenderDocCapture.record("backdrop-\(variant.rawValue)-\(serial)", device: device) {
+            try VulkanFrameCapture.record("backdrop-\(variant.rawValue)-\(serial)", device: device)
+            {
                 try requireTrue(
                     unsafe submitGraphiteAndWait(
                         context: context, recording: recorder.snapRecording(), serial: serial),
