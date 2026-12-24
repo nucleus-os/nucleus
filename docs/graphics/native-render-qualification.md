@@ -617,6 +617,51 @@ SELECT min(n, 4) AS position, count(*), min(interval_ns), max(interval_ns),
 FROM samples GROUP BY 1;
 ```
 
+#### Physical refresh comparison
+
+The [refresh prediction work](rendering-pipeline-plan.md#refresh-prediction)
+needs separate measurements of the timing source and the scheduler.
+The [December observation](#physical-resize-after-sharing-the-backdrop-prefix)
+identifies a wake-up case. Both instrumented baselines remain open.
+
+| Scheduler | Stock DRM settings | Temporary vblank notifications |
+| --- | --- | --- |
+| Existing decisions with timing diagnostics | Establish baseline first | Isolate the driver option on the same build |
+| Shared refresh prediction | Compare with stock baseline | Compare with enabled baseline |
+
+1. On the physical display record kernel, driver, loaded vblank setting,
+   connector, mode, refresh policy, render and scanout devices, automatic
+   clocks and background load. Keep the same instrumentation, display
+   path, workload and sampling policy across each pair. Coordinate seat
+   use. Keep raw records under `.nucleus/`.
+2. Start with [resize and turnover](render-benchmarking.md#resize-and-turnover).
+   Preserve the idle windows, action order and advance input. Separate
+   first, second and third completions from sustained updates. Check
+   cursor-only movement over a static scene, direct scanout and composition
+   separately. Confirm the path actually taken. Keep fixed refresh and
+   VRR results separate.
+3. For the optional NVIDIA comparison use `nvidia-drm.vblank=1` for a
+   single boot. Verify the loaded value and the CRTC query result.
+   Restore and verify the stock state afterward. Leave profiling
+   permissions and application VSync unchanged. If the option or a
+   reference is unavailable, record that gap.
+4. Match frame and cursor events by output generation and commit identity.
+   Compare the kernel timestamp with event delivery, userspace receipt,
+   readiness and the target issued beforehand. Track the first valid
+   retrace after inactivity, repeated or skipped counts and time to
+   recover a useful prediction. Driver 620.73.04 can use a millisecond
+   software timestamp until the first vblank callback fires. Test this
+   case even with notifications enabled. A query can itself activate
+   notifications. Record when it runs and keep it out of idle sampling.
+5. Report sample counts, prediction coverage, signed error and tail
+   error against an independent reference, readiness misses and confirmed
+   missed refreshes separately. Without a reference report only error
+   against completion and leave visible timing unknown. Check cursor
+   cadence, output stability, idle board power, wakeups and return to
+   idle clocks. Compare matched background activity and record noise
+   before attributing differences to notifications. A single resize
+   run cannot establish a power or tail-latency improvement.
+
 ### Backdrop scratch storage
 
 Run `gpuHeadless_fractionalBackdropScratchPreservesPixels` in
