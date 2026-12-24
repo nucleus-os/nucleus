@@ -240,7 +240,7 @@ final class RootView: View {
   `acceptsFirstResponder` to return `true`.
 - Use `addTracking(cursor: .grab)` on a draggable view. Web shows a
   pointing hand for enabled controls and a text cursor for editors.
-  An explicit tracking cursor takes precedence. To keep a drag inside
+  An explicit tracking cursor takes precedence. To keep a touch drag inside
   a scroll view, override `gestureRecognizerShouldBegin(_:)` on the
   dragged view and decline the enclosing scroll view's pan recognizer.
   Let other gestures follow the superclass policy.
@@ -250,7 +250,9 @@ final class RootView: View {
   `HoverGestureRecognizer`. Each calls its `action` as `state` changes. They follow UIKit: one
   wins, `require(toFail:)` orders two, and a `GestureRecognizerDelegate` lets two recognize
   together. Subclass `GestureRecognizer` for others. A recognized gesture cancels the press of
-  the view under it. `ScrollView.panGestureRecognizer` is the scroll view's own.
+  the view under it. `ScrollView.panGestureRecognizer` pans by touch.
+  Mouse drags stay with the pressed view by default. Set
+  `scrollView.panGestureRecognizer.buttonMask = .left` to opt into mouse panning.
 - A scroll in the `.mayBegin` phase means fingers came to rest on the trackpad without moving:
   a view animating its own scroll, as `ScrollView` does when flung, stops.
 - A `ScrollView` lets fingers pull content past its edges and springs back. Choose this per axis

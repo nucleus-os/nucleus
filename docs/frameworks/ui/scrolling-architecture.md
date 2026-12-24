@@ -152,6 +152,13 @@ ahead by the display's latency.
 A wheel notch moves `ScrollView.lineScrollDistance`, 40 points by default.
 macOS accelerates a wheel before the application sees it, so its 10 points for
 a single slow notch would make other hosts' wheels crawl.
+Continuous pixel deltas without gesture phases are independent steps.
+Each step can pass to an ancestor at an edge. Reversing direction moves
+the inner view immediately, even after repeated steps beyond the edge.
+
+Touch pans the document. Mouse drags stay with the pressed view, including
+scroll indicator thumbs. An application can opt into mouse panning by
+setting `panGestureRecognizer.buttonMask` to `.left`.
 
 **Elasticity** follows Apple's defaults per device. Touch and trackpads
 overscroll, and a wheel with detents stops at the edge. Each axis is

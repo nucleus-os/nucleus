@@ -830,10 +830,10 @@ and an unchanged black pixel outside. This caught frame error `-7` before
 the fix and passed in headless Chromium after it.
 
 For a scroll interaction, use a viewport shorter than the document and
-send a line-mode wheel event over a scrollable view. Let its automatic
-indicator fade, then scroll again. Require continued presentation and
-input delivery. Pixel-mode events alone can leave the gesture active
-and miss the fade.
+test both line and pixel wheel events over a scrollable view. At each
+edge, send several more outward deltas. The first inward delta must move
+the document. Let the automatic indicator fade, then scroll again.
+Require continued presentation and input delivery.
 
 The browser host projects the scene cursor onto its current canvas.
 Check Counter's button, field and draggable cursor area in sequence,
@@ -841,7 +841,8 @@ then send a pointer exit. Require CSS `pointer`, `text`, `grab` and
 `default` respectively. Exercise the press with a real browser pointer
 so capture is active. Check `grabbing` during the drag and `grab` on
 release. A drag that begins on the lens in Landscape must move the lens
-without scrolling. Dragging outside it must still scroll a short viewport.
+without scrolling. Outside it, a mouse drag must leave the document in
+place and a touch drag must scroll a short viewport.
 
 The shared-lock candidate built Counter for Linux and Wasm from the
 same SwiftPM manifest and lock. A disposable SDK commit carrying

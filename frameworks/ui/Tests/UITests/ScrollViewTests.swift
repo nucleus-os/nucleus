@@ -133,6 +133,26 @@ extension ScrollView {
         #expect(scroll.contentOffset.y == 17)
     }
 
+    @Test func pixelWheelCanReverseAfterRepeatedOutwardEventsAtEitherEdge() {
+        let scroll = makeScrollView()
+        func wheel(_ delta: Double) -> EventHandling {
+            scroll.handleEvent(
+                Event(type: .scrollWheel, scrollDeltaY: delta, scrollSource: .continuous))
+        }
+        #expect(wheel(400) == .handled)
+        #expect(scroll.contentOffset.y == 300)
+        #expect(wheel(12) == .notHandled)
+        #expect(wheel(12) == .notHandled)
+        #expect(wheel(-17.5) == .handled)
+        #expect(scroll.contentOffset.y == 282.5)
+        #expect(wheel(-400) == .handled)
+        #expect(wheel(-12) == .notHandled)
+        #expect(wheel(-12) == .notHandled)
+        #expect(wheel(26) == .handled)
+        #expect(scroll.contentOffset.y == 26)
+        #expect(scroll.interactionPhase == .idle)
+    }
+
     /// A scroll that cannot move is unhandled, so a nested scroll view at its
     /// end passes the wheel to its parent rather than swallowing it.
     @Test func aScrollAtTheEndIsUnhandled() {
@@ -326,7 +346,7 @@ extension ScrollView {
 
         scroll.press(
             Event(
-                type: .pointerDown,
+                type: .touchDown,
                 location: Point(x: 20, y: 20),
                 timestampNanoseconds: 210_000_000))
         #expect(scroll.interactionPhase == .dragging)
@@ -440,23 +460,23 @@ extension ScrollView {
         #expect(scroll.scrollVelocity == .zero)
     }
 
-    @Test func pointerDraggingScrollsOppositeThePointer() {
+    @Test func touchDraggingScrollsOppositeTheFinger() {
         let scroll = makeScrollView()
         scroll.contentOffset.y = 100
         scroll.press(
             Event(
-                type: .pointerDown,
+                type: .touchDown,
                 location: Point(x: 20, y: 50),
                 timestampNanoseconds: 100_000_000))
         scroll.press(
             Event(
-                type: .pointerDragged,
+                type: .touchMoved,
                 location: Point(x: 20, y: 35),
                 timestampNanoseconds: 200_000_000))
         #expect(scroll.contentOffset.y == 100, "what began the scroll is not made up for")
         scroll.press(
             Event(
-                type: .pointerDragged,
+                type: .touchMoved,
                 location: Point(x: 20, y: 15),
                 timestampNanoseconds: 216_000_000))
         #expect(scroll.contentOffset.y == 120)
@@ -771,18 +791,18 @@ extension ScrollView {
         }
 
         scroll.press(
-            Event(type: .pointerDown, location: Point(x: 50, y: 90), timestampNanoseconds: 0))
+            Event(type: .touchDown, location: Point(x: 50, y: 90), timestampNanoseconds: 0))
         scroll.press(
             Event(
-                type: .pointerDragged, location: Point(x: 50, y: 78),
+                type: .touchMoved, location: Point(x: 50, y: 78),
                 timestampNanoseconds: 900_000_000))
         scroll.press(
             Event(
-                type: .pointerDragged, location: Point(x: 50, y: 8),
+                type: .touchMoved, location: Point(x: 50, y: 8),
                 timestampNanoseconds: 1_000_000_000))
         scroll.press(
             Event(
-                type: .pointerUp, location: Point(x: 50, y: 8),
+                type: .touchUp, location: Point(x: 50, y: 8),
                 timestampNanoseconds: 2_000_000_000))
         #expect(scroll.contentOffset.y == 70)
         #expect(scroll.restingTarget == Point(x: 0, y: 100))
@@ -793,11 +813,9 @@ extension ScrollView {
         #expect(phases == [.dragging, .decelerating, .idle])
     }
 
-    /// A drag that begins on a view that captures presses becomes a scroll
-    /// once it travels: the view's press is cancelled and the content moves
-    /// with the pointer from where the scroll took over.
-    @Test func aDragThatBeginsOnACapturingViewBecomesAScroll() {
+    @Test func anOptedInMousePanCancelsTheCapturedPress() {
         let scroll = ScrollView()
+        scroll.panGestureRecognizer.buttonMask = .left
         scroll.frame = Rect(x: 0, y: 0, width: 100, height: 100)
         let document = View()
         document.frame = Rect(x: 0, y: 0, width: 100, height: 400)
@@ -833,7 +851,8 @@ extension ScrollView {
         #expect(row.events.last == .pointerCancelled, "the row saw nothing after it")
     }
 
-    @Test func aDisabledScrollViewLeavesTheSequenceWithTheView() {
+    @Test(arguments: [true, false])
+    func aMouseDragStaysWithThePressedView(scrollingEnabled: Bool) {
         let scroll = ScrollView()
         scroll.frame = Rect(x: 0, y: 0, width: 100, height: 100)
         let document = View()
@@ -842,7 +861,8 @@ extension ScrollView {
         row.frame = Rect(x: 0, y: 40, width: 100, height: 40)
         document.addSubview(row)
         scroll.documentView = document
-        scroll.isScrollEnabled = false
+        if !scrollingEnabled { scroll.panGestureRecognizer.buttonMask = .left }
+        scroll.isScrollEnabled = scrollingEnabled
         let window = Window(title: "Scroll")
         window.setContentView(scroll)
         window.orderFront()
@@ -855,8 +875,10 @@ extension ScrollView {
         _ = scene.dispatchEvent(
             Event(type: .pointerDragged, location: Point(x: 50, y: 10), button: .left))
         _ = scene.dispatchEvent(
+            Event(type: .pointerDragged, location: Point(x: 50, y: 5), button: .left))
+        _ = scene.dispatchEvent(
             Event(type: .pointerUp, location: Point(x: 50, y: 10), button: .left))
-        #expect(row.events == [.pointerDown, .pointerDragged, .pointerUp])
+        #expect(row.events == [.pointerDown, .pointerDragged, .pointerDragged, .pointerUp])
         #expect(scroll.contentOffset == .zero)
     }
 }

@@ -117,7 +117,7 @@ open class ScrollView: View {
         }
     }
 
-    /// Whether the user can scroll the content by pointer, touch, touchpad,
+    /// Whether the user can scroll the content by panning, touchpad,
     /// wheel, or the indicators. Programmatic scrolling is unaffected, as with
     /// `UIScrollView.isScrollEnabled`.
     public var isScrollEnabled = true {
@@ -131,7 +131,8 @@ open class ScrollView: View {
         }
     }
 
-    /// The recognizer that scrolls as a finger or a pointer drags the content.
+    /// The recognizer that pans the content by touch. Set its `buttonMask`
+    /// to `.left` to enable primary mouse button panning as well.
     /// Another recognizer can require it to fail, or wait for it. Corresponds
     /// to `UIScrollView.panGestureRecognizer`.
     public let panGestureRecognizer: PanGestureRecognizer = ScrollPanGestureRecognizer()
@@ -292,6 +293,7 @@ open class ScrollView: View {
         addSubview(clipView)
         addSubview(verticalScrollIndicator)
         addSubview(horizontalScrollIndicator)
+        panGestureRecognizer.buttonMask = []
         addGestureRecognizer(panGestureRecognizer)
 
         verticalScrollIndicator.onBeginInteraction = { [weak self] in
@@ -791,11 +793,16 @@ open class ScrollView: View {
         if event.scrollPhase == .ended || event.scrollPhase == .cancelled {
             return endTrackpadGesture(event)
         }
+        // Browser pixel wheels have no gesture end to clear a handoff to
+        // an ancestor. Decide which view can move on every independent step.
+        if event.scrollSource == .continuous && event.scrollPhase == .none {
+            return followWheel(event)
+        }
         return event.hasPreciseScrollingDeltas
             ? followTrackpad(event) : followWheel(event)
     }
 
-    /// A wheel with detents stops at the edges.
+    /// Wheel steps in lines or pixels stop at the edges.
     private func followWheel(_ event: Event) -> EventHandling {
         catchUp(to: event.timestampNanoseconds)
         // Content on its way back from past an edge finishes first.
