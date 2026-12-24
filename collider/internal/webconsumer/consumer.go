@@ -5,28 +5,24 @@ package webconsumer
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusrun"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 const fixture = "integration-tests/web-client"
-
-var requirement = regexp.MustCompile(`exact: "[0-9.]+"`)
 
 // Consumer installs the finished package, which the task pkg assembles, from
 // the commit of a repository that carries it, builds Counter with it, and
@@ -84,17 +80,6 @@ func Consumer(name, pkg string) task.Task {
 // alone has no manifest for SwiftPM to resolve, because no SwiftPM target is
 // the browser's.
 func selectStaged(ctx context.Context, project string, staged sdkrepo.Staged) error {
-	manifest := filepath.Join(project, "Package.swift")
-	text, err := os.ReadFile(manifest)
-	if err != nil {
-		return err
-	}
-	if len(requirement.FindAll(text, -1)) != 1 {
-		return fmt.Errorf("%s does not require one exact SDK version", fixture)
-	}
-	if err := os.WriteFile(manifest, requirement.ReplaceAll(text, []byte(`exact: "`+staged.Version+`"`)), 0644); err != nil {
-		return err
-	}
 	repository := strings.TrimPrefix(staged.Mirror, "file://")
 	checkout := filepath.Join(project, ".build", "checkouts", "nucleus-sdk")
 	if out, err := exec.CommandContext(ctx, "git", "clone", "--quiet", "--branch", staged.Version, repository, checkout).CombinedOutput(); err != nil {
@@ -104,17 +89,7 @@ func selectStaged(ctx context.Context, project string, staged sdkrepo.Staged) er
 	if err != nil {
 		return err
 	}
-	lock, err := json.Marshal(map[string]any{
-		"version": 3,
-		"pins": []any{map[string]any{
-			"identity": "nucleus-sdk", "kind": "remoteSourceControl", "location": "https://github.com/" + sdk.Repository,
-			"state": map[string]string{"revision": string(bytes.TrimSpace(commit)), "version": staged.Version},
-		}},
-	})
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(project, "Package.resolved"), lock, 0644)
+	return sdkfixture.Lock(project, staged.Version, string(bytes.TrimSpace(commit)))
 }
 
 // drew requires a frame that is not one flat color.

@@ -74,6 +74,6 @@ let package = Package(
     platforms: [.macOS("27")],
     products: products,
     dependencies: [
-        .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.0.6")
+        .package(url: "https://github.com/nucleus-os/nucleus-sdk", exact: "0.0.0-candidate")
     ],
     targets: targets)

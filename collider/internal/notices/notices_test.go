@@ -67,7 +67,7 @@ func (inv inventory) check(root string) error {
 			}
 		case strings.HasSuffix(path, "/Package.resolved"):
 			var lock struct {
-				Pins []struct{ Identity, Location string }
+				Pins []struct{ Identity string }
 			}
 			data, err := os.ReadFile(filepath.Join(root, path))
 			if err != nil {
@@ -77,10 +77,8 @@ func (inv inventory) check(root string) error {
 				return err
 			}
 			for _, pin := range lock.Pins {
-				// External consumers also resolve our own Apache-2.0 SDK.
-				// Its dependencies remain subject to the third-party inventory.
-				if pin.Identity == "nucleus-sdk" && pin.Location == "https://github.com/nucleus-os/nucleus-sdk" {
-					continue
+				if pin.Identity == "nucleus-sdk" {
+					return fmt.Errorf("%s pins nucleus-sdk: resolve SDK fixtures only in staging", path)
 				}
 				if inv.Packages[pin.Identity] == "" {
 					return fmt.Errorf("unreviewed package %s in %s", pin.Identity, path)

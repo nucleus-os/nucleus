@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/release"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
@@ -36,6 +37,9 @@ func TestJoinedSDK(t *testing.T) {
 	if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
 		t.Fatal(err)
 	}
+	if err := sdkfixture.Select(dir, staged.Version); err != nil {
+		t.Fatal(err)
+	}
 	swift := func(args ...string) {
 		t.Helper()
 		cmd := isolatedSwift(t, state, dir, "package", args...)
@@ -44,7 +48,7 @@ func TestJoinedSDK(t *testing.T) {
 			t.Fatalf("swift package %v: %v", args, err)
 		}
 	}
-	swift("config", "set-mirror", "--original", sdkURL, "--mirror", staged.Mirror)
+	swift("config", "set-mirror", "--original", sdkfixture.URL, "--mirror", staged.Mirror)
 	swift("resolve")
 	pin := resolvedSDK(t, dir)
 	if pin.Version != staged.Version {

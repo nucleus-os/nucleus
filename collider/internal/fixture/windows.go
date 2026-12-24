@@ -15,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/supervise"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -72,6 +73,9 @@ func WindowsConsumer(name, pkg string) task.Task {
 					return nil, err
 				}
 			}
+			if err := sdkfixture.Select(client, staged.Version); err != nil {
+				return nil, err
+			}
 			git, err := exec.LookPath("git")
 			if err != nil {
 				return nil, fmt.Errorf("SwiftPM clones the SDK with Git: %w", err)
@@ -111,7 +115,7 @@ func WindowsConsumer(name, pkg string) task.Task {
 			// bounding hangs inside any one stage.
 			actions := []task.Action{
 				consumerAction(name+".mirror", task.Compile, command, 2*time.Minute,
-					arguments([]string{"package"}, "config", "set-mirror", "--original", sdkURL, "--mirror", staged.Mirror)...),
+					arguments([]string{"package"}, "config", "set-mirror", "--original", sdkfixture.URL, "--mirror", staged.Mirror)...),
 				consumerAction(name+".resolve", task.Compile, command, 2*time.Minute, arguments([]string{"package", "resolve"}, "--verbose")...),
 			}
 			for _, configuration := range []string{"debug", "release"} {

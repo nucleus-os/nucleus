@@ -4,7 +4,6 @@ package webgpuview
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusrun"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
@@ -24,9 +24,6 @@ const (
 	scenes  = "integration-tests/gpu-view/Sources/GPUViewScenes"
 	shaders = "integration-tests/gpu-view/Shaders/view.slang"
 	target  = "Sources/WebGPUViewCheck"
-	// The check depends on a version no release has, pinned to no commit.
-	version  = "0.0.0"
-	revision = "0000000000000000000000000000000000000000"
 )
 
 // The shader build makes one entry point from each file, named as the file.
@@ -75,9 +72,7 @@ func run(ctx context.Context, env *task.Env, dir string) (map[string]string, err
 			return nil, err
 		}
 	}
-	lock := fmt.Sprintf(`{"pins":[{"identity":"nucleus-sdk","kind":"remoteSourceControl",`+
-		`"location":"https://github.com/nucleus-os/nucleus-sdk","state":{"revision":%q,"version":%q}}],"version":3}`, revision, version)
-	if err := os.WriteFile(filepath.Join(project, "Package.resolved"), []byte(lock), 0644); err != nil {
+	if err := sdkfixture.Lock(project, sdkfixture.Version, sdkfixture.Revision); err != nil {
 		return nil, err
 	}
 	site := filepath.Join(dir, "site")
@@ -90,7 +85,7 @@ func run(ctx context.Context, env *task.Env, dir string) (map[string]string, err
 	if err := env.Execute(ctx, []task.Action{{
 		Name: Name + ".build", Class: task.Compile, Command: process.Command{
 			Path: "/usr/bin/python3", Dir: project, Env: append(environment, "TMPDIR="+scratch),
-			Args: []string{filepath.Join(sdk, "build.py"), "--output", site, "--sdk-version", version, "--sdk-revision", revision},
+			Args: []string{filepath.Join(sdk, "build.py"), "--output", site, "--sdk-version", sdkfixture.Version, "--sdk-revision", sdkfixture.Revision},
 		},
 	}}); err != nil {
 		return nil, err

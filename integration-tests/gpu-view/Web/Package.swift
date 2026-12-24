@@ -7,7 +7,7 @@ let package = Package(
     name: "WebGPUViewCheck",
     platforms: [.macOS("27")],
     dependencies: [
-        .package(url: "https://github.com/nucleus-os/nucleus-sdk", exact: "0.0.0")
+        .package(url: "https://github.com/nucleus-os/nucleus-sdk", exact: "0.0.0-candidate")
     ],
     targets: [
         .executableTarget(

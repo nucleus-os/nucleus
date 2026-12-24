@@ -194,6 +194,9 @@ for section in "${sections[@]}"; do
       if runs_on_working_tree go "${go_inputs[@]}"; then
         check_go_module || failed+=(go)
       fi
+      if runs_on_working_tree sdk-fixtures collider/internal/sdkfixture Package.swift '*/Package.swift'; then
+        tools/collider --go-tool test -count=1 ./internal/sdkfixture || failed+=(go)
+      fi
       ;;
     licenses)
       if runs_on_working_tree licenses .; then

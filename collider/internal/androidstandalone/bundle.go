@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -13,6 +12,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -44,7 +44,7 @@ func Bundle(pkg string) task.Task {
 				return nil, err
 			}
 			root := filepath.Join(dir, "installation")
-			pin := nucleusbuild.Pin{Version: "0.0.0-candidate", Revision: strings.Repeat("0", 40)}
+			pin := nucleusbuild.Pin{Version: sdkfixture.Version, Revision: sdkfixture.Revision}
 			if _, err := nucleusbuild.Install(root, pin, desc, filepath.Join(unpacked, record.Assets[0].Name)); err != nil {
 				return nil, err
 			}

@@ -601,6 +601,13 @@ The sweep fetches each release on every role that hosts one of its targets.
 
 ### Platform applications
 
+Qualify each candidate without an existing SDK release. Collider
+[checks the fixture manifests](../../collider/internal/sdkfixture/selection.go)
+for one exact `0.0.0-candidate` requirement. Only scratch projects get
+lockfiles. SwiftPM resolves the exact tag in a local mirror. A directly
+mounted artifact uses a synthetic revision and the task key identifies
+the artifact by digest. Published application pins belong to samples.
+
 A package qualifies only once an application outside the workspace has
 installed it as a developer does, built against it and run. The test reads
 the finished package, so it uses the files a

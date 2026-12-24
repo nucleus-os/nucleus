@@ -789,42 +789,29 @@ Use the independent SDK consumer to check package assembly.
 ```sh
 work=$(mktemp -d)
 collider plan web.distribution
-collider build web.distribution --results "$work/results.json" --output "web.distribution:tree=$work/sdk.tar"
+collider build sdk.consumer.web.linux-x86_64 web.distribution sdk.package.linux \
+  --output "web.distribution:tree=$work/sdk.tar" --output "sdk.package.linux:release=$work/native.tar"
 mkdir "$work/sdk"
 tar xf "$work/sdk.tar" -C "$work/sdk"
 export NUCLEUS_WEB_PACKAGE="$work/sdk" NUCLEUS_WEB_SITE="$work/counter"
+export NUCLEUS_WEB_TREE="$work/sdk.tar" NUCLEUS_NATIVE_PACKAGE="$work/native.tar"
 cd collider
-NUCLEUS_WEB_NATIVE=1 collider --go-tool test -count=1 -v -timeout 20m ./internal/webapp -run '^TestExternalApplication$'
+collider --go-tool test -count=1 -timeout 20m ./internal/webapp -run '^Test(WebDependencyMismatch|ExternalApplication|WebArchiveSelection)$'
+collider --go-tool test -count=1 -timeout 15m ./internal/fixture -run '^TestStagedClient$'
 ```
 
-The [test](../../../collider/internal/webapp/distribution_test.go)
-stages just the manifest, lock, Swift sources and optional Web
-bindings in a temporary consumer. The [counter](../../../integration-tests/web-client/Package.swift)
-imports Nucleus and Swift Observation. Its [SwiftPM lockfile](../../../integration-tests/web-client/Package.resolved)
-selects the native SDK pin. The CLI passes the selection to the builder
-after verifying the archive. Require a matching lock even with an exact
-requirement. Neither the release number nor the client enters the archive.
-Run `NUCLEUS_WEB_TREE="$work/sdk.tar" collider --go-tool test -count=1 -timeout 20m ./internal/webapp -run '^TestWebArchiveSelection$'`
-from `collider/` to exercise the archive against a disposable Git commit.
-Require rejection of a substituted archive before executing the builder.
+The [Counter fixture](../../../integration-tests/web-client/Package.swift)
+imports Nucleus and Swift Observation. The [browser checks](../../../collider/internal/webapp/distribution_test.go)
+create a temporary consumer and lock it to the staged artifact. Require
+rejection of conflicting versions, conflicting revisions and a substituted
+archive before running the builder. The native check resolves the same
+source against the staged desktop package through a local SwiftPM mirror
+and builds with automatic resolution disabled. Keep both locks in scratch
+directories. A Counter edit must leave the distribution reusable.
 
-To advance the pin after native publication, update the exact requirement
-in the counter's manifest and set `NUCLEUS_WEB_RESOLVE`
-to the published version and run
-`collider --go-tool test -count=1 ./internal/webapp -run '^TestResolveBrowserSDK$'`
-from collider/. This updates the counter's lockfile through SwiftPM.
-Set `NUCLEUS_WEB_CLIENT` to update another application instead. Inspect
-the resolved commit and unset both variables. Check that the distribution stays reusable.
-Run `TestWebDependencyMismatch` with the extracted package and require
-both conflicting versions and conflicting revisions to fail. Rebuild
-the native counter with automatic resolution disabled.
-
-The Swift compiler and linker see
-read-only SDK mounts and client files without a checkout or network.
-To repeat offline, set `NUCLEUS_WEB_CACHE` to a populated archive cache.
-For another application set `NUCLEUS_WEB_CLIENT` to the absolute package
-directory and choose a fresh `NUCLEUS_WEB_SITE`. Use the same archive
-for every application. Export `web.distribution:archive` and
+The Swift compiler and linker see read-only SDK mounts and client files
+without a checkout or network. To repeat offline, set `NUCLEUS_WEB_CACHE`
+to a populated archive cache. Export `web.distribution:archive` and
 `web.distribution:descriptor`. Compare the compressed SHA-256 with the
 descriptor and verify the downloaded archive before repeating the test.
 

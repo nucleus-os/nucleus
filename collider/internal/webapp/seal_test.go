@@ -2,7 +2,6 @@ package webapp
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
 )
 
 func TestWebArchiveSelection(t *testing.T) {
@@ -39,19 +39,15 @@ func TestWebArchiveSelection(t *testing.T) {
 		return data
 	}
 	tree := filepath.Join(root, "web.tar")
-	version := "0.0.1"
+	version := sdkfixture.Version
+	if err := stage(filepath.Join(counter, "Package.swift"), filepath.Join(project, "Package.swift")); err != nil {
+		t.Fatal(err)
+	}
 	// The external case runs the same installation with the actual compiler.
 	if artifact := os.Getenv("NUCLEUS_WEB_TREE"); artifact != "" {
 		tree = artifact
-		pin, err := nucleusbuild.Selection("../../../integration-tests/web-client")
-		if err != nil {
+		if err := stage(filepath.Join(counter, "Sources"), filepath.Join(project, "Sources")); err != nil {
 			t.Fatal(err)
-		}
-		version = pin.Version
-		for _, name := range []string{"Package.swift", "Sources"} {
-			if err := stage(filepath.Join("../../../integration-tests/web-client", name), filepath.Join(project, name)); err != nil {
-				t.Fatal(err)
-			}
 		}
 	} else {
 		input := filepath.Join(root, "input")
@@ -90,14 +86,9 @@ site.mkdir()
 	git("-c", "user.name=client", "-c", "user.email=client@example.org", "commit", "--no-gpg-sign", "-qm", "SDK")
 	revision := git("rev-parse", "HEAD")
 	write(descriptor, []byte("modified checkout"))
-	lock, err := json.Marshal(map[string]any{"pins": []any{map[string]any{
-		"identity": "nucleus-sdk", "kind": "remoteSourceControl", "location": "https://github.com/nucleus-os/nucleus-sdk",
-		"state": map[string]string{"version": version, "revision": revision},
-	}}})
-	if err != nil {
+	if err := sdkfixture.Lock(project, version, revision); err != nil {
 		t.Fatal(err)
 	}
-	write(filepath.Join(project, "Package.resolved"), lock)
 	if _, err := nucleusbuild.BuildWeb(t.Context(), project, "bad", tree); err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatalf("substituted archive: %v", err)
 	}

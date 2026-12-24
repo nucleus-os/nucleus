@@ -249,15 +249,18 @@ only the SDK README should reuse all framework products and both surface
 reports. Verify both consumers again when the package digest changes.
 For Linux runtime prefixes compare the installed interfaces with the
 public modules reachable from that prefix. Reject package and private
-interfaces. Check each staged slice before publication. Repeat the
-focused external consumer checks against the published tag.
+interfaces. Check each staged slice before publication. Change a consumer
+fixture and verify that its check runs again while the package and API
+and ABI reports remain reusable. Reject a published requirement or a
+tracked SDK lockfile even for fixtures that need hardware to run.
 
 A version is built and run once, as its
 [candidate](#version-publication), and read back once it is public. From
 `collider/`, set `NUCLEUS_SDK_VERSION` to a public version and
 `NUCLEUS_SDK_COMMIT` to the commit `collider ci versions` lists for it, and run
 `collider --go-tool test -v -count=1 -timeout 15m -run '^TestPublishedSDK$' ./internal/fixture`.
-Require a clean public resolution, a lockfile that holds the version at
+This post-publication check generates a disposable manifest independently
+of the candidate fixtures. Require a clean public resolution, a lockfile that holds the version at
 that commit, and isolated build, cache, security and configuration
 directories. The resolution downloads the binaries the manifest names for
 the host and builds nothing. The [samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)

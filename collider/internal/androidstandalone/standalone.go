@@ -18,6 +18,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -95,6 +96,9 @@ func Test(name string, edits int) task.Task {
 			defer chain.Installed.Release()
 			work := filepath.Join(dir, "project")
 			if err := swiftpmstage.CopyTree(filepath.Join(env.Workspace, fixture), work); err != nil {
+				return nil, err
+			}
+			if err := sdkfixture.Lock(work, sdkfixture.Version, sdkfixture.Revision); err != nil {
 				return nil, err
 			}
 			if err := os.WriteFile(filepath.Join(dir, "repositories.init.gradle"), []byte(android.Repositories), 0644); err != nil {

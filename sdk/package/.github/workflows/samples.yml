@@ -18,6 +18,77 @@ permissions:
   contents: read
 
 jobs:
+  integrity:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/tags/${{ inputs.version || github.ref_name }}
+          persist-credentials: false
+      - name: Verify every public download against the tagged package
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          import hashlib, json, os, pathlib, re, subprocess, tempfile, time
+          version = os.environ["VERSION"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9a-z.-]+)?", version):
+              raise SystemExit("Invalid SDK version")
+          if os.environ["GITHUB_EVENT_NAME"] == "push":
+              head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+              if head != os.environ["GITHUB_SHA"]:
+                  raise SystemExit("The version tag moved after publication")
+
+          # The manifest has separate branches for all desktop hosts.
+          # Check every binary, including the shader compiler, on one runner.
+          expected = {}
+          def add(name, digest):
+              if not re.fullmatch(r"[\w.-]+", name) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+                  raise SystemExit(f"Invalid download entry for {name}")
+              if name in expected:
+                  raise SystemExit(f"Duplicate download {name}")
+              expected[name] = digest
+
+          manifest = pathlib.Path("Package.swift").read_text()
+          prefix = f"https://github.com/{repo}/releases/download/{version}/"
+          binaries = re.findall(r'\.binaryTarget\([^)]*?url:\s*"([^"]+)",\s*checksum:\s*"([^"]+)"', manifest)
+          if not binaries or len(binaries) != manifest.count(".binaryTarget("):
+              raise SystemExit("Incomplete SwiftPM binary inventory")
+          for url, digest in binaries:
+              if not url.startswith(prefix):
+                  raise SystemExit(f"Unexpected binary URL {url}")
+              add(url[len(prefix):], digest)
+          for descriptor in pathlib.Path(".").glob("Nucleus*.json"):
+              item = json.loads(descriptor.read_text())
+              add(item["asset"], item["sha256"])
+
+          # The tag push can precede the transition from draft to public.
+          for attempt in range(30):
+              result = subprocess.run(["gh", "api", f"repos/{repo}/releases/tags/{version}"],
+                                      capture_output=True, text=True)
+              if result.returncode == 0:
+                  release = json.loads(result.stdout)
+                  if not release["draft"]:
+                      break
+              time.sleep(5)
+          else:
+              raise SystemExit(f"No public release for {version}: {result.stderr}")
+          if release["tag_name"] != version or release["prerelease"] != ("-" in version):
+              raise SystemExit("Release tag or preview status disagrees with the version")
+          assets = {asset["name"] for asset in release["assets"]}
+          if assets != expected.keys():
+              raise SystemExit(f"Release and package differ: {assets ^ expected.keys()}")
+          with tempfile.TemporaryDirectory() as directory:
+              subprocess.run(["gh", "release", "download", version, "--repo", repo, "--dir", directory], check=True)
+              for name, digest in expected.items():
+                  with (pathlib.Path(directory) / name).open("rb") as stream:
+                      if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                          raise SystemExit(f"Checksum mismatch for {name}")
+                  print(f"Verified {name}")
+
   samples:
     uses: nucleus-os/samples/.github/workflows/samples.yml@main
     with:

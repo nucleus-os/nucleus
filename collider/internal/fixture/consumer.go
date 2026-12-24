@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -32,7 +33,6 @@ const (
 	// application is the fixture's program that renders through Nucleus,
 	// which the build links and no headless run starts.
 	application = "SDKConsumer"
-	sdkURL      = "https://github.com/nucleus-os/nucleus-sdk"
 )
 
 // Record is the passing result of a fixture run.
@@ -181,6 +181,9 @@ func Consumer(name, owner, pkg string) task.Task {
 			if err := os.CopyFS(work, os.DirFS(filepath.Join(env.Workspace, consumer))); err != nil {
 				return nil, err
 			}
+			if err := sdkfixture.Select(work, staged.Version); err != nil {
+				return nil, err
+			}
 			swift := "/usr/bin/swift"
 			// SwiftPM clones the mirror with git from PATH. The consumer
 			// resolves as a fresh machine does: the account's fingerprint store
@@ -226,7 +229,7 @@ func Consumer(name, owner, pkg string) task.Task {
 				return command(slices.Concat([]string{"build", "--disable-automatic-resolution"}, isolation, args)...)
 			}
 			actions := []task.Action{
-				{Name: name + ".mirror", Command: command("package", "config", "set-mirror", "--original", sdkURL, "--mirror", staged.Mirror)},
+				{Name: name + ".mirror", Command: command("package", "config", "set-mirror", "--original", sdkfixture.URL, "--mirror", staged.Mirror)},
 				{
 					Name: name + ".resolve", After: []string{name + ".mirror"},
 					Command: command(append([]string{"package", "resolve"}, isolation...)...),

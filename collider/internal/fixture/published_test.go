@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
@@ -36,13 +35,20 @@ func TestPublishedSDK(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(commit) {
 		t.Fatal("invalid SDK commit")
 	}
-	source, err := filepath.Abs(filepath.Join("../../..", consumer))
-	if err != nil {
-		t.Fatal(err)
-	}
 	state := t.TempDir()
 	dir := filepath.Join(state, "consumer")
-	if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Read back exactly the version just published, including previews.
+	// This manifest never participates in pre-publication qualification.
+	manifest := `// swift-tools-version: 6.4
+import PackageDescription
+let package = Package(name: "Readback", dependencies: [
+    .package(url: "https://github.com/` + sdk.Repository + `", exact: "` + version + `")
+])
+`
+	if err := os.WriteFile(filepath.Join(dir, "Package.swift"), []byte(manifest), 0644); err != nil {
 		t.Fatal(err)
 	}
 	swift := func(args ...string) {
@@ -53,25 +59,7 @@ func TestPublishedSDK(t *testing.T) {
 			t.Fatalf("swift package %v: %v", args, err)
 		}
 	}
-	if strings.Contains(version, "-") {
-		// SwiftPM gives a preview only to a manifest that names it.
-		manifest := filepath.Join(dir, "Package.swift")
-		data, err := os.ReadFile(manifest)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ranged := regexp.MustCompile(`from: "[0-9.]+"`)
-		if len(ranged.FindAll(data, -1)) != 1 {
-			t.Fatal("the consumer names no one range of SDK versions")
-		}
-		if err := os.WriteFile(manifest, ranged.ReplaceAll(data, []byte(`exact: "`+version+`"`)), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// SwiftPM requires the dependency to exist in this fresh workspace
-	// before it can select a specific version by identity.
 	swift("resolve")
-	swift("resolve", "nucleus-sdk", "--version", version)
 	pin := resolvedSDK(t, dir)
 	if pin.Version != version || pin.Revision != commit {
 		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want %s at %s", pin, version, commit)

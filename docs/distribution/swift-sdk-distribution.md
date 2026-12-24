@@ -264,7 +264,7 @@ naming it as left out.
   does not depend on the Linux package release authority, version
   reservation, or signing identities, so the engine never waits on Linux
   product delivery.
-- Protected main reads the version back. A fresh external application on
+- Protected main reads the version back. A disposable SwiftPM manifest on
   Ubuntu selects the version from the public URL as any application does,
   which loads its manifest and downloads the Linux binaries it names
   against their checksums, and its lockfile must hold the version at the
@@ -281,11 +281,15 @@ naming it as left out.
 - A version never moves.
 - Each version tag starts the public samples. The package carries a
   [Samples workflow](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
-  `sdk/package/.github/workflows/samples.yml`, which calls the samples
+  `sdk/package/.github/workflows/samples.yml`, which verifies the tagged
+  package's release inventory and every download against the checksums
+  in its manifest and descriptors. Independently it calls the samples
   repository's [native workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
   with the tag. The result stands in the SDK repository beside the
   version it judges, and the call needs no credential. The samples
-  repository owns what a run builds and tests. Inspect a failed run in
+  repository checks exact pins, installs the published CLI, builds and
+  tests applications, and verifies deployed Web assets on its own main
+  branch. Inspect a failed run in
   the SDK repository and rerun it independently of publication. Dispatch
   the workflow there with a version to check an older release.
 - [Release discovery](https://github.com/nucleus-os/samples/actions/workflows/sdk-releases.yml)
