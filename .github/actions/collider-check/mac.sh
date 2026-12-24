@@ -45,6 +45,8 @@ sudo -n -u nucleuscheck /usr/bin/env -i HOME="$base" TMPDIR="$base/tmp" \
     done
     [[ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN-}${GITHUB_TOKEN-}${GITHUB_ENV-}" ]]
     cd "$HOME/source"
+    # The offline CLI dependency check also loads modules exclusive to other hosts.
+    tools/collider --go-tool mod download
     tools/collider --go-tool test -race -count=1 ./...
     (cd collider/cmd && ../../tools/collider setup)
   ' check "$GITHUB_ENV" "$GITHUB_PATH" "$GITHUB_OUTPUT" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$HOME"

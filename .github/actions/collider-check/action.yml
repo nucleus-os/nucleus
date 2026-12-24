@@ -32,6 +32,8 @@ runs:
     - name: Run the tests and compare the runner
       shell: bash
       run: |
+        # The offline CLI dependency check also loads modules exclusive to other hosts.
+        tools/collider --go-tool mod download
         # The catalog reads the checkout through Git, Tracy's public
         # directory included, and compiler tests invoke external tools.
         # Reuse builds, always run the tests.
