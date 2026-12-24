@@ -113,6 +113,142 @@ extension SessionTests {
             }
         }
 
+        /// A page whose square has its top left corner where the page last had
+        /// the pointer.
+        private static let pointerPage = """
+            <title>compat-pointer</title>
+            <body style="background:#303030; margin:0; overflow:hidden">
+            <div id="mark" style="position:fixed; width:40px; height:40px; background:#507030"></div>
+            <script>
+            onpointermove = e => {
+                mark.style.left = e.clientX + "px";
+                mark.style.top = e.clientY + "px";
+            };
+            </script>
+            """
+
+        /// A client has the pointer where the display shows it, whatever
+        /// margins its window's buffer has around the window.
+        @Test(.enabled(if: Application.chrome != nil), arguments: [1.0, 1.25, 1.5, 2.0])
+        func chromeHasThePointerWhereItIs(scale: Double) async throws {
+            let chrome = try #require(Application.chrome)
+            let configuration = """
+                {"config_version": 1,
+                 "outputs": [{"name": "@CONNECTOR-1@", "scale": \(scale)}],
+                 "input": {"mouse": {
+                    "accel_profile": "flat",
+                    "accel_speed": \(TestSession.pixelPointerSpeed(at: scale))}}}
+                """
+            try await Self.withScratch { scratch in
+                try await TestSession.run(configuration: configuration) { session in
+                    _ = try session.launch(
+                        chrome,
+                        arguments: Self.chromeArguments(profile: scratch) + [
+                            "data:text/html;base64,"
+                                + Data(Self.pointerPage.utf8).base64EncodedString()
+                        ])
+                    let window = try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title.hasPrefix("compat-pointer") && $0.focused && !$0.animating
+                    }
+                    let output = try #require(window.output)
+                    let frame = window.frame
+                    let x = Int((frame.x + frame.width / 2) * scale)
+                    let y = Int((frame.y + frame.height * 2 / 3) * scale)
+                    session.pointer.move(dx: -20_000, dy: -20_000)
+                    session.pointer.move(dx: Int32(x) - 5, dy: Int32(y))
+                    let mark = TestColor(red: 0x50, green: 0x70, blue: 0x30)
+                    let deadline = Date().addingTimeInterval(10)
+                    var corner: (x: Int, y: Int)?
+                    var last: TestCapture?
+                    session.pointer.move(dx: 5, dy: 0)
+                    while Date() < deadline {
+                        let capture = try session.capture(output, source: .composited)
+                        last = capture
+                        if let square = capture.bounds(of: mark), square.count > 400 {
+                            corner = (square.minX, square.minY)
+                            if abs(square.minX - x) <= 1, abs(square.minY - y) <= 1 { break }
+                        }
+                        try await Task.sleep(for: .milliseconds(60))
+                    }
+                    let seen = try #require(
+                        corner, "\(last?.keep(named: "pointer-\(scale)") ?? "")")
+                    #expect(
+                        abs(seen.x - x) <= 1 && abs(seen.y - y) <= 1,
+                        "the page has the pointer at \(seen), not (\(x), \(y))")
+                }
+            }
+        }
+
+        /// A page with a list whose second entry is one flat color.
+        private static let menuPage = """
+            <title>compat-menu</title>
+            <body style="background:#303030; margin:40px">
+            <select onchange="document.title = this.value"
+                style="font-size:30px; width:300px; border:0; color:#507030; background:#507030">
+            <option style="color:#303050; background:#303050">first</option>
+            <option style="color:#704050; background:#704050">second</option>
+            <option style="color:#303050; background:#303050">third</option>
+            </select>
+            """
+
+        /// A menu takes the click on the entry it lands on.
+        @Test(.enabled(if: Application.chrome != nil), arguments: [1.0, 1.5])
+        func chromeTakesAClickInAMenu(scale: Double) async throws {
+            let chrome = try #require(Application.chrome)
+            let configuration = """
+                {"config_version": 1,
+                 "outputs": [{"name": "@CONNECTOR-1@", "scale": \(scale)}],
+                 "input": {"mouse": {
+                    "accel_profile": "flat",
+                    "accel_speed": \(TestSession.pixelPointerSpeed(at: scale))}}}
+                """
+            try await Self.withScratch { scratch in
+                try await TestSession.run(configuration: configuration) { session in
+                    _ = try session.launch(
+                        chrome,
+                        arguments: Self.chromeArguments(profile: scratch) + [
+                            "data:text/html;base64,"
+                                + Data(Self.menuPage.utf8).base64EncodedString()
+                        ])
+                    let window = try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title.hasPrefix("compat-menu") && $0.focused && !$0.animating
+                    }
+                    let output = try #require(window.output)
+                    for color in [
+                        TestColor(red: 0x50, green: 0x70, blue: 0x30),
+                        TestColor(red: 0x70, green: 0x40, blue: 0x50),
+                    ] {
+                        let place = try await Self.middle(of: color, on: output, in: session)
+                        session.pointer.move(dx: -20_000, dy: -20_000)
+                        session.pointer.move(dx: Int32(place.x), dy: Int32(place.y))
+                        session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
+                    }
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("second") }
+                }
+            }
+        }
+
+        /// The middle of what `output` shows in `color`, once it stays put.
+        private static func middle(
+            of color: TestColor, on output: OutputID, in session: TestSession
+        ) async throws -> (x: Int, y: Int) {
+            let deadline = Date().addingTimeInterval(10)
+            var previous: (x: Int, y: Int)?
+            var last: TestCapture?
+            while Date() < deadline {
+                let capture = try session.capture(output, source: .composited)
+                last = capture
+                if let area = capture.bounds(of: color), area.count > 400 {
+                    let middle = (x: (area.minX + area.maxX) / 2, y: (area.minY + area.maxY) / 2)
+                    if let previous, previous == middle { return middle }
+                    previous = middle
+                }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            throw TestSessionFailure(
+                "\(color) never showed: \(last?.keep(named: "menu-\(color)") ?? "")")
+        }
+
         /// Dragging a window's only tab hides the window for the drag, and
         /// letting go where nothing takes it shows the window again on the
         /// same surface.

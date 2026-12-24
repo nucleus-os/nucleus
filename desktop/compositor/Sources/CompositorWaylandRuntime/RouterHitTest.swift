@@ -14,7 +14,8 @@
 // resize border just outside the frame still claims the window. Chrome wins at the
 // frame boundary: a point is classified against `WindowFrameView` first, and only a
 // `content` classification falls through to the client surface tree (the root
-// surface fills the content area = frame inset by `chromeInsets`; subsurfaces are
+// surface fills the content area = frame inset by `chromeInsets`, less the margins
+// its client declares around its window geometry; subsurfaces are
 // positioned at parent-local `subsurfaceX/Y`, each accepting input over its
 // `set_input_region` if set, else its committed content extent). A content point
 // covered by no client surface falls through to the window below, matching the
@@ -120,20 +121,34 @@ final class RouterHitTester {
             // Content: resolve to a client surface in the subsurface tree. A point over
             // the content area covered by no surface falls through to the window below
             // (matching the substrate scene walk).
-            guard let root = compositor.surface(id: window.surfaceObjectId) else { continue }
-            let insets = shown.insets
-            let width = max(1, frame.width - insets.left - insets.right)
-            let height = max(1, frame.height - insets.top - insets.bottom)
-            if let hit = hitTestSurfaceTree(
-                root, localX: (x - insets.left) * shown.contentWidth / width,
-                localY: (y - insets.top) * shown.contentHeight / height)
-            {
+            guard let root = compositor.surface(id: window.surfaceObjectId),
+                let point = shown.surfacePoint(sx: sx, sy: sy)
+            else { continue }
+            if let hit = hitTestSurfaceTree(root, localX: point.x, localY: point.y) {
                 return HitResult(
                     surfaceId: UInt64(hit.surfaceId), windowId: window.id,
                     windowSource: window.source.rawValue, localX: hit.localX, localY: hit.localY)
             }
         }
         return HitResult()
+    }
+
+    /// Where a point of the desktop lies in the surface `id`, on it or not; nil
+    /// when no window shows that surface.
+    func position(sx: Double, sy: Double, in id: UInt64) -> GeometryPoint? {
+        guard var surface = compositor.surface(id: UInt32(truncatingIfNeeded: id)) else {
+            return nil
+        }
+        var offset = GeometryPoint(x: 0, y: 0)
+        while let parent = surface.subsurfaceParent {
+            offset.x += Double(surface.subsurfaceX)
+            offset.y += Double(surface.subsurfaceY)
+            surface = parent
+        }
+        let window = windows(sx: sx, sy: sy)
+            .first { $0.window.surfaceObjectId == surface.objectId }
+        guard let point = window?.shown.surfacePoint(sx: sx, sy: sy) else { return nil }
+        return GeometryPoint(x: point.x - offset.x, y: point.y - offset.y)
     }
 }
 
@@ -149,7 +164,9 @@ extension ShownWindow {
                 frame: GeometryRect(
                     x: window.frame.x, y: window.frame.y, width: width, height: height)),
             contentWidth: max(1, width - insets.left - insets.right),
-            contentHeight: max(1, height - insets.top - insets.bottom), insets: insets)
+            contentHeight: max(1, height - insets.top - insets.bottom), insets: insets,
+            contentOrigin: GeometryPoint(
+                x: -window.contentOffsetInSlot.x, y: -window.contentOffsetInSlot.y))
     }
 }
 

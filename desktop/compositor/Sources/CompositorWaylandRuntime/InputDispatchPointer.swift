@@ -69,8 +69,9 @@ extension InputDispatch {
         // surface even when it leaves that surface's hit area.
         let pointerFocus = pointerFocusID()
         if candidate.surfaceID == nil && seatFocus.buttonCount > 0 && pointerFocus != 0 {
+            let point = graph.hitTester.position(sx: sx, sy: sy, in: pointerFocus)
             candidate = PointerCandidate(
-                surfaceID: pointerFocus, surfaceX: sx, surfaceY: sy,
+                surfaceID: pointerFocus, surfaceX: point?.x ?? sx, surfaceY: point?.y ?? sy,
                 origin: pointerFocusWasXwayland ? .xwayland : .none)
         }
 

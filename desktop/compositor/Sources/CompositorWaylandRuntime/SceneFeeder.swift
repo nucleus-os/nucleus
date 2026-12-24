@@ -603,8 +603,10 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             let panel = server.windows.window(bySurfaceObjectId: rectangle.surfaceObjectId)
         {
             let content = panel.contentRect()
+            let offset = panel.contentOffsetInSlot
             return GeometryRect(
-                x: content.x + Double(rectangle.x), y: content.y + Double(rectangle.y),
+                x: content.x + offset.x + Double(rectangle.x),
+                y: content.y + offset.y + Double(rectangle.y),
                 width: Double(max(1, rectangle.width)), height: Double(max(1, rectangle.height)))
         }
         let output =

@@ -1,6 +1,7 @@
 internal import CompositorServer
 import CompositorServerTypes
 internal import CompositorWindowScene
+internal import Layers
 
 /// Where a frame shows one window, so that input lands on what a person sees.
 struct ShownWindow: Equatable {
@@ -12,6 +13,22 @@ struct ShownWindow: Equatable {
     let contentWidth: Double
     let contentHeight: Double
     let insets: CompositorServer.WindowEdgeInsets
+    /// Where the content starts in its client's surface, past the margins the
+    /// client draws its own shadow in.
+    let contentOrigin: GeometryPoint
+
+    /// The point of the client's surface that shows at a point of the desktop;
+    /// nil while the window is scaled to nothing.
+    func surfacePoint(sx: Double, sy: Double) -> GeometryPoint? {
+        guard place.scale.x > 0, place.scale.y > 0 else { return nil }
+        let width = max(1, place.frame.width - insets.left - insets.right)
+        let height = max(1, place.frame.height - insets.top - insets.bottom)
+        let x = (sx - place.frame.x) / place.scale.x - insets.left
+        let y = (sy - place.frame.y) / place.scale.y - insets.top
+        return GeometryPoint(
+            x: x * contentWidth / width + contentOrigin.x,
+            y: y * contentHeight / height + contentOrigin.y)
+    }
 }
 
 /// The windows each display shows, by the last frame that reached the screen.

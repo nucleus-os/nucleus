@@ -169,6 +169,28 @@ import WaylandTestSupport
         #expect(stage.hit(50).localX == share * (200 - insets.left - insets.right))
     }
 
+    /// A client that draws its own shadow has its window start past the
+    /// shadow's margins in its surface.
+    @Test func aSurfaceWithMarginsHasThePointWhereItShows() throws {
+        let stage = try Stage()
+        let window = try stage.map(at: 100)
+        window.contentOffsetInSlot = WindowContentOffset(x: -10, y: -12)
+        stage.present(stage.submit([(window, 100, 1)]))
+        let insets = window.chromeInsets
+        let hit = stage.hit(150)
+        #expect(hit.localX == 50 - insets.left + 10)
+        #expect(hit.localY == 50 - insets.top + 12)
+
+        // Halfway to its place, twice as small.
+        stage.present(stage.submit([(window, 100, 0.5)]))
+        #expect(stage.hit(150).localX == 100 - insets.left + 10)
+
+        // Off the window, for a press held on it.
+        let surface = UInt64(window.surfaceObjectId)
+        let outside = try #require(stage.runtime.hitTester.position(sx: 90, sy: 50, in: surface))
+        #expect(outside.x == -20 - insets.left + 10)
+    }
+
     @Test func aWindowThatMayNotTakeInputGetsNoneWhereItStillShows() throws {
         let stage = try Stage()
         let front = try stage.map(at: 0)
