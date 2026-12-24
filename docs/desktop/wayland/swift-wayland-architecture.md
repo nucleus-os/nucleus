@@ -54,9 +54,10 @@ Strings require valid UTF-8, one final NUL and no interior NUL. Incoming
 padding is ignored and outbound padding is zero.
 
 The connection decodes a contiguous frame in the receive buffer and
-copies only a fragment that must survive the next read. A short read
-ending on a frame boundary yields to level-triggered epoll. A partial
-frame still probes for EOF. Neither case discards early descriptors.
+copies only a fragment that must survive the next read. A read ends at the
+message that carries descriptors, so one that took some leaves the
+connection runnable: requests may lie behind them. A partial frame still
+probes for EOF. Neither case discards early descriptors.
 
 Collider independently enumerates argument layouts from the same XML for
 `WaylandWireTests`. A test-only libwayland server receives each encoded
@@ -316,8 +317,9 @@ tags each admitted client before its first request. Revocation prevents
 further admissions while existing clients keep their identity. All listeners
 share one accept budget per dispatch.
 
-The host watches the scheduler's epoll descriptor. A ready source takes
-one bounded turn per round. Partial input, pending output and ordered
+The host watches the scheduler's epoll descriptor and hears of new events
+alone. A ready source takes one bounded turn per round, and one that may
+have left input in its socket asks for another turn itself. Partial input, pending output and ordered
 registry fan-out resume without waiting on the actor. The scheduler
 services storage completions and retires disconnected object tables in
 bounded batches. Display shutdown finishes outstanding retirements.

@@ -2,6 +2,7 @@ import Glibc
 import Testing
 import WaylandProtocolTypes
 @testable import WaylandServer
+import WaylandSocketC
 import WaylandTestSupport
 import WaylandServerDispatch
 
@@ -404,6 +405,44 @@ struct ServerDispatchIsolationTests {
         #expect(child.attachedBufferWasNil == [true, false])
         #expect(child.attachedExpectedBufferOwner)
         #expect(subcompositor.receivedExpectedObjects)
+    }
+
+    /// The host watches the event loop's descriptor for new events alone, so
+    /// a turn that may have left requests in a socket has to ask for another.
+    /// A read ends at the message that carries descriptors.
+    @Test func requestsBehindADescriptorAreServedWithoutNewInput() throws {
+        let display = try #require(WaylandDisplay())
+        let (peer, client) = try connect(display)
+        defer { peer.destroy() }
+        let owner = TypedDataOfferOwner()
+        let offer = display.withNewID(
+            on: client, id: 2, interface: WlDataOfferServer.self, version: 3
+        ) {
+            $0.create { _ in owner }
+        }
+        try #require(offer != nil)
+        peer.pump()
+
+        let host = epoll_create1(Int32(EPOLL_CLOEXEC))
+        try #require(host >= 0)
+        defer { close(host) }
+        var interest = unsafe epoll_event()
+        unsafe interest.events = EPOLLIN.rawValue | EPOLLET.rawValue
+        try #require(unsafe epoll_ctl(host, EPOLL_CTL_ADD, display.eventLoopFd, &interest) == 0)
+        var event = unsafe epoll_event()
+        while unsafe epoll_wait(host, &event, 1, 0) > 0 { display.dispatch() }
+
+        var receive = WireBuilder()
+        receive.message(object: 2, opcode: 1) { $0.string("text/plain") }
+        try peer.send(receive, fds: OwnedTestFD(dup(STDIN_FILENO)))
+        var accept = WireBuilder()
+        accept.message(object: 2, opcode: 0) {
+            $0.uint(1); $0.string("text/plain")
+        }
+        try #require(peer.send(accept))
+        while unsafe epoll_wait(host, &event, 1, 100) > 0 { display.dispatch() }
+        #expect(owner.receivedMimeType == "text/plain")
+        #expect(owner.acceptedMimeTypes == ["text/plain"])
     }
 
     @Test func generatedServerDispatchIsolatesNewIDAndDestructorRequests() throws {

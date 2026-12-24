@@ -54,6 +54,10 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         }
     }
     private var input = WaylandInputQueue()
+    /// Whether the socket can hold input no read has reached: set when it
+    /// turns readable, until a read takes all there is. The host hears of new
+    /// input alone, so what a turn leaves unread needs a turn of its own.
+    private var socketMayHoldInput = false
     private var output = WaylandOutputQueue()
     private(set) var end: End?
     private(set) var wantsWrite = false
@@ -286,7 +290,7 @@ final class WaylandServerConnection: WaylandScheduler.Source {
             }
             // Do not truncate an otherwise admissible rights group just
             // because earlier work used part of this turn's allowance.
-            // Unread kernel bytes keep level-triggered interest active.
+            // Unread kernel bytes keep `socketMayHoldInput` set.
             // Probe incomplete frames for immediate EOF, including a
             // half-close after the first bytes of a fragmented header.
             guard mayRead || input.byteCount > 0,
@@ -299,14 +303,18 @@ final class WaylandServerConnection: WaylandScheduler.Source {
             switch result {
             case .progress(let bytes):
                 // A short stream read does not promise EOF. Process its
-                // frames now and let level-triggered epoll report any tail.
+                // frames now. It took all there was, unless it ended at the
+                // message whose rights it took.
                 mayRead = bytes == min(turn.readBytes, WireHeader.maximumSize)
                 let acquired = input.rightCount - previous
+                socketMayHoldInput = mayRead || acquired > 0
                 descriptors.acquired(acquired)
                 guard accounts.reserve(.rights, acquired) else { fail(.capacity); return }
                 turn.readBytes -= bytes
                 turn.rights -= acquired
-            case .blocked: return
+            case .blocked:
+                socketMayHoldInput = false
+                return
             case .interrupted: continue
             case .failed(let code): fail(.transport(code))
             case .eof:
@@ -362,8 +370,11 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         if writable { wantsWrite = false }
         // While paused only hangup/error can produce a read notification.
         if filePending && readable { fail(.peer) }
+        if readable { socketMayHoldInput = true }
         if end == nil && !wantsWrite { flush(turn: &turn) }
-        if end == nil && (readable || input.hasWork || !batches.isEmpty) { receive(turn: &turn) }
+        if end == nil && (socketMayHoldInput || input.hasWork || !batches.isEmpty) {
+            receive(turn: &turn)
+        }
         if end == nil && !wantsWrite { flush(turn: &turn) }
         if end != nil {
             if output.byteCount > 0 {
@@ -382,7 +393,9 @@ final class WaylandServerConnection: WaylandScheduler.Source {
             }
             return .storage
         }
-        if !batches.isEmpty || input.hasWork || (!wantsWrite && output.byteCount > 0) {
+        if !batches.isEmpty || input.hasWork || socketMayHoldInput
+            || (!wantsWrite && output.byteCount > 0)
+        {
             return .runnable
         }
         return wantsWrite ? .output : .input
