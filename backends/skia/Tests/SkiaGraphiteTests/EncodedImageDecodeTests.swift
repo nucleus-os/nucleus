@@ -409,14 +409,7 @@ import Darwin
 
     // MARK: - Failure
 
-    @Test func aMissingFileDecodesToNothing() {
-        let result = nucleus.skia.decodeEncodedImageFileDescriptor(
-            -1, 32, 32)
-        let status = result.status
-        #expect(status == .unreadableInput)
-    }
-
-    @Test func anEmptyPathDecodesToNothing() {
+    @Test func anInvalidDescriptorDecodesToNothing() {
         let status = nucleus.skia.decodeEncodedImageFileDescriptor(
             -1, 32, 32
         ).status

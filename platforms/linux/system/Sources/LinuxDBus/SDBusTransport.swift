@@ -367,6 +367,16 @@ private func dbusPendingCallHandler(
     }
 
     @discardableResult
+    package mutating func int64(_ value: Int64) -> Int32 {
+        guard result >= 0 else { return result }
+        var value = value
+        result = withUnsafePointer(to: &value) {
+            unsafe sd_bus_message_append_basic(raw, dbusTypeInt64, $0)
+        }
+        return result
+    }
+
+    @discardableResult
     package mutating func uint64(_ value: UInt64) -> Int32 {
         guard result >= 0 else { return result }
         var value = value

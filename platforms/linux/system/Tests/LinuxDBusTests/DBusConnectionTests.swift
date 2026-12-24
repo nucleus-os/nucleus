@@ -1,4 +1,5 @@
 import Glibc
+import LinuxDBusTestSupport
 import Testing
 
 @testable import LinuxDBus
@@ -32,17 +33,15 @@ private final class InjectedDBusEventLoop {
     }
 }
 
-/// The shared Linux D-Bus client seam, against a real bus where one is reachable.
-///
-/// Every bus test degrades to a skip rather than a failure when no bus is
-/// present: a build machine without a session bus is a legitimate environment,
-/// and a suite that fails there would just get disabled. The pure parts — rule
-/// construction, error classification — always run.
+/// The shared Linux D-Bus client seam, against a real bus daemon that each
+/// test starts for itself. The machine's own buses play no part, so the suite
+/// checks the same thing on every host.
 @MainActor
 @Suite struct DBusConnectionTests {
-    /// `nil` when the bus is unreachable, which callers treat as "skip".
-    private func connect(_ bus: DBusBus) -> DBusConnection? {
-        try? DBusConnection(bus)
+    private let bus: PrivateMessageBus
+
+    init() throws {
+        bus = try PrivateMessageBus()
     }
 
     private var nameOwnerChangedRule: String {
@@ -74,23 +73,40 @@ private final class InjectedDBusEventLoop {
 
     // MARK: - Connecting
 
-    @Test func aSessionConnectionOpensAndReportsADescriptor() throws {
-        guard let connection = connect(.session) else { return }
-        #expect(connection.isOpen)
-        #expect(connection.fileDescriptor >= 0)
-        #expect(connection.kind == .session)
-    }
+    /// Each kind opens the bus its own variable names. The other variable names
+    /// a bus that does not exist, so reading the wrong one fails.
+    @Test(arguments: [DBusBus.session, .system])
+    func aConnectionOpensTheBusItsEnvironmentNames(kind: DBusBus) throws {
+        let absent = "unix:path=/nonexistent/nucleus-bus"
+        let variables = [
+            "DBUS_SESSION_BUS_ADDRESS": kind == .session ? bus.address : absent,
+            "DBUS_SYSTEM_BUS_ADDRESS": kind == .system ? bus.address : absent,
+        ]
+        let previous = variables.keys.map { name in
+            (name, unsafe getenv(name).map { unsafe String(cString: $0) })
+        }
+        for (name, value) in variables { unsafe setenv(name, value, 1) }
+        defer {
+            for (name, value) in previous {
+                if let value {
+                    unsafe setenv(name, value, 1)
+                } else {
+                    unsafe unsetenv(name)
+                }
+            }
+        }
 
-    @Test func aSystemConnectionOpens() throws {
-        guard let connection = connect(.system) else { return }
+        let connection = try DBusConnection(kind)
         #expect(connection.isOpen)
         #expect(connection.fileDescriptor >= 0)
+        #expect(connection.kind == kind)
+        try roundTrip(connection)
     }
 
     /// Closing is idempotent, and a closed connection reports itself closed
     /// rather than handing out a stale descriptor.
     @Test func closingIsIdempotentAndLeavesNoDescriptor() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         connection.close()
         connection.close()
 
@@ -99,7 +115,7 @@ private final class InjectedDBusEventLoop {
     }
 
     @Test func usingAClosedConnectionThrowsRatherThanCrashing() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         connection.close()
 
         #expect(throws: DBusError.self) {
@@ -114,7 +130,7 @@ private final class InjectedDBusEventLoop {
     /// The connection reports what a poll loop needs: a descriptor, the events
     /// it wants, and how long the loop may sleep.
     @Test func theConnectionDescribesItsPollInterest() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         #expect(connection.pollEvents != 0, "it wants to read at rest")
 
         // A timeout of nil means "no deadline of my own", which is legitimate;
@@ -128,7 +144,7 @@ private final class InjectedDBusEventLoop {
     /// no work. Bounded rather than asserted on the second call, because the
     /// daemon keeps announcing bus-wide traffic that has nothing to do with us.
     @Test func processingConvergesOnAQuietBus() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         var settled = false
         for _ in 0..<100 {
             if try connection.process() == false {
@@ -140,7 +156,7 @@ private final class InjectedDBusEventLoop {
     }
 
     @Test func anAsyncCompletionMayCloseItsProcessingConnection() throws {
-        guard let connection = try? SDBusConnection(.session) else { return }
+        let connection = try bus.open()
         var completed = false
         let pending = try connection.callAsync(
             service: "org.freedesktop.DBus",
@@ -212,7 +228,7 @@ private final class InjectedDBusEventLoop {
     /// round trip can be tested against. `Peer.Ping` takes no arguments and
     /// returns nothing, which is the exact shape `call` supports.
     @Test func aMethodCallRoundTripsToTheBusDaemon() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         try connection.call(
             service: "org.freedesktop.DBus",
             path: "/org/freedesktop/DBus",
@@ -221,7 +237,7 @@ private final class InjectedDBusEventLoop {
     }
 
     @Test func callingAnAbsentServiceReportsItUnavailable() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         do {
             try connection.call(
                 service: "org.nucleus.NoSuchService",
@@ -237,7 +253,7 @@ private final class InjectedDBusEventLoop {
     /// Reading a property at the wrong type fails rather than returning
     /// nonsense. `Features` is an array of strings, not a string.
     @Test func aWronglyTypedPropertyReadFails() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         #expect(throws: DBusError.self) {
             try connection.propertyString(
                 service: "org.freedesktop.DBus",
@@ -248,7 +264,7 @@ private final class InjectedDBusEventLoop {
     }
 
     @Test func anAbsentServiceReportsItselfUnavailable() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         do {
             _ = try connection.propertyString(
                 service: "org.nucleus.NoSuchService",
@@ -264,10 +280,9 @@ private final class InjectedDBusEventLoop {
     }
 
     @Test func desktopPortalSettingsReadCompletesAsynchronouslyAsOneSnapshot() throws {
-        guard let client = connect(.session),
-            let server = try? SDBusConnection(.session),
-            let service = server.uniqueName
-        else { return }
+        let client = try bus.connect()
+        let server = try bus.open()
+        let service = try #require(server.uniqueName)
         let path = "/org/nucleus/TestPortal"
         let interface = "org.nucleus.TestPortal.Settings"
         let registration = try server.registerFallback(path: path) { message in
@@ -329,10 +344,9 @@ private final class InjectedDBusEventLoop {
     }
 
     @Test func cancellingAQueuedPortalSnapshotSuppressesItsCompletion() throws {
-        guard let client = connect(.session),
-            let server = try? SDBusConnection(.session),
-            let service = server.uniqueName
-        else { return }
+        let client = try bus.connect()
+        let server = try bus.open()
+        let service = try #require(server.uniqueName)
         let path = "/org/nucleus/TestPortalCancellation"
         let registration = try server.registerFallback(path: path) { message in
             guard message.readString() != nil, message.readString() != nil else {
@@ -379,7 +393,7 @@ private final class InjectedDBusEventLoop {
     // MARK: - Signals
 
     @Test func aSubscriptionInstallsAndCancels() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         let subscription = try connection.subscribe(
             matching: DBusConnection.propertiesChangedRule(
                 service: "org.freedesktop.DBus",
@@ -448,10 +462,9 @@ private final class InjectedDBusEventLoop {
     }
 
     @Test func propertiesArriveTogetherWithoutUnsupportedTypes() throws {
-        guard let client = connect(.session),
-            let server = try? SDBusConnection(.session),
-            let service = server.uniqueName
-        else { return }
+        let client = try bus.connect()
+        let server = try bus.open()
+        let service = try #require(server.uniqueName)
         let entry = CChar(UInt8(ascii: "e"))
         let path = "/org/nucleus/TestProperties"
         let registration = try server.registerFallback(path: path) { message in
@@ -501,7 +514,7 @@ private final class InjectedDBusEventLoop {
     /// A malformed rule is refused as it is made rather than silently ignored,
     /// which is what stops a typo becoming a signal that never arrives.
     @Test func aMalformedMatchRuleIsRejected() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         #expect(throws: DBusError.self) {
             try connection.subscribe(matching: "this is not a match rule") {}
         }
@@ -511,7 +524,7 @@ private final class InjectedDBusEventLoop {
     /// whenever anything joins the bus, so opening a second connection provokes
     /// one without needing a cooperating peer.
     @Test func aSubscribedSignalReachesItsHandler() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         var fired = 0
         let subscription = try connection.subscribe(
             matching: nameOwnerChangedRule
@@ -520,12 +533,9 @@ private final class InjectedDBusEventLoop {
         try roundTrip(connection)
 
         // A second connection claims a unique name, which the daemon announces.
-        let provoker = connect(.session)
-        #expect(provoker != nil)
-        _ = try? provoker?.propertyString(
-            service: "org.freedesktop.DBus", path: "/org/freedesktop/DBus",
-            interface: "org.freedesktop.DBus", member: "Id")
-        provoker?.close()
+        let provoker = try bus.connect()
+        try roundTrip(provoker)
+        provoker.close()
 
         // Pump until the announcement lands, bounded so a bus that never sends
         // one fails the expectation rather than hanging.
@@ -537,39 +547,30 @@ private final class InjectedDBusEventLoop {
     }
 
     @Test func cancellingSynchronouslyStopsMatchingSignals() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         var fired = 0
         let subscription = try connection.subscribe(
             matching: nameOwnerChangedRule
         ) { fired += 1 }
         try roundTrip(connection)
 
-        let firstProvoker = connect(.session)
-        guard firstProvoker != nil else { return }
-        _ = try? firstProvoker?.propertyString(
-            service: "org.freedesktop.DBus",
-            path: "/org/freedesktop/DBus",
-            interface: "org.freedesktop.DBus",
-            member: "Id")
+        let firstProvoker = try bus.connect()
+        try roundTrip(firstProvoker)
         try pump(connection) { fired > 0 }
         #expect(fired > 0, "the live subscription receives a matching signal")
 
         subscription.cancel()
         let deliveredBeforeCancellation = fired
-        firstProvoker?.close()
-        let secondProvoker = connect(.session)
-        _ = try? secondProvoker?.propertyString(
-            service: "org.freedesktop.DBus",
-            path: "/org/freedesktop/DBus",
-            interface: "org.freedesktop.DBus",
-            member: "Id")
-        secondProvoker?.close()
+        firstProvoker.close()
+        let secondProvoker = try bus.connect()
+        try roundTrip(secondProvoker)
+        secondProvoker.close()
         try pump(connection)
         #expect(fired == deliveredBeforeCancellation)
     }
 
     @Test func droppingTheTokenSynchronouslyStopsMatchingSignals() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         var fired = 0
         var subscription: DBusSubscription? = try connection.subscribe(
             matching: nameOwnerChangedRule
@@ -579,14 +580,16 @@ private final class InjectedDBusEventLoop {
 
         let deliveredBeforeDrop = fired
         subscription = nil
-        let provoker = connect(.session)
-        provoker?.close()
+        // The bus names the provoker, and so announces it, before it answers.
+        let provoker = try bus.connect()
+        try roundTrip(provoker)
+        provoker.close()
         try pump(connection)
         #expect(fired == deliveredBeforeDrop)
     }
 
     @Test func closeCancelsEveryLiveTokenAndLaterCancellationIsHarmless() throws {
-        guard let connection = connect(.session) else { return }
+        let connection = try bus.connect()
         let first = try connection.subscribe(
             matching: nameOwnerChangedRule
         ) {}
