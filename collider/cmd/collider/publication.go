@@ -16,7 +16,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 var (
@@ -97,7 +97,7 @@ func (s storeRecords) latest() (*cijobs.Publication, error) {
 // publicTags asks the public SDK repository what tags matching a pattern
 // resolve to: for an annotated tag, the commit it names.
 func publicTags(ctx context.Context, pattern string) (map[string]string, error) {
-	remote := "https://github.com/" + sdk.Repository + ".git"
+	remote := "https://github.com/" + sdkformat.Repository + ".git"
 	// An annotated tag lists its object and, peeled, the commit it names.
 	out, err := exec.CommandContext(ctx, "git", "ls-remote", "--tags", remote, "refs/tags/"+pattern, "refs/tags/"+pattern+"^{}").Output()
 	if err != nil {
@@ -125,7 +125,7 @@ func publicCommit(ctx context.Context, tag string) (string, error) {
 	}
 	commit, published := commits[tag]
 	if !published {
-		return "", fmt.Errorf("https://github.com/%s.git does not publish %s", sdk.Repository, tag)
+		return "", fmt.Errorf("https://github.com/%s.git does not publish %s", sdkformat.Repository, tag)
 	}
 	return commit, nil
 }
@@ -202,7 +202,7 @@ func publishedCommand() *cobra.Command {
 			}
 			publication := &cijobs.Publication{
 				Release: catalog.SDKRelease, Package: archive, Packages: next.Packages, Without: omissions,
-				Repository: sdk.Repository, Tag: version, Commit: commit,
+				Repository: sdkformat.Repository, Tag: version, Commit: commit,
 				Revision: revision, Run: attempt.run, Attempt: attempt.attempt,
 			}
 			if record {

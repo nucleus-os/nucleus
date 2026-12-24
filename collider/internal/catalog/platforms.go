@@ -7,6 +7,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -87,7 +88,7 @@ func Without(names []string) (carried, left []Platform, err error) {
 // Assembly are the tasks that make the release of the carried platforms:
 // their documentation, and SDKRelease. omitted says why the version leaves
 // each other platform out.
-func Assembly(carried []Platform, omitted []release.Omission) []task.Task {
+func Assembly(carried []Platform, omitted []sdkformat.Omission) []task.Task {
 	var members, documented []string
 	var all, desktop task.Scope
 	for _, platform := range carried {

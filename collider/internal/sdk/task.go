@@ -1,21 +1,15 @@
 package sdk
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"os"
 	"strconv"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/slang"
 )
-
-// Repository is the GitHub repository the SDK publishes to; its releases
-// hold each platform's binary.
-const Repository = "nucleus-os/nucleus-sdk"
 
 // A Platform is one slice of the SDK: what one role's SwiftPM evaluates, and
 // the native binary that role builds.
@@ -49,17 +43,10 @@ var (
 // Asset is the file name of the platform's binary download.
 func (platform Platform) Asset() string { return platform.Bundle + ".zip" }
 
-// DownloadURL is where SwiftPM downloads a file a version names: that
-// version's own GitHub release. The publisher knows the version and fills it
-// in for the placeholder.
-func DownloadURL(asset string) string {
-	return "https://github.com/" + Repository + "/releases/download/" + sdklayout.VersionPlaceholder + "/" + asset
-}
-
 // RemoteBinary declares the binary as SwiftPM downloads it from the
 // version's release.
 func (platform Platform) RemoteBinary(checksum string) string {
-	return ".binaryTarget(name: " + strconv.Quote(platform.Target) + ", url: " + strconv.Quote(DownloadURL(platform.Asset())) +
+	return ".binaryTarget(name: " + strconv.Quote(platform.Target) + ", url: " + strconv.Quote(sdkformat.DownloadURL(platform.Asset())) +
 		", checksum: " + strconv.Quote(checksum) + ")"
 }
 
@@ -96,18 +83,4 @@ func CopyFile(from, to string) error {
 		err = closeErr
 	}
 	return err
-}
-
-// SHA256File returns the checksum SwiftPM uses for a downloaded archive.
-func SHA256File(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
 }

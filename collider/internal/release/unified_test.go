@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -41,7 +42,7 @@ func platformPackage(t *testing.T, platform sdk.Platform, owner string, sources,
 	write(assets, downloads)
 	checksums := map[string]string{}
 	for name := range downloads {
-		checksum, err := sdk.SHA256File(filepath.Join(assets, name))
+		checksum, err := sdkformat.SHA256File(filepath.Join(assets, name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +83,7 @@ func platformPackage(t *testing.T, platform sdk.Platform, owner string, sources,
 
 // unify runs the unified assembly over package archives and returns the
 // unpacked release, or the assembly's failure.
-func unify(t *testing.T, packages map[string]string, order []string, site string, without ...Omission) (string, error) {
+func unify(t *testing.T, packages map[string]string, order []string, site string, without ...sdkformat.Omission) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	env := &task.Env{Fetch: func(_ context.Context, producer, slot string) (string, error) {
@@ -119,7 +120,7 @@ func downloadPackage(t *testing.T, platform, asset, descriptor string) string {
 	env := &task.Env{Fetch: func(_ context.Context, producer, slot string) (string, error) { return outputs[slot], nil }}
 	produced, err := Download{
 		Platform: platform, Distribution: "distribution", Output: "zip", Asset: asset, Descriptor: descriptor,
-		Verify: func(asset, descriptor string) (string, error) { return sdk.SHA256File(asset) },
+		Verify: func(asset, descriptor string) (string, error) { return sdkformat.SHA256File(asset) },
 	}.Package("sdk.package").Run(t.Context(), env, filepath.Join(dir, "work"))
 	if err != nil {
 		t.Fatal(err)
@@ -182,9 +183,9 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 		}
 		return string(data)
 	}
-	record := func(root string) (record Record) {
+	record := func(root string) (record sdkformat.Record) {
 		t.Helper()
-		if err := json.Unmarshal([]byte(read(root, RecordFile)), &record); err != nil {
+		if err := json.Unmarshal([]byte(read(root, sdkformat.RecordFile)), &record); err != nil {
 			t.Fatal(err)
 		}
 		return record
@@ -237,7 +238,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	}
 	// Every download is the file its package holds, in the packages' order.
 	joined := record(release)
-	var held []Asset
+	var held []sdkformat.Asset
 	for _, pkg := range []string{macOS, linux, windows, android} {
 		root := unpack(pkg)
 		for _, asset := range record(root).Assets {
@@ -310,8 +311,8 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	})), order, site, sdk.MacOS.Asset()+" is not the download its record names")
 	refused("a download from another release", replacing("sdk.package.macos", altered(t, macOS, func(root string) {
 		path := filepath.Join(root, "package/Package.swift")
-		write(path, strings.Replace(read(root, "package/Package.swift"), sdk.DownloadURL(sdk.MacOS.Asset()),
-			"https://github.com/"+sdk.Repository+"/releases/download/0.1.0/"+sdk.MacOS.Asset(), 1))
+		write(path, strings.Replace(read(root, "package/Package.swift"), sdkformat.DownloadURL(sdk.MacOS.Asset()),
+			"https://github.com/"+sdkformat.Repository+"/releases/download/0.1.0/"+sdk.MacOS.Asset(), 1))
 	})), order, site, "does not download "+sdk.MacOS.Asset()+" from the version's release")
 	refused("an entry its record leaves out", replacing("sdk.package.linux", altered(t, linux, func(root string) {
 		write(filepath.Join(root, "Extra.artifactbundle.zip"), "unrecorded")
@@ -323,17 +324,17 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 
 	// A release that leaves a platform out says so and why, and carries
 	// nothing of it.
-	omission := Omission{Platform: "macOS", Reason: "no machine was available", Newest: "0.0.2"}
+	omission := sdkformat.Omission{Platform: "macOS", Reason: "no machine was available", Newest: "0.0.2"}
 	fewer := slices.DeleteFunc(slices.Clone(order), func(name string) bool { return name == "sdk.package.macos" })
 	without, err := unify(t, packages, fewer, site, omission)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var partial Record
-	if err := json.Unmarshal([]byte(read(without, RecordFile)), &partial); err != nil {
+	var partial sdkformat.Record
+	if err := json.Unmarshal([]byte(read(without, sdkformat.RecordFile)), &partial); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(partial.Without, []Omission{omission}) || slices.ContainsFunc(partial.Assets, func(asset Asset) bool { return asset.Platform == "macOS" }) {
+	if !slices.Equal(partial.Without, []sdkformat.Omission{omission}) || slices.ContainsFunc(partial.Assets, func(asset sdkformat.Asset) bool { return asset.Platform == "macOS" }) {
 		t.Errorf("the release without macOS records %+v", partial)
 	}
 	partialManifest := read(without, "package/Package.swift")

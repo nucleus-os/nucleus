@@ -7,7 +7,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -40,7 +40,7 @@ func Verify(path, meta string) (string, error) {
 	if err := json.Unmarshal(data, &desc); err != nil {
 		return "", err
 	}
-	sum, err := sdk.SHA256File(path)
+	sum, err := sdkformat.SHA256File(path)
 	if err != nil {
 		return "", err
 	}

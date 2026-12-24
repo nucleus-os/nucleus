@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/release"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 const (
@@ -40,11 +40,11 @@ type Index struct {
 }
 
 type Target struct {
-	Standing string          `json:"standing"`
-	Key      string          `json:"key,omitempty"`
-	Digest   string          `json:"digest,omitempty"`
-	Product  string          `json:"product,omitempty"`
-	Assets   []release.Asset `json:"assets,omitempty"`
+	Standing string            `json:"standing"`
+	Key      string            `json:"key,omitempty"`
+	Digest   string            `json:"digest,omitempty"`
+	Product  string            `json:"product,omitempty"`
+	Assets   []sdkformat.Asset `json:"assets,omitempty"`
 }
 
 var sha = regexp.MustCompile("^[0-9a-f]{40}$")

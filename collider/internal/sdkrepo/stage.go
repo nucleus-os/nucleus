@@ -9,8 +9,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 // A Staged release resolves as a public version does, before it is one.
@@ -21,7 +20,7 @@ type Staged struct {
 	Version string
 	// Installed are the downloads the Nucleus CLI installs, which SwiftPM
 	// does not fetch, as files under Directory.
-	Installed []release.Asset
+	Installed []sdkformat.Asset
 	Directory string
 }
 
@@ -42,7 +41,7 @@ func Stage(ctx context.Context, path, directory, cache string) (Staged, error) {
 		return Staged{}, err
 	}
 	tree := filepath.Join(directory, "package.tar")
-	if err := archive.Write(filepath.Join(staged.Directory, release.PackageDirectory), tree); err != nil {
+	if err := archive.Write(filepath.Join(staged.Directory, sdkformat.PackageDirectory), tree); err != nil {
 		return Staged{}, err
 	}
 	repository := filepath.Join(directory, "repository")
@@ -72,7 +71,7 @@ func prepare(path, directory, cache string) (Staged, error) {
 			staged.Installed = append(staged.Installed, asset)
 			continue
 		}
-		key := outsideIdentifier.ReplaceAllString(sdk.DownloadURL(asset.Name), "_")
+		key := outsideIdentifier.ReplaceAllString(sdkformat.DownloadURL(asset.Name), "_")
 		if err := os.Rename(filepath.Join(unpacked, asset.Name), filepath.Join(artifacts, key)); err != nil {
 			return Staged{}, err
 		}

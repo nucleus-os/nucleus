@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/release"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 // Records reads what protected main recorded about releases.
@@ -175,7 +175,7 @@ func NextDelivery(records Records, revisions []string, carried, left []Member, l
 type Rehearsal struct {
 	Packages []Package
 	Lacking  []Member
-	Without  []release.Omission
+	Without  []sdkformat.Omission
 	// Unpublished says some package is held by the attempt's own artifacts
 	// and not by the store.
 	Unpublished bool
@@ -197,7 +197,7 @@ func Rehearse(verdicts []Verdict, members []Member) (Rehearsal, error) {
 				reason = "no machine was there to test it"
 			}
 			rehearsal.Lacking = append(rehearsal.Lacking, member)
-			rehearsal.Without = append(rehearsal.Without, release.Omission{Platform: member.Title, Reason: reason})
+			rehearsal.Without = append(rehearsal.Without, sdkformat.Omission{Platform: member.Title, Reason: reason})
 			continue
 		}
 		found := Package{
@@ -256,7 +256,7 @@ func (publication *Publication) exposes(packages []Package) bool {
 
 // Omissions gives each platform of left the reason a version tells for
 // leaving it out, which must fit a line of the version's notes.
-func Omissions(left []Member, reason string) ([]release.Omission, error) {
+func Omissions(left []Member, reason string) ([]sdkformat.Omission, error) {
 	reason = strings.TrimSpace(reason)
 	switch {
 	case len(left) == 0 && reason != "":
@@ -268,9 +268,9 @@ func Omissions(left []Member, reason string) ([]release.Omission, error) {
 	case len(reason) > 200 || strings.ContainsFunc(reason, func(char rune) bool { return char < ' ' || char == 0x7f }):
 		return nil, fmt.Errorf("the reason must be one line of at most 200 bytes")
 	}
-	omissions := make([]release.Omission, 0, len(left))
+	omissions := make([]sdkformat.Omission, 0, len(left))
 	for _, member := range left {
-		omissions = append(omissions, release.Omission{Platform: member.Title, Reason: reason})
+		omissions = append(omissions, sdkformat.Omission{Platform: member.Title, Reason: reason})
 	}
 	return omissions, nil
 }

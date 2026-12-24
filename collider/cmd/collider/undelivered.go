@@ -21,10 +21,9 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/handed"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/runstore"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -210,10 +209,10 @@ func assembleCommand() *cobra.Command {
 
 // joined is what an assembly prints: the release and what it was made of.
 type joined struct {
-	Revision string             `json:"revision"`
-	Release  string             `json:"release"`
-	Packages []cijobs.Package   `json:"packages"`
-	Without  []release.Omission `json:"without,omitempty"`
+	Revision string               `json:"revision"`
+	Release  string               `json:"release"`
+	Packages []cijobs.Package     `json:"packages"`
+	Without  []sdkformat.Omission `json:"without,omitempty"`
 }
 
 // rehearsal joins what the verdict in the file at path lets a join of
@@ -275,7 +274,7 @@ func rehearsal(ctx context.Context, cmd *cobra.Command, trustedRoot, revision, p
 
 // tellHistory completes each omission with the newest public version that
 // carries its platform.
-func tellHistory(ctx context.Context, log io.Writer, omissions []release.Omission) error {
+func tellHistory(ctx context.Context, log io.Writer, omissions []sdkformat.Omission) error {
 	if len(omissions) == 0 {
 		return nil
 	}
@@ -311,7 +310,7 @@ func unqualified(revision string, next *cijobs.Undelivered) error {
 // names, so nothing else can reach a version. With run, an attempt published
 // nothing: each package is taken as its verdict names it, from the store
 // when an earlier run built it and otherwise from the run.
-func assemble(ctx context.Context, log io.Writer, records storeRecords, run *runstore.Store, carried []catalog.Platform, omissions []release.Omission, packages []cijobs.Package, destination string) (string, error) {
+func assemble(ctx context.Context, log io.Writer, records storeRecords, run *runstore.Store, carried []catalog.Platform, omissions []sdkformat.Omission, packages []cijobs.Package, destination string) (string, error) {
 	options := plan.Options{
 		Workspace: os.Getenv("NUCLEUS_WORKSPACE_ROOT"), Repository: records.repository, Verifier: records.verifier,
 		Log: log, DeclaredKeys: true, Expect: map[string]string{},
@@ -356,7 +355,7 @@ func assemble(ctx context.Context, log io.Writer, records storeRecords, run *run
 	if err := copyFile(file, destination); err != nil {
 		return "", err
 	}
-	digest, err := sdk.SHA256File(destination)
+	digest, err := sdkformat.SHA256File(destination)
 	return "sha256:" + digest, err
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -28,7 +29,7 @@ import (
 // builds no framework and reads no tools. Packages that share a path must
 // agree on its bytes, and no two may declare one platform. The record names
 // each platform of without, which no package may be for.
-func Unified(name string, packages []string, docs string, without []Omission) task.Task {
+func Unified(name string, packages []string, docs string, without []sdkformat.Omission) task.Task {
 	return task.Task{
 		Name:    name,
 		Needs:   append(slices.Clone(packages), docs),
@@ -45,7 +46,7 @@ func Unified(name string, packages []string, docs string, without []Omission) ta
 			if consumed["site"], err = env.Digest(docs, "site"); err != nil {
 				return identity.Inputs{}, err
 			}
-			arguments := []string{sdk.Repository}
+			arguments := []string{sdkformat.Repository}
 			for _, omission := range without {
 				arguments = append(arguments, "without", omission.Platform, omission.Reason, omission.Newest)
 			}
@@ -53,10 +54,10 @@ func Unified(name string, packages []string, docs string, without []Omission) ta
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			stage := filepath.Join(directory, "stage")
-			if err := os.MkdirAll(filepath.Join(stage, PackageDirectory), 0755); err != nil {
+			if err := os.MkdirAll(filepath.Join(stage, sdkformat.PackageDirectory), 0755); err != nil {
 				return nil, err
 			}
-			record := Record{Repository: sdk.Repository, VersionPlaceholder: sdklayout.VersionPlaceholder, Without: without}
+			record := sdkformat.Record{Repository: sdkformat.Repository, VersionPlaceholder: sdklayout.VersionPlaceholder, Without: without}
 			var parts []sdk.Part
 			for _, member := range packages {
 				tree, err := env.Fetch(ctx, member, "release")
@@ -79,7 +80,7 @@ func Unified(name string, packages []string, docs string, without []Omission) ta
 					}
 				}
 			}
-			manifest := filepath.Join(stage, PackageDirectory, "Package.swift")
+			manifest := filepath.Join(stage, sdkformat.PackageDirectory, "Package.swift")
 			if err := os.WriteFile(manifest, []byte(sdk.Manifest(parts, left...)), 0644); err != nil {
 				return nil, err
 			}
@@ -102,12 +103,12 @@ func Unified(name string, packages []string, docs string, without []Omission) ta
 // as its own record describes it: every download must be the bytes the
 // record names and one the section or a descriptor declares, and the
 // package may carry nothing its record leaves out.
-func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part, error) {
-	data, err := os.ReadFile(filepath.Join(unpacked, RecordFile))
+func join(unpacked, stage string, record *sdkformat.Record, parts []sdk.Part) ([]sdk.Part, error) {
+	data, err := os.ReadFile(filepath.Join(unpacked, sdkformat.RecordFile))
 	if err != nil {
 		return nil, err
 	}
-	var member Record
+	var member sdkformat.Record
 	if err := json.Unmarshal(data, &member); err != nil {
 		return nil, fmt.Errorf("read its record: %w", err)
 	}
@@ -118,17 +119,17 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 		return nil, errors.New("its record names no download")
 	}
 	platform := member.Assets[0].Platform
-	if platform == "" || slices.ContainsFunc(member.Assets, func(asset Asset) bool { return asset.Platform != platform }) {
+	if platform == "" || slices.ContainsFunc(member.Assets, func(asset sdkformat.Asset) bool { return asset.Platform != platform }) {
 		return nil, errors.New("its record does not name one platform")
 	}
-	if slices.ContainsFunc(record.Assets, func(joined Asset) bool { return joined.Platform == platform }) {
+	if slices.ContainsFunc(record.Assets, func(joined sdkformat.Asset) bool { return joined.Platform == platform }) {
 		return nil, fmt.Errorf("another package already declares %s", platform)
 	}
-	if slices.ContainsFunc(record.Without, func(omission Omission) bool { return omission.Platform == platform }) {
+	if slices.ContainsFunc(record.Without, func(omission sdkformat.Omission) bool { return omission.Platform == platform }) {
 		return nil, fmt.Errorf("the release leaves %s out", platform)
 	}
 	var part sdk.Part
-	manifest, err := os.ReadFile(filepath.Join(unpacked, PackageDirectory, "Package.swift"))
+	manifest, err := os.ReadFile(filepath.Join(unpacked, sdkformat.PackageDirectory, "Package.swift"))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		for _, asset := range member.Assets {
@@ -151,7 +152,7 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 		parts = append(parts, part)
 	}
 	for _, name := range member.PackageEntries {
-		if _, err := os.Lstat(filepath.Join(unpacked, PackageDirectory, name)); err != nil {
+		if _, err := os.Lstat(filepath.Join(unpacked, sdkformat.PackageDirectory, name)); err != nil {
 			return nil, fmt.Errorf("it lost %s, which its record names", name)
 		}
 	}
@@ -161,19 +162,19 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if name != PackageDirectory && name != RecordFile && name != SymbolsDirectory && !slices.ContainsFunc(member.Assets, func(asset Asset) bool { return asset.Name == name }) {
+		if name != sdkformat.PackageDirectory && name != sdkformat.RecordFile && name != SymbolsDirectory && !slices.ContainsFunc(member.Assets, func(asset sdkformat.Asset) bool { return asset.Name == name }) {
 			return nil, fmt.Errorf("it carries %s, which its record does not name", name)
 		}
 	}
-	if err := merge(filepath.Join(unpacked, PackageDirectory), filepath.Join(stage, PackageDirectory), func(string) bool { return false }); err != nil {
+	if err := merge(filepath.Join(unpacked, sdkformat.PackageDirectory), filepath.Join(stage, sdkformat.PackageDirectory), func(string) bool { return false }); err != nil {
 		return nil, err
 	}
 	for _, asset := range member.Assets {
-		if asset.Name != filepath.Base(asset.Name) || asset.Name == PackageDirectory || asset.Name == RecordFile || asset.Name == SymbolsDirectory || asset.Name == DocsAsset {
+		if asset.Name != filepath.Base(asset.Name) || asset.Name == sdkformat.PackageDirectory || asset.Name == sdkformat.RecordFile || asset.Name == SymbolsDirectory || asset.Name == DocsAsset {
 			return nil, fmt.Errorf("its record names the download %q", asset.Name)
 		}
 		file := filepath.Join(unpacked, asset.Name)
-		checksum, err := sdk.SHA256File(file)
+		checksum, err := sdkformat.SHA256File(file)
 		if err != nil {
 			return nil, err
 		}
@@ -182,11 +183,11 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 		}
 		// SwiftPM downloads what the manifest names, and the publisher
 		// uploads what the record names: both must be this file.
-		if part.OS != "" && !strings.Contains(part.Section, "url: "+strconv.Quote(sdk.DownloadURL(asset.Name))+", checksum: "+strconv.Quote(asset.Checksum)+")") {
+		if part.OS != "" && !strings.Contains(part.Section, "url: "+strconv.Quote(sdkformat.DownloadURL(asset.Name))+", checksum: "+strconv.Quote(asset.Checksum)+")") {
 			return nil, fmt.Errorf("its manifest does not download %s from the version's release", asset.Name)
 		}
 		// One release holds every download beside the others.
-		if slices.ContainsFunc(record.Assets, func(joined Asset) bool { return joined.Name == asset.Name }) {
+		if slices.ContainsFunc(record.Assets, func(joined sdkformat.Asset) bool { return joined.Name == asset.Name }) {
 			return nil, fmt.Errorf("another package already carries the download %s", asset.Name)
 		}
 		if err := os.Rename(file, filepath.Join(stage, asset.Name)); err != nil {

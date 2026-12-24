@@ -12,7 +12,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 // A history is the public versions of the SDK and the tree of each, read
@@ -34,7 +34,7 @@ func publicHistory(ctx context.Context, directory string, log io.Writer) (*histo
 	for _, version := range versions {
 		past.versions = append(past.versions, version.Version)
 	}
-	clone := exec.CommandContext(ctx, "git", "clone", "--quiet", "--bare", "https://github.com/"+sdk.Repository+".git", past.repository)
+	clone := exec.CommandContext(ctx, "git", "clone", "--quiet", "--bare", "https://github.com/"+sdkformat.Repository+".git", past.repository)
 	clone.Stderr = log
 	if err := clone.Run(); err != nil {
 		return nil, fmt.Errorf("fetch the public SDK versions: %w", err)
@@ -84,7 +84,7 @@ func (past *history) interfaces(ctx context.Context, version, directory string) 
 }
 
 // tell adds to each omission the newest version that carries its platform.
-func (past *history) tell(ctx context.Context, omissions []release.Omission) error {
+func (past *history) tell(ctx context.Context, omissions []sdkformat.Omission) error {
 	for index := range omissions {
 		for _, platform := range catalog.Platforms {
 			if platform.Title != omissions[index].Platform {

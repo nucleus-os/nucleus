@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -49,15 +49,15 @@ func (d Download) Package(name string) task.Task {
 				}
 				consumed[slot] = digest
 			}
-			return identity.Inputs{Arguments: []string{sdk.Repository}, Consumed: consumed}, nil
+			return identity.Inputs{Arguments: []string{sdkformat.Repository}, Consumed: consumed}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			stage := filepath.Join(directory, "stage")
-			if err := os.MkdirAll(filepath.Join(stage, PackageDirectory), 0755); err != nil {
+			if err := os.MkdirAll(filepath.Join(stage, sdkformat.PackageDirectory), 0755); err != nil {
 				return nil, err
 			}
 			asset := filepath.Join(stage, d.Asset)
-			descriptor := filepath.Join(stage, PackageDirectory, d.Descriptor)
+			descriptor := filepath.Join(stage, sdkformat.PackageDirectory, d.Descriptor)
 			for slot, destination := range map[string]string{d.Output: asset, "descriptor": descriptor} {
 				source, err := env.Fetch(ctx, d.Distribution, slot)
 				if err != nil {
@@ -71,9 +71,9 @@ func (d Download) Package(name string) task.Task {
 			if err != nil {
 				return nil, fmt.Errorf("verify the %s SDK: %w", d.Platform, err)
 			}
-			record := Record{
-				Repository: sdk.Repository, VersionPlaceholder: sdklayout.VersionPlaceholder,
-				Assets: []Asset{{Name: d.Asset, Checksum: checksum, Platform: d.Platform, Descriptor: d.Descriptor}},
+			record := sdkformat.Record{
+				Repository: sdkformat.Repository, VersionPlaceholder: sdklayout.VersionPlaceholder,
+				Assets: []sdkformat.Asset{{Name: d.Asset, Checksum: checksum, Platform: d.Platform, Descriptor: d.Descriptor}},
 			}
 			return seal(stage, record, directory)
 		},

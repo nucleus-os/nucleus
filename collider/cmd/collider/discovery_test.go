@@ -11,8 +11,8 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkcandidate"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 func TestCandidateDiscovery(t *testing.T) {
@@ -25,8 +25,8 @@ func TestCandidateDiscovery(t *testing.T) {
 	w := tar.NewWriter(file)
 	key := strings.Repeat("a", 64)
 	sum := "sha256:" + key
-	record, _ := json.Marshal(release.Record{Assets: []release.Asset{{Platform: "Linux", Name: "NucleusLinux.xcframework.zip", Checksum: key}}})
-	if err := w.WriteHeader(&tar.Header{Name: release.RecordFile, Size: int64(len(record))}); err != nil {
+	record, _ := json.Marshal(sdkformat.Record{Assets: []sdkformat.Asset{{Platform: "Linux", Name: "NucleusLinux.xcframework.zip", Checksum: key}}})
+	if err := w.WriteHeader(&tar.Header{Name: sdkformat.RecordFile, Size: int64(len(record))}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.Write(record); err != nil {

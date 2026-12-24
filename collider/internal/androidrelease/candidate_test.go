@@ -11,8 +11,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -64,19 +63,19 @@ func TestAndroidPackage(t *testing.T) {
 	if err := archive.Extract(out, dest); err != nil {
 		t.Fatal(err)
 	}
-	var got release.Record
-	if err := json.Unmarshal(read(filepath.Join(dest, release.RecordFile)), &got); err != nil {
+	var got sdkformat.Record
+	if err := json.Unmarshal(read(filepath.Join(dest, sdkformat.RecordFile)), &got); err != nil {
 		t.Fatal(err)
 	}
-	sum, err := sdk.SHA256File(asset)
+	sum, err := sdkformat.SHA256File(asset)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []release.Asset{{Name: filepath.Base(asset), Checksum: sum, Platform: "Android", Descriptor: androidapp.DescriptorName}}
-	if got.Repository != sdk.Repository || !slices.Equal(got.PackageEntries, []string{androidapp.DescriptorName}) || !slices.Equal(got.Assets, want) {
+	want := []sdkformat.Asset{{Name: filepath.Base(asset), Checksum: sum, Platform: "Android", Descriptor: androidapp.DescriptorName}}
+	if got.Repository != sdkformat.Repository || !slices.Equal(got.PackageEntries, []string{androidapp.DescriptorName}) || !slices.Equal(got.Assets, want) {
 		t.Fatalf("wrong inventory: %+v", got)
 	}
-	if !bytes.Equal(read(filepath.Join(dest, filepath.Base(asset))), read(asset)) || !bytes.Equal(read(filepath.Join(dest, release.PackageDirectory, androidapp.DescriptorName)), desc) {
+	if !bytes.Equal(read(filepath.Join(dest, filepath.Base(asset))), read(asset)) || !bytes.Equal(read(filepath.Join(dest, sdkformat.PackageDirectory, androidapp.DescriptorName)), desc) {
 		t.Fatal("Android download or metadata changed")
 	}
 	bad, err := androidapp.Describe(asset, []byte("unrelated"))

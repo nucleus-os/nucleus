@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkcandidate"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 // discovery records exactly the packages accepted by assembly. The join
@@ -48,13 +48,13 @@ func discovery(file, digest string, v judged) error {
 	}
 	defer f.Close()
 	reader := tar.NewReader(f)
-	var record release.Record
+	var record sdkformat.Record
 	for {
 		header, err := reader.Next()
 		if err != nil {
 			return fmt.Errorf("find assembly metadata: %w", err)
 		}
-		if header.Name == release.RecordFile {
+		if header.Name == sdkformat.RecordFile {
 			if err := json.NewDecoder(io.LimitReader(reader, 1<<20)).Decode(&record); err != nil {
 				return err
 			}

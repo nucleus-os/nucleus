@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -42,19 +42,19 @@ func TestWebPackage(t *testing.T) {
 	if err := archive.Extract(out["release"], stage); err != nil {
 		t.Fatal(err)
 	}
-	checksum, err := Verify(filepath.Join(stage, assetName), filepath.Join(stage, release.PackageDirectory, descriptorName))
+	checksum, err := Verify(filepath.Join(stage, assetName), filepath.Join(stage, sdkformat.PackageDirectory, descriptorName))
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(stage, release.RecordFile))
+	data, err := os.ReadFile(filepath.Join(stage, sdkformat.RecordFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var record release.Record
+	var record sdkformat.Record
 	if err := json.Unmarshal(data, &record); err != nil {
 		t.Fatal(err)
 	}
-	want := []release.Asset{{Name: assetName, Checksum: checksum, Platform: "Web", Descriptor: descriptorName}}
+	want := []sdkformat.Asset{{Name: assetName, Checksum: checksum, Platform: "Web", Descriptor: descriptorName}}
 	if !slices.Equal(record.Assets, want) || !slices.Equal(record.PackageEntries, []string{descriptorName}) {
 		t.Fatalf("wrong inventory: %+v", record)
 	}

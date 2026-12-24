@@ -13,7 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
 
@@ -45,7 +45,7 @@ func TestPublishedSDK(t *testing.T) {
 	manifest := `// swift-tools-version: 6.4
 import PackageDescription
 let package = Package(name: "Readback", dependencies: [
-    .package(url: "https://github.com/` + sdk.Repository + `", exact: "` + version + `")
+    .package(url: "https://github.com/` + sdkformat.Repository + `", exact: "` + version + `")
 ])
 `
 	if err := os.WriteFile(filepath.Join(dir, "Package.swift"), []byte(manifest), 0644); err != nil {
@@ -80,7 +80,7 @@ let package = Package(name: "Readback", dependencies: [
 		}
 		name := named.Asset
 		asset := filepath.Join(state, name)
-		url := "https://github.com/" + sdk.Repository + "/releases/download/" + version + "/" + name
+		url := "https://github.com/" + sdkformat.Repository + "/releases/download/" + version + "/" + name
 		cmd := exec.CommandContext(t.Context(), "curl", "--fail", "--silent", "--show-error", "--location",
 			"--proto", "=https", "--retry", "3", "--output", asset, url)
 		if output, err := cmd.CombinedOutput(); err != nil {

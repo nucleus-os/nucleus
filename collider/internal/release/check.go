@@ -17,6 +17,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
@@ -65,7 +66,7 @@ func Check(slice Slice, report task.Task) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			pkg := filepath.Join(directory, PackageDirectory)
+			pkg := filepath.Join(directory, sdkformat.PackageDirectory)
 			if err := archive.Extract(tree, pkg); err != nil {
 				return nil, err
 			}

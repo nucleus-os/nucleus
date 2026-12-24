@@ -10,9 +10,9 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -39,7 +39,7 @@ func Bundle(pkg string) task.Task {
 			if len(record.Assets) != 1 || record.Assets[0].Descriptor != androidapp.DescriptorName {
 				return nil, fmt.Errorf("%s carries %+v, not one Android SDK", pkg, record.Assets)
 			}
-			desc, err := os.ReadFile(filepath.Join(unpacked, release.PackageDirectory, androidapp.DescriptorName))
+			desc, err := os.ReadFile(filepath.Join(unpacked, sdkformat.PackageDirectory, androidapp.DescriptorName))
 			if err != nil {
 				return nil, err
 			}

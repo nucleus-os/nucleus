@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
@@ -97,7 +97,7 @@ func TestJoinedSDK(t *testing.T) {
 		case "Android":
 			installPinnedAndroid(t, state, path, pin)
 		case "Web":
-			if _, err := webapp.Verify(path, filepath.Join(staged.Directory, release.PackageDirectory, asset.Descriptor)); err != nil {
+			if _, err := webapp.Verify(path, filepath.Join(staged.Directory, sdkformat.PackageDirectory, asset.Descriptor)); err != nil {
 				t.Fatal(err)
 			}
 		default:

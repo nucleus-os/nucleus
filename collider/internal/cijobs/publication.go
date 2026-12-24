@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/nucleus-os/nucleus/collider/internal/release"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 // A Version is a public version of the SDK, 0.Minor.Patch. The minor
@@ -73,9 +73,9 @@ type Publication struct {
 	Package string `json:"package"`
 	// Packages are what the version carries, and Without what it leaves
 	// out. A version through 0.0.2 records neither.
-	Packages   []Package          `json:"packages,omitempty"`
-	Without    []release.Omission `json:"without,omitempty"`
-	Repository string             `json:"repository"`
+	Packages   []Package            `json:"packages,omitempty"`
+	Without    []sdkformat.Omission `json:"without,omitempty"`
+	Repository string               `json:"repository"`
 	// Tag is the version.
 	Tag string `json:"tag"`
 	// Commit is what the public repository resolved Tag to when the record

@@ -13,9 +13,9 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 // A comparison is what a release changes of the public version it follows.
@@ -101,7 +101,7 @@ func changesCommand() *cobra.Command {
 			}
 			defer toolchain.Release()
 			digester := filepath.Join(toolchain.Path, "usr", "bin", "swift-api-digester")
-			breaks, err := past.breaks(ctx, digester, filepath.Join(candidate, release.PackageDirectory), scratch)
+			breaks, err := past.breaks(ctx, digester, filepath.Join(candidate, sdkformat.PackageDirectory), scratch)
 			if err != nil {
 				return err
 			}

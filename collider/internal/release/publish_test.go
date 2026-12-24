@@ -18,6 +18,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 // The release for every platform is published as the next version from the
@@ -59,10 +60,10 @@ func TestPublication(t *testing.T) {
 	// version that carries it.
 	manifest := func(text, version string) string {
 		for _, platform := range []sdk.Platform{sdk.MacOS, sdk.Linux} {
-			text += "\nhttps://github.com/" + sdk.Repository + "/releases/download/" + version + "/" + platform.Asset()
+			text += "\nhttps://github.com/" + sdkformat.Repository + "/releases/download/" + version + "/" + platform.Asset()
 		}
 		// Linux downloads the shader compiler too, which is no platform.
-		text += "\nhttps://github.com/" + sdk.Repository + "/releases/download/" + version + "/" + sdk.Slang.Asset()
+		text += "\nhttps://github.com/" + sdkformat.Repository + "/releases/download/" + version + "/" + sdk.Slang.Asset()
 		return text
 	}
 	write("stage/package/Package.swift", manifest("first", "VERSION"))
@@ -70,21 +71,21 @@ func TestPublication(t *testing.T) {
 	if err := compress(site, filepath.Join(stage, DocsAsset)); err != nil {
 		t.Fatal(err)
 	}
-	record := Record{Repository: sdk.Repository, VersionPlaceholder: "VERSION", PackageEntries: []string{"Package.swift", ".hidden"}}
+	record := sdkformat.Record{Repository: sdkformat.Repository, VersionPlaceholder: "VERSION", PackageEntries: []string{"Package.swift", ".hidden"}}
 	for _, platform := range []sdk.Platform{sdk.MacOS, sdk.Linux, sdk.Slang} {
 		name := platform.Asset()
 		write("stage/"+name, name)
-		sum, err := sdk.SHA256File(filepath.Join(stage, name))
+		sum, err := sdkformat.SHA256File(filepath.Join(stage, name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		record.Assets = append(record.Assets, Asset{Name: name, Checksum: sum, Platform: platform.OS})
+		record.Assets = append(record.Assets, sdkformat.Asset{Name: name, Checksum: sum, Platform: platform.OS})
 	}
 	data, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write("stage/"+RecordFile, string(data))
+	write("stage/"+sdkformat.RecordFile, string(data))
 	outputs := filepath.Join(root, "outputs")
 	t.Setenv("GITHUB_OUTPUT", outputs)
 	t.Setenv("GITHUB_STEP_SUMMARY", "")
@@ -108,7 +109,7 @@ func TestPublication(t *testing.T) {
 		if err := archive.Write(stage, release); err != nil {
 			t.Fatal(err)
 		}
-		digest, err := sdk.SHA256File(release)
+		digest, err := sdkformat.SHA256File(release)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,7 +259,7 @@ func TestPublication(t *testing.T) {
 	if data, err = json.Marshal(record); err != nil {
 		t.Fatal(err)
 	}
-	write("stage/"+RecordFile, string(data))
+	write("stage/"+sdkformat.RecordFile, string(data))
 	compared(`{"follows": "0.0.3", "breaks": [], "commits": []}`)
 	removed, _ := publish("", "published 0.0.4", true)
 	exposes(removed, "0.0.4")
@@ -333,7 +334,7 @@ func TestPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum, err := sdk.SHA256File(path)
+	sum, err := sdkformat.SHA256File(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,30 +342,30 @@ func TestPublication(t *testing.T) {
 	write(descriptor, string(desc))
 	publish("", "one descriptor and one archive", false)
 	record.PackageEntries = append(record.PackageEntries, androidapp.DescriptorName)
-	record.Assets = append(record.Assets, Asset{Name: android, Checksum: sum, Platform: "Android", Descriptor: androidapp.DescriptorName})
+	record.Assets = append(record.Assets, sdkformat.Asset{Name: android, Checksum: sum, Platform: "Android", Descriptor: androidapp.DescriptorName})
 	data, err = json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write("stage/"+RecordFile, string(data))
+	write("stage/"+sdkformat.RecordFile, string(data))
 	write(descriptor, "{}")
 	publish("", "Android descriptor does not match", false)
 	write(descriptor, string(desc))
 	const web = "NucleusWeb-wasm32.tar.gz"
 	const webDescriptor = "stage/package/NucleusWeb.json"
 	write("stage/"+web, "browser download")
-	webSum, err := sdk.SHA256File(filepath.Join(stage, web))
+	webSum, err := sdkformat.SHA256File(filepath.Join(stage, web))
 	if err != nil {
 		t.Fatal(err)
 	}
 	androidRecord := string(data)
 	record.PackageEntries = append(record.PackageEntries, "NucleusWeb.json")
-	record.Assets = append(record.Assets, Asset{Name: web, Checksum: webSum, Platform: "Web", Descriptor: "NucleusWeb.json"})
+	record.Assets = append(record.Assets, sdkformat.Asset{Name: web, Checksum: webSum, Platform: "Web", Descriptor: "NucleusWeb.json"})
 	data, err = json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write("stage/"+RecordFile, string(data))
+	write("stage/"+sdkformat.RecordFile, string(data))
 	write(webDescriptor, "{}")
 	publish("", "Web descriptor does not match", false)
 	webJSON := `{"asset":"` + web + `","sha256":"` + webSum + `"}`
@@ -377,7 +378,7 @@ func TestPublication(t *testing.T) {
 	if git("show", "0.2.1:NucleusWeb.json") != webJSON {
 		t.Fatal("SDK tag lost the Web descriptor")
 	}
-	write("stage/"+RecordFile, androidRecord)
+	write("stage/"+sdkformat.RecordFile, androidRecord)
 	for _, file := range []string{filepath.Join(stage, web), filepath.Join(root, webDescriptor)} {
 		if err := os.Remove(file); err != nil {
 			t.Fatal(err)
@@ -390,7 +391,7 @@ func TestPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write("stage/"+RecordFile, string(data))
+	write("stage/"+sdkformat.RecordFile, string(data))
 	for _, file := range []string{path, filepath.Join(root, descriptor)} {
 		if err := os.Remove(file); err != nil {
 			t.Fatal(err)
@@ -401,11 +402,11 @@ func TestPublication(t *testing.T) {
 	// for as well as one the CLI installs, and the next version may stay
 	// without it.
 	compared(`{"follows": "0.2.1", "breaks": [], "commits": []}`)
-	record.Without = []Omission{{Platform: "Android", Reason: "no machine"}, {Platform: "Web", Reason: "no machine"}}
-	record.Assets = slices.DeleteFunc(record.Assets, func(asset Asset) bool { return asset.Platform == sdk.MacOS.OS })
+	record.Without = []sdkformat.Omission{{Platform: "Android", Reason: "no machine"}, {Platform: "Web", Reason: "no machine"}}
+	record.Assets = slices.DeleteFunc(record.Assets, func(asset sdkformat.Asset) bool { return asset.Platform == sdk.MacOS.OS })
 	alone := "Linux alone"
 	for _, platform := range []sdk.Platform{sdk.Linux, sdk.Slang} {
-		alone += "\nhttps://github.com/" + sdk.Repository + "/releases/download/VERSION/" + platform.Asset()
+		alone += "\nhttps://github.com/" + sdkformat.Repository + "/releases/download/VERSION/" + platform.Asset()
 	}
 	write("stage/package/Package.swift", alone)
 	recorded := func() {
@@ -414,11 +415,11 @@ func TestPublication(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		write("stage/"+RecordFile, string(data))
+		write("stage/"+sdkformat.RecordFile, string(data))
 	}
 	recorded()
 	publish("", "this release drops MacOS, which the latest SDK includes", false)
-	record.Without = append(record.Without, Omission{Platform: sdk.MacOS.OS, Reason: "no machine", Newest: "0.2.1"})
+	record.Without = append(record.Without, sdkformat.Omission{Platform: sdk.MacOS.OS, Reason: "no machine", Newest: "0.2.1"})
 	recorded()
 	without, _ := publish("", "published 0.2.2", true)
 	exposes(without, "0.2.2")

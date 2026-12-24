@@ -21,6 +21,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/slang"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -186,7 +187,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 			if err := archive.WriteZip(bundle, asset); err != nil {
 				return nil, err
 			}
-			checksum, err := sdk.SHA256File(asset)
+			checksum, err := sdkformat.SHA256File(asset)
 			if err != nil {
 				return nil, err
 			}
@@ -200,7 +201,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 			if err := sdk.CopyFile(compiler, filepath.Join(assets, sdk.Slang.Asset())); err != nil {
 				return nil, err
 			}
-			compilerChecksum, err := sdk.SHA256File(compiler)
+			compilerChecksum, err := sdkformat.SHA256File(compiler)
 			if err != nil {
 				return nil, err
 			}

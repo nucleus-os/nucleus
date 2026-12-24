@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/nucleus-os/nucleus/collider/internal/release"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 // Mount installs verified downloads in a private SwiftPM cache and gives
@@ -17,7 +17,7 @@ func Mount(path, directory, cache string) (string, error) {
 		return "", err
 	}
 	local := filepath.Join(directory, "nucleus-sdk")
-	return local, os.Rename(filepath.Join(staged.Directory, release.PackageDirectory), local)
+	return local, os.Rename(filepath.Join(staged.Directory, sdkformat.PackageDirectory), local)
 }
 
 // Override evaluates the application's manifest in a scratch package.

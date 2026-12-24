@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -27,7 +27,7 @@ func Product(made task.Task, slot, digest string, take func(ctx context.Context,
 			if err := take(ctx, path); err != nil {
 				return nil, fmt.Errorf("take %s: %w", made.Name, err)
 			}
-			sum, err := sdk.SHA256File(path)
+			sum, err := sdkformat.SHA256File(path)
 			if err != nil {
 				return nil, err
 			}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 // Each platform is compared with the newest version that carries it, so a
@@ -85,7 +86,7 @@ func TestEachPlatformFollowsTheLastVersionThatCarriedIt(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 
-	omissions := []release.Omission{{Platform: "macOS"}, {Platform: "Windows"}}
+	omissions := []sdkformat.Omission{{Platform: "macOS"}, {Platform: "Windows"}}
 	if err := past.tell(ctx, omissions); err != nil || omissions[0].Newest != "0.0.2" || omissions[1].Newest != "0.0.3" {
 		t.Errorf("the platforms were last carried by %+v: %v", omissions, err)
 	}

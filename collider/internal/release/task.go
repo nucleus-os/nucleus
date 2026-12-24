@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -28,49 +29,11 @@ const recipe = identity.Module + "/internal/release"
 
 // The release tree's entries beside the package.
 const (
-	PackageDirectory = "package"
-	DocsAsset        = "docs.tar.gz"
-	RecordFile       = "release.json"
+	DocsAsset = "docs.tar.gz"
 	// SymbolsDirectory holds what a platform's package documents, from
 	// which the site is rendered. A version does not carry it.
 	SymbolsDirectory = "symbols"
 )
-
-// Record describes a release tree to the step that publishes it. The
-// manifest and the site's pages hold VersionPlaceholder where the version
-// belongs.
-type Record struct {
-	Repository         string   `json:"repository"`
-	Assets             []Asset  `json:"assets"`
-	VersionPlaceholder string   `json:"versionPlaceholder"`
-	PackageEntries     []string `json:"packageEntries"`
-	// Without are the supported platforms the release leaves out.
-	Without []Omission `json:"without,omitempty"`
-}
-
-// An Omission is a platform the SDK supports and a version does not carry,
-// and why, as the version's notes tell it.
-type Omission struct {
-	Platform string `json:"platform"`
-	Reason   string `json:"reason"`
-	// Newest is the newest version that carries the platform, and empty
-	// when none does.
-	Newest string `json:"newest,omitempty"`
-}
-
-// Asset is one of a platform's binary downloads, which the version's GitHub
-// release carries, and the checksum whoever downloads it verifies.
-type Asset struct {
-	Name     string `json:"name"`
-	Checksum string `json:"checksum"`
-	// Platform is the platform it is for, as os() names one SwiftPM
-	// downloads for.
-	Platform string `json:"platform"`
-	// Descriptor is the package's file that binds a download the Nucleus
-	// CLI installs to the SDK's commit. SwiftPM's have none: the manifest
-	// names them.
-	Descriptor string `json:"descriptor,omitempty"`
-}
 
 // A Slice names the task that assembles one platform's SDK package.
 type Slice struct {
@@ -117,15 +80,15 @@ func Package(name string, slice Slice, report, symbols string) task.Task {
 			if consumed[platform.Name+"-symbols"], err = env.Digest(symbols, "symbols"); err != nil {
 				return identity.Inputs{}, err
 			}
-			return identity.Inputs{Arguments: []string{sdk.Repository}, Consumed: consumed}, nil
+			return identity.Inputs{Arguments: []string{sdkformat.Repository}, Consumed: consumed}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			stage := filepath.Join(directory, "stage")
-			pkg := filepath.Join(stage, PackageDirectory)
+			pkg := filepath.Join(stage, sdkformat.PackageDirectory)
 			if err := os.MkdirAll(pkg, 0755); err != nil {
 				return nil, err
 			}
-			record := Record{Repository: sdk.Repository, VersionPlaceholder: sdklayout.VersionPlaceholder}
+			record := sdkformat.Record{Repository: sdkformat.Repository, VersionPlaceholder: sdklayout.VersionPlaceholder}
 			tree, err := env.Fetch(ctx, slice.Task, "package")
 			if err != nil {
 				return nil, err
@@ -185,7 +148,7 @@ func Package(name string, slice Slice, report, symbols string) task.Task {
 			}
 			for _, entry := range entries {
 				filename := entry.Name()
-				checksum, err := sdk.SHA256File(filepath.Join(unzip, filename))
+				checksum, err := sdkformat.SHA256File(filepath.Join(unzip, filename))
 				if err != nil {
 					return nil, err
 				}
@@ -199,7 +162,7 @@ func Package(name string, slice Slice, report, symbols string) task.Task {
 				if err := os.Rename(filepath.Join(unzip, filename), filepath.Join(stage, filename)); err != nil {
 					return nil, err
 				}
-				record.Assets = append(record.Assets, Asset{Name: filename, Checksum: checksum, Platform: platform.OS})
+				record.Assets = append(record.Assets, sdkformat.Asset{Name: filename, Checksum: checksum, Platform: platform.OS})
 			}
 			manifest := sdk.Manifest([]sdk.Part{{OS: platform.OS, Section: string(text)}})
 			if err := os.WriteFile(filepath.Join(pkg, "Package.swift"), []byte(manifest), 0644); err != nil {
@@ -212,8 +175,8 @@ func Package(name string, slice Slice, report, symbols string) task.Task {
 
 // seal lists the staged package's entries in the record, writes the record
 // beside the package and archives the release tree.
-func seal(stage string, record Record, directory string) (map[string]string, error) {
-	entries, err := os.ReadDir(filepath.Join(stage, PackageDirectory))
+func seal(stage string, record sdkformat.Record, directory string) (map[string]string, error) {
+	entries, err := os.ReadDir(filepath.Join(stage, sdkformat.PackageDirectory))
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +188,7 @@ func seal(stage string, record Record, directory string) (map[string]string, err
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(stage, RecordFile), append(data, '\n'), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(stage, sdkformat.RecordFile), append(data, '\n'), 0644); err != nil {
 		return nil, err
 	}
 	output := filepath.Join(directory, "release.tar")
