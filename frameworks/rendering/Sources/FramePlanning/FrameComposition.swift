@@ -124,6 +124,12 @@ package struct FrameComposition: Sendable {
                 guard known.insert(.texture(reference)).inserted else {
                     if let place = painted[reference], case .paint(var request) = producers[place] {
                         request.shown = request.shown.flatMap { a in shown.map { a.union($0) } }
+                        if let extent = quad.paintExtent {
+                            let held = request.extent ?? extent
+                            request.extent = PixelSize(
+                                width: max(held.width, extent.width),
+                                height: max(held.height, extent.height))
+                        }
                         producers[place] = .paint(request)
                     }
                     continue
@@ -134,7 +140,8 @@ package struct FrameComposition: Sendable {
                         .paint(
                             FramePaintRequest(
                                 layerID: quad.layerId, reference: reference,
-                                localDamage: quad.localPaintDamage, shown: shown)))
+                                localDamage: quad.localPaintDamage, shown: shown,
+                                extent: quad.paintExtent)))
                 } else {
                     imports.append(reference)
                 }

@@ -1,6 +1,6 @@
 # View pixel alignment plan
 
-Status: active. Phases 1 through 4 are complete. Phase 5 is next.
+Status: active. Phases 1 through 5 are complete. Phase 6 is next.
 
 ## Invariant
 
@@ -24,13 +24,12 @@ and scanout tests on native targets.
 
 ## State today
 
-Phases 1 through 4 aligned resting layers, propagated fractional scale to
-applications and shell surfaces, quantized scale in 1/120 steps and unified
-whole-point output geometry. Keep their pixel, tiling and scanout tests
-running through the remaining work.
+Phases 1 through 5 aligned resting layers, propagated fractional scale to
+applications and shell surfaces, quantized scale in 1/120 steps, unified
+whole-point output geometry and drew paintings at exactly the output's
+scale. Keep their pixel, tiling and scanout tests running through the
+remaining work.
 
-- **Painted layers rasterize at a rounded-up size,** at a drawing scale
-  slightly off the output's, and are then resampled.
 - **Xwayland runs unscaled.** One X pixel is one logical point, so X
   windows are enlarged; X clients are also told a DPI and a GDK scale
   derived from the output's, so their content scales twice.
@@ -172,20 +171,37 @@ never scanned out.
 
 ## Phase 5 — Painted layers at the exact scale
 
-Derive texture bounds from the difference between the two aligned absolute
-edges. Rounding the size independently can lose a pixel at a fractional
-origin. Key raster caches by scale, pixel extent and any fractional offset
-that affects sampling. Moving by an integral pixel must reuse unchanged
-content. Invalidate affected textures when the backing scale changes even
-if the logical size stays fixed. The renderer allocates the resulting extent and
-draws at exactly the output's scale, uniformly in both axes, so text and
-paths keep their proportions. The texture then covers the aligned layer's
-whole pixels one to one. The compositor's own layers, the shell, and
-NucleusUI applications share this path.
+Status: complete.
+
+- **Bounds from edges.** A painted layer at rest covers the pixels between
+  the boundaries nearest its two absolute edges, so adjoining paintings meet
+  at a fractional origin. A client's buffer keeps `round(size × scale)`
+  pixels, which its size alone decides.
+- **Exactly the output's scale.** A painting's commands are drawn at the
+  output's scale in both axes, in place or through a texture of those
+  pixels, so text and curves keep their proportions.
+- **Far edges reach the last pixel.** The pixels can number up to one more or
+  less than the painting's size at the scale. A fill, image, path or clip
+  that ends with the painting ends with its pixels, so no edge blends.
+  Nothing else moves.
+- **Textures are keyed by scale and extent.** Moving by whole pixels draws
+  nothing again. A changed scale draws everything again. Two places that
+  show one painting over a pixel more or less share the larger texture.
+- **Motion stretches.** A painting between pixels, or resized by an
+  animation, is stretched over its exact geometry until it rests.
+
+The compositor's own layers, the shell, and NucleusUI applications share
+this path.
 
 Gate: a painted checkerboard and a painted one-point rule compose pixel for
 pixel at 1.25, 1.5, and 1.75; painted text matches its rendering at the same
 pixel size drawn directly.
+
+Achieved: `ScaledPaintingPixelTests` checks both, in place and through
+textures, with adjoining paintings whose origins and sizes are whole pixels
+at none of those scales, and that a move by whole pixels draws no texture
+again. Before, a texture was rounded up on its own and resampled into the
+layer's pixels.
 
 ## Phase 6 — Xwayland at fractional scales
 

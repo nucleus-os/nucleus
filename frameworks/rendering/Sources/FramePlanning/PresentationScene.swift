@@ -44,20 +44,27 @@ func lowerLayerInput(
         atRest && parentMatrix.isTranslation
             && (compiled?.translates ?? layer.composedTransform().isTranslation)
         ? grid : nil
+    // A client's buffer has the pixels of its size alone, wherever it lies. A
+    // painting is drawn for the pixels between its edges.
+    let painted = if case .paint = layer.presentedContent() { true } else { false }
+    let sizing = painted ? nil : alignment
     let geometry: ResolvedLayerGeometry
     if let local = compiled?.local,
-        alignment == nil
-            || (alignment?.alignedLength(local.bounds.w) == local.bounds.w
-                && alignment?.alignedLength(local.bounds.h) == local.bounds.h)
+        sizing == nil
+            || (sizing?.alignedLength(local.bounds.w) == local.bounds.w
+                && sizing?.alignedLength(local.bounds.h) == local.bounds.h)
     {
         geometry = local
     } else {
-        geometry = resolveLayerGeometry(layer, in: parentFrame, grid: alignment)
+        geometry = resolveLayerGeometry(layer, in: parentFrame, grid: sizing)
     }
-    let bounds = geometry.bounds
+    var bounds = geometry.bounds
     var worldMatrix = parentMatrix.concat(geometry.localMatrix)
     var aligned = false
     if let alignment, worldMatrix.isTranslation {
+        if painted {
+            bounds = alignment.alignedSize(bounds, x: worldMatrix.c3.x, y: worldMatrix.c3.y)
+        }
         worldMatrix.c3.x = alignment.alignedX(worldMatrix.c3.x)
         worldMatrix.c3.y = alignment.alignedY(worldMatrix.c3.y)
         aligned = true

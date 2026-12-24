@@ -788,11 +788,12 @@ import Testing
         try presenter.renderOutput(id, of: store) { refused = $0 }
         #expect(refused?.outcome == .blocked)
         // The display took the last frame if it was drawn before the pause.
-        // The pause does not wait for a slower one.
+        // The pause does not wait for a slower one, which finds its display or
+        // its buffers gone.
         serve { paused != nil && last != nil }
         #expect(paused == .complete)
         let outcome = try requireValue(last, "the last frame had no reply").outcome
-        #expect(outcome == .submitted || outcome == .rejected)
+        #expect([.submitted, .rejected, .failed(.unavailable)].contains(outcome))
         #expect(flips == (outcome == .submitted ? 1 : 0))
         #expect(presenter.outputs.isEmpty)
         #expect(try await presenter.onDisplay { $0.bindings.isEmpty })

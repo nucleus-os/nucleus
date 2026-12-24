@@ -183,12 +183,24 @@ struct RenderResult {
         return (drawn, backdropDraws)
     }
 
+    /// Where a painting's texture of `width` by `height` lies to show it over
+    /// `whole`. Two places can show one painting over a pixel more or less, and
+    /// share the larger texture: the smaller cuts its last pixel off.
+    private static func held(by whole: PlanRect, width: Int32, height: Int32) -> PlanRect {
+        guard let pixels = whole.wholePixels, 0...1 ~= width - pixels.width,
+            0...1 ~= height - pixels.height
+        else { return whole }
+        return PlanRect(
+            x: Float(pixels.x), y: Float(pixels.y), w: Float(width), h: Float(height))
+    }
+
     /// Draw a large painting's tiles where `quad` lies. Each fills whole pixels
     /// up to its neighbors', so no seam shows, faded or between pixels.
     static func draw(
         _ tiles: FrameResources.Tiles, as quad: TextureQuad, onto canvas: nucleus.skia.Canvas
     ) -> Int {
-        let whole = quad.unclippedPaintDestination ?? quad.dst
+        let shown = quad.unclippedPaintDestination ?? quad.dst
+        let whole = held(by: shown, width: tiles.width, height: tiles.height)
         let sx = whole.w / Float(tiles.width)
         let sy = whole.h / Float(tiles.height)
         var paint = nucleus.skia.Paint()
@@ -196,7 +208,7 @@ struct RenderResult {
         paint.blend = blend(quad.blendMode)
         unsafe canvas.save()
         defer { unsafe canvas.restore() }
-        if quad.unclippedPaintDestination != nil {
+        if quad.unclippedPaintDestination != nil || whole != shown {
             unsafe canvas.clipRect(rectF(quad.dst), false)
         }
         if let mask = quad.maskRRect {
@@ -237,7 +249,8 @@ struct RenderResult {
             let painting = resources.paintings[PaintContentHandle(raw: handle.raw)]
         else { return 0 }
         let content = painting.content
-        let whole = quad.unclippedPaintDestination ?? quad.dst
+        let placement = PaintPlacement(
+            of: content, over: quad.unclippedPaintDestination ?? quad.dst, scale: resources.scale)
         unsafe canvas.save()
         defer { unsafe canvas.restore() }
         if quad.unclippedPaintDestination != nil || content.direct?.staysInside != true {
@@ -246,11 +259,11 @@ struct RenderResult {
         if let mask = quad.maskRRect, mask.cuts(quad.dst) {
             unsafe canvas.clipRRect(rectF(mask.rect), radii(mask), true)
         }
-        let place: [Float] = [1, 0, whole.x, 0, 1, whole.y, 0, 0, 1]
+        let place: [Float] = [1, 0, placement.area.x, 0, 1, placement.area.y, 0, 0, 1]
         unsafe canvas.concat(place.span)
         unsafe PaintRasterizer.draw(
             commands: content.commands, payload: content.payload, onto: canvas,
-            scaleX: whole.w / content.width, scaleY: whole.h / content.height,
+            scaleX: placement.scaleX, scaleY: placement.scaleY, edges: placement.edges,
             alpha: quad.alpha, resolveImage: { unsafe painting.images[$0] },
             resolveEffect: { _ in nil })
         return 1
@@ -355,17 +368,21 @@ struct RenderResult {
             var paint = nucleus.skia.Paint()
             paint.alpha = quad.alpha
             paint.blend = blend(quad.blendMode)
-            let clipped =
-                quad.unclippedPaintDestination != nil || quad.maskRRect != nil
-                || quad.transform != .none
+            let shown = quad.unclippedPaintDestination ?? quad.dst
+            var destination = shown
+            if quad.role == .paint, quad.src.w <= 0, quad.src.h <= 0 {
+                destination = unsafe held(
+                    by: shown, width: image.width(), height: image.height())
+            }
+            let cut = quad.unclippedPaintDestination != nil || destination != shown
+            let clipped = cut || quad.maskRRect != nil || quad.transform != .none
             if clipped { unsafe canvas.save() }
-            if quad.unclippedPaintDestination != nil {
+            if cut {
                 unsafe canvas.clipRect(rectF(quad.dst), false)
             }
             if let mask = quad.maskRRect {
                 unsafe canvas.clipRRect(rectF(mask.rect), radii(mask), true)
             }
-            let destination = quad.unclippedPaintDestination ?? quad.dst
             if quad.transform == .none {
                 unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(destination), paint)
             } else {

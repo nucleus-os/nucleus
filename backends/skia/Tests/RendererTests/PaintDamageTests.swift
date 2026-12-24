@@ -101,8 +101,7 @@ import Testing
     @Test func rasterDamageRoundsOutwardAndClipsToTheBacking() {
         let damage = TextureProducer.rasterDamage(
             RenderRect(x: 1.25, y: -2, w: 3.5, h: 4.5),
-            scaleX: 2,
-            scaleY: 2,
+            scale: 2,
             width: 16,
             height: 8)
 
@@ -110,10 +109,20 @@ import Testing
         #expect(
             TextureProducer.rasterDamage(
                 RenderRect(x: 0, y: 0, w: 8, h: 4),
-                scaleX: 2,
-                scaleY: 2,
+                scale: 2,
                 width: 16,
                 height: 8) == nil)
+    }
+
+    @Test func aPaintingIsDrawnAgainWhereItsScaleChangesButNotItsPixels() {
+        let cached = PaintCacheKey(layerId: 7, revision: 3, width: 10, height: 10, scale: 1.25)
+        var next = cached
+        next.scale = 1.3
+        #expect(next != cached)
+        next.revision = 4
+        let damage = PaintDamage(
+            rect: RenderRect(x: 0, y: 0, w: 1, h: 1), paintings: [PaintContentHandle(raw: 3)])
+        #expect(!next.canPreservePixels(from: cached, damage: damage))
     }
 
     @Test func localizedRepaintPreservesPixelsOutsideTheDamageClip() {

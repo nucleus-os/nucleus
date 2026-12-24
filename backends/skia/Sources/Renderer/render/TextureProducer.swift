@@ -38,6 +38,8 @@ struct PaintCacheKey: Hashable {
     var imageDependencies = PaintImageDependencies()
     var width: Int32
     var height: Int32
+    /// Two scales can give one painting as many pixels.
+    var scale: Double = 1
     var range: ContentRange = .standard
     /// The painting's pixels the texture holds; nil for all of them.
     var area: RegionRect?
@@ -50,8 +52,8 @@ struct PaintCacheKey: Hashable {
         layerId == previous.layerId && revision != previous.revision
             && damage.paintings.contains { $0.raw == previous.revision }
             && imageDependencies == previous.imageDependencies
-            && width == previous.width && height == previous.height && range == previous.range
-            && area == previous.area
+            && width == previous.width && height == previous.height && scale == previous.scale
+            && range == previous.range && area == previous.area
     }
 }
 
@@ -398,13 +400,12 @@ final class TextureProducer {
         let content = production.content
         let width = production.width
         let height = production.height
-        let sx = content.width > 0 ? Float(width) / content.width : 1
-        let sy = content.height > 0 ? Float(height) / content.height : 1
+        let scale = Float(production.scale)
+        let edges = production.edges
         let damage = production.localDamage.flatMap { since in
             Self.rasterDamage(
                 since.rect,
-                scaleX: sx,
-                scaleY: sy,
+                scale: scale,
                 width: width,
                 height: height
             ).map { (raster: $0, since: since) }
@@ -416,8 +417,8 @@ final class TextureProducer {
             let held = tile?.held
             let key = PaintCacheKey(
                 layerId: production.layerID, revision: production.revision,
-                imageDependencies: imageDependencies, width: width, height: height, range: range,
-                area: held)
+                imageDependencies: imageDependencies, width: width, height: height,
+                scale: production.scale, range: range, area: held)
             keys.insert(key)
             let handle = unsafe produce(recorder: recorder, key: key, damage: damage) {
                 canvas, preservedDamage in
@@ -432,8 +433,8 @@ final class TextureProducer {
                     drawn.map { rect in
                         content.commands(
                             intersecting: RenderModel.RenderRect(
-                                x: (rect.x + x - 1) / sx, y: (rect.y + y - 1) / sy,
-                                w: (rect.w + 2) / sx, h: (rect.h + 2) / sy))
+                                x: (rect.x + x - 1) / scale, y: (rect.y + y - 1) / scale,
+                                w: (rect.w + 2) / scale, h: (rect.h + 2) / scale))
                     } ?? content.commands
                 if held != nil {
                     let place: [Float] = [1, 0, -x, 0, 1, -y, 0, 0, 1]
@@ -442,7 +443,7 @@ final class TextureProducer {
                 if let headroom = imageDependencies.headroom { unsafe canvas.setHeadroom(headroom) }
                 unsafe PaintRasterizer.draw(
                     commands: commands, payload: content.payload, onto: canvas,
-                    scaleX: sx, scaleY: sy,
+                    scaleX: scale, scaleY: scale, edges: edges,
                     resolveImage: resolveImage, resolveEffect: resolveEffect)
             }
             if let handle { parts.append(Part(handle: handle, tile: tile)) }
@@ -453,8 +454,7 @@ final class TextureProducer {
 
     static func rasterDamage(
         _ damage: RenderModel.RenderRect,
-        scaleX: Float,
-        scaleY: Float,
+        scale: Float,
         width: Int32,
         height: Int32
     ) -> PlanRect? {
@@ -464,21 +464,21 @@ final class TextureProducer {
             damage.h.isFinite,
             damage.w > 0,
             damage.h > 0,
-            scaleX.isFinite,
-            scaleY.isFinite,
-            scaleX > 0,
-            scaleY > 0
+            scale.isFinite,
+            scale > 0
         else {
             return nil
         }
-        let left = max(0, (damage.x * scaleX).rounded(.down))
-        let top = max(0, (damage.y * scaleY).rounded(.down))
+        // Rounding up reaches the last pixel, which the painting's far edges
+        // may only touch.
+        let left = max(0, (damage.x * scale).rounded(.down))
+        let top = max(0, (damage.y * scale).rounded(.down))
         let right = min(
             Float(width),
-            ((damage.x + damage.w) * scaleX).rounded(.up))
+            ((damage.x + damage.w) * scale).rounded(.up))
         let bottom = min(
             Float(height),
-            ((damage.y + damage.h) * scaleY).rounded(.up))
+            ((damage.y + damage.h) * scale).rounded(.up))
         guard right > left, bottom > top else { return nil }
         if left == 0,
             top == 0,

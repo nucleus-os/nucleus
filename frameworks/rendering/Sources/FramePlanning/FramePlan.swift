@@ -384,9 +384,19 @@ package struct FramePaintRequest: Sendable {
     /// The part of the painting the output shows, as fractions of its size;
     /// nil for all of it.
     package var shown: PlanRect?
+    /// The most whole pixels a quad shows the painting over; nil where each
+    /// lies between pixels.
+    package var extent: PixelSize?
 }
 
 extension TextureQuad {
+    /// The size of the painting where it lies on whole pixels.
+    var paintExtent: PixelSize? {
+        let whole = unclippedPaintDestination ?? dst
+        guard src.w <= 0, src.h <= 0, let pixels = whole.wholePixels else { return nil }
+        return PixelSize(width: UInt32(pixels.width), height: UInt32(pixels.height))
+    }
+
     /// The part of its painting that the quad shows on `output`, as fractions
     /// of the painting's size. Nil for all of it, which a quad that names its
     /// own source always takes.
@@ -756,6 +766,15 @@ extension PlanRect {
         RegionRect(
             x0: x.rounded(.down), y0: y.rounded(.down), x1: (x + w).rounded(.up),
             y1: (y + h).rounded(.up))
+    }
+
+    /// The pixels the rectangle covers exactly, but for float error; nil when
+    /// an edge lies inside one.
+    package var wholePixels: RegionRect? {
+        let edges = SIMD4(x, y, x + w, y + h)
+        let whole = edges.rounded(.toNearestOrAwayFromZero)
+        guard (whole - edges).max() < 0.01, (edges - whole).max() < 0.01 else { return nil }
+        return RegionRect(x0: whole.x, y0: whole.y, x1: whole.z, y1: whole.w)
     }
 }
 

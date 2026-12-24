@@ -103,9 +103,12 @@ final class RetainedPaint {
                     PaintContentHandle(raw: handle.raw))
             else { return -3 }
             guard quad.alpha > 0 else { continue }
-            let dst = quad.unclippedPaintDestination ?? quad.dst
+            let placement = PaintPlacement(
+                of: paint, over: quad.unclippedPaintDestination ?? quad.dst,
+                scale: target.fractionalScale)
             let matrix: [Float] = [
-                dst.w / paint.width, 0, dst.x, 0, dst.h / paint.height, dst.y, 0, 0, 1,
+                placement.scaleX, 0, placement.area.x, 0, placement.scaleY, placement.area.y,
+                0, 0, 1,
             ]
             unsafe canvas.save()
             if quad.unclippedPaintDestination != nil {
@@ -119,12 +122,12 @@ final class RetainedPaint {
             // Native hosts composite a finished paint texture. Group the
             // browser's direct draws so overlaps receive opacity only once.
             if quad.alpha < 1 {
-                unsafe canvas.saveLayerAlpha(Self.rect(quad.dst), quad.alpha)
+                unsafe canvas.saveLayerAlpha(Self.rect(placement.area), quad.alpha)
             }
             unsafe canvas.concat(matrix.span)
             unsafe PaintRasterizer.draw(
                 commands: paint.commands, payload: paint.payload, onto: canvas,
-                scaleX: 1, scaleY: 1,
+                scaleX: 1, scaleY: 1, edges: placement.edges,
                 resolveImage: { resolveImage($0, publication.lease?.images[$0]) },
                 resolveEffect: { self.resolve($0, in: store) })
             if quad.alpha < 1 { unsafe canvas.restore() }

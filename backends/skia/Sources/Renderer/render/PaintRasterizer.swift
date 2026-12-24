@@ -37,21 +37,33 @@ internal import FramePlanning
 
     /// Draw a whole command list, into a texture of its own or where it is
     /// shown. `alpha` fades each command, so it must be one for commands that
-    /// cover one another, and for text.
+    /// cover one another, and for text. `edges` moves what meets the painting's
+    /// far edges to those of its last whole pixels.
     static func draw(
         commands: [PaintCommand],
         payload: [UInt8],
         onto canvas: nucleus.skia.Canvas,
         scaleX sx: Float,
         scaleY sy: Float,
+        edges: PaintEdges? = nil,
         alpha: Float = 1,
         resolveImage: (UInt64) -> nucleus.skia.Image?,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
     ) {
         for var command in commands {
             command.alpha *= alpha
+            // A stroke is centered on its outline, so it meets no edge.
+            let edges = command.stroke ? nil : edges?.local(to: command.transform)
+            if let edges {
+                switch command.kind {
+                case .rect, .roundedRect, .image:
+                    command.w = max(edges.x(command.x + command.w) - command.x, 0)
+                    command.h = max(edges.y(command.y + command.h) - command.y, 0)
+                case .path, .clipPath, .textLayout, .save, .restore: break
+                }
+            }
             unsafe drawPaintCommand(
-                command, payload: payload, onto: canvas, scaleX: sx, scaleY: sy,
+                command, payload: payload, onto: canvas, scaleX: sx, scaleY: sy, edges: edges,
                 resolveImage: resolveImage, resolveEffect: resolveEffect)
         }
     }
@@ -62,6 +74,7 @@ internal import FramePlanning
         onto canvas: nucleus.skia.Canvas,
         scaleX sx: Float,
         scaleY sy: Float,
+        edges: PaintEdges.Local? = nil,
         resolveImage: (UInt64) -> nucleus.skia.Image?,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
     ) {
@@ -84,7 +97,7 @@ internal import FramePlanning
                 let path = decodePath(
                     command, payload: payload,
                     scaleX: command.transform == nil ? sx : 1,
-                    scaleY: command.transform == nil ? sy : 1)
+                    scaleY: command.transform == nil ? sy : 1, edges: edges)
             else { return }
             if let transform = command.transform {
                 let matrix = deviceMatrix(transform, scaleX: sx, scaleY: sy)
@@ -130,7 +143,7 @@ internal import FramePlanning
         case .path:
             unsafe drawPathCommand(
                 command, payload: payload, onto: canvas, paint: paint,
-                scaleX: deviceScaleX, scaleY: deviceScaleY,
+                scaleX: deviceScaleX, scaleY: deviceScaleY, edges: edges,
                 resolveEffect: resolveEffect)
         case .image:
             guard command.imageHandle != 0, let image = unsafe resolveImage(command.imageHandle)
@@ -196,13 +209,14 @@ internal import FramePlanning
         paint: nucleus.skia.Paint,
         scaleX sx: Float,
         scaleY sy: Float,
+        edges: PaintEdges.Local? = nil,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
     ) {
         guard
             let regions = PaintPayload.decode(
                 payload, offset: command.payloadOffset, length: command.payloadLength),
             let path = makeSkiaPath(
-                regions, evenOdd: command.evenOddFill, scaleX: sx, scaleY: sy)
+                regions, evenOdd: command.evenOddFill, scaleX: sx, scaleY: sy, edges: edges)
         else { return }
 
         guard
@@ -219,21 +233,23 @@ internal import FramePlanning
     /// Decode a command's payload into a Skia path, or nil if it does not
     /// decode. Shared by path draws and clips.
     static func decodePath(
-        _ command: PaintCommand, payload: [UInt8], scaleX sx: Float, scaleY sy: Float
+        _ command: PaintCommand, payload: [UInt8], scaleX sx: Float, scaleY sy: Float,
+        edges: PaintEdges.Local? = nil
     ) -> nucleus.skia.Path? {
         guard
             let regions = PaintPayload.decode(
                 payload, offset: command.payloadOffset, length: command.payloadLength)
         else { return nil }
         return makeSkiaPath(
-            regions, evenOdd: command.evenOddFill, scaleX: sx, scaleY: sy)
+            regions, evenOdd: command.evenOddFill, scaleX: sx, scaleY: sy, edges: edges)
     }
 
-    /// Scale authored points into raster space and build the path. Arc verbs
-    /// encode (origin, size, angles): the first four floats scale, the two
-    /// angles must not.
+    /// Scale authored points into raster space and build the path, moving
+    /// those on `edges`. Arc verbs encode (origin, size, angles): the first
+    /// four floats scale, the two angles must not.
     static func makeSkiaPath(
-        _ regions: PaintPayload.Regions, evenOdd: Bool, scaleX sx: Float, scaleY sy: Float
+        _ regions: PaintPayload.Regions, evenOdd: Bool, scaleX sx: Float, scaleY sy: Float,
+        edges: PaintEdges.Local? = nil
     ) -> nucleus.skia.Path? {
         var verbs: [UInt8] = []
         verbs.reserveCapacity(regions.verbs.count)
@@ -244,6 +260,12 @@ internal import FramePlanning
         for verb in regions.verbs {
             switch verb {
             case .arc:
+                if let edges {
+                    let x = points[cursor]
+                    let y = points[cursor + 1]
+                    points[cursor + 2] = edges.x(x + points[cursor + 2]) - x
+                    points[cursor + 3] = edges.y(y + points[cursor + 3]) - y
+                }
                 points[cursor] *= sx
                 points[cursor + 1] *= sy
                 points[cursor + 2] *= sx
@@ -251,6 +273,10 @@ internal import FramePlanning
             default:
                 var i = 0
                 while i < verb.floatCount {
+                    if let edges {
+                        points[cursor + i] = edges.x(points[cursor + i])
+                        points[cursor + i + 1] = edges.y(points[cursor + i + 1])
+                    }
                     points[cursor + i] *= sx
                     points[cursor + i + 1] *= sy
                     i += 2

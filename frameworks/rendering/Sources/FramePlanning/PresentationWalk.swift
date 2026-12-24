@@ -272,10 +272,21 @@ package enum PresentationWalk {
             return
         }
 
-        guard let dst = physicalRect(input, target) else { return }
+        guard var dst = physicalRect(input, target) else { return }
         // Paint without an explicit sample uses the entire backing. Keep
         // its mapping and corner mask fixed as the visible area changes.
-        let full = content.role == .paint ? planRectFromLogicalRect(target, input.layerRect) : dst
+        var full = dst
+        if content.role == .paint {
+            full = planRectFromLogicalRect(target, input.layerRect)
+            if input.aligned {
+                // Whole pixels, without the logical round trip's float error.
+                let whole = PlanRect(
+                    x: full.x.rounded(), y: full.y.rounded(), w: full.w.rounded(),
+                    h: full.h.rounded())
+                if dst == full { dst = whole }
+                full = whole
+            }
+        }
         plan.appendTextureQuad(
             TextureQuad(
                 layerId: input.layerId, role: content.role, texture: content.handle,

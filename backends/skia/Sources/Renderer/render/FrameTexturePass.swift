@@ -40,6 +40,8 @@ package protocol FrameResourceResolver: AnyObject {
     var paintings: [PaintContentHandle: Painting] = [:]
     /// The headroom images with a gain map draw at.
     var headroom: Float = 1
+    /// The output's pixels per logical unit.
+    var scale: Double = 1
 }
 
 /// Make and find what a composition samples, on the recorder that will draw
@@ -59,6 +61,7 @@ package protocol FrameResourceResolver: AnyObject {
     ) -> FrameResources {
         var resources = FrameResources()
         resources.headroom = target.headroom
+        resources.scale = target.fractionalScale
         var resolvedPaintImages: [UInt64: nucleus.skia.Image] = unsafe [:]
         var attemptedPaintImages: Set<UInt64> = []
         for index in composition.direct {
@@ -98,7 +101,7 @@ package protocol FrameResourceResolver: AnyObject {
                 imageDependencies.headroom = target.headroom
             }
             let production = request.production(
-                content: content, scale: Float(target.fractionalScale))
+                content: content, scale: target.fractionalScale)
             let parts = unsafe producer.producePaintCommands(
                 recorder: recorder, outputID: target.outputId,
                 production: production,

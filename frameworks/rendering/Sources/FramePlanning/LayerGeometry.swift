@@ -57,6 +57,8 @@ struct ParentFrame {
 /// sampled one buffer pixel per output pixel and an edge is never a blend of
 /// two. Everything a layer contains aligns relative to it, so offsets inside
 /// a window round from the same whole-pixel origin and adjoining parts meet.
+/// A painted layer has no buffer to match, so both its edges move to the
+/// nearest pixel instead (see `alignedSize`).
 /// A layer in motion keeps its exact geometry and lands aligned. Scrolled
 /// content stays aligned: its offset is whole pixels in every frame.
 struct PixelGrid {
@@ -74,6 +76,22 @@ struct PixelGrid {
     func alignedLength(_ length: Float) -> Float {
         guard length > 0, scale > 0 else { return length }
         return Float((Double(length) * scale).rounded() / scale)
+    }
+
+    /// The logical size of the pixels between the boundaries nearest the edges
+    /// of a rectangle at `x`, `y`: at least one pixel along each axis that has
+    /// a length. Two rectangles that share an edge share its boundary.
+    func alignedSize(_ size: Bounds, x: Float, y: Float) -> Bounds {
+        guard scale > 0 else { return size }
+        func length(_ length: Float, from start: Float, origin: Double) -> Float {
+            guard length > 0 else { return length }
+            let near = ((Double(start) - origin) * scale).rounded()
+            let far = ((Double(start) + Double(length) - origin) * scale).rounded()
+            return Float(max(far - near, 1) / scale)
+        }
+        return Bounds(
+            w: length(size.w, from: x, origin: originX),
+            h: length(size.h, from: y, origin: originY))
     }
 
     /// The logical x of the pixel boundary nearest `x`.

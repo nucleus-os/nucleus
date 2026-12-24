@@ -1,26 +1,43 @@
 package import NucleusGraphics
 package import RenderModel
 
-/// One immutable local visual produces a sampleable layer image. The output
-/// scale selects its pixel extent. Destination transforms only place the result.
+/// One immutable local visual produces a sampleable layer image, drawn at
+/// exactly the output's scale. Its pixels are those the painting is shown
+/// over, or the nearest where it lies between pixels or is stretched.
+/// Destination transforms only place the result.
 package struct PaintProduction {
     package let layerID: UInt64
     package let revision: UInt64
     package let content: PaintContentStore.Content
+    package let scale: Double
     package let width: Int32
     package let height: Int32
     package let localDamage: PaintDamage?
 
     package init(
         layerID: UInt64, revision: UInt64, content: PaintContentStore.Content,
-        scale: Float, localDamage: PaintDamage?
+        scale: Double, extent: PixelSize? = nil, localDamage: PaintDamage?
     ) {
         self.layerID = layerID
         self.revision = revision
         self.content = content
+        self.scale = scale
         self.localDamage = localDamage
-        width = Self.pixelExtent(content.width * scale)
-        height = Self.pixelExtent(content.height * scale)
+        func pixels(_ shown: UInt32?, _ length: Float) -> Int32 {
+            if let shown = shown.flatMap(Int32.init(exactly:)),
+                PaintPlacement.fits(shown, length, scale)
+            {
+                return max(shown, 1)
+            }
+            return Self.pixelExtent(Double(length) * scale)
+        }
+        width = pixels(extent?.width, content.width)
+        height = pixels(extent?.height, content.height)
+    }
+
+    /// What moves the painting's far edges to those of the texture.
+    package var edges: PaintEdges? {
+        PaintEdges(of: content, width: width, height: height, scale: scale)
     }
 
     /// A painting of more pixels than this is kept in tiles, so that showing or
@@ -70,19 +87,104 @@ package struct PaintProduction {
         return tiles
     }
 
-    private static func pixelExtent(_ value: Float) -> Int32 {
+    private static func pixelExtent(_ value: Double) -> Int32 {
         if !value.isFinite || value <= 1 { return 1 }
-        let rounded = value.rounded(.up)
-        if rounded >= Float(Int32.max) { return Int32.max }
-        return Int32(rounded)
+        return Int32(min(value.rounded(), Double(Int32.max)))
     }
 }
 
 extension FramePaintRequest {
-    package func production(content: PaintContentStore.Content, scale: Float) -> PaintProduction {
+    package func production(content: PaintContentStore.Content, scale: Double) -> PaintProduction {
         PaintProduction(
             layerID: layerID, revision: reference.handle.raw, content: content,
-            scale: scale, localDamage: localDamage)
+            scale: scale, extent: extent, localDamage: localDamage)
+    }
+}
+
+/// How a painting's commands reach the pixels of the place that shows it.
+///
+/// On whole pixels it is drawn at exactly the output's scale, so text and
+/// curves keep their proportions, and only what meets its far edges reaches
+/// the last pixel. Anywhere else, moving or resized, it is stretched to fit.
+package struct PaintPlacement: Equatable, Sendable {
+    /// Where the whole painting lies.
+    package let area: PlanRect
+    package let scaleX: Float
+    package let scaleY: Float
+    /// What moves the painting's far edges; nil where they lie on `area`'s.
+    package let edges: PaintEdges?
+
+    package init(of content: PaintContentStore.Content, over whole: PlanRect, scale: Double) {
+        if let pixels = whole.wholePixels,
+            Self.fits(pixels.width, content.width, scale),
+            Self.fits(pixels.height, content.height, scale)
+        {
+            area = PlanRect(
+                x: Float(pixels.x), y: Float(pixels.y), w: Float(pixels.width),
+                h: Float(pixels.height))
+            scaleX = Float(scale)
+            scaleY = Float(scale)
+            edges = PaintEdges(
+                of: content, width: pixels.width, height: pixels.height, scale: scale)
+        } else {
+            area = whole
+            scaleX = content.width > 0 ? whole.w / content.width : 1
+            scaleY = content.height > 0 ? whole.h / content.height : 1
+            edges = nil
+        }
+    }
+
+    /// Whether `pixels` are the whole pixels nearest the edges of `length` at
+    /// `scale`, and no stretching of it.
+    static func fits(_ pixels: Int32, _ length: Float, _ scale: Double) -> Bool {
+        scale > 0 && abs(Double(pixels) - Double(length) * scale) < 1
+    }
+}
+
+/// Moves what meets a painting's far edges to the edges of its last whole
+/// pixels, less than one away, so neighbors meet without a blended seam.
+package struct PaintEdges: Equatable, Sendable {
+    /// The painting's own size.
+    let size: SIMD2<Float>
+    /// The size, in its units, that its pixels hold.
+    let reach: SIMD2<Float>
+
+    /// Nil where the pixels hold exactly the painting.
+    package init?(
+        of content: PaintContentStore.Content, width: Int32, height: Int32, scale: Double
+    ) {
+        guard scale > 0 else { return nil }
+        size = SIMD2(content.width, content.height)
+        reach = SIMD2(Float(Double(width) / scale), Float(Double(height) / scale))
+        let moved = reach - size
+        if abs(moved.x) < Self.tolerance, abs(moved.y) < Self.tolerance { return nil }
+    }
+
+    private static let tolerance: Float = 1 / 256
+
+    /// The edges in the space of a command drawn through `transform`; nil
+    /// where that turns or mirrors it, so its sides are not the painting's.
+    package func local(to transform: PaintTransform?) -> Local? {
+        guard let transform else { return Local(from: size, to: reach) }
+        guard transform.b == 0, transform.c == 0, transform.a > 0, transform.d > 0 else {
+            return nil
+        }
+        let offset = SIMD2(transform.tx, transform.ty)
+        let scale = SIMD2(transform.a, transform.d)
+        return Local(from: (size - offset) / scale, to: (reach - offset) / scale)
+    }
+
+    package struct Local {
+        let from: SIMD2<Float>
+        let to: SIMD2<Float>
+
+        package func x(_ value: Float) -> Float {
+            abs(value - from.x) < PaintEdges.tolerance ? to.x : value
+        }
+
+        package func y(_ value: Float) -> Float {
+            abs(value - from.y) < PaintEdges.tolerance ? to.y : value
+        }
     }
 }
 

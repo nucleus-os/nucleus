@@ -3,6 +3,7 @@ import SkiaGraphiteBridge
 import NucleusGraphics
 import Testing
 
+@testable import FramePlanning
 @testable import Renderer
 
 private enum PaintFixtureResources {
@@ -141,6 +142,47 @@ private enum PaintFixtureResources {
     }
 
     // MARK: - Geometry
+
+    /// Five points at 1.5 are seven and a half pixels. What ends with the
+    /// painting covers its eighth; what ends before it is not moved.
+    @Test func whatMeetsThePaintingsFarEdgesCoversItsLastPixels() throws {
+        let white = Color(r: 1, g: 1, b: 1, a: 1)
+        let shift = PaintTransform(a: 1, b: 0, c: 0, d: 1, tx: 2, ty: 1)
+        let whole = PaintCommand(kind: .rect, x: 0, y: 0, w: 5, h: 5, color: white)
+        let shifted = PaintCommand(
+            kind: .rect, x: 0, y: 0, w: 3, h: 4, color: white, transform: shift)
+        var bytes: [UInt8] = []
+        let (verbs, points) = rectPath(0, 0, 3, 4)
+        var path = pathCommand(verbs: verbs, points: points, into: &bytes, transform: shift)
+        path.antialias = true
+        var clip = path
+        clip.kind = .clipPath
+        let short = PaintCommand(kind: .rect, x: 0, y: 0, w: 3, h: 3, color: white)
+        let edges = try #require(
+            PaintEdges(
+                of: .init(commands: [], width: 5, height: 5), width: 8, height: 8, scale: 1.5))
+
+        func draw(_ commands: [PaintCommand]) -> [UInt8] {
+            let surface = unsafe nucleus.skia.makeRasterSurface(8, 8)
+            var black = nucleus.skia.Color()
+            black.a = 1
+            unsafe surface.getCanvas().clear(black)
+            unsafe PaintRasterizer.draw(
+                commands: commands, payload: bytes, onto: surface.getCanvas(),
+                scaleX: 1.5, scaleY: 1.5, edges: edges,
+                resolveImage: { _ in nil }, resolveEffect: { _ in nil })
+            var pixels = [UInt8](repeating: 0, count: 8 * 8 * 4)
+            var span = pixels.mutableSpan
+            let read = unsafe surface.readPixelsRGBA(&span, 8 * 4)
+            #expect(read)
+            return pixels
+        }
+        for commands in [[whole], [shifted], [path], [clip, whole]] {
+            #expect(pixel(draw(commands), 7, 7, width: 8).0 == 255)
+        }
+        let blended = pixel(draw([short]), 4, 2, width: 8).0
+        #expect(blended > 100 && blended < 155)
+    }
 
     @Test func localizedReplayPreservesTransformedClipsAndDestinationBlends() {
         var bytes: [UInt8] = []
