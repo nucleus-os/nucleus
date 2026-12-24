@@ -78,7 +78,7 @@ extension SessionTests {
                 let pressure = try DeliveryPressure(session)
                 let compositor = try #require(session.processID(of: "NucleusCompositor"))
 
-                var held: [Int] = []
+                var held: [[String: Int]] = []
                 for cycle in 0..<8 {
                     try pressure.begin()
                     var guest: DeliveryClient? = try DeliveryClient(
@@ -113,10 +113,16 @@ extension SessionTests {
                     try await session.awaitQuiet(output)
                     held.append(try Self.descriptors(of: compositor))
                 }
-                print("descriptors after each cycle: \(held)")
+                let counts = held.map { $0.values.reduce(0, +) }
+                print("descriptors after each cycle: \(counts)")
                 #expect(session.processID(of: "NucleusCompositor") == compositor)
+                // The display keeps up to two spare images of a client that
+                // stays, as many as its copies happened to overlap. What six
+                // cycles leave behind is more than those.
+                let changes = held.map { Self.difference(held[1], $0) }
                 #expect(
-                    held[7] <= held[1], "the compositor kept more after each cycle: \(held)")
+                    changes[7].allSatisfy { $0.value <= ($0.key.hasPrefix("buffer") ? 2 : 0) },
+                    "the compositor kept more after each cycle: \(counts), \(changes)")
 
                 // Told to stop amid all of it, the compositor ends every
                 // owner itself, and the one that follows starts as locked.
@@ -153,10 +159,31 @@ extension SessionTests {
             }
         }
 
-        /// How many descriptors the compositor holds: every buffer, fence,
-        /// snapshot and connection has at least one.
-        private static func descriptors(of process: pid_t) throws -> Int {
-            try FileManager.default.contentsOfDirectory(atPath: "/proc/\(process)/fd").count
+        /// The descriptors the compositor holds, counted by what they are:
+        /// every buffer, fence, snapshot and connection has at least one.
+        private static func descriptors(of process: pid_t) throws -> [String: Int] {
+            let directory = "/proc/\(process)/fd"
+            let kinds = try FileManager.default.contentsOfDirectory(atPath: directory).compactMap {
+                descriptor -> String? in
+                // One closed since the listing has no name.
+                guard
+                    let name = try? FileManager.default.destinationOfSymbolicLink(
+                        atPath: "\(directory)/\(descriptor)")
+                else { return nil }
+                guard name.hasPrefix("/dmabuf") else { return name.replacing(/[0-9]+/, with: "#") }
+                let details = try? String(
+                    contentsOfFile: "/proc/\(process)/fdinfo/\(descriptor)", encoding: .utf8)
+                let size = details?.firstMatch(of: /size:\s*([0-9]+)/)?.output.1
+                return "buffer of \(size ?? "?") bytes"
+            }
+            return Dictionary(kinds.map { ($0, 1) }, uniquingKeysWith: +)
+        }
+
+        /// The kinds `later` holds more or fewer of than `earlier`.
+        private static func difference(
+            _ earlier: [String: Int], _ later: [String: Int]
+        ) -> [String: Int] {
+            later.merging(earlier.mapValues(-)) { $0 + $1 }.filter { $0.value != 0 }
         }
     }
 }

@@ -1,6 +1,6 @@
 # Wayland compositor residual qualification plan
 
-Status: active. Phase 1 is next.
+Status: active. Phase 1 is in progress.
 
 ## Invariant
 
@@ -31,6 +31,15 @@ owner and distinguish an unready buffer from delayed CPU service. Identify
 missing transitions and run the applicable fixtures with an outstanding
 commit, pending buffer release and active input. Record which assertions
 need a physical display. A missing observation is a coverage gap.
+
+Account for every test of the virtual session lane that fails only in some
+runs. Name what each waited for or held, and tell a defect of the compositor
+from one of the application or of the test. `CombinedLifecycleTests` holds a
+descriptor or two more after some runs: name them, and whether they go.
+
+Cover what applications use and no test does: key repeat, a layout switch
+and dead keys in an application, touch, pen and pinch, and a video that
+keeps the display awake.
 
 Gate: every remaining issue is represented by a reproducible behavioral test or
 a captured physical-hardware trace.

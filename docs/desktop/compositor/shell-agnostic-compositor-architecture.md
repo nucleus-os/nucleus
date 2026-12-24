@@ -107,6 +107,8 @@ at a refresh deadline. The shell cannot turn a timer into presentation
 feedback or a lock acknowledgement. See
 [presentation clocks](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
 for discard, multi-output feedback and variable refresh.
+A client's idle inhibitor counts while an output shows its window: not while the window is
+minimized, on a hidden workspace, behind a fullscreen window or behind the lock.
 Tearing control is not registered, and the color management
 plan registers the color-management family. Output power management lands
 with [idle stages](../shell/shell-lock-idle-and-session-plan.md#phase-4--idle-stages-and-inhibitors).

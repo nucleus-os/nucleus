@@ -41,7 +41,7 @@ extension WlCompositor {
 /// the frame loop a render server drives: author an output's scene, submit
 /// it, present it.
 @MainActor
-private final class FrameCallbackScene {
+final class FrameCallbackScene {
     static let leftOutput: UInt64 = 1
     static let rightOutput: UInt64 = 2
 
@@ -87,7 +87,7 @@ private final class FrameCallbackScene {
         _ = client.drainEvents()
     }
 
-    private func bind(_ builder: inout WireBuilder, _ interface: String, _ id: UInt32) throws {
+    func bind(_ builder: inout WireBuilder, _ interface: String, _ id: UInt32) throws {
         let global = try #require(globals.first { $0.interface == interface })
         builder.request(object: 2, opcode: WlRegistryRequestOpcode.bind) {
             $0.uint(global.name)

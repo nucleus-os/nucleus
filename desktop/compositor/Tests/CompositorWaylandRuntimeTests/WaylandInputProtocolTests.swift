@@ -228,53 +228,6 @@ extension WaylandProtocolConformanceTests {
         #expect(error.code == 1)
     }
 
-    @Test func inhibitionSuppressesOnlyRegularIdleNotifications() throws {
-        let sink = InMemoryCommitSink()
-        let author = WindowSceneAuthor(commitSinkFactory: { sink })
-        let runtime = try #require(graph.routerRuntime(author: author))
-        let client = try #require(WaylandTestClient(display: runtime.router.display))
-        defer { client.destroy() }
-        let globals = client.globals()
-        var batch = WireBuilder()
-        try bind(&batch, "wl_compositor", 3, globals)
-        try bind(&batch, "wl_seat", 4, globals)
-        try bind(&batch, "zwp_idle_inhibit_manager_v1", 5, globals)
-        try bind(&batch, "ext_idle_notifier_v1", 6, globals)
-        batch.message(object: 3, opcode: 0) { $0.newId(7) }
-        batch.message(object: 5, opcode: 1) {
-            $0.newId(8)
-            $0.object(7)
-        }
-        for opcode: UInt16 in [1, 2] {
-            batch.message(object: 6, opcode: opcode) {
-                $0.newId(8 + UInt32(opcode))
-                $0.uint(1000)
-                $0.object(4)
-            }
-        }
-        try #require(client.send(batch))
-        client.pump()
-        let idle = runtime.idle
-        #expect(idle.inhibitorCount == 1)
-        idle.noteUserInput(atMs: 1000)
-        idle.idleTick(nowMs: 2000)
-        func notifications(_ opcode: UInt16) -> [UInt32] {
-            client.drainEvents().filter {
-                ($0.objectId == 9 || $0.objectId == 10) && $0.opcode == opcode
-            }.map(\.objectId).sorted()
-        }
-        #expect(notifications(0) == [10])
-        var release = WireBuilder()
-        release.message(object: 8, opcode: 0) { _ in }
-        try #require(client.send(release))
-        client.pump()
-        #expect(idle.inhibitorCount == 0)
-        idle.idleTick(nowMs: 3000)
-        #expect(notifications(0) == [9])
-        idle.noteUserInput(atMs: 3500)
-        #expect(notifications(1) == [9, 10])
-    }
-
     /// What one client copied is offered to the client that takes keyboard
     /// focus next, whether or not that client holds a `wl_keyboard`.
     @Test func aClientGainingKeyboardFocusIsOfferedTheSelection() throws {

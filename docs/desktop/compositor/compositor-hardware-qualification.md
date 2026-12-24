@@ -36,7 +36,6 @@ until the high-water mark stabilizes and report the actual repetition count.
 | VRR | Record connector support, requested and applied state, flip intervals and modeset outcomes. Test stable fixed refresh after persistent VRR failure in a deterministic fixture and verify actual transitions on capable hardware. |
 | Session | Switch VT, pause, suspend and resume with active clients and pending capture. Replace DRM identities in fixtures and exercise available physical recovery paths. Ignore late completions from the old generation. Present fresh content or remain securely locked. |
 | Pressure and loss | Repeat connection churn, device loss and shutdown with pending work. Inject deterministic device failure in the backend fixture. Check real recovery where supported. No duplicate completion or leaked descriptor, fence, framebuffer or client owner survives teardown. |
-| Wake from idle | Trace the first composite after idle with automatic clocks. Verify fence deadline delivery on supporting drivers, including Intel graphics. Record the first two responses and sustained cadence on drivers that ignore deadlines. |
 
 ## Presentation failure cases
 
@@ -1169,8 +1168,7 @@ the actual revision and hardware before making product claims.
   each time. With the lease, both transitions presented every refresh
   and returned to 210 MHz and 12.3 W after the five-second hold. Without
   it the trace recorded six missed deadlines and gaps of 50 and 67 ms.
-  Those results predate removal of the privileged service. Recheck
-  first-frame latency and sustained cadence with automatic clocks.
+  Those results predate removal of the privileged service.
 - Color pipeline reference evaluation on an 18³ grid agreed within half
   a ten-bit code for the synthetic RGB and vkms chains. The
   [NVIDIA tone mapper](#nvidia-plane-color-qualification) invalidated

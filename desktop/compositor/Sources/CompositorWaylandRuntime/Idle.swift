@@ -1,7 +1,7 @@
 // Idle protocols on the router, owned by one IdleManager:
 //   - zwp_idle_inhibit_manager_v1: a client creates an inhibitor bound to a
-//     surface to keep the session awake while that surface is shown. The router
-//     tracks a live inhibitor count and gates regular idle notifications on it.
+//     surface to keep the session awake while that surface is shown. Regular
+//     idle notifications wait while any inhibitor's window shows.
 //   - ext_idle_notifier_v1: a client asks to be told when the seat has been idle
 //     for a timeout. The router owns the notification registry and the idled/
 //     resumed event delivery; the reactor's monotonic timer drives it (idleTick /
@@ -9,7 +9,7 @@
 //
 // The clock is parameterized (timestamps passed
 // in) so the mechanism is reactor-independent and directly testable. Regular
-// notifications are suppressed while any inhibitor is live; input-only
+// notifications are suppressed while inhibited; input-only
 // notifications (get_input_idle_notification, v2) ignore inhibitors.
 
 import WaylandServer
@@ -17,8 +17,7 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class IdleManager {
-    /// Number of live idle inhibitors. The compositor pauses idle while > 0.
-    private(set) var inhibitorCount = 0
+    private var inhibitors = WeakObjectList<IdleInhibitor>()
     /// Last user-input time (ms, monotonic). Notification deadlines are relative.
     private var lastInputMs: UInt64 = 0
     private var notifications = WeakObjectList<ExtIdleNotification>()
@@ -28,14 +27,17 @@ import WaylandServerDispatch
     /// Earliest deadline (ms) across notifications that can still fire, or nil if
     /// none are armed. Regular notifications are excluded while inhibited.
     var nextDeadlineMs: UInt64? {
-        var best: UInt64?
-        for n in notifications.liveValues() {
-            guard !n.idled else { continue }
-            if !n.inputOnly, inhibitorCount > 0 { continue }
-            let deadline = lastInputMs + UInt64(n.timeoutMs)
-            if best == nil || deadline < best! { best = deadline }
-        }
-        return best
+        armed().map { lastInputMs + UInt64($0.timeoutMs) }.min()
+    }
+
+    /// The notifications that may still fire. Asked every turn of the loop, so
+    /// what shows is looked up only when it decides something.
+    private func armed() -> [ExtIdleNotification] {
+        let waiting = notifications.liveValues().filter { !$0.idled }
+        guard waiting.contains(where: { !$0.inputOnly }),
+            inhibitors.liveValues().contains(where: \.isShown)
+        else { return waiting }
+        return waiting.filter(\.inputOnly)
     }
 
     /// Record user input at `atMs`: resume any idled notifications and reset the
@@ -51,20 +53,16 @@ import WaylandServerDispatch
     /// Advance the idle clock to `nowMs`: fire `idled` for notifications whose
     /// deadline has elapsed and that are not suppressed by an inhibitor.
     func idleTick(nowMs: UInt64) {
-        for n in notifications.liveValues() {
-            guard !n.idled else { continue }
-            if !n.inputOnly, inhibitorCount > 0 { continue }
-            if nowMs >= lastInputMs + UInt64(n.timeoutMs) { n.sendIdled() }
-        }
+        for n in armed() where nowMs >= lastInputMs + UInt64(n.timeoutMs) { n.sendIdled() }
     }
 
     // MARK: inhibitor bookkeeping
 
-    fileprivate func addInhibitor() {
-        inhibitorCount += 1
+    fileprivate func addInhibitor(_ inhibitor: IdleInhibitor) {
+        inhibitors.append(inhibitor)
     }
-    fileprivate func removeInhibitor() {
-        if inhibitorCount > 0 { inhibitorCount -= 1 }
+    fileprivate func removeInhibitor(_ inhibitor: IdleInhibitor) {
+        inhibitors.remove(inhibitor)
     }
     fileprivate func addNotification(_ n: ExtIdleNotification) {
         notifications.append(n)
@@ -112,8 +110,8 @@ extension IdleManager: ZwpIdleInhibitManagerV1Requests {
                 IdleInhibitor(
                     resource: handle, manager: self, surface: surface)
             },
-            installed: { _ in
-                self.addInhibitor()
+            installed: { inhibitor in
+                self.addInhibitor(inhibitor)
             })
     }
 }
@@ -135,8 +133,9 @@ extension IdleManager: ExtIdleNotifierV1Requests {
     }
 }
 
-/// zwp_idle_inhibitor_v1 owner (Rule 9). Contributes to the inhibitor count while
-/// alive; the surface association keeps the inhibition scoped to its owner.
+/// zwp_idle_inhibitor_v1 owner (Rule 9). It inhibits while an output shows its
+/// surface's window: not while that is minimized, on a hidden workspace,
+/// behind a fullscreen window or behind the lock.
 @MainActor
 final class IdleInhibitor {
     private let resource: WaylandResourceHandle<ZwpIdleInhibitorV1Server>
@@ -153,7 +152,12 @@ final class IdleInhibitor {
         self.surface = surface
     }
 
-    isolated deinit { manager?.removeInhibitor() }
+    var isShown: Bool {
+        guard let surface, let compositor = surface.compositor else { return false }
+        return !compositor.displaysShowing(surface).isEmpty
+    }
+
+    isolated deinit { manager?.removeInhibitor(self) }
 }
 
 /// ext_idle_notification_v1 owner (Rule 9). Sends idled/resumed (each guarded so
