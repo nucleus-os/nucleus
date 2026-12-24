@@ -887,6 +887,17 @@ The browser uses `wasm32-unknown-emscripten`. Keep the runtimes separate.
 The [headless Foundation client](#headless-foundation) exercises
 `NucleusFoundation`, a Nucleus product.
 
+The [SDK recipe](../../../collider/internal/websdk/sdk.go) builds Swift
+revision `85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f`. In those sources
+`SWIFT_ENABLE_EXPERIMENTAL_OBSERVATION` defaults to false. The recipe
+leaves it unset and the [browser link](../../../collider/internal/webapp/link.go)
+omits `swiftObservation`. Try that module on the single-threaded runtime
+first. Check the host's `ObservationMacros` plugin separately. In this
+revision the Observation lock and unlock paths for `arch(wasm32)` have
+empty bodies. Keep the pthread experiment separate until it has a safe
+implementation and a concurrent tracking test. Module detection alone
+must never enable shared observation across workers.
+
 Use a client outside the package with the same source on each target.
 Check import, compilation, final link and execution separately. Record
 the compiler, runtime, module selection and new browser imports. A probe
