@@ -129,6 +129,33 @@ is no version in this contract's sense. The
 [SDK candidate plan](sdk-candidate-consumption-plan.md) covers temporary
 consumption of CI results outside publication.
 
+### Development builds
+
+The verification workflow exposes an index for 14 days after joining
+tested platform packages. The CLI checks the GitHub attempt and artifact
+digest. On main it also verifies the signed verdict and product manifest.
+A PR package may come from that run's handoff. Its code is untrusted.
+The CLI needs GitHub Actions read access for artifact downloads.
+Set `GH_TOKEN` or `GITHUB_TOKEN` for the invocation. The CLI removes
+these variables before executing package code.
+
+Use `--sdk main`, a commit SHA, `pr:NUMBER`, `run:ID/ATTEMPT` or
+`file:PATH` with `nucleus doctor`, `build` or `run`. A PR requires
+`--trust-sdk run:ID/ATTEMPT` and a local archive requires
+`--trust-sdk sha256:DIGEST`. Review these inputs before executing them.
+`nucleus sdk use SELECTOR` stores an immutable selection outside the
+checkout. `nucleus sdk status --json` reports the SwiftPM pin, selected
+attempt and cached platforms. `nucleus sdk reset` clears this worktree.
+CI ignores local preferences. An explicit selection takes priority.
+
+Desktop staging supports one SwiftPM manifest with a direct dependency
+on the public SDK and files inside the package root. Keep external local
+dependencies, symlinks and versioned manifests out of the staged package.
+Use the original lockfile on Android and Web. A Web override needs a
+builder that verifies candidate archives. Missing evidence fails the build.
+
+### Published versions
+
 A version covers every platform unless its delivery is told to leave one
 out, which is for a platform no machine was there to test. Its release
 record and notes name the platform, why, and the newest version that carries

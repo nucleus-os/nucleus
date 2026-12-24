@@ -82,6 +82,10 @@ func Install(root string, pin Pin, descriptor []byte, asset string) (SDK, error)
 	if !validVersion(pin.Version) || !revision.MatchString(pin.Revision) {
 		return SDK{}, fmt.Errorf("invalid SDK pin")
 	}
+	return install(root, pin, descriptor, asset)
+}
+
+func install(root string, pin Pin, descriptor []byte, asset string) (SDK, error) {
 	var desc androidapp.Descriptor
 	if err := json.Unmarshal(descriptor, &desc); err != nil {
 		return SDK{}, err

@@ -13,6 +13,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
 	"github.com/nucleus-os/nucleus/collider/internal/winprovision"
 )
@@ -36,6 +38,9 @@ func WindowsTools(ctx context.Context, install bool) (winlayout.Layout, error) {
 // object. SwiftPM evaluates #if os(Windows) for its Linux manifest host.
 func windowsAsset(manifest string, pin Pin) (string, []string, error) {
 	_, section, ok := strings.Cut(manifest, "#elseif os(Windows)")
+	if !ok {
+		_, section, ok = strings.Cut(manifest, "#if os(Windows)")
+	}
 	section, _, _ = strings.Cut(section, "#else")
 	url := source + "/releases/download/" + pin.Version + "/NucleusWindows.xcframework.zip"
 	target := regexp.MustCompile(`\.binaryTarget\(name: "NucleusWindows", url: "([^"]+)", checksum: "([a-f0-9]{64})"\)`).FindStringSubmatch(section)
@@ -98,7 +103,11 @@ func BuildProton(ctx context.Context, project, requested string) (Desktop, error
 	if err != nil {
 		return Desktop{}, err
 	}
-	desc, err := run(ctx, project, "swift", "package", "--disable-automatic-resolution", "describe", "--type", "json")
+	c := selected(ctx)
+	if c != nil {
+		project = c.app
+	}
+	desc, err := swiftPM(ctx, project, "package", "describe", "--type", "json")
 	if err != nil {
 		return Desktop{}, err
 	}
@@ -121,27 +130,46 @@ func BuildProton(ctx context.Context, project, requested string) (Desktop, error
 	if err != nil {
 		return Desktop{}, err
 	}
-	git := cache.At(filepath.Join(root, "git"))
-	manifest, err := releaseDescriptor(ctx, project, pin, &git, "Package.swift")
+	var manifest []byte
+	var path string
+	if c != nil {
+		manifest, err = os.ReadFile(filepath.Join(c.dir, "package", "Package.swift"))
+		pin = c.pin
+	} else {
+		git := cache.At(filepath.Join(root, "git"))
+		manifest, err = releaseDescriptor(ctx, project, pin, &git, "Package.swift")
+	}
 	if err != nil {
 		return Desktop{}, err
 	}
-	sum, flags, err := windowsAsset(string(manifest), pin)
+	expected := pin
+	if c != nil {
+		expected.Version = sdklayout.VersionPlaceholder
+	}
+	sum, flags, err := windowsAsset(string(manifest), expected)
 	if err != nil {
 		return Desktop{}, err
 	}
-	url := source + "/releases/download/" + pin.Version + "/NucleusWindows.xcframework.zip"
-	asset, err := acquire.FetchIn(ctx, cache.At(filepath.Join(root, "downloads")), url, sum)
-	if err != nil {
-		return Desktop{}, err
+	if c != nil {
+		path = filepath.Join(c.dir, "NucleusWindows.xcframework.zip")
+		if got, err := sdkformat.SHA256File(path); err != nil || got != sum {
+			return Desktop{}, fmt.Errorf("Windows candidate checksum mismatch")
+		}
+	} else {
+		url := source + "/releases/download/" + pin.Version + "/NucleusWindows.xcframework.zip"
+		asset, err := acquire.FetchIn(ctx, cache.At(filepath.Join(root, "downloads")), url, sum)
+		if err != nil {
+			return Desktop{}, err
+		}
+		defer asset.Release()
+		path = asset.Path
 	}
-	defer asset.Release()
 	work, err := os.MkdirTemp("", "nucleus-windows-")
 	if err != nil {
 		return Desktop{}, err
 	}
 	defer os.RemoveAll(work)
-	if err := archive.Unzip(asset.Path, filepath.Join(work, "sdk")); err != nil {
+	if err := archive.Unzip(path, filepath.Join(work, "sdk")); err != nil {
 		return Desktop{}, err
 	}
 	slice := filepath.Join(work, "sdk", "NucleusWindows.xcframework", "windows-x86_64")

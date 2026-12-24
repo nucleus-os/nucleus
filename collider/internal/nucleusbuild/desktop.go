@@ -62,11 +62,17 @@ func executableProduct(description []byte, requested string) (string, error) {
 
 // BuildDesktop builds one product without changing the project's selection.
 func BuildDesktop(ctx context.Context, project, requested string) (Desktop, error) {
-	pin, err := Selection(project)
+	pin, err := Effective(ctx, project)
 	if err != nil {
 		return Desktop{}, err
 	}
-	description, err := run(ctx, project, "swift", "package", "--disable-automatic-resolution", "describe", "--type", "json")
+	if c := selected(ctx); c != nil {
+		if err := c.resolve(ctx, project); err != nil {
+			return Desktop{}, err
+		}
+		project = c.app
+	}
+	description, err := swiftPM(ctx, project, "package", "describe", "--type", "json")
 	if err != nil {
 		return Desktop{}, err
 	}
@@ -74,11 +80,11 @@ func BuildDesktop(ctx context.Context, project, requested string) (Desktop, erro
 	if err != nil {
 		return Desktop{}, err
 	}
-	args := []string{"build", "--disable-automatic-resolution", "--product", product}
-	if _, err := run(ctx, project, "swift", args...); err != nil {
+	args := []string{"--product", product}
+	if _, err := swiftPM(ctx, project, "build", args...); err != nil {
 		return Desktop{}, err
 	}
-	out, err := run(ctx, project, "swift", append(args, "--show-bin-path")...)
+	out, err := swiftPM(ctx, project, "build", append(args, "--show-bin-path")...)
 	if err != nil {
 		return Desktop{}, err
 	}

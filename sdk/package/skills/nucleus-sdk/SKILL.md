@@ -5,6 +5,15 @@ description: Build apps and games on the Nucleus SDK, including NucleusUI window
 
 # Nucleus SDK
 
+For temporary development builds, check that `nucleus --help` lists
+`--sdk`. Use `nucleus build --sdk main` for one build or
+`nucleus sdk use main` to pin that tested attempt for this worktree.
+Inspect it with `nucleus sdk status --json` and remove the override with
+`nucleus sdk reset`. CI requires an explicit selector. Leave
+`Package.swift` and `Package.resolved` on the published version.
+PR and local inputs can execute arbitrary code. Only authorize a reviewed
+run or file digest with `--trust-sdk` after obtaining user approval.
+
 The `nucleus-sdk` package exposes five cross-platform products and two
 Linux products. On Linux, use `NucleusDesktop` to own a desktop host and
 `NucleusSessionProtocol` to participate in a supervised session. An ordinary

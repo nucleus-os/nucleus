@@ -1,10 +1,8 @@
 # SDK candidate consumption
 
-Status: active. Phase 1 has a Linux substitution fixture and an
-attempt-scoped index. Hosted verification is open. The commands below
-are proposed.
-Applications currently consume published SDK pins. An open same-repository
-pull request can also receive a permanent [preview](swift-sdk-distribution.md#previews).
+Status: active. Discovery and CLI overrides are implemented. Local
+archive builds passed on Linux, Windows via Proton, Web and Android.
+Hosted main, PR and sample qualification remain open.
 
 ## Goal
 
@@ -22,16 +20,16 @@ uses the SDK repository. The [role execution plan](../collider/ci-role-execution
 can change runner placement and reproduction timing without changing how
 applications identify a candidate.
 
-## Proposed application workflow
+## Application workflow
 
 Run these commands in the application package.
 
 ```sh
 nucleus run --sdk main
 nucleus build --platform linux --sdk a70fe3636
-nucleus run --platform web --sdk pr:123
+nucleus run --platform web --sdk pr:123 --trust-sdk run:123456/1
 nucleus run --platform windows --proton --sdk main
-nucleus sdk use pr:123
+nucleus sdk use main
 nucleus sdk status --json
 nucleus doctor --platform android
 nucleus run --platform android --check

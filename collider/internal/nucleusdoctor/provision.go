@@ -29,6 +29,9 @@ type provisioner struct {
 func (p provisioner) downloads() cache.Store { return cache.At(filepath.Join(p.root, "downloads")) }
 
 func (p provisioner) sdk(project, store string) (nucleusbuild.SDK, error) {
+	if sdk, ok := nucleusbuild.CandidateSDK(p.ctx); ok {
+		return sdk, nil
+	}
 	if !filepath.IsAbs(store) {
 		return nucleusbuild.SDK{}, fmt.Errorf("NUCLEUS_ANDROID_SDKS must be absolute")
 	}

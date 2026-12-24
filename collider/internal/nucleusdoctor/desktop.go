@@ -20,7 +20,7 @@ func (report *Report) desktopProject(ctx context.Context, project string) {
 	} else {
 		report.add("swift", "6.4.4", "")
 	}
-	if pin, err := nucleusbuild.Selection(project); err != nil {
+	if pin, err := nucleusbuild.Effective(ctx, project); err != nil {
 		report.add("sdk", "", err.Error())
 	} else {
 		report.add("sdk", pin.Version, "")

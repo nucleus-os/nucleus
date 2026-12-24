@@ -246,6 +246,8 @@ if __name__ == "__main__":
     operation = parser.add_mutually_exclusive_group(required=True)
     operation.add_argument("--output", type=Path)
     operation.add_argument("--doctor", action="store_true")
+    parser.add_argument("--candidate-archive", type=Path)
+    parser.add_argument("--candidate-sha256")
     parser.add_argument("--sdk-version", required=True)
     parser.add_argument("--sdk-revision", required=True)
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/nucleus-web")
@@ -253,6 +255,12 @@ if __name__ == "__main__":
     options = parser.parse_args()
     require(sys.version_info >= (3, 12) and sys.platform == "linux" and os.uname().machine == "x86_64",
             "This browser SDK requires Python 3.12+ on Linux x86_64")
+    if options.candidate_archive or options.candidate_sha256:
+        require(options.candidate_archive and options.candidate_sha256,
+                "A candidate requires both its archive and checksum")
+        with options.candidate_archive.open("rb") as stream:
+            require(hashlib.file_digest(stream, "sha256").hexdigest() == options.candidate_sha256,
+                    "Candidate browser archive changed")
     options.cache = options.cache.resolve()
     if options.output:
         require(not options.output.exists(), "Choose a new output directory")

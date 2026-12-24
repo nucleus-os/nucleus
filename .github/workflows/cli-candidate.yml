@@ -48,7 +48,7 @@ jobs:
         env:
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
-          tools/collider --go-tool test ./cmd/nucleus ./cmd/nucleuspackage ./internal/nucleusbuild ./internal/nucleusdoctor ./internal/nucleusinstall ./internal/nucleusrun ./internal/winprovision
+          tools/collider --go-tool test ./cmd/nucleus ./cmd/nucleuspackage ./internal/nucleusbuild ./internal/nucleusdoctor ./internal/nucleusinstall ./internal/nucleusrun ./internal/sdkcandidate ./internal/winprovision
           tools/collider --go-tool run ./cmd/nucleuspackage -version "$VERSION"
           cd ".nucleus/cli/$VERSION"
           jq -e --arg sha "$GITHUB_SHA" '.revision == $sha' manifest.json

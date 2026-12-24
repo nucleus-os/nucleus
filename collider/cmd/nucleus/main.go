@@ -45,6 +45,9 @@ func main() {
 
 const usage = `Usage:
   nucleus --version [--json]
+  nucleus sdk use SELECTOR [--trust-sdk ID] [--json]
+  nucleus sdk status|reset [--json]
+  nucleus doctor|build|run --sdk main|SHA|pr:N|run:ID/ATTEMPT|file:PATH [--trust-sdk ID]
   nucleus install --manifest FILE --sha256 DIGEST [--json]
   nucleus update [--check] [--json]
   nucleus doctor [--platform linux|macos|windows] [--json]
@@ -301,6 +304,9 @@ func execute(args []string) error {
 	if len(args) > 0 && (args[0] == "install" || args[0] == "update") {
 		return manageCLI(ctx, args[0], args[1:])
 	}
+	if len(args) >= 2 && args[0] == "sdk" && args[1] != "install" {
+		return sdkCommand(ctx, args[1:])
+	}
 	if len(args) >= 2 && args[0] == "sdk" && args[1] == "install" {
 		if _, err := androidRoot(); err != nil {
 			return err
@@ -318,7 +324,11 @@ func execute(args []string) error {
 	if command == "build" || command == "run" {
 		flags.StringVar(&product, "product", "", "SwiftPM desktop executable product")
 	}
-	var output, webArchive string
+	var output, webArchive, selector, trust string
+	if command != "devices" {
+		flags.StringVar(&selector, "sdk", "", "SDK candidate selector")
+		flags.StringVar(&trust, "trust-sdk", "", "authorize one exact PR attempt or local digest")
+	}
 	if command == "build" {
 		flags.StringVar(&output, "output", "", "new directory for the Web site")
 	}
@@ -349,6 +359,15 @@ func execute(args []string) error {
 	}
 	if graphics != "" && (platform != "windows" || graphics != "vulkan" && graphics != "direct3d12") {
 		return fmt.Errorf("--graphics requires --platform windows and vulkan or direct3d12")
+	}
+	if command != "devices" {
+		var closeSDK func()
+		var err error
+		ctx, closeSDK, err = override(ctx, platform, selector, trust, webArchive, *proton)
+		if err != nil {
+			return err
+		}
+		defer closeSDK()
 	}
 	if platform == "linux" || platform == "macos" || platform == "windows" {
 		if flags.NArg() != 0 || output != "" || webArchive != "" || serial != "" || yes && !*proton || capture != "" && !check {

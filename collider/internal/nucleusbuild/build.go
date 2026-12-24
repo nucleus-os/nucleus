@@ -230,9 +230,21 @@ func Build(ctx context.Context, project string) (Result, error) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		return Result{}, fmt.Errorf("Android builds require Linux x86_64")
 	}
-	sdk, err := Resolve(project, os.Getenv("NUCLEUS_ANDROID_SDKS"))
-	if err != nil {
-		return Result{}, err
+	var err error
+	sdk, override := CandidateSDK(ctx)
+	if !override {
+		sdk, err = Resolve(project, os.Getenv("NUCLEUS_ANDROID_SDKS"))
+		if err != nil {
+			return Result{}, err
+		}
+	}
+	version := sdk.Version
+	if override {
+		pin, err := Selection(project)
+		if err != nil {
+			return Result{}, err
+		}
+		version = pin.Version
 	}
 	var c config
 	if err := read(filepath.Join(project, "Android/application.json"), &c); err != nil {
@@ -248,6 +260,9 @@ func Build(ctx context.Context, project string) (Result, error) {
 		}
 	}
 	dir := filepath.Join(project, ".build", "android")
+	if candidate := selected(ctx); candidate != nil {
+		dir = filepath.Join(candidate.root, "outputs")
+	}
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return Result{}, err
 	}
@@ -256,7 +271,7 @@ func Build(ctx context.Context, project string) (Result, error) {
 		return Result{}, err
 	}
 	defer os.RemoveAll(work)
-	if err := stageApp(ctx, project, work, c, sdk.Version); err != nil {
+	if err := stageApp(ctx, project, work, c, version); err != nil {
 		return Result{}, err
 	}
 	if err := compile(ctx, work, c, sdk, sdks, ndk); err != nil {

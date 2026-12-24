@@ -1,6 +1,7 @@
 package nucleusbuild
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -57,7 +58,18 @@ func webCommand(ctx context.Context, project, output, local string, install bool
 		git := cache.At(filepath.Join(root, "git"))
 		store = &git
 	}
-	data, err := releaseDescriptor(ctx, project, pin, store, "NucleusWeb.json")
+	var data []byte
+	c := selected(ctx)
+	if c != nil {
+		if local != "" {
+			return WebResult{}, fmt.Errorf("--archive conflicts with the SDK override")
+		}
+		local = filepath.Join(c.dir, "NucleusWeb-wasm32.tar.gz")
+		data, err = os.ReadFile(filepath.Join(c.dir, "package", "NucleusWeb.json"))
+		root = c.tools
+	} else {
+		data, err = releaseDescriptor(ctx, project, pin, store, "NucleusWeb.json")
+	}
 	if err != nil {
 		return WebResult{}, err
 	}
@@ -90,6 +102,10 @@ func webCommand(ctx context.Context, project, output, local string, install bool
 		return WebResult{}, err
 	}
 	args := []string{"-I", filepath.Join(sdk, "build.py"), "--cache", root, "--sdk-version", pin.Version, "--sdk-revision", pin.Revision}
+	if c != nil {
+		args = append(args, "--candidate-archive", local, "--candidate-sha256", desc.SHA256)
+		pin = c.pin
+	}
 	if output == "" {
 		args = append(args, "--doctor")
 		if !install {
@@ -102,6 +118,12 @@ func webCommand(ctx context.Context, project, output, local string, install bool
 		args = append(args, "--output", output)
 	}
 	cmd := exec.CommandContext(ctx, "python3", args...)
+	if c != nil {
+		help := exec.CommandContext(ctx, "python3", "-I", filepath.Join(sdk, "build.py"), "--help")
+		if out, err := help.Output(); err != nil || !bytes.Contains(out, []byte("--candidate-sha256")) {
+			return WebResult{}, fmt.Errorf("this Web builder cannot verify candidates, choose a newer SDK build")
+		}
+	}
 	if output == "" {
 		cmd.Dir = project
 		if log, err := cmd.CombinedOutput(); err != nil {
