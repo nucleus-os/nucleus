@@ -139,8 +139,8 @@ extension RouterRenderDriver {
             RenderLayerCopy(
                 contextID: layers.contextID, rootLayerID: layers.rootLayerID,
                 outputID: layers.outputID, logicalX: layers.x, logicalY: layers.y,
-                logicalWidth: layers.width, logicalHeight: layers.height,
-                width: layers.pixelWidth, height: layers.pixelHeight, destination: destination),
+                scale: layers.scale, width: layers.pixelWidth, height: layers.pixelHeight,
+                destination: destination),
             writeTo: shm
         ) { delivered in
             completion(delivered == nil ? nil : takenNs)
@@ -204,8 +204,10 @@ struct WindowCaptureLayers: Equatable {
     var height: Double
     var scale: Double
 
-    var pixelWidth: UInt32 { UInt32(max(1, (width * scale).rounded(.up))) }
-    var pixelHeight: UInt32 { UInt32(max(1, (height * scale).rounded(.up))) }
+    /// The size in pixels the display shows the window at: the nearest whole
+    /// ones, as the renderer aligns a layer at rest.
+    var pixelWidth: UInt32 { UInt32(max(1, (width * scale).rounded())) }
+    var pixelHeight: UInt32 { UInt32(max(1, (height * scale).rounded())) }
 }
 
 /// The cursor a capture last drew: the one it asked for, or the one a cursor

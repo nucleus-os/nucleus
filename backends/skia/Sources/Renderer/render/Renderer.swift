@@ -368,6 +368,9 @@ struct RenderResult {
             var paint = nucleus.skia.Paint()
             paint.alpha = quad.alpha
             paint.blend = blend(quad.blendMode)
+            // An application that only draws at whole scales is shrunk on a
+            // display between two of them, and any window is in an animation.
+            paint.averagesWhenShrunk = quad.role == .content
             let shown = quad.unclippedPaintDestination ?? quad.dst
             var destination = shown
             if quad.role == .paint, quad.src.w <= 0, quad.src.h <= 0 {

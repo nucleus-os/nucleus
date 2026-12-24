@@ -188,7 +188,9 @@ extension SessionTests {
             let configuration = """
                 {"config_version": 1,
                  "outputs": [{"name": "@CONNECTOR-1@", "scale": \(scale)}],
-                 "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                 "input": {"mouse": {
+                    "accel_profile": "flat",
+                    "accel_speed": \(TestSession.pixelPointerSpeed(at: scale))}}}
                 """
             try await TestSession.run(configuration: configuration) { session in
                 let kitty = try session.launch(
@@ -239,7 +241,9 @@ extension SessionTests {
             let configuration = """
                 {"config_version": 1,
                  "outputs": [{"name": "@CONNECTOR-1@", "scale": \(scale)}],
-                 "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                 "input": {"mouse": {
+                    "accel_profile": "flat",
+                    "accel_speed": \(TestSession.pixelPointerSpeed(at: scale))}}}
                 """
             try await TestSession.run(configuration: configuration) { session in
                 _ = try session.launch(

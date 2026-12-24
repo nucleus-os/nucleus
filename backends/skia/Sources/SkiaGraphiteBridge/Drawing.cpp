@@ -154,6 +154,79 @@ sk_sp<SkShader> imageShader(
     return shader->makeWithColorFilter(lightAlphaFilter());
 }
 
+/// The most source pixels one destination pixel averages along an axis is
+/// twice this: a tent this many pixels to each side.
+constexpr float kMaximumShrink = 4;
+
+/// Shrinks an image with a tent as wide as the shrink: each source pixel
+/// weighs by its distance from the destination pixel's center, so none is
+/// skipped. At no shrink the tent is linear filtering itself. A linear sample
+/// between two neighbours takes both at their weights, so a pair costs one.
+/// Samples clamp to the centers of `edges`' outermost pixels.
+const SkRuntimeEffect &shrinkEffect() {
+    static const sk_sp<SkRuntimeEffect> effect = [] {
+        auto result = SkRuntimeEffect::MakeForShader(SkString(R"(
+uniform shader image;
+uniform float4 edges;
+uniform float2 destination;
+uniform float2 source;
+uniform float2 ratio;
+uniform float2 reach;
+
+half4 main(float2 p) {
+    float2 center = source + (p - destination) * ratio;
+    float2 first = floor(center - reach + 0.5) + 0.5;
+    float4 sum = float4(0);
+    float total = 0;
+    for (int row = 0; row < 4; ++row) {
+        float y = first.y + 2 * float(row);
+        float2 down = max(1 - abs(float2(y, y + 1) - center.y) / reach.y, 0);
+        float height = down.x + down.y;
+        if (height > 0) {
+            float sampleY = y + down.y / height;
+            for (int column = 0; column < 4; ++column) {
+                float x = first.x + 2 * float(column);
+                float2 across = max(1 - abs(float2(x, x + 1) - center.x) / reach.x, 0);
+                float width = across.x + across.y;
+                if (width > 0) {
+                    float2 at = float2(x + across.y / width, sampleY);
+                    sum += float4(image.eval(clamp(at, edges.xy, edges.zw))) * (width * height);
+                    total += width * height;
+                }
+            }
+        }
+    }
+    return half4(sum / total);
+}
+)"));
+        SkASSERTF(result.effect, "shrink effect: %s", result.errorText.c_str());
+        return result.effect;
+    }();
+    return *effect;
+}
+
+/// A shader of `image`'s `src` shrunk onto `dst`, or null when it is not
+/// shrunk by more than a pixel along either axis.
+sk_sp<SkShader> shrunkImage(const SkImage &image, const SkRect &src, const SkRect &dst) {
+    if (src.isEmpty() || dst.isEmpty()) return nullptr;
+    if (src.width() - dst.width() <= 1 && src.height() - dst.height() <= 1) return nullptr;
+    sk_sp<SkShader> pixels = image.makeShader(
+        SkTileMode::kClamp, SkTileMode::kClamp, SkSamplingOptions(SkFilterMode::kLinear));
+    if (!pixels) return nullptr;
+    const float ratioX = src.width() / dst.width();
+    const float ratioY = src.height() / dst.height();
+    // A source narrower than a pixel has only its center to sample.
+    const float insetX = std::min(0.5f, src.width() / 2);
+    const float insetY = std::min(0.5f, src.height() / 2);
+    const float uniforms[] = {
+        src.left() + insetX, src.top() + insetY, src.right() - insetX, src.bottom() - insetY,
+        dst.left(), dst.top(), src.left(), src.top(), ratioX, ratioY,
+        SkTPin(ratioX, 1.0f, kMaximumShrink), SkTPin(ratioY, 1.0f, kMaximumShrink)};
+    SkRuntimeEffect::ChildPtr children[] = {SkRuntimeEffect::ChildPtr(std::move(pixels))};
+    return shrinkEffect().makeShader(
+        SkData::MakeWithCopy(uniforms, sizeof(uniforms)), SkSpan(children));
+}
+
 /// Lower a façade `Paint` to an `SkPaint`, attaching the saturation color matrix
 /// and Gaussian blur image filter when requested.
 SkPaint toSkPaint(Paint paint) {
@@ -771,8 +844,18 @@ void Canvas::drawImageRect(
         impl_->canvas->drawRect(dstRect, sk);
         return;
     }
-    if (src.width > 0 && src.height > 0) {
-        const SkRect srcRect = SkRect::MakeXYWH(src.x, src.y, src.width, src.height);
+    const bool cropped = src.width > 0 && src.height > 0;
+    const SkRect srcRect = cropped
+        ? SkRect::MakeXYWH(src.x, src.y, src.width, src.height)
+        : SkRect::Make(im->image->dimensions());
+    if (paint.averagesWhenShrunk) {
+        if (sk_sp<SkShader> shrunk = shrunkImage(*im->image, srcRect, dstRect)) {
+            sk.setShader(std::move(shrunk));
+            impl_->canvas->drawRect(dstRect, sk);
+            return;
+        }
+    }
+    if (cropped) {
         impl_->canvas->drawImageRect(
             im->image, srcRect, dstRect, sampling, &sk,
             SkCanvas::kStrict_SrcRectConstraint);

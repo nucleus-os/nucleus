@@ -169,20 +169,15 @@ extension RouterRenderDriver: ScreencopyDelegate {
                 params: params, sourceRegion: nil)
         }
 
-        // The protocol region is output-local logical geometry. Project its
-        // clipped intersection into the actual pixel extent once, then retain
-        // that exact source rectangle with the advertised frame parameters.
-        let logical = output.logicalRect
+        // The protocol region is output-local logical geometry. Find its
+        // pixels once, then retain that exact source rectangle with the
+        // advertised frame parameters.
+        let scale = output.state.fractionalScale
         guard
             let projectedX = Self.projectCaptureAxis(
-                origin: region.x,
-                length: region.width,
-                logicalExtent: logical.width,
-                pixelExtent: params.width),
+                origin: region.x, length: region.width, scale: scale, pixelExtent: params.width),
             let projectedY = Self.projectCaptureAxis(
-                origin: region.y,
-                length: region.height,
-                logicalExtent: logical.height,
+                origin: region.y, length: region.height, scale: scale,
                 pixelExtent: params.height)
         else { return nil }
         let sourceRegion = WlRect(
@@ -200,34 +195,22 @@ extension RouterRenderDriver: ScreencopyDelegate {
             sourceRegion: sourceRegion)
     }
 
+    /// The pixels between the boundaries nearest a region's edges along one
+    /// axis, as the renderer places a layer at rest, so a region over a
+    /// window's frame has the window's pixels. At least one pixel; nil when
+    /// the region misses the output's `pixelExtent`.
     static func projectCaptureAxis(
-        origin: Int32,
-        length: Int32,
-        logicalExtent: Int32,
-        pixelExtent: UInt32
+        origin: Int32, length: Int32, scale: Double, pixelExtent: UInt32
     ) -> (origin: Int32, length: Int32)? {
-        guard length > 0,
-            logicalExtent > 0,
+        guard length > 0, scale > 0, pixelExtent > 0,
             let pixelExtent = Int32(exactly: pixelExtent)
         else { return nil }
-        let requestedStart = Int64(origin)
-        let requestedEnd = requestedStart + Int64(length)
-        let logicalExtent64 = Int64(logicalExtent)
-        let clippedStart = min(max(0, requestedStart), logicalExtent64)
-        let clippedEnd = min(max(0, requestedEnd), logicalExtent64)
-        guard clippedEnd > clippedStart else { return nil }
-
-        let pixelExtent64 = Int64(pixelExtent)
-        let startProduct = clippedStart * pixelExtent64
-        let endProduct = clippedEnd * pixelExtent64
-        let pixelStart = startProduct / logicalExtent64
-        var pixelEnd = endProduct / logicalExtent64
-        if endProduct % logicalExtent64 != 0 { pixelEnd += 1 }
-        guard pixelEnd > pixelStart,
-            let projectedStart = Int32(exactly: pixelStart),
-            let projectedLength = Int32(exactly: pixelEnd - pixelStart)
-        else { return nil }
-        return (projectedStart, projectedLength)
+        let first = Double(origin) * scale
+        let last = (Double(origin) + Double(length)) * scale
+        guard last > 0, first < Double(pixelExtent) else { return nil }
+        let start = min(Int32(max(first.rounded(), 0)), pixelExtent - 1)
+        let end = Int32(min(last.rounded(), Double(pixelExtent)))
+        return (start, max(end - start, 1))
     }
 
     func screencopyCapture(

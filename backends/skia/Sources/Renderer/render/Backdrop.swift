@@ -37,12 +37,6 @@ enum Backdrop {
         return out
     }
 
-    /// Gaussian sigma approximating the kawase blur pyramid: the per-pass
-    /// offset scaled by the pass count.
-    static func blurSigma(_ spec: ExecSpec) -> Float {
-        max(0, spec.offset) * Float(max(1, Int(spec.passes)))
-    }
-
     /// The chroma-preserving foreground-vibrancy SkSL: blend the sampled backdrop
     /// toward its luminance by `strength`, preserving alpha.
     static let vibrancySksl = """
@@ -134,7 +128,7 @@ enum Backdrop {
         unsafe clip(to: spec.shape, on: canvas)
 
         var blurPaint = nucleus.skia.Paint()
-        blurPaint.blurSigma = blurSigma(spec)
+        blurPaint.blurSigma = spec.materialSigma
         blurPaint.saturation = spec.saturation
         blurPaint.alpha = spec.alpha
         // Sample the same region of the source and composite it back blurred.

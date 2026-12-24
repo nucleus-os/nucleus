@@ -359,6 +359,7 @@ package enum PresentationWalk {
                 tintRgba: tintComponents(attachment.tint, &plan),
                 tintBlend: attachment.tint.a,
                 alpha: input.layer.effectiveMaterialOpacity() * input.combinedOpacity,
+                materialSigma: ExecSpec.materialSigmaPoints * s,
                 foregroundVariant: attachment.appearance == .dark ? .dark : .light))
     }
 
@@ -398,7 +399,8 @@ package enum PresentationWalk {
                     region: physical,
                     shape: .rect((physical.x, physical.y, physical.w, physical.h)),
                     mask: .none,
-                    alpha: input.combinedOpacity))
+                    alpha: input.combinedOpacity,
+                    materialSigma: ExecSpec.materialSigmaPoints * Float(scale)))
         }
     }
 

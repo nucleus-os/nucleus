@@ -99,8 +99,7 @@ struct DrawingHasher {
             }
             combine(spec.tintRgba)
             combine(
-                spec.tintBlend, spec.alpha, spec.offset, spec.saturation, spec.noise,
-                Float(spec.passes))
+                spec.tintBlend, spec.alpha, spec.materialSigma, spec.saturation, spec.noise)
             combine(spec.solidFallbackRgba)
             combine(UInt64(spec.foregroundVariant.rawValue))
         }

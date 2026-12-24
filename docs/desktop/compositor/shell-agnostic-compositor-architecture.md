@@ -369,6 +369,17 @@ BACKGROUND surface a shell client provides (Noctalia / swaybg / `nucleus-shell`)
 beneath windows. With no such surface present the compositor shows a solid backdrop (an opaque
 per-frame clear), never a compositor-owned wallpaper.
 
+## The same desktop at every scale
+
+- **Distances are points.** Pointer motion and a material's blur cover the same points on
+  every output. The renderer multiplies a blur by the output's scale.
+- **Captures are the output's own pixels.** A region's or a window's edges are the pixel
+  boundaries nearest them at the output's exact scale, so a region matches the same part of
+  the whole.
+- **Shrunk content is averaged.** A client drawn for a larger scale than its output's, or
+  shrunk by an animation, is averaged over every source pixel, up to four to one, so fine
+  lines and text do not beat. Content at its output's scale is copied pixel for pixel.
+
 ## Protocol ownership
 
 The model-and-projection architecture is shipped: `CompositorServer` is the one model;

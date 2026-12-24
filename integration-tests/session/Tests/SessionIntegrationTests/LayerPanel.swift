@@ -177,8 +177,10 @@ final class LayerPanel {
     }
 
     /// The first output as a screenshot tool copies it, with or without the
-    /// cursor.
-    func screenshot(withCursor: Bool) throws -> TestCapture {
+    /// cursor: all of it, or a region in points.
+    func screenshot(
+        withCursor: Bool, region: (x: Int, y: Int, width: Int, height: Int)? = nil
+    ) throws -> TestCapture {
         let (output, manager, frame) = (next, next + 1, next + 2)
         next += 3
         copy = Copy(frame: frame)
@@ -186,10 +188,16 @@ final class LayerPanel {
         try bind("wl_output", as: output, in: &ask)
         // The first version names one shared-memory format and no more.
         try bind("zwlr_screencopy_manager_v1", as: manager, version: 1, in: &ask)
-        ask.message(object: manager, opcode: 0) {
+        ask.message(object: manager, opcode: region == nil ? 0 : 1) {
             $0.newId(frame)
             $0.int(withCursor ? 1 : 0)
             $0.object(output)
+            if let region {
+                $0.int(Int32(region.x))
+                $0.int(Int32(region.y))
+                $0.int(Int32(region.width))
+                $0.int(Int32(region.height))
+            }
         }
         try send(ask)
         try serve { copy?.format != nil }

@@ -121,8 +121,7 @@ final class SeatInput {
     private func deliver(_ record: AcquiredInput) -> Bool {
         let snapshot = routing.currentSnapshot()
         let batch = InputEventNormalize.interpret(
-            record, snapshot: snapshot, scale: routing.scale(at: snapshot),
-            touchSpace: routing.touchSpace())
+            record, snapshot: snapshot, touchSpace: routing.touchSpace())
         for wire in batch.records {
             guard routing.dispatchHID(wire) else { return false }
         }

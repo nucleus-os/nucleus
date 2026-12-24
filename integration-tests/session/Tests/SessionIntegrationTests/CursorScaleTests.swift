@@ -71,7 +71,9 @@ extension SessionTests {
                 {"config_version": 1,
                  "outputs": [\(outputs.joined(separator: ", "))],
                  "shell": {"cursor_theme": "\(theme?.name ?? "default")"},
-                 "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                 "input": {"mouse": {
+                    "accel_profile": "flat",
+                    "accel_speed": \(TestSession.pixelPointerSpeed(at: scales[0]))}}}
                 """
         }
 
@@ -89,6 +91,7 @@ extension SessionTests {
             return Square(x: x - side / 3, y: y - side / 6, side: side, color: theme.color(side))
         }
 
+        /// Move the pointer to a pixel of the first display.
         private static func point(_ session: TestSession, x: Int, y: Int) {
             session.pointer.move(dx: -20_000, dy: -20_000)
             session.pointer.move(dx: Int32(x), dy: Int32(y))
@@ -176,6 +179,23 @@ extension SessionTests {
                 let left = Self.difference(without, below, with: nothing)
                 #expect(left == nil, "a screenshot without the cursor")
 
+                // Regions of the screen are its own pixels, between the
+                // boundaries nearest their edges.
+                for (x, y, width, height) in [(3, 5, 101, 67), (101, 67, 57, 33), (11, 301, 3, 1)] {
+                    let part = try panel.screenshot(
+                        withCursor: false, region: (x, y, width, height))
+                    func pixel(_ point: Int) -> Int { Int((Double(point) * scale).rounded()) }
+                    let size = (pixel(x + width) - pixel(x), pixel(y + height) - pixel(y))
+                    try #require((part.width, part.height) == size, "\(part.width)x\(part.height)")
+                    let differs = (0..<part.height).contains { row in
+                        (0..<part.width).contains { column in
+                            part.color(x: column, y: row)
+                                != without.color(x: pixel(x) + column, y: pixel(y) + row)
+                        }
+                    }
+                    #expect(!differs, "a screenshot of \(width)x\(height) at \(x), \(y)")
+                }
+
                 // A client's own, drawn at two pixels to a point.
                 try panel.takePointer()
                 let over = (x: 60, y: below.height - 60)
@@ -212,6 +232,21 @@ extension SessionTests {
                 try #require(left.x == 0 && left.y == 0 && right.y == 0)
                 let width = try session.capture(left.id, source: .composited).width
                 try #require(Int(right.x) == width)
+
+                // A hundred points past the seam, however many pixels each
+                // display has to a point: the same motion goes as far on both.
+                Self.point(session, x: width - 100, y: 200)
+                try await Self.expectShown(
+                    Self.themed(Self.first, scale: 1, x: width - 100, y: 200), on: left.id,
+                    in: session, "before the seam")
+                for _ in 0..<2 { session.pointer.move(dx: 100, dy: 0) }
+                try await Self.expectShown(
+                    Self.themed(Self.first, scale: 1.5, x: 150, y: 300), on: right.id,
+                    in: session, "past the seam")
+                session.pointer.move(dx: 100, dy: 0)
+                try await Self.expectShown(
+                    Self.themed(Self.first, scale: 1.5, x: 300, y: 300), on: right.id,
+                    in: session, "further past the seam")
 
                 // Three points short of the seam, where the tip is on the left
                 // display and most of the cursor on the right.

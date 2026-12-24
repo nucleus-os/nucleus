@@ -22,9 +22,6 @@ extension InputDispatch: InputRouting {
     func handle(_ event: NormalizedTabletEvent) { graph.tablet.handle(event) }
     func removeDevice(_ id: TabletDeviceID) { graph.tablet.removeDevice(id) }
     func cancelTablets() { graph.tablet.cancelAll() }
-    func scale(at snapshot: InputStreamSnapshot) -> Double {
-        server.displayFractionalScaleAt(x: snapshot.cursorX, y: snapshot.cursorY)
-    }
     func touchSpace() -> TouchCoordinateSpace? {
         server.layout.displays.first.map {
             TouchCoordinateSpace(

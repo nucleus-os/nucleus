@@ -894,6 +894,13 @@ package final class TestSession {
         return try await body()
     }
 
+    /// The `accel_speed` at which, under the flat profile, a unit of the
+    /// test's pointer moves one pixel of a display at `scale`. At zero a unit
+    /// is a point. The hair over keeps rounding inside the pixel aimed at.
+    package nonisolated static func pixelPointerSpeed(at scale: Double) -> Double {
+        1 / scale - 1 + 1e-9
+    }
+
     /// Capture `output` from `source`.
     package func capture(
         _ output: OutputID, source: ControlCaptureSource = .writeback

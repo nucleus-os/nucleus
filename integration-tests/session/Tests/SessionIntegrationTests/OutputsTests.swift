@@ -137,7 +137,7 @@ extension SessionTests {
                     $0.title == "outputs-cross" && !$0.animating
                 }
                 #expect(window.output == first.id)
-                try await Self.drag(window, onto: second, in: session, startScale: first.scale)
+                try await Self.drag(window, onto: second, in: session)
             }
         }
 
@@ -431,19 +431,14 @@ extension SessionTests {
         }
 
         /// Drag `window` by its titlebar to the right until it lies wholly on
-        /// `output`, and wait for it to rest. The pointer moves by device
-        /// units over the scale of the output it is on, `startScale` where
-        /// the drag starts, so the drag watches the window rather than
-        /// counting units.
+        /// `output`, and wait for it to rest. The drag watches the window
+        /// rather than counting the pointer's motion.
         private static func drag(
-            _ window: ControlWindow, onto output: ControlOutput, in session: TestSession,
-            startScale: Double = 1
+            _ window: ControlWindow, onto output: ControlOutput, in session: TestSession
         ) async throws {
             let grab = (x: window.frame.x + window.frame.width / 2, y: window.frame.y + 14)
             session.pointer.move(dx: -10_000, dy: -10_000)
-            session.pointer.move(
-                dx: Int32((grab.x * startScale).rounded()),
-                dy: Int32((grab.y * startScale).rounded()))
+            session.pointer.move(dx: Int32(grab.x.rounded()), dy: Int32(grab.y.rounded()))
             try await Task.sleep(for: .milliseconds(30))
             session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
             let target = Double(output.x) + 40

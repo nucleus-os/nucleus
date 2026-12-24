@@ -197,8 +197,10 @@ import Testing
             return
         }
         // What SDR applications declare: a display's own primaries and gamma,
-        // as the compositor prefers, a plain gamma, and linear light.
+        // as the compositor prefers, a plain gamma, and linear light; and what
+        // one that declares nothing has.
         let spaces: [SurfaceColorSpace] = [
+            .parametric(primaries: .sRGB, transfer: .curve(.sRGB)),
             .parametric(
                 primaries: DisplayPrimaries(
                     red: Chromaticity(x: 0.6748, y: 0.3223),
@@ -223,16 +225,22 @@ import Testing
                     wakeSink: RendererTestWakeSink()),
                 "could not create the frame driver")
             defer { driver.shutdown() }
-            let pixels = [UInt8](repeating: 128, count: 16 * 16 * 4)
-            let buffer = unsafe driver.recorder.makeTextureImage(
-                nucleus.skia.makeRasterImageRGBA(16, 16, pixels.span))
-            for (index, space) in spaces.enumerated() {
-                let skia = try requireValue(space.skiaColorSpace(), "\(space) has no Skia space")
+            // Buffers smaller and larger than their surfaces, with an alpha
+            // channel and without.
+            let buffers: [(side: Int32, alpha: nucleus.skia.ImageAlpha)] = [
+                (16, .premultiplied), (16, .ignored), (96, .premultiplied), (96, .ignored),
+            ]
+            var serial: UInt64 = 0
+            for (space, (side, alpha)) in spaces.flatMap({ space in buffers.map { (space, $0) } }) {
+                let pixels = [UInt8](repeating: 128, count: Int(side * side) * 4)
+                let buffer = unsafe driver.recorder.makeTextureImage(
+                    nucleus.skia.makeRasterImageRGBA(side, side, pixels.span))
                 let resolver = TestFrameResourceResolver()
+                let skia = try requireValue(space.skiaColorSpace(), "\(space) has no Skia space")
                 unsafe resolver.textures[
                     PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: 5))] =
-                    buffer.withColorSpace(skia)
-                let serial = UInt64(index + 1)
+                    buffer.withColorSpace(skia).withAlpha(alpha)
+                serial += 1
                 let before = unsafe context.onDemandPipelineCount()
                 let snapshot = publication.publish(&tree, revision: serial)
                 let planned = driver.prepare(
@@ -254,7 +262,8 @@ import Testing
                 let labels = unsafe context.takeOnDemandPipelineLabels().map(Self.text)
                 #expect(
                     compiled == 0,
-                    "a buffer in \(space) compiled \(compiled):\n\(labels.joined(separator: "\n"))")
+                    "a buffer \(side) wide in \(space) compiled \(compiled):\n\(labels.joined(separator: "\n"))"
+                )
             }
         }
     }

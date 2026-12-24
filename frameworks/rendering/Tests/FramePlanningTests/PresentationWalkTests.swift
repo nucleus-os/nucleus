@@ -187,6 +187,8 @@ import Testing
             return nil
         }.first
         #expect(backdrop?.groupId == 1, "walk-backdrop-group")
+        #expect(
+            backdrop?.materialSigma == ExecSpec.materialSigmaPoints * 2, "walk-backdrop-sigma")
 
         // Content: four textured quads (external + paint + hosted external +
         // nested hosted paint); the pure container emits nothing and the shadow

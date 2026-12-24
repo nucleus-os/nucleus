@@ -156,14 +156,14 @@ private let motion = AcquiredInputEvent.motion(
 }
 
 @Suite struct InputInterpretationTests {
-    @Test func dividesMotionByTheOutputScale() {
+    @Test func movesThePointerByPoints() {
         let snapshot = InputStreamSnapshot(cursorX: 100, cursorY: 50)
         let batch = InputEventNormalize.interpret(
             record(mouse, .motion(dx: 4, dy: -2, unacceleratedDx: 2, unacceleratedDy: -1)),
-            snapshot: snapshot, scale: 2)
-        #expect(batch.records.map(\.x) == [102])
-        #expect(batch.records.map(\.y) == [49])
-        #expect(batch.records.map(\.data2) == [Double(1).bitPattern])
+            snapshot: snapshot)
+        #expect(batch.records.map(\.x) == [104])
+        #expect(batch.records.map(\.y) == [48])
+        #expect(batch.records.map(\.data2) == [Double(2).bitPattern])
         #expect(batch.needsPointerFrame)
     }
 
@@ -171,13 +171,13 @@ private let motion = AcquiredInputEvent.motion(
         let space = TouchCoordinateSpace(x: 1_920, y: 0, width: 1_000, height: 500)
         let batch = InputEventNormalize.interpret(
             record(InputDeviceID(rawValue: 9), .touchDown(slot: 3, x: 0.25, y: 0.5)),
-            snapshot: InputStreamSnapshot(), scale: 1, touchSpace: space)
+            snapshot: InputStreamSnapshot(), touchSpace: space)
         #expect(batch.records.map(\.x) == [2_170])
         #expect(batch.records.map(\.y) == [250])
         #expect(batch.records.map(\.data0) == [3])
         let unplaced = InputEventNormalize.interpret(
             record(InputDeviceID(rawValue: 9), .touchDown(slot: 3, x: 0.25, y: 0.5)),
-            snapshot: InputStreamSnapshot(), scale: 1)
+            snapshot: InputStreamSnapshot())
         #expect(unplaced.records.isEmpty)
     }
 
@@ -187,7 +187,7 @@ private let motion = AcquiredInputEvent.motion(
             vertical: ScrollAxisSample(value: 0, value120: 0),
             horizontal: ScrollAxisSample(value: 15, value120: 120))
         let batch = InputEventNormalize.interpret(
-            record(mouse, .scroll(sample)), snapshot: InputStreamSnapshot(), scale: 1)
+            record(mouse, .scroll(sample)), snapshot: InputStreamSnapshot())
         #expect(batch.records.map(\.data2) == [1])
         #expect(batch.needsPointerFrame)
     }
@@ -248,7 +248,6 @@ private final class RecordingRouting: InputRouting {
     func publishKeymap() {}
     func updateKeyboardRepeat(_ keyboard: KeyboardConfig) {}
     func currentSnapshot() -> InputStreamSnapshot { InputStreamSnapshot() }
-    func scale(at snapshot: InputStreamSnapshot) -> Double { 1 }
     func touchSpace() -> TouchCoordinateSpace? { nil }
     func tabletCoordinateSpace() -> TabletCoordinateSpace? { nil }
     func dispatch(_ gesture: NormalizedGestureEvent) {}

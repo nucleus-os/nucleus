@@ -227,6 +227,32 @@ import Darwin
         }
         _ = unsafe recorder.snapRecording()
         unsafe withExtendedLifetime(surfaces) {}
+
+        // Shrunk client content. The averaging shader samples its image many
+        // times, so Graphite keys it by each step of the conversion, one fewer
+        // from linear light, and by whether the buffer has an alpha channel.
+        let shrunk = shrunkOps()
+        let linear = SurfaceColorSpace.parametric(
+            primaries: .bt2020, transfer: .curve(.linear)
+        ).skiaColorSpace()
+        var shrinking = unsafe images + tagged
+        if let linear, let image = unsafe images.last {
+            unsafe shrinking.append(image.withColorSpace(linear))
+        }
+        for unsafe image in unsafe shrinking {
+            let accumulator = unsafe recorder.makeOffscreenSurface(width, height, range)
+            let noAlpha = unsafe recorder.makeOffscreenSurface(width, height, range)
+            guard unsafe accumulator.isValid(), unsafe noAlpha.isValid() else { return }
+            let opaque = unsafe image.withAlpha(.ignored)
+            _ = unsafe FramePlanRenderer.composite(
+                ops: shrunk, onto: accumulator, resolveTexture: { _ in unsafe image },
+                resolveShadow: { _ in nil })
+            _ = unsafe FramePlanRenderer.composite(
+                ops: shrunk, onto: noAlpha, resolveTexture: { _ in unsafe opaque },
+                resolveShadow: { _ in nil })
+            _ = unsafe recorder.snapRecording()
+            unsafe withExtendedLifetime((accumulator, noAlpha)) {}
+        }
     }
 
     /// A declared color space for the conversion every SDR client surface
@@ -270,26 +296,55 @@ import Darwin
         return unsafe images
     }
 
+    /// Masks inside, equal to, around, and crossing the content: Graphite
+    /// draws the rounded rect itself, drops the clip, or clips analytically.
+    private static let masks: [RRectMask?] = [
+        nil,
+        RRectMask(rect: PlanRect(x: 12, y: 12, w: 40, h: 40), radii: (10, 10, 10, 10)),
+        RRectMask(rect: PlanRect(x: 8, y: 8, w: 48, h: 48), radii: (10, 10, 10, 10)),
+        RRectMask(rect: PlanRect(x: 4, y: 4, w: 56, h: 56), radii: (10, 10, 10, 10)),
+        RRectMask(rect: PlanRect(x: 2, y: 2, w: 48, h: 48), radii: (10, 10, 10, 10)),
+        RRectMask(rect: PlanRect(x: 14, y: 2, w: 36, h: 60), radii: (10, 10, 10, 10)),
+    ]
+
+    /// Content at whole and at fractional positions.
+    private static let destinations = [
+        PlanRect(x: 8, y: 8, w: 48, h: 48), PlanRect(x: 8.5, y: 8.25, w: 47.5, h: 47.3),
+    ]
+
+    /// Client content smaller than its 32 × 32 image, which a shader of its
+    /// own averages: the content's shapes at half their size, one per cell.
+    private static func shrunkOps() -> [PlanOp] {
+        func half(_ rect: PlanRect) -> PlanRect {
+            PlanRect(x: rect.x / 2, y: rect.y / 2, w: rect.w / 2, h: rect.h / 2)
+        }
+        var ops: [PlanOp] = []
+        for mask in masks {
+            for dst in destinations {
+                for alpha: Float in [1, 0.5] {
+                    let at = origin(ops.count)
+                    ops.append(
+                        .textureQuad(
+                            TextureQuad(
+                                role: .content, texture: PlanTextureHandle(raw: 1),
+                                dst: placed(half(dst), at), src: PlanRect(), alpha: alpha,
+                                maskRRect: mask.map {
+                                    RRectMask(
+                                        rect: placed(half($0.rect), at), radii: (5, 5, 5, 5))
+                                })))
+                }
+            }
+        }
+        return ops
+    }
+
     /// Every composite op shape the frame plan produces, one per cell.
     private static func compositeOps() -> [PlanOp] {
-        // Masks inside, equal to, around, and crossing the content: Graphite
-        // draws the rounded rect itself, drops the clip, or clips
-        // analytically.
-        let masks: [RRectMask?] = [
-            nil,
-            RRectMask(rect: PlanRect(x: 12, y: 12, w: 40, h: 40), radii: (10, 10, 10, 10)),
-            RRectMask(rect: PlanRect(x: 8, y: 8, w: 48, h: 48), radii: (10, 10, 10, 10)),
-            RRectMask(rect: PlanRect(x: 4, y: 4, w: 56, h: 56), radii: (10, 10, 10, 10)),
-            RRectMask(rect: PlanRect(x: 2, y: 2, w: 48, h: 48), radii: (10, 10, 10, 10)),
-            RRectMask(rect: PlanRect(x: 14, y: 2, w: 36, h: 60), radii: (10, 10, 10, 10)),
-        ]
         let handle = PlanTextureHandle(raw: 1)
         var ops: [PlanOp] = []
         func next() -> (x: Float, y: Float) { origin(ops.count) }
         for mask in masks {
-            for dst in [
-                PlanRect(x: 8, y: 8, w: 48, h: 48), PlanRect(x: 8.5, y: 8.25, w: 47.5, h: 47.3),
-            ] {
+            for dst in destinations {
                 for blendMode in [BlendMode.srcOver, .src] {
                     for alpha: Float in [1, 0.5] {
                         var at = next()
@@ -301,6 +356,12 @@ import Darwin
                                     maskRRect: mask.map {
                                         RRectMask(rect: placed($0.rect, at), radii: $0.radii)
                                     })))
+                        // Frames draw every texture over what is there, which
+                        // Skia makes a replacement where the image is opaque
+                        // and nothing fades or rounds it.
+                        guard blendMode == .srcOver || (alpha == 1 && mask == nil) else {
+                            continue
+                        }
                         for src in [PlanRect(), PlanRect(x: 2, y: 2, w: 20, h: 20)] {
                             at = next()
                             ops.append(
@@ -357,7 +418,7 @@ import Darwin
                                 shape: rounded
                                     ? .rrect(rect: rect, radii: (12, 12, 12, 12)) : .rect(rect),
                                 mask: .none, tintRgba: (0.9, 0.9, 0.9, 1),
-                                tintBlend: tintBlend, alpha: alpha, passes: 1, offset: sigma)))
+                                tintBlend: tintBlend, alpha: alpha, materialSigma: sigma)))
                 }
             }
         }

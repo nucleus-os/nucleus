@@ -266,20 +266,25 @@ package struct ExecSpec: Sendable {
     package var tintBlend: Float = 0
     package var alpha: Float = 1
     package var enabled: Bool = true
-    package var passes: UInt8 = 3
-    package var offset: Float = 3
+    /// How far the material blurs, as a Gaussian sigma in target pixels. A
+    /// clear blur uses `clearBlurSigma` instead.
+    package var materialSigma: Float
     package var saturation: Float = 1.5
     package var noise: Float = 0.02
     package var solidFallbackRgba: Float4 = (0, 0, 0, 0)
     package var foregroundVariant: ForegroundVibrancyVariant = .light
+
+    /// The material's sigma in points, which the output's scale turns into
+    /// pixels: a material blurs equally at every scale.
+    package static let materialSigmaPoints: Float = 9
 
     package init(
         clearBlurSigma: Float? = nil,
         layerId: UInt64, zBand: Int32 = 0, groupId: UInt64,
         blendingMode: BackdropBlendingMode = .behindWindow, region: PlanRect, shape: EffectShape,
         mask: BackdropMask, tintRgba: Float4 = (0, 0, 0, 0), tintBlend: Float = 0, alpha: Float = 1,
-        enabled: Bool = true, passes: UInt8 = 3, offset: Float = 3, saturation: Float = 1.5,
-        noise: Float = 0.02, solidFallbackRgba: Float4 = (0, 0, 0, 0),
+        enabled: Bool = true, materialSigma: Float = ExecSpec.materialSigmaPoints,
+        saturation: Float = 1.5, noise: Float = 0.02, solidFallbackRgba: Float4 = (0, 0, 0, 0),
         foregroundVariant: ForegroundVibrancyVariant = .light
     ) {
         self.layerId = layerId
@@ -294,8 +299,7 @@ package struct ExecSpec: Sendable {
         self.tintBlend = tintBlend
         self.alpha = alpha
         self.enabled = enabled
-        self.passes = passes
-        self.offset = offset
+        self.materialSigma = materialSigma
         self.saturation = saturation
         self.noise = noise
         self.solidFallbackRgba = solidFallbackRgba

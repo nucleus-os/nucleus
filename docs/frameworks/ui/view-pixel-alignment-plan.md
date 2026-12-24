@@ -1,6 +1,6 @@
 # View pixel alignment plan
 
-Status: active. Phases 1 through 7 are complete. Phase 8 is next.
+Status: active. Phases 1 through 8 are complete. Phase 9 is next.
 
 ## Invariant
 
@@ -24,23 +24,13 @@ and scanout tests on native targets.
 
 ## State today
 
-Phases 1 through 7 aligned resting layers, propagated fractional scale to
+Phases 1 through 8 aligned resting layers, propagated fractional scale to
 applications and shell surfaces, quantized scale in 1/120 steps, unified
 whole-point output geometry, drew paintings at exactly the output's scale,
-gave X clients the display's own pixels and drew the cursor for each scale.
-Keep their pixel, tiling and scanout tests running through the remaining
-work.
-
-- **Smaller inconsistencies:**
-  - a viewport source rectangle is read as buffer pixels, not surface
-    coordinates;
-  - blur radius is fixed in device pixels, so blur weakens at fractional
-    scales;
-  - pointer deltas are divided by the output's scale, so pointer speed in
-    points changes between outputs;
-  - region capture derives its pixel ratio from the rounded logical size;
-  - integer-scale clients are shrunk with plain bilinear filtering;
-  - one-point compositor borders straddle pixel rows.
+gave X clients the display's own pixels, drew the cursor for each scale and
+made blur, pointer motion and capture follow the scale. Keep their pixel,
+tiling and scanout tests running through the remaining work. One-point
+compositor borders still straddle pixel rows.
 
 ## Phase 1 — Resting layers on whole output pixels
 
@@ -261,22 +251,36 @@ own the behavior.
 
 ## Phase 8 — Remaining scale-dependent behavior
 
+Status: complete.
+
 - A viewport source rectangle is converted from surface coordinates to
   buffer pixels through the buffer's scale and transform.
 - Blur radius is logical points, scaled by the output's scale, so blur looks
   the same at every scale and on every output.
 - Pointer deltas are logical points, independent of the output's scale, so
   the pointer covers the same distance in points on every output.
-- Region and window capture derive their pixel ratio from the exact output
-  rectangle, with one rounding rule.
+- Region and window capture use the output's exact scale, and each edge is
+  the nearest pixel boundary.
 - A buffer shrunk by more than its scale's rounding (an integer-scale client
-  at a fractional output scale) is sampled with mipmaps.
+  at a fractional output scale) is averaged by a tent as wide as the shrink,
+  so no source pixel is skipped.
 
 Gate: a scale-2 client cropping through a viewport shows the requested
 region; blur strength measured on a known pattern is equal at 1, 1.5, and
 2; one pointer delta moves the same logical distance on outputs at different
 scales; a region capture at 1.5 is pixel-exact against the composed frame;
 a scale-2 client's text at 1.25 shows no aliasing on a fine-line pattern.
+
+Achieved: `SurfaceCommitGeometryTests` checks the crop at scale 2 in every
+orientation. `ScaleIndependencePixelTests` measures one material over an
+edge at 1, 1.5 and 2, and shrinks lines one pixel wide.
+`CursorScaleTests` moves the pointer equally far across displays at 1 and
+1.5, and compares screenshots of regions with the whole at 1, 1.25, 1.5,
+1.75 and 2. A tent replaced the mipmaps first planned: they need a second
+copy of every client buffer on every commit, and mix a blurred half-size
+picture into an aliased one. At 1.25, linear filtering left 128 of the 160
+shades between a scale-2 client's lines as beats. The tent leaves 18, and 44
+at 1.5.
 
 ## Phase 9 — Views on the backing store's pixels
 

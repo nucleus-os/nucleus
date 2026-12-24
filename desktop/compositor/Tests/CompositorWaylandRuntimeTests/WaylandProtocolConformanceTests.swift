@@ -1661,31 +1661,28 @@ struct WaylandProtocolConformanceTests {
         }
     }
 
-    @Test func screencopyLogicalRegionsClipBeforePixelProjection() throws {
-        let clipped = try #require(
+    /// A region's edges are the pixel boundaries nearest them at the output's
+    /// exact scale, inside the output.
+    @Test func screencopyRegionsAreTheNearestPixelsAtTheExactScale() throws {
+        func project(_ origin: Int32, _ length: Int32, _ scale: Double, _ extent: UInt32)
+            -> [Int32]?
+        {
             RouterRenderDriver.projectCaptureAxis(
-                origin: -10,
-                length: 30,
-                logicalExtent: 100,
-                pixelExtent: 200))
-        #expect(clipped.origin == 0)
-        #expect(clipped.length == 40)
-
-        let fractional = try #require(
-            RouterRenderDriver.projectCaptureAxis(
-                origin: 1,
-                length: 1,
-                logicalExtent: 3,
-                pixelExtent: 5))
-        #expect(fractional.origin == 1)
-        #expect(fractional.length == 3)
-
-        #expect(
-            RouterRenderDriver.projectCaptureAxis(
-                origin: 100,
-                length: 1,
-                logicalExtent: 100,
-                pixelExtent: 200) == nil)
+                origin: origin, length: length, scale: scale, pixelExtent: extent
+            ).map { [$0.origin, $0.length] }
+        }
+        #expect(project(-10, 30, 2, 200) == [0, 40])
+        #expect(project(100, 1, 2, 200) == nil)
+        #expect(project(-5, 5, 2, 200) == nil)
+        // 2560 pixels at 1.5 are 1707 whole points, the last one partial.
+        #expect(project(0, 1707, 1.5, 2560) == [0, 2560])
+        #expect(project(1001, 101, 1.5, 2560) == [1502, 151])
+        #expect(project(1706, 1, 1.5, 2560) == [2559, 1])
+        // Regions that share an edge share its boundary.
+        #expect(project(11, 3, 1.25, 1000) == [14, 4])
+        #expect(project(14, 3, 1.25, 1000) == [18, 3])
+        // A point smaller than a pixel still has one.
+        #expect(project(1, 1, 0.25, 1000) == [0, 1])
     }
 
     /// A copy asks the renderer for its output's next frame at once, and

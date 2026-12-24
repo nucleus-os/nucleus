@@ -52,7 +52,6 @@ import Testing
     #expect(desktopBounds.height == rect.height)
     #expect(server.displayOutputForPoint(x: 20, y: 30) == 7)
     #expect(server.displayOutputForPoint(x: -100, y: -100) == 0)
-    #expect(server.displayFractionalScaleAt(x: 20, y: 30) == 2)
     #expect(server.displayFractionalScaleForOutput(id: 7) == 2)
     #expect(server.displayFractionalScaleForOutput(id: 99) == 0)
     #expect(server.spacesActiveForDisplay(displayID: 7) != 0)

@@ -152,9 +152,8 @@ verification below.
     per frame.
 11. Shutdown, revocation, the lock and device loss hold in combination.
     Preserve the [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
-12. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 8.
-    Complete capture and view alignment.
-    Phase 9 also qualifies the shared controls.
+12. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 9,
+    which aligns views and qualifies the shared controls.
 13. Complete [Wayland compositor residual qualification](desktop/wayland/wayland-compositor-residual-qualification-plan.md).
     Retain the physical scenarios as repeatable acceptance tests for later
     changes to presentation, input, capture and session ownership.

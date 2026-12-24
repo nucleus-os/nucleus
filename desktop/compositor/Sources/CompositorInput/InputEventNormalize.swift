@@ -161,14 +161,14 @@ enum InputEventNormalize {
         return r
     }
 
-    /// Interpret a keyboard, pointer or touch record against the pointer, the
-    /// output's `scale` under it and the extent touches map to. Other
-    /// records interpret to nothing.
+    /// Interpret a keyboard, pointer or touch record against the pointer and
+    /// the extent touches map to. Other records interpret to nothing. Motion
+    /// is in points, so a hand's movement carries the pointer equally far on
+    /// every output, whatever its scale.
     static func interpret(
         _ input: AcquiredInput, snapshot: InputStreamSnapshot,
-        scale: Double, touchSpace: TouchCoordinateSpace? = nil
+        touchSpace: TouchCoordinateSpace? = nil
     ) -> NormalizedEventBatch {
-        let s = scale > 0 ? scale : 1.0
         let time = input.timestampNs
         var batch = NormalizedEventBatch()
 
@@ -182,17 +182,13 @@ enum InputEventNormalize {
             batch.records.append(r)
 
         case .motion(let dx, let dy, let unacceleratedDx, let unacceleratedDy):
-            // Unaccelerated deltas are pre-acceleration; the output scale is
-            // acceleration-independent, so the same divisor applies to both pairs.
-            let dx = dx / s
-            let dy = dy / s
             var r = record(
                 kind: snapshot.dragKind, snapshot: snapshot, timestampNs: time,
                 x: snapshot.cursorX + dx, y: snapshot.cursorY + dy)
             r.data0 = dx.bitPattern
             r.data1 = dy.bitPattern
-            r.data2 = (unacceleratedDx / s).bitPattern
-            r.data3 = (unacceleratedDy / s).bitPattern
+            r.data2 = unacceleratedDx.bitPattern
+            r.data3 = unacceleratedDy.bitPattern
             batch.records.append(r)
             batch.needsPointerFrame = true
 

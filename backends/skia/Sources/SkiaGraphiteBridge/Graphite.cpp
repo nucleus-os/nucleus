@@ -561,10 +561,16 @@ Image Image::withAlpha(ImageAlpha alpha) const noexcept {
             static_cast<const skgpu::graphite::Image *>(impl_->image.get());
         auto impl = std::make_shared<Impl>();
         impl->owner = impl_->owner;
+        skgpu::graphite::TextureProxyView view = source->textureProxyView();
+        SkAlphaType type = kUnpremul_SkAlphaType;
+        if (alpha == ImageAlpha::premultiplied) type = kPremul_SkAlphaType;
+        if (alpha == ImageAlpha::ignored) {
+            // As Skia wraps a texture of unknown alpha.
+            type = kOpaque_SkAlphaType;
+            view = view.makeSwizzle(skgpu::Swizzle::RGB1());
+        }
         impl->image = sk_make_sp<skgpu::graphite::Image>(
-            source->textureProxyView(),
-            source->imageInfo().colorInfo().makeAlphaType(
-                alpha == ImageAlpha::premultiplied ? kPremul_SkAlphaType : kUnpremul_SkAlphaType));
+            std::move(view), source->imageInfo().colorInfo().makeAlphaType(type));
         impl->alpha = alpha;
         return Image(std::move(impl));
     });

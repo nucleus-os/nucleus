@@ -14,28 +14,27 @@ package struct LayerCopyRequest<Target> {
     package var rootLayerID: UInt64
     /// The output whose scale and resources the copy draws with.
     package var outputID: UInt64
-    /// The logical rectangle of the layers' world the copy shows.
+    /// The point of the layers' world at the copy's top left.
     package var logicalX: Double
     package var logicalY: Double
-    package var logicalWidth: Double
-    package var logicalHeight: Double
-    /// The copy's size in pixels: the rectangle at the output's scale.
+    /// The output's scale: the copy's pixels to a point.
+    package var scale: Double
+    /// The copy's size in pixels.
     package var width: Int32
     package var height: Int32
     package var destination: FrameCopyDestination<Target>
 
     package init(
         contextID: UInt32, rootLayerID: UInt64, outputID: UInt64, logicalX: Double,
-        logicalY: Double, logicalWidth: Double, logicalHeight: Double, width: Int32,
-        height: Int32, destination: FrameCopyDestination<Target>
+        logicalY: Double, scale: Double, width: Int32, height: Int32,
+        destination: FrameCopyDestination<Target>
     ) {
         self.contextID = contextID
         self.rootLayerID = rootLayerID
         self.outputID = outputID
         self.logicalX = logicalX
         self.logicalY = logicalY
-        self.logicalWidth = logicalWidth
-        self.logicalHeight = logicalHeight
+        self.scale = scale
         self.width = width
         self.height = height
         self.destination = destination
@@ -55,7 +54,7 @@ extension RenderCore {
     ) -> Bool {
         guard lockComposition == nil, !isStalled, let driver = frameDriver,
             outputTargets[request.outputID] != nil, request.width > 0, request.height > 0,
-            request.logicalWidth > 0, request.logicalHeight > 0
+            request.scale > 0
         else {
             rejectCapture()
             return false
@@ -72,11 +71,12 @@ extension RenderCore {
             OutputTargetMetadata(
                 outputId: request.outputID,
                 logicalRect: LogicalRect(
-                    x: request.logicalX, y: request.logicalY, width: request.logicalWidth,
-                    height: request.logicalHeight),
+                    x: request.logicalX, y: request.logicalY,
+                    width: Double(request.width) / request.scale,
+                    height: Double(request.height) / request.scale),
                 pixelSize: PixelSize(
                     width: UInt32(request.width), height: UInt32(request.height)),
-                fractionalScale: Double(request.width) / request.logicalWidth))
+                fractionalScale: request.scale))
         target.headroom = outputHeadroom(request.outputID)
         let serial = allocateSubmissionSerial()
         driver.synchronize(with: publication.scene)

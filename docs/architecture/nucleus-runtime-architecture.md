@@ -503,8 +503,8 @@ Destroying a window cancels its waiting transaction.
   sequence, a monotonic timestamp and a device number it never reuses,
   into a bounded queue. The main actor serves a bounded number of records
   each reactor turn, before client requests, and interprets each against
-  the pointer, the output scale and the layout as they are then. The
-  seat's input boundary records what each physical and virtual device
+  the pointer and the layout as they are then. Pointer motion is in points,
+  equally far on every output whatever its scale. The seat's input boundary records what each physical and virtual device
   holds, so only a key's or button's first press and last release reach
   clients. Seat transitions invalidate input serials, cancel gestures and
   reset focus before subsequent device events.
@@ -1406,7 +1406,9 @@ No frame waits on a GPU pipeline compile:
   Client buffers in a declared SDR color space are catalogued too: Graphite
   keys their conversion by transfer kind alone. The HDR transfers (PQ and
   HLG) cost some eighty pipelines each of Graphite's 512 and compile on an
-  HDR surface's first frame, into the persisted cache. The catalog snaps one
+  HDR surface's first frame, into the persisted cache. The shader that
+  averages shrunk client content is keyed by each step of the conversion and
+  by whether the buffer has an alpha channel. The catalog snaps one
   recording per source image, so no recording outgrows what the warm-up can
   allocate. The renderer's warmed-frame tests and the session tier's kitty
   pacing test fail on any compile a frame waited on.

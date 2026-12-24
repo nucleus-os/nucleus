@@ -19,7 +19,9 @@ extension SessionTests {
             return """
                 {"config_version": 1,
                  "outputs": [\(outputs.joined(separator: ", "))],
-                 "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                 "input": {"mouse": {
+                    "accel_profile": "flat",
+                    "accel_speed": \(TestSession.pixelPointerSpeed(at: scales[0]))}}}
                 """
         }
 

@@ -100,32 +100,30 @@ package struct RenderFrameCopy: Equatable, Sendable {
 }
 
 /// A copy of one window's layers as a published scene holds them: the layers under
-/// `rootLayerID` in `contextID`, over the logical rectangle given, drawn at
-/// `outputID`'s resources into `width`×`height` pixels.
+/// `rootLayerID` in `contextID` from a logical point on, drawn with
+/// `outputID`'s resources into `width`×`height` pixels, `scale` to a point.
 package struct RenderLayerCopy: Equatable, Sendable {
     package let contextID: UInt32
     package let rootLayerID: UInt64
     package let outputID: UInt64
     package let logicalX: Double
     package let logicalY: Double
-    package let logicalWidth: Double
-    package let logicalHeight: Double
+    package let scale: Double
     package let width: UInt32
     package let height: UInt32
     package let destination: RenderFrameCopyDestination
 
     package init(
         contextID: UInt32, rootLayerID: UInt64, outputID: UInt64, logicalX: Double,
-        logicalY: Double, logicalWidth: Double, logicalHeight: Double, width: UInt32,
-        height: UInt32, destination: RenderFrameCopyDestination
+        logicalY: Double, scale: Double, width: UInt32, height: UInt32,
+        destination: RenderFrameCopyDestination
     ) {
         self.contextID = contextID
         self.rootLayerID = rootLayerID
         self.outputID = outputID
         self.logicalX = logicalX
         self.logicalY = logicalY
-        self.logicalWidth = logicalWidth
-        self.logicalHeight = logicalHeight
+        self.scale = scale
         self.width = width
         self.height = height
         self.destination = destination

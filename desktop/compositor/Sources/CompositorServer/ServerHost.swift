@@ -18,7 +18,6 @@ package protocol ServerHost: AnyObject {
     func displayFallbackForRemoval(removedID: UInt64) throws(HostCallError) -> UInt64
     func displayDesktopBounds() throws(HostCallError) -> WireLogicalRect
     func displayFind(id: UInt64) throws(HostCallError) -> WireLogicalRect
-    func displayFractionalScaleAt(x: Double, y: Double) -> Double
     func displayFractionalScaleForOutput(id: UInt64) -> Double
     func displayUsableArea(id: UInt64) throws(HostCallError) -> WireUsableArea
     func windowCreate(source: WindowSource) throws(HostCallError) -> UInt64
@@ -156,20 +155,6 @@ extension NucleusCompositorServer: ServerHost {
         guard !layout.displays.isEmpty else { throw .noOutputs }
         guard let display = layout.display(id: id) else { throw .failed }
         return display.logicalRect
-    }
-
-    package func displayFractionalScaleAt(x: Double, y: Double) -> Double {
-        let outputID = displayOutputForPoint(x: x, y: y)
-        if outputID != 0, let display = layout.display(id: outputID) {
-            return display.fractionalScale
-        }
-        guard
-            let primary = layout.primaryOutputID.flatMap({ layout.display(id: $0) })
-                ?? layout.displays.first
-        else {
-            return 1
-        }
-        return primary.fractionalScale
     }
 
     package func displayFractionalScaleForOutput(id: UInt64) -> Double {

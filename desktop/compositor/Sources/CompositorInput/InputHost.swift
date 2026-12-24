@@ -33,7 +33,6 @@ package protocol InputRouting: AnyObject {
     func publishKeymap()
     func updateKeyboardRepeat(_ keyboard: KeyboardConfig)
     func currentSnapshot() -> InputStreamSnapshot
-    func scale(at snapshot: InputStreamSnapshot) -> Double
     func touchSpace() -> TouchCoordinateSpace?
     func tabletCoordinateSpace() -> TabletCoordinateSpace?
     func dispatch(_ gesture: NormalizedGestureEvent)

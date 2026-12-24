@@ -127,8 +127,7 @@ extension CompositorRenderer {
             LayerCopyRequest(
                 contextID: copy.contextID, rootLayerID: copy.rootLayerID,
                 outputID: copy.outputID, logicalX: copy.logicalX, logicalY: copy.logicalY,
-                logicalWidth: copy.logicalWidth, logicalHeight: copy.logicalHeight,
-                width: width, height: height, destination: destination),
+                scale: copy.scale, width: width, height: height, destination: destination),
             adopted: publication
         ) { completion(RenderFrameCopyOutcome($0)) }
     }

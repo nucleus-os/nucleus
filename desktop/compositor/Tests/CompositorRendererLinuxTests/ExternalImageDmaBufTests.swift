@@ -1024,8 +1024,8 @@ private final class CopyLog {
                 8,
                 LayerCopyRequest(
                     contextID: compositorContextId.raw, rootLayerID: 2, outputID: 1,
-                    logicalX: 90, logicalY: 90, logicalWidth: 70, logicalHeight: 60, width: 70,
-                    height: 60, destination: .pixels), adopted: current,
+                    logicalX: 90, logicalY: 90, scale: 1, width: 70, height: 60,
+                    destination: .pixels), adopted: current,
                 completion: badgeCopy.receive),
             "could not copy the badge's layers")
         try waitForCopy(core: core) { badgeCopy.isDone }

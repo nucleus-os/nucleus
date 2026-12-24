@@ -228,6 +228,12 @@ struct Paint {
     // Recolour an image by its alpha, preserving shape and dropping colour.
     // Applies to image draws; a shape already paints in `color`.
     bool tintsImage = false;
+    // An image rect drawn smaller than its source, by more than a pixel,
+    // averages every source pixel each destination pixel covers, up to a
+    // quarter of the size. Otherwise it blends the nearest four, which skips
+    // some and turns fine lines into beats. The canvas may only be
+    // translated or turned by quarters: the ratio is `src` to `dst`.
+    bool averagesWhenShrunk = false;
     // Stroke parameters. `style` defaults to fill, which is why a command
     // carrying only a `strokeWidth` used to paint solid.
     PaintStyle style = PaintStyle::fill;
@@ -374,6 +380,8 @@ enum class ImageAlpha : uint8_t {
     premultipliedLight,
     /// The color alone.
     straight,
+    /// The color of an opaque picture, whatever the alpha channel holds.
+    ignored,
 };
 
 /// A canvas-sampleable image. Graphite render paths only receive this type;

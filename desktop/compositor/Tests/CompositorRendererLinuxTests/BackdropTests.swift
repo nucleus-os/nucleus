@@ -7,7 +7,7 @@ import VulkanC
 
 @testable import Renderer
 
-// Converted from BackdropFixture: blur-sigma + vibrancy-strength
+// Converted from BackdropFixture: vibrancy-strength
 // derivation and the chroma-preserving vibrancy runtime shader (hardware-
 // independent via a raster content image) assert directly; backdrop-band
 // execution (capture → blur+saturate → tint, .behindWindow vs .withinWindow
@@ -20,18 +20,11 @@ import VulkanC
             region: PlanRect(x: 10, y: 10, w: 80, h: 60),
             shape: shape, mask: .none,
             tintRgba: (0.2, 0.2, 0.3, 1), tintBlend: 0.25,
-            alpha: 1, enabled: true, passes: 3, offset: 4, saturation: 1.5, noise: 0.02)
+            alpha: 1, enabled: true, materialSigma: 12, saturation: 1.5, noise: 0.02)
     }
 
     @Test func pureDerivationsAndVibrancyShader() {
         // --- Pure derivations ---
-        #expect(
-            Backdrop.blurSigma(Self.spec(blending: .behindWindow, shape: .rect((10, 10, 80, 60))))
-                == 12,
-            "blur-sigma-offset-x-passes")
-        var zeroPass = Self.spec(blending: .behindWindow, shape: .rect((0, 0, 1, 1)))
-        zeroPass.passes = 0
-        #expect(Backdrop.blurSigma(zeroPass) == 4, "blur-sigma-min-one-pass")
         #expect(
             Backdrop.vibrancyStrength(.light) < Backdrop.vibrancyStrength(.dark),
             "vibrancy-light-lt-dark")
