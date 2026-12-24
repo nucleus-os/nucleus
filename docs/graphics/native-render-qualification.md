@@ -457,11 +457,21 @@ Pixel history showed passing events at all eight centers and none in the
 black, invisible in the byte comparison.
 
 With backdrops and a copy, 239 retained scene pixels changed at step 3
-and 376 at step 9. At step 9 the display image changed at 664 pixels.
-All ten rectangle centers had passing events and none of the 16 gap
-probes did. Both partial and whole drawing used 17 passes. The summed
-render area fell from 131,957 to 94,754 pixels. Inspect the filter
-passes if physical traces identify this work as a bottleneck.
+and 376 at step 9. A clear blur reads a halo around its output. Keep
+that halo in [scene repair](../../frameworks/rendering/Sources/FramePlanning/FrameDamage.swift)
+so the filter sees the right input. Present the original edits, the
+outputs of all reached filters and cursor damage. A halo pixel that
+changed independently must still reach the display.
+
+At step 9 this kept scene repair at 7,833 pixels and reduced planned
+display writes from 8,121 to 6,542 across ten rectangles. Pixel history
+lost the presentation draw at (90, 88), (90, 100), (120, 90), (159, 110)
+and (110, 150) and retained it at (124, 104) and (61, 97). All 664
+changed display pixels stayed inside the writes. All 16 readbacks matched
+the earlier run byte for byte. Both partial and whole drawing used 17
+passes and copied 3,900 image pixels. The summed render area was 94,754
+pixels for partial and 131,957 for whole. Measure physical frame cost
+separately.
 
 ### Backdrop scratch storage
 

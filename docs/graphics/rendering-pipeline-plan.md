@@ -290,7 +290,9 @@ Delivers "visits what changed" in item 2 of the invariant.
 Complete. The compositor's own composition repairs disjoint regions:
 damage compares what each layer draws, repeats through backdrops until
 none is left half repaired, and selects the resources to resolve and the
-passes to replay. The cursor is damage of the presented image only. Each
+passes to replay. Presentation includes the original edits and reached
+filter outputs. Only scene repair needs the extra halo a blur reads.
+The cursor is damage of the presented image only. Each
 warm destination keeps its missing region through color conversion.
 [Randomized scenes](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift)
 match a complete redraw. A frame that changes no pixel presents nothing,
