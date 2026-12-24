@@ -83,6 +83,17 @@ Studio and Field Notes settled after initial drawing. These are queue
 submissions in one diagnostic run. Presentation cadence needs separate
 measurement.
 
+On the same display and canvas at 120 Hz with other Chrome windows open,
+UI Basics at samples revision `6e3bbac` submitted 107 frames per second
+on 0.0.12 and 120 on `a70fe3636`. The baseline has also reached 120.
+Check the render passes and recorder budget while the ball moves.
+Painting translucent label foregrounds directly reduced passes from
+35 to 2, recorder memory from 516.5 to 4.7 MiB and median summed GPU
+pass time from 0.598 to 0.102 ms. In a separate first-frame comparison
+at 1884 by 1734, 0.17% of pixels differed by at most 5 per RGB channel
+on a 0–255 scale. Keep paragraph fades grouped over the recorded ink
+so backgrounds and glyphs fade together.
+
 Draw directly into the current canvas texture when it holds the final
 ordered output. For later sampling, retained output or composition use
 an owned texture on the same device and queue. A matched 4K scene took
