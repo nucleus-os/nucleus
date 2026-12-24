@@ -32,8 +32,9 @@ runtime and `icudtl.dat` alongside the executable as required by the build.
 | Deployment | Static site served over HTTPS or localhost |
 
 The single-threaded browser runtime includes Swift Observation and
-Synchronization. Use `@Observable` and `withObservationTracking` to track
-model reads. Integer atomics work on the browser thread without shared
+Synchronization. As on native targets, read `@Observable` models in
+`View.updateProperties()`, `layout()` or `draw(in:)` to schedule the
+corresponding pass automatically. Integer atomics work without shared
 memory or cross-origin isolation. Keep model access on that thread.
 Safari, Firefox and mobile browsers remain unqualified.
 With a Web-capable Nucleus CLI,

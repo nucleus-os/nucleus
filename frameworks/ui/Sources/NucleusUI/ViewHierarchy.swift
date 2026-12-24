@@ -82,6 +82,7 @@ extension View {
             for (index, child) in desired.enumerated() {
                 child.siblingIndex = Int32(index)
                 child.parentView = self
+                if child.hasPropertyWork { markSubtreeNeedsProperties() }
                 child.childSlot = slot
                 attachment.store.insert(child, parent: attachment.token)
                 if child.layoutNeedsUpdate || child.subtreeLayoutNeedsUpdate {
@@ -169,6 +170,7 @@ extension View {
         }
         removalTransaction?.cancel()
         attachmentGeneration = uiContext.allocateGeneration()
+        resetViewObservations()
         if isFocused { window?.detachFirstResponder(self) }
         cancelOwnedObservations()
         if let owningViewController,

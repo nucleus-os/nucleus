@@ -61,12 +61,13 @@ Use the [UI contract](ui/nucleus-ui-api-contract.md) for exact semantics.
 | `View.animate`, `AnimationHandle`, `FrameRequest` | Core Animation model and presentation values, display links | Keep renderer interpolation separate from main-actor value updates. Value animations already have repeat and autoreverse. Check reduced motion, interruption and pause before expanding the retained API. |
 | `UIHostServices`, `WebResources`, package resources | Foundation bundles and application directories | Check a named image and a text file from one declared package. Preserve browser storage semantics and private directories. Do not expose a fictitious writable file URL. |
 
-Check the selected SDK before using new features. Main adds sectioned
-snapshots and scroll effects beyond this baseline. Applications can track
+Check the selected SDK before using new features. NucleusUI tracks model
 reads with Swift Observation on native targets and the single-threaded
 [browser runtime](../platforms/web/web-platform-qualification.md#application-module-availability).
-The application owns re-registration and cancellation on detach.
-NucleusUI's retained observation helper remains package-only.
+Follow the [view update contract](ui/nucleus-ui-api-contract.md#automatic-observation)
+for property updates, layout and drawing. The application owns its model
+and each view owns the lifetime of its registrations. The explicit
+transaction observation helper remains package-only.
 
 ## Behavior across hosts
 

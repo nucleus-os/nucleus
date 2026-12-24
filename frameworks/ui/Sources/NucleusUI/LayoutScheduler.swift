@@ -1,4 +1,4 @@
-/// Runs layout and display as two ordered passes over a set of roots.
+/// Runs property updates, layout and display in order over a set of roots.
 ///
 /// Layout used to happen incidentally: the publisher called `layoutIfNeeded()`
 /// on each view as it walked the tree to snapshot it. That interleaves three
@@ -11,18 +11,21 @@
 /// reads a tree that is entirely settled. The ordering *is* the mechanism.
 @MainActor
 public enum LayoutScheduler {
-    /// Whether any root has outstanding layout or display work.
+    /// Whether any root has outstanding property, layout or display work.
     public static func hasPendingWork(roots: [View]) -> Bool {
         roots.contains {
-            $0.needsLayout || $0.subtreeLayoutNeedsUpdate || $0.needsDisplay
+            $0.hasPropertyWork || $0.needsLayout || $0.subtreeLayoutNeedsUpdate || $0.needsDisplay
                 || $0.subtreeDisplayNeedsUpdate
         }
     }
 
-    /// Settle `roots`: all layout first, then all display. Both passes skip
+    /// Settle properties before layout, then display. All passes skip
     /// clean subtrees, so a steady-state frame with nothing dirty costs one
     /// flag check per root.
     public static func run(roots: [View]) {
+        for root in roots {
+            root.updateSubtreeProperties()
+        }
         for root in roots {
             root.layoutIfNeeded()
         }

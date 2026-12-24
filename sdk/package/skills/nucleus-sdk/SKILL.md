@@ -149,12 +149,9 @@ on Linux x86_64. Keep the native SwiftPM lockfile and run
 `nucleus build --platform web --output site` with a new output directory.
 Use `--archive FILE` for a local copy of the selected download. Serve
 the full site over HTTPS or localhost with `application/wasm` for Wasm.
-The Web target supports Chromium with hardware WebGPU. On the single
-browser thread, use `import Observation`, `@Observable` and
-`withObservationTracking`. Its callback fires before the first tracked
-write. Schedule the view update after the write and track again when
-reading the new state. Stop updates when the view detaches. SDK 0.0.7
-and earlier require explicit model updates on Web.
+The Web target supports Chromium with hardware WebGPU. Keep observable
+models on the single browser thread. SDK 0.0.7 and earlier require
+explicit model updates on Web.
 
 Use `import Synchronization` for 32-bit and 64-bit integer atomics on
 the browser thread. Keep state on that thread. The runtime provides
@@ -214,6 +211,14 @@ final class RootView: View {
 }
 ```
 
+- Use `import Observation` and a main-actor `@Observable` class for model
+  state. Have actions change the model. Override `updateProperties()` to
+  copy values into retained controls before layout. Reads in that hook,
+  `layout()` and `draw(in:)` automatically invalidate the corresponding
+  pass. Nucleus handles re-registration and detach. For other inputs use
+  `setNeedsUpdateProperties()`. Use `updatePropertiesIfNeeded()` when
+  this view's content must be current immediately. SDK 0.0.8 and earlier
+  require application-managed observation.
 - Views are main-actor classes. For manual placement use `addSubview` or
   `setBody` and override `layout()` to assign frames. Colours come from
   `effectivePalette`, which follows the system appearance.

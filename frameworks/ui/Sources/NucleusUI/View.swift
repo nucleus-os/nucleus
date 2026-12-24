@@ -125,6 +125,11 @@ open class View: Responder, Accessible, ~Sendable {
     private var dirtyChildrenSince: UInt64 = 0
     private var dirtyGeneration: UInt64 = 0
     final var intrinsicContentSizeNeedsUpdate: Bool
+    final var propertiesNeedUpdate = true
+    final var subtreePropertiesNeedUpdate = false
+    final var propertyObservation: ViewObservation?
+    final var layoutObservation: ViewObservation?
+    final var displayObservation: ViewObservation?
     final var layoutNeedsUpdate = false
     final var pendingLayout = PendingLayout()
     final var otherPendingLayout: [Int32] {
@@ -566,6 +571,7 @@ open class View: Responder, Accessible, ~Sendable {
             reindexChildren(startingAt: index)
         }
         child.parentView = self
+        if child.hasPropertyWork { markSubtreeNeedsProperties() }
         if index + 1 < childViews.count, layoutMemberCount > 0 {
             layoutAttachment!.store.membersChanged(self)
         }
@@ -1345,6 +1351,11 @@ open class View: Responder, Accessible, ~Sendable {
         parentView?.setNeedsLayout()
     }
 
+    /// Updates content before layout. Reads of observable properties schedule
+    /// another update after a change. Override this method instead of calling
+    /// it directly. Use `setNeedsUpdateProperties()` for other inputs.
+    open func updateProperties() {}
+
     open func setNeedsLayout() {
         guard !layoutNeedsUpdate else { return }
         layoutNeedsUpdate = true
@@ -1360,6 +1371,7 @@ open class View: Responder, Accessible, ~Sendable {
         invalidateDisplay(rect)
     }
 
+    /// Positions subviews. Changes to observable values read here request layout.
     open func layout() {}
 
     /// The part of this view, in its own coordinates, whose content is ready
@@ -1392,6 +1404,7 @@ open class View: Responder, Accessible, ~Sendable {
         preparedContentRect = rect
     }
 
+    /// Records content. Changes to observable values read here request display.
     open func draw(in context: GraphicsContext) {
         _ = context
     }

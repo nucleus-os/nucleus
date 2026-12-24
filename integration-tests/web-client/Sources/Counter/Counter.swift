@@ -20,11 +20,9 @@ private final class CounterView: View {
     private let button = Button(title: "Count 0")
     private let field = TextField(string: "Public")
     private let model = CounterModel()
-    nonisolated private let callbacks = Atomic<UInt32>(0)
-    private var needsRefresh = true
-    private var detached = false
+    private let updates = Atomic<UInt32>(0)
 
-    // Exercise the external client's tracking and teardown before the
+    // Exercise the SDK's tracking and teardown before the
     // headless consumer can succeed, even without pointer input.
     static func checkedRoot() -> CounterView {
         let root = CounterView()
@@ -35,19 +33,20 @@ private final class CounterView: View {
             root.addSubview(child)
             released = child
             releasedModel = child.model
+            LayoutScheduler.run(roots: [root])
             child.model.unrelated.toggle()
-            precondition(!child.needsRefresh)
-            precondition(child.callbacks.load(ordering: .relaxed) == 0)
+            child.updatePropertiesIfNeeded()
+            precondition(child.updates.load(ordering: .relaxed) == 1)
             for value in 1...2 {
                 child.model.count = value
-                child.refresh()
+                child.updatePropertiesIfNeeded()
                 precondition(child.button.title == "Count \(value)")
-                precondition(child.callbacks.load(ordering: .relaxed) == UInt32(value))
+                precondition(child.updates.load(ordering: .relaxed) == UInt32(value + 1))
             }
             // Exercise both halves of a 64-bit value on wasm32, including
             // the failed compare that must leave the original intact.
             let revision = Atomic<UInt64>(1 << 32)
-            let latest = (UInt64(1) << 32) | UInt64(child.callbacks.load(ordering: .relaxed))
+            let latest = (UInt64(1) << 32) | UInt64(child.updates.load(ordering: .relaxed))
             let stale = revision.compareExchange(expected: 0, desired: latest, ordering: .relaxed)
             precondition(!stale.exchanged && stale.original == 1 << 32)
             let commit = revision.compareExchange(
@@ -55,7 +54,8 @@ private final class CounterView: View {
             precondition(commit.exchanged && revision.load(ordering: .relaxed) == latest)
             child.removeFromSuperview()
             child.model.count = 3
-            precondition(!child.needsRefresh)
+            LayoutScheduler.run(roots: [root])
+            precondition(child.updates.load(ordering: .relaxed) == 3)
         }
         precondition(released == nil && releasedModel == nil)
         return root
@@ -65,27 +65,12 @@ private final class CounterView: View {
         super.init()
         addSubview(button)
         addSubview(field)
-        refresh()
-        button.onPress { [weak self] _ in
-            guard let self else { return }
-            model.count += 1
-            refresh()
-        }
+        button.onPress { [model] _ in model.count += 1 }
     }
 
-    private func refresh() {
-        guard needsRefresh else { return }
-        needsRefresh = false
-        let count = withObservationTracking {
-            model.count
-        } onChange: { [weak self] in
-            self?.callbacks.add(1, ordering: .relaxed)
-            // The main-actor model calls this synchronously before the write.
-            MainActor.assumeIsolated {
-                guard let self, !self.detached else { return }
-                self.needsRefresh = true
-            }
-        }
+    override func updateProperties() {
+        updates.add(1, ordering: .relaxed)
+        let count = model.count
         button.title = "Count \(count)"
         if count.isMultiple(of: 2) {
             field.stringValue = "Public"
@@ -97,11 +82,6 @@ private final class CounterView: View {
     }
 
     isolated deinit {}
-
-    override func retainedHierarchyWillDetach() {
-        detached = true
-        super.retainedHierarchyWillDetach()
-    }
 
     override func layout() {
         button.frame = Rect(x: 40, y: 40, width: 180, height: 48)

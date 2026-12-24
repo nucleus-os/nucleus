@@ -916,9 +916,10 @@ that conditionally omits the operation cannot establish support.
    with `@Observable`, link it and draw in headless Chromium. Before
    first paint the client checks an unrelated write, two tracked writes
    with re-registration, a mutation after detachment and release of the
-   model and view. Check the 32-bit atomic callback count and both failed
+   model and view. Check the 32-bit atomic update count and both failed
    and successful 64-bit compare-exchange across the 32-bit boundary.
-   The client owns its invalidation and detach handling.
+   NucleusUI owns invalidation and detach. Force pending property updates
+   before the first paint to verify the external API synchronously.
    The [native tests](../../../frameworks/ui/Tests/UITests/RetainedObservationTests.swift)
    separately exercise the package-only helper and queued cancellation.
 2. Exercise Foundation data and JSON round trips with Unicode and malformed

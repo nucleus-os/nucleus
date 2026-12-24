@@ -14,6 +14,30 @@ private final class RetainedObservationModel {
     var alpha = 1.0
 }
 
+@MainActor
+private final class ObservedView: View {
+    let model = RetainedObservationModel()
+    var values: [Int] = []
+    var layouts = 0
+    var paints = 0
+    var onUpdate: (() -> Void)?
+
+    override func updateProperties() {
+        values.append(model.usesPrimary ? model.primary : model.secondary)
+        onUpdate?()
+    }
+
+    override func layout() {
+        _ = model.alpha
+        layouts += 1
+    }
+
+    override func draw(in context: GraphicsContext) {
+        _ = model.secondary
+        paints += 1
+    }
+}
+
 /// A deadline that only the main actor's own turns consume.
 ///
 /// The tests of one process share the main actor, and a synchronous test
@@ -138,6 +162,84 @@ struct NucleusFoundationLifecycleStressTests {
         for _ in 0..<4 {
             await Task.yield()
         }
+    }
+
+    @Test
+    func automaticUpdatesTrackEachPassIndependently() async {
+        let root = View()
+        let view = ObservedView()
+        root.addSubview(view)
+        view.frame = Rect(x: 0, y: 0, width: 64, height: 64)
+        LayoutScheduler.run(roots: [root])
+        #expect(view.values == [0])
+        #expect(view.layouts == 1 && view.paints == 1)
+        view.model.primary = 1
+        view.model.primary = 2
+        await settleObservationBoundary { root.hasPropertyWork }
+        LayoutScheduler.run(roots: [root])
+        #expect(view.values == [0, 2])
+        #expect(view.layouts == 1 && view.paints == 1)
+        view.model.alpha = 0.5
+        await settleObservationBoundary { view.needsLayout }
+        LayoutScheduler.run(roots: [root])
+        #expect(view.layouts == 2 && view.paints == 1)
+        view.model.secondary = 3
+        await settleObservationBoundary { view.needsDisplay }
+        LayoutScheduler.run(roots: [root])
+        #expect(view.layouts == 2 && view.paints == 2)
+        #expect(view.values == [0, 2])
+        view.model.usesPrimary = false
+        view.updatePropertiesIfNeeded()
+        view.model.primary = 4
+        await drainPendingObservationUpdates()
+        LayoutScheduler.run(roots: [root])
+        #expect(view.values == [0, 2, 3])
+        view.model.secondary = 5
+        await settleObservationBoundary { root.hasPropertyWork }
+        LayoutScheduler.run(roots: [root])
+        #expect(view.values == [0, 2, 3, 5])
+    }
+
+    @Test
+    func automaticUpdatesCancelOnRemovalAndResumeOnReattachment() async {
+        let root = View()
+        let container = View()
+        let view = ObservedView()
+        root.addSubview(container)
+        container.addSubview(view)
+        LayoutScheduler.run(roots: [root])
+        weak let old = view.propertyObservation
+        view.model.primary = 1
+        container.removeFromSuperview()
+        #expect(old == nil)
+        view.model.primary = 2
+        await drainPendingObservationUpdates()
+        LayoutScheduler.run(roots: [root])
+        #expect(view.values == [0])
+        root.addSubview(container)
+        LayoutScheduler.run(roots: [root])
+        #expect(view.values == [0, 2])
+        view.setNeedsUpdateProperties()
+        view.setNeedsUpdateProperties()
+        LayoutScheduler.run(roots: [root])
+        #expect(view.values == [0, 2, 2])
+        view.model.primary = 3
+        await settleObservationBoundary { root.hasPropertyWork }
+        LayoutScheduler.run(roots: [root])
+        #expect(view.values == [0, 2, 2, 3])
+    }
+
+    @Test
+    func propertyUpdateCanRemoveAPendingSibling() {
+        let root = View()
+        let first = ObservedView()
+        let second = ObservedView()
+        root.addSubview(first)
+        root.addSubview(second)
+        first.onUpdate = { second.removeFromSuperview() }
+        LayoutScheduler.run(roots: [root])
+        #expect(first.values == [0])
+        #expect(second.values.isEmpty)
     }
 
     @Test

@@ -156,6 +156,27 @@ In-memory hosts resolve at accepted commit because they have no presentation
 clock. Replacing an animation for the same retained layer/property identity
 supersedes the previous request.
 
+## Automatic observation
+
+Model writes change retained views through the normal frame scheduler.
+Keep UI models on the main actor. Read observable values in the hook
+that uses them. A property update sets content, layout assigns geometry
+and drawing records paint. Each pass replaces its own dependencies.
+Reading a property in two passes schedules both when it changes.
+Setters still own any resulting intrinsic size, layout or paint damage.
+
+`LayoutScheduler.run(roots:)` visits pending property updates from
+parents to children before layout and display. Every view starts with
+an update pending. Call `setNeedsUpdateProperties()` for inputs outside
+Observation or `updatePropertiesIfNeeded()` to apply pending content
+immediately on one view. Avoid writing a dependency from its own hook.
+
+Each registration observes completed writes and schedules at most one
+main-actor invalidation. Repeated writes coalesce until the pass reads
+the latest values. A replacement or subtree removal retires the old
+registration and any queued delivery. Reattaching runs fresh passes.
+The view holds no strong reference to a model on Observation's behalf.
+
 ## Layout, scrolling, and collection identity
 
 Layout runs on the main actor. Use `import Nucleus` for the layout values
