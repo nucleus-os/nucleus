@@ -2,7 +2,7 @@
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
 Phases 1 through 5 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
-are complete. Phase 6 follows [rendering Phase 13](../graphics/rendering-pipeline-plan.md#phase-13--sample-input-near-submission). Preserve the [baseline](desktop-handoff-qualification.md)
+are complete. Phase 6 is next. Preserve the [baseline](desktop-handoff-qualification.md)
 and extend the handoff checks with each migration.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with rendering. Complete
@@ -353,7 +353,7 @@ continuous composition, a loaded GPU and a recording, with no missed frame.
 
 ## Phase 6 — Prove cancellation, revocation and shutdown
 
-After rendering Phase 13, repeat the lifecycle tests across all owners. Each
+Repeat the lifecycle tests across all owners. Each
 migration implements its own shutdown protocol before use. This phase
 verifies their composition.
 

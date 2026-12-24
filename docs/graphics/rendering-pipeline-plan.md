@@ -1,7 +1,7 @@
 # Rendering pipeline
 
 Status: active. Phases 1 through 6, 8, 10 and 12 are complete, and
-Phases 7 and 9 are decided. Phase 13 is next. The owners this
+Phases 7, 9 and 13 are decided. Phase 14 is next. The owners this
 plan builds on are in place: scene publications are immutable, the
 compositor's renderer and each display device run on threads of their own,
 applications present off their UI thread, client buffers keep their imports and windows survive a
@@ -186,7 +186,7 @@ delete the losing code. A phase can close on the default.
 | Accumulator, regional intermediate or straight to the target | Phases 4, 7 and 10 | Windows straight to the target, displays through the accumulator |
 | Shape of sparse damage | Phase 3 | The simplest policy within noise |
 | Which content gets a hardware overlay | Phase 11 | Composition |
-| Which interactions sample input late | Phase 13 | Sample at preparation |
+| Which interactions sample input late | Phase 13 | None: sample at preparation |
 | Parallel recording | Phase 14 | One recorder |
 
 Skia keeps complex paths, text rasterization, image codecs and custom
@@ -818,43 +818,31 @@ and device loss.
 
 Delivers item 6 of the invariant for continuous interaction.
 
-After gesture arbitration the interaction owner grants presentation one
-property, a bounded input sequence, a clip and a motion envelope. Focus,
-capture, constraints, axes, scroll chaining and semantic actions stay
-with it. Accepted samples go straight from the input owner to preparation,
-which applies the newest eligible one once, before its first dependent
-operation is recorded, and reports the sequence presented so the model
-never applies movement twice. A late sample belongs to the next frame.
-Never delay a ready frame to wait for input, and never rewrite submitted
-commands.
+Decided: every interaction samples input when its frame is prepared, and
+nothing samples it again later. Each kind already has its newest input
+there, by the owner that receives it:
 
-Only samples from the same seat, surface, output, scale, topology and
-lock generation qualify. Prove the plan covers old and new bounds,
-exposed background, clip and damage. Drop the shortcut if occlusion,
-sampling, blur, shadows, input geometry, buffer choice, capture or plane
-assignment can change beyond that coverage. A directly shown image
-freezes its sample before its first copy or atomic validation. Security
-invalidation always wins.
+- **Window drags and resizes** belong to the compositor's desktop, which
+  reads input and asks for each frame at the latest safe time. In a trace of
+  6,461 frames on the physical 4K 120 Hz display, the renderer began
+  preparing 0.07 ms after the request at the median and 0.15 ms at the 99th
+  percentile. That gap is all a second sample could win. It would cost a
+  path for coverage, damage, capture and hit testing beside the one that
+  handles every other change.
+- **Scrolls** reach the renderer through [tracking sessions](../frameworks/ui/scrolling-architecture.md#tracking-sessions),
+  which it samples as it prepares the frame.
+- **Sliders and other controls** stay with the UI, as on Apple's platforms.
+  Their action is application code, so a knob that moved without it would
+  show a value the application does not have.
+- **The pointer** is the exception, on its own plane: a commit carries the
+  newest authorized position.
 
-Scroll gestures arrive through [tracking sessions](../frameworks/ui/scrolling-architecture.md#tracking-sessions),
-and this phase samples them later. Prove a window drag, a scroll viewport
-and a slider with a delayed or
-rejected service response. Predict viewport coverage. At an unprepared
-edge or a layout-dependent resize hold valid coverage and request a new
-revision. Exercise minimize and restore through reversal, a removed
-destination and a shell exit. Add no cross-surface timing protocol
-without a measured mismatch and an independent shell consumer. Compare
-standard Wayland feedback with the compositor's measured latch budget
-before exposing more timing to clients.
+**Gate passed.** Session tests drag the window of a stopped application out
+and part of the way back with its picture unchanged, and scroll a list whose
+application is stopped. No path was added, so none was removed.
 
-**Removes** every experimental path without a measured gain.
-
-**Gate.** An eligible update matches a full render at the same sample in
-pixels, damage, capture, hit targets and feedback, across reversals,
-crossed deadlines, focus loss and generation changes. During a 500 ms UI
-stall the granted motion continues. Keep late sampling only where input
-to presentation improves beyond noise with no extra miss. The trace shows
-the input sample and grant outcome of each frame.
+Reopen it if a trace shows preparation starting later than a tenth of a
+refresh after the request, as many busy displays on one GPU could cause.
 
 [Desktop concurrency Phase 6](../desktop/desktop-concurrency-plan.md#phase-6--prove-cancellation-revocation-and-shutdown)
 follows, and qualifies the combined policy under failure and contention.

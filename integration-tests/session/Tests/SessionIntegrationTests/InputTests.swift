@@ -123,6 +123,62 @@ extension SessionTests {
             }
         }
 
+        /// A window follows the pointer, there and part of the way back, while
+        /// the application whose window it is does not run at all.
+        @Test func aStoppedApplicationsWindowFollowsTheDrag() async throws {
+            try await TestSession.run(configuration: Self.configuration) { session in
+                let kitty = try Kitty.launch(in: session, title: "input-stopped")
+                let window = try await session.awaitWindow {
+                    $0.title == "input-stopped" && $0.focused && !$0.animating
+                }
+                let output = try #require(window.output)
+                let display = try #require(try session.outputs().first { $0.id == output })
+                try await session.awaitQuiet(output)
+                try #require(kill(kitty.processID, SIGSTOP) == 0)
+                defer { _ = kill(kitty.processID, SIGCONT) }
+                let before = try session.capture(output, source: .composited)
+
+                Self.point(
+                    session,
+                    at: (x: window.frame.x + window.frame.width / 2, y: window.frame.y + 14))
+                session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
+                for step: (Int32, Int32) in Array(repeating: (-12, 10), count: 10)
+                    + Array(repeating: (8, -5), count: 5)
+                {
+                    session.pointer.move(dx: step.0, dy: step.1)
+                    try await Task.sleep(for: .milliseconds(16))
+                }
+                let (dx, dy) = (-80, 75)
+                let moved = try await session.awaitWindow {
+                    $0.id == window.id && abs($0.frame.x - (window.frame.x + Double(dx))) <= 1
+                        && abs($0.frame.y - (window.frame.y + Double(dy))) <= 1
+                }
+                try await session.awaitQuiet(output)
+                let after = try session.capture(output, source: .composited)
+                session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
+
+                // The same picture, moved by as much as the window.
+                let left = Int((window.frame.x - Double(display.x)) * display.scale)
+                let top = Int((window.frame.y - Double(display.y)) * display.scale)
+                let (shiftX, shiftY) = (
+                    Int((moved.frame.x - window.frame.x) * display.scale),
+                    Int((moved.frame.y - window.frame.y) * display.scale)
+                )
+                let width = Int(window.frame.width * display.scale)
+                let height = Int(window.frame.height * display.scale)
+                var wrong = 0
+                for y in stride(from: top + 40, to: top + height - 40, by: 7) {
+                    for x in stride(from: left + 20, to: left + width - 20, by: 7)
+                    where !after.color(x: x + shiftX, y: y + shiftY)
+                        .isNear(before.color(x: x, y: y), tolerance: 4)
+                    {
+                        wrong += 1
+                    }
+                }
+                #expect(wrong == 0, "\(wrong) samples of the window differ after the drag")
+            }
+        }
+
         /// The arrow's tip is drawn where the application under it is told
         /// the pointer is, and the arrow keeps its size in points.
         @Test(arguments: [1, 1.25, 1.5, 1.75, 2, 3])

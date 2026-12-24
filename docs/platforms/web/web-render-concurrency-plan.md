@@ -110,8 +110,8 @@ browser capabilities prevent equivalence.
 ## Phase 5 — Measure independent progress
 
 After rendering Phase 5 integrate bounded preparation. Exercise animation
-and momentum after rendering Phase 8, overload after Phase 12 and eligible
-late input after Phase 13. Preserve browser callback timing throughout.
+and momentum after rendering Phase 8 and overload after Phase 12.
+Preserve browser callback timing throughout.
 
 **Gate.** Compare both modes under the same UI stalls and normal load.
 Require useful progress on already published work, bounded queues and

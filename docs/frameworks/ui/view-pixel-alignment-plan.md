@@ -284,8 +284,7 @@ Repeat at 1.75 and 160/120 with odd extents, negative origins and nested
 fractional translations. Compare a stationary window border at 1.5 against
 an independently rasterized two-pixel rule. Check the last moving frame,
 first resting frame and hit positions on both sides of the boundary.
-Repeat with [late interaction sampling](../../graphics/rendering-pipeline-plan.md#phase-13--sample-input-near-submission)
-where qualified. Align once at rest and verify capture, presented geometry
+Align once at rest and verify capture, presented geometry
 and pointer targeting refer to the same displayed revision. Run
 the GPU pixel suite and KMS transitions, then register physical cursor and
 scanout observations with [hardware qualification](../../desktop/compositor/compositor-hardware-qualification.md).
