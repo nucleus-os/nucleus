@@ -5,7 +5,8 @@ The compositor skips drawing and GPU submission for presentation. It still
 imports client storage. A hardware cursor can move independently. The
 frame callback follows accepted submission. Only a confirmed flip
 supplies presentation feedback. Today this path takes one
-explicitly synchronized RGB surface on the display's own GPU. The
+explicitly synchronized RGB surface on the display's own GPU, alone or
+[with something over it](#a-covered-client). The
 [rendering pipeline](../../graphics/rendering-pipeline-plan.md#phase-11--assign-visible-content-to-hardware-planes)
 adds further planes.
 
@@ -136,6 +137,29 @@ Only acceptance shows the client's buffer. On rejection the frame is
 drawn again as a composition, which keeps the capture request and its own
 acquire. Presentation feedback follows the flip.
 
+### A covered client
+
+A notification, panel or popup over a fullscreen client leaves the
+client's buffer on the primary plane. The
+[frame plan](../../../frameworks/rendering/Sources/FramePlanning/ClientCover.swift)
+finds the rectangle around everything drawn above the client, shadows
+included. The renderer composes that rectangle, the client's own pixels
+under the rest, and the overlay plane shows it opaque in the same place.
+The overlay never blends: hardware blending does not match composition.
+
+- One atomic commit carries both planes and waits for both fences. Each
+  plane converts color with its own chain, and both need the same output
+  curve.
+- A frame that changes only the client's pixels outside the rectangle
+  shows the last cover again and submits no GPU work.
+- The whole output is composed when the rectangle is larger than half of
+  it, and for a frame copy, a session lock, a drawn cursor, a forced
+  frame, a client that is moving, or a display without a usable overlay.
+  The log names the reason when it changes.
+- A refused commit is drawn again as a composition, like a refused offer.
+- A fullscreen window has square corners and no shadow however it is
+  shown, so nothing about it changes when something covers it.
+
 ### Buffer lifetime and deferred release
 
 One [protocol use](../../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfaceBufferUse.swift)
@@ -225,7 +249,8 @@ and keeps only what an accepted commit showed.
 The [refresh policy](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmOutputPolicy.swift)
 requests VRR on a capable connector when adaptive sync is allowed and
 one client fills the output at rest without a blocking overlay. This
-includes a fullscreen client composed for color conversion. Other frames
+includes a fullscreen client composed for color conversion and one shown
+under a cover. Other frames
 request fixed refresh. A change in requested state allows a modeset.
 The display device records the new state only on commit acceptance.
 For an invalid or over-budget variable proposal, retest once at fixed
@@ -271,7 +296,7 @@ and `set_cursor` authorization (`CursorRequestSerialTests`). On a virtual displa
 refusal its layout caused is remembered. The GPU lane plays the display for
 the offer itself (`ScanoutRendererTests`): a refused buffer, the composed frame that replaces it,
 an accepted buffer that outlives its client, a cursor no plane shows, an implicitly synchronized
-buffer, and three buffers rotating through scanout, composition and capture without a further
+buffer, a covered client, its reused cover and a refused one, and three buffers rotating through scanout, composition and capture without a further
 import or framebuffer.
 
 The KMS import, the plane substitution, the cursor plane programming, the deferred-release timing,

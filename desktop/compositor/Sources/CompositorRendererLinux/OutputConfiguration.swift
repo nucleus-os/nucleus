@@ -51,20 +51,19 @@ package struct OutputDeviceChanges {
 }
 
 /// The assignments to test a device with, in order: the existing one, then
-/// one without optional plane pressure, then explicit layouts for the same
-/// modes and formats. The current compositor has only primary and cursor
-/// planes, neither optional. Each assignment covers every output, because a
+/// explicit layouts for the same modes and formats. None shows an overlay:
+/// the frame that needs one asks for it, and is composed whole where the
+/// device refuses. Each assignment covers every output, because a
 /// device test always sees the whole device.
 struct DeviceLayoutSearch: Sequence, IteratorProtocol {
     enum Layout: Equatable {
-        case withOverlay
         case composed
         case explicit(UInt64)
     }
 
     private let composed: [UInt64: Layout]
-    /// The assignments that choose no layout.
-    private var unchosen: [[UInt64: Layout]]
+    /// Whether the assignment that chooses no layout was given out.
+    private var hasStarted = false
     /// The outputs with other layouts to choose from. Emptied once every
     /// combination was tried.
     private var outputs: [(id: UInt64, modifiers: [UInt64])]
@@ -74,21 +73,17 @@ struct DeviceLayoutSearch: Sequence, IteratorProtocol {
 
     /// - Parameters:
     ///   - modifiers: For each output, the layouts beside the one it has.
-    ///   - overlays: The outputs whose overlay plane could be given up.
-    init(modifiers: [UInt64: [UInt64]], overlays: Set<UInt64>) {
+    init(modifiers: [UInt64: [UInt64]]) {
         composed = modifiers.mapValues { _ in .composed }
-        unchosen = [composed]
-        if !overlays.isEmpty {
-            var initial = composed
-            for id in overlays { initial[id] = .withOverlay }
-            unchosen.insert(initial, at: 0)
-        }
         outputs = modifiers.filter { !$0.value.isEmpty }.map { ($0.key, $0.value) }
             .sorted { $0.0 < $1.0 }
     }
 
     mutating func next() -> [UInt64: Layout]? {
-        if !unchosen.isEmpty { return unchosen.removeFirst() }
+        guard hasStarted else {
+            hasStarted = true
+            return composed
+        }
         guard chooseNext() else { return nil }
         var layouts = composed
         for choice in chosen {

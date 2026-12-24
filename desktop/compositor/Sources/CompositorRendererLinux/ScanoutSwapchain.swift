@@ -266,6 +266,8 @@ struct ScanoutBufferColor: Hashable {
         let coverColor: DrmPlaneColorSolution?
     }
     var covering: Covering?
+    /// What was logged last about a covered client: nil before anything was.
+    var loggedCover: ScanoutRenderer.CoverRefusal??
     /// What the display shows over a client's buffer.
     var shownCover: ScanoutOffer.Cover?
     /// What the primary plane shows the composition being drawn through:

@@ -569,6 +569,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                     top: insets.top, left: insets.left, bottom: insets.bottom,
                     right: insets.right),
                 chromeFocused: focused,
+                isFullscreen: window.activeFullscreen,
                 transition: transition)
         }
         windowContentChanged(surfaceID: surfaceID)

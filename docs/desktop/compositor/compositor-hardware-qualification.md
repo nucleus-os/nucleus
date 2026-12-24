@@ -511,8 +511,18 @@ the primary plane by link checksum.
 
 The display returned to neutral. Hardware blending does not match the
 working space's: over grays, half-covering white differs by up to 26 of 255
-steps and half-covering black by 6. Open: 4K 120 Hz, a real full-size overlay
-under contention, and VRR cadence while an overlay appears.
+steps and half-covering black by 6.
+
+The session then showed a panel over a fullscreen window that alternates
+two buffers, on the same display at 4K. The window stayed on the primary
+plane in every sample and presented 201 frames in 2.5 s, against 224
+without the panel. The link carried two checksums, one for each buffer, and
+neither matched the uncovered window's. Repeat it with the
+`aPanelOverAFullscreenWindowLeavesItOnItsPlane` seat test.
+
+Open: 4K 120 Hz, a real full-size overlay under contention, VRR cadence
+while an overlay appears, and a mode change refused because of another
+output's overlay.
 
 ### Linux qualification on 2026-12-16
 

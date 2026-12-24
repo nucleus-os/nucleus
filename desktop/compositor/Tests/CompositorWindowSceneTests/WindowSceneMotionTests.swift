@@ -56,17 +56,21 @@ import Testing
         }
     }
 
-    /// Where one frame of `store` draws each content layer.
-    private func drawn(_ store: RetainedTreeStore) -> [UInt64: Rect] {
+    /// One frame of `store`.
+    private func plan(_ store: RetainedTreeStore) -> FramePlan {
         let target = RenderTargetAssembly.make(
             OutputTargetMetadata(
                 outputId: 1, logicalRect: GlobalLogicalRect(x: 0, y: 0, width: 4000, height: 3000),
                 pixelSize: OutputPixelSize(width: 4000, height: 3000), fractionalScale: 1))
-        let plan = PresentationWalk.buildFramePlan(
+        return PresentationWalk.buildFramePlan(
             tree: store.snapshot(), target: target,
             frame: FrameInfo(outputId: 1, width: 4000, height: 3000, scale: 1))
+    }
+
+    /// Where one frame of `store` draws each content layer.
+    private func drawn(_ store: RetainedTreeStore) -> [UInt64: Rect] {
         var rects: [UInt64: Rect] = [:]
-        for case .textureQuad(let quad) in plan.ops {
+        for case .textureQuad(let quad) in plan(store).ops {
             rects[quad.layerId] = Rect(
                 x: Double(quad.dst.x), y: Double(quad.dst.y), w: Double(quad.dst.w),
                 h: Double(quad.dst.h))
@@ -111,6 +115,30 @@ import Testing
     }
 
     private func ns(_ seconds: Double) -> UInt64 { UInt64(seconds * 1_000_000_000) }
+
+    /// What covers a fullscreen window must not give it a window's edges.
+    @Test func aFullscreenWindowHasTheScreensEdges() throws {
+        let frame = GeometryRect(x: 0, y: 0, width: 4000, height: 3000)
+        let fixture = try fixture(frame: frame)
+        let viewport = try #require(
+            fixture.author.scene(for: Self.surfaceID)?.contentLayer.rawValue)
+        /// Whether the window casts a shadow, and whether it rounds a corner.
+        func edges() -> (shadow: Bool, rounds: Bool) {
+            let radii = fixture.store.tree.layers[viewport]?.model.properties.clip?.radii
+            return (
+                plan(fixture.store).ops.contains {
+                    if case .shadowQuad = $0 { true } else { false }
+                }, radii.map { max($0.0, $0.1, $0.2, $0.3) > 0 } ?? false
+            )
+        }
+        #expect(edges() == (true, true))
+        for isFullscreen in [true, false] {
+            try fixture.author.applyLayout(
+                surfaceID: Self.surfaceID, frame: frame, backingFrame: frame,
+                isFullscreen: isFullscreen)
+            #expect(edges() == (!isFullscreen, !isFullscreen))
+        }
+    }
 
     @Test func fullscreenStartsAtTheOldContentBelowTheTitlebar() throws {
         let start = GeometryRect(x: 300, y: 200, width: 400, height: 328)

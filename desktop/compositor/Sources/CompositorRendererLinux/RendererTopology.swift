@@ -425,7 +425,7 @@ extension DRMScanoutPresenter {
                 )
             })
         let kept = selected.union(preferred.map(\.binding.generation))
-        for layouts in DeviceLayoutSearch(modifiers: modifiers, overlays: []) {
+        for layouts in DeviceLayoutSearch(modifiers: modifiers) {
             let outputs = await replacements(changes.replace, in: layouts, or: preferred)
             if let refusal = refusal(of: changes, testing: testing) {
                 return .failure(ChangeRefusal(result: refusal))

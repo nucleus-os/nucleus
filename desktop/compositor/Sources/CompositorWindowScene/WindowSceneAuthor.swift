@@ -124,6 +124,7 @@ private struct AuthoredWindowLayout: Equatable {
     let backingFrame: GeometryRect?
     let chromeInsets: WindowEdgeInsets
     let chromeFocused: Bool
+    let isFullscreen: Bool
 }
 
 extension GeometryRect {
@@ -583,13 +584,16 @@ package final class WindowSceneAuthor {
 
     /// Author the window's layout. A `.spring` transition eases the frame from
     /// what it presents to `frame`; `.immediate` ends a frame motion in flight
-    /// at `frame`; `.model` sets the model and leaves a motion running.
+    /// at `frame`; `.model` sets the model and leaves a motion running. A
+    /// fullscreen window has the screen's own edges: square corners and no
+    /// shadow, whether its buffer or a composed frame shows it.
     package func applyLayout(
         surfaceID: UInt64,
         frame: GeometryRect,
         backingFrame: GeometryRect?,
         chromeInsets: WindowEdgeInsets = .zero,
         chromeFocused: Bool = false,
+        isFullscreen: Bool = false,
         transition: WindowLayoutTransition = .model
     ) throws {
         guard let context = contexts[surfaceID], var scene = scenes[surfaceID] else {
@@ -597,7 +601,8 @@ package final class WindowSceneAuthor {
         }
         let layout = AuthoredWindowLayout(
             frame: frame, backingFrame: backingFrame,
-            chromeInsets: chromeInsets, chromeFocused: chromeFocused)
+            chromeInsets: chromeInsets, chromeFocused: chromeFocused,
+            isFullscreen: isFullscreen)
         var state = motionStates[surfaceID] ?? WindowMotionState()
         let springing: Bool
         switch transition {
@@ -645,7 +650,7 @@ package final class WindowSceneAuthor {
             try applyGeometry(
                 geometry, backingFrame: backingFrame,
                 chromeInsets: chromeInsets, chromeFocused: chromeFocused,
-                motion: motion, scene: &scene,
+                isFullscreen: isFullscreen, motion: motion, scene: &scene,
                 context: context, transaction: &transaction)
         }
         switch motion {
@@ -1102,8 +1107,10 @@ package final class WindowSceneAuthor {
     /// The content clip. For a decorated window the top corners are square so the
     /// content meets the titlebar flush (the titlebar rounds the window's top); the
     /// bottom corners round to form the window's bottom. A borderless window rounds
-    /// all four (it has no titlebar to provide the top).
-    private static func clip(for frame: GeometryRect, squareTop: Bool) -> ClipOp {
+    /// all four (it has no titlebar to provide the top), and a fullscreen one none.
+    private static func clip(
+        for frame: GeometryRect, squareTop: Bool, squareBottom: Bool = false
+    ) -> ClipOp {
         ClipOp(
             rectX: 0,
             rectY: 0,
@@ -1111,8 +1118,8 @@ package final class WindowSceneAuthor {
             rectH: Float(frame.height),
             radiusTL: squareTop ? 0 : windowCornerRadius,
             radiusTR: squareTop ? 0 : windowCornerRadius,
-            radiusBR: windowCornerRadius,
-            radiusBL: windowCornerRadius,
+            radiusBR: squareBottom ? 0 : windowCornerRadius,
+            radiusBL: squareBottom ? 0 : windowCornerRadius,
             antiAlias: true
         )
     }
@@ -1162,6 +1169,7 @@ package final class WindowSceneAuthor {
         backingFrame: GeometryRect?,
         chromeInsets: WindowEdgeInsets,
         chromeFocused: Bool,
+        isFullscreen: Bool,
         motion: GeometryMotion,
         scene: inout WindowScene,
         context: Context,
@@ -1178,8 +1186,8 @@ package final class WindowSceneAuthor {
         // minimize, and close effects.
         if let root = context.layers[scene.rootLayer] {
             var update = LayerPropertyUpdate.decomposedFrame(frame, actionPolicy: .none)
-            update.shadow = Self.defaultWindowShadow
-            update.cornerRadii = Self.windowCornerRadii
+            update.shadow = isFullscreen ? Shadow.none : Self.defaultWindowShadow
+            update.cornerRadii = isFullscreen ? .zero : Self.windowCornerRadii
             let border: BorderEdge =
                 hasChrome
                 ? BorderEdge(width: Self.windowBorderWidth, color: Self.windowBorderColor)
@@ -1217,7 +1225,10 @@ package final class WindowSceneAuthor {
                 // provides the rounded top); the seam where content meets the
                 // titlebar stays square and flush. A borderless window rounds all
                 // four corners since it has no titlebar above it.
-                update.clip = .set(Self.clip(for: local, squareTop: hasChrome))
+                update.clip = .set(
+                    Self.clip(
+                        for: local, squareTop: hasChrome || isFullscreen,
+                        squareBottom: isFullscreen))
             }
             try transaction.setProperties(update, for: layer)
         }

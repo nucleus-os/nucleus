@@ -13,10 +13,9 @@ import Testing
 @Suite struct DrmOutputTests {
     private final class Frame {}
 
-    @Test func aJointBandwidthFailureTriesCompositionThenCompatibleLayouts() {
+    @Test func aJointBandwidthFailureTriesCompatibleLayouts() {
         typealias Layout = DeviceLayoutSearch.Layout
         let expected: [[UInt64: Layout]] = [
-            [1: .withOverlay, 2: .composed],
             [1: .composed, 2: .composed],
             [1: .explicit(7), 2: .composed],
             [1: .explicit(7), 2: .explicit(9)],
@@ -24,13 +23,13 @@ import Testing
             [1: .explicit(8), 2: .explicit(9)],
             [1: .composed, 2: .explicit(9)],
         ]
-        var search = DeviceLayoutSearch(modifiers: [1: [7, 8], 2: [9]], overlays: [1])
+        var search = DeviceLayoutSearch(modifiers: [1: [7, 8], 2: [9]])
         #expect(Array(search) == expected)
         while search.next() != nil {}
         #expect(search.next() == nil, "an exhausted search started over")
         // An output with one layout stays composed beside the others.
         #expect(
-            Array(DeviceLayoutSearch(modifiers: [1: [], 2: [9]], overlays: []))
+            Array(DeviceLayoutSearch(modifiers: [1: [], 2: [9]]))
                 == [[1: .composed, 2: .composed], [1: .composed, 2: .explicit(9)]])
     }
 

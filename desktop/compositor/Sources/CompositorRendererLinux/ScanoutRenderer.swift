@@ -478,6 +478,32 @@ internal import VulkanC
     func showsCovered(_ cover: ClientCover, outputID: UInt64) -> Bool {
         guard let swapchain = swapchains[outputID] else { return false }
         swapchain.covering = nil
+        let refusal = arrangeCover(cover, on: swapchain)
+        if swapchain.loggedCover != .some(refusal) {
+            swapchain.loggedCover = refusal
+            logScanout(
+                "output \(outputID): covered client \(refusal.map { "composed: \($0)" } ?? "shown")"
+            )
+        }
+        return refusal == nil
+    }
+
+    /// Why the display cannot show a client's buffer under what covers it.
+    enum CoverRefusal: String {
+        case clientBuffer = "client buffer"
+        case clientColor = "client color"
+        case noOverlay = "no overlay plane"
+        case size
+        case coverColor = "cover color"
+        case outputCurve = "output curve"
+    }
+
+    /// Settle how the next frame shows `cover`'s client on `swapchain`'s
+    /// planes. Returns why it cannot.
+    private func arrangeCover(
+        _ cover: ClientCover, on swapchain: ScanoutSwapchain
+    ) -> CoverRefusal? {
+        let outputID = swapchain.outputID
         let display = device(of: outputID)
         // What `finishFrame` brought in is what the frame shows.
         guard display.scansOutClients, !display.allocation.crossesDevices,
@@ -487,30 +513,32 @@ internal import VulkanC
             client.framebuffer.width >= UInt32(swapchain.width),
             client.framebuffer.height >= UInt32(swapchain.height),
             swapchain.planes.formats.supportsFormatModifier(
-                client.framebuffer.format, client.framebuffer.modifier),
+                client.framebuffer.format, client.framebuffer.modifier)
+        else { return .clientBuffer }
+        guard
             case .shown(let clientColor) = clientColor(
                 cover.clientSurfaceID,
                 isFloat: client.framebuffer.format == DrmFourcc.abgr16161616f, on: swapchain)
-        else { return false }
+        else { return .clientColor }
         var coverColor: DrmPlaneColorSolution?
         if let area = cover.area {
             let pixels = Double(swapchain.width) * Double(swapchain.height)
-            guard swapchain.overlayShowsBuffers,
-                Double(area.width) * Double(area.height) <= pixels * Self.largestCover
-            else { return false }
+            guard swapchain.overlayShowsBuffers else { return .noOverlay }
+            guard Double(area.width) * Double(area.height) <= pixels * Self.largestCover
+            else { return .size }
             if swapchain.convertsCompositions {
                 coverColor = planeColor(
                     of: .sRGB, isFloat: false, on: swapchain, plane: \.overlayColors)
-                if coverColor == nil { return false }
+                if coverColor == nil { return .coverColor }
             } else {
                 coverColor = signalColor(on: swapchain, plane: \.overlayColors)
             }
             // Both planes reach the screen through one curve.
-            guard coverColor?.outputCurve == clientColor?.outputCurve else { return false }
+            guard coverColor?.outputCurve == clientColor?.outputCurve else { return .outputCurve }
         }
         swapchain.covering = .init(
             client: client, clientColor: clientColor, coverColor: coverColor)
-        return true
+        return nil
     }
 
     func presentCovered(
@@ -627,7 +655,9 @@ internal import VulkanC
         guard let planes = pipelines(of: plane, on: swapchain), planes.hasOutputCurve,
             let pipeline = core.colorPipeline(outputID: swapchain.outputID)
         else { return nil }
-        if let known = swapchain[keyPath: plane].signal, known.pipeline == pipeline { return known.solution }
+        if let known = swapchain[keyPath: plane].signal, known.pipeline == pipeline {
+            return known.solution
+        }
         let solution = DrmColorSolver.signal(of: pipeline, on: planes)
         swapchain[keyPath: plane].signal = (pipeline, solution)
         return solution

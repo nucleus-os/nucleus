@@ -705,8 +705,11 @@ qualify it. Leave it open until such a display is connected.
 
 ### Choose and commit planes
 
-**Covered fullscreen client first.** Keep the client's buffer on the primary
-plane and put what covers it on the overlay, in one atomic state:
+**Covered fullscreen client: done.** The client's buffer stays on the primary
+plane and what covers it goes on the overlay, in one atomic state, as
+[direct scanout](../desktop/compositor/direct-scanout.md#a-covered-client)
+describes. The renderer, virtual KMS and physical seat tests pass on the RTX
+4090. The rules that led there:
 
 1. The renderer finds the rectangle that bounds everything drawn above the
    client, shadows included. A large one composes the whole output.
@@ -725,7 +728,7 @@ together. A capture, a lock, an animation of the client's window or a refused
 commit composes the whole output. A buffer that holds only a rectangle counts
 as damaged everywhere else.
 
-Replace the fullscreen-root shortcut with the display's ordered visible
+Next, replace the fullscreen-root shortcut with the display's ordered visible
 contributors. Start with one opaque image covering the display, then one
 primary with one overlay, then several planes with mixed GPU groups.
 NVIDIA has one overlay per display, so give it the content that changes most,

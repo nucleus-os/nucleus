@@ -582,7 +582,8 @@ final class DrmOutput {
             state: .init(
                 framebufferID: fbId, inFenceFD: inFenceFd,
                 vrrEnabled: requestedVrr, cursor: cursor?.state, writeback: writeback,
-                planeColor: planeColor, overlay: overlay), modeset: modeset, requiresTest: requiresTest)
+                planeColor: planeColor, overlay: overlay), modeset: modeset,
+            requiresTest: requiresTest)
         return submit(proposal, retaining: buffer, cursor: cursor?.reservation) {
             state, flags, testing in
             guard var builder = AtomicRequestBuilder(),

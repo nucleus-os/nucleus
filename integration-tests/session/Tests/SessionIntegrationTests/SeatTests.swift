@@ -286,6 +286,64 @@ extension SessionTests {
             }
         }
 
+        /// A panel over a fullscreen window leaves the window's buffers on
+        /// their plane, at the window's own rate, and the display sends no
+        /// picture but the window's two under the panel. The panel never
+        /// changes, and the two pictures are one step of gray apart. A
+        /// composed frame converts the window's colors elsewhere, so its
+        /// checksum can differ by rounding alone and proves nothing here.
+        @Test func aPanelOverAFullscreenWindowLeavesItOnItsPlane() async throws {
+            try await TestSession.run { session in
+                let application = URL(fileURLWithPath: CommandLine.arguments[0])
+                    .deletingLastPathComponent().appendingPathComponent("LinuxHostFixtureApp").path
+                let app = try session.launch(application, arguments: ["--two-pictures"])
+                let window = try await session.awaitWindow {
+                    $0.processId == app.processID && $0.fullscreen && !$0.animating
+                }
+                let id = try #require(window.output)
+                let output = try #require(try session.outputs().first { $0.id == id })
+                try #require(
+                    try await Self.directScanout(session, id),
+                    "\(output.name) composed the window: \(Self.scanoutLines(session.log))")
+                @MainActor func frames() throws -> ControlOutputFrames {
+                    try #require(try session.frames().first { $0.output == id })
+                }
+                /// The checksums of what the display shows, and how it shows it.
+                @MainActor func pictures() async throws -> (
+                    direct: Set<Bool>, presented: Int, checksums: [UInt32: Int]
+                ) {
+                    try await Task.sleep(for: .seconds(1))
+                    var direct: Set<Bool> = []
+                    var presented = 0
+                    var checksums: [UInt32: Int] = [:]
+                    for _ in 0..<10 {
+                        let before = try frames()
+                        try await Task.sleep(for: .milliseconds(250))
+                        let after = try frames()
+                        direct.insert(after.directScanout)
+                        presented += Int(after.presentedFrames - before.presentedFrames)
+                        if let checksum = try Self.checksum(of: output.name) {
+                            checksums[checksum, default: 0] += 1
+                        }
+                    }
+                    return (direct, presented, checksums)
+                }
+                let bare = try await pictures()
+                let panel = try LayerPanel(session, color: 0xff_20_22_26)
+                let covered = try await pictures()
+                withExtendedLifetime(panel) {}
+                TestSession.report(
+                    "A panel on \(output.name): bare \(bare), covered \(covered)")
+                #expect(bare.direct == [true])
+                #expect(covered.direct == [true], "\(Self.scanoutLines(session.log))")
+                #expect(covered.presented > 100, "\(covered.presented) frames in 2.5 s")
+                #expect(covered.checksums.count <= 2)
+                #expect(Set(covered.checksums.keys).isDisjoint(with: bare.checksums.keys))
+            }
+            let left = try Self.colorLeftOnTheDisplays()
+            #expect(left.isEmpty, "the next desktop inherits \(left)")
+        }
+
         /// Under night light a fullscreen kitty still scans out directly: the
         /// primary plane's color pipeline warms it. Each connected display is
         /// characterized by an sRGB profile with gamma 2.2, so night light is
