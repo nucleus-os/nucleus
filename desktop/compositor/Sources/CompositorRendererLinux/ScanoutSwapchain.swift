@@ -194,6 +194,13 @@ final class SlotDrawing {
     }
 }
 
+/// What decides how a plane converts a buffer.
+struct ScanoutBufferColor: Hashable {
+    var color: SurfaceColor
+    /// Whether it holds floating-point values.
+    var isFloat: Bool
+}
+
 /// The buffers one output's frames are drawn into, with what drawing the next
 /// frame needs to know of the last. It belongs to one binding of its output,
 /// whose display keeps each buffer it scans out.
@@ -238,10 +245,10 @@ final class SlotDrawing {
     /// Every buffer is taken, and a write the GPU finishes returns one.
     var waitingForSlot = false
 
-    /// What the primary plane converts each buffer space with, and the output
+    /// What the primary plane converts each kind of buffer with, and the output
     /// color pipeline it was solved for.
     var planeColors:
-        [SurfaceColorSpace: (pipeline: OutputColorPipeline, solution: DrmPlaneColorSolution?)] =
+        [ScanoutBufferColor: (pipeline: OutputColorPipeline, solution: DrmPlaneColorSolution?)] =
             [:]
     /// What the primary plane shows the display's own signal through where
     /// the output has a curve, and the output color pipeline it was solved for.

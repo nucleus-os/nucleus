@@ -684,14 +684,15 @@ the display's space need no conversion and stay preferred. Keep vendor
 properties in the display adapter: other drivers use their standard
 pipelines through the same solver.
 
-Convert for HDR10 outputs through the same split, in this order:
+HDR10 outputs convert through the same split. Content in the output's own
+encoding, PQ content, linear floating-point content and sRGB at the
+configured SDR white reach the plane when their client declares a peak within
+the display's. The controller's arithmetic is
+[measured](../desktop/compositor/compositor-hardware-qualification.md#logarithmic-output-table).
+Remaining:
 
-1. Show a client already in the output's encoding and within its luminance
-   range without conversion.
-2. Convert linear extended sRGB, and sRGB at the configured SDR white, with
-   a matrix and the PQ output curve.
-3. Blend SDR content over HDR video on the overlay, in linear light.
-4. Compress highlights above the display's peak on the plane. NVIDIA has that
+1. Blend SDR content over HDR video on the overlay, in linear light.
+2. Compress highlights above the display's peak on the plane. NVIDIA has that
    stage only in the primary's Full pipeline, whose earlier use left an
    [unexplained tint](../desktop/compositor/compositor-hardware-qualification.md#nvidia-plane-color-qualification).
    Compose such content until the return to neutral is proven.

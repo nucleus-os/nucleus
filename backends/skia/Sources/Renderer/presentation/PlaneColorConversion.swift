@@ -7,15 +7,21 @@ package import NucleusGraphics
 ///
 /// It is the final pass's conversion of that buffer composed alone, and
 /// exists only where the matrix maps the buffer's colors into the display's
-/// unit cube, or within `clippedExcess` of it where the display clips: no
-/// component comes out further above one, where the shader scales the whole
-/// color by its largest component, and none further below zero, which the
-/// shader clips and a plane need not.
+/// range, or within `clippedExcess` of it where the display clips: no
+/// component comes out further above the display's headroom, where the
+/// shader scales the whole color by its largest component, and none further
+/// below zero, which the shader clips and a plane need not. Below the
+/// headroom the shader also rolls off its last quarter, making room for
+/// brighter content; content known to fit needs none.
 package struct PlaneColorConversion: Sendable, Hashable {
     /// The buffer's decoding to linear light.
     package let decoding: Decoding
     /// Row-major, from the buffer's linear values to the display's.
     package let matrix: [Double]
+    /// The linear value the buffer's largest encoded value decodes to.
+    package let decodedPeak: Double
+    /// The linear value the display's largest signal value stands for.
+    package let signalPeak: Double
     /// Whether every buffer color stays in the display's unit cube. One that
     /// does not needs a pipeline that clips to it.
     package let staysInUnitCube: Bool
@@ -35,6 +41,8 @@ package struct PlaneColorConversion: Sendable, Hashable {
         case sRGB
         /// Another parametric curve.
         case curve(ParametricCurve)
+        /// SMPTE ST 2084, linear one at `referenceWhite` cd/m².
+        case perceptualQuantizer(referenceWhite: Float)
         /// The display's own encoding undone.
         case signal
     }
@@ -44,14 +52,31 @@ package struct PlaneColorConversion: Sendable, Hashable {
         case sRGB
     }
 
-    /// The conversion of a buffer in `space` to the output `pipeline`
+    /// The conversion of a buffer of `color` to the output `pipeline`
     /// converts for, or nil when a plane cannot take it: the buffer is an ICC
-    /// profile or not a parametric curve, decodes past one, or comes out of
-    /// the display's unit cube; or the output has a LUT profile.
-    package init?(from space: SurfaceColorSpace, to pipeline: OutputColorPipeline) {
-        guard case .parametric(let primaries, .curve(let curve)) = space,
-            curve.decode(1) <= 1 + 1e-6
-        else { return nil }
+    /// profile or HLG, whose channels do not decode alone, or its content may
+    /// come out brighter than the display shows, or out of its gamut; or the
+    /// output has a LUT profile. `isFloat` says the buffer holds
+    /// floating-point values, which only what its client declared bounds.
+    package init?(
+        from color: SurfaceColor, isFloat: Bool = false, to pipeline: OutputColorPipeline
+    ) {
+        guard case .parametric(let primaries, let transfer) = color.space else { return nil }
+        let decoding: Decoding
+        let decodedPeak: Double
+        switch transfer {
+        case .curve(let curve):
+            decoding = curve == .sRGB ? .sRGB : .curve(curve)
+            decodedPeak = Double(curve.decode(1))
+        case .perceptualQuantizer(let white):
+            decoding = .perceptualQuantizer(referenceWhite: white)
+            decodedPeak = 10_000 / Double(white)
+        case .hybridLogGamma: return nil
+        }
+        let declared = color.peak.map(Double.init)
+        guard let peak = isFloat ? declared : min(decodedPeak, declared ?? decodedPeak) else {
+            return nil
+        }
         let finalPass = FinalPassParameters(pipeline)
         if case .cube = finalPass.encoding { return nil }
         let toWorkingSpace =
@@ -67,19 +92,25 @@ package struct PlaneColorConversion: Sendable, Hashable {
         // The lowest value a row gives is the sum of its negative entries, and
         // the highest that of its positive ones.
         let rows = (display * toWorkingSpace).rows
-        func excess(_ row: SIMD3<Double>) -> Double {
+        var brightest = 0.0
+        var below = 0.0
+        for row in rows {
             let positive = SIMD3(max(row.x, 0), max(row.y, 0), max(row.z, 0))
-            return max(positive.sum() - 1, (positive - row).sum())
+            brightest = max(brightest, positive.sum() * peak)
+            below = max(below, (positive - row).sum() * peak)
         }
-        let largest = rows.map(excess).max() ?? 0
-        guard largest <= Self.clippedExcess else { return nil }
-        let staysInside = largest <= 1e-4
+        guard brightest <= Double(finalPass.headroom) + Self.clippedExcess,
+            below <= Self.clippedExcess
+        else { return nil }
+        let staysInside = brightest <= 1 + 1e-4 && below <= 1e-4
         // An entry within rounding of zero is zero.
         let matrix = rows.map { row in
             staysInside ? SIMD3(max(row.x, 0), max(row.y, 0), max(row.z, 0)) : row
         }
         self.staysInUnitCube = staysInside
-        self.decoding = curve == .sRGB ? .sRGB : .curve(curve)
+        self.decoding = decoding
+        self.decodedPeak = decodedPeak
+        signalPeak = finalPass.signalPeak
         self.matrix = matrix.flatMap { [$0.x, $0.y, $0.z] }
         self.finalPass = finalPass
         self.toWorkingSpace = toWorkingSpace
@@ -101,6 +132,8 @@ package struct PlaneColorConversion: Sendable, Hashable {
         }
         self.finalPass = finalPass
         decoding = .signal
+        decodedPeak = finalPass.signalPeak
+        signalPeak = finalPass.signalPeak
         matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1]
         staysInUnitCube = true
         toWorkingSpace = .identity
@@ -112,17 +145,25 @@ package struct PlaneColorConversion: Sendable, Hashable {
         finalPass.encoding == .sRGB && finalPass.ramp == nil ? .sRGB : nil
     }
 
-    /// Whether linear one is the brightest the display shows.
-    package var isStandardRange: Bool { finalPass.headroom <= 1 }
+    /// What one of the buffer's values is in linear light, where they are
+    /// linear already.
+    package var linearScale: Double? {
+        guard case .curve(let curve) = decoding,
+            curve == ParametricCurve.linear.scaled(by: curve.a)
+        else { return nil }
+        return Double(curve.a)
+    }
 
     /// The linear value of one encoded component.
     package func decode(_ value: Double, channel: Int) -> Double {
         switch decoding {
         case .sRGB: Double(ColorMath.decodeSRGB(Float(value)))
         case .curve(let curve): Double(curve.decode(Float(value)))
+        case .perceptualQuantizer(let white):
+            Double(ColorMath.decodePQ(Float(value))) * 10_000 / Double(white)
         case .signal:
-            (0..<32).reduce(into: 0.0) { linear, step in
-                let next = linear + exp2(-Double(step + 1))
+            (0..<40).reduce(into: 0.0) { linear, step in
+                let next = linear + signalPeak * exp2(-Double(step + 1))
                 if encode(next, channel: channel) <= value { linear = next }
             }
         }
@@ -134,7 +175,7 @@ package struct PlaneColorConversion: Sendable, Hashable {
             decode(color.z, channel: 2))
     }
 
-    /// The signal value of one display-linear component, in `0...1`.
+    /// The signal value of one display-linear component.
     package func encode(_ value: Double, channel: Int) -> Double {
         Double(finalPass.encode(Float(max(value, 0)), channel: channel))
     }

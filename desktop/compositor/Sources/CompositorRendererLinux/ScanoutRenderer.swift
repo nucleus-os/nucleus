@@ -437,15 +437,19 @@ internal import VulkanC
         // A buffer goes to the screen as it is in the space the output shows
         // as it is, and converted where the primary plane's color pipeline
         // can take its conversion.
-        let space = core.clientSurfaceColorSpace(candidate.rootClientSurfaceID)
-        var planeColor: DrmPlaneColorSolution?
-        if core.outputScanoutSpace(swapchain.outputID) != space {
-            guard let solution = self.planeColor(of: space, on: swapchain) else {
+        let color = core.clientSurfaceColor(candidate.rootClientSurfaceID)
+        let isFloat = candidate.surface?.dmabuf?.format == DrmFourcc.abgr16161616f
+        let signal = signalColor(on: swapchain)
+        let planeColor: DrmPlaneColorSolution?
+        if core.outputScanoutSpace(swapchain.outputID) == color.space,
+            fits(color, on: swapchain), signal == nil || !isFloat
+        {
+            planeColor = signal
+        } else {
+            guard let solution = self.planeColor(of: color, isFloat: isFloat, on: swapchain) else {
                 return .blockedOutput(.colorConversion)
             }
             planeColor = solution
-        } else {
-            planeColor = signalColor(on: swapchain)
         }
         return .eligible(rootClientSurfaceID: clientSurfaceID, planeColor: planeColor)
     }
@@ -463,32 +467,44 @@ internal import VulkanC
         logScanout("output \(swapchain.outputID): direct-scanout \(reason)")
     }
 
-    /// What `swapchain`'s primary plane converts a buffer in `space` with; nil
-    /// when its pipelines cannot. Solved once per space and output color
-    /// pipeline.
+    /// Whether content of `color`, in the output's own encoding, is no
+    /// brighter than its display: the final pass fits what is.
+    private func fits(_ color: SurfaceColor, on swapchain: ScanoutSwapchain) -> Bool {
+        guard let output = core.colorPipeline(outputID: swapchain.outputID)?.color,
+            output.headroom > 1
+        else { return true }
+        return color.peak.map { Double($0) <= output.headroom + 1e-3 } ?? false
+    }
+
+    /// What `swapchain`'s primary plane converts a buffer of `color` with; nil
+    /// when its pipelines cannot. Solved once per kind of buffer and output
+    /// color pipeline.
     private func planeColor(
-        of space: SurfaceColorSpace, on swapchain: ScanoutSwapchain
+        of color: SurfaceColor, isFloat: Bool, on swapchain: ScanoutSwapchain
     ) -> DrmPlaneColorSolution? {
         guard let planes = swapchain.planes.colorPipelines,
             let pipeline = core.colorPipeline(outputID: swapchain.outputID)
         else { return nil }
-        if let known = swapchain.planeColors[space], known.pipeline == pipeline {
+        let buffer = ScanoutBufferColor(color: color, isFloat: isFloat)
+        if let known = swapchain.planeColors[buffer], known.pipeline == pipeline {
             return known.solution
         }
-        let conversion = PlaneColorConversion(from: space, to: pipeline)
-        var solution = conversion.flatMap { DrmColorSolver.solve($0, on: planes) }
+        let conversion = PlaneColorConversion(from: color, isFloat: isFloat, to: pipeline)
+        var solution = conversion.flatMap {
+            DrmColorSolver.solve($0, isFloat: isFloat, on: planes)
+        }
         if solution?.outputCurve != nil {
             // Without a way to show the signal, every frame is the signal.
             solution?.cursor = signalColor(on: swapchain)?.cursor
             if solution?.cursor == nil { solution = nil }
         }
-        swapchain.planeColors[space] = (pipeline, solution)
+        swapchain.planeColors[buffer] = (pipeline, solution)
         logScanout(
             "output \(swapchain.outputID): "
-                + (solution.map { "pipeline \($0.pipeline) converts \(space)" }
+                + (solution.map { "pipeline \($0.pipeline) converts \(color)" }
                     ?? (conversion == nil
-                        ? "no plane takes \(space): it leaves the display's unit cube"
-                        : "no pipeline of \(planes.pipelines.map(\.name)) converts \(space)"))
+                        ? "no plane takes \(color): it leaves the display's range"
+                        : "no pipeline of \(planes.pipelines.map(\.name)) converts \(color)"))
         )
         return solution
     }
@@ -538,7 +554,7 @@ internal import VulkanC
         guard let swapchain = swapchains[outputID] else { return false }
         let solution =
             contentRange == .standard && swapchain.bitsPerComponent >= 10
-            ? planeColor(of: .sRGB, on: swapchain) : nil
+            ? planeColor(of: .sRGB, isFloat: false, on: swapchain) : nil
         swapchain.compositionColor = solution ?? signalColor(on: swapchain)
         if swapchain.convertsCompositions != (solution != nil) {
             swapchain.convertsCompositions = solution != nil

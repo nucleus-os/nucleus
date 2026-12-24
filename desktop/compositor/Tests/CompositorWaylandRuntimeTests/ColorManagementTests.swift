@@ -205,14 +205,14 @@ struct ColorManagementTests {
             runtime.compositor.liveSurfaceIDs.lazy.compactMap { runtime.compositor.surface(id: $0) }
                 .first { $0.protocolResource?.objectID == surface })
         // Pending until the commit.
-        #expect(server.aux.colorSpace == nil)
+        #expect(server.aux.color == nil)
 
         var commit = WireBuilder()
         commit.request(object: surface, opcode: WlSurfaceRequestOpcode.commit) { _ in }
         #expect(client.send(commit))
         client.pump()
         #expect(
-            server.aux.colorSpace
+            server.aux.color?.space
                 == .parametric(primaries: .displayP3, transfer: .curve(.sRGB)))
 
         var unset = WireBuilder()
@@ -223,7 +223,69 @@ struct ColorManagementTests {
         unset.request(object: surface, opcode: WlSurfaceRequestOpcode.commit) { _ in }
         #expect(client.send(unset))
         client.pump()
-        #expect(server.aux.colorSpace == nil)
+        #expect(server.aux.color == nil)
+    }
+
+    /// The renderer learns how bright HDR content gets against its white from
+    /// the content's light level or its mastering display, whichever is lower.
+    @Test(
+        arguments: [
+            (mastering: 1000, content: 600, peak: 600), (1000, nil, 1000), (nil, 400, 400),
+            (400, 1000, 400), (nil, nil, nil),
+        ] as [(mastering: UInt32?, content: UInt32?, peak: Float?)])
+    func aDescriptionsPeakIsWhatItsClientDeclared(
+        mastering: UInt32?, content: UInt32?, peak: Float?
+    ) throws {
+        let runtime = try runtime()
+        let client = try #require(WaylandTestClient(display: runtime.router.display))
+        let globals = client.globals()
+        let (compositor, manager, surface, colorSurface, creator, description) =
+            (UInt32(3), UInt32(4), UInt32(5), UInt32(6), UInt32(7), UInt32(8))
+        var b = WireBuilder()
+        try bind(&b, "wl_compositor", compositor, globals)
+        try bind(&b, "wp_color_manager_v1", manager, globals)
+        b.request(object: compositor, opcode: WlCompositorRequestOpcode.createSurface) {
+            $0.newId(surface)
+        }
+        b.request(object: manager, opcode: WpColorManagerV1RequestOpcode.getSurface) {
+            $0.newId(colorSurface)
+            $0.object(surface)
+        }
+        b.request(object: manager, opcode: WpColorManagerV1RequestOpcode.createParametricCreator) {
+            $0.newId(creator)
+        }
+        var values: [(WpImageDescriptionCreatorParamsV1RequestOpcode, [UInt32])] = [
+            (.setTfNamed, [WpColorManagerV1TransferFunction.st2084Pq.rawValue]),
+            (.setPrimariesNamed, [WpColorManagerV1Primaries.bt2020.rawValue]),
+        ]
+        if let mastering { values.append((.setMasteringLuminance, [50, mastering])) }
+        if let content { values.append((.setMaxCll, [content])) }
+        for (opcode, words) in values {
+            b.request(object: creator, opcode: opcode) { for word in words { $0.uint(word) } }
+        }
+        b.request(object: creator, opcode: WpImageDescriptionCreatorParamsV1RequestOpcode.create) {
+            $0.newId(description)
+        }
+        b.request(
+            object: colorSurface,
+            opcode: WpColorManagementSurfaceV1RequestOpcode.setImageDescription
+        ) {
+            $0.object(description)
+            $0.uint(WpColorManagerV1RenderIntent.perceptual.rawValue)
+        }
+        b.request(object: surface, opcode: WlSurfaceRequestOpcode.commit) { _ in }
+        #expect(client.send(b))
+        client.pump()
+        #expect(protocolError(client.drainEvents()) == nil)
+        let server = try #require(
+            runtime.compositor.liveSurfaceIDs.lazy.compactMap { runtime.compositor.surface(id: $0) }
+                .first { $0.protocolResource?.objectID == surface })
+        let color = try #require(server.aux.color)
+        #expect(
+            color.space
+                == .parametric(
+                    primaries: .bt2020, transfer: .perceptualQuantizer(referenceWhite: 203)))
+        #expect(color.peak == peak.map { Float(Double($0) / 203) })
     }
 
     /// A description is immutable: destroying the object a client set it
@@ -266,7 +328,7 @@ struct ColorManagementTests {
                 .first { $0.protocolResource?.objectID == surface })
         let bt2100 = SurfaceColorSpace.parametric(
             primaries: .bt2020, transfer: .perceptualQuantizer(referenceWhite: 203))
-        #expect(server.aux.colorSpace == bt2100)
+        #expect(server.aux.color?.space == bt2100)
 
         var destroy = WireBuilder()
         destroy.request(
@@ -274,12 +336,12 @@ struct ColorManagementTests {
         ) { _ in }
         #expect(client.send(destroy))
         client.pump()
-        #expect(server.aux.colorSpace == bt2100)
+        #expect(server.aux.color?.space == bt2100)
         var commit = WireBuilder()
         commit.request(object: surface, opcode: WlSurfaceRequestOpcode.commit) { _ in }
         #expect(client.send(commit))
         client.pump()
-        #expect(server.aux.colorSpace == nil)
+        #expect(server.aux.color == nil)
         #expect(protocolError(client.drainEvents()) == nil)
     }
 

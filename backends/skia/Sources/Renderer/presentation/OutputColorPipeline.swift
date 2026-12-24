@@ -139,6 +139,16 @@ struct FinalPassParameters: Hashable {
     /// Where the roll-off toward `headroom` begins.
     var knee: Float { headroom <= 1 ? 1 : max(1, 0.75 * headroom) }
 
+    /// The linear value the largest signal value stands for: past the
+    /// headroom where the encoding is absolute.
+    var signalPeak: Double {
+        switch encoding {
+        case .perceptualQuantizer(let white): 10_000 / Double(white)
+        case .hybridLogGamma(let white): 1_000 / Double(white)
+        default: 1
+        }
+    }
+
     /// The value the largest component `largest` maps to.
     func toneMapped(_ largest: Float) -> Float {
         guard largest > knee else { return largest }
@@ -358,6 +368,13 @@ enum ColorMath {
         let (c1, c2, c3): (Float, Float, Float) = (0.8359375, 18.8515625, 18.6875)
         let raised = power(max(value, 0), m1)
         return power((c1 + c2 * raised) / (1 + c3 * raised), m2)
+    }
+
+    static func decodePQ(_ value: Float) -> Float {
+        let (m1, m2) = (0.1593017578125, 78.84375)
+        let (c1, c2, c3) = (0.8359375, 18.8515625, 18.6875)
+        let root = pow(Double(min(max(value, 0), 1)), 1 / m2)
+        return Float(pow(max(root - c1, 0) / (c2 - c3 * root), 1 / m1))
     }
 
     static func encodeHLG(_ value: Float) -> Float {

@@ -83,8 +83,10 @@ import Testing
         return (plane, colorops)
     }
 
-    private static func discover(_ ops: [Op], name: String = "Pipeline") -> DrmPlaneColorPipelines {
-        let (plane, colorops) = plane(ops, name: name)
+    private static func discover(
+        _ ops: [Op], name: String = "Pipeline", first: UInt32 = 100
+    ) -> DrmPlaneColorPipelines {
+        let (plane, colorops) = plane(ops, name: name, first: first)
         return DrmColorPipelineDiscovery.discover(plane: plane) { colorops[$0] ?? [] }!
     }
 
@@ -168,7 +170,8 @@ import Testing
         sourceLocation: SourceLocation = #_sourceLocation
     ) throws {
         let conversion = try #require(
-            PlaneColorConversion(from: space, to: output), sourceLocation: sourceLocation)
+            PlaneColorConversion(from: SurfaceColor(space: space), to: output),
+            sourceLocation: sourceLocation)
         let solution = try #require(
             DrmColorSolver.solve(conversion, on: planes), sourceLocation: sourceLocation)
         let error = largestError(conversion, solution, planes)
@@ -316,7 +319,8 @@ import Testing
     @Test func everyBufferSharesItsOutputsCurve() throws {
         let output = Self.output(.displayP3)
         let curves = try [SurfaceColorSpace.sRGB, Self.displayP3Client].map { space in
-            let conversion = try #require(PlaneColorConversion(from: space, to: output))
+            let conversion = try #require(
+                PlaneColorConversion(from: SurfaceColor(space: space), to: output))
             return try #require(DrmColorSolver.solve(conversion, on: Self.split)?.outputCurve)
         }
         #expect(curves[0] == curves[1])
@@ -367,7 +371,6 @@ import Testing
         }
         let gamma = output(.gamma(2.2))
         #expect(DrmColorSolver.signal(of: gamma, on: Self.rgbTables) == nil)
-        #expect(DrmColorSolver.signal(of: Self.hdr10, on: Self.split) == nil)
         // Nothing undoes a ramp that falls.
         let values = Array(Self.ramp.red.reversed())
         let falling = OutputGammaRamp(red: values, green: values, blue: values)
@@ -380,19 +383,184 @@ import Testing
         (0..<4096).map { Float(pow(Double($0) / 4095, 1 / gamma)) }
     }
 
-    /// Only a CRTC that clips takes colors past the display's range, and an
-    /// HDR display's range needs a curve of its own.
-    @Test func theOutputCurveIsForClippedStandardRange() throws {
+    /// Only a CRTC that clips takes colors past the display's range.
+    @Test func onlyTheOutputCurveClips() throws {
         let clipped = try #require(
             PlaneColorConversion(from: .sRGB, to: Self.output(Self.nearSRGB)))
         #expect(!clipped.staysInUnitCube)
         #expect(DrmColorSolver.solve(clipped, on: Self.rgbTables) == nil)
-        let hdr = try #require(PlaneColorConversion(from: .sRGB, to: Self.hdr10))
-        // Not even a plane that could encode it alone does.
-        var able = Self.rgbTables
-        #expect(DrmColorSolver.solve(hdr, on: able) != nil)
-        able.hasOutputCurve = true
-        #expect(DrmColorSolver.solve(hdr, on: able) == nil)
+    }
+
+    // MARK: HDR10 through the output curve
+
+    /// An HDR10 display of 1000 cd/m².
+    private static func hdr10(sdrWhite: Double) -> OutputColorPipeline {
+        OutputColorPipeline(
+            color: OutputColorState(
+                hdrFacts: DisplayColorFacts(
+                    primaries: .displayP3, supportsPQ: true, supportsBT2020: true,
+                    desiredMaxLuminance: 1000, desiredMaxFrameAverageLuminance: 400,
+                    desiredMinLuminance: 0.05, colorspaces: ["Default", "BT2020_RGB"],
+                    acceptsHDRMetadata: true),
+                sdrWhite: sdrWhite)!,
+            targetBits: 10)
+    }
+
+    private static func pq(white: Double, peak: Double?) -> SurfaceColor {
+        SurfaceColor(
+            space: .parametric(
+                primaries: .bt2020, transfer: .perceptualQuantizer(referenceWhite: Float(white))),
+            peak: peak.map { Float($0 / white) })
+    }
+
+    /// Ten-bit grays and a grid of colors, over `0...1`.
+    private static let tenBitColors: [SIMD3<Double>] = {
+        var colors = (0...1023).map { SIMD3(repeating: Double($0) / 1023) }
+        for index in 0..<(9 * 9 * 9) {
+            colors.append(
+                SIMD3(Double(index / 81), Double(index / 9 % 9), Double(index % 9)) / 8)
+        }
+        return colors
+    }()
+
+    /// The furthest the link's code is from `expected`, in ten-bit steps.
+    private static func largestStep(
+        _ solution: DrmPlaneColorSolution, _ colors: [SIMD3<Double>],
+        expected: (SIMD3<Double>) -> SIMD3<Double>
+    ) throws -> Double {
+        var largest = 0.0
+        for color in colors {
+            let shown = try #require(
+                DrmColorPipelineReference.evaluate(solution, on: split, color))
+            let steps = (shown - expected(color)) * 1023
+            largest = max(largest, abs(steps.x), abs(steps.y), abs(steps.z))
+        }
+        return largest
+    }
+
+    /// SDR windows, HDR10 content and the composition's own signal reach an
+    /// HDR10 display within a step, all through one curve.
+    @Test(arguments: [80.0, 100, 203, 300, 480])
+    func anHDR10DisplayConvertsThroughOneCurve(sdrWhite: Double) throws {
+        let output = Self.hdr10(sdrWhite: sdrWhite)
+        let sRGB = try #require(PlaneColorConversion(from: .sRGB, to: output))
+        let converted = try #require(DrmColorSolver.solve(sRGB, on: Self.split))
+        #expect(converted.pipeline == Self.split.pipelines[1].value)
+        #expect(
+            try Self.largestStep(converted, Self.tenBitColors) { sRGB.composed($0) } <= 1)
+
+        let signal = try #require(DrmColorSolver.signal(of: output, on: Self.split))
+        #expect(signal.outputCurve == converted.outputCurve)
+        #expect(signal.cursor == sRGB)
+        #expect(try Self.largestStep(signal, Self.tenBitColors) { $0 } <= 1.05)
+
+        // Content mastered for another reference white keeps its brightness
+        // against white.
+        let content = Self.pq(white: 203, peak: min(1000, 1000 * 203 / sdrWhite) * 0.7)
+        let video = try #require(PlaneColorConversion(from: content, to: output))
+        let shown = try #require(DrmColorSolver.solve(video, on: Self.split))
+        #expect(shown.outputCurve == converted.outputCurve)
+        let within = Self.tenBitColors.filter {
+            let peak = Double(content.peak!)
+            return max(
+                video.decode($0.x, channel: 0), video.decode($0.y, channel: 1),
+                video.decode($0.z, channel: 2)) <= peak
+        }
+        #expect(within.count > 400)
+        // The hardware's samples crowd together under 0.02 cd/m², where a
+        // step is far below what an eye sees.
+        let isDark = { (color: SIMD3<Double>) in color.max() < 40.0 / 1023 }
+        #expect(
+            try Self.largestStep(shown, within.filter { !isDark($0) }) { video.composed($0) }
+                <= 1.05)
+        #expect(
+            try Self.largestStep(shown, within.filter(isDark)) { video.composed($0) } <= 2)
+    }
+
+    /// Brighter content than the display shows needs the final pass, and so
+    /// does content that does not say.
+    @Test func onlyContentWithinTheDisplaysRangeIsConverted() throws {
+        let output = Self.hdr10(sdrWhite: 203)
+        #expect(PlaneColorConversion(from: Self.pq(white: 203, peak: 900), to: output) != nil)
+        #expect(PlaneColorConversion(from: Self.pq(white: 203, peak: 4000), to: output) == nil)
+        #expect(PlaneColorConversion(from: Self.pq(white: 203, peak: nil), to: output) == nil)
+        let linear = SurfaceColorSpace.parametric(primaries: .sRGB, transfer: .curve(.linear))
+        #expect(
+            PlaneColorConversion(from: SurfaceColor(space: linear), isFloat: true, to: output)
+                == nil)
+        // Neither fits an SDR display.
+        #expect(
+            PlaneColorConversion(
+                from: Self.pq(white: 203, peak: 900), to: Self.output(.bt2020)) == nil)
+        // A plane's own table holds nothing brighter than white.
+        let bright = try #require(
+            PlaneColorConversion(from: Self.pq(white: 203, peak: 900), to: output))
+        #expect(DrmColorSolver.solve(bright, on: Self.rgbTables) == nil)
+    }
+
+    /// NVIDIA converts floating-point buffers through a chain of their own,
+    /// which holds a matrix alone.
+    @Test func linearFloatContentTakesTheFloatChain() throws {
+        var planes = Self.split
+        let float = Self.discover([.matrix], name: "NVIDIA FP Lite", first: 500)
+        planes.pipelines += float.pipelines
+        let output = Self.hdr10(sdrWhite: 203)
+        // As Windows' scRGB: one is 80 cd/m².
+        let color = SurfaceColor(
+            space: .parametric(
+                primaries: .sRGB, transfer: .curve(ParametricCurve.linear.scaled(by: 80 / 203))),
+            peak: 700 / 203)
+        let conversion = try #require(
+            PlaneColorConversion(from: color, isFloat: true, to: output))
+        let solution = try #require(
+            DrmColorSolver.solve(conversion, isFloat: true, on: planes))
+        #expect(solution.pipeline == planes.pipelines[2].value)
+        for value in [0.001, 0.02, 0.5, 1, 2.5375, 5, 8] {
+            for channels in [SIMD3(1.0, 1, 1), SIMD3(1, 0.25, 0), SIMD3(0, 0.5, 1)] {
+                let sent = channels * value
+                let shown = try #require(
+                    DrmColorPipelineReference.evaluate(solution, on: planes, sent))
+                let steps = (shown - conversion.composed(sent)) * 1023
+                #expect(
+                    max(abs(steps.x), abs(steps.y), abs(steps.z)) <= 1.05, "\(sent): \(steps)")
+            }
+        }
+        // Each kind of buffer has its own chains, and a float one no table.
+        let encoded = try #require(
+            PlaneColorConversion(
+                from: SurfaceColor(space: .sRGB, peak: 1), isFloat: true, to: output))
+        #expect(DrmColorSolver.solve(encoded, isFloat: true, on: planes) == nil)
+        #expect(DrmColorSolver.solve(conversion, isFloat: true, on: Self.split) == nil)
+    }
+
+    /// Codes an RTX 4090's link carried for an HDR10 output with SDR white at
+    /// 203 cd/m²: each checksum matched that color sent unconverted.
+    @Test func theHDR10CurveIsWhatTheControllerComputes() throws {
+        let output = Self.hdr10(sdrWhite: 203)
+        let conversion = try #require(PlaneColorConversion(from: .sRGB, to: output))
+        let sRGB = try #require(
+            DrmColorSolver.solve(conversion, on: Self.split))
+        let measured: [(sent: SIMD3<Double>, carried: SIMD3<Double>)] = [
+            (SIMD3(repeating: 1), SIMD3(repeating: 27)),
+            (SIMD3(repeating: 3), SIMD3(repeating: 46)),
+            (SIMD3(repeating: 12), SIMD3(repeating: 82)),
+            (SIMD3(repeating: 100), SIMD3(repeating: 191)),
+            (SIMD3(repeating: 500), SIMD3(repeating: 432)),
+            (SIMD3(repeating: 1000), SIMD3(repeating: 589)),
+            (SIMD3(repeating: 1023), SIMD3(repeating: 594)),
+            (SIMD3(600, 0, 0), SIMD3(425, 242, 154)),
+            (SIMD3(0, 600, 0), SIMD3(366, 462, 259)),
+            (SIMD3(0, 0, 600), SIMD3(210, 135, 460)),
+            (SIMD3(700, 400, 200), SIMD3(473, 401, 302)),
+        ]
+        for (sent, carried) in measured {
+            let shown = try #require(
+                DrmColorPipelineReference.evaluate(sRGB, on: Self.split, sent / 1023))
+            let steps = shown * 1023 - carried
+            #expect(
+                max(abs(steps.x), abs(steps.y), abs(steps.z)) < 1.01,
+                "\(sent) computes \(shown * 1023), measured \(carried)")
+        }
     }
 
     @Test func nightLightOnAnSRGBDisplayRunsOnRGBChains() throws {
@@ -427,11 +595,16 @@ import Testing
     /// does: a plane need not clamp. Display P3's red lies just outside
     /// BT.2020. An ICC profile stays composed too.
     @Test func whatOnlyTheShaderDoesStaysComposed() throws {
-        #expect(PlaneColorConversion(from: Self.displayP3Client, to: Self.output(.sRGB)) == nil)
+        #expect(
+            PlaneColorConversion(
+                from: SurfaceColor(space: Self.displayP3Client), to: Self.output(.sRGB)) == nil)
         let red = try #require(
-            PlaneColorConversion(from: Self.displayP3Client, to: Self.output(.bt2020)))
+            PlaneColorConversion(
+                from: SurfaceColor(space: Self.displayP3Client), to: Self.output(.bt2020)))
         #expect(DrmColorSolver.solve(red, on: Self.rgbTables) == nil)
-        #expect(PlaneColorConversion(from: .icc([0, 1, 2]), to: Self.output(.displayP3)) == nil)
+        #expect(
+            PlaneColorConversion(
+                from: SurfaceColor(space: .icc([0, 1, 2])), to: Self.output(.displayP3)) == nil)
     }
 
     /// Matrices and LUTs reach the kernel as S31.32 and U0.32.

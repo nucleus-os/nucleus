@@ -448,7 +448,23 @@ showed the predicted code:
 | 0 | 170 | 700 | 421.22 | 421 |
 | 60 | 100 | 500 | 642.30 | 642 |
 
-The compositor uses the table for SDR outputs. The seat lane showed a
+The table's range follows `NV_CRTC_REGAMMA_DIVISOR`. For HDR10 with SDR white
+at 203 cd/m² it is 64 times white, the first power of two past 10,000 cd/m².
+On December 23 the same probe, with the display left in SDR, sent PQ, sRGB
+and linear floating-point colors through that table. Seventy-nine of 81
+matched the predicted ten-bit code, and the other two were a step off in at
+least one channel:
+
+| Buffer | Plane | Colors | Range |
+| --- | --- | ---: | --- |
+| BT.2020 PQ, ten bits | Lite: PQ table, multiplier 64 | 30 | to code 1023 |
+| sRGB, ten bits | Lite: sRGB table, matrix to BT.2020 | 30 | to white |
+| Linear sRGB, FP16 | FP Lite: matrix to BT.2020 | 21 | to 20 times white |
+
+A float buffer's one is the plane's one. With white from 80 to 480 cd/m² the
+model stays within about a step, and two steps under 0.02 cd/m².
+
+The compositor uses the table for SDR and HDR10 outputs. The seat lane showed a
 fullscreen terminal converted by the display at 1× and 1.75×, and under night
 light with a gamma 2.2 profile. While it ran, the output table and the
 plane's program were always set together. The observer found the session's
@@ -469,7 +485,8 @@ Still open:
   the device first.
 - A link below ten bits. The driver does not report the link's depth, and
   reduces deeper frames itself.
-- An HDR10 output, which composes on NVIDIA.
+- An HDR10 output on NVIDIA in a session, and its appearance. The connected
+  monitor accepts the signal without HDR contrast or brightness.
 - A session whose processes are all killed at once clears nothing. The next
   Nucleus session does. Another desktop shows through what was left.
 

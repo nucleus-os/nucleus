@@ -775,9 +775,9 @@ import Testing
         let encoded = try composedPixel(in: lane, candidate, copy: 1)
         let start = renderer.clientImports
 
-        renderer.setClientSurfaceColorSpace(
+        renderer.setClientSurfaceColor(
             clientSurfaceID: Self.surfaceID,
-            .parametric(primaries: .sRGB, transfer: .curve(.linear)))
+            SurfaceColor(space: .parametric(primaries: .sRGB, transfer: .curve(.linear))))
         try attach(buffer, in: lane, color: gray, content: 2)
         let linear = try composedPixel(in: lane, candidate, copy: 2)
         let counts = renderer.clientImports

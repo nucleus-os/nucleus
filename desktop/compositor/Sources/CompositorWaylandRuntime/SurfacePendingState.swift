@@ -62,9 +62,9 @@ struct SurfaceAuxState: Equatable, Sendable {
     var viewportSource: WlFRect?
     var viewportDestination: WlSize?
     var alphaMultiplier: UInt32 = .max
-    /// The color space the client declared for the surface's content; nil
+    /// The colors the client declared for the surface's content; nil
     /// when it declared none, which reads as sRGB.
-    var colorSpace: SurfaceColorSpace?
+    var color: SurfaceColor?
     var syncAcquire: ClientSyncPoint?
     var syncRelease: ClientSyncPoint?
 }
@@ -154,8 +154,8 @@ struct SurfacePendingState {
     var viewportDestinationSet = false
     var alphaMultiplier: UInt32 = .max
     var alphaMultiplierSet = false
-    var colorSpace: SurfaceColorSpace?
-    var colorSpaceSet = false
+    var color: SurfaceColor?
+    var colorSet = false
     var constraints = ContentUpdateConstraints()
 
     mutating func capture(
@@ -192,8 +192,8 @@ struct SurfacePendingState {
             auxViewportDestinationSet: viewportDestinationSet,
             auxAlphaMultiplier: alphaMultiplier,
             auxAlphaMultiplierSet: alphaMultiplierSet,
-            auxColorSpace: colorSpace,
-            auxColorSpaceSet: colorSpaceSet,
+            auxColor: color,
+            auxColorSet: colorSet,
             syncAcquire: syncAcquire,
             syncRelease: syncRelease,
             readiness: readiness,
@@ -217,7 +217,7 @@ struct SurfacePendingState {
         viewportSourceSet = false
         viewportDestinationSet = false
         alphaMultiplierSet = false
-        colorSpaceSet = false
+        colorSet = false
         constraints = ContentUpdateConstraints()
         return transaction
     }

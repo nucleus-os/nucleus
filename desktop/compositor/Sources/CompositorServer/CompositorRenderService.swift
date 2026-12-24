@@ -293,7 +293,7 @@ package protocol CompositorRenderService: AnyObject {
     func releaseClientSurface(_ id: UInt32)
     /// Read `id`'s buffers in `space`, from the one it shows now on. Nil, or
     /// a space the renderer cannot convert from, reads them as sRGB.
-    func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?)
+    func setSurfaceColor(_ id: UInt32, _ color: SurfaceColor?)
 
     /// Try whether the renderer can show `buffer`, and answer once. The
     /// renderer keeps what a successful probe imported for the buffer's

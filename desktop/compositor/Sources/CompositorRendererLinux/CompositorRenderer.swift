@@ -660,9 +660,9 @@ package struct RenderDeviceIdentity: Sendable {
     /// Read `clientSurfaceID`'s buffers in `space`; nil reads them as sRGB.
     /// One the renderer cannot convert from reads as sRGB, and a fullscreen
     /// buffer then scans out only on an output that shows its space as it is.
-    package func setClientSurfaceColorSpace(clientSurfaceID: UInt64, _ space: SurfaceColorSpace?) {
+    package func setClientSurfaceColor(clientSurfaceID: UInt64, _ color: SurfaceColor?) {
         change(clientSurfaceID) {
-            $0.core.setClientSurfaceColorSpace(clientSurfaceID: clientSurfaceID, space)
+            $0.core.setClientSurfaceColor(clientSurfaceID: clientSurfaceID, color)
         }
     }
 

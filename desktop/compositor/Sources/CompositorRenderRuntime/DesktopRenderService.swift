@@ -215,9 +215,9 @@ extension DesktopRenderService: CompositorRenderService {
         everywhere { $0.releaseSurfaceTexture(clientSurfaceID: UInt64(id)) }
     }
 
-    package func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) {
+    package func setSurfaceColor(_ id: UInt32, _ color: SurfaceColor?) {
         guard id != 0 else { return }
-        everywhere { $0.setClientSurfaceColorSpace(clientSurfaceID: UInt64(id), space) }
+        everywhere { $0.setClientSurfaceColor(clientSurfaceID: UInt64(id), color) }
     }
 
     /// The renderers that sample the buffer's layout try it in turn, the

@@ -130,7 +130,7 @@ final class RouterSurfaceSceneDriver {
             surface.committedLogicalHeight =
                 commit.logicalContentSize.height
             if surface.renderClientSurfaceID != 0 {
-                applyColorSpace(surface, commit: commit)
+                applyColor(surface, commit: commit)
                 publishContent(surface, commit: commit)
                 requestRedraw(for: surface)
             }
@@ -178,7 +178,7 @@ final class RouterSurfaceSceneDriver {
             surface.carriage = nil
             surface.didUploadContent(
                 generation: commit.bufferGeneration, image: snapshot.generation, receipt: receipt)
-            applyColorSpace(surface, commit: commit)
+            applyColor(surface, commit: commit)
             // The render service owns the copy. No client mapping escapes.
             surface.releaseCurrentBufferImmediately()
             if reportedImports.insert(surfaceId).inserted {
@@ -248,7 +248,7 @@ final class RouterSurfaceSceneDriver {
                 surface,
                 layout: RenderDmabufFormat(format: contents.drmFormat, modifier: contents.modifier),
                 content: content)
-            applyColorSpace(surface, commit: commit)
+            applyColor(surface, commit: commit)
             if reportedImports.insert(surfaceId).inserted {
                 diagnostic(
                     "surface=\(surfaceId) dmabuf=\(contents.width)x\(contents.height) format=\(contents.drmFormat) modifier=\(contents.modifier) texture=\(id) generation=\(surface.renderContentGeneration)"
@@ -348,9 +348,9 @@ final class RouterSurfaceSceneDriver {
 
     /// Read the surface's buffers in the color space its client declared
     /// with this commit, from the buffer it shows now on.
-    private func applyColorSpace(_ surface: WlSurface, commit: SurfaceCommit) {
-        server.renderService?.setSurfaceColorSpace(
-            surface.renderClientSurfaceID, commit.aux.colorSpace)
+    private func applyColor(_ surface: WlSurface, commit: SurfaceCommit) {
+        server.renderService?.setSurfaceColor(
+            surface.renderClientSurfaceID, commit.aux.color)
     }
 
     /// Show nothing for a committed buffer that could not become renderer

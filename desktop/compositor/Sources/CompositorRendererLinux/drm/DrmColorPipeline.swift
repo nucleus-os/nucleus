@@ -48,6 +48,10 @@ struct DrmColorPipeline: Sendable, Equatable {
     var value: UInt64
     var name: String
     var colorops: [DrmColorop]
+
+    /// NVIDIA's planes convert floating-point buffers through chains of their
+    /// own, without a table, and every other buffer through the rest.
+    var isForFloat: Bool { name.hasPrefix("NVIDIA FP") }
 }
 
 /// A plane's color pipelines: its `COLOR_PIPELINE` property and the value
@@ -155,6 +159,7 @@ struct DrmPlaneColorSolution: Sendable, Hashable {
         case matrix(property: UInt32, values: [Double])
         /// Interleaved RGB, `0...1`.
         case lut(property: UInt32, entries: [Double])
+        case multiplier(property: UInt32, value: Double)
     }
 
     var pipeline: UInt64
@@ -267,7 +272,8 @@ enum DrmColorSolver {
     }
 
     static func solve(
-        _ conversion: PlaneColorConversion, on planes: DrmPlaneColorPipelines
+        _ conversion: PlaneColorConversion, isFloat: Bool = false,
+        on planes: DrmPlaneColorPipelines
     ) -> DrmPlaneColorSolution? {
         let decode = Stage(
             function: { value, channel in conversion.decode(value, channel: channel) },
@@ -278,7 +284,7 @@ enum DrmColorSolver {
         // Such a CRTC always encodes. NVIDIA's planes could encode for HDR,
         // but a tint has stayed after a program that did.
         if planes.hasOutputCurve {
-            return conversion.isStandardRange ? split(conversion, decode, on: planes) : nil
+            return split(conversion, decode, isFloat: isFloat, on: planes)
         }
         // A plane need not clip.
         guard conversion.staysInUnitCube else { return nil }
@@ -301,24 +307,40 @@ enum DrmColorSolver {
     /// output curve depends on the output alone, so every buffer and
     /// composition converted for it commits the same one.
     private static func split(
-        _ conversion: PlaneColorConversion, _ decode: Stage, on planes: DrmPlaneColorPipelines
+        _ conversion: PlaneColorConversion, _ decode: Stage, isFloat: Bool,
+        on planes: DrmPlaneColorPipelines
     ) -> DrmPlaneColorSolution? {
-        for pipeline in planes.pipelines {
+        // Linear one is the reference white throughout, so the cursor, whose
+        // eight bits end there, keeps them all. A table holds no more than
+        // one, and a multiplier after it brings what is brighter back.
+        let range = exp2(max(log2(conversion.decodedPeak).rounded(.up), 0))
+        for pipeline in planes.pipelines where pipeline.isForFloat == isFloat {
             let colorops = pipeline.colorops
             // Fixed curves around the matrix would need a table to undo them.
             guard colorops.allSatisfy(\.isBypassable) else { continue }
             for (index, colorop) in colorops.enumerated() {
-                guard case .matrix(let data) = colorop.kind,
-                    let before = segment(colorops[..<index], decode)
-                else { continue }
+                guard case .matrix(let data) = colorop.kind else { continue }
+                let before: [DrmPlaneColorSolution.Setting]
+                let scale: Double
+                if isFloat {
+                    guard index == 0, let linear = conversion.linearScale else { continue }
+                    (before, scale) = ([], linear)
+                } else {
+                    guard let decoded = segment(colorops[..<index], decode, range: range) else {
+                        continue
+                    }
+                    (before, scale) = (decoded, 1)
+                }
                 let after = colorops[(index + 1)...].map {
                     DrmPlaneColorSolution.Setting(
                         colorop: $0.id, bypassProperty: $0.bypassProperty, program: nil)
                 }
                 return DrmPlaneColorSolution(
                     pipeline: pipeline.value,
-                    settings: before + [matrix(conversion, colorop, data)] + after,
-                    outputCurve: NvidiaOutputCurve { conversion.encode($0, channel: $1) })
+                    settings: before + [matrix(conversion, colorop, data, scale: scale)] + after,
+                    outputCurve: NvidiaOutputCurve(peak: conversion.signalPeak) {
+                        conversion.encode($0, channel: $1)
+                    })
             }
         }
         return nil
@@ -341,11 +363,12 @@ enum DrmColorSolver {
     }
 
     private static func matrix(
-        _ conversion: PlaneColorConversion, _ colorop: DrmColorop, _ data: UInt32
+        _ conversion: PlaneColorConversion, _ colorop: DrmColorop, _ data: UInt32,
+        scale: Double = 1
     ) -> DrmPlaneColorSolution.Setting {
         var values: [Double] = []
         for row in 0..<3 {
-            values += conversion.matrix[row * 3..<row * 3 + 3]
+            values += conversion.matrix[row * 3..<row * 3 + 3].map { $0 * scale }
             values.append(0)
         }
         return .init(
@@ -354,9 +377,9 @@ enum DrmColorSolver {
     }
 
     /// The settings that make `colorops`, applied in order, compute
-    /// `stage`; nil when they cannot.
+    /// `stage`, whose results reach `range`; nil when they cannot.
     private static func segment(
-        _ colorops: ArraySlice<DrmColorop>, _ stage: Stage
+        _ colorops: ArraySlice<DrmColorop>, _ stage: Stage, range: Double = 1
     ) -> [DrmPlaneColorSolution.Setting]? {
         // Every colorop the segment holds is either bypassed or a fixed curve.
         guard colorops.allSatisfy({ $0.isBypassable || $0.fixedCurve != nil }) else { return nil }
@@ -366,7 +389,7 @@ enum DrmColorSolver {
         }
         let fixed = colorops.contains { !$0.isBypassable }
         // A curve colorop that is the stage, with nothing fixed around it.
-        if !fixed, let curve = stage.curve {
+        if !fixed, range == 1, let curve = stage.curve {
             for (offset, colorop) in colorops.enumerated() {
                 guard case .curve(let property, let types, _) = colorop.kind,
                     let value = types.first(where: { $0.name == curve.name })?.value
@@ -394,14 +417,20 @@ enum DrmColorSolver {
             // segment's input.
             let input = before.reversed().reduce(position) { $1.inverse($0) }
             for channel in 0..<3 {
-                let target = stage.function(input, channel)
+                let target = stage.function(input, channel) / range
                 let value = after.reversed().reduce(target) { $1.inverse($0) }
                 entries.append(min(max(value, 0), 1))
             }
         }
         var settings = bypassed
         settings[offset].program = .lut(property: property, entries: entries)
-        return settings
+        guard range > 1 else { return settings }
+        for (index, colorop) in colorops.enumerated().dropFirst(offset + 1) {
+            guard case .multiplier(let property) = colorop.kind else { continue }
+            settings[index].program = .multiplier(property: property, value: range)
+            return settings
+        }
+        return nil
     }
 }
 
@@ -443,6 +472,8 @@ enum DrmColorPipelineReference {
                         + table[(lower + 1) * 3 + channel] * fraction
                 }
                 value = SIMD3(sample(value.x, 0), sample(value.y, 1), sample(value.z, 2))
+            case (.multiplier, .multiplier(_, let factor)?):
+                value *= DrmColorBlob.fixedPoint(DrmColorBlob.s3132(factor))
             default:
                 return nil
             }
@@ -598,6 +629,10 @@ extension DrmPlaneColorPipelines {
                 builder.add(
                     objectId: setting.colorop, propertyId: property,
                     value: UInt64(made[setting.colorop] ?? 0), label: "colorop.DATA")
+            case .multiplier(let property, let value)?:
+                builder.add(
+                    objectId: setting.colorop, propertyId: property,
+                    value: DrmColorBlob.s3132(value), label: "colorop.MULTIPLIER")
             case nil:
                 break
             }

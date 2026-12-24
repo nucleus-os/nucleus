@@ -25,16 +25,19 @@ final class ImageDescriptionRecord {
     private static var nextIdentity: UInt64 = 1
 
     let identity: UInt64
-    /// What the renderer reads a buffer in this description with.
-    let space: SurfaceColorSpace
+    /// What the renderer reads a buffer in this description with, and how
+    /// bright the description says it gets.
+    let color: SurfaceColor
     /// What `get_information` reports; nil when the request that made the
     /// description does not allow it.
     let information: ImageDescriptionInformation?
 
-    init(space: SurfaceColorSpace, information: ImageDescriptionInformation?) {
+    init(
+        space: SurfaceColorSpace, peak: Double? = nil, information: ImageDescriptionInformation?
+    ) {
         identity = Self.nextIdentity
         Self.nextIdentity &+= 1
-        self.space = space
+        color = SurfaceColor(space: space, peak: peak.map(Float.init))
         self.information = information
     }
 
@@ -52,6 +55,7 @@ final class ImageDescriptionRecord {
         let information = ImageDescriptionInformation.Parametric(output: color)
         self.init(
             space: parametric ? information.space : color.encoding,
+            peak: information.targetLuminance.maximum / information.luminances.reference,
             information: .parametric(information))
     }
 
@@ -793,6 +797,10 @@ extension WpImageDescriptionCreatorParams: WpImageDescriptionCreatorParamsV1Requ
             targetPrimaries: masteringPrimaries ?? primaries,
             targetLuminance: masteringLuminance ?? (luminances.minimum, luminances.maximum),
             maxCLL: maxCLL, maxFALL: maxFALL)
+        // The mastering display bounds its content, and the content's own
+        // light level does so closer.
+        let declared = [maxCLL.map(Double.init), masteringLuminance?.maximum]
+            .compactMap { $0 }.filter { $0 > 0 }.min()
         let space = description.space
         if prepareSpace(space) == nil {
             WpImageDescription.create(
@@ -800,7 +808,10 @@ extension WpImageDescriptionCreatorParams: WpImageDescriptionCreatorParamsV1Requ
                 failure: (.unsupported, "the primaries or transfer function do not convert"))
         } else {
             WpImageDescription.create(
-                image_description, record: ImageDescriptionRecord(space: space, information: nil))
+                image_description,
+                record: ImageDescriptionRecord(
+                    space: space, peak: declared.map { $0 / luminances.reference },
+                    information: nil))
         }
     }
 }
@@ -854,7 +865,7 @@ final class WpColorManagementSurface {
     isolated deinit {
         if let surface {
             // Destruction is an implicit unset.
-            surface.setPendingColorSpace(nil)
+            surface.setPendingColor(nil)
             surface.releaseAux(.colorManagement)
         }
     }
@@ -880,7 +891,7 @@ extension WpColorManagementSurface: WpColorManagementSurfaceV1Requests {
                 message: "rendering intent \(render_intent.rawValue) is not supported")
             return
         }
-        surface.setPendingColorSpace(record.space)
+        surface.setPendingColor(record.color)
     }
 
     func unsetImageDescription(_ request: WaylandRequest<WpColorManagementSurfaceV1Server>) {
@@ -888,7 +899,7 @@ extension WpColorManagementSurface: WpColorManagementSurfaceV1Requests {
             request.postError(.inert, message: "the wl_surface was destroyed")
             return
         }
-        surface.setPendingColorSpace(nil)
+        surface.setPendingColor(nil)
     }
 }
 

@@ -21,6 +21,21 @@ package enum SurfaceColorSpace: Sendable, Hashable {
     package var isSRGB: Bool { self == .sRGB }
 }
 
+/// The colors a client declares its surface's buffers hold.
+package struct SurfaceColor: Sendable, Hashable {
+    package var space: SurfaceColorSpace
+    /// The content's brightest component over the reference white, as its
+    /// client declared it; nil when it declared none.
+    package var peak: Float?
+
+    package init(space: SurfaceColorSpace, peak: Float? = nil) {
+        self.space = space
+        self.peak = peak
+    }
+
+    package static let sRGB = SurfaceColor(space: .sRGB)
+}
+
 /// How a surface's encoded values decode to linear light, the reference
 /// white decoding to one.
 package enum SurfaceTransfer: Sendable, Hashable {

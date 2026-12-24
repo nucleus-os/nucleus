@@ -815,7 +815,7 @@ import WaylandServerDispatch
             && (!latch.auxViewportSourceSet || latch.auxViewportSource == aux.viewportSource)
             && (!latch.auxViewportDestinationSet
                 || latch.auxViewportDestination == aux.viewportDestination)
-            && (!latch.auxColorSpaceSet || latch.auxColorSpace == aux.colorSpace)
+            && (!latch.auxColorSet || latch.auxColor == aux.color)
         if latch.bufferAttached {
             damageWasLost = false
         } else if !latch.surfaceDamage.isEmpty || !latch.bufferDamage.isEmpty {
@@ -847,7 +847,7 @@ import WaylandServerDispatch
             || !latch.bufferDamage.isEmpty || bufferScale != latch.bufferScale
             || bufferTransform != latch.bufferTransform || latch.auxViewportSourceSet
             || latch.auxViewportDestinationSet || latch.auxAlphaMultiplierSet
-            || latch.auxColorSpaceSet
+            || latch.auxColorSet
         bufferScale = latch.bufferScale
         bufferTransform = latch.bufferTransform
         if case .set(let s) = latch.opaque { opaqueRegion = s }
@@ -877,8 +877,8 @@ import WaylandServerDispatch
         if latch.auxAlphaMultiplierSet {
             aux.alphaMultiplier = latch.auxAlphaMultiplier
         }
-        if latch.auxColorSpaceSet {
-            aux.colorSpace = latch.auxColorSpace
+        if latch.auxColorSet {
+            aux.color = latch.auxColor
         }
         aux.syncAcquire = latch.syncAcquire
         aux.syncRelease = latch.syncRelease
@@ -1055,9 +1055,9 @@ import WaylandServerDispatch
 
     /// Declare the color space of the surface's content from the next
     /// commit on; nil declares none, which reads as sRGB.
-    func setPendingColorSpace(_ space: SurfaceColorSpace?) {
-        pending.colorSpace = space
-        pending.colorSpaceSet = true
+    func setPendingColor(_ color: SurfaceColor?) {
+        pending.color = color
+        pending.colorSet = true
     }
 
     /// The scale the surface is asked to draw at: the largest among the

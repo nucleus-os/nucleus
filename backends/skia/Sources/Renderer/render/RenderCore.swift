@@ -111,7 +111,7 @@ import Tracy
     /// The client's own name for the content each surface's texture holds.
     var clientContents: [UInt64: UInt64] = [:]
     /// Each client surface's declared color space, where it isn't sRGB.
-    var clientColorSpaces: [UInt64: ClientSurfaceColor] = [:]
+    var clientColors: [UInt64: ClientSurfaceColor] = [:]
     var presentedCommitsAwaitingRevisionAck: [UInt64: ContinuousClock.Instant] = [:]
 
     /// A staged client image waiting for the next frame, with the content

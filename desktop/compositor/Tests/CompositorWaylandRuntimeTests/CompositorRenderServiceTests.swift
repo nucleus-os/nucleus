@@ -167,11 +167,11 @@ final class RenderServiceSpy: CompositorRenderService {
 
     func releaseClientSurface(_ id: UInt32) { releasedClientSurfaceIDs.append(id) }
 
-    /// Each surface's color space, as the router last set it.
-    var surfaceColorSpaces: [UInt32: SurfaceColorSpace?] = [:]
+    /// Each surface's colors, as the router last set it.
+    var surfaceColors: [UInt32: SurfaceColor?] = [:]
 
-    func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) {
-        surfaceColorSpaces[id] = .some(space)
+    func setSurfaceColor(_ id: UInt32, _ color: SurfaceColor?) {
+        surfaceColors[id] = .some(color)
     }
 
     func probeDmabuf(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void) {

@@ -226,7 +226,7 @@ extension RenderCore {
     /// detached). Evicts the registry entry and retires the GPU import.
     package func releaseSurfaceTexture(clientSurfaceID: UInt64) where GPU: GraphiteImageExchange {
         clientCommitInstants[clientSurfaceID] = nil
-        clientColorSpaces[clientSurfaceID] = nil
+        clientColors[clientSurfaceID] = nil
         evictClientSurfaceContent(clientSurfaceID: clientSurfaceID)
     }
 
@@ -246,34 +246,35 @@ extension RenderCore {
             ).submissionSerial)
     }
 
-    /// Read `clientSurfaceID`'s buffers in `space`; nil or sRGB reads them as
+    /// Read `clientSurfaceID`'s buffers in `color`'s space; nil or sRGB reads them as
     /// the working space. Applies to the buffer it shows now and every later
     /// one. Returns false, reading them as sRGB, when the renderer cannot
-    /// convert from `space`.
+    /// convert from it.
     @discardableResult
-    package func setClientSurfaceColorSpace(clientSurfaceID: UInt64, _ space: SurfaceColorSpace?)
-        -> Bool
-    {
-        let wanted = space?.isSRGB == true ? nil : space
-        guard clientColorSpaces[clientSurfaceID]?.space != wanted else { return true }
+    package func setClientSurfaceColor(clientSurfaceID: UInt64, _ color: SurfaceColor?) -> Bool {
+        let wanted = color?.space.isSRGB == true ? nil : color?.space
+        guard clientColors[clientSurfaceID]?.color.space != wanted else {
+            if let color, wanted != nil { clientColors[clientSurfaceID]?.color = color }
+            return true
+        }
         var converted = true
-        if let wanted, let skia = wanted.skiaColorSpace() {
-            clientColorSpaces[clientSurfaceID] = ClientSurfaceColor(space: wanted, skia: skia)
+        if let color, let skia = wanted?.skiaColorSpace() {
+            clientColors[clientSurfaceID] = ClientSurfaceColor(color: color, skia: skia)
         } else {
             converted = wanted == nil
-            clientColorSpaces[clientSurfaceID] = nil
+            clientColors[clientSurfaceID] = nil
         }
         let key = TextureRegistryKey.clientSurface(clientSurfaceID)
         guard let registry = frameDriver?.registry, let current = unsafe registry.resolve(key)
         else { return converted }
         let skia =
-            clientColorSpaces[clientSurfaceID]?.skia ?? SurfaceColorSpace.sRGB.skiaColorSpace()
+            clientColors[clientSurfaceID]?.skia ?? SurfaceColorSpace.sRGB.skiaColorSpace()
         guard let skia else { return converted }
         let image = unsafe current.withColorSpace(skia)
         guard unsafe image.isValid() else { return converted }
         unsafe registry.replaceImage(
             key, with: image, contentRevision: nextGeneration(),
-            extendedRange: clientColorSpaces[clientSurfaceID] != nil)
+            extendedRange: clientColors[clientSurfaceID] != nil)
         return converted
     }
 
@@ -282,7 +283,7 @@ extension RenderCore {
     func shownImage(_ image: nucleus.skia.Image, clientSurfaceID: UInt64)
         -> (image: nucleus.skia.Image, extendedRange: Bool)
     {
-        guard let color = clientColorSpaces[clientSurfaceID] else {
+        guard let color = clientColors[clientSurfaceID] else {
             return unsafe (image, image.isExtendedRange())
         }
         let tagged = unsafe image.withColorSpace(color.skia)
@@ -290,8 +291,8 @@ extension RenderCore {
     }
 }
 
-/// A client surface's declared color space and the Skia space it samples in.
+/// A client surface's declared colors and the Skia space it samples in.
 @safe struct ClientSurfaceColor {
-    var space: SurfaceColorSpace
+    var color: SurfaceColor
     var skia: nucleus.skia.ColorSpace
 }

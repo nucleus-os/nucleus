@@ -35,8 +35,8 @@ struct SurfaceTransaction {
     let auxViewportDestinationSet: Bool
     let auxAlphaMultiplier: UInt32
     let auxAlphaMultiplierSet: Bool
-    let auxColorSpace: SurfaceColorSpace?
-    let auxColorSpaceSet: Bool
+    let auxColor: SurfaceColor?
+    let auxColorSet: Bool
     let syncAcquire: ClientSyncPoint?
     let syncRelease: ClientSyncPoint?
     /// Whether the attached buffer may be shown yet; nil when it may.
@@ -121,13 +121,13 @@ struct SurfaceTransaction {
             auxAlphaMultiplierSet:
                 auxAlphaMultiplierSet
                 || previous.auxAlphaMultiplierSet,
-            auxColorSpace:
-                auxColorSpaceSet
-                ? auxColorSpace
-                : previous.auxColorSpace,
-            auxColorSpaceSet:
-                auxColorSpaceSet
-                || previous.auxColorSpaceSet,
+            auxColor:
+                auxColorSet
+                ? auxColor
+                : previous.auxColor,
+            auxColorSet:
+                auxColorSet
+                || previous.auxColorSet,
             syncAcquire:
                 bufferAttached
                 ? syncAcquire

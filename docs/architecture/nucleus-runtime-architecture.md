@@ -1199,12 +1199,13 @@ sRGB carries wide-gamut and EDR values.
   ten bits and plane and renderer share the layout, `XRGB8888` otherwise; a
   connector's `max bpc` is set to its top. HDR10 scans out ten bits only.
 - **Exact or converted by the plane.** A client buffer scans out directly
-  when its color space is what the output scans out, or when the primary
+  when its color space is what the output scans out and its content fits the
+  display, or when the primary
   plane's color pipeline performs its conversion. The compositor sets
   `DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE` and reads each primary plane's
   pipelines; a buffer's conversion is a decode, one matrix, and an encode,
   and a plane takes it only when every buffer color stays inside the
-  display's unit cube and no step needs the shader. A solver maps the
+  display's range and no step needs the shader. A solver maps the
   stages onto a pipeline's curves, matrix, and LUTs, a LUT computed through
   the inverses of the fixed curves around it; a pipeline it cannot fill
   leaves the buffer composed. The same plane converts the composition
@@ -1220,7 +1221,17 @@ sRGB carries wide-gamut and EDR values.
   frames change between converted and unconverted. The cursor plane blends
   in linear light before it, so the cursor's image is converted to look as
   a frame's blending does; one it would show wrongly over more than an edge
-  is composed. HDR outputs, and LUT profiles, compose.
+  is composed. LUT profiles compose.
+- **HDR10 runs through the same curve.** Linear one is SDR white on the plane
+  and in the cursor, and the table's range reaches 10,000 cd/m². The plane's
+  table holds no more than one, so a multiplier after it restores what is
+  brighter. Floating-point buffers take NVIDIA's chain for them, which holds a
+  matrix alone, so only linear ones convert.
+- **Convert only content the display can show.** A client declares its
+  content's peak as its light level or its mastering display's luminance.
+  Content within the display's headroom goes to the plane, exact or converted,
+  without the roll-off that makes room for brighter content. Brighter content,
+  and HDR content that declares nothing, is composed and fitted.
 - **Leave no color program behind.** The kernel keeps a plane's pipeline and
   the output table after their program ends. Commit both on every frame,
   neutral where unused, and clear them when the session gives up its

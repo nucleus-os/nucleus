@@ -49,7 +49,7 @@ struct NvidiaOutputCurveProperties: Sendable, Equatable {
             label: "crtc.NV_CRTC_REGAMMA_LUT")
         builder.add(
             objectId: crtc, propertyId: divisor,
-            value: DrmColorBlob.s3132(curve == nil ? 1 : NvidiaOutputCurve.divisor),
+            value: DrmColorBlob.s3132(curve?.divisor ?? 1),
             label: "crtc.NV_CRTC_REGAMMA_DIVISOR")
     }
 }
@@ -57,13 +57,14 @@ struct NvidiaOutputCurveProperties: Sendable, Equatable {
 /// One transfer function for each channel, as the table the driver takes.
 struct NvidiaOutputCurve: Sendable, Hashable {
     static let tableSize = 1024
-    /// White divided by this is the sample in the middle of the hardware's
-    /// range. At the range's end the driver interpolates past the last entry.
-    static let divisor = 2.0
     /// The bits the display's link carries at most. The controller drops the
     /// others, so each entry is half a step above its result.
     private static let linkLevels = 1023.0
 
+    /// The linear light at the end of the hardware's range: the first power
+    /// of two past the display's peak, so white lies on a sample and the peak
+    /// away from the end, where the driver interpolates past the last entry.
+    let divisor: Double
     /// Interleaved RGB, U0.16.
     let entries: [UInt16]
 
@@ -100,12 +101,14 @@ struct NvidiaOutputCurve: Sendable, Hashable {
     }
 
     /// The table that makes the controller compute `encode`, which takes a
-    /// linear value in `0...1` and a channel.
-    init(_ encode: (Double, Int) -> Double) {
+    /// linear value in `0...peak` and a channel.
+    init(peak: Double, _ encode: (Double, Int) -> Double) {
+        let divisor = exp2(log2(peak).rounded(.down) + 1)
+        self.divisor = divisor
         var entries = [UInt16?](repeating: nil, count: Self.tableSize * 3)
         for channel in 0..<3 {
             for (sample, code) in zip(Self.samples, Self.codes) {
-                let value = min(max(encode(min(sample * Self.divisor, 1), channel), 0), 1)
+                let value = min(max(encode(min(sample * divisor, peak), channel), 0), 1)
                 let result = UInt16(min((value * Self.linkLevels + 0.5) * 64, 65535))
                 let (entry, fraction) = Self.position(of: code)
                 // Both entries hold the sample's own result, so it needs no
@@ -152,7 +155,7 @@ struct NvidiaOutputCurve: Sendable, Hashable {
             let high = Int(entries[(entry + 1) * 3 + channel])
             return Double(low * (63 - fraction) / 63 + high * fraction / 63)
         }
-        let input = min(max(linear, 0) / Self.divisor, 1)
+        let input = min(max(linear, 0) / divisor, 1)
         let upper = Self.samples.firstIndex { $0 > input } ?? Self.samples.count - 1
         let low = Self.samples[upper - 1]
         let fraction = (input - low) / (Self.samples[upper] - low)
