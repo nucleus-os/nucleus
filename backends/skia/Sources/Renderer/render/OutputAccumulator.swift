@@ -57,7 +57,7 @@ struct AccumulatorState: Equatable {
 }
 
 /// One persistent Graphite surface per output, confined to its recorder.
-/// Backdrops take independent copies before drawing into the same surface.
+/// Backdrops read through filter scratch or an independent prefix copy.
 /// Presentation reads the finished surface in queue order.
 @safe final class OutputAccumulator {
     let outputId: UInt64

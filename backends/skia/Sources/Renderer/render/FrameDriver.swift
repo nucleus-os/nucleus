@@ -56,7 +56,7 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var operationCount: UInt64 = 0
     package var drawnOperationCount: UInt64 = 0
     /// The passes that composed the frame and took it to its target and
-    /// copies, and the storage they filled for this frame alone.
+    /// copies, and their logical intermediate coverage in bytes.
     package var passCount: UInt64 = 0
     package var intermediateBytes: UInt64 = 0
     package var referencedSurfaceCount: UInt64 = 0

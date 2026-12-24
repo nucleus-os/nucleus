@@ -1,4 +1,4 @@
-"""Replay paired Nucleus repair and painting fixtures with RenderDoc's Python API."""
+"""Replay Nucleus repair, painting and backdrop fixtures with RenderDoc's Python API."""
 
 import json
 import os
@@ -14,8 +14,9 @@ def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="Collider's capture directory")
     parser.add_argument("--passes", action="store_true", help="show each render area and scissor")
+    parser.add_argument("--bindings", action="store_true", help="trace fragment textures and reject color target feedback")
     parser.add_argument("--history", action="store_true", help="probe target writes inside and between repair rectangles")
-    parser.add_argument("--baseline", type=Path, help="require identical readbacks to this run")
+    parser.add_argument("--baseline", type=Path, help="match painting and repair readbacks to this run")
     args = parser.parse_args()
     for key in ("RENDERDOC", "NUCLEUS_TEST_DRM_RENDER_NODE"):
         if not os.environ.get(key):
@@ -34,6 +35,8 @@ def run():
                    VK_LOADER_DEVICE_ID_FILTER=gpu, NUCLEUS_REPLAY=str(args.directory.resolve()))
         if args.passes:
             env["NUCLEUS_REPLAY_PASSES"] = "1"
+        if args.bindings:
+            env["NUCLEUS_REPLAY_BINDINGS"] = "1"
         if args.history:
             env["NUCLEUS_REPLAY_HISTORY"] = "1"
         if args.baseline:
@@ -142,14 +145,41 @@ def check_damage(controller, texture, last, written, width, height, copy=None):
     return changed
 
 
+def fragment_inputs(controller, draw):
+    import renderdoc as rd
+
+    controller.SetFrameEvent(draw.eventId, True)
+    inputs = controller.GetPipelineState().GetReadOnlyResources(rd.ShaderStage.Pixel)
+    return {d.descriptor.resource for d in inputs}
+
+
+def describe_bindings(controller, events, textures, stop):
+    import renderdoc as rd
+
+    def label(resource):
+        t = textures[resource]
+        return f"{resource}({t.width}x{t.height})"
+
+    for a in events:
+        if not a.events or a.events[-1].chunkIndex >= stop:
+            continue
+        if a.flags & rd.ActionFlags.Drawcall:
+            source = fragment_inputs(controller, a).intersection(textures)
+            dest = a.outputs[0]
+            if dest in source:
+                raise ValueError(f"draw {a.eventId} samples its color attachment {dest}")
+            inputs = ", ".join(sorted(map(label, source))) or "-"
+            print(f"  draw {a.eventId}: {inputs} -> {label(dest)}")
+        elif a.copySource in textures and a.copyDestination in textures:
+            print(f"  copy {a.eventId}: {label(a.copySource)} -> {label(a.copyDestination)}")
+
+
 def sampled_target(controller, events, targets, source, before):
     import renderdoc as rd
 
     draw = next(e for e in reversed(events) if e.eventId < before
                 and e.flags & rd.ActionFlags.Drawcall and e.outputs[0] == source)
-    controller.SetFrameEvent(draw.eventId, True)
-    inputs = controller.GetPipelineState().GetReadOnlyResources(rd.ShaderStage.Pixel)
-    target, = {d.descriptor.resource for d in inputs if d.descriptor.resource in targets}
+    target, = fragment_inputs(controller, draw).intersection(targets)
     return target
 
 
@@ -181,11 +211,41 @@ def readback(controller, textures, chunks, events, targets, a):
     return source, data, (width, height)
 
 
+def backdrop(controller, name, events, textures, chunks):
+    """Backdrop captures end before readback. Compare the final FP16 attachment directly."""
+    import renderdoc as rd
+    import struct
+
+    draw = next(a for a in reversed(events) if a.flags & rd.ActionFlags.Drawcall)
+    target = textures[draw.outputs[0]]
+    if (target.width, target.height, target.format.Name()) != (1024, 160, "R16G16B16A16_FLOAT"):
+        raise ValueError(f"{name}: unexpected backdrop target {target.format.Name()}")
+    copies = sum(c.name == "vkCmdCopyImage" for c in chunks)
+    print(f"{name.name}: {copies} image copies")
+    # Both draws in a reference take independent prefixes. The optimized
+    # cases need one only for the unblurred saturation draw in cold-11.
+    expected = 2 if name.name.startswith("backdrop-full-") else int(name.name == "backdrop-cold-11")
+    if copies != expected:
+        raise ValueError(f"{name}: expected {expected} image copies, got {copies}")
+    if "NUCLEUS_REPLAY_BINDINGS" in os.environ:
+        describe_bindings(controller, events, textures, len(chunks))
+    controller.SetFrameEvent(events[-1].eventId, True)
+    data = bytes(controller.GetTextureData(target.resourceId, rd.Subresource()))
+    if len(data) != target.width * target.height * 8:
+        raise ValueError(f"{name}: incomplete backdrop image")
+    red, = struct.unpack_from("<e", data, (100 * target.width + 511) * 8)
+    if not 0 < red < 1:
+        raise ValueError(f"{name}: missing blurred edge at (511, 100)")
+    return data
+
+
 def analyze(controller, name):
     structured = controller.GetStructuredFile()
     chunks = structured.chunks
     textures = {t.resourceId: t for t in controller.GetTextures()}
     events = list(actions(controller.GetRootActions()))
+    if name.name.startswith("backdrop-"):
+        return backdrop(controller, name, events, textures, chunks)
     reads = [a for a in events if a.GetName(structured).startswith("vkCmdCopyImageToBuffer(")]
     if not reads:
         raise ValueError(f"{name}: no readback")
@@ -242,6 +302,8 @@ def analyze(controller, name):
           f" {len(intermediate):6} {sum(textures[t].byteSize for t in intermediate):10}")
     if "NUCLEUS_REPLAY_PASSES" in os.environ:
         describe_passes(work)
+    if "NUCLEUS_REPLAY_BINDINGS" in os.environ:
+        describe_bindings(controller, events, textures, stop)
     last = max(a.eventId for a in events if a.events and a.events[-1].chunkIndex < stop)
     if len(outputs) == 2:
         # Follow the cursor-free copy to the retained scene.
@@ -284,12 +346,25 @@ def report(directory):
 
     files = recordings(directory)
     if "NUCLEUS_REPLAY_BASELINE" in os.environ:
+        if not files:
+            raise ValueError("--baseline needs painting or repair readbacks")
         baseline = Path(os.environ["NUCLEUS_REPLAY_BASELINE"])
         if files != recordings(baseline):
             raise ValueError(f"{directory} and {baseline} cover different fixtures")
     pairs = {file.rsplit("-", 1)[0] for file in files}
+    if any(directory.glob("backdrop-*_capture.rdc")):
+        cases = [("full-1", "cold-4", "primed-7"), ("full-2", "cold-5", "primed-8"),
+                 ("full-3", "cold-6", "primed-9"), ("full-10", "cold-11")]
+        for reference, *variants in cases:
+            expected = replay(directory / ("backdrop-" + reference))
+            for variant in variants:
+                if replay(directory / ("backdrop-" + variant)) != expected:
+                    raise ValueError(f"backdrop {variant} differs from {reference}")
+            print(f"  backdrop {reference} matches {', '.join(variants)} byte for byte")
+        if not pairs:
+            return
     if not pairs:
-        raise ValueError("no painting or repair pairs in " + str(directory))
+        raise ValueError("no painting, repair or backdrop pairs in " + str(directory))
     print("fixture                           repair written  pass  draw barriers copy_px  upload   area_px  temps temp_bytes")
     for pair in sorted(pairs):
         paint = pair.startswith("paint-")

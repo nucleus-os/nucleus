@@ -96,6 +96,14 @@ enum Backdrop {
                 exactly: min(Float(unsafe surface.height()), (r.y + r.h).rounded(.up))),
             right > left, bottom > top
         else { return 0 }
+        // A nontrivial Gaussian reads the prefix into filter scratch before
+        // drawing the filtered result back to the surface. A near-identity
+        // filter can fold into the final draw and needs independent storage.
+        let sigma = spec.materialSigma
+        if sigma.isFinite && sigma >= 1 {
+            let view = unsafe surface.imageView()
+            return unsafe execute(spec, liveSnapshot: view, prefix: view, onto: canvas)
+        }
         let source = unsafe Trace.zone("renderer.backdrop_snapshot") {
             if Trace.enabled {
                 Trace.plot(

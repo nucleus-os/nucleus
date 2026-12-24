@@ -375,7 +375,7 @@ and set `RENDERDOC` to its root. Select the display GPU through
 
 ```sh
 collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuHeadless_fractionalBackdropScratchPreservesPixels
-collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuDRM_regionalBackdropMatchesFullCopy
+collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuDRM_backdropMatchesFullCopy
 collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuDRM_aBufferWithoutAlphaCoversWhatIsBehindIt
 ```
 
@@ -385,11 +385,17 @@ manifest. A filter that records nothing fails. Open the `.rdc` files in
 RenderDoc or export the commands with
 `"$RENDERDOC/bin/renderdoccmd" convert -f "$CAPTURE" -c xml -o "$CAPTURE.xml"`.
 
-Compare the last color attachment of each full backdrop draw (1–3)
-with its regional (4–6) and primed (7–9) counterparts. For the middle
-position inspect both `vkCmdCopyImage` extents and the pixel history at
-(511, 100). The [regional backdrop](#regional-backdrop-copies) must
-preserve the blurred edge. Compare the half-alpha green in the client
+Run `python3 tools/renderdoc-report.py "$CAPTURES" --bindings` on each
+backdrop directory. Compare the final FP16 attachment of each full
+copy (1–3) with its cold (4–6) and primed (7–9) counterparts. The
+blur must sample the composition into a different texture before
+writing back. Inspect the blurred edge at (511, 100). Compare full
+copy 10 with cold 11 for a sigma-one blur followed by zero blur.
+The second effect needs an independent source for saturation. Expect
+two image copies per full reference, zero in 4–9 and one in 11.
+Use `--baseline` only for the painting and repair readbacks below.
+
+Compare the half-alpha green in the client
 ARGB capture with blue at (2, 2) and opaque green at (30, 30) in the
 XRGB composition. The second capture starts after the client buffer
 import. Replay checks composition of that content and leaves
@@ -403,7 +409,7 @@ display. Supply the directory Collider printed as `CAPTURES`.
 
 ```sh
 collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter 'DirectPaintingPixelTests|RepairPixelTests'
-python3 tools/renderdoc-report.py "$CAPTURES" --passes --history
+python3 tools/renderdoc-report.py "$CAPTURES" --passes --history --bindings
 ```
 
 The [report](../../tools/renderdoc-report.py) checks each replay against
@@ -425,7 +431,9 @@ the readback command buffers from the work counts.
   pixel against that scene and check that the scene itself changed only
   inside repair, even when the display image needed a full redraw.
 
-Use `--passes` for instance counts and scissors. Use `--history` to catch
+Use `--bindings` to trace fragment texture inputs and color outputs.
+Fail a draw that samples its own color attachment. Use `--passes` for
+instance counts and scissors. Use `--history` to catch
 writes that leave the same bytes behind on reused display images. Require
 a passing event at each write rectangle's center. Partition the bounding
 box at every rectangle edge and probe the centers of the 16 largest
@@ -469,9 +477,16 @@ lost the presentation draw at (90, 88), (90, 100), (120, 90), (159, 110)
 and (110, 150) and retained it at (124, 104) and (61, 97). All 664
 changed display pixels stayed inside the writes. All 16 readbacks matched
 the earlier run byte for byte. Both partial and whole drawing used 17
-passes and copied 3,900 image pixels. The summed render area was 94,754
-pixels for partial and 131,957 for whole. Measure physical frame cost
-separately.
+passes. The summed render area was 94,754 pixels for partial and
+131,957 for whole.
+
+Reading the prefix through a shared view removed the 58 × 45 and
+43 × 30 copies in the composed captures. Each first filter draw
+sampled the 160 × 160 scene into a 32 × 32 scratch texture. Image
+copies fell from 3,900 pixels to zero, barrier commands from 20 to 18
+and intermediate images from 10 to 8. All 16 readbacks remained
+byte-identical. Recheck the bindings on Skia updates. Measure physical
+frame cost separately.
 
 ### Backdrop scratch storage
 
@@ -1574,6 +1589,7 @@ the earlier run. The timing comparison is directional.
 | Replacement, regional | 0.65 | 8.16 | 491.21 | 1/57 | 1/56 |
 
 Sum `swift.renderer.backdrop_copy_pixels` from trigger through last flip.
+The counter covers explicit copies only. A shared view emits no sample.
 The 16 resize requests covered 1,021,440 pixels, averaging 0.97 MiB per
 frame, down 99.2%. Final-pass coverage averaged 20% in both sweeps.
 Replacement requested 7,614,881 pixels across 170 copies. Its animation

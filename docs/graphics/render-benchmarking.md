@@ -338,8 +338,10 @@ response. Using the last flip would have reported 107.145 ms.
   `drawn_operations` what the walk back from the repair kept,
   `paint_requests`, `shadow_materials` and `unique_textures` what those
   operations read, `passes` the passes that composed the frame and took it
-  to its target and copies, and `intermediate_bytes` what backdrops and a
-  blended pointer copied aside. A direct frame composes nothing and has
+  to its target and copies, and `intermediate_bytes` the logical bytes
+  covered by backdrop inputs and a blended pointer. Backdrops can read
+  a shared view. Use RenderDoc to count actual image copies and inspect
+  filter scratch textures. A direct frame composes nothing and has
   none of these.
 - Inspect request attempts even without an accepted frame. The renderer
   draws a frame, the display commits it and the desktop accepts it in three
