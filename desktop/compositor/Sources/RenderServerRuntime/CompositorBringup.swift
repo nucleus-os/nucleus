@@ -146,6 +146,9 @@ extension CompositorRuntime {
         // ── Wayland router: the sole live transport ───────────────────────
         // The router is active before the first reconcile, so the outputs
         // attach under their configuration and are advertised as they attach.
+        // The lock a dead compositor left comes before any of them shows a
+        // frame or anything routes input.
+        if reportedSessionLock { desktop.wayland.lockSession() }
         guard await desktop.activate(configuredOutputs: sessionConfiguration.outputs) else {
             logRuntime("render runtime: initial output topology discovery failed")
             return false
@@ -218,7 +221,8 @@ extension CompositorRuntime {
     /// lets go of the DRM devices first, so the seat closes each on the main
     /// actor with its last user. Releasing the runtime then frees everything
     /// else. An abandoned owner is not ended: its process ends without it.
-    func teardown() async {
+    /// Returns whether every thread ended.
+    func teardown() async -> Bool {
         logRuntime("shutdown: stop accepting clients")
         stopReactor()
         revokeShellSession()
@@ -238,10 +242,36 @@ extension CompositorRuntime {
             logRuntime(
                 "shutdown: the \(abandonedOwner.rawValue) does not answer; "
                     + "the process ends without ending it")
-            return
+            return false
         }
         logRuntime("shutdown: renderer and display")
-        await desktop.backend.end()
+        guard await endBackend() else {
+            logRuntime(
+                "shutdown: the renderer or the display does not answer; "
+                    + "the process ends without ending it")
+            return false
+        }
         logRuntime("shutdown: complete")
+        return true
+    }
+
+    /// End the renderer and the displays, or return false once they took so
+    /// long that a driver must hold one of their threads. The loop that
+    /// watches the owners no longer runs, and the supervisor waits only a few
+    /// seconds for a compositor whose shell has gone.
+    private func endBackend() async -> Bool {
+        let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
+        let backend = desktop.backend
+        Task {
+            await backend.end()
+            answer.yield(true)
+        }
+        let limit = Task {
+            try? await Task.sleep(for: .seconds(2))
+            answer.yield(false)
+        }
+        defer { limit.cancel() }
+        for await ended in answers { return ended }
+        return false
     }
 }

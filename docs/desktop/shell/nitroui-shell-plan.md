@@ -97,7 +97,7 @@ Gate on deliberately stalled and terminated UI processes during lock,
 authentication, sharing, hotplug and shutdown. Verify unrelated client
 progress, bounded resource use, no exposure or stale grants, successful
 native recovery and no dependency on the stalled actor. Repeat the
-[memory safety qualification](../desktop-memory-safety-plan.md) for new
+[memory safety checks](../desktop-handoff-qualification.md#boundary-review) for new
 callbacks, object lifetimes and teardown paths.
 
 ## Phase 3 — Exercise the shared application stack

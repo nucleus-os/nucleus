@@ -1,14 +1,13 @@
 # Desktop concurrency and scheduling
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
-Phases 1 through 5 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
-are complete. Phase 6 is next. Preserve the [baseline](desktop-handoff-qualification.md)
+Phases 1 through 6 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
+are complete. Phase 7 is next. Preserve the [baseline](desktop-handoff-qualification.md)
 and extend the handoff checks with each migration.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
-interleaves this plan with rendering. Complete
-[desktop memory safety](desktop-memory-safety-plan.md) Phases 1, 2 and 3
-with Phases 1, 2 and 6 here, respectively. Each intervening migration
-updates its safety contract and regression coverage before use.
+interleaves this plan with rendering. Each migration updates its
+[memory safety contract](../architecture/nucleus-runtime-architecture.md#memory-safety-at-external-boundaries)
+and regression coverage before use.
 
 ## Invariant
 
@@ -388,6 +387,23 @@ full queues, device loss with a missing completion, late callbacks, output
 replacement, shell restart and simultaneous worker cancellation. Require
 bounded control progress, no stale exposure and exact accounting through
 final use. Verify owner lifetimes with address and thread sanitizers.
+
+**Complete.** Each owner's shutdown protocol held in combination, but for
+three faults that the phase found and fixed:
+
+- A frame copy asked for under a lock could be served from a scene drawn
+  before it. Each copy now names the lock it was asked for under, and no
+  earlier scene serves it.
+- The lock did not outlive its processes. A shell replaced while the session
+  was locked never became ready, and a replaced compositor started unlocked.
+  The supervisor now carries the lock to the replacement, which starts with
+  its displays blank, and its shell takes the lock over before it is ready.
+- Quitting while a renderer or display thread hung left a session that never
+  ended. The compositor now waits two seconds for its owners as it ends, then
+  exits without them, and the supervisor ends the session.
+
+[Combined lifecycle](desktop-handoff-qualification.md#combined-lifecycle)
+records the checks and what they leave open.
 
 ## Phase 7 — Qualify responsiveness under contention
 

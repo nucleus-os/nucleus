@@ -138,9 +138,9 @@ package struct WireMessage {
     }
 
     /// Decode a wl_registry.global event body: name(uint), interface(string),
-    /// version(uint).
+    /// version(uint). Nil for a registry's other event, `global_remove`.
     package func registryGlobal() -> (name: UInt32, interface: String, version: UInt32)? {
-        guard let iface = string(4) else { return nil }
+        guard opcode == 0, let iface = string(4) else { return nil }
         let versionOffset = afterString(4)
         guard versionOffset + 4 <= body.count else { return nil }
         return (u32(0), iface, u32(versionOffset))

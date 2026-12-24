@@ -29,9 +29,15 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
     /// Whether it says that the user quit the session.
     var endsSession: Bool {
         switch self {
-        case .ended, .childExited(.compositor, SessionChildExit.sessionEnded): true
+        case .ended: true
+        case .childExited(.compositor, let status): Self.endsSession(status)
         default: false
         }
+    }
+
+    /// Whether a compositor that exits with `status` says so.
+    static func endsSession(_ status: Int32) -> Bool {
+        status == SessionChildExit.sessionEnded || status == SessionChildExit.sessionCutShort
     }
 
     /// Whether the shell failed while starting: it exited, or closed or
@@ -382,7 +388,7 @@ package final class SessionSupervisor {
                 do {
                     switch exit.role {
                     case .compositor:
-                        guard exit.status != SessionChildExit.sessionEnded else {
+                        guard !SupervisorFailure.endsSession(exit.status) else {
                             throw SupervisorFailure.ended
                         }
                         try noteRelaunch(of: .compositor)
@@ -408,7 +414,9 @@ package final class SessionSupervisor {
                             owning: attachmentPair.1)
                         compositor = try spawn(
                             role: .compositor,
-                            command: arguments.compositor,
+                            command: arguments.compositor
+                                + (controlHost.sessionLocked
+                                    ? [SessionConfiguration.sessionLockedArgument] : []),
                             inheritedDescriptors: [
                                 InheritedDescriptor(
                                     source: configPair.1,

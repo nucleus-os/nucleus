@@ -84,7 +84,11 @@ that only separates responsibilities is a module boundary instead.
   crashes ends one authentication, never the shell holding the lock screen.
 - **Quitting ends the session.** Ctrl+Alt+Backspace has the compositor exit
   with `SessionChildExit.sessionEnded`, and the supervisor ends the session
-  as a success. It relaunches a compositor that exits with any other status.
+  as a success. A renderer or display thread that does not come back from its
+  driver holds the exit up for a few seconds at most: the compositor exits
+  without it, with `SessionChildExit.sessionCutShort`, and the supervisor
+  clears the displays' color before the session ends. It relaunches a
+  compositor that exits with any other status.
 - **Relaunch is bounded.** A shell or compositor that exits again within ten
   seconds of its last relaunch, including during the relaunch itself, ends
   the session with its typed reason; so does the private bus exiting.
@@ -365,8 +369,7 @@ Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `Nucle
 Prefer scoped typed buffers and lifetime-checked spans where the pinned
 toolchain and imported API support them. Verify generated boundaries
 on the target compiler. An acknowledged unsafe operation still needs an
-ownership and bounds argument. Use the [memory safety plan](../desktop/desktop-memory-safety-plan.md)
-for verification across callbacks and foreign code.
+ownership and bounds argument.
 
 A Swift module that reaches C++ declares C++ interoperability (`Cxx`) and compiles with `-cxx-interoperability-mode=default`. First-party C and C++ shims are C modules with module maps that Collider compiles with `clang`, and C++ libraries (Skia Graphite) are reached through C++ interop. Keeping C++ types out of Swift domain models is held by review rather than by the module graph: the boundary carries opaque handles, scalars, and value structs of those.
 
@@ -375,6 +378,35 @@ A Swift module that reaches C++ declares C++ interoperability (`Cxx`) and compil
 - **C function pointers** are correct only where an external C library demands a function-pointer table (libwayland listeners, libdrm event handlers, PAM conversations). Seams Swift owns end to end stay Swift protocols (`AsyncRenderWakeSink`). Genuine Swift→C entry points (the JNI and headless-test harnesses) use `@c` / `@c @implementation`.
 - **C headers parse as C++.** A first-party C header declaring a non-inline function wraps it in `extern "C"`, or callers emit mangled references the C implementation never defines, which fails at link time. `static inline` façades (`LinuxDBusC.h`) need no guards.
 - **Exceptions stop at the boundary.** Swift cannot catch C++ exceptions, so an entry point into a throwing C++ library is `noexcept` with an internal catch-all.
+
+### Memory safety at external boundaries
+
+A client controls its messages, descriptors, storage and exit time. No
+combination of them can make the desktop access invalid memory, trap on a
+conversion or use a resource after its retirement. A rejection ends the work
+that caused it and leaves unrelated work running.
+
+- **Input.** Validate lengths, arithmetic, object state and descriptor counts
+  before use, and dispose of unclaimed descriptors on every exit. Reject
+  excess work before allocating for it, and restore capacity after a failure.
+- **Shared memory.** Require a stable backing range for direct access, or
+  read into owned storage with checked failure handling. A size check before
+  mapping cannot guarantee later access. Treat pixels as mutable, and copy
+  control data before validating it and using that same copy.
+- **Callbacks.** Keep a context alive until its last callback returns,
+  through cancellation and completion after its receiver is gone.
+- **Graphics and display.** Track each use of imported storage through GPU,
+  scanout and capture completion. A client's disconnect or a cancellation
+  never authorizes early reuse.
+- **Adapters.** Confine each unsafe operation to the smallest implementation
+  that can uphold it, and document there how it establishes bounds,
+  alignment, initialization, lifetime, thread affinity and reentrancy.
+
+The [boundary inventory](../desktop/desktop-handoff-qualification.md#boundary-review)
+records each boundary's owner, last use, tests and remaining assumptions.
+Update it, its regression cases and its [sanitizer lanes](../collider/ci-architecture.md#sanitizer-lanes)
+in the change that adds or alters a boundary. Review each new assumption even
+when their number falls.
 
 ## Resource lifetime
 
@@ -1091,6 +1123,18 @@ active lock generation. Only its flip establishes coverage. A VT switch
 invalidates pending coverage. Confirmed topology application replaces the
 participant set, including when the last display is disabled. An unknown
 inventory cannot acknowledge a headless lock.
+
+Only an unlock from the client holding the lock disarms the gate. It
+outlives that client and the compositor itself:
+
+- Every frame copy carries the lock generation it was asked for under. A
+  frame restarted from a scene published before the lock leaves the copy
+  for the next frame.
+- The compositor reports each lock and unlock to the supervisor before any
+  client hears that the session is locked. A compositor replacing one that
+  died locked arms the gate before its outputs attach.
+- The compositor tells each shell it admits whether the session is locked.
+  A replacement shell takes the lock over, unless another client holds it.
 
 A Wayland client Nucleus renders, the shell and every Linux application,
 allocates and commits its own buffers; Vulkan's Wayland WSI is not used:

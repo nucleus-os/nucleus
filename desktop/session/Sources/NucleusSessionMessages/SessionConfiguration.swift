@@ -43,6 +43,9 @@ public struct SessionConfiguration: Sendable, Equatable {
     /// The argument that has a compositor clear the color programs one that
     /// died left on the session's displays, and exit without showing anything.
     package static let clearDisplayColorArgument = "--clear-display-color"
+    /// The argument that has a compositor start locked: it replaces one that
+    /// died while the session was locked.
+    package static let sessionLockedArgument = "--session-locked"
     public static let defaults = try! SessionConfiguration()
     /// The seat a session runs on when none is named.
     public static let defaultSeat = "seat0"

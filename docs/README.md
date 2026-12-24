@@ -107,8 +107,8 @@ verification below.
    and [GPU Phase 1](graphics/nucleus-gpu-plan.md). Compare changes with the
    [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline).
 4. Phases 1 and 2 of [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md)
-   and [desktop memory safety](desktop/desktop-memory-safety-plan.md) are complete
-   for the current handoffs. Preserve the [baseline and boundary checks](desktop/desktop-handoff-qualification.md)
+   are complete for the current handoffs. Preserve the [baseline and boundary checks](desktop/desktop-handoff-qualification.md)
+   and the [memory safety rules](architecture/nucleus-runtime-architecture.md#memory-safety-at-external-boundaries)
    when introducing owners.
 5. [Compositor client isolation](graphics/render-benchmarking.md#client-isolation-and-frame-timing)
    is complete. Preserve [bounded file jobs and Xwayland delivery](desktop/wayland/swift-wayland-architecture.md#limits-and-scheduling).
@@ -150,10 +150,10 @@ verification below.
     windows straight into the buffers they present. Phases 11 and 12 use
     hardware planes and meet deadlines, and Phase 13 keeps one input sample
     per frame.
-11. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
-    revocation and [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness).
-    Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
-    Qualify planes, capture and recovery together across both phases.
+11. Desktop concurrency Phase 6 is complete. Preserve its
+    [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
+    Complete Phase 7, which qualifies [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness)
+    with planes, capture and recovery together.
 12. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 5.
     Complete painted layers, Xwayland, cursors, capture and view alignment.
     Phase 9 also qualifies the shared controls.

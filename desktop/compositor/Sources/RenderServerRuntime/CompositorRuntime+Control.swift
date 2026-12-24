@@ -41,6 +41,14 @@ extension CompositorRuntime {
         }
     }
 
+    /// Tell the supervisor when the session locks or unlocks. A channel with
+    /// no room gets it on a later turn.
+    func publishSessionLock() {
+        let locked = desktop.wayland.isSessionLocked
+        guard locked != reportedSessionLock, sendControl(.sessionLocked(locked)) else { return }
+        reportedSessionLock = locked
+    }
+
     /// Send what the observation made ready since the last turn.
     func publishControlEvents() {
         guard desktop.observation.subscription != nil else { return }

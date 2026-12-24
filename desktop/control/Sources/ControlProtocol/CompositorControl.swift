@@ -17,6 +17,10 @@ package enum CompositorControlOutbound: Codable, Equatable, Sendable {
     case ready(version: String, appliedConfigurationGeneration: UInt64)
     /// The compositor applied the configuration generation.
     case configurationApplied(generation: UInt64)
+    /// The session locked or unlocked. The compositor sends it before any
+    /// client hears that the session is locked, so the supervisor starts a
+    /// replacement for a compositor that dies as locked as it was.
+    case sessionLocked(Bool)
     /// The compositor streams events for the subscription now: every event
     /// it sends after this one matches it.
     case subscribed(ControlWatch?)

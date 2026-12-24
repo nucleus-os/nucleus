@@ -21,6 +21,15 @@ changes native children and layout children separately. Its [Swift layout node](
 belongs to a hybrid object. NucleusUI must also support a view created,
 moved and destroyed entirely from Swift.
 
+Every phase that adds a binding follows the [boundary rules](../../architecture/nucleus-runtime-architecture.md#memory-safety-at-external-boundaries).
+Inventory generated layout bindings, borrowed node identities, unretained
+callback contexts, hybrid references, retained JavaScript functions and
+external GPU leases. Test wrong-runtime access, generation reuse, callback
+reentry, abandoned render, unmount during measurement and late results after
+runtime shutdown. Exercise prompt and delayed garbage collection. Require
+deterministic native cleanup, and wait for final GPU use independently of
+collector timing. Repeat on generator and runtime upgrades.
+
 ## Phase 1 — Establish native ownership
 
 The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)

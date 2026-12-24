@@ -2,6 +2,7 @@ package import ShellProduct
 internal import NucleusUI
 import UIEmbedder
 internal import NucleusWindowClientWayland
+import WindowClientRuntime
 
 /// Drives the session lock: request the lock, present a native lock screen on
 /// every output, route input to it, and unlock once authentication succeeds.
@@ -23,7 +24,13 @@ package final class ShellLockController {
     /// Fired after the session unlocks and the lock surfaces are gone.
     package var onUnlocked: (() -> Void)?
 
+    /// Fired when the compositor refuses the lock, which another client
+    /// holds, or revokes it.
+    var onRefused: (() -> Void)?
+
     package private(set) var isLocked = false
+    /// Whether the shell holds the lock or waits on the compositor for it.
+    private(set) var isRequested = false
 
     private let client: NucleusDesktopConnection
     private let surfaceRegistry: NativeSurfaceRegistry
@@ -84,11 +91,25 @@ package final class ShellLockController {
     /// deliberately fail-closed, and there is no recovery from inside.
     @discardableResult
     package func lock() -> Bool {
-        guard !isLocked else { return false }
+        guard !isRequested else { return false }
         guard let lockClient else { return false }
         guard authenticator != nil else { return false }
+        isRequested = true
         lockClient.lockSession()
         return true
+    }
+
+    /// The lock screens, for the readiness of a shell that starts into a
+    /// locked session.
+    var startupSurfaces: [NucleusWindowClientStartupSurface] {
+        lockOutputs.map { record in
+            let surfaceID = record.surface.wlSurface.identity
+            return NucleusWindowClientStartupSurface(
+                outputID: record.outputID,
+                surfaceID: UInt64(surfaceID),
+                renderOutputID: surfaceRegistry.renderOutputID(for: surfaceID),
+                contentReady: true)
+        }
     }
 
     // MARK: - Presentation
@@ -187,6 +208,8 @@ package final class ShellLockController {
     private func handleLockRefused() {
         tearDownLockSurfaces()
         isLocked = false
+        isRequested = false
+        onRefused?()
     }
 
     // MARK: - Unlock
@@ -198,6 +221,7 @@ package final class ShellLockController {
         tearDownLockSurfaces()
         lockClient?.unlockAndDestroy()
         isLocked = false
+        isRequested = false
         onUnlocked?()
     }
 

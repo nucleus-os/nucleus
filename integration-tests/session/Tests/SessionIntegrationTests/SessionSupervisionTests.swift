@@ -10,6 +10,9 @@ extension SessionTests {
     @MainActor
     @Suite
     struct SessionSupervisionTests {
+        /// What an output shows with nothing on it.
+        private static let blank = TestColor(red: 0, green: 0, blue: 0)
+
         /// Applications run in units of their own, whether the shell or a
         /// `launch` request started them: a shell crash leaves them running
         /// with their windows, and the session's end ends them.
@@ -56,6 +59,84 @@ extension SessionTests {
                 "the session's end ended both applications")
         }
 
+        /// A locked session whose shell or compositor dies shows its lock
+        /// screen again while someone types, which keeps the idle timer from
+        /// locking it anew. Until then its displays show nothing.
+        @Test(arguments: ["NucleusShell", "NucleusCompositor"])
+        func aLockedSessionLocksAgainWhenItsProcessIsReplaced(_ name: String) async throws {
+            try await TestSession.run(configuration: DeviceLossTests.locking) { session in
+                let output = try #require(try session.outputs().first(where: \.enabled)?.id)
+                // Only a virtual display writes back what it shows.
+                let source: ControlCaptureSource =
+                    TestSession.tier == .kms ? .writeback : .composited
+                let window = try DeliveryClient(
+                    session, width: 560, height: 400, verifyPixels: false,
+                    fill: DeviceLossTests.idleColor)
+                try await session.awaitQuiet(output)
+                let desktop = try session.capture(output, source: source)
+                try #require(DeviceLossTests.showsWindows(desktop), "the window is not shown")
+                var locked = desktop
+                var deadline = Date().addingTimeInterval(20)
+                while DeviceLossTests.showsWindows(locked), Date() < deadline {
+                    try await Task.sleep(for: .milliseconds(250))
+                    try await session.awaitQuiet(output)
+                    locked = try session.capture(output, source: source)
+                }
+                try #require(!DeviceLossTests.showsWindows(locked), "the session did not lock")
+                // Points beside the bar and the window, where the desktop, the
+                // lock screen and a blank display all differ.
+                let points = stride(from: 40, to: desktop.height, by: 24).map { (4, $0) }
+                    .filter { point in
+                        let shown = [desktop, locked].map { $0.color(x: point.0, y: point.1) }
+                        return !shown[0].isNear(shown[1], tolerance: 10)
+                            && shown.allSatisfy { !$0.isNear(Self.blank, tolerance: 10) }
+                    }
+                try #require(
+                    !points.isEmpty,
+                    """
+                    the lock screen is not told from the desktop: \
+                    \(desktop.keep(named: "lock-desktop")), \(locked.keep(named: "lock-locked"))
+                    """)
+                func shows(_ expected: TestCapture, _ capture: TestCapture) -> Bool {
+                    points.allSatisfy {
+                        capture.color(x: $0.0, y: $0.1)
+                            .isNear(expected.color(x: $0.0, y: $0.1), tolerance: 4)
+                    }
+                }
+
+                // The replacement is ready while the session is locked, so
+                // the supervisor does not give up on it, and shows its lock
+                // screen by then.
+                try session.signal(name, SIGKILL)
+                deadline = Date().addingTimeInterval(20)
+                var isReady = false
+                while !isReady, Date() < deadline {
+                    session.keyboard.strike(42)
+                    isReady = session.log.contains("locked=true")
+                    // A new compositor names its outputs anew. A virtual
+                    // display asked for its own output as it starts can stop
+                    // answering, so these read the composition.
+                    if let output = try? session.outputs().first(where: \.enabled)?.id,
+                        let capture = try? session.capture(output, source: .composited)
+                    {
+                        #expect(
+                            !shows(desktop, capture) && !DeviceLossTests.showsWindows(capture),
+                            "the desktop showed: \(capture.keep(named: "lock-replaced"))")
+                    }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                #expect(isReady, "the replacement shell did not take the lock over")
+                let current = try #require(try session.outputs().first(where: \.enabled)?.id)
+                try await session.awaitQuiet(current)
+                let returned = try session.capture(current, source: source)
+                #expect(
+                    shows(locked, returned),
+                    "the lock screen did not return: \(returned.keep(named: "lock-returned"))")
+                #expect(session.isRunning)
+                withExtendedLifetime(window) {}
+            }
+        }
+
         /// Ctrl+Alt+Backspace ends the session the first time it is pressed.
         @Test func theQuitKeysEndTheSession() async throws {
             try await TestSession.run { session in
@@ -71,6 +152,36 @@ extension SessionTests {
                     try await Task.sleep(for: .milliseconds(20))
                 }
                 #expect(!session.isRunning, "the supervisor ended the session")
+            }
+        }
+
+        /// A thread that does not come back from its driver holds up neither
+        /// the quit keys nor the end of the session.
+        @Test(.enabled(if: TestSession.tier == .kms), arguments: [false, true])
+        func theQuitKeysEndASessionWhoseOwnerHangs(display: Bool) async throws {
+            try await TestSession.run { session in
+                let hold = try await ThreadHold.idle(
+                    display ? .display(session.displayNodes[0]) : .renderer, in: session)
+                defer { hold.release() }
+                let chord: [UInt16] = [29, 56, 14]
+                for key in chord { session.keyboard.press(key) }
+                for key in chord.reversed() { session.keyboard.release(key) }
+                var deadline = Date().addingTimeInterval(10)
+                var gaveUp = false
+                while !gaveUp, Date() < deadline {
+                    gaveUp = session.log.contains("abandoned a thread stuck in its driver")
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                try #require(gaveUp, "the compositor waits for the thread")
+                // The kernel reports the process's exit only once nothing
+                // traces a thread of it.
+                hold.release()
+                deadline = Date().addingTimeInterval(10)
+                while session.isRunning, Date() < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                #expect(!session.isRunning, "the supervisor ended the session")
+                #expect(!session.log.contains("replacing"), "the session relaunched a process")
             }
         }
 

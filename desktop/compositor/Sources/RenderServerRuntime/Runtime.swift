@@ -13,8 +13,9 @@ package enum CompositorEnding: Sendable, Equatable {
     /// Its renderer's or display's thread did not come back from the
     /// driver, or its GPU finished nothing. Nothing ends that thread, and
     /// anything that runs after might call into the same driver, so the
-    /// process ends at once and the kernel takes the devices back.
-    case abandoned
+    /// process ends at once with `status` and the kernel takes the devices
+    /// back.
+    case abandoned(status: Int32)
 }
 
 /// Clear the color programs a compositor that died left on the displays of the
@@ -37,7 +38,8 @@ package func runNucleusCompositor(
     controlChannel: CompositorControlChannel,
     shellPolicyAttachments:
         ShellPolicyAttachmentChannel? = nil,
-    readinessReporter: SessionReadinessReporter? = nil
+    readinessReporter: SessionReadinessReporter? = nil,
+    startsLocked: Bool = false
 ) async -> CompositorEnding {
     // Session-runtime isolation first: validate the launcher-provided runtime dir
     // or create + export the direct-run fallback, so XDG_RUNTIME_DIR is set before
@@ -60,14 +62,15 @@ package func runNucleusCompositor(
             configurationChannel: configurationChannel,
             controlChannel: controlChannel,
             shellPolicyAttachments: shellPolicyAttachments,
-            readinessReporter: readinessReporter)
+            readinessReporter: readinessReporter,
+            startsLocked: startsLocked)
     else { return .finished(status: 1) }
     guard await runtime.bringUp() else {
-        await runtime.teardown()
-        return .finished(status: 1)
+        return await runtime.teardown() ? .finished(status: 1) : .abandoned(status: 1)
     }
     await runtime.run()
-    await runtime.teardown()
-    guard runtime.abandonedOwner == nil else { return .abandoned }
+    guard await runtime.teardown() else {
+        return .abandoned(status: runtime.endsSession ? SessionChildExit.sessionCutShort : 1)
+    }
     return .finished(status: runtime.endsSession ? SessionChildExit.sessionEnded : 0)
 }

@@ -48,6 +48,10 @@ public struct ShellPolicyPublication: Codable, Sendable, Equatable {
     public var x: Double?
     public var y: Double?
     public var windowCapabilities: UInt32?
+    /// Whether the session is locked, in a `ready` publication. The shell
+    /// that receives it replaces one that died, and takes the lock over
+    /// unless another client holds it.
+    public var sessionLocked: Bool?
 
     public init(
         protocolVersion: UInt16 = SessionProtocolVersion.current,

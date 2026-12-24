@@ -25,7 +25,7 @@ import Testing
             releasedRuntime = runtime
             releasedServer = runtime.desktop.server
             #expect(await !runtime.bringUp())
-            await runtime.teardown()
+            #expect(await runtime.teardown())
         }
 
         #expect(releasedRuntime == nil)
@@ -48,7 +48,7 @@ import Testing
                     controlChannel: CompositorControlChannel(owning: pair[0])))
             releasedRuntime = runtime
             releasedServer = runtime.desktop.server
-            await runtime.teardown()
+            #expect(await runtime.teardown())
         }
 
         #expect(releasedRuntime == nil)

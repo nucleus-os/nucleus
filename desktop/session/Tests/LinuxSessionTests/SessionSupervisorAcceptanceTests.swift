@@ -908,6 +908,20 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(outputs.outputs.map(\.name) == ["fixture-output"])
     }
 
+    /// The lock is the last thing the compositor says before it dies, behind
+    /// messages the supervisor has not read.
+    @Test func aCompositorReplacingOneThatDiedLockedStartsLocked() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch(compositorMode: "lock-and-exit-once")
+        defer { stop(process) }
+        try #require(fixture.waitForText("compositor-lock") == "unlocked")
+        #expect(
+            fixture.waitForText("compositor-lock") { $0 == "locked" } != nil,
+            "\(fixture.sessionLog)")
+        #expect(process.isRunning)
+    }
+
     @Test func anEditReachesBothChildrenWithoutARelaunch() throws {
         let fixture = try SupervisorFixture()
         defer { fixture.remove() }

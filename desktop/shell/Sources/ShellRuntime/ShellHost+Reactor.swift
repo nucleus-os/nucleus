@@ -270,6 +270,12 @@ extension ShellHost {
             if publication.kind == .ready {
                 policyReady = true
                 applyShellPolicyPreferences()
+                if publication.sessionLocked == true {
+                    startsLocked = true
+                    // A shell that cannot lock leaves the session blank and
+                    // locked, as it found it.
+                    if lockController?.lock() != true { reportReady() }
+                }
             }
             if actionDispatcher.receive(publication) {
                 requestRender()

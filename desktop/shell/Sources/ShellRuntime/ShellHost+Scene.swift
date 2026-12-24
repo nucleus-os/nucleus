@@ -119,6 +119,11 @@ extension ShellHost {
             surfaceRegistry: surfaceRegistry
         )
         controller.authenticator = authenticator
+        controller.onRefused = { [weak self] in
+            // Another client's lock screen shows, and nothing of the shell's.
+            guard let self, startsLocked else { return }
+            reportReady()
+        }
         lockController = controller
     }
 

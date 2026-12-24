@@ -210,8 +210,7 @@ unchecked mapping owner. The compositor now obtains slot offsets from that
 validated mapping. No new unchecked sendability is required in RenderModel,
 Layers, AppHostBundle, Renderer or the compositor. Strict diagnostics
 checked their Swift callers. A successful mapping does not guarantee system
-memory under exhaustion. Retain the [failure checks](desktop-memory-safety-plan.md#phase-3--qualify-the-integrated-desktop)
-for process-wide limits and prolonged stalls.
+memory under exhaustion.
 
 ## Input acquisition
 
@@ -297,6 +296,56 @@ keys arrive within 1 ms where the shared thread took up to 11 ms. The
 and [renderer recovery](../graphics/render-benchmarking.md#across-renderer-recovery)
 cost nothing measured. Resize, drag and a matched rerun of the key and
 commit workloads were not measured across recovery.
+
+## Combined lifecycle
+
+Work ends early in several ways at once: clients leave with images on
+screen or never read, a display goes, a lock's client dies, the device is
+lost, and the session stops. Repeat these checks when an owner's shutdown,
+the lock or the copy path changes.
+
+- The [lifecycle test](../../integration-tests/session/Tests/SessionIntegrationTests/CombinedLifecycleTests.swift)
+  repeats eight cycles in one compositor: clients that never read, a guest
+  that leaves with its GPU image on screen, a display unplugged and plugged
+  back, and a lock whose client dies in every other cycle. A client that did
+  nothing wrong keeps presenting, no cycle shows content under the lock, and
+  the compositor holds as many descriptors after the last cycle as after the
+  second: 140 after each but one, which held 139. Told to stop amid the same
+  load, it ends every owner itself and its replacement starts locked.
+- [Supervision tests](../../integration-tests/session/Tests/SessionIntegrationTests/SessionSupervisionTests.swift)
+  kill the shell, and separately the compositor, of a locked session while
+  someone types. No capture shows the desktop, and the lock screen returns.
+  They also press the quit keys while the renderer's or the display's thread
+  is stopped, and the session ends without a relaunch.
+- [Drawing tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ScanoutRendererTests.swift)
+  ask for a copy under a lock while a frame of an earlier scene is on its
+  way and starts again, and the copy waits for the locked scene.
+- [Stalled devices](../../integration-tests/session/Tests/SessionIntegrationTests/RenderStallTests.swift)
+  and [lost devices](../../integration-tests/session/Tests/SessionIntegrationTests/DeviceLossTests.swift)
+  cover a driver call that never returns, a completion that never comes, a
+  display unplugged during a loss and a loss under the lock.
+- The [sanitizer lanes](../collider/ci-architecture.md#sanitizer-lanes) run the
+  frame request, output change, lock gate and copy scheduler suites under
+  the address sanitizer, beside the existing lifetime suites and the thread
+  harnesses.
+
+The types enforce that an answer names the binding, lock and request it
+belongs to. That each owner drops a stale one is tested, not enforced. The
+sanitizers cover no session of several processes, no driver and no codec.
+The descriptor count cannot show growth in memory, which the lifecycle test
+does not compare. On the RTX 4090, run `20261224T060746.059Z-1730844968`
+passed these suites with the whole GPU, headless and virtual session lanes.
+Replacing a locked shell and compositor also passed on the physical display.
+This phase adds no unsafe operation outside a test fixture.
+
+Open evidence:
+
+- A locker other than the shell that dies while the shell runs leaves the
+  displays blank until the idle timer locks the session again. The
+  [lock plan](shell/shell-lock-idle-and-session-plan.md) owns the takeover.
+- A virtual display asked for its own output while a locked compositor
+  starts can stop answering such requests. The supervision test reads the
+  composition until the replacement is up. The cause is not established.
 
 ## Virtual KMS measurements
 

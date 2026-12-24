@@ -163,6 +163,13 @@ presentation on every live output. The supervisor has no dependency on
 those surfaces. A replacement can satisfy the same readiness contract
 without starting the native UI.
 
+The compositor's `ready` publication carries `sessionLocked`. A shell that
+starts into a locked session requests the lock at once and is ready when
+its lock screen is accepted on every live output, since no other surface
+presents until the unlock. It is ready immediately when another client
+holds the lock or it cannot authenticate. A selected replacement that
+ignores the value leaves the session blank and locked.
+
 With no selection, the supervisor starts `NucleusShell` beside `nucomp`.
 If spawning the selection returns `ENOENT`, no child received its
 descriptors. The supervisor retries with that installed native executable

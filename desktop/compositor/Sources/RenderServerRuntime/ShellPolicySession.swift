@@ -38,11 +38,12 @@ extension CompositorRuntime {
                 throw ShellPolicyChannelFailure.invalidAttachment
             }
             shellPolicyChannel = policy
-            try policy.send(
-                ShellPolicyPublication(
-                    kind: .ready,
-                    configurationEpoch: configurationEpoch,
-                    configurationGeneration: configurationGeneration))
+            var ready = ShellPolicyPublication(
+                kind: .ready,
+                configurationEpoch: configurationEpoch,
+                configurationGeneration: configurationGeneration)
+            ready.sessionLocked = desktop.wayland.isSessionLocked
+            try policy.send(ready)
             logRuntime("shell session: installed policy generation")
         } catch {
             // The supervisor relaunches a shell whose attachment failed.

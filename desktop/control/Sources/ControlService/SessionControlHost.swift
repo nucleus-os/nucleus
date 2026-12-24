@@ -86,6 +86,9 @@ package final class SessionControlHost {
     private var compositorToken: UInt64 = 0
     private var compositorAvailability = ControlOwnerAvailability(available: false)
     private var compositorAppliedGeneration: UInt64?
+    /// Whether the session is locked, as its compositor last reported. It
+    /// outlives that compositor, whose replacement starts as locked.
+    package private(set) var sessionLocked = false
     /// The subscription last sent to the compositor.
     private var subscription: ControlWatch?
     /// The subscription the compositor last confirmed it streams.
@@ -120,6 +123,11 @@ package final class SessionControlHost {
     /// replacing the previous compositor's channel: its pending requests
     /// fail and its watchers' streams end.
     package func attachCompositor(_ descriptor: Int32) {
+        // The previous compositor may have locked the session just before it
+        // exited. Its channel does not block, so this ends at its last message.
+        while let last = try? compositor?.receive(CompositorControlOutbound.self) {
+            if case .sessionLocked(let locked) = last.value { sessionLocked = locked }
+        }
         compositorUnavailable("owner endpoint replaced")
         let channel = CompositorControlChannel(owning: descriptor)
         if !channel.makeSendsNonblocking() {
@@ -429,6 +437,8 @@ package final class SessionControlHost {
             subscription = nil
             confirmedSubscription = nil
             updateSubscription()
+        case .sessionLocked(let locked):
+            sessionLocked = locked
         case .subscribed(let watch):
             confirmedSubscription = watch
             acknowledgeWatchers()

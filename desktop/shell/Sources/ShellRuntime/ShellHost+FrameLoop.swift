@@ -159,7 +159,19 @@ extension ShellHost {
             let surfaceRegistry
         else { return }
 
-        let liveOutputIDs = Set(client.outputs.keys)
+        // While the session is locked its displays show the lock screens
+        // alone, so no wallpaper or bar can finish its first frames.
+        if startsLocked, let lockController, lockController.isRequested {
+            if startupReadiness.observe(
+                postedRenderOutputIDs: postedOutputIDs,
+                liveOutputIDs: Set(client.outputs.keys),
+                required: [lockController.startupSurfaces])
+            {
+                reportReady()
+            }
+            return
+        }
+
         let wallpapers = wallpaperSurfaces.values.map { record in
             NucleusWindowClientStartupSurface(
                 outputID: record.outputID,
@@ -178,21 +190,24 @@ extension ShellHost {
                     for: record.surfaceID),
                 contentReady: true)
         }
-        guard
-            startupReadiness.observe(
-                postedRenderOutputIDs: postedOutputIDs,
-                liveOutputIDs: liveOutputIDs,
-                wallpapers: wallpapers,
-                bars: bars),
-            let reporter = readinessReporter
-        else { return }
+        if startupReadiness.observe(
+            postedRenderOutputIDs: postedOutputIDs,
+            liveOutputIDs: Set(client.outputs.keys),
+            required: [wallpapers, bars])
+        {
+            reportReady()
+        }
+    }
 
+    /// Tell the supervisor, once, that the shell shows all it can.
+    func reportReady() {
+        guard let reporter = readinessReporter else { return }
         do {
             try reporter.report(.shellReady)
             readinessReporter = nil
             Self.log.info(
                 "nucleus-shell: rendered shell ready outputs="
-                    + "\(liveOutputIDs.count)")
+                    + "\(client.outputs.count) locked=\(startsLocked)")
         } catch {
             Self.log.error(
                 "nucleus-shell: session supervisor readiness failed: \(error)")

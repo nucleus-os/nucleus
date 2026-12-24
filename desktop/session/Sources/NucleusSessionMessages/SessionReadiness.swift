@@ -33,6 +33,11 @@ public enum SessionChildExit {
     /// The supervisor then ends the session, where it relaunches a compositor
     /// that exits with any other.
     public static let sessionEnded: Int32 = 76
+    /// A compositor exits with this status when the user quit the session and
+    /// a thread of its own did not come back from the driver. The supervisor
+    /// ends the session and clears what the compositor may have left on the
+    /// displays.
+    public static let sessionCutShort: Int32 = 77
 }
 
 public enum SessionMilestone: UInt8, Sendable, Equatable {

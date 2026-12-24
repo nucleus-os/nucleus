@@ -132,7 +132,8 @@ and retire every affected resource exactly once, after its last use.
 
 Keep client-controlled data in checked Swift representations. Confine raw
 memory access and foreign calls to small adapters with explicit bounds,
-ownership and synchronization rules. Require [memory safety qualification](../desktop/desktop-memory-safety-plan.md)
+ownership and synchronization rules. Follow the [boundary rules](../architecture/nucleus-runtime-architecture.md#memory-safety-at-external-boundaries)
+and repeat their [checks](../desktop/desktop-handoff-qualification.md#boundary-review)
 whenever those rules change. Report what the compiler checks, what tests
 exercise and what remains trusted. Language choice alone cannot establish
 a safety advantage over another desktop.

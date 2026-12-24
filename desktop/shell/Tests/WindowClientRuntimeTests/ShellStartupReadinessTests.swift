@@ -20,13 +20,9 @@ private func startupSurface(
         let ready = tracker.observe(
             postedRenderOutputIDs: [],
             liveOutputIDs: [1],
-            wallpapers: [
-                startupSurface(
-                    output: 1, surface: 10, renderOutput: 100)
-            ],
-            bars: [
-                startupSurface(
-                    output: 1, surface: 11, renderOutput: 101)
+            required: [
+                [startupSurface(output: 1, surface: 10, renderOutput: 100)],
+                [startupSurface(output: 1, surface: 11, renderOutput: 101)],
             ])
         #expect(!ready)
     }
@@ -43,20 +39,17 @@ private func startupSurface(
         let placeholderAccepted = tracker.observe(
             postedRenderOutputIDs: [100, 101],
             liveOutputIDs: [1],
-            wallpapers: [pendingWallpaper],
-            bars: [bar])
+            required: [[pendingWallpaper], [bar]])
         #expect(!placeholderAccepted)
         let residentWithoutFrame = tracker.observe(
             postedRenderOutputIDs: [],
             liveOutputIDs: [1],
-            wallpapers: [residentWallpaper],
-            bars: [bar])
+            required: [[residentWallpaper], [bar]])
         #expect(!residentWithoutFrame)
         let residentFrameAccepted = tracker.observe(
             postedRenderOutputIDs: [100],
             liveOutputIDs: [1],
-            wallpapers: [residentWallpaper],
-            bars: [bar])
+            required: [[residentWallpaper], [bar]])
         #expect(residentFrameAccepted)
     }
 
@@ -73,14 +66,12 @@ private func startupSurface(
         let firstOutputAccepted = tracker.observe(
             postedRenderOutputIDs: [100, 101],
             liveOutputIDs: [1, 2],
-            wallpapers: wallpapers,
-            bars: bars)
+            required: [wallpapers, bars])
         #expect(!firstOutputAccepted)
         let bothOutputsAccepted = tracker.observe(
             postedRenderOutputIDs: [200, 201],
             liveOutputIDs: [1, 2],
-            wallpapers: wallpapers,
-            bars: bars)
+            required: [wallpapers, bars])
         #expect(bothOutputsAccepted)
     }
 }

@@ -138,6 +138,22 @@ private func run() throws -> Int32 {
             binds: publication.renderServerConfiguration?.binds ?? [],
             appliedConfigurationGeneration: publication.generation.rawValue)
         let generation = publication.generation.rawValue
+        let startsLocked = CommandLine.arguments.contains(
+            SessionConfiguration.sessionLockedArgument)
+        try writeText(startsLocked ? "locked" : "unlocked", to: directory + "/compositor-lock")
+        if mode == "lock-and-exit-once", unsafe access(exitedOnceMarker, F_OK) != 0 {
+            let reporter = try SessionReadinessReporter.inherited(role: role)
+            try reporter?.report(.compositorReady)
+            waitForFile(directory + "/shell-ready")
+            try writeText("exited", to: exitedOnceMarker)
+            // More than the supervisor reads in one turn, with the lock last.
+            for _ in 0..<64 {
+                try controlChannel.send(
+                    CompositorControlOutbound.configurationApplied(generation: generation))
+            }
+            try controlChannel.send(CompositorControlOutbound.sessionLocked(true))
+            return 72
+        }
         DispatchQueue.global().async {
             serveFixtureControl(controlChannel, binds: binds, generation: generation)
         }

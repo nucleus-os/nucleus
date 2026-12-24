@@ -600,7 +600,7 @@ final class DeliveryClient {
 /// Leave work outstanding while the foreground client handles input, presents
 /// and captures. Reap each batch before issuing the next one.
 @MainActor
-private final class DeliveryPressure {
+final class DeliveryPressure {
     private let path: String
     private let writer: WaylandSocketPeer
     private var blocked: WaylandSocketPeer

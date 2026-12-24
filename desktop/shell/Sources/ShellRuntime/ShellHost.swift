@@ -130,6 +130,8 @@ package final class ShellHost {
     let configurationChannel: ConfigurationClientChannel?
     let policyChannel: ShellPolicyChannel?
     var policyReady = false
+    /// The session was locked when this shell replaced one that died.
+    var startsLocked = false
     var startupReadiness = NucleusWindowClientStartupReadinessTracker()
     let clockFormatStyle: Date.FormatStyle
 

@@ -28,6 +28,12 @@ is a password field and a status line with hardcoded colors.
 drops informational messages. Correct the stale descriptions of automatic
 locking in `ShellHost` and `ShellLockController` in Phase 1.
 
+The lock survives the loss of the shell or the compositor, and a
+replacement shell [takes it over](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+When another locker dies while the shell runs, the session stays locked and
+blank until the shell's idle timeout locks it again. Phase 1 has the shell
+take over that lock too.
+
 ## Phase 1 — Lock on demand and on system signals
 
 Add the `lock` command for the view, default bind and same-user control

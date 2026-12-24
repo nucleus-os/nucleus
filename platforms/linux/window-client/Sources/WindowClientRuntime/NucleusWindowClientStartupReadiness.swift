@@ -24,44 +24,32 @@ package struct NucleusWindowClientStartupSurface: Sendable, Equatable {
 /// accepted after its required content became ready; configuration alone and a
 /// placeholder frame cannot satisfy the session protocol.
 package struct NucleusWindowClientStartupReadinessTracker: Sendable, Equatable {
-    private var acceptedWallpaperSurfaceIDs = Set<UInt64>()
-    private var acceptedBarSurfaceIDs = Set<UInt64>()
+    private var acceptedSurfaceIDs = Set<UInt64>()
 
     package init() {}
 
+    /// Whether every live output shows a surface of each kind in `required`,
+    /// such as its wallpaper and its bar, counting the frames just posted.
     package mutating func observe(
         postedRenderOutputIDs: Set<UInt64>,
         liveOutputIDs: Set<UInt32>,
-        wallpapers: [NucleusWindowClientStartupSurface],
-        bars: [NucleusWindowClientStartupSurface]
+        required: [[NucleusWindowClientStartupSurface]]
     ) -> Bool {
-        for surface in wallpapers
+        for surface in required.joined()
         where surface.contentReady
             && surface.renderOutputID.map(
                 postedRenderOutputIDs.contains) == true
         {
-            acceptedWallpaperSurfaceIDs.insert(surface.surfaceID)
-        }
-        for surface in bars
-        where surface.contentReady
-            && surface.renderOutputID.map(
-                postedRenderOutputIDs.contains) == true
-        {
-            acceptedBarSurfaceIDs.insert(surface.surfaceID)
+            acceptedSurfaceIDs.insert(surface.surfaceID)
         }
 
         guard !liveOutputIDs.isEmpty else { return false }
-        for outputID in liveOutputIDs {
-            guard
-                let wallpaper = wallpapers.first(where: {
-                    $0.outputID == outputID
-                }),
-                let bar = bars.first(where: { $0.outputID == outputID }),
-                acceptedWallpaperSurfaceIDs.contains(wallpaper.surfaceID),
-                acceptedBarSurfaceIDs.contains(bar.surfaceID)
-            else { return false }
+        return liveOutputIDs.allSatisfy { outputID in
+            required.allSatisfy { surfaces in
+                surfaces.first { $0.outputID == outputID }
+                    .map { acceptedSurfaceIDs.contains($0.surfaceID) } == true
+            }
         }
-        return true
     }
 }
 #endif

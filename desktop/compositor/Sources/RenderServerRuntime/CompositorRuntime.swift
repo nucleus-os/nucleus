@@ -73,6 +73,8 @@ final class CompositorRuntime {
     var configurationGeneration: ConfigurationGeneration
     let configurationChannel: ConfigurationClientChannel?
     let controlChannel: CompositorControlChannel
+    /// Whether the session is locked, as the supervisor last heard.
+    var reportedSessionLock: Bool
     let shellPolicyAttachments: ShellPolicyAttachmentChannel?
     var shellPolicyChannel: ShellPolicyChannel?
     var offeredWindowMenuID: UInt64?
@@ -124,7 +126,8 @@ final class CompositorRuntime {
         controlChannel: CompositorControlChannel,
         shellPolicyAttachments:
             ShellPolicyAttachmentChannel? = nil,
-        readinessReporter: SessionReadinessReporter? = nil
+        readinessReporter: SessionReadinessReporter? = nil,
+        startsLocked: Bool = false
     ) {
         let exitSignalFD = nucleus_compositor_create_exit_signal_fd()
         guard exitSignalFD >= 0 else { return nil }
@@ -141,6 +144,7 @@ final class CompositorRuntime {
         self.configurationGeneration = configurationGeneration
         self.configurationChannel = configurationChannel
         self.controlChannel = controlChannel
+        reportedSessionLock = startsLocked
         self.shellPolicyAttachments = shellPolicyAttachments
         self.readinessReporter = readinessReporter
         guard
@@ -609,6 +613,8 @@ final class CompositorRuntime {
                 refreshNightLight()
             }
             desktop.wayland.serviceContentUpdates(nowNs: desktop.server.layout.now())
+            // Before any locker hears that the session is locked.
+            publishSessionLock()
             desktop.wayland.flushClients(until: interactionEnd)
 
             // Post-drain: always dispatch libseat after the reactor batch.

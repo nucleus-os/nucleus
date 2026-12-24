@@ -40,7 +40,9 @@ LinuxMainRunLoop.run {
             configurationChannel: configurationChannel,
             controlChannel: controlChannel,
             shellPolicyAttachments: shellPolicyAttachments,
-            readinessReporter: readiness)
+            readinessReporter: readiness,
+            startsLocked: CommandLine.arguments.contains(
+                SessionConfiguration.sessionLockedArgument))
         switch ending {
         case .finished(let status):
             if status != 0, status != SessionChildExit.sessionEnded {
@@ -48,13 +50,13 @@ LinuxMainRunLoop.run {
                     "render server terminated with status \(status)")
             }
             return status
-        case .abandoned:
+        case .abandoned(let status):
             // No exit handler runs: one could wait in the driver the
             // abandoned thread never came back from.
             NucleusLogger(subsystem: "compositor").error(
                 "render server abandoned a thread stuck in its driver")
             fflush(nil)
-            _exit(1)
+            _exit(status)
         }
     } catch {
         NucleusLogger(subsystem: "compositor").error(

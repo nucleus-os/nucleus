@@ -461,6 +461,15 @@ package final class WaylandRuntime {
 
     // MARK: - Session lock (the security gate)
 
+    /// Whether the session is locked, whether or not its locker still runs.
+    package var isSessionLocked: Bool { host.model.sessionLockGate.isActive() }
+
+    /// Lock a session whose locker is gone. Its outputs stay blank until a
+    /// client takes the lock over, and only that client can unlock it.
+    package func lockSession() {
+        _ = host.runtime.sessionLockDriver.sessionLockBegin()
+    }
+
     package func appliedOutputBindings(_ bindings: [UInt64: UInt64]) {
         host.runtime.compositor.applyPacingBindings(bindings)
         host.model.sessionLockGate.applyBindings(bindings)

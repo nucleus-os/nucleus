@@ -54,7 +54,8 @@ extension RouterSessionLockDriver: SessionLockDelegate {
         return true
     }
 
-    /// `unlock_and_destroy` (or a pre-`locked` `destroy`): disarm the gate.
+    /// `unlock_and_destroy`: disarm the gate. Nothing else does: the session
+    /// stays locked when its lock is destroyed or its locker dies.
     /// The lock's surfaces show no longer, whenever their client destroys them.
     func sessionLockEnd() {
         guard gate.end() else { return }
