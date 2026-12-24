@@ -88,11 +88,26 @@ import Testing
     /// blur again there would read pixels that already hold the finished frame.
     @Test func aCursorOverABackdropRepairsNothingUnderIt() {
         let cursor = FrameCopyRegion(x: 50, y: 50, width: 24, height: 24)
-        let blur = BackdropDependency(
-            operation: 0, sampleRegion: PlanRect(x: 40, y: 40, w: 200, h: 200))
+        let region = PlanRect(x: 40, y: 40, w: 200, h: 200)
+        let blur = BackdropDependency(operation: 0, sampleRegion: region, outputRegion: region)
         let damage = Self.damage([], since: [], cursor: [cursor], backdrops: [blur])
         #expect(damage.repair.isEmpty)
         #expect(damage.presented == Region(RegionRect(x: 50, y: 50, width: 24, height: 24)))
+    }
+
+    @Test func aHaloEditPresentsTheEditAndBothFilterOutputs() {
+        let edit = RegionRect(x: 9, y: 14, width: 1, height: 1)
+        let first = BackdropDependency(
+            operation: 1, sampleRegion: PlanRect(x: 7, y: 7, w: 16, h: 16),
+            outputRegion: PlanRect(x: 10, y: 10, w: 10, h: 10))
+        let second = BackdropDependency(
+            operation: 2, sampleRegion: PlanRect(x: 19, y: 10, w: 10, h: 10),
+            outputRegion: PlanRect(x: 19, y: 10, w: 10, h: 10))
+        let damage = Self.damage([Self.appearance(edit)], since: [], backdrops: [first, second])
+        #expect(damage.repair.contains(RegionRect(x: 7, y: 7, width: 16, height: 16)))
+        #expect(
+            damage.presented
+                == Region(rectangles: [edit, RegionRect(x: 10, y: 10, width: 19, height: 10)]))
     }
 
     @Test func scatteredChangesStayBoundedAndCovered() {

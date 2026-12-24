@@ -21,8 +21,8 @@ package struct FrameDamage: Sendable {
     /// is in here with everything it samples, because the composition holds
     /// the finished frame there and not the prefix the backdrop reads.
     package var repair: Region
-    /// What differs once shown: the repair, and where a cursor drawn over the
-    /// composition was or is.
+    /// What can differ once shown, including cursor movement and excluding
+    /// pixels repaired only to supply a filter's input.
     package var presented: Region
     /// Whether the composition is drawn whole, whatever it holds.
     package var full: Bool
@@ -50,8 +50,9 @@ package struct FrameDamage: Sendable {
         backdrops: [BackdropDependency] = [], forceFull: Bool, width: UInt32, height: UInt32,
         cursorDamage: [FrameCopyRegion] = []
     ) -> FrameDamage {
-        let target = Region(
-            RegionRect(x: 0, y: 0, width: Int32(clamping: width), height: Int32(clamping: height)))
+        let bounds = RegionRect(
+            x: 0, y: 0, width: Int32(clamping: width), height: Int32(clamping: height))
+        let target = Region(bounds)
         let whole = FrameDamage(repair: target, presented: target, full: true)
         guard !forceFull, let previous else { return whole }
 
@@ -80,19 +81,28 @@ package struct FrameDamage: Sendable {
         var repair = region(of: changed, within: target)
         // Growing the repair can reach another backdrop, and bounding it can
         // too, so both repeat until neither does. It only ever grows.
-        var samples = backdrops.compactMap { backdrop in
-            backdrop.sampleRegion.outwardRect.map { Region($0).intersection(target) }
-        }.filter { !$0.isEmpty }
+        var remaining = backdrops
+        // Until a filter reads beyond its output, repair covers both.
+        var filtered: Region?
         while true {
             repair = repair.bounded(to: maximumRectangles)
-            let reached = samples.filter { !$0.intersection(repair).isEmpty }
-            if reached.isEmpty { break }
-            samples.removeAll { !$0.intersection(repair).isEmpty }
-            for sample in reached { repair.formUnion(sample) }
+            let current = repair
+            let count = remaining.count
+            remaining.removeAll { backdrop in
+                guard let input = backdrop.sampleRegion.outwardRect?.intersection(bounds),
+                    current.rectangles.contains(where: { $0.intersection(input) != nil })
+                else { return false }
+                let output = backdrop.outputRegion.outwardRect?.intersection(bounds) ?? input
+                if filtered == nil && output != input { filtered = repair }
+                filtered?.formUnion(output)
+                repair.formUnion(input)
+                return true
+            }
+            if remaining.count == count { break }
         }
         if repair == target { return whole }
         // The cursor is above the composition, which stays as it is under it.
-        var presented = repair
+        var presented = filtered ?? repair
         presented.formUnion(
             region(
                 of: cursorDamage.map {

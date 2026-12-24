@@ -424,6 +424,8 @@ package struct BackdropDependency: Equatable, Sendable {
     /// The backdrop's own place in the operation stream.
     package let operation: Int
     package let sampleRegion: PlanRect
+    /// The filter writes here, even when it samples a wider halo.
+    package let outputRegion: PlanRect
 
     /// The operations whose result it samples.
     package var prefix: Range<Int> { 0..<operation }
@@ -498,7 +500,8 @@ package struct FrameResourceSummary: Sendable {
             }
         case .backdrop(let spec):
             backdrops.append(
-                BackdropDependency(operation: index, sampleRegion: spec.sampleRegion))
+                BackdropDependency(
+                    operation: index, sampleRegion: spec.sampleRegion, outputRegion: spec.region))
         case .fillQuad, .visualStyle:
             break
         }
