@@ -866,7 +866,7 @@ package final class VirtualOutputBackend: OutputBackend {
             let presentation = OutputPresentation(
                 outputID: id, outputGeneration: output.generation,
                 submissionID: submissionID, presentationNs: flip.presentationNs,
-                sequence: sequence, variableRefresh: flip.variableRefresh,
+                sequence: sequence, refreshCount: nil, variableRefresh: flip.variableRefresh,
                 hardwareFlip: false, readyNs: flip.readyNs, cursor: place)
             report(on: id) { $0.outputPresented(presentation) }
         case .cursor:

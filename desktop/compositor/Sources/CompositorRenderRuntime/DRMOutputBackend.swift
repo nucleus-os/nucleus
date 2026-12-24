@@ -318,7 +318,8 @@ package final class DRMOutputBackend: OutputBackend {
                 OutputPresentation(
                     outputID: flip.outputID, outputGeneration: flip.outputGeneration,
                     submissionID: flip.submissionID, presentationNs: time.timestampNs,
-                    sequence: time.sequence, variableRefresh: flip.variableRefresh,
+                    sequence: time.sequence, refreshCount: time.refreshCount,
+                    variableRefresh: flip.variableRefresh,
                     hardwareFlip: true, readyNs: flip.readyNs, cursor: flip.cursor))
         }
         runtime.onCursorFlipped = { [weak self] outputID, time, place in

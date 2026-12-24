@@ -414,6 +414,7 @@ package final class WaylandRuntime {
         _ presentationNs: UInt64,
         _ refreshNs: UInt32,
         _ sequence: UInt64,
+        refreshCount: UInt64?,
         variableRefresh: Bool, hardwareFlip: Bool
     ) {
         host.model.sessionLockGate.finish(
@@ -428,7 +429,7 @@ package final class WaylandRuntime {
             submissionID: submissionID,
             timestampNs: presentationNs,
             refreshNs: refreshNs,
-            sequence: sequence,
+            sequence: refreshCount ?? 0,
             flags: flags.rawValue, variableRefresh: variableRefresh)
         host.runtime.frameCopies.notePresented(
             outputID: outputId, submissionID: submissionID, presentationNs: presentationNs,

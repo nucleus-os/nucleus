@@ -562,9 +562,30 @@ parameter was off. Treat these times as completion evidence. Check
 against an independent refresh reference before inferring visible
 latency or changing the scheduler.
 
+The first flip of each action preceded its selected target by
+2.456–5.146 ms. Seven arrived within 73 µs of readiness. In the four
+multi-frame actions, intervals ending at frame four or later ranged
+from 8.318 to 8.351 ms across 120 samples. The scheduler used the
+first completion to set the next target. In the first sweep that
+target was 3.611 ms after the second completion, and the next was
+3.098 ms after the third. This measures prediction error against
+reported events. It establishes neither a visible miss nor a rule
+to trust every fourth flip.
+
+With vblank disabled, the installed driver's `nv_drm_dev_load` path skips
+vblank initialization on kernels with `crtc_state.no_vblank`. Its
+`nv_drm_crtc_send_vblank_event` then calls the
+[DRM event helper](https://codebrowser.dev/linux/linux/drivers/gpu/drm/drm_vblank.c.html#1142).
+Without vblank support the helper samples monotonic time and supplies
+sequence zero. This explains the timing source. The reason completion
+arrives so soon after idle remains open. Check
+[refresh prediction](rendering-pipeline-plan.md#refresh-prediction)
+before using the event as evidence of scanout phase.
+
 Load [the frame inspector](../../tools/frame-inspector.sql). Form
 `watched_run` with `UNION ALL` over one
-`SELECT * FROM nucleus_transition(first_ns, last_ns, count)` per action,
+`SELECT i AS step, * FROM nucleus_transition(first_ns, last_ns, count)`
+per action, substituting its index for `i` and
 using its first and last watched flip and frame count. Check for exactly
 one delivery per flip in the same trace clock domain. Times below are ns.
 
@@ -583,6 +604,17 @@ FROM watched_run r LEFT JOIN ftrace_event e
   ON e.name = 'drm_vblank_event_delivered'
  AND e.ts BETWEEN r.flip_ns - 10000 AND r.flip_ns + 10000
 ORDER BY r.flip_ns;
+
+WITH samples AS (
+  SELECT row_number() OVER (PARTITION BY step ORDER BY r.flip_ns) AS n,
+         r.interval_ns, f.target - r.flip_ns AS early_ns,
+         r.flip_ns - f.ready_ns AS delay_ns
+  FROM watched_run r JOIN nucleus_frames f
+    USING (upid, output, generation, submission)
+)
+SELECT min(n, 4) AS position, count(*), min(interval_ns), max(interval_ns),
+       min(early_ns), max(early_ns), sum(delay_ns <= 73000)
+FROM samples GROUP BY 1;
 ```
 
 ### Backdrop scratch storage

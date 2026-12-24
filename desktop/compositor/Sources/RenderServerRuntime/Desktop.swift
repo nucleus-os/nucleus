@@ -455,9 +455,8 @@ extension Desktop: OutputPresentationSink {
     }
 
     package func outputPresented(_ presentation: OutputPresentation) {
-        // The backend's presentation timestamp and sequence, never a
-        // re-sampled wall clock, drive the clock's grid, the session-lock
-        // ack, and the client-facing tick.
+        // Keep the backend's timestamp through dispatch. Only the output's
+        // retrace count can supply the Wayland presentation counter.
         outputs.retryDraining()
         let outputID = presentation.outputID
         guard
@@ -482,6 +481,7 @@ extension Desktop: OutputPresentationSink {
         wayland.notePresented(
             outputID, presentation.outputGeneration, presentation.submissionID,
             presentation.presentationNs, refreshNs, presentation.sequence,
+            refreshCount: presentation.refreshCount,
             variableRefresh: presentation.variableRefresh, hardwareFlip: presentation.hardwareFlip)
         if Trace.enabled {
             let zone = Trace.beginZone("desktop.flip")

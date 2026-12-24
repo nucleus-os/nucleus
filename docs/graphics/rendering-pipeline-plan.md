@@ -1,7 +1,8 @@
 # Rendering pipeline
 
-Status: active. Phases 1 through 6, 8, 10 and 12 are complete, and
-Phases 7, 9 and 13 are decided. Phase 14 is next. The owners this
+Status: active. Phases 1 through 6, 8 and 10 are complete, and
+Phases 7, 9 and 13 are decided. Phase 12's scheduling gate passed.
+Complete its refresh qualification before Phase 14. The owners this
 plan builds on are in place: scene publications are immutable, the
 compositor's renderer and each display device run on threads of their own,
 applications present off their UI thread, client buffers keep their imports and windows survive a
@@ -791,6 +792,84 @@ composition. Record unavailable hardware as open.
 Delivers "by its deadline" in the invariant. The driver owns the GPU's
 clocks under the [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks),
 and no work here depends on or measures their state.
+
+### Refresh prediction
+
+Give each output binding one authority for refresh phase on its display
+thread. A completed submission settles ownership exactly once. A
+timestamp estimates when the image appeared. A refresh observation
+can predict when the next one will appear. Each has different evidence.
+The [first flips after idle](native-render-qualification.md#physical-resize-after-sharing-the-backdrop-prefix)
+currently move both the cursor and desktop clocks, and the client
+anchors a third grid to the feedback.
+
+1. **Keep completion independent.** Match the kernel token, generation
+   and pending commit before using timing. Preserve atomic acceptance,
+   render fence, raw event timestamp, monotonic receipt time, optional
+   extended retrace count and commit kind. Keep the local flip ordinal
+   for ordering. A missing, repeated or regressing timing sample cannot
+   undo a valid commit, hold its buffers, discard shown content or
+   acknowledge another submission. When the timestamp fails validation,
+   use receipt time as an explicitly approximate completion. Keep the
+   existing release fences, lock acknowledgements and copy obligations.
+2. **Establish the source per CRTC.** On binding or reactivation check
+   `DRM_IOCTL_CRTC_GET_SEQUENCE` on the display thread. An active CRTC
+   with advancing counts and coherent timestamps supplies a reference.
+   Correlate by retrace number, accounting for wrap and skipped counts.
+   A later query can describe a different refresh. Never assign its
+   count to the intervening flip. Treat unsupported queries, stale
+   startup samples and temporarily inactive outputs separately. Use a
+   bounded one-shot sequence event when work needs a fresh reference.
+   Keep idle outputs asleep. No polling, synthetic commits or driver
+   name checks. Timestamp provenance remains independent of count support.
+3. **Predict from observations.** For fixed refresh, project from the
+   anchor using the mode's rational period and whole elapsed periods.
+   Track error against the prediction made before each observation.
+   Without a counter, keep recent frame completions as candidates.
+   Require agreement over consecutive intervals allowing skipped periods,
+   bound residuals by the scheduling margin and expire the estimate
+   when drift consumes that margin. Reject sub-period pairs inconsistent
+   with the mode. A lone completion after idle cannot move an established
+   grid. While acquiring phase, service eligible work promptly and pace
+   continuous demand by the mode, respecting pending flips and requested
+   presentation times. Never wait for confidence to show the first frame.
+   Keep estimates labelled even when stable. Cursor-only completions
+   supply phase only with independent retrace evidence. Variable refresh
+   carries an earliest feasible time and minimum spacing, without a
+   periodic grid. Reset on generation, mode, refresh policy, suspend or
+   clock discontinuity. Preserve compatible render cost history separately.
+4. **Consume one prediction.** Publish an immutable snapshot with the
+   binding generation, observation order, timing source, anchor, period,
+   error bound and expiry. Replace the separate phase updates in
+   `VblankPhase` and `PresentationClock`. Cursor arbitration and desktop
+   scheduling project from the same snapshot. The desktop owns demand,
+   cost and latch policy. Reject stale snapshots and leave issued targets
+   immutable. Split idle detection, cost learning and miss accounting
+   from the current shared `lastFlipNs` test. Record readiness against
+   the chosen target even when visible cadence remains unknown.
+5. **Publish only supported claims.** Preserve the best presentation
+   estimate through [Wayland feedback](../../bindings/wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml).
+   Send zero refresh and clear rate flags when the timestamp cannot
+   predict the next refresh usefully, including for legacy clients.
+   Keep direct-scanout, completion, hardware clock and per-surface VRR
+   evidence independent. Check `PresentationGrid` with unknown refresh,
+   re-acquisition, output migration and third-party compositors. An
+   unknown phase must allow progress without fabricating missed slots.
+   Separate input-to-completion estimates from measured presentation
+   latency throughout diagnostics.
+
+Replay the recorded early intervals with a stepped clock, plus stable
+fractional modes, skipped refreshes, cursor interleaving, duplicate
+timestamps, counter wrap, two displays, VRR changes and stale generations.
+Check ownership and prediction independently. Compare predictions in
+traces before using them to schedule. On a physical output compare
+against independent retrace events where available and a synchronized
+optical observation for visible timing. Include wake from idle, sustained
+updates, direct scanout and composition. Report prediction coverage,
+error, missed slots with a known reference and unknown samples separately.
+Do not score predictions against their own extrapolations.
+
+### Scheduling and power
 
 **Costs and targets: done.** The
 [output clock](../architecture/nucleus-runtime-architecture.md) starts each

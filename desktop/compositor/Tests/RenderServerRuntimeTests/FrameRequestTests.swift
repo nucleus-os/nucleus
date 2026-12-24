@@ -475,7 +475,8 @@ private final class RequestScene {
             OutputPresentation(
                 outputID: 1, outputGeneration: submission.outputGeneration,
                 submissionID: submission.submissionID,
-                presentationNs: scene.backend.nowNs + 1, sequence: 1, variableRefresh: false,
+                presentationNs: scene.backend.nowNs + 1, sequence: 1, refreshCount: nil,
+                variableRefresh: false,
                 hardwareFlip: true, readyNs: nil))
         scene.release(first: 0)
         let after = try #require(scene.desktop.observation.path(for: 1))
