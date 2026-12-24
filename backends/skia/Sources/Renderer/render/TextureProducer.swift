@@ -86,6 +86,10 @@ struct ShadowDecoration: Hashable {
 /// A rasterization is recorded, and draws its texture only when the recording
 /// that carries it is submitted. One whose recording is discarded leaves the
 /// cache, so its content is rasterized again.
+///
+/// Each paint or shadow owns a fresh Graphite surface. Publish its image
+/// view after the last write. Even a partial repaint draws into a new
+/// surface, so queued readers can keep sampling the old backing.
 final class TextureProducer {
     let registry: TextureRegistry
     private var handlesByKey: [PaintCacheKey: UInt64] = [:]
@@ -300,7 +304,7 @@ final class TextureProducer {
             stats.paintFullRepaint += 1
         }
 
-        let image = unsafe surface.snapshotImage()
+        let image = unsafe surface.imageView()
         guard unsafe image.isValid() else {
             failedKeys.insert(key)
             return nil
@@ -554,7 +558,7 @@ final class TextureProducer {
         let canvas = unsafe surface.getCanvas()
         unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
         unsafe Self.drawShadow(shadow, on: canvas)
-        let image = unsafe surface.snapshotImage()
+        let image = unsafe surface.imageView()
         guard unsafe image.isValid() else { return nil }
         let handle = registry.allocRendererHandle()
         unsafe registry.register(

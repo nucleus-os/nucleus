@@ -124,7 +124,7 @@ import Darwin
             color.r = 0.5
             color.a = 1
             unsafe source.getCanvas().clear(color)
-            unsafe images.append(source.snapshotImage())
+            unsafe images.append(source.imageView())
             unsafe surfaces.append(source)
         }
         let shadows = unsafe shadowImages(recorder: recorder, range: range, surfaces: &surfaces)
@@ -290,7 +290,7 @@ import Darwin
                     shapeRect: PlanRect(x: 16, y: 16, w: 64, h: 64),
                     cornerRadii: (10, 10, 10, 10), blurSigma: sigma, color: (0, 0, 0, 0.4)),
                 on: canvas)
-            unsafe images.append(surface.snapshotImage())
+            unsafe images.append(surface.imageView())
             unsafe surfaces.append(surface)
         }
         return unsafe images

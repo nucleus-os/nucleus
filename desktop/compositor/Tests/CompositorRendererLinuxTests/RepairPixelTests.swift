@@ -194,7 +194,7 @@ import Testing
                 pixelSize: .init(width: Self.side, height: Self.side), fractionalScale: 1.25))
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "RepairPixelTests"
-        ) { _, context, _ in
+        ) { device, context, _ in
             func makeDriver() throws -> FrameDriver {
                 try requireValue(
                     unsafe FrameDriver(
@@ -218,10 +218,15 @@ import Testing
             let history = FinalPassHistory()
             var pipeline = !isDirect && seed % 2 == 0 ? FinalPassTests.sRGB8 : nil
             var serial: UInt64 = 0
+            // Keep the history leading up to the edit, including target
+            // rotation and refused frames. Stop after a sparse edit that
+            // can reuse the display image as well as the composition.
+            var captureStep: Int?
+            var capturedReuse = false
             /// Draw a frame whole, or repair the display's image `slot`.
             func pixels(
                 _ driver: FrameDriver, _ snapshot: RenderSnapshot, image: ClientImage,
-                cursor: CursorComposition, slot: Int?, isCopied: Bool
+                cursor: CursorComposition, slot: Int?, isCopied: Bool, step: Int
             ) throws -> (
                 shown: [UInt8], copied: [UInt8], damage: FrameDamage, written: Region?,
                 isDirect: Bool
@@ -244,32 +249,47 @@ import Testing
                     content: resolver, colorPipeline: pipeline, cursor: cursor,
                     copies: isCopied ? [1] : [],
                     targetHoldsComposition: isDirect && slot != nil)
-                let result = try unsafe requireValue(
-                    driver.render(
-                        frame, into: surface, resolver: resolver,
-                        finalPassTarget: slot.map { history.target(for: slots[$0]) },
-                        copying: isCopied
-                            ? { composed, _ in
-                                _ = unsafe FramePlanRenderer.present(
-                                    composed, source: nil, onto: copy)
-                            } : nil
-                    ) { recording, _ in
-                        unsafe context.submitAsync(recording, serial)
-                    }, "frame \(serial) failed")
-                try requireTrue(result.submitted, "frame \(serial) was not submitted")
-                try requireTrue(
-                    unsafe waitForGraphiteSerial(context: context, serial: serial),
-                    "frame \(serial) did not complete")
-                return (
-                    try requireValue(
+                if RenderDocCapture.enabled, seed == 1, !capturedReuse, slot != nil,
+                    step > 0, step % 3 == 0, !frame.damage.full,
+                    frame.damage.repair.rectangleCount > 1, frame.isDirect == isDirect
+                {
+                    captureStep = step
+                }
+                let path = isDirect ? "direct" : "composed"
+                let variant = slot == nil ? "whole" : "partial"
+                let name = captureStep == step ? "repair-\(path)-\(step)-\(variant)" : nil
+                return try RenderDocCapture.record(name, device: device) {
+                    let result = try unsafe requireValue(
+                        driver.render(
+                            frame, into: surface, resolver: resolver,
+                            finalPassTarget: slot.map { history.target(for: slots[$0]) },
+                            copying: isCopied
+                                ? { composed, _ in
+                                    _ = unsafe FramePlanRenderer.present(
+                                        composed, source: nil, onto: copy)
+                                } : nil
+                        ) { recording, _ in
+                            unsafe context.submitAsync(recording, serial)
+                        }, "frame \(serial) failed")
+                    try requireTrue(result.submitted, "frame \(serial) was not submitted")
+                    try requireTrue(
+                        unsafe waitForGraphiteSerial(context: context, serial: serial),
+                        "frame \(serial) did not complete")
+                    let shown = try requireValue(
                         unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                        "no readback"),
-                    isCopied
+                        "no readback")
+                    let copied =
+                        isCopied
                         ? try requireValue(
                             unsafe readGraphiteSurfaceRGBA(context: context, surface: copy),
-                            "no readback of the copy") : [], frame.damage, result.encoded.written,
-                    frame.isDirect
-                )
+                            "no readback of the copy") : []
+                    if let name {
+                        try RenderDocCapture.save(
+                            name, shown: shown, copied: copied, repair: frame.damage.repair,
+                            written: result.encoded.written)
+                    }
+                    return (shown, copied, frame.damage, result.encoded.written, frame.isDirect)
+                }
             }
 
             var random = Random(state: seed)
@@ -312,10 +332,11 @@ import Testing
                 let repaired = try pixels(
                     repairing, snapshot, image: image,
                     cursor: CursorComposition(previous: pointer, image: next), slot: slot,
-                    isCopied: isCopied)
+                    isCopied: isCopied, step: step)
                 let expected = try pixels(
                     whole, snapshot, image: image, cursor: CursorComposition(image: next),
-                    slot: nil, isCopied: isCopied)
+                    slot: nil, isCopied: isCopied, step: step)
+                if captureStep == step { capturedReuse = repaired.written != nil }
                 direct.append(repaired.isDirect)
                 whole.commitSubmittedSnapshot(output: 1)
                 if random.next(10) == 0 {
@@ -351,6 +372,7 @@ import Testing
                     return
                 }
             }
+            if RenderDocCapture.enabled && seed == 1 { #expect(capturedReuse) }
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(partial > 20, "only \(partial) frames were repaired in part")
             #expect(sparse > 5, "only \(sparse) client edits were repaired as separate areas")

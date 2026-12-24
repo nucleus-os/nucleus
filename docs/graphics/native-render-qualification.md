@@ -395,6 +395,57 @@ XRGB composition. The second capture starts after the client buffer
 import. Replay checks composition of that content and leaves
 cross-process synchronization and scanout to the live checks.
 
+#### Paired painting and repair
+
+Export `RENDERDOC` and `NUCLEUS_TEST_DRM_RENDER_NODE` as above. Replay
+with the distribution's embedded Python module on a private Xvfb
+display. Supply the directory Collider printed as `CAPTURES`.
+
+```sh
+collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter 'DirectPaintingPixelTests|RepairPixelTests'
+python3 tools/renderdoc-report.py "$CAPTURES" --passes
+```
+
+The [report](../../tools/renderdoc-report.py) checks each replay against
+its original RGBA readback. Add `--baseline "$EARLIER_CAPTURES"` to
+require byte equality with an earlier run of the same cases. Keep both
+directories local. Each readback can draw a conversion pass into a
+padded texture. Inspect the copied region at that copy event and exclude
+the readback command buffers from the work counts.
+
+- [Painting](../../desktop/compositor/Tests/CompositorRendererLinuxTests/DirectPaintingPixelTests.swift)
+  compares direct drawing with forcing the same tiles through textures
+  at scales 1 and 1.25. Allow two levels per channel between paths.
+- [Repair](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift)
+  captures seed 1's sparse client edits through the first reused target
+  on each path. Compare against drawing whole, including the cursor-free
+  copy when requested. Allow one level between paths. Check unchanged
+  pixels outside the target's planned writes against its initial content.
+  Writing the same value again is invisible to that check.
+
+`repair` counts scene repair pixels. `written` counts planned target
+coverage including image history and cursor damage. `area_px` sums
+render areas with overlap. A scissor bounds possible fragments and
+does not measure shading. `temps` and `temp_bytes` count distinct color
+attachments and image copy destinations excluding the shown and copied
+outputs, using RenderDoc's reported texture sizes. These include retained
+images and omit depth, uploads and allocation lifetimes. Measure peak
+memory and physical traffic separately.
+
+On the RTX 4090 with RenderDoc 1.47, publishing immutable image views
+removed all painting image copies. At 1× the direct and forced-texture
+cases previously copied 4,608 and 77,056 pixels. At 1.25× they copied
+7,200 and 120,400. The forced path's barrier commands fell from 16 to
+10 and its intermediate images from 13 to 7 at both scales. All 16
+readbacks across 12 captures matched the preceding run byte for byte.
+
+Direct repair at step 9 planned 690 scene pixels and 978 target pixels.
+The render area covered 15,494 pixels. All 372 changed pixels lay inside
+the eight target rectangles. With backdrops and a copy, the same step
+used 17 passes for both partial and whole drawing. The summed render
+area fell from 131,957 to 94,754 pixels. Inspect the filter passes if
+physical traces identify this work as a bottleneck.
+
 ### Backdrop scratch storage
 
 Run `gpuHeadless_fractionalBackdropScratchPreservesPixels` in

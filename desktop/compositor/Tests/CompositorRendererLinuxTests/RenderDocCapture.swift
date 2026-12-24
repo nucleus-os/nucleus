@@ -1,4 +1,6 @@
+import Foundation
 import Glibc
+import RenderModel
 import Vulkan
 import VulkanC
 
@@ -7,12 +9,32 @@ import VulkanC
 enum RenderDocCapture {
     static var enabled: Bool { unsafe getenv("NUCLEUS_RENDERDOC_DIRECTORY") != nil }
 
+    /// Pair the replay with the actual Swift readback and the planner's
+    /// disjoint rectangles. A nil write region means the entire target.
+    static func save(
+        _ name: String, shown: [UInt8], copied: [UInt8] = [],
+        repair: Region, written: Region?
+    ) throws {
+        guard let directory = unsafe getenv("NUCLEUS_RENDERDOC_DIRECTORY") else { return }
+        let root = URL(fileURLWithPath: unsafe String(cString: directory))
+        func boxes(_ region: Region) -> [[Int32]] {
+            region.rectangles.map { [$0.x, $0.y, $0.width, $0.height] }
+        }
+        var regions = ["repair": boxes(repair)]
+        regions["written"] = written.map(boxes)
+        try JSONEncoder().encode(regions).write(to: root.appendingPathComponent(name + ".json"))
+        try Data(shown).write(to: root.appendingPathComponent(name + ".rgba"))
+        if !copied.isEmpty {
+            try Data(copied).write(to: root.appendingPathComponent(name + "-copy.rgba"))
+        }
+    }
+
     static func record<Result>(
-        _ name: String, device: VulkanDeviceLifetime,
+        _ name: String?, device: VulkanDeviceLifetime,
         target: (String, VkBorrowed<VK.Image>)? = nil,
         _ body: () throws -> Result
     ) throws -> Result {
-        guard let directory = unsafe getenv("NUCLEUS_RENDERDOC_DIRECTORY") else {
+        guard let name, let directory = unsafe getenv("NUCLEUS_RENDERDOC_DIRECTORY") else {
             return try body()
         }
         let path = unsafe String(cString: directory) + "/" + name
