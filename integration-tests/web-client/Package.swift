@@ -5,7 +5,7 @@ let package = Package(
     name: "Counter",
     platforms: [.macOS("27")],
     dependencies: [
-        .package(url: "https://github.com/nucleus-os/nucleus-sdk", exact: "0.0.1")
+        .package(url: "https://github.com/nucleus-os/nucleus-sdk", exact: "0.0.9")
     ],
     targets: [
         .executableTarget(
