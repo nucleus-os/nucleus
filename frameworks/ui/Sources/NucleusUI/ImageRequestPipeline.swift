@@ -1,4 +1,8 @@
-#if os(Linux) || os(macOS) || os(Android) || os(Windows)
+#if os(Android)
+import Android
+#elseif os(Linux)
+import Glibc
+#elseif os(macOS) || os(Windows)
 internal import Foundation
 #endif
 package import Layers
@@ -689,17 +693,37 @@ public final class ImageRequestPipeline {
     /// Reads a file's header, growing the read until the header is complete:
     /// a JPEG's frame header can follow large metadata.
     private nonisolated static func readFile(_ path: String) -> Resolution {
-        #if os(Linux) || os(macOS) || os(Android) || os(Windows)
+        #if arch(wasm32)
+        // A resource path has no ambient filesystem authority in a browser.
+        return .failure(.unresolved)
+        #else
+        guard !path.utf8.contains(0) else { return .failure(.unresolved) }
+        #if os(Android) || os(Linux)
+        // Keep the descriptor local to this synchronous worker. Both libc
+        // implementations support close-on-exec at open time.
+        guard let handle = unsafe fopen(path, "rbe") else { return .failure(.unresolved) }
+        defer { _ = unsafe fclose(handle) }
+        #else
         guard let handle = FileHandle(forReadingAtPath: path) else {
             return .failure(.unresolved)
         }
         defer { try? handle.close() }
+        #endif
         var bytes: [UInt8] = []
         var chunk = 4_096
         while true {
+            #if os(Android) || os(Linux)
+            // The chunk is always positive, so storage exists. Each element
+            // is one byte and fread initializes exactly the returned prefix.
+            let data = unsafe [UInt8](unsafeUninitializedCapacity: chunk) { buffer, count in
+                count = unsafe fread(buffer.baseAddress!, 1, chunk, handle)
+            }
+            guard unsafe ferror(handle) == 0 else { return .failure(.unresolved) }
+            #else
             guard let data = try? handle.read(upToCount: chunk) else {
                 return .failure(.unresolved)
             }
+            #endif
             bytes.append(contentsOf: data)
             let header = EncodedImageHeader.read(bytes)
             if header != .incomplete || data.count < chunk {
@@ -707,9 +731,6 @@ public final class ImageRequestPipeline {
             }
             chunk = min(chunk * 4, 1 << 20)
         }
-        #else
-        // A resource path has no ambient filesystem authority in a browser.
-        return .failure(.unresolved)
         #endif
     }
 

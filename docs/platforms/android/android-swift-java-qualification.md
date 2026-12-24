@@ -51,6 +51,31 @@ against the installed SDK package without network or repository access and
 run it on a virtual device. It needs `/dev/kvm` and no GPU.
 Require a verified APK signature, the packaged Beacon asset and Beacon's
 color on the screen.
+
+The [Beacon check](../../../collider/internal/androidstandalone/standalone.go)
+also rejects full Foundation, FoundationInternationalization and
+`lib_FoundationICU.so` in every signed revision. SwiftJava loads
+FoundationEssentials. The [isolated SDK consumer](../../../collider/internal/android/testdata/consumer/Sources/Probe/Probe.swift)
+exercises the other case by importing Foundation for file persistence.
+Keep the runtime resolver driven by ELF dependencies for both cases.
+
+For a dependency audit, inspect `.swift1_autolink_entries` and undefined
+symbols in `libNucleus.a`, then compare `assets/nucleus-runtime.json`
+and the compressed and uncompressed entries in each signed APK.
+The archive can request a library even when the app never uses the
+corresponding feature. Image header reads now use libc on Android and
+Linux. Renderer math uses the platform math library. Android shader
+directory enumeration uses FoundationEssentials.
+
+With Swift 6.4.4 and the same arm64 Beacon source, the initial signed
+debug APK fell from 40,094,702 bytes to 20,669,434 bytes. The three
+removed libraries occupied 19,425,392 compressed bytes and 47,870,880
+uncompressed bytes. After first paint the emulator's Beacon process mapped
+only FoundationEssentials from this family. The isolated consumer still
+packaged all three.
+These file sizes do not measure resident memory. Check physical device
+memory separately with identical content and lifecycle state.
+
 Export the distribution candidate independently of the fixture.
 
 ```sh

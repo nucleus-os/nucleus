@@ -271,6 +271,9 @@ final class RootView: View {
 - On Android, read `uiContext.services.filesDirectory` from a view for the
   app's private files. Handle a missing directory and persist relative
   names, since Android supplies the current path on attachment.
+  For a small Android package, use `FoundationEssentials` when it supplies
+  the required APIs. Import full `Foundation` when needed. The CLI packages
+  the linked runtime dependencies, including ICU for full Foundation.
 - A scene's backing store follows its content: 8-bit sRGB until something draws a color beyond
   sRGB, then half-float extended sRGB. `WindowScene.displayHeadroom` says how far above
   standard white (`1`) the display shows colors now (`current`) and at most (`potential`);

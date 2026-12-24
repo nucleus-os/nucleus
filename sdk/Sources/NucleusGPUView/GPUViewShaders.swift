@@ -1,5 +1,7 @@
 #if arch(wasm32)
 internal import Nucleus
+#elseif os(Android)
+public import FoundationEssentials
 #else
 public import Foundation
 #endif
@@ -29,7 +31,7 @@ public struct GPUViewShaders: Sendable {
     let storageBuffers: Set<Int>
 
     #if !arch(wasm32)
-    /// Shaders built into a resource directory, usually `Bundle.module`'s.
+    /// Shaders at a local directory's file URL, usually in `Bundle.module`.
     /// Linux and Android read each `.spv` file there as the module its name
     /// gives, Windows each `.dxil` file, and macOS `default.metallib`. The view
     /// reads them while it prepares and reports a failure as its state.
@@ -146,9 +148,13 @@ public struct GPUViewShaders: Sendable {
         case .modules(let modules): return modules
         case .directory(let directory):
             var modules: [String: [UInt32]] = [:]
-            let files = try FileManager.default.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: nil)
-            for file in files where file.pathExtension == "spv" {
+            guard directory.isFileURL else {
+                throw GPUError.shaderLibrary("Expected a local shader directory")
+            }
+            let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            for name in names {
+                let file = directory.appendingPathComponent(name)
+                guard file.pathExtension == "spv" else { continue }
                 let data = try Data(contentsOf: file)
                 guard data.count >= 20, data.count % 4 == 0,
                     data.starts(with: [0x03, 0x02, 0x23, 0x07])

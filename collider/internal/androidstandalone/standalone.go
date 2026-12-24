@@ -29,12 +29,20 @@ func APK(dir string, revision int) string {
 	return filepath.Join(dir, fmt.Sprintf("Beacon-%d.apk", revision))
 }
 
-func checkAsset(path, want string) error {
+func checkBeacon(path, want string) error {
 	apk, err := zip.OpenReader(path)
 	if err != nil {
 		return err
 	}
 	defer apk.Close()
+	// Beacon imports only Nucleus. SwiftJava uses FoundationEssentials,
+	// but a plain window should never require the full Foundation runtime.
+	for _, entry := range apk.File {
+		switch filepath.Base(entry.Name) {
+		case "libFoundation.so", "libFoundationInternationalization.so", "lib_FoundationICU.so":
+			return fmt.Errorf("unexpected Foundation dependency in Beacon: %s", entry.Name)
+		}
+	}
 	asset, err := apk.Open("assets/beacon.txt")
 	if err != nil {
 		return err
@@ -149,7 +157,7 @@ func Test(name string, edits int) task.Task {
 				if err := os.Rename(filepath.Join(work, ".build/android/Beacon-debug.apk"), path); err != nil {
 					return nil, err
 				}
-				if err := checkAsset(path, want); err != nil {
+				if err := checkBeacon(path, want); err != nil {
 					return nil, err
 				}
 			}

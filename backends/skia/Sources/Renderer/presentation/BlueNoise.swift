@@ -1,4 +1,12 @@
-import Foundation
+#if os(Android)
+import Android
+#elseif os(Linux)
+import Glibc
+#elseif os(macOS)
+import Darwin
+#elseif os(Windows)
+import CRT
+#endif
 
 /// A tileable blue-noise threshold map: `size`² ranks spread so that every
 /// threshold's pixels are as far apart as they can be, which is what makes

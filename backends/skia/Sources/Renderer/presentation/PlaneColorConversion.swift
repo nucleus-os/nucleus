@@ -1,5 +1,4 @@
 package import NucleusGraphics
-import Foundation
 
 /// A client buffer's conversion to an output's signal in the three stages a
 /// display plane's color pipeline can take: decode the buffer's transfer

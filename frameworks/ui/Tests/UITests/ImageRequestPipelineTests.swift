@@ -580,6 +580,25 @@ struct ImageRequestPipelineTests {
         #expect(vector.pixelSize == nil)
     }
 
+    @Test func fileHeaderSpansMultipleReads() async throws {
+        let pipeline = ImageRequestPipeline(resourceHostHandle: 7, runtimeHost: .inMemory())
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("山-\(UUID()).jpg")
+        defer { try? FileManager.default.removeItem(at: file) }
+        // An APP1 segment with 8192 payload bytes pushes the frame marker
+        // past the initial 4096-byte read. The last read ends before capacity.
+        var bytes: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE1, 0x20, 0x02]
+        bytes += [UInt8](repeating: 0, count: 8192)
+        bytes += [0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x48, 0x00, 0x64, 0x03]
+        try Data(bytes).write(to: file)
+        let result = await pipeline.resolve(.resource(file.path))
+        #expect(try result.get().pixelSize == Size(width: 100, height: 72))
+        let invalid = await pipeline.resolve(.resource(file.path + "\0suffix"))
+        guard case .failure(.unresolved) = invalid else {
+            Issue.record("A path with an embedded NUL must not open its prefix")
+            return
+        }
+    }
+
     /// A source that cannot be read or fetched fails as unresolved; bytes
     /// that are not an image fail as undecodable.
     @Test func unreadableSourcesFailWithTheirReason() async {

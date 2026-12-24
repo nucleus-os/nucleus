@@ -1,5 +1,13 @@
 package import NucleusGraphics
-import Foundation
+#if os(Android)
+import Android
+#elseif os(Linux)
+import Glibc
+#elseif os(macOS)
+import Darwin
+#elseif os(Windows)
+import CRT
+#endif
 
 /// Everything one output's final pass converts its composition with: the
 /// display's color, night light, any gamma-control ramp, and the depth of
