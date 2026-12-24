@@ -78,7 +78,7 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
   fixtures separately for attribution if another test sets a larger peak.
   These are process high-water marks including fixture and parser, not
   limits on parser scratch or adversarial grammar expansion. Only the
-  trusted synthetic input connection can submit a keymap.
+  trusted synthetic input connection can submit a keymap that is read.
 - [PipelineWarmup](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)
   transfers one worker retain on successful creation. It records through
   a private recorder, joins before disposal and shares the native context.

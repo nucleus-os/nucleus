@@ -1,10 +1,24 @@
 internal import Layers
 
+/// A surface that shows over another as part of its window: an application's
+/// menu, or an input method's candidates.
+@MainActor
+protocol SurfacePopup: AnyObject {
+    /// The popup's own surface.
+    var surface: WlSurface? { get }
+    /// The window, panel or popup this one is over.
+    var parentSurface: WlSurface? { get }
+    /// Where the popup shows from its parent's content.
+    var position: (x: Int32, y: Int32) { get }
+    /// Whether the popup shows and may have the pointer.
+    var takesInput: Bool { get }
+}
+
 /// Where a surface lies in the window it is part of. Drawing and input both go
 /// by it, for a subsurface and a popup at any depth.
 struct SurfacePlace {
     /// The popup the surface is, or is a subsurface of.
-    let popup: XdgPopup?
+    let popup: (any SurfacePopup)?
     /// The surface's corner from the corner of the window's content, in points.
     /// Content starts inside the margins its client declares, and so does a
     /// popup's.
@@ -12,7 +26,9 @@ struct SurfacePlace {
 }
 
 extension WlSurface {
-    var popup: XdgPopup? { (role as? XdgSurface)?.popup }
+    var popup: (any SurfacePopup)? {
+        (role as? XdgSurface)?.popup ?? role as? InputPopupSurfaceV2
+    }
 
     /// Where the content starts in the surface, past the margins the client
     /// draws its own shadow in.
@@ -47,7 +63,7 @@ extension WlSurface {
     /// the ones opened after it.
     var popupsAbove: [ShownPopup] {
         popups.flatMap { popup -> [ShownPopup] in
-            guard popup.takesInput, let surface = popup.xdgSurface?.surface else { return [] }
+            guard popup.takesInput, let surface = popup.surface else { return [] }
             return [ShownPopup(surfaceID: surface.objectId, origin: surface.placeInWindow.origin)]
                 + surface.popupsAbove
         }

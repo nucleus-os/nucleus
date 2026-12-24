@@ -394,6 +394,8 @@ package protocol CompositorInputControl: AnyObject {
     /// The evdev keycodes currently held down, so the seat can report correct key
     /// state in wl_keyboard.enter when a surface gains focus mid-press.
     func currentPressedEvdevKeys() -> [UInt32]
+    /// The modifiers in effect, which follow every wl_keyboard.enter.
+    func currentModifiers() -> SeatModifiers
 }
 
 @MainActor

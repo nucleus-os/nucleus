@@ -38,9 +38,23 @@ identically — there is no Nucleus-private shell protocol. Already served: `wl_
 `fractional-scale`, `xdg-activation`, `cursor-shape`. Plus the management surface the desktop
 model projects: `zwlr_foreign_toplevel_management_v1` (taskbar / window list), `ext_workspace_v1`
 (workspaces), `wlr-screencopy` (screenshots / recording / blur), `ext_session_lock_v1` (lock
-screen), and `data-control` (clipboard history). Lock-screen password entry uses
-`zwp_text_input_v3` and `zwp_input_method_v2`; the shell's trusted synthetic input uses
+screen), and `data-control` (clipboard history). The shell's trusted synthetic input uses
 `zwp_virtual_keyboard_v1` and `zwp_virtual_pointer_v2` on its private connection.
+
+An input method, such as IBus, is an ordinary client outside every sandbox. While a text
+field is typed in, its keyboard grab takes the keys, and it hands on those it has no use for
+through a virtual keyboard:
+
+- A key handed on goes to the client with the keyboard alone. It never reaches a desktop
+  shortcut, the grab or the seat's own state. The client reads it by the seat's keymap: an
+  input method's own keymap is not used.
+- A key's release goes where its press went, whichever of the two has the keyboard by then.
+  What an input method held is released with it.
+- Its candidate window is a popup of the surface typed in, under the text or above it, on
+  the display. It takes clicks, also while a menu is open, and never the keyboard.
+- The lock screen has no input method: a password is read from the keyboard alone.
+- Only a client that is the input method, or the shell's private connection, may have a
+  virtual keyboard.
 
 ## Wayland protocol coverage
 
@@ -66,8 +80,8 @@ ownership follow [Swift Wayland Architecture](../wayland/swift-wayland-architect
 | Presentation and display | presentation time, FIFO, commit timing, Linux DMA-BUF, Linux DRM syncobj, gamma control, output management |
 | Desktop management | blur, background effect, ext-workspace, ext-data-control, foreign-toplevel management, ext-foreign-toplevel-list, security context |
 | Capture | screencopy, ext-image-capture-source for outputs and foreign toplevels, ext-image-copy-capture |
-| Text input | text-input-v3, input-method-v2 |
-| Trusted synthetic input | virtual-keyboard-v1, virtual-pointer-v2, discoverable and bindable only by the current shell generation's supervisor-issued private connection |
+| Text input | text-input-v3, input-method-v2, virtual-keyboard-v1 for the input method and the shell |
+| Trusted synthetic input | virtual-pointer-v2, discoverable and bindable only by the current shell generation's supervisor-issued private connection |
 
 FIFO and commit timing hold a surface's updates in commit order. A FIFO
 barrier releases at a showing output's latch deadline, or once a second

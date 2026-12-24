@@ -73,7 +73,7 @@ extension RouterHost {
                 surface.subsurfaceChildren.isEmpty
             {
                 facts.allocationCandidate = surface.objectId
-                if compositor.popupCount(forParentSurfaceId: window.surfaceObjectId) == 0 {
+                if surface.popups.isEmpty {
                     let presented = runtime.feeder.presentedFrame(of: window)
                     facts.fullscreenRoot = Self.fullscreenRootFacts(
                         window: window, surface: surface, presented: presented)

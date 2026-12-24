@@ -106,7 +106,8 @@ X clients, except the drag from Chrome.
 | Chromium | Chrome 159 | Text dragged from its page drops into a terminal, and the next click lands | `textDraggedFromChromeDropsIntoGhostty` |
 | GTK | GTK 4 through Python | Takes clicks in its menus, and a press off them closes them | `gtkTakesClicksInItsMenus` |
 | | | A dialog opens over its window with the keyboard, and closing it gives the keyboard back | `aDialogTakesTheKeyboardAndGivesItBack` |
-| | Ghostty 1.4.1 | Shows its color and reads the keyboard; follows a tile, a fractional scale and its output going | `ghosttyDrawsThroughGTKAndReadsTheKeyboard`, `ghosttyFollowsATileAFractionalScaleAndItsOutputGoing` |
+| Input method | IBus 1.5.34 with an engine of the test's, typing into GTK 4, Chrome and Firefox | Hands on the keys it has no use for; its candidates show at the text, follow it, and one is picked by key and by click | `anInputMethodOffersCandidatesAtTheText` |
+| GTK | Ghostty 1.4.1 | Shows its color and reads the keyboard; follows a tile, a fractional scale and its output going | `ghosttyDrawsThroughGTKAndReadsTheKeyboard`, `ghosttyFollowsATileAFractionalScaleAndItsOutputGoing` |
 | Qt | Qt 6.11 Widgets | Draws through shared memory, reads the keyboard, copies to another application | `aQtApplicationReadsTheKeyboardAndCopiesToAnotherApplication` |
 | Shared memory | foot 1.27 | Shows its color and reads the keyboard; scrolls 20,000 lines and survives three resizes | `footDrawsThroughSharedMemoryAndReadsTheKeyboard`, `footScrollsAndResizesThroughItsSparsePools` |
 | Vulkan | vkcube 1.4.341 | Presents through its driver's swapchain at the output's refresh | `vkcubePresentsThroughAVulkanSwapchainAtItsOutputsRefresh` |
@@ -153,6 +154,8 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
 - An X menu closes on a press the X server never sees, over the desktop or a
   Wayland window.
 - When the key window closes, the next one takes the keyboard.
+- An input method has a virtual keyboard to hand keys on with. Without one
+  every key it has no use for is lost.
 - A surface takes a shell role after a commit that carried no buffer.
 - A client's declared pool size is bounded far above what it maps.
 

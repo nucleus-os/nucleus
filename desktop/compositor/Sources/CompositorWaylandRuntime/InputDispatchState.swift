@@ -134,6 +134,13 @@ extension InputDispatch: CompositorInputControl {
 
     func currentPressedEvdevKeys() -> [UInt32] { xkb.pressedEvdevKeys() }
 
+    func currentModifiers() -> SeatModifiers {
+        let modifiers = xkb.serializedModifiers()
+        return SeatModifiers(
+            depressed: modifiers.depressed, latched: modifiers.latched, locked: modifiers.locked,
+            group: modifiers.group)
+    }
+
     /// Run a window-menu verb the overlay reported to the shell. Reached from the
     /// shell's overlay-publication conformer through the runtime server's `inputControl`.
     func windowMenuSelected(windowID: UInt64, verb: Int32) {

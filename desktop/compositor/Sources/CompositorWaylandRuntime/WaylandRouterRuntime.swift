@@ -79,10 +79,13 @@ package final class WaylandRouterRuntime {
 
     /// - Parameter allowsGlobal: Whether a client may see a global, by
     ///   interface name; the display consults it for every client.
+    /// - Parameter actsAsUser: Whether a client's virtual devices are the
+    ///   seat's own, with the desktop's shortcuts and focus.
     init?(
         author: WindowSceneAuthor,
         model: RouterModel,
-        allowsGlobal: @escaping @MainActor (WaylandClientID, String) -> Bool
+        allowsGlobal: @escaping @MainActor (WaylandClientID, String) -> Bool,
+        actsAsUser: @escaping @MainActor (WaylandClientID) -> Bool
     ) {
         guard let router = NucleusWaylandRouter() else { return nil }
         router.display.setGlobalFilter(allowsGlobal)
@@ -152,7 +155,8 @@ package final class WaylandRouterRuntime {
         let relativePointer = RelativePointerManager()
         let pointerGestures = PointerGestureManager(seat: seat)
         let tablet = TabletManager(hitTester: hitTester, seat: seat)
-        let virtualKeyboard = VirtualKeyboardManager(seat: seat)
+        let virtualKeyboard = VirtualKeyboardManager(
+            seat: seat, textInput: textInputSeat, actsAsUser: actsAsUser)
         let virtualPointer = VirtualPointerManager(seat: seat)
         let pointerConstraints = PointerConstraintsManager()
         // Xwayland surface association. Dormant until Xwayland attaches to the
@@ -198,6 +202,7 @@ package final class WaylandRouterRuntime {
         // Wire delegates. The window driver answers every shell/scene/decoration/
         // activation/foreign/cursor seam; the render driver every render/DRM seam.
         compositor.sceneDelegate = windowDriver
+        textInputSeat.popupDelegate = windowDriver
         // The taskbar funnels its control verbs through the window driver.
         foreignToplevel.actions = windowDriver
         xdgShell.delegate = windowDriver

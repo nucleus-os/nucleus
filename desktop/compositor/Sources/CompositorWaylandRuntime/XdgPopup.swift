@@ -5,7 +5,7 @@ import WaylandServer
 import WaylandServerDispatch
 
 @MainActor
-@safe final class XdgPopup {
+@safe final class XdgPopup: SurfacePopup {
     // Weak: an `isolated deinit` released off the main actor runs later, as a
     // queued job, possibly after the object it reports to has been freed. Every
     // reference a deinit reads must survive that.
@@ -45,7 +45,8 @@ import WaylandServerDispatch
         parent?.surface?.addPopup(self)
     }
 
-    /// The window, panel or popup this one is over.
+    var surface: WlSurface? { xdgSurface?.surface }
+
     var parentSurface: WlSurface? {
         parent?.surface ?? layerParent
     }

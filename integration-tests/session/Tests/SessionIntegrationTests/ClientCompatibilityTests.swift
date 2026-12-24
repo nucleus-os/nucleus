@@ -32,17 +32,37 @@ private enum Application {
         return (flatpak, directory, "org.freedesktop.Platform//\(branch)")
     }()
     static let python = find("python3")
-    /// The machine's Python, where it has GTK 4.
-    static let gtkPython: String? = {
-        guard let python else { return nil }
+    /// What the machine's Python has. One process answers for all of it:
+    /// Foundation hangs when the first two run at once, as the tests'
+    /// conditions do.
+    private static let pythonModules: (gtk: Bool, ibus: Bool) = {
+        guard let python else { return (false, false) }
+        let script = """
+            import sys
+            missing = 0
+            for bit, name, version in ((1, "Gtk", "4.0"), (2, "IBus", "1.0")):
+                try:
+                    import gi
+                    gi.require_version(name, version)
+                except (ImportError, ValueError):
+                    missing |= bit
+            sys.exit(missing)
+            """
         let check = Process()
         check.executableURL = URL(fileURLWithPath: python)
-        check.arguments = ["-c", "import gi; gi.require_version('Gtk', '4.0')"]
+        check.arguments = ["-c", script]
         check.standardError = FileHandle.nullDevice
-        guard (try? check.run()) != nil else { return nil }
+        guard (try? check.run()) != nil else { return (false, false) }
         check.waitUntilExit()
-        return check.terminationStatus == 0 ? python : nil
+        guard check.terminationReason == .exit else { return (false, false) }
+        return (check.terminationStatus & 1 == 0, check.terminationStatus & 2 == 0)
     }()
+    /// The machine's Python, where it has GTK 4.
+    static let gtkPython = pythonModules.gtk ? python : nil
+    /// IBus's own panel, which is its Wayland input method, where the
+    /// machine's Python can write an engine for it.
+    static let ibusPanel = ["/usr/libexec/ibus-ui-gtk3"]
+        .first { pythonModules.ibus && FileManager.default.isExecutableFile(atPath: $0) }
     /// A Qt Widgets example the distribution's `qt6-base-examples` installs.
     static let qtWidgets = ["/usr/lib/x86_64-linux-gnu/qt6/examples/widgets/tools"]
         .map { "\($0)/regularexpression/bin/regularexpression" }
@@ -173,6 +193,7 @@ extension SessionTests {
             static let c: UInt16 = 46
             static let v: UInt16 = 47
             static let enter: UInt16 = 28
+            static let two: UInt16 = 3
             /// The letters of "nucleus".
             static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
         }
@@ -425,7 +446,7 @@ extension SessionTests {
             from gi.repository import Gtk
             def field(window, action):
                 made = Gtk.Entry(valign=Gtk.Align.CENTER)
-                made.connect("changed", lambda e: window.set_title(e.get_text()))
+                made.connect("changed", lambda e: e.get_text() and window.set_title(e.get_text()))
                 made.connect("activate", action)
                 window.set_child(made)
                 window.present()
@@ -473,6 +494,199 @@ extension SessionTests {
 
                 for key in Key.word { session.keyboard.strike(key) }
                 _ = try await session.awaitWindow { $0.id == window.id && $0.title == "nucleus" }
+            }
+        }
+
+        /// A dark page with a field near its top, titled what is in it.
+        private static let fieldPage = """
+            <meta charset="utf-8"><title>compat-field</title>
+            <body style="background:#303030; margin:60px">
+            <input autofocus oninput="document.title = this.value">
+            """
+
+        /// An application with a text field, titled what is typed in it.
+        enum TextField: CustomStringConvertible, CaseIterable {
+            case gtk
+            case chrome
+            case firefox
+
+            static let installed = allCases.filter {
+                switch $0 {
+                case .gtk: Application.gtkPython != nil
+                case .chrome: Application.chrome != nil
+                case .firefox: Application.firefox != nil
+                }
+            }
+
+            var description: String {
+                switch self {
+                case .gtk: "gtk"
+                case .chrome: "chrome"
+                case .firefox: "firefox"
+                }
+            }
+
+            /// Opens the field and returns its window once it can be typed in.
+            @MainActor
+            func open(scratch: URL, in session: TestSession) async throws -> ControlWindow {
+                let title: String
+                switch self {
+                case .gtk:
+                    title = "compat-parent"
+                    _ = try session.launch(
+                        try #require(Application.gtkPython),
+                        arguments: ["-c", ClientCompatibilityTests.gtkDialog],
+                        environment: WindowSystem.wayland.gtk)
+                case .chrome, .firefox:
+                    title = "compat-field"
+                    try Browser(program: self == .chrome ? .chrome : .firefox, system: .wayland)
+                        .open(
+                            ClientCompatibilityTests.fieldPage, bare: true, profile: scratch,
+                            in: session)
+                }
+                return try await session.awaitWindow(timeoutSeconds: 60) {
+                    $0.title.hasPrefix(title) && $0.focused && !$0.animating
+                }
+            }
+        }
+
+        /// An engine that offers three words for the letter n, the first on
+        /// a color of its own, and has no use for any other key. A digit or a
+        /// click picks one. It leaves a file beside its own once it is in use.
+        private static let ibusEngine = """
+            import gi
+            gi.require_version("IBus", "1.0")
+            from gi.repository import GLib, IBus
+            WORDS = ["\\u5357", "nucleus", "north"]
+            class Engine(IBus.Engine):
+                __gtype_name__ = "NucleusTestEngine"
+                table = None
+                def do_focus_in(self):
+                    open(__file__ + ".focused", "w").close()
+                def show(self):
+                    self.table = IBus.LookupTable.new(5, 0, False, True)
+                    for index, word in enumerate(WORDS):
+                        text = IBus.Text.new_from_string("  " + word + "      ")
+                        if index == 0:
+                            text.append_attribute(IBus.AttrType.BACKGROUND, 0x507030, 0, -1)
+                        self.table.append_candidate(text)
+                    held = IBus.Text.new_from_string("n")
+                    held.append_attribute(IBus.AttrType.UNDERLINE, 1, 0, 1)
+                    self.update_preedit_text(held, 1, True)
+                    self.update_lookup_table(self.table, True)
+                def pick(self, index):
+                    self.table = None
+                    self.hide_preedit_text()
+                    self.hide_lookup_table()
+                    self.commit_text(IBus.Text.new_from_string(WORDS[index]))
+                def do_process_key_event(self, value, code, state):
+                    if state & IBus.ModifierType.RELEASE_MASK:
+                        return False
+                    if self.table and IBus.KEY_1 <= value <= IBus.KEY_3:
+                        self.pick(value - IBus.KEY_1)
+                        return True
+                    if value != IBus.KEY_n or self.table:
+                        return False
+                    self.show()
+                    return True
+                def do_candidate_clicked(self, index, button, state):
+                    self.pick(index)
+            IBus.init()
+            bus = IBus.Bus()
+            factory = IBus.Factory.new(bus.get_connection())
+            factory.add_engine("nucleus-test", Engine)
+            bus.request_name("org.nucleus.Test", 0)
+            GLib.MainLoop().run()
+            """
+
+        /// Starts IBus with the engine alone, installed in `scratch` as a
+        /// package installs one.
+        private static func startIBus(scratch: URL, in session: TestSession) async throws {
+            let (panel, python) = (
+                try #require(Application.ibusPanel), try #require(Application.python)
+            )
+            let engine = scratch.appendingPathComponent("engine.py")
+            try ibusEngine.write(to: engine, atomically: true, encoding: .utf8)
+            let components = scratch.appendingPathComponent("components")
+            try FileManager.default.createDirectory(
+                at: components, withIntermediateDirectories: true)
+            let component = """
+                <component>
+                <name>org.nucleus.Test</name>
+                <exec>\(python) \(engine.path)</exec>
+                <engines><engine>
+                <name>nucleus-test</name><longname>Test</longname>
+                <language>en</language><layout>us</layout>
+                </engine></engines>
+                </component>
+                """
+            try component.write(
+                to: components.appendingPathComponent("test.xml"), atomically: true,
+                encoding: .utf8)
+            let setting = try session.launch(
+                "/usr/bin/gsettings",
+                arguments: [
+                    "set", "org.freedesktop.ibus.general", "preload-engines", "['nucleus-test']",
+                ])
+            let deadline = Date().addingTimeInterval(10)
+            while setting.isRunning, Date() < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            _ = try session.launch(
+                panel,
+                arguments: [
+                    "--enable-wayland-im", "--exec-daemon", "--daemon-args",
+                    "--xim --panel disable",
+                ],
+                environment: [
+                    "IBUS_COMPONENT_PATH": "\(components.path):/usr/share/ibus/component"
+                ])
+        }
+
+        /// A real input method takes the keys it wants and hands on the rest,
+        /// and its candidates show under the text, where a click picks one.
+        @Test(
+            .enabled(if: Application.ibusPanel != nil && !TextField.installed.isEmpty),
+            arguments: TextField.installed)
+        func anInputMethodOffersCandidatesAtTheText(_ field: TextField) async throws {
+            let first = TestColor(red: 0x50, green: 0x70, blue: 0x30)
+            let configuration = """
+                {"config_version": 1,
+                 "input": {"mouse": {
+                    "accel_profile": "flat",
+                    "accel_speed": \(TestSession.pixelPointerSpeed(at: 1))}}}
+                """
+            try await Self.withScratch { scratch in
+                try await TestSession.run(configuration: configuration) { session in
+                    try await Self.startIBus(scratch: scratch, in: session)
+                    let window = try await field.open(scratch: scratch, in: session)
+                    let output = try #require(window.output)
+                    let focused = scratch.appendingPathComponent("engine.py.focused").path
+                    let deadline = Date().addingTimeInterval(10)
+                    while !FileManager.default.fileExists(atPath: focused) {
+                        guard Date() < deadline else {
+                            throw TestSessionFailure("the engine never had the text field")
+                        }
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+
+                    // u, handed on. n, then the second word.
+                    session.keyboard.strike(Key.word[1])
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("u") }
+                    session.keyboard.strike(Key.word[0])
+                    let place = try await Self.middle(of: first, on: output, in: session)
+                    session.keyboard.strike(Key.two)
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("unucleus") }
+
+                    session.keyboard.strike(Key.word[0])
+                    let next = try await Self.middle(of: first, on: output, in: session)
+                    #expect(next.x > place.x, "the candidates do not follow the text")
+                    session.pointer.move(dx: -20_000, dy: -20_000)
+                    session.pointer.move(dx: Int32(next.x), dy: Int32(next.y))
+                    session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("unucleus\u{5357}") }
+                    #expect(try session.windows().contains { $0.id == window.id && $0.focused })
+                }
             }
         }
 

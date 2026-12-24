@@ -11,6 +11,7 @@
 // Typed senders encode version-gated events and transfer the keymap descriptor.
 
 internal import CompositorServer
+import CompositorServerTypes
 import LinuxPrimitives
 import WaylandProtocolTypes
 @unsafe import WaylandServer
@@ -87,6 +88,10 @@ import WaylandServerDispatch
     /// The surface the keyboard entered: a menu that grabbed it, else
     /// `keySurface`.
     private weak var keyboardFocusSurface: WlSurface?
+    /// The keys held down whose press went to the input method.
+    private var grabbedKeys: Set<UInt32> = []
+    /// The keys the input method holds down in the client typed in.
+    private var forwardedKeys: Set<UInt32> = []
     private let popupGrabs = PopupGrabState()
     /// A menu took the seat, or gave it back.
     var popupGrabChanged: (() -> Void)?
@@ -351,6 +356,8 @@ import WaylandServerDispatch
     /// the seat, only its client's surfaces do.
     func popupGrabAdmits(_ surface: WlSurface?) -> Bool {
         guard let popup = popupGrabs.top else { return true }
+        // The candidates for text typed in the menu.
+        if surface?.placeInWindow.popup is InputPopupSurfaceV2 { return true }
         return surface?.protocolResource?.clientID == popup.clientID
     }
 
@@ -730,14 +737,15 @@ import WaylandServerDispatch
         guard let (_, sres) = client(of: surface) else { return }
         // Report the currently-held evdev keys, so a surface gaining keyboard focus
         // while a key is physically down sees correct key state instead of an empty
-        // set (which desyncs the client's repeat/stuck-key handling).
-        let pressed =
-            inputState.pressedKeys()
+        // set (which desyncs the client's repeat/stuck-key handling). The release
+        // of one the input method took goes to it, so the client never hears of it.
+        let pressed = inputState.pressedKeys().filter { !grabbedKeys.contains($0) }
         let serial = nextSerial()
         for keyboard in resources {
             keyboard.sendEnter(
                 serial: serial, surface: sres, keys: pressed)
         }
+        sendModifiers(inputState.modifiers(), to: resources)
     }
 
     /// A client bound a `wl_keyboard` while one of its surfaces holds focus,
@@ -760,6 +768,8 @@ import WaylandServerDispatch
 
     /// Send `wl_keyboard.leave` for `surface` to its client's keyboards.
     private func sendKeyboardLeave(_ surface: WlSurface) {
+        // Leaving releases every key the client held.
+        forwardedKeys.removeAll()
         guard let (key, sres) = client(of: surface),
             let resources = keyboards[key]
         else { return }
@@ -775,11 +785,62 @@ import WaylandServerDispatch
     func keyboardKey(
         clientKey key: WaylandClientID, timeMsec: UInt32, keycode: UInt32, keyState: UInt32
     ) {
-        if textInputSeat?.sendInputMethodKey(
-            timeMsec: timeMsec, keycode: keycode, keyState: keyState) == true
+        // A release goes where its press went, whether an input method took
+        // the keyboard or let it go in between.
+        let taken = grabbedKeys.remove(keycode) != nil
+        if keyState != 0 || taken,
+            textInputSeat?.keyboardGrab?.sendKey(
+                timeMsec: timeMsec, keycode: keycode, keyState: keyState) == true
         {
+            if keyState != 0 { grabbedKeys.insert(keycode) }
             return
         }
+        // The input method that took the press has gone. The client holds the
+        // key only if it was forwarded.
+        if keyState == 0, taken, forwardedKeys.remove(keycode) == nil { return }
+        sendKey(clientKey: key, timeMsec: timeMsec, keycode: keycode, keyState: keyState)
+    }
+
+    /// A key the input method took and gives the client typed in, or makes.
+    func forwardKey(timeMsec: UInt32, keycode: UInt32, keyState: UInt32) {
+        guard textInputSeat?.admitsInputMethod == true, let surface = keyboardFocusSurface,
+            let (key, _) = client(of: surface),
+            keyState != 0
+                ? forwardedKeys.insert(keycode).inserted : forwardedKeys.remove(keycode) != nil
+        else { return }
+        sendKey(clientKey: key, timeMsec: timeMsec, keycode: keycode, keyState: keyState)
+    }
+
+    /// The modifiers the input method has the client typed in use.
+    func forwardModifiers(_ modifiers: SeatModifiers) {
+        guard textInputSeat?.admitsInputMethod == true else { return }
+        sendModifiersToFocus(modifiers)
+    }
+
+    /// The input method's keyboard went away: release what it holds.
+    func releaseForwardedKeys(timeMsec: UInt32) {
+        for keycode in forwardedKeys.sorted() {
+            forwardKey(timeMsec: timeMsec, keycode: keycode, keyState: 0)
+        }
+    }
+
+    /// The input method let the keyboard go. The client typed in heard nothing
+    /// of the modifiers meanwhile.
+    func inputMethodGrabEnded() {
+        guard textInputSeat?.keyboardGrab == nil else { return }
+        sendModifiersToFocus(inputState.modifiers())
+    }
+
+    private func sendModifiersToFocus(_ modifiers: SeatModifiers) {
+        guard let surface = keyboardFocusSurface, let (key, _) = client(of: surface),
+            let resources = keyboards[key]
+        else { return }
+        sendModifiers(modifiers, to: resources)
+    }
+
+    private func sendKey(
+        clientKey key: WaylandClientID, timeMsec: UInt32, keycode: UInt32, keyState: UInt32
+    ) {
         guard let resources = keyboards[key] else { return }
         let serial = nextSerial()
         if keyState != 0 {
@@ -803,20 +864,28 @@ import WaylandServerDispatch
         clientKey key: WaylandClientID, depressed: UInt32, latched: UInt32, locked: UInt32,
         group: UInt32
     ) {
-        if textInputSeat?.sendInputMethodModifiers(
+        if textInputSeat?.keyboardGrab?.sendModifiers(
             depressed: depressed, latched: latched, locked: locked, group: group) == true
         {
             return
         }
         guard let resources = keyboards[key] else { return }
+        sendModifiers(
+            SeatModifiers(depressed: depressed, latched: latched, locked: locked, group: group),
+            to: resources)
+    }
+
+    private func sendModifiers(
+        _ modifiers: SeatModifiers, to resources: [WaylandResourceHandle<WlKeyboardServer>]
+    ) {
         let serial = nextSerial()
         for keyboard in resources {
             keyboard.sendModifiers(
                 serial: serial,
-                mods_depressed: depressed,
-                mods_latched: latched,
-                mods_locked: locked,
-                group: group)
+                mods_depressed: modifiers.depressed,
+                mods_latched: modifiers.latched,
+                mods_locked: modifiers.locked,
+                group: modifiers.group)
         }
     }
 
@@ -1105,6 +1174,7 @@ final class WlShortcutsInhibitor {
 @MainActor
 protocol SeatInputState: AnyObject {
     func pressedKeys() -> [UInt32]
+    func modifiers() -> SeatModifiers
     func hideCursor(for client: WaylandClientID?)
     func showCursor(_ surface: WlSurface, hotspotX: Int32, hotspotY: Int32)
 }

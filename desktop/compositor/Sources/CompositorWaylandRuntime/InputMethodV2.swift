@@ -43,18 +43,13 @@ extension TextInputSeat: ZwpInputMethodManagerV2Requests {
             owner: { handle in
                 InputMethodV2(
                     resource: handle,
+                    clientID: id.clientID,
                     textInputSeat: self,
                     isAvailable: isAvailable)
             },
             installed: { inputMethod in
-                if isAvailable {
-                    self.inputMethod = inputMethod
-                    if let snapshot = self.latestSnapshot {
-                        inputMethod.apply(snapshot: snapshot)
-                    }
-                } else {
-                    inputMethod.sendUnavailable()
-                }
+                self.register(inputMethod, isAvailable: isAvailable)
+                if !isAvailable { inputMethod.sendUnavailable() }
             })
     }
 
@@ -65,36 +60,25 @@ extension TextInputSeat: ZwpInputMethodManagerV2Requests {
     func refreshInputMethodRepeatInfo() {
         inputMethod?.keyboardGrab?.sendRepeatInfo()
     }
+}
 
-    func sendInputMethodKey(
-        timeMsec: UInt32,
-        keycode: UInt32,
-        keyState: UInt32
-    ) -> Bool {
-        inputMethod?.keyboardGrab?.sendKey(
-            timeMsec: timeMsec,
-            keycode: keycode,
-            keyState: keyState) ?? false
-    }
-
-    func sendInputMethodModifiers(
-        depressed: UInt32,
-        latched: UInt32,
-        locked: UInt32,
-        group: UInt32
-    ) -> Bool {
-        inputMethod?.keyboardGrab?.sendModifiers(
-            depressed: depressed,
-            latched: latched,
-            locked: locked,
-            group: group) ?? false
-    }
+/// Places an input method's popups and has them drawn.
+@MainActor
+protocol InputPopupDelegate: AnyObject {
+    /// Where a popup of `width` by `height` goes from the content of `parent`
+    /// for the text at `text` in it.
+    func placeInputPopup(
+        width: Int32, height: Int32, at text: WlRect, over parent: WlSurface
+    ) -> (x: Int32, y: Int32)
+    func inputPopupShown(_ surface: WlSurface)
+    func inputPopupHidden(_ surface: WlSurface, over parent: WlSurface)
 }
 
 @MainActor
 @safe final class InputMethodV2: ZwpInputMethodV2Requests {
     private let resource: WaylandResourceHandle<ZwpInputMethodV2Server>
-    private weak var textInputSeat: TextInputSeat?
+    let clientID: WaylandClientID
+    private(set) weak var textInputSeat: TextInputSeat?
     private let isAvailable: Bool
     private var isActive = false
     private var doneCount: UInt32 = 0
@@ -106,10 +90,12 @@ extension TextInputSeat: ZwpInputMethodManagerV2Requests {
 
     init(
         resource: WaylandResourceHandle<ZwpInputMethodV2Server>,
+        clientID: WaylandClientID,
         textInputSeat: TextInputSeat,
         isAvailable: Bool
     ) {
         self.resource = resource
+        self.clientID = clientID
         self.textInputSeat = textInputSeat
         self.isAvailable = isAvailable
     }
@@ -136,6 +122,7 @@ extension TextInputSeat: ZwpInputMethodManagerV2Requests {
             pending = PendingInputMethodState()
             _ = resource.sendDeactivate()
             sendDone()
+            popupSurfaces.forEach { $0.update() }
             return
         }
 
@@ -153,7 +140,14 @@ extension TextInputSeat: ZwpInputMethodManagerV2Requests {
             textState = nextState
             sendDone()
         }
-        sendPopupRectangle()
+        popupSurfaces.forEach { $0.update() }
+    }
+
+    /// The surface typed in while the input method is active, and where the
+    /// text is in it if its client said.
+    var typing: (surface: WlSurface, text: TextInputServerRectangle?)? {
+        guard isActive, let surface = textInputSeat?.focusedSurface else { return nil }
+        return (surface, cursorRectangle)
     }
 
     func commitString(
@@ -227,9 +221,7 @@ extension TextInputSeat: ZwpInputMethodManagerV2Requests {
             installed: { popup in
                 surface.takeRole(.inputPopup, popup)
                 self.popupSurfaces.append(popup)
-                if self.isActive, let rectangle = self.cursorRectangle {
-                    popup.send(rectangle)
-                }
+                popup.update()
             })
     }
 
@@ -277,11 +269,6 @@ extension TextInputSeat: ZwpInputMethodManagerV2Requests {
         doneCount &+= 1
     }
 
-    private func sendPopupRectangle() {
-        guard isActive, let cursorRectangle else { return }
-        popupSurfaces.forEach { $0.send(cursorRectangle) }
-    }
-
     private static func isValidPreeditOffset(
         _ offset: Int32,
         in text: String
@@ -311,6 +298,8 @@ final class InputMethodKeyboardGrabV2:
         self.inputMethod = inputMethod
         self.seat = seat
     }
+
+    isolated deinit { seat?.inputMethodGrabEnded() }
 
     func sendKeymap() {
         seat?.sendInputMethodKeymap(to: resource)
@@ -356,14 +345,27 @@ final class InputMethodKeyboardGrabV2:
     }
 }
 
+/// A window of the input method's beside the text, such as its candidates.
+/// It is a popup of the surface typed in, and shows while the input method is
+/// active and has drawn it.
 @MainActor
 @safe
 final class InputPopupSurfaceV2: ZwpInputPopupSurfaceV2Requests,
-    WlSurfaceRole
+    WlSurfaceRole, SurfacePopup
 {
     private let resource: WaylandResourceHandle<ZwpInputPopupSurfaceV2Server>
     private weak var inputMethod: InputMethodV2?
-    private weak var surface: WlSurface?
+    // Weak, as is what is reached through it: an `isolated deinit` released
+    // off the main actor runs later, when these may be gone.
+    private weak var delegate: (any InputPopupDelegate)?
+    private(set) weak var surface: WlSurface?
+    /// The surface typed in while the popup shows, else nil.
+    private(set) weak var parentSurface: WlSurface?
+    private(set) var position: (x: Int32, y: Int32) = (0, 0)
+    /// The text's place in the popup its client was last told.
+    private var sentRectangle: TextInputServerRectangle?
+
+    var takesInput: Bool { parentSurface != nil }
 
     init(
         resource: WaylandResourceHandle<ZwpInputPopupSurfaceV2Server>,
@@ -373,17 +375,61 @@ final class InputPopupSurfaceV2: ZwpInputPopupSurfaceV2Requests,
         self.resource = resource
         self.inputMethod = inputMethod
         self.surface = surface
+        delegate = inputMethod.textInputSeat?.popupDelegate
     }
 
-    func send(_ rectangle: TextInputServerRectangle) {
+    isolated deinit { hide() }
+
+    /// Show the popup at the text, move it there, or take it down.
+    func update() {
+        guard let surface, surface.hasCurrentBuffer, let delegate, let typing = inputMethod?.typing
+        else { return hide() }
+        let start = typing.surface.contentStart
+        // A client that says nothing of where its text is has the popup under
+        // its lower left corner.
+        var text = WlRect(
+            x: 0, y: Int32(clamping: Int(typing.surface.committedLogicalHeight)), width: 0,
+            height: 0)
+        if let place = typing.text {
+            text = WlRect(
+                x: place.x &- Int32(start.x), y: place.y &- Int32(start.y), width: place.width,
+                height: place.height)
+        }
+        let place = delegate.placeInputPopup(
+            width: Int32(clamping: Int(surface.committedLogicalWidth.rounded(.up))),
+            height: Int32(clamping: Int(surface.committedLogicalHeight.rounded(.up))),
+            at: text, over: typing.surface)
+        if parentSurface !== typing.surface {
+            hide()
+            position = place
+            parentSurface = typing.surface
+            typing.surface.addPopup(self)
+            surface.adoptOutputsBeforeShown()
+            delegate.inputPopupShown(surface)
+        } else if position != place {
+            position = place
+            surface.compositor?.sceneDelegate?.surfaceChildrenMoved(surface)
+        }
+        guard typing.text != nil else { return }
+        let rectangle = TextInputServerRectangle(
+            x: text.x &- place.x, y: text.y &- place.y, width: text.width, height: text.height)
+        guard rectangle != sentRectangle else { return }
+        sentRectangle = rectangle
         _ = resource.sendTextInputRectangle(
-            x: rectangle.x,
-            y: rectangle.y,
-            width: rectangle.width,
-            height: rectangle.height)
+            x: rectangle.x, y: rectangle.y, width: rectangle.width, height: rectangle.height)
+    }
+
+    private func hide() {
+        guard let parent = parentSurface else { return }
+        parentSurface = nil
+        parent.removePopup(self)
+        guard let surface else { return }
+        delegate?.inputPopupHidden(surface, over: parent)
+        surface.updateEnteredOutputs([])
     }
 
     func destroy(_ request: WaylandRequest<ZwpInputPopupSurfaceV2Server>) {
+        hide()
         surface?.releaseRole(self)
         request.destroy()
     }
@@ -392,9 +438,12 @@ final class InputPopupSurfaceV2: ZwpInputPopupSurfaceV2Requests,
         resource.destroy()
     }
 
-    func roleSurfaceCommit(_ surface: WlSurface, isInitial: Bool, state: SurfaceRoleState) {}
+    func roleSurfaceCommit(_ surface: WlSurface, isInitial: Bool, state: SurfaceRoleState) {
+        update()
+    }
 
     func roleSurfaceDestroyed(_ surface: WlSurface) {
+        hide()
         self.surface = nil
     }
 }

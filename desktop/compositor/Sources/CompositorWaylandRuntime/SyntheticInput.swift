@@ -6,12 +6,26 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class VirtualKeyboardManager: ZwpVirtualKeyboardManagerV1Requests {
-    private let seat: WlSeat
+    let seat: WlSeat
+    private let textInput: TextInputSeat
+    private let actsAsUser: (WaylandClientID) -> Bool
     /// Input routing, attached once input is configured.
     weak var input: InputDispatch?
 
-    init(seat: WlSeat) {
+    init(
+        seat: WlSeat, textInput: TextInputSeat,
+        actsAsUser: @escaping (WaylandClientID) -> Bool
+    ) {
         self.seat = seat
+        self.textInput = textInput
+        self.actsAsUser = actsAsUser
+    }
+
+    var hasInputMethod: Bool { textInput.inputMethod != nil }
+
+    /// Whether `client` is the seat's input method.
+    func isInputMethod(_ client: WaylandClientID) -> Bool {
+        textInput.inputMethod?.clientID == client
     }
 
     func createVirtualKeyboard(
@@ -25,19 +39,40 @@ import WaylandServerDispatch
             request.postError(.unauthorized, message: "seat is not owned by this client")
             return
         }
+        let role: VirtualKeyboard.Role
+        if actsAsUser(id.clientID) {
+            role = .device
+        } else if textInput.hasInputMethod(id.clientID) {
+            role = .inputMethod(id.clientID)
+        } else {
+            request.postError(
+                .unauthorized, message: "only an input method may have a virtual keyboard")
+            return
+        }
         _ = id.create(
             owner: { handle in
-                VirtualKeyboard(resource: handle, manager: self)
+                VirtualKeyboard(resource: handle, manager: self, role: role)
             })
     }
 }
 
 @MainActor
 @safe final class VirtualKeyboard: ZwpVirtualKeyboardV1Requests {
+    /// What the keyboard's keys are.
+    enum Role {
+        /// The user's, as from any keyboard of the seat.
+        case device
+        /// Those an input method took and hands on to the client typed in, or
+        /// makes for it. They never reach the desktop's shortcuts, the input
+        /// method itself, or the seat's own keys and keymap.
+        case inputMethod(WaylandClientID)
+    }
+
     private let resource: WaylandResourceHandle<ZwpVirtualKeyboardV1Server>
     // Strong: an `isolated deinit` released off the main actor runs later, as a
     // queued job, and reads the manager's input then.
     private let manager: VirtualKeyboardManager
+    private let role: Role
     private var hasKeymap = false
     /// The keyboard as a device of the seat, which keeps the keys it holds;
     /// nil once it retires, or while the seat has no input.
@@ -45,11 +80,13 @@ import WaylandServerDispatch
 
     init(
         resource: WaylandResourceHandle<ZwpVirtualKeyboardV1Server>,
-        manager: VirtualKeyboardManager
+        manager: VirtualKeyboardManager,
+        role: Role
     ) {
         self.resource = resource
         self.manager = manager
-        device = manager.input?.inputBoundary.addVirtual()
+        self.role = role
+        if case .device = role { device = manager.input?.inputBoundary.addVirtual() }
     }
 
     isolated deinit { retire() }
@@ -60,13 +97,23 @@ import WaylandServerDispatch
         fd: consuming WaylandOwnedFileDescriptor,
         size: UInt32
     ) {
-        // XKB_V1 is the only format defined by the protocol. Installing it into
-        // the compositor's one seat state also republishes it to every keyboard
-        // client, preserving one interpretation of subsequent key codes.
+        // XKB_V1 is the only format defined by the protocol.
         hasKeymap = false
-        guard format == 1, size > 0, size <= PreparedKeymap.maximumSize, let input = manager.input
-        else {
+        guard format == 1, size > 0, size <= PreparedKeymap.maximumSize else {
             request.postError(.noKeymap, message: "a non-empty XKB_V1 keymap is required")
+            return
+        }
+        // An input method hands on keys by the codes it was given, so clients
+        // read them by the seat's keymap whatever it sends here.
+        if case .inputMethod = role {
+            hasKeymap = true
+            return
+        }
+        // Installing the keymap into the compositor's one seat state also
+        // republishes it to every keyboard client, preserving one
+        // interpretation of subsequent key codes.
+        guard let input = manager.input else {
+            request.postError(.noKeymap, message: "the seat has no keyboard")
             return
         }
         let generation = input.model.sessionLockGate.generation
@@ -107,6 +154,11 @@ import WaylandServerDispatch
             request.postError(code: 0, message: "invalid virtual-keyboard key state")
             return
         }
+        if case .inputMethod(let client) = role {
+            guard manager.isInputMethod(client) else { return }
+            manager.seat.forwardKey(timeMsec: time, keycode: key, keyState: state)
+            return
+        }
         // Only the seat's own transitions reach clients: a key another
         // keyboard already holds is not pressed again.
         guard let device, let input = manager.input,
@@ -123,6 +175,14 @@ import WaylandServerDispatch
         group: UInt32
     ) {
         guard requireKeymap(request) else { return }
+        if case .inputMethod(let client) = role {
+            guard manager.isInputMethod(client) else { return }
+            manager.seat.forwardModifiers(
+                SeatModifiers(
+                    depressed: mods_depressed, latched: mods_latched, locked: mods_locked,
+                    group: group))
+            return
+        }
         manager.input?.applySyntheticModifiers(
             depressed: mods_depressed,
             latched: mods_latched,
@@ -159,10 +219,17 @@ import WaylandServerDispatch
 
     /// Release the keys only this keyboard held, and leave the seat.
     private func retire() {
+        let now = UInt32(truncatingIfNeeded: InputDispatch.monotonicNowNs() / 1_000_000)
+        if case .inputMethod(let client) = role {
+            // An input method that is gone altogether has no successor yet.
+            if manager.isInputMethod(client) || !manager.hasInputMethod {
+                manager.seat.releaseForwardedKeys(timeMsec: now)
+            }
+            return
+        }
         guard let device else { return }
         self.device = nil
         guard let release = manager.input?.inputBoundary.remove(device) else { return }
-        let now = UInt32(truncatingIfNeeded: InputDispatch.monotonicNowNs() / 1_000_000)
         for key in release.keys {
             dispatchKey(key, pressed: false, time: now)
         }

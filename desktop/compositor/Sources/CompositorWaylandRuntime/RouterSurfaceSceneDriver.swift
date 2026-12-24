@@ -382,10 +382,7 @@ final class RouterSurfaceSceneDriver {
             outputIDs.insert(lock.outputID)
         } else if let parent = surface.subsurfaceParent {
             outputIDs.formUnion(parent.enteredOutputIDs)
-        } else if let xdg = surface.role as? XdgSurface,
-            let popup = xdg.popup,
-            let parent = popup.parentSurface
-        {
+        } else if let parent = surface.popup?.parentSurface {
             outputIDs.formUnion(parent.enteredOutputIDs)
         }
         if outputIDs.isEmpty,
@@ -574,18 +571,12 @@ final class RouterSurfaceSceneDriver {
                 w: max(1, logicalSize.width), h: max(1, logicalSize.height))
         }
         if surface.subsurfaceParent != nil || surface.popup?.parentSurface != nil {
-            let place = surface.placeInWindow
-            feeder?.childCommitted(
-                surfaceID: surface.objectId,
-                windowSurfaceID: compositor.rootSurface(of: surface).objectId,
-                kind: place.popup == nil ? .subsurface : .popup,
-                frame: childFrame(surface, at: place),
-                clientSurfaceID: surface.renderClientSurfaceID,
-                sample: contentSample(
-                    for: surface, logical: RenderSize(w: logicalSize.width, h: logicalSize.height)),
-                damage: damage(at: logicalSize.width, logicalSize.height))
+            publishChildContent(surface, damage: damage(at: logicalSize.width, logicalSize.height))
             return
         }
+        // Candidates drawn while there is no text to show them at wait for
+        // `popupShown`.
+        if surface.popup != nil { return }
         // A zwlr layer surface is an independent, output-anchored window (panel /
         // wallpaper / overlay) at its arranged geometry and layer z-band.
         if let layerSurface = surface.role as? ZwlrLayerSurface {
@@ -608,6 +599,44 @@ final class RouterSurfaceSceneDriver {
             damage: damage(at: logicalSize.width, logicalSize.height))
     }
 
+    /// Publish what a subsurface or popup last drew, where it is in its window.
+    private func publishChildContent(_ surface: WlSurface, damage: [GeometryRect]?) {
+        let place = surface.placeInWindow
+        feeder?.childCommitted(
+            surfaceID: surface.objectId,
+            windowSurfaceID: compositor.rootSurface(of: surface).objectId,
+            kind: place.popup == nil ? .subsurface : .popup,
+            frame: childFrame(surface, at: place),
+            clientSurfaceID: surface.renderClientSurfaceID,
+            sample: contentSample(
+                for: surface,
+                logical: RenderSize(
+                    w: surface.committedLogicalWidth, h: surface.committedLogicalHeight)),
+            damage: damage)
+    }
+
+    /// `surface`, a popup that drew before it had a parent, shows over one now.
+    func popupShown(_ surface: WlSurface) {
+        for shown in Self.withSubsurfaces(surface) {
+            publishChildContent(shown, damage: nil)
+            publishAlpha(shown)
+        }
+        requestRedraw(for: surface)
+    }
+
+    /// `surface`, a popup, no longer shows over `parent`. What it drew stays
+    /// for the next time it does.
+    func popupHidden(_ surface: WlSurface, over parent: WlSurface) {
+        for hidden in Self.withSubsurfaces(surface) {
+            feeder?.childSurfaceDestroyed(surfaceID: hidden.objectId)
+        }
+        requestRedraw(for: parent)
+    }
+
+    private static func withSubsurfaces(_ surface: WlSurface) -> [WlSurface] {
+        [surface] + surface.subsurfaceChildren.flatMap(withSubsurfaces)
+    }
+
     /// A subsurface or popup shows at the size it drew, its margins included.
     private func childFrame(_ surface: WlSurface, at place: SurfacePlace) -> GeometryRect {
         GeometryRect(
@@ -623,7 +652,7 @@ final class RouterSurfaceSceneDriver {
         var next = [surface]
         while let current = next.popLast() {
             let children =
-                current.subsurfaceChildren + current.popups.compactMap { $0.xdgSurface?.surface }
+                current.subsurfaceChildren + current.popups.compactMap(\.surface)
             moved += children
             next += children
         }

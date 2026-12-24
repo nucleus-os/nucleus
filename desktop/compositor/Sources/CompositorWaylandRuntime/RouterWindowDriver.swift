@@ -921,9 +921,6 @@ extension RouterWindowDriver: XdgShellDelegate {
         base: WlRect
     ) -> WlRect {
         guard let parent = popup.parentSurface else { return base }
-        let windowID = windowId(forSurfaceId: compositor.rootSurface(of: parent).objectId)
-        guard windowID != 0 else { return base }
-        let (place, start) = (parent.placeInWindow.origin, parent.contentStart)
         var wire = WirePopupPositioner()
         wire.sizeW = positioner.sizeW
         wire.sizeH = positioner.sizeH
@@ -936,14 +933,19 @@ extension RouterWindowDriver: XdgShellDelegate {
         wire.constraintAdjustment = positioner.constraintAdjustment
         wire.offsetX = positioner.offsetX
         wire.offsetY = positioner.offsetY
-        guard
-            let resolved = windowManager.resolvePopup(
-                windowID: windowID, parentX: place.x + start.x, parentY: place.y + start.y,
-                positioner: wire)
-        else { return base }
-        return WlRect(
-            x: resolved.x, y: resolved.y,
-            width: resolved.w, height: resolved.h)
+        return resolvePopup(over: parent, wire) ?? base
+    }
+
+    /// Where `positioner` puts a popup over `parent`, kept on its display.
+    private func resolvePopup(over parent: WlSurface, _ positioner: WirePopupPositioner) -> WlRect?
+    {
+        let windowID = windowId(forSurfaceId: compositor.rootSurface(of: parent).objectId)
+        guard windowID != 0 else { return nil }
+        let (place, start) = (parent.placeInWindow.origin, parent.contentStart)
+        return windowManager.resolvePopup(
+            windowID: windowID, parentX: place.x + start.x, parentY: place.y + start.y,
+            positioner: positioner
+        ).map { WlRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h) }
     }
 
     func authorizePopupGrab(
@@ -954,6 +956,31 @@ extension RouterWindowDriver: XdgShellDelegate {
     ) -> Bool {
         seatDriver.authorizePopupGrab(
             popup, serial: serial, seat: seat, clientID: seatClientID)
+    }
+}
+
+extension RouterWindowDriver: InputPopupDelegate {
+    /// Below the text and starting where it does, else above it, moved along
+    /// it to stay on the display.
+    func placeInputPopup(
+        width: Int32, height: Int32, at text: WlRect, over parent: WlSurface
+    ) -> (x: Int32, y: Int32) {
+        let positioner = WirePopupPositioner(
+            sizeW: width, sizeH: height, anchorRectX: text.x, anchorRectY: text.y,
+            anchorRectW: text.width, anchorRectH: text.height,
+            anchor: XdgPositionerAnchor.bottomLeft.rawValue,
+            gravity: XdgPositionerGravity.bottomRight.rawValue,
+            constraintAdjustment: XdgPositionerConstraintAdjustment(
+                [.slideX, .slideY, .flipY]
+            ).rawValue)
+        let place = resolvePopup(over: parent, positioner)
+        return (place?.x ?? text.x, place?.y ?? text.y &+ text.height)
+    }
+
+    func inputPopupShown(_ surface: WlSurface) { sceneDriver.popupShown(surface) }
+
+    func inputPopupHidden(_ surface: WlSurface, over parent: WlSurface) {
+        sceneDriver.popupHidden(surface, over: parent)
     }
 }
 

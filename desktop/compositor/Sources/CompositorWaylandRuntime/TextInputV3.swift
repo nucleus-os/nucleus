@@ -82,20 +82,44 @@ struct TextInputServerEventBatch: Sendable {
     let seat: WlSeat
     private var inputs = WeakObjectList<TextInputV3>()
     private weak var enabledInput: TextInputV3?
-    private weak var focusedSurface: WlSurface?
+    /// The surface being typed in.
+    private(set) weak var focusedSurface: WlSurface?
+    /// The seat's input method. Others that ask are told there is one.
     weak var inputMethod: InputMethodV2?
-    private(set) var snapshots: [TextInputServerSnapshot] = []
+    private var inputMethods = WeakObjectList<InputMethodV2>()
+    /// Places the input method's candidates and has them drawn.
+    weak var popupDelegate: (any InputPopupDelegate)?
+    /// What the enabled text input last said of its text.
+    private var snapshot: TextInputServerSnapshot?
 
     init(seat: WlSeat) {
         self.seat = seat
     }
 
-    var liveResourceCount: Int {
-        return inputs.count
+    /// Whether an input method may see and make what is typed: never on the
+    /// lock screen, where that is a password.
+    var admitsInputMethod: Bool { !(focusedSurface?.role is ExtSessionLockSurface) }
+
+    /// Where the seat's keys go first, while an input method holds them.
+    var keyboardGrab: InputMethodKeyboardGrabV2? {
+        admitsInputMethod ? inputMethod?.keyboardGrab : nil
     }
 
-    var latestSnapshot: TextInputServerSnapshot? {
-        snapshots.last
+    func register(_ inputMethod: InputMethodV2, isAvailable: Bool) {
+        inputMethods.append(inputMethod)
+        guard isAvailable else { return }
+        self.inputMethod = inputMethod
+        updateInputMethod()
+    }
+
+    /// Whether `client` has an input method, the seat's or one told that the
+    /// seat has another.
+    func hasInputMethod(_ client: WaylandClientID) -> Bool {
+        inputMethods.liveValues().contains { $0.clientID == client }
+    }
+
+    private func updateInputMethod() {
+        inputMethod?.apply(snapshot: admitsInputMethod ? snapshot : nil)
     }
 
     func keyboardEnter(_ surface: WlSurface) {
@@ -148,10 +172,7 @@ struct TextInputServerEventBatch: Sendable {
     }
 
     fileprivate func unregister(_ input: TextInputV3) {
-        if enabledInput === input {
-            enabledInput = nil
-            inputMethod?.apply(snapshot: nil)
-        }
+        disable(input)
         inputs.remove(input)
     }
 
@@ -164,17 +185,19 @@ struct TextInputServerEventBatch: Sendable {
     }
 
     fileprivate func disable(_ input: TextInputV3) {
-        if enabledInput === input {
-            enabledInput = nil
-            inputMethod?.apply(snapshot: nil)
-        }
+        guard enabledInput === input else { return }
+        enabledInput = nil
+        snapshot = nil
+        updateInputMethod()
     }
 
-    fileprivate func record(_ snapshot: TextInputServerSnapshot) {
-        snapshots.append(snapshot)
-        inputMethod?.apply(snapshot: snapshot)
+    /// `input` says what its text is now. Only the enabled one's reaches the
+    /// input method.
+    fileprivate func record(_ snapshot: TextInputServerSnapshot, from input: TextInputV3) {
+        guard enabledInput === input else { return }
+        self.snapshot = snapshot
+        updateInputMethod()
     }
-
 }
 
 extension TextInputSeat: ZwpTextInputManagerV3Requests {
@@ -507,7 +530,8 @@ private final class TextInputV3: ZwpTextInputV3Requests,
                 contentHint: contentHint,
                 contentPurpose: contentPurpose,
                 cursorRectangle: appliedCursorRectangle,
-                commitCount: commitCount))
+                commitCount: commitCount),
+            from: self)
     }
 
     private static func isValidUTF8Boundary(

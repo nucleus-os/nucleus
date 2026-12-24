@@ -213,6 +213,7 @@ struct WaylandProtocolConformanceTests {
             "zwp_relative_pointer_manager_v1": 1,
             "zwp_tablet_manager_v2": 2,
             "zwp_text_input_manager_v3": 2,
+            "zwp_virtual_keyboard_manager_v1": 1,
             "wp_security_context_manager_v1": 1,
             "zwlr_output_manager_v1": 4,
         ]
@@ -222,7 +223,6 @@ struct WaylandProtocolConformanceTests {
         // Xwayland's protocol is registered but filtered to the Xwayland client;
         // an ordinary client must never see it, or it could claim X11 windows.
         #expect(actual["xwayland_shell_v1"] == nil)
-        #expect(actual["zwp_virtual_keyboard_manager_v1"] == nil)
         #expect(actual["zwlr_virtual_pointer_manager_v1"] == nil)
     }
 
@@ -360,7 +360,7 @@ struct WaylandProtocolConformanceTests {
         #expect(WireError.first(trusted.drainEvents()) == nil)
     }
 
-    @Test func syntheticInputGlobalsAreVisibleOnlyOnTheSupervisorCapability() throws {
+    @Test func theVirtualPointerIsVisibleOnlyOnTheSupervisorCapability() throws {
         let graph = WaylandTestGraph()
         let author = WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() })
         let runtime = try #require(graph.routerRuntime(author: author))
@@ -380,7 +380,6 @@ struct WaylandProtocolConformanceTests {
         graph.host.revokeTrustedSyntheticInputClient()
         let ordinary = try #require(WaylandTestClient(display: runtime.router.display))
         let ordinaryNames = Set(ordinary.globals().map(\.interface))
-        #expect(!ordinaryNames.contains("zwp_virtual_keyboard_manager_v1"))
         #expect(!ordinaryNames.contains("zwlr_virtual_pointer_manager_v1"))
     }
 

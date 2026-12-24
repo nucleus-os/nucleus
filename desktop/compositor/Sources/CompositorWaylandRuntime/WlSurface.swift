@@ -331,11 +331,15 @@ import WaylandServerDispatch
     let subsurfaceTopology = SubsurfaceTopology()
 
     private var popupList = WeakObjectList<XdgPopup>()
-    /// The popups over this surface, in the order they opened.
-    var popups: [XdgPopup] { popupList.liveValues() }
+    private var inputPopupList = WeakObjectList<InputPopupSurfaceV2>()
+    /// The popups over this surface, back to front: the application's own in
+    /// the order they opened, then the input method's.
+    var popups: [any SurfacePopup] { popupList.liveValues() + inputPopupList.liveValues() }
 
     func addPopup(_ popup: XdgPopup) { popupList.append(popup) }
     func removePopup(_ popup: XdgPopup) { popupList.remove(popup) }
+    func addPopup(_ popup: InputPopupSurfaceV2) { inputPopupList.append(popup) }
+    func removePopup(_ popup: InputPopupSurfaceV2) { inputPopupList.remove(popup) }
 
     var objectId: UInt32 { id.rawValue }
 

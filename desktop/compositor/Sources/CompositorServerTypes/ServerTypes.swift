@@ -580,6 +580,25 @@ package struct WireOutputMigrationResult: Swift.Equatable, Swift.Sendable {
     }
 }
 
+/// The keyboard's modifiers as xkb masks and its layout, as clients are told
+/// them.
+package struct SeatModifiers: Swift.Equatable, Swift.Sendable {
+    package let depressed: Swift.UInt32
+    package let latched: Swift.UInt32
+    package let locked: Swift.UInt32
+    package let group: Swift.UInt32
+
+    package init(
+        depressed: Swift.UInt32 = 0, latched: Swift.UInt32 = 0, locked: Swift.UInt32 = 0,
+        group: Swift.UInt32 = 0
+    ) {
+        self.depressed = depressed
+        self.latched = latched
+        self.locked = locked
+        self.group = group
+    }
+}
+
 package struct WirePopupPositioner: Swift.Equatable, Swift.Sendable {
     package var sizeW: Swift.Int32
     package var sizeH: Swift.Int32

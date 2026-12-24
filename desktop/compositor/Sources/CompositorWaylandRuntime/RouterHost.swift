@@ -11,6 +11,7 @@ internal import CompositorInput
 
 import Glibc
 internal import CompositorServer
+import CompositorServerTypes
 internal import CompositorWindowManager
 internal import CompositorWindowScene
 import NucleusDiagnostics
@@ -52,10 +53,7 @@ final class RouterModel: SeatInputState {
 @MainActor
 package final class RouterHost {
     private static let xwaylandOnlyGlobal = "xwayland_shell_v1"
-    private static let syntheticInputGlobals: Set<String> = [
-        "zwlr_virtual_pointer_manager_v1",
-        "zwp_virtual_keyboard_manager_v1",
-    ]
+    private static let virtualPointerGlobal = "zwlr_virtual_pointer_manager_v1"
 
     let model: RouterModel
     /// The router graph: every protocol implementation and driver.
@@ -76,15 +74,23 @@ package final class RouterHost {
     init?(model: RouterModel, author: WindowSceneAuthor) {
         self.model = model
         var filter: ((WaylandClientID, String) -> Bool)?
+        var trust: ((WaylandClientID) -> Bool)?
         guard
             let runtime = WaylandRouterRuntime(
                 author: author, model: model,
-                allowsGlobal: { client, interface in filter?(client, interface) ?? false })
+                allowsGlobal: { client, interface in filter?(client, interface) ?? false },
+                actsAsUser: { trust?($0) ?? false })
         else { return nil }
         self.runtime = runtime
         filter = { [weak self] client, interface in
             self?.allowsGlobal(client: client, interfaceName: interface) ?? false
         }
+        trust = { [weak self] in self?.isTrustedSyntheticInput($0) ?? false }
+    }
+
+    private func isTrustedSyntheticInput(_ client: WaylandClientID) -> Bool {
+        trustedSyntheticInputClient?.isAlive == true
+            && trustedSyntheticInputClient?.identity == client
     }
 
     /// Destroys every connected client while the graph their resources'
@@ -123,10 +129,9 @@ package final class RouterHost {
         client: WaylandClientID,
         interfaceName: String
     ) -> Bool {
-        if Self.syntheticInputGlobals.contains(interfaceName) {
-            return trustedSyntheticInputClient?.isAlive == true
-                && trustedSyntheticInputClient?.identity == client
-        }
+        // An input method needs a virtual keyboard too, and is told by what it
+        // may do with one, so that global is an ordinary privileged one.
+        if interfaceName == Self.virtualPointerGlobal { return isTrustedSyntheticInput(client) }
         // Xwayland's protocol is scoped to one client; everything else is
         // visible unless the client connected through a security context.
         guard interfaceName == Self.xwaylandOnlyGlobal else {
@@ -156,6 +161,8 @@ package final class RouterHost {
 
 extension RouterModel {
     func pressedKeys() -> [UInt32] { server.inputControl?.currentPressedEvdevKeys() ?? [] }
+
+    func modifiers() -> SeatModifiers { server.inputControl?.currentModifiers() ?? SeatModifiers() }
 
     func hideCursor(for client: WaylandClientID?) {
         pointerCursorSurface.choose(.hidden, by: client)

@@ -83,7 +83,7 @@ import WaylandTestSupport
     @Test func sessionWideObservationAndControlGlobalsAreWithheld() {
         for interface in [
             "zwlr_output_manager_v1", "zwp_input_method_manager_v2",
-            "ext_foreign_toplevel_list_v1",
+            "zwp_virtual_keyboard_manager_v1", "ext_foreign_toplevel_list_v1",
         ] {
             #expect(
                 PrivilegedGlobals.interfaceNames.contains(interface),

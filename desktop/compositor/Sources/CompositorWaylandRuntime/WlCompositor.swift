@@ -579,29 +579,6 @@ final class WlCompositor {
         }
     }
 
-    /// Count of live xdg popups whose parent is the surface with this wire id. The
-    /// scanout planner reads this to disqualify a fullscreen surface from plane
-    /// promotion when it has popups, replacing the `WLSurface.popups` read. Prunes
-    /// dead surfaces on the walk, mirroring the other surface-list queries.
-    func popupCount(forParentSurfaceId id: UInt32) -> UInt32 {
-        guard let parent = surface(id: id) else { return 0 }
-        var count: UInt32 = 0
-        var sawDead = false
-        for box in surfaces {
-            guard let s = box.surface else {
-                sawDead = true
-                continue
-            }
-            if let xdg = s.role as? XdgSurface, let popup = xdg.popup,
-                popup.parent?.surface === parent
-            {
-                count += 1
-            }
-        }
-        if sawDead { compactDeadSurfaces() }
-        return count
-    }
-
     @MainActor
     private func surfaceTargetsOutput(_ surface: WlSurface, outputID: UInt64) -> Bool {
         if outputID == 0 { return true }
