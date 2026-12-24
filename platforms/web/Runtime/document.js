@@ -97,7 +97,12 @@ export function bindDocument(app, root, typeSize, schedule) {
         }
     }
     const services = documentServices()
+    let cursor = "default", surface
     const binding = {
+        cursor(shape) {
+            cursor = shape
+            if (surface) surface.style.cursor = shape
+        },
         fullscreen(active) {
             if (scope.signal.aborted || !document.fullscreenEnabled) return
             const target = document.documentElement
@@ -233,6 +238,8 @@ export function bindDocument(app, root, typeSize, schedule) {
         binding,
         attach(canvas, signal) {
             signal = AbortSignal.any([scope.signal, signal])
+            surface = canvas
+            canvas.style.cursor = cursor
             metrics.observe(typeSize)
             motion.addEventListener("change", environment, { signal })
             environment()
@@ -254,13 +261,15 @@ export function bindDocument(app, root, typeSize, schedule) {
                     dy: event.deltaY * (page ? canvas.clientHeight : 1),
                 })
             }, { signal, passive: false })
-            for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"]) {
+            for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture", "pointerleave"]) {
                 canvas.addEventListener(type, (event) => {
                     const id = event.pointerId
                     if (type === "pointerdown") {
                         if (event.button !== 0) return
                         event.preventDefault()
                         canvas.setPointerCapture(id)
+                    } else if (type === "pointerleave") {
+                        if (event.pointerType === "touch" || active.has(id)) return
                     } else if (type !== "pointermove" && !active.has(id)) return
                     const sample = {
                         ...position(event), id, tool: event.pointerType,
@@ -270,9 +279,13 @@ export function bindDocument(app, root, typeSize, schedule) {
                         active.set(id, sample)
                     else active.delete(id)
                     dispatch(type === "lostpointercapture" ? "pointercancel" : type, "", sample)
+                    if (event.pointerType !== "touch" && type !== "pointermove") {
+                        canvas.style.cursor = cursor === "grab" && active.has(id) ? "grabbing" : cursor
+                    }
                 }, { signal })
             }
             signal.addEventListener("abort", () => {
+                if (surface === canvas) surface = undefined
                 for (const sample of active.values()) dispatch("pointercancel", "", sample)
                 active.clear()
             }, { once: true })

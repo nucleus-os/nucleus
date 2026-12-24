@@ -124,6 +124,10 @@ public final class WindowScene: ~Sendable {
     /// Called when `cursor` changes, so a host can push it without polling.
     public var onCursorChange: ((Cursor) -> Void)?
 
+    // A host may supply platform defaults when no tracking area in the
+    // hover chain specifies a cursor. Explicit arrows also take precedence.
+    package var defaultControlCursor: ((Control) -> Cursor)?
+
     /// Called when a tooltip should appear or disappear. `nil` hides.
     ///
     /// The point is in scene coordinates: the anchor the tooltip positions
@@ -918,7 +922,12 @@ public final class WindowScene: ~Sendable {
     /// The cursor is the innermost area that names one; an area with no cursor
     /// inherits rather than resetting to the arrow.
     private func updateCursor(_ chain: [(view: View, area: TrackingArea)]) {
-        let resolved = chain.reversed().compactMap(\.area.cursor).first ?? .arrow
+        let areas = chain.reversed()
+        let resolved =
+            areas.lazy.compactMap(\.area.cursor).first
+            ?? defaultControlCursor.flatMap { choose in
+                areas.lazy.compactMap { $0.view as? Control }.first.map(choose)
+            } ?? .arrow
         guard resolved != cursor else { return }
         cursor = resolved
         onCursorChange?(resolved)

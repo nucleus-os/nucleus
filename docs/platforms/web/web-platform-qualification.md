@@ -835,6 +835,14 @@ indicator fade, then scroll again. Require continued presentation and
 input delivery. Pixel-mode events alone can leave the gesture active
 and miss the fade.
 
+The browser host projects the scene cursor onto its current canvas.
+Check Counter's button, field and draggable cursor area in sequence,
+then send a pointer exit. Require CSS `pointer`, `text`, `grab` and
+`default` respectively. Exercise the press with a real browser pointer
+so capture is active. Check `grabbing` during the drag and `grab` on
+release. A drag that begins on the lens in Landscape must move the lens
+without scrolling. Dragging outside it must still scroll a short viewport.
+
 The shared-lock candidate built Counter for Linux and Wasm from the
 same SwiftPM manifest and lock. A disposable SDK commit carrying
 `NucleusWeb.json` produced the same site through the development CLI.

@@ -137,6 +137,11 @@ func CheckWebInSoftware(ctx context.Context, site, capture string) error {
 	return serve(ctx, site, softwareScript+checkScript, true, capture, nil)
 }
 
+// ProbeInSoftware runs a private browser interaction check on a CPU-only runner.
+func ProbeInSoftware(ctx context.Context, site, script string) error {
+	return Probe(ctx, site, softwareScript+script)
+}
+
 // Probe runs a private build in a disposable headless Chromium profile with
 // script loaded before it. The script posts text for a failure, or an empty
 // octet stream, to the address in its element's data-report attribute.

@@ -238,6 +238,12 @@ final class RootView: View {
   cover pointer, touch, scroll, magnify, rotate, and keys. A pen arrives as pointer events whose
   `pointerTool` is `.stylus` or `.eraser`, with its `pressure`. A view that takes keys overrides
   `acceptsFirstResponder` to return `true`.
+- Use `addTracking(cursor: .grab)` on a draggable view. Web shows a
+  pointing hand for enabled controls and a text cursor for editors.
+  An explicit tracking cursor takes precedence. To keep a drag inside
+  a scroll view, override `gestureRecognizerShouldBegin(_:)` on the
+  dragged view and decline the enclosing scroll view's pan recognizer.
+  Let other gestures follow the superclass policy.
 - Recognize gestures with `addGestureRecognizer(_:)` rather than by tracking raw events:
   `TapGestureRecognizer`, `LongPressGestureRecognizer`, `PanGestureRecognizer`,
   `SwipeGestureRecognizer`, `PinchGestureRecognizer`, `RotationGestureRecognizer`, and

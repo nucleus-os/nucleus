@@ -76,6 +76,7 @@ private final class CounterView: View {
         super.init()
         backgroundColor = Color(0, 0, 0, 1)
         probe.alphaValue = 0.5
+        probe.addTracking(cursor: .grab)
         addSubview(probe)
         addSubview(button)
         addSubview(field)

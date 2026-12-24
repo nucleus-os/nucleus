@@ -207,6 +207,7 @@ extension WebDocument {
             case "pointermove":
                 type = touch ? .touchMoved : (pressed ? .pointerDragged : .pointerMoved)
             case "pointerup": type = touch ? .touchUp : .pointerUp
+            case "pointerleave": type = .pointerExited
             case "pointercancel": type = touch ? .touchCancelled : .pointerCancelled
             default: return
             }

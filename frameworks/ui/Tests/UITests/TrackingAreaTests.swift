@@ -241,6 +241,26 @@ import Testing
         #expect(scene.cursor == .pointingHand)
     }
 
+    @Test func hostControlCursorDefersToExplicitTrackingAreas() {
+        let root = View()
+        let button = Button(title: "Press")
+        button.frame = Rect(x: 0, y: 0, width: 80, height: 30)
+        root.addSubview(button)
+        let scene = makeScene(root: root)
+        let point = Point(x: 12, y: 12)
+        move(scene, to: point)
+        #expect(scene.cursor == .arrow)
+        scene.defaultControlCursor = { $0.isEnabled ? .pointingHand : .arrow }
+        move(scene, to: point)
+        #expect(scene.cursor == .pointingHand)
+        root.addTracking(cursor: .grab)
+        move(scene, to: point)
+        #expect(scene.cursor == .grab)
+        button.addTracking(cursor: .arrow)
+        move(scene, to: point)
+        #expect(scene.cursor == .arrow)
+    }
+
     @Test func leavingEverythingRestoresTheArrow() {
         let root = View()
         let view = View()

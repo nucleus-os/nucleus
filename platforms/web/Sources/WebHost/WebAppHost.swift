@@ -82,6 +82,13 @@ package final class WebAppHost: PlatformAppHost {
             throw .presentationFailed("This document owns one window")
         }
         self.scene = scene
+        scene.defaultControlCursor = { control in
+            guard control.isEnabled else { return .arrow }
+            return control is TextInputClient ? .text : .pointingHand
+        }
+        scene.onCursorChange = { [weak self] cursor in
+            _ = self?.document?.binding.cursor!(cursor.rawValue)
+        }
         scene.transition(to: .active)
         scene.windows[0].requestFullScreen = { [weak self] active in
             _ = self?.document?.binding.fullscreen.function?(active)
@@ -121,6 +128,8 @@ package final class WebAppHost: PlatformAppHost {
         task = nil
         ready = false
         driver = nil
+        scene?.onCursorChange = nil
+        scene?.defaultControlCursor = nil
         scene?.windows.first?.requestFullScreen = nil
         scene?.windows.first?.confirmFullScreen(false)
         WebResources.lookup = nil

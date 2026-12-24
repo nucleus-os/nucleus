@@ -68,11 +68,46 @@ func Consumer(name, pkg string) task.Task {
 			if err := drew(capture); err != nil {
 				return nil, err
 			}
+			if err := nucleusrun.ProbeInSoftware(ctx, site, cursorProbe); err != nil {
+				return nil, err
+			}
 			record := filepath.Join(directory, "record")
 			return map[string]string{"record": record}, os.WriteFile(record, []byte("passed\n"), 0644)
 		},
 	}
 }
+
+// The browser sees only a canvas. Verify that the scene's actual hit test
+// changes its CSS cursor, including the return to the default on exit.
+const cursorProbe = `(async () => {
+    const report = document.currentScript.dataset.report
+    const main = document.querySelector("main")
+    const canvas = document.querySelector("canvas")
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    try {
+        while (main.hidden) await frame()
+        for (const [type, x, y, expected] of [
+            ["pointermove", 60, 60, "pointer"],
+            ["pointermove", 60, 120, "text"],
+            ["pointermove", 16, 16, "grab"],
+            ["pointerleave", -1, -1, "default"],
+        ]) {
+            canvas.dispatchEvent(new PointerEvent(type, {
+                pointerId: 1, pointerType: "mouse", clientX: x, clientY: y,
+            }))
+            // A pending frame can hold continuous input until its next turn.
+            await frame()
+            await frame()
+            const actual = getComputedStyle(canvas).cursor
+            if (actual !== expected) throw Error(type + " at " + x + "," + y +
+                " expected " + expected + " cursor, got " + actual)
+        }
+        await fetch(report, { method: "POST", body: new Uint8Array(),
+            headers: { "Content-Type": "application/octet-stream" } })
+    } catch (error) {
+        await fetch(report, { method: "POST", body: String(error) })
+    }
+})()`
 
 // selectStaged leaves the project as SwiftPM does once it resolves the
 // staged version: required, checked out, and named in the lockfile. The Web package
