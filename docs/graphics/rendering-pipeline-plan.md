@@ -395,10 +395,11 @@ kept, so the next one shows them.
 | Early reuse | Client resource retirement by last use, and each cached texture's last writer |
 | Missing outcome | The presentation ledger and the owner thread, which answer each request once |
 
-Skia allocates the two transients, a backdrop's source and the blended
-pointer, and reuses their storage once the recordings that use them
-complete. Each is one opaque declared use, so the graph assigns no storage
-of its own.
+Skia owns backdrop scratch and the blended pointer. A Gaussian blur
+with sigma at least one reads the composition through a shared view
+into filter scratch before writing back. Smaller filters can collapse
+into a single draw and need an independent source copy. Each is one
+opaque declared use, so the graph assigns no storage of its own.
 
 Client staging is bounded per client and in total by bytes and slots,
 from the copy in to the last read. What textures occupy on the GPU has no

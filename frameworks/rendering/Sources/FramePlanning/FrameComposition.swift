@@ -183,7 +183,7 @@ package struct FrameComposition: Sendable {
         }
     }
 
-    /// The pixels the backdrops copy aside to filter.
+    /// The pixels the filters read, including shared views of the composition.
     package var intermediatePixelCount: UInt64 {
         passes.reduce(0) { count, pass in
             guard case .backdrop(_, let samples) = pass else { return count }

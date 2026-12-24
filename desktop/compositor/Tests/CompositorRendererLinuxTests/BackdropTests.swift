@@ -67,7 +67,7 @@ import VulkanC
         }
     }
 
-    @Test func gpuDRM_regionalBackdropMatchesFullCopy() throws {
+    @Test func gpuDRM_backdropMatchesFullCopy() throws {
         try unsafe ScanoutBufferTests.withScanoutDevice { _, device, context, recorder in
             try unsafe Self.checkCopies(device, context, recorder)
         }
@@ -77,9 +77,10 @@ import VulkanC
         _ device: VulkanDeviceLifetime, _ context: nucleus.skia.GraphiteContext,
         _ cold: nucleus.skia.Recorder
     ) throws {
-        enum Variant: String { case full, regional, primed }
+        enum Variant: String { case full, cold, primed }
         func render(
-            _ recorder: nucleus.skia.Recorder, region: PlanRect, serial: UInt64, variant: Variant
+            _ recorder: nucleus.skia.Recorder, region: PlanRect, serial: UInt64, variant: Variant,
+            minimumBlur: Bool = false
         ) throws -> [UInt8] {
             let surface = unsafe recorder.makeOffscreenSurface(1024, 160, .extended)
             try requireTrue(unsafe surface.isValid(), "backdrop target")
@@ -89,11 +90,16 @@ import VulkanC
             white.color = nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1)
             unsafe canvas.drawRect(
                 nucleus.skia.RectF(x: 512, y: 0, width: 512, height: 160), white)
-            let spec = ExecSpec(
+            var spec = ExecSpec(
                 layerId: 1, groupId: 1, region: region,
                 shape: .rrect(
                     rect: (region.x, region.y, region.w, region.h), radii: (8, 8, 0, 0)),
                 mask: .none)
+            if minimumBlur {
+                // No fractional edges or color filter to force a separate pass.
+                spec.materialSigma = 1
+                spec.saturation = 1
+            }
             func draw(_ effect: ExecSpec) {
                 let draws: Int
                 if variant != .full {
@@ -111,6 +117,7 @@ import VulkanC
             var overlap = Self.spec(
                 blending: .withinWindow, shape: .rect((-4.5, 107.25, 600, 64)))
             overlap.region = PlanRect(x: -4.5, y: 107.25, w: 600, h: 64)
+            if minimumBlur { overlap.materialSigma = 0 }
             draw(overlap)
             try RenderDocCapture.record("backdrop-\(variant.rawValue)-\(serial)", device: device) {
                 try requireTrue(
@@ -140,7 +147,7 @@ import VulkanC
         }
         for (index, region) in regions.enumerated() {
             let pixels = try unsafe render(
-                cold, region: region, serial: UInt64(index + 4), variant: .regional)
+                cold, region: region, serial: UInt64(index + 4), variant: .cold)
             #expect(pixels.elementsEqual(reference[index]), "cold region \(index)")
         }
         let warm = unsafe context.makeRecorder()
@@ -150,6 +157,16 @@ import VulkanC
                 warm, region: region, serial: UInt64(index + 7), variant: .primed)
             #expect(pixels.elementsEqual(reference[index]), "warm region \(index)")
         }
+        // The first blur needs scratch. The second can disappear entirely,
+        // leaving the saturation draw to read an independent prefix.
+        let integral = PlanRect(x: 480, y: 90, w: 64, h: 40)
+        let full = try unsafe render(
+            cold, region: integral, serial: 10, variant: .full, minimumBlur: true)
+        let edge = full[(100 * 1024 + 511) * 4]
+        #expect(edge > 0 && edge < 255)
+        let actual = try unsafe render(
+            cold, region: integral, serial: 11, variant: .cold, minimumBlur: true)
+        #expect(actual.elementsEqual(full))
     }
 
     @Test func gpuHeadless_bandExecution() throws {
