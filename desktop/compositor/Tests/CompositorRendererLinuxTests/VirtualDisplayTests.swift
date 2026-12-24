@@ -1,3 +1,6 @@
+import CompositorDrmC
+internal import DmaBufLayout
+import Drm
 internal import NucleusRendering
 @testable import FramePlanning
 import Foundation
@@ -948,6 +951,159 @@ import Testing
         #expect(hidden.rgb(x: 6, y: 6) == 0x00FF00)
     }
 
+    /// vkms's default device, whose planes carry color pipelines.
+    private static func defaultDevice() throws -> String {
+        let cards =
+            (try? FileManager.default.contentsOfDirectory(
+                atPath: "/sys/devices/faux/vkms/drm")) ?? []
+        let card = try requireValue(
+            cards.first { $0.hasPrefix("card") },
+            "vkms has no default device; tools/session-testing/install loads it with one")
+        return "/dev/dri/\(card)"
+    }
+
+    /// What `commit` puts on the output `id`, as its display writes it back.
+    private func written(
+        on id: UInt64, of presenter: DRMScanoutPresenter,
+        by commit: @Sendable (DrmOutput, DrmAtomicOutputState.WritebackRequest) -> Int32
+    ) async throws -> WritebackFrame {
+        var written: WritebackFrame??
+        let answer = OwedAnswer<WritebackFrame?>(answers, unanswered: nil) {
+            written = .some($0)
+        }
+        let result = try await presenter.onDisplay { device in
+            let binding = try requireValue(device.bindings[id], "the output did not bind")
+            let capture = try requireValue(
+                WritebackCapture.make(
+                    id: 0, gbm: device.gbm, width: binding.drm.width,
+                    height: binding.drm.height, answer: answer), "no writeback buffer")
+            let result = commit(
+                binding.drm,
+                DrmAtomicOutputState.WritebackRequest(
+                    framebufferID: capture.framebuffer.id,
+                    outFencePointer: UInt64(UInt(bitPattern: unsafe capture.outFence))))
+            if result == 0 { binding.committedCapture = capture }
+            return result
+        }
+        try requireTrue(result == 0, "the kernel refused the commit: \(result)")
+        serve { written != nil }
+        return try requireValue(written ?? nil, "the frame was not written back")
+    }
+
+    /// A linear video buffer of the display device at `path`, as one a client
+    /// attaches: columns of `samples`, side by side.
+    private static func video(
+        _ format: UInt32, width: Int, height: Int, samples: [YCbCrImageTests.Sample],
+        on path: String, for table: GemHandleTable
+    ) throws -> ClientFramebuffer {
+        // The allocator keeps a handle of its own, so it gets its own file.
+        let allocator = try requireValue(
+            DrmDeviceLifetime(openingNode: path), "could not open \(path)")
+        let bytesPerCode = format == DrmFourcc.p010 ? 2 : 1
+        var handle: UInt32 = 0
+        var pitch: UInt32 = 0
+        var size: UInt64 = 0
+        try requireTrue(
+            unsafe drmModeCreateDumbBuffer(
+                allocator.fileDescriptor, UInt32(width * bytesPerCode), UInt32(height * 3 / 2), 8,
+                0, &handle, &pitch, &size) == 0, "no video memory")
+        var descriptor: Int32 = -1
+        let exported = unsafe drmPrimeHandleToFD(
+            allocator.fileDescriptor, handle, UInt32(DRM_CLOEXEC | DRM_RDWR), &descriptor)
+        _ = drmModeDestroyDumbBuffer(allocator.fileDescriptor, handle)
+        try requireTrue(exported == 0, "could not export video memory")
+        defer { close(descriptor) }
+        let mapped = unsafe mmap(
+            nil, Int(size), PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0)
+        try requireTrue(unsafe mapped != MAP_FAILED, "could not map video memory")
+        defer { unsafe munmap(mapped, Int(size)) }
+        let bytes = unsafe UnsafeMutableRawBufferPointer(start: mapped, count: Int(size))
+        for row in 0..<(height * 3 / 2) {
+            for column in 0..<width {
+                let sample = samples[column * samples.count / width]
+                let code =
+                    row < height ? sample.y : column.isMultiple(of: 2) ? sample.cb : sample.cr
+                let offset = row * Int(pitch) + column * bytesPerCode
+                if bytesPerCode == 2 {
+                    unsafe bytes.storeBytes(
+                        of: UInt16(code) << 8, toByteOffset: offset, as: UInt16.self)
+                } else {
+                    unsafe bytes[offset] = code
+                }
+            }
+        }
+        return try requireValue(
+            ClientFramebuffer.retain(
+                gemTable: table, fd: descriptor, width: UInt32(width), height: UInt32(height),
+                format: format, modifier: drmFormatModLinear,
+                planes: [
+                    DmaBufPlane(offset: 0, rowPitch: UInt64(pitch)),
+                    DmaBufPlane(offset: UInt64(pitch) * UInt64(height), rowPitch: UInt64(pitch)),
+                ]), "could not keep the video's planes")
+    }
+
+    /// A plane without color pipelines shows a client's video in the colors
+    /// composing it gives, for every encoding a client can declare.
+    @Test(arguments: [DrmFourcc.nv12, DrmFourcc.p010])
+    func gpuDRM_aPlaneDecodesVideoAsItsClientDeclares(_ format: UInt32) async throws {
+        let path = try requireValue(
+            ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
+            "the lane provisions no virtual display")
+        let (presenter, store) = try await makePresenter(on: [path])
+        let output = try await attachOutput(of: presenter)
+        let id = output.id
+        let (width, height) = (
+            Int(output.preferredMode.pixelWidth), Int(output.preferredMode.pixelHeight)
+        )
+        var first: WritebackFrame??
+        try requireTrue(
+            presenter.captureNextScannedOutFrame(outputID: id) { first = .some($0) },
+            "the virtual display has no writeback connector")
+        try #require(try show(id, of: store, on: presenter).outcome == .submitted)
+        serve { first != nil }
+
+        // No other buffer here has a handle in the test's own table.
+        let (decoding, table) = try await presenter.onDisplay {
+            let drm = try requireValue($0.bindings[id], "the output did not bind").drm
+            return (
+                try requireValue(drm.props.planeDecoding, "vkms's planes decode no video"),
+                GemHandleTable(device: drm.device)
+            )
+        }
+        let samples = YCbCrImageTests.patches
+        let video = try Self.video(
+            format, width: width, height: height, samples: samples, on: path, for: table)
+        let framebuffer = video.framebufferId()
+        try requireTrue(framebuffer != 0, "vkms takes no such framebuffer")
+        for matrix in YCbCrEncoding.Matrix.allCases {
+            for range in YCbCrEncoding.Range.allCases {
+                let encoding = YCbCrEncoding(matrix: matrix, range: range)
+                let content = try requireValue(
+                    DrmVideo(format: format, encoding: encoding), "not video")
+                let solution = try requireValue(
+                    DrmPlaneColorSolution.decoding(
+                        content, by: .properties(decoding), then: nil, on: nil),
+                    "no plane decodes \(encoding)")
+                let shown = try await written(on: id, of: presenter) { drm, writeback in
+                    drm.commitScanout(
+                        retaining: video, fbId: framebuffer, requestedVrr: false,
+                        modeset: false, requiresTest: true, writeback: writeback,
+                        planeColor: solution)
+                }
+                for (index, sample) in samples.enumerated() {
+                    let want = Array(
+                        YCbCrImageTests.decoded(sample, format, encoding).reversed())
+                    let x = (2 * index + 1) * width / (2 * samples.count)
+                    let sent = Self.channels(shown.rgb(x: UInt32(x), y: UInt32(height / 2)))
+                    #expect(
+                        zip(sent, want).allSatisfy { abs($0 - $1) <= 2 },
+                        "\(sample) as \(encoding) shows \(sent), not \(want)")
+                }
+            }
+        }
+        await shutDown(presenter)
+    }
+
     /// vkms's default device, whose planes carry color pipelines, converts a
     /// frame on its primary plane as the final pass would: a frame of known
     /// sRGB colors, committed again with the solved night-light conversion,
@@ -955,13 +1111,7 @@ import Testing
     /// the device eight-bit frames, too shallow for it to convert the
     /// renderer's compositions itself, so the test commits the solution.
     @Test func gpuDRM_aPlaneColorPipelineConvertsAsTheFinalPassDoes() async throws {
-        let cards =
-            (try? FileManager.default.contentsOfDirectory(
-                atPath: "/sys/devices/faux/vkms/drm")) ?? []
-        let card = try requireValue(
-            cards.first { $0.hasPrefix("card") },
-            "vkms has no default device; tools/session-testing/install loads it with one")
-        let (presenter, store) = try await makePresenter(on: ["/dev/dri/\(card)"])
+        let (presenter, store) = try await makePresenter(on: [Self.defaultDevice()])
         let output = try await attachOutput(of: presenter)
         let id = output.id
         let width = Float(output.preferredMode.pixelWidth)
@@ -1035,32 +1185,15 @@ import Testing
         func check(
             _ planeColor: DrmPlaneColorSolution?, overlay: Bool, converts: (Bool, Bool)
         ) async throws {
-            var written: WritebackFrame??
-            let answer = OwedAnswer<WritebackFrame?>(answers, unanswered: nil) {
-                written = .some($0)
-            }
-            let result = try await presenter.onDisplay { device in
-                let binding = try requireValue(device.bindings[id], "the output did not bind")
-                let capture = try requireValue(
-                    WritebackCapture.make(
-                        id: 0, gbm: device.gbm, width: binding.drm.width,
-                        height: binding.drm.height, answer: answer), "no writeback buffer")
-                let result = binding.drm.commitScanout(
+            let shown = try await written(on: id, of: presenter) { drm, writeback in
+                drm.commitScanout(
                     retaining: slot, fbId: slot.buffer.fbId, requestedVrr: false, modeset: false,
-                    writeback: DrmAtomicOutputState.WritebackRequest(
-                        framebufferID: capture.framebuffer.id,
-                        outFencePointer: UInt64(UInt(bitPattern: unsafe capture.outFence))),
-                    planeColor: planeColor,
+                    writeback: writeback, planeColor: planeColor,
                     overlay: overlay
                         ? .init(
                             framebufferID: slot.buffer.fbId, area: area,
                             planeColor: overlaySolution) : nil)
-                if result == 0 { binding.committedCapture = capture }
-                return result
             }
-            try requireTrue(result == 0, "the kernel refused the commit: \(result)")
-            serve { written != nil }
-            let shown = try requireValue(written ?? nil, "the frame was not written back")
             for (y, isConverted) in [
                 (UInt32(height / 4), converts.0), (UInt32(height * 3 / 4), converts.1),
             ] {

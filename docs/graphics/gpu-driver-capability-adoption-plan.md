@@ -1,7 +1,8 @@
 # GPU driver capability adoption plan
 
 Status: active. Phases 1 through 4 are complete. Phase 5 draws YCbCr
-buffers and has yet to show them on a plane. Phase 6 is superseded by the
+buffers and shows them on a plane, and has yet to accept the other alpha
+modes. Phase 6 is superseded by the
 [output color contract](../architecture/nucleus-runtime-architecture.md#output-color).
 
 ## Invariant
@@ -182,8 +183,8 @@ withdrawal immediate.
 ## Phase 5 — Multiplanar YCbCr client buffers
 
 Any Wayland video client may submit these buffers, so the phase waits for no
-named application. Drawing them is complete. Showing them on a plane and the
-other alpha modes remain.
+named application. Drawing them and showing them on a plane are complete.
+The other alpha modes remain.
 
 ### Draw YCbCr buffers
 
@@ -202,20 +203,19 @@ decoder are advertised and remain untested.
 
 ### Show YCbCr buffers on a plane
 
-Lands after drawing, which captures, covers and every refused commit fall
-back to. The RTX 4090's primary and overlay planes and virtual KMS list `NV12`
-and `P010`. Apply the storage, crop and size rules of
+Complete. Video follows the storage, crop and size rules of
 [direct scanout](../desktop/compositor/direct-scanout.md). NVIDIA's driver
-refuses scaling, so there only video at its displayed size qualifies.
+refuses scaling, so there only video at its displayed size qualifies. The
+[runtime architecture](../architecture/nucleus-runtime-architecture.md#output-color)
+owns how a plane decodes. Captures, covers without an overlay and refused
+commits draw it instead.
 
-Set the client's model and range through `COLOR_ENCODING` and `COLOR_RANGE`
-where the driver honors them. NVIDIA's ignores both for a client that enables
-plane color pipelines, as Nucleus does, so the conversion has to come from its
-input color space or the pipeline. Prove it by link checksum with the display
-in SDR, and compose YCbCr there until it is proven.
-
-Gate: virtual KMS shows the same pixels direct and composed for every
-advertised model and range.
+Gate evidence: virtual KMS shows what each declaration stands for, for every
+advertised model and range. On the RTX 4090 the seat lane shows the same
+picture for a sample and for its color in R'G'B', in all twelve combinations
+of format, model and range. The
+[hardware record](../desktop/compositor/compositor-hardware-qualification.md#video-on-the-primary-plane)
+holds the measurement. Both cover flat colors in linear buffers.
 
 ### Accept the other alpha modes
 

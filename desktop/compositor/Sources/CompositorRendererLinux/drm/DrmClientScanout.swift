@@ -91,6 +91,16 @@ struct DisplayDriverPolicy {
         isIdentified && (!isNvidia || planes.hasOutputCurve)
     }
 
+    /// How a plane with `properties` that converts through `pipelines` decodes
+    /// YCbCr on this driver; nil where it does not.
+    func decoding(
+        _ properties: DrmDecodingProperties?, through pipelines: DrmPlaneColorPipelines?
+    ) -> DrmPlaneDecoding? {
+        guard isIdentified else { return nil }
+        if isNvidia { return pipelines?.startsWithMatrix == true ? .pipeline : nil }
+        return properties.map(DrmPlaneDecoding.properties)
+    }
+
     init(display: DrmDeviceLifetime) {
         guard let version = unsafe drmGetVersion(display.fileDescriptor) else {
             self.init(driver: nil)

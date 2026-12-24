@@ -1,6 +1,8 @@
+internal import DmaBufLayout
 import Drm
 import Glibc
 import CompositorDrmC
+import NucleusGraphics
 import RenderModel
 import Testing
 
@@ -175,6 +177,49 @@ import Testing
         // VRR_ENABLED is added (value 0) whenever the prop exists: the
         // requested state is written regardless of capability.
         #expect(value("crtc.VRR_ENABLED") == 0, "assemble-vrr-disabled-value")
+    }
+
+    /// Each frame sets the range its plane reads by exactly once, so what one
+    /// video declared never decodes the next picture.
+    @Test func eachFrameSaysHowItsPlaneDecodes() throws {
+        let properties = try #require(
+            DrmDecodingProperties(plane: [
+                DrmPropertyEntry(
+                    id: 32, value: 0, name: "COLOR_ENCODING",
+                    enums: [DrmEnumValue(name: "ITU-R BT.2020 YCbCr", value: 2)]),
+                DrmPropertyEntry(
+                    id: 31, value: 0, name: "COLOR_RANGE",
+                    enums: [
+                        DrmEnumValue(name: "YCbCr limited range", value: 0),
+                        DrmEnumValue(name: "YCbCr full range", value: 1),
+                    ]),
+            ]))
+        var limited = YCbCrEncoding.undeclared
+        limited.matrix = .bt2020
+        let video = try #require(DrmVideo(format: DrmFourcc.p010, encoding: limited))
+        let solution = try #require(
+            DrmPlaneColorSolution.decoding(video, by: .properties(properties), then: nil, on: nil))
+        let output = Self.makeOutput()
+        for (planeColor, encodings, range) in [
+            (solution, [2], 0), (nil, [], 1),
+        ] as [(DrmPlaneColorSolution?, [UInt64], UInt64)] {
+            guard var builder = AtomicRequestBuilder() else {
+                Issue.record("builder-alloc")
+                return
+            }
+            #expect(
+                output.addAtomicState(
+                    .active(
+                        DrmAtomicOutputState.Active(
+                            framebufferID: 1, vrrEnabled: false, cursor: nil,
+                            planeColor: planeColor)),
+                    into: &builder))
+            func values(_ label: String) -> [UInt64] {
+                builder.entries.filter { $0.label == label }.map(\.value)
+            }
+            #expect(values("plane.COLOR_ENCODING") == encodings)
+            #expect(values("plane.COLOR_RANGE") == [range])
+        }
     }
 
     /// A CRTC keeps the output curve an earlier commit or program left, so a

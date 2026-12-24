@@ -290,9 +290,11 @@ final class DrmOutput {
 
     /// Populate the primary-plane state for a full-output scanout. Mirrors
     /// `KmsAtomicState.addPlaneState` (FB/CRTC ids, zeroed source origin, 16.16
-    /// source size, full-output CRTC rect, optional COLOR_RANGE).
+    /// source size, full-output CRTC rect). A YCbCr framebuffer sets what the
+    /// plane decodes it by, and any other an optional full COLOR_RANGE.
     private func addFullPlaneState(
-        into builder: inout AtomicRequestBuilder, fbId: UInt32, inFenceFd: Int32 = -1
+        into builder: inout AtomicRequestBuilder, fbId: UInt32, inFenceFd: Int32 = -1,
+        decoding: DrmDecodingProperties.Setting?
     ) {
         let p = props.primaryPlaneProps
         builder.add(
@@ -312,7 +314,14 @@ final class DrmOutput {
             objectId: planeId, propertyId: p.crtcW, value: UInt64(width), label: "plane.CRTC_W")
         builder.add(
             objectId: planeId, propertyId: p.crtcH, value: UInt64(height), label: "plane.CRTC_H")
-        if p.colorRange != 0 {
+        if let decoding {
+            builder.add(
+                objectId: planeId, propertyId: decoding.encodingProperty,
+                value: decoding.encoding, label: "plane.COLOR_ENCODING")
+            builder.add(
+                objectId: planeId, propertyId: decoding.rangeProperty, value: decoding.range,
+                label: "plane.COLOR_RANGE")
+        } else if p.colorRange != 0 {
             builder.add(
                 objectId: planeId, propertyId: p.colorRange, value: 1, label: "plane.COLOR_RANGE")
         }
@@ -439,13 +448,14 @@ final class DrmOutput {
             addFullPlaneState(
                 into: &builder,
                 fbId: active.framebufferID,
-                inFenceFd: active.inFenceFD)
+                inFenceFd: active.inFenceFD,
+                decoding: active.planeColor?.decoding)
             if let colorPipelines {
                 guard
                     colorPipelines.add(
                         active.planeColor, blobs: blobs(), plane: planeId, into: &builder)
                 else { return false }
-            } else if active.planeColor != nil {
+            } else if active.planeColor?.pipeline != nil {
                 return false
             }
             if let overlayPlane {

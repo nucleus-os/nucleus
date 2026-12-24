@@ -490,6 +490,32 @@ Still open:
 - A session whose processes are all killed at once clears nothing. The next
   Nucleus session does. Another desktop shows through what was left.
 
+#### Video on the primary plane
+
+On December 23 a probe on the same RTX 4090 and driver, in SDR with dithering
+off, showed flat `NV12` and `P010` samples through the pipeline's `FMT_CTM`.
+A checksum of a flat color is linear in the color's bits, so a few known
+colors decode any other's checksum into the codes on the link.
+
+| Chain | Result |
+| --- | --- |
+| Declared matrix alone, 12 combinations of format, matrix and range | Each channel is the expected ten-bit code |
+| Gray ramp at full range | Exact |
+| Followed by a table, a matrix and the output table | The codes R'G'B' gives, in all 12 |
+| `FMT_CTM` bypassed, or no pipeline | Wrong colors: the driver's own decoding |
+
+The matrix takes Cr, Y' and Cb in the channels of R, G and B, each over the
+number of codes. The seat lane then compared video with R'G'B' in a session,
+where both went to the display directly and gave one checksum in all 12
+combinations.
+
+The link's checksum changes every frame while the driver dithers, even over
+a still picture. Compare the blended planes' checksum there, or turn
+dithering off.
+
+Still open: where the plane places chroma, block-linear buffers from a video
+decoder, and video on the overlay plane.
+
 #### Overlay plane
 
 On December 23 a probe on the same RTX 4090 and driver, with the display at

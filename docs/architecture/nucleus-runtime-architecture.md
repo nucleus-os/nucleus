@@ -1266,6 +1266,14 @@ sRGB carries wide-gamut and EDR values.
   that does not fit the buffer's format is a protocol error at the commit.
   The two chroma locations on the last row a sample covers have no Vulkan
   equivalent and decode as if halfway.
+- **A plane decodes video before it converts.** NVIDIA's plane pipelines
+  start with a matrix that replaces the driver's own decoding, so the
+  compositor programs the declared one there. A plane without color
+  pipelines decodes by `COLOR_ENCODING` and `COLOR_RANGE`. The kernel hides
+  both from a client that enables pipelines, so the compositor enables them
+  only where a plane has one. A device with pipelines but no such matrix
+  composes video. The plane places chroma itself, whatever location its
+  client declares.
 - **Capture reads the working space.** A capture reads the composition
   before the final pass, so it does not depend on the monitor's profile; a
   writeback capture reads what the display is sent.

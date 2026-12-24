@@ -5,8 +5,8 @@ The compositor skips drawing and GPU submission for presentation. It still
 imports client storage. A hardware cursor can move independently. The
 frame callback follows accepted submission. Only a confirmed flip
 supplies presentation feedback. Today this path takes one
-explicitly synchronized RGB surface on the display's own GPU, alone or
-[with something over it](#a-covered-client). The
+explicitly synchronized RGB or YCbCr surface on the display's own GPU,
+alone or [with something over it](#a-covered-client). The
 [rendering pipeline](../../graphics/rendering-pipeline-plan.md#phase-11--assign-visible-content-to-hardware-planes)
 adds further planes.
 
@@ -89,6 +89,8 @@ past the last pixel at fractional scale. The plane crops that overhang.
 The [scanout renderer](../../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
 also requires matching output encoding or a solution on the primary
 plane's [color pipeline](../../architecture/nucleus-runtime-architecture.md#output-color).
+Video also needs a plane that
+[decodes it](../../architecture/nucleus-runtime-architecture.md#output-color) as declared.
 It logs eligibility changes separately from kernel acceptance.
 
 ### Stage 2 — Client-buffer retention and KMS import

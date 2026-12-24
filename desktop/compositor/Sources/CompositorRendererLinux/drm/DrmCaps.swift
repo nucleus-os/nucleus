@@ -48,16 +48,29 @@ enum DrmCapabilities {
     /// (atomic implies universal planes). Returns true only if both succeed.
     /// Writeback connectors are enabled too where the device has them, so
     /// outputs can bind them; topology discovery leaves them out. So are
-    /// plane color pipelines, which replace a plane's `COLOR_ENCODING` and
-    /// `COLOR_RANGE` where the driver has them.
+    /// plane color pipelines, on a device whose planes have any: the kernel
+    /// then hides every plane's `COLOR_ENCODING` and `COLOR_RANGE`, which
+    /// decode YCbCr on a device without them.
     static func enableAtomicModesetting(fd: Int32) -> Bool {
         guard
             setClientCap(fd: fd, capability: clientCapUniversalPlanes)
                 && setClientCap(fd: fd, capability: clientCapAtomic)
         else { return false }
         setClientCap(fd: fd, capability: clientCapWritebackConnectors)
-        setClientCap(fd: fd, capability: clientCapPlaneColorPipeline)
+        if setClientCap(fd: fd, capability: clientCapPlaneColorPipeline),
+            !hasColorPipelines(fd: fd)
+        {
+            setClientCap(fd: fd, capability: clientCapPlaneColorPipeline, value: 0)
+        }
         return true
+    }
+
+    private static func hasColorPipelines(fd: Int32) -> Bool {
+        guard let planes = DrmPlaneResources(fd: fd) else { return false }
+        return planes.planeIds.contains { plane in
+            DrmProperties.enumerate(fd: fd, objectId: plane, kind: .plane)
+                .contains { $0.name == "COLOR_PIPELINE" }
+        }
     }
 
     /// Read the cursor/modifier/syncobj device caps. Absent caps read as 0/false.

@@ -1,4 +1,5 @@
 internal import CompositorDisplayPlanning
+internal import DmaBufLayout
 
 // MARK: - fourcc (2101010 opaque variants; 8-bit ones live in DrmFormats.swift)
 
@@ -22,6 +23,7 @@ func opaqueScanoutFormat(_ format: UInt32) -> UInt32? {
     case drmFormatXBGR8888, drmFormatABGR8888: drmFormatXBGR8888
     case drmFormatXRGB2101010, drmFormatARGB2101010: drmFormatXRGB2101010
     case drmFormatXBGR2101010, drmFormatABGR2101010: drmFormatXBGR2101010
+    case DrmFourcc.nv12, DrmFourcc.p010: format
     default: nil
     }
 }

@@ -600,6 +600,7 @@ struct PresentedDisplay {
                 layouts: presented.scansOutClients
                     ? renderer.identity.sampledFormats.filter {
                         opaqueScanoutFormat($0.format) != nil
+                            && (!DrmFourcc.isYCbCr($0.format) || binding.planes.decoding != nil)
                             && binding.planes.formats.get($0.format)?.modifiers.contains(
                                 $0.modifier)
                                 ?? false

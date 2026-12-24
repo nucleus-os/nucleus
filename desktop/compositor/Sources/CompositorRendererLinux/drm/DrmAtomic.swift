@@ -192,6 +192,8 @@ struct AtomicProps: Sendable, Equatable {
     var planeCrtcH: UInt32 = 0
     var planeInFenceFd: UInt32 = 0
     var planeColorRange: UInt32 = 0
+    /// What the plane decodes YCbCr by; nil where it has no such properties.
+    var planeDecoding: DrmDecodingProperties? = nil
 
     /// The primary-plane subset, mirroring `primaryPlaneProps`.
     var primaryPlaneProps: PlaneAtomicProps {
@@ -258,7 +260,8 @@ enum AtomicPropsDiscovery {
             planeCrtcW: findPlane("CRTC_W"),
             planeCrtcH: findPlane("CRTC_H"),
             planeInFenceFd: findPlane("IN_FENCE_FD"),
-            planeColorRange: findPlane("COLOR_RANGE"))
+            planeColorRange: findPlane("COLOR_RANGE"),
+            planeDecoding: DrmDecodingProperties(plane: plane))
     }
 
     /// Resolve the pipeline's atomic property IDs live, enumerating each object's

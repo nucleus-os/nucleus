@@ -1,3 +1,4 @@
+internal import DmaBufLayout
 import Glibc
 import NucleusGraphics
 import Testing
@@ -261,6 +262,76 @@ import Testing
             #expect(inside <= 1, "\(primaries) differs by \(inside) steps")
             #expect(clipped <= 5, "\(primaries) differs by \(clipped) steps where it clips")
         }
+    }
+
+    /// Video decodes in the matrix NVIDIA's chains start with, so every step
+    /// after it sees what an R'G'B' buffer of the same colors holds.
+    @Test(arguments: [DrmFourcc.nv12, DrmFourcc.p010])
+    func videoDecodesBeforeThePlaneConverts(_ format: UInt32) throws {
+        let output = OutputColorPipeline(
+            color: OutputColorState(
+                source: .edid, primaries: Self.nearSRGB, transfer: .gamma(2.2),
+                luminance: .sRGBReference, lut: nil),
+            targetBits: 10)
+        let conversion = try #require(PlaneColorConversion(from: .sRGB, to: output))
+        let converted = try #require(DrmColorSolver.solve(conversion, on: Self.split))
+        let signal = try #require(DrmColorSolver.signal(of: output, on: Self.split))
+        let codes = format == DrmFourcc.p010 ? 1024.0 : 256
+        for matrix in YCbCrEncoding.Matrix.allCases {
+            let (red, blue) =
+                switch matrix {
+                case .bt601: (0.299, 0.114)
+                case .bt709: (0.2126, 0.0722)
+                case .bt2020: (0.2627, 0.0593)
+                }
+            for range in YCbCrEncoding.Range.allCases {
+                let (black, luma, chroma) =
+                    range == .full
+                    ? (0, codes - 1, codes - 1)
+                    : (codes / 16, codes * 219 / 256, codes * 224 / 256)
+                let video = try #require(
+                    DrmVideo(
+                        format: format, encoding: YCbCrEncoding(matrix: matrix, range: range)))
+                for solution in [converted, signal] {
+                    let decoded = try #require(
+                        DrmPlaneColorSolution.decoding(
+                            video, by: .pipeline, then: solution, on: Self.split))
+                    #expect(decoded.outputCurve == solution.outputCurve)
+                    #expect(decoded.cursor == solution.cursor)
+                    for r in 0...4 {
+                        for g in 0...4 {
+                            for b in 0...4 {
+                                let color = SIMD3(Double(r), Double(g), Double(b)) / 4
+                                let y =
+                                    red * color.x + (1 - red - blue) * color.y + blue * color.z
+                                let cb = (color.z - y) / (2 * (1 - blue))
+                                let cr = (color.x - y) / (2 * (1 - red))
+                                let sample = SIMD3(
+                                    codes / 2 + chroma * cr, black + luma * y,
+                                    codes / 2 + chroma * cb)
+                                let shown = try #require(
+                                    DrmColorPipelineReference.evaluate(
+                                        decoded, on: Self.split, sample / codes))
+                                let wanted = try #require(
+                                    DrmColorPipelineReference.evaluate(
+                                        solution, on: Self.split, color))
+                                let steps = (shown - wanted) * 1023
+                                #expect(
+                                    max(abs(steps.x), abs(steps.y), abs(steps.z)) <= 1,
+                                    "\(color) as \(video) shows \(shown), not \(wanted)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Nothing decodes in a chain that does not start with a matrix, or in
+        // none at all.
+        let video = try #require(DrmVideo(format: format, encoding: .undeclared))
+        #expect(
+            DrmPlaneColorSolution.decoding(video, by: .pipeline, then: nil, on: Self.split)
+                == nil)
+        #expect(DrmVideo(format: DrmFourcc.xrgb8888, encoding: .undeclared) == nil)
     }
 
     /// The largest linear component `color` converts to.

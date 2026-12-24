@@ -685,6 +685,14 @@ package struct RenderDeviceIdentity: Sendable {
         if heldSurfaces.contains(clientSurfaceID) { hold(clientSurfaceID) }
     }
 
+    /// How a YCbCr buffer `clientSurfaceID` shows encodes its colors.
+    func clientSurfaceEncoding(_ clientSurfaceID: UInt64) -> YCbCrEncoding {
+        guard case .buffer(let buffer, _, _) = shownContents[clientSurfaceID] else {
+            return .undeclared
+        }
+        return buffer.encoding
+    }
+
     /// `clientSurfaceID` shows nothing any more.
     package func releaseSurfaceTexture(clientSurfaceID: UInt64) {
         change(clientSurfaceID) { $0.forgetContent(of: clientSurfaceID) }

@@ -15,7 +15,12 @@ import VulkanC
 @MainActor
 @Suite(.serialized) struct YCbCrImageTests {
     /// One pixel's Y', Cb and Cr as 8-bit codes.
-    private typealias Sample = (y: UInt8, cb: UInt8, cr: UInt8)
+    typealias Sample = (y: UInt8, cb: UInt8, cr: UInt8)
+
+    /// Colors every encoding decodes to different ones.
+    static let patches: [Sample] = [
+        (81, 90, 180), (145, 110, 90), (60, 160, 120), (126, 128, 128),
+    ]
 
     private static let (width, height) = (64, 16)
 
@@ -90,7 +95,7 @@ import VulkanC
     }
 
     /// The BGR bytes `sample` stands for.
-    private static func decoded(
+    static func decoded(
         _ sample: Sample, _ format: UInt32, _ encoding: YCbCrEncoding
     ) -> [Int] {
         // Full range divides by the format's largest code, which is not four
@@ -134,9 +139,7 @@ import VulkanC
             withExtendedLifetime(node) {}
         }
         let validation = try #require(core.gpu.device.instance.validation)
-        let patches: [Sample] = [
-            (81, 90, 180), (145, 110, 90), (60, 160, 120), (126, 128, 128),
-        ]
+        let patches = Self.patches
         let buffer = try Self.buffer(format, device: core.gpu.device) { x, _ in patches[x / 16] }
         var copy: UInt64 = 0
         for matrix in YCbCrEncoding.Matrix.allCases {

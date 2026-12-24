@@ -21,6 +21,8 @@ struct DisplayPlaneFacts: Sendable {
     let colorPipelines: DrmPlaneColorPipelines?
     /// The bits per component its link carries.
     let linkBitsPerComponent: Int
+    /// How its primary plane decodes a YCbCr buffer; nil where it does not.
+    var decoding: DrmPlaneDecoding? = nil
     /// Nil where nothing can lie over the primary plane but the cursor.
     var overlay: Overlay? = nil
 

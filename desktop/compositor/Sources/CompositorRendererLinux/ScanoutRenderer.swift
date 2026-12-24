@@ -434,14 +434,13 @@ internal import VulkanC
                 ? .unverifiedStorage
                 : unreadableSurfaces.contains(candidate.rootClientSurfaceID)
                     ? .unreadableStorage : nil)
-        guard case .eligible(let clientSurfaceID, _) = eligibility else { return eligibility }
+        guard case .eligible(let clientSurfaceID, _) = eligibility,
+            let format = candidate.surface?.dmabuf?.format
+        else { return eligibility }
         // A buffer goes to the screen as it is in the space the output shows
         // as it is, and converted where the primary plane's color pipeline
         // can take its conversion.
-        switch clientColor(
-            candidate.rootClientSurfaceID,
-            isFloat: candidate.surface?.dmabuf?.format == DrmFourcc.abgr16161616f, on: swapchain)
-        {
+        switch clientColor(candidate.rootClientSurfaceID, format: format, on: swapchain) {
         case .shown(let planeColor):
             return .eligible(rootClientSurfaceID: clientSurfaceID, planeColor: planeColor)
         case .needsComposition: return .blockedOutput(.colorConversion)
@@ -454,7 +453,24 @@ internal import VulkanC
         case needsComposition
     }
 
-    /// How `swapchain`'s primary plane shows the buffer of `clientSurfaceID`.
+    /// How `swapchain`'s primary plane shows the buffer of `clientSurfaceID`,
+    /// in `format`.
+    private func clientColor(
+        _ clientSurfaceID: UInt64, format: UInt32, on swapchain: ScanoutSwapchain
+    ) -> ClientColor {
+        let shown = clientColor(
+            clientSurfaceID, isFloat: format == DrmFourcc.abgr16161616f, on: swapchain)
+        guard case .shown(let color) = shown,
+            let video = DrmVideo(
+                format: format, encoding: renderer.clientSurfaceEncoding(clientSurfaceID))
+        else { return shown }
+        return swapchain.planes.decoding.flatMap {
+            DrmPlaneColorSolution.decoding(
+                video, by: $0, then: color, on: swapchain.planes.colorPipelines)
+        }.map { .shown($0) } ?? .needsComposition
+    }
+
+    /// How it shows that buffer once its values are R'G'B'.
     private func clientColor(
         _ clientSurfaceID: UInt64, isFloat: Bool, on swapchain: ScanoutSwapchain
     ) -> ClientColor {
@@ -518,8 +534,7 @@ internal import VulkanC
         else { return .clientBuffer }
         guard
             case .shown(let clientColor) = clientColor(
-                cover.clientSurfaceID,
-                isFloat: client.framebuffer.format == DrmFourcc.abgr16161616f, on: swapchain)
+                cover.clientSurfaceID, format: client.framebuffer.format, on: swapchain)
         else { return .clientColor }
         var coverColor: DrmPlaneColorSolution?
         if let area = cover.area {
@@ -635,7 +650,7 @@ internal import VulkanC
         swapchain[keyPath: plane].buffers[buffer] = (pipeline, solution)
         logScanout(
             "output \(swapchain.outputID): "
-                + (solution.map { "pipeline \($0.pipeline) converts \(color)" }
+                + (solution.map { "pipeline \($0.pipeline ?? 0) converts \(color)" }
                     ?? (conversion == nil
                         ? "no plane takes \(color): it leaves the display's range"
                         : "no pipeline of \(planes.pipelines.map(\.name)) converts \(color)"))

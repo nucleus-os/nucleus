@@ -1,4 +1,6 @@
 import CompositorDisplayPlanning
+internal import DmaBufLayout
+import NucleusGraphics
 import Testing
 
 @testable import CompositorRendererLinux
@@ -26,6 +28,48 @@ import Testing
         #expect(DisplayDriverPolicy(driver: "nvidia-drm").converts(on: withCurve))
         #expect(!DisplayDriverPolicy(driver: nil).converts(on: planes))
         #expect(DisplayDriverPolicy(driver: "vkms").converts(on: planes))
+    }
+
+    /// NVIDIA's planes ignore the properties, so they decode only with the
+    /// matrix of a pipeline that converts.
+    @Test func videoIsDecodedByWhatTheDriverHonors() throws {
+        let properties = try #require(
+            DrmDecodingProperties(plane: [
+                DrmPropertyEntry(
+                    id: 7, value: 0, name: "COLOR_ENCODING",
+                    enums: [
+                        DrmEnumValue(name: "ITU-R BT.601 YCbCr", value: 0),
+                        DrmEnumValue(name: "ITU-R BT.709 YCbCr", value: 1),
+                    ]),
+                DrmPropertyEntry(
+                    id: 8, value: 0, name: "COLOR_RANGE",
+                    enums: [
+                        DrmEnumValue(name: "YCbCr limited range", value: 0),
+                        DrmEnumValue(name: "YCbCr full range", value: 1),
+                    ]),
+            ]))
+        #expect(
+            properties.setting(for: YCbCrEncoding(matrix: .bt709, range: .full))
+                == .init(encodingProperty: 7, encoding: 1, rangeProperty: 8, range: 1))
+        #expect(properties.setting(for: YCbCrEncoding(matrix: .bt2020)) == nil)
+
+        let matrix = DrmColorop(id: 1, kind: .matrix(dataProperty: 2), bypassProperty: 3)
+        let lut = DrmColorop(id: 4, kind: .lut(dataProperty: 5, size: 1024), bypassProperty: 6)
+        func pipelines(_ colorops: [DrmColorop]) -> DrmPlaneColorPipelines {
+            DrmPlaneColorPipelines(
+                property: 1, bypassValue: 0,
+                pipelines: [
+                    DrmColorPipeline(value: 1, name: "NVIDIA Lite", colorops: colorops)
+                ], hasOutputCurve: true)
+        }
+        let nvidia = DisplayDriverPolicy(driver: "nvidia-drm")
+        #expect(nvidia.decoding(properties, through: pipelines([matrix, lut])) == .pipeline)
+        #expect(nvidia.decoding(properties, through: pipelines([lut, matrix])) == nil)
+        #expect(nvidia.decoding(properties, through: nil) == nil)
+        let other = DisplayDriverPolicy(driver: "vkms")
+        #expect(other.decoding(properties, through: nil) == .properties(properties))
+        #expect(other.decoding(nil, through: pipelines([matrix, lut])) == nil)
+        #expect(DisplayDriverPolicy(driver: nil).decoding(properties, through: nil) == nil)
     }
 
     static func candidate() -> FullscreenCandidate {
@@ -172,8 +216,16 @@ import Testing
                 candidate: Self.candidate(), surface: abgr10,
                 primaryPlaneFormats: Self.planeFormats()) == .blocked(.modifierUnsupported),
             "opaque-twin-needs-plane-support")
+        // Video goes to the plane in its own format.
+        var video = Self.surface()
+        video.dmabuf?.format = DrmFourcc.nv12
+        #expect(
+            evaluateDirectScanout(
+                candidate: Self.candidate(), surface: video,
+                primaryPlaneFormats: Self.planeFormats()) == .blocked(.modifierUnsupported),
+            "video-needs-plane-support")
         var unknown = argb
-        unknown.dmabuf?.format = drmFormatNV12ForTest
+        unknown.dmabuf?.format = drmFormatYUYVForTest
         #expect(
             evaluateDirectScanout(
                 candidate: Self.candidate(), surface: unknown,
@@ -192,5 +244,5 @@ import Testing
     }
 }
 
-/// NV12 ('N','V','1','2'): a format with no alpha-free RGB twin.
-private let drmFormatNV12ForTest: UInt32 = 0x3231_564E
+/// YUYV ('Y','U','Y','V'): a format no client buffer has.
+private let drmFormatYUYVForTest: UInt32 = 0x5659_5559

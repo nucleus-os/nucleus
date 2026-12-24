@@ -162,8 +162,12 @@ struct DrmPlaneColorSolution: Sendable, Hashable {
         case multiplier(property: UInt32, value: Double)
     }
 
-    var pipeline: UInt64
+    /// Nil bypasses the plane's pipelines.
+    var pipeline: UInt64?
     var settings: [Setting]
+    /// What the plane decodes a YCbCr buffer by before the pipeline; nil
+    /// where the buffer is not, or the pipeline decodes it.
+    var decoding: DrmDecodingProperties.Setting? = nil
     /// What the CRTC encodes the plane's linear light with; nil where the
     /// plane encodes it.
     var outputCurve: NvidiaOutputCurve? = nil
@@ -598,13 +602,14 @@ final class DrmPlaneColorBlobs {
 }
 
 extension DrmPlaneColorPipelines {
-    /// Program `plane` with `solution`, or bypass its pipelines when nil.
+    /// Program `plane` with `solution`, or bypass its pipelines when it is nil
+    /// or selects none. What decodes the buffer before them is not theirs.
     /// Returns false when a blob could not be made.
     func add(
         _ solution: DrmPlaneColorSolution?, blobs: DrmPlaneColorBlobs, plane: UInt32,
         into builder: inout AtomicRequestBuilder
     ) -> Bool {
-        guard let solution else {
+        guard let solution, let pipeline = solution.pipeline else {
             builder.add(
                 objectId: plane, propertyId: property, value: bypassValue,
                 label: "plane.COLOR_PIPELINE")
@@ -612,7 +617,7 @@ extension DrmPlaneColorPipelines {
         }
         guard let made = blobs.blobs(for: solution) else { return false }
         builder.add(
-            objectId: plane, propertyId: property, value: solution.pipeline,
+            objectId: plane, propertyId: property, value: pipeline,
             label: "plane.COLOR_PIPELINE")
         for setting in solution.settings {
             if setting.bypassProperty != 0 {

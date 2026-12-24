@@ -225,6 +225,8 @@ private final class CoveredBuffer {
                 formats: collectPlaneFormats(fd: fd, planeId: drm.planeId),
                 colorPipelines: colorPipelines,
                 linkBitsPerComponent: drm.props.linkBitsPerComponent,
+                decoding: driverPolicy.decoding(
+                    drm.props.planeDecoding, through: colorPipelines),
                 overlay: drm.overlayPlane.map {
                     .init(
                         formats: collectPlaneFormats(fd: fd, planeId: $0.planeId),

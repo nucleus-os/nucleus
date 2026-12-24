@@ -347,6 +347,73 @@ extension SessionTests {
             #expect(left.isEmpty, "the next desktop inherits \(left)")
         }
 
+        /// A plane decodes a client's video into the colors it stands for: the
+        /// display gets for one sample what it gets for the same color in
+        /// R'G'B', whatever matrix, range and depth the client declares, and
+        /// something else for the color a step away. Every picture is one
+        /// color, all of them about as dark, and each decodes to whole 10-bit
+        /// codes, so nothing rounds differently.
+        @Test func videoReachesTheScreenInItsColors() async throws {
+            let configuration =
+                #"{"outputs": ["#
+                + Self.connectedConnectors().map { #"{"name": "\#($0)", "scale": 1}"# }
+                .joined(separator: ", ") + "]}"
+            try await TestSession.run(configuration: configuration) { session in
+                try await session.awaitMilestone("shellReady")
+                let output = try #require(try session.outputs().first(where: \.enabled))
+                let window = try VideoWindow(
+                    session, card: "/dev/dri/" + Self.card(of: output.name),
+                    width: Int(output.width), height: Int(output.height))
+                /// What the display gets once the picture just shown is there.
+                @MainActor func picture() async throws -> UInt32 {
+                    try window.answer()
+                    try await Task.sleep(for: .milliseconds(150))
+                    for _ in 0..<5 {
+                        if let checksum = try Self.checksum(of: output.name) {
+                            return checksum
+                        }
+                    }
+                    throw TestSessionFailure("\(output.name) tells no checksum")
+                }
+                try window.show(SIMD3(200, 210, 230))
+                _ = try await session.awaitWindow { $0.title == VideoWindow.title }
+                // It fills the screen with the frame that answers it.
+                try window.answer()
+                try window.show(SIMD3(200, 210, 230))
+                _ = try await session.awaitWindow {
+                    $0.title == VideoWindow.title && $0.fullscreen && !$0.animating
+                }
+                // The picture it came to rest with was composed on the way.
+                try window.show(SIMD3(200, 210, 230))
+                try #require(
+                    try await Self.directScanout(session, output.id),
+                    "\(output.name) composed RGB: \(Self.scanoutLines(session.log))")
+                var wrong: [String] = []
+                for (index, encoding) in VideoEncoding.all.enumerated() {
+                    let muted = [SIMD3(180, 220, 260), SIMD3(250, 205, 190)][index % 2]
+                    let (sample, color) = encoding.sample(near: muted)
+                    try window.show(color)
+                    let expected = try await picture()
+                    try window.show(sample, as: encoding)
+                    let shown = try await picture()
+                    let direct = try #require(
+                        try session.frames().first { $0.output == output.id }
+                    ).directScanout
+                    try window.show(color &+ SIMD3(0, 4, 0))
+                    let apart = try await picture()
+                    TestSession.report(
+                        "\(encoding) \(sample) as \(color): direct \(direct), "
+                            + "shown \(shown), R'G'B' \(expected), a step away \(apart)")
+                    if !direct || shown != expected || apart == expected {
+                        wrong.append("\(encoding)")
+                    }
+                }
+                #expect(wrong.isEmpty, "\(wrong): \(Self.scanoutLines(session.log))")
+            }
+            let left = try Self.colorLeftOnTheDisplays()
+            #expect(left.isEmpty, "the next desktop inherits \(left)")
+        }
+
         /// Under night light a fullscreen kitty still scans out directly: the
         /// primary plane's color pipeline warms it. Each connected display is
         /// characterized by an sRGB profile with gamma 2.2, so night light is
@@ -468,14 +535,21 @@ extension SessionTests {
             }
         }
 
-        /// The display controller's checksum of the picture it sends to
-        /// connector `name`. Only NVIDIA's driver tells one; nil elsewhere.
-        private static func checksum(of name: String) throws -> UInt32? {
+        /// The display device of connector `name`.
+        private static func card(of name: String) throws -> String {
             let entries = try FileManager.default.contentsOfDirectory(atPath: "/sys/class/drm")
             let entry = try #require(
                 entries.first { $0.hasPrefix("card") && $0.hasSuffix("-\(name)") })
-            let fd = unsafe open(
-                "/dev/dri/" + entry.split(separator: "-")[0], O_RDONLY | O_CLOEXEC)
+            return String(entry.split(separator: "-")[0])
+        }
+
+        /// The display controller's checksum of the picture it blends for
+        /// connector `name`, before its dithering makes each frame differ.
+        /// Only NVIDIA's driver tells one; nil elsewhere.
+        private static func checksum(of name: String) throws -> UInt32? {
+            let card = try card(of: name)
+            let entry = "\(card)-\(name)"
+            let fd = unsafe open("/dev/dri/" + card, O_RDONLY | O_CLOEXEC)
             try #require(fd >= 0)
             defer { close(fd) }
             let connector = try #require(
@@ -490,8 +564,7 @@ extension SessionTests {
                 drmModeGetEncoder(fd, state.pointee.encoder_id))
             defer { unsafe drmModeFreeEncoder(encoder) }
             // DRM_IOCTL_NVIDIA_GET_CRTC_CRC32_V2: the pipeline's number, then
-            // a checksum and whether it is one for the blended planes, the
-            // raster and the link.
+            // a checksum and whether it is one for the blended planes first.
             let request = UInt(3 << 30 | 28 << 16 | 0x64 << 8 | 0x4c)
             var words = [UInt32](repeating: 0, count: 7)
             words[0] = unsafe encoder.pointee.crtc_id
