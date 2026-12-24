@@ -2,7 +2,10 @@
 
 Status: active. Discovery and CLI overrides are implemented. Local
 archive builds passed on Linux, Windows via Proton, Web and Android.
-Hosted main, PR and sample qualification remain open.
+[PR 12](https://github.com/nucleus-os/nucleus/actions/runs/51681488200)
+qualified Linux, Windows and Web. The CLI built Linux and refused failed
+Android, and reopened the tested merge after branch deletion. Hosted main
+and sample qualification remain open.
 
 ## Goal
 
@@ -155,7 +158,12 @@ No candidate bytes enter the published version cache.
 
 ## Phase 3 — Keep application pins intact on desktop
 
-Implement the Phase 1 Linux prototype in the CLI. Reuse
+Linux and macOS passed the exact-pin fixture. The offline range fixture
+ran a tagged dependency, two local candidates exposing a new API and the
+original tag again. It checked the linked values and unrelated pin and
+compared the original lockfile byte for byte.
+
+Use the Phase 1 Linux prototype in the CLI. Reuse
 [SDK staging](../../collider/internal/sdkrepo/stage.go)
 and the native launch paths. The joined fixture selects a synthetic version
 in a disposable consumer. A real application can require an exact release.
