@@ -578,7 +578,11 @@ func elapsedNanoseconds(
         // into, which can be more than the last frame lacks.
         var composition = frame.composition
         var repair: Region?
-        if frame.isDirect {
+        if frame.cover != nil {
+            // Neither image is asked for anything it held, and neither holds
+            // a whole frame afterwards.
+            repair = finalPassTarget?.beginCover(damage.presented) ?? damage.presented
+        } else if frame.isDirect {
             guard beginDirect(frame) else {
                 discardRecording()
                 return nil
@@ -607,7 +611,7 @@ func elapsedNanoseconds(
                     width: Int32(target.pixelSize.width),
                     height: Int32(target.pixelSize.height),
                     range: frame.compositionRange),
-                damage.full || !kept.needsFullRedraw
+                damage.full || frame.cover != nil || !kept.needsFullRedraw
             else {
                 discardRecording()
                 return nil
@@ -662,7 +666,7 @@ func elapsedNanoseconds(
         // through the output's final pass when it has one.
         phaseStart = clock.now
         let presented: Bool
-        if !frame.isDirect {
+        if !frame.isDirect, frame.cover == nil {
             repair = finalPassTarget?.begin(
                 pipeline: frame.colorPipeline,
                 damage: damage.full ? nil : damage.presented)

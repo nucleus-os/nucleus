@@ -26,14 +26,17 @@ final class DisplayBinding {
         let commit: FrameCommit
         let answer: (ScanoutAnswer) -> Void
 
-        /// Signals once the frame is drawn; nil where nothing says.
-        var fence: SyncFile? {
-            switch offer.image {
-            case .composed(_, let fence): fence
-            case .client(let client, _): client.acquireFence
-            }
+        /// Signal once every image of the frame is drawn.
+        var fences: [SyncFile] {
+            let image: SyncFile? =
+                switch offer.image {
+                case .composed(_, let fence): fence
+                case .client(let client, _): client.acquireFence
+                }
+            return [image, offer.cover?.fence].compactMap(\.self)
         }
-        var isDrawn: Bool { fence?.hasSignaled ?? true }
+        /// Those that have yet to.
+        var undrawn: [SyncFile] { fences.filter { !$0.hasSignaled } }
     }
 
     let outputID: UInt64
@@ -89,6 +92,17 @@ final class DisplayBinding {
     /// Answer the flipped capture if the controller wrote it by now.
     func finishWrittenCapture() {
         if writtenCapture?.finishIfWritten() == true { writtenCapture = nil }
+    }
+}
+
+/// What the planes of one output scan out together. They let go of it together.
+private final class CoveredBuffer {
+    private let client: AnyObject
+    private let cover: ScanoutOffer.Cover
+
+    init(under cover: ScanoutOffer.Cover, client: AnyObject) {
+        self.client = client
+        self.cover = cover
     }
 }
 
@@ -167,6 +181,7 @@ final class DisplayBinding {
                 crtcId: assignment.crtcID.rawValue,
                 planeId: assignment.primaryPlaneID.rawValue,
                 cursorPlaneId: cursorPlaneID,
+                overlayPlaneId: assignment.overlayPlaneID?.rawValue ?? 0,
                 modeBlobId: modeBlobID,
                 width: UInt32(mode.hdisplay),
                 height: UInt32(mode.vdisplay),
@@ -200,20 +215,27 @@ final class DisplayBinding {
             outputID: outputID, generation: generation, drm: drm, cursorPlane: cursorPlane,
             refreshNs: mode.vblankPeriodNs)
         let color = attachment.color
-        let colorPipelines = drm.colorPipelines.flatMap {
-            driverPolicy.converts(on: $0) ? $0 : nil
+        func converting(_ pipelines: DrmPlaneColorPipelines?) -> DrmPlaneColorPipelines? {
+            pipelines.flatMap { driverPolicy.converts(on: $0) ? $0 : nil }
         }
+        let colorPipelines = converting(drm.colorPipelines)
         return PreparedBinding(
             outputID: outputID, generation: generation, width: drm.width, height: drm.height,
             planes: DisplayPlaneFacts(
                 formats: collectPlaneFormats(fd: fd, planeId: drm.planeId),
                 colorPipelines: colorPipelines,
-                linkBitsPerComponent: drm.props.linkBitsPerComponent),
+                linkBitsPerComponent: drm.props.linkBitsPerComponent,
+                overlay: drm.overlayPlane.map {
+                    .init(
+                        formats: collectPlaneFormats(fd: fd, planeId: $0.planeId),
+                        colorPipelines: converting($0.colorPipelines))
+                }),
             cursorPlane: cursorPlane == nil ? nil : cursorPlaneSize,
             vrrCapable: drm.vrr.capable, writesBack: drm.writeback != nil,
             linkLimit: drm.props.connMaxBpc != 0 ? drm.props.linkBitsPerComponent : nil,
             description: "connector \(drm.connectorId): attached \(drm.width)x\(drm.height) "
                 + "crtc=\(drm.crtcId) primary_plane=\(drm.planeId) "
+                + "overlay_plane=\(drm.overlayPlane?.planeId ?? 0) "
                 + "explicit_render_fence=\(drm.supportsInFence) "
                 + "link_bpc=\(drm.props.linkBitsPerComponent) "
                 + (color.hdr != nil
@@ -452,7 +474,8 @@ final class DisplayBinding {
         }
         precondition(binding.waiting == nil, "an output takes one frame at a time")
         let waiting = DisplayBinding.WaitingFrame(offer: offer, commit: commit, answer: answer)
-        if let fence = waiting.fence, !fence.hasSignaled,
+        let undrawn = waiting.undrawn
+        if !undrawn.isEmpty,
             let deadline = PlaneCursor.presentationNs(
                 nowNs: rendererMonotonicNowNs(),
                 lastFlipNs: binding.vblanks.lastNs,
@@ -460,7 +483,9 @@ final class DisplayBinding {
         {
             // A commit would have the kernel give the fence the vblank it
             // aims at. The display waits for the fence itself instead.
-            DmaBufSync.setDeadline(syncFile: fence.fileDescriptor, deadline)
+            for fence in undrawn {
+                DmaBufSync.setDeadline(syncFile: fence.fileDescriptor, deadline)
+            }
         }
         binding.waiting = waiting
     }
@@ -478,7 +503,7 @@ final class DisplayBinding {
     /// for a flip, a fence or the desktop.
     private func present(_ binding: DisplayBinding, nowNs: UInt64) -> UInt64? {
         guard !binding.drm.pageFlipPending else { return nil }
-        if let waiting = binding.waiting, waiting.isDrawn {
+        if let waiting = binding.waiting, waiting.undrawn.isEmpty {
             binding.waiting = nil
             let answer = commit(waiting.offer, as: waiting.commit)
             waiting.answer(answer)
@@ -523,7 +548,7 @@ final class DisplayBinding {
             if !offer.isClientBuffer { noteCaptureCommitted(binding, accepted: false) }
             return refused("authorization")
         }
-        let buffer: AnyObject
+        var buffer: AnyObject
         let framebufferID: UInt32
         let fence: SyncFile?
         switch offer.image {
@@ -537,6 +562,7 @@ final class DisplayBinding {
             fence = client.acquireFence
             guard framebufferID != 0 else { return refused("framebuffer-unavailable") }
         }
+        if let cover = offer.cover { buffer = CoveredBuffer(under: cover, client: buffer) }
         let cursorPlan = binding.cursor.plan(for: commit.cursor)
         guard !binding.cursor.refuses(cursorPlan) else {
             return refused("cursor-plane", cursor: cursorPlan)
@@ -553,7 +579,8 @@ final class DisplayBinding {
             // A converted fullscreen client composes through the final pass,
             // and the display still follows its cadence.
             requestedVrr: binding.drm.requestedVrr(
-                clientFillsOutput: offer.isClientBuffer || commit.clientFillsOutput),
+                clientFillsOutput: offer.isClientBuffer
+                    ? commit.clientSpansOutput : commit.clientFillsOutput),
             modeset: needsModeset,
             // The plane takes the cursor from the image in the same commit.
             requiresTest: offer.isClientBuffer
@@ -565,7 +592,12 @@ final class DisplayBinding {
                     framebufferID: $0.framebuffer.id,
                     outFencePointer: UInt64(UInt(bitPattern: unsafe $0.outFence)))
             },
-            planeColor: offer.planeColor)
+            planeColor: offer.planeColor,
+            overlay: offer.cover.map {
+                .init(
+                    framebufferID: $0.buffer.buffer.fbId, inFenceFD: $0.fence.fileDescriptor,
+                    area: $0.area, planeColor: $0.planeColor)
+            })
         if offer.isClientBuffer {
             guard result == 0 else {
                 return refused("promotion-\(binding.drm.lastAttempt)-rejected")
@@ -761,8 +793,12 @@ extension DRMDisplayDevice: ThreadResident {
             // undrawn. Its fence may have signaled since, so it is not asked
             // again: a signaled fence ends the sleep at once. A pending flip
             // ends it anyway.
-            if !binding.drm.pageFlipPending, let fence = binding.waiting?.fence {
-                wait.descriptors.append(fence.fileDescriptor)
+            if !binding.drm.pageFlipPending, let waiting = binding.waiting {
+                // One that signaled would end every sleep while another has
+                // yet to.
+                let undrawn = waiting.undrawn
+                if undrawn.isEmpty { wait.timeoutNs = 0 }
+                wait.descriptors += undrawn.map(\.fileDescriptor)
             }
         }
         if !isLost { wait.descriptors.append(fd) }

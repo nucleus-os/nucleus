@@ -232,6 +232,8 @@ struct ScanoutBufferColor: Hashable {
         default: 8
         }
     }
+    /// Whether the overlay plane shows its buffers as the primary plane does.
+    let overlayShowsBuffers: Bool
     let queueFamily: UInt32
     let width: Int32
     let height: Int32
@@ -245,14 +247,27 @@ struct ScanoutBufferColor: Hashable {
     /// Every buffer is taken, and a write the GPU finishes returns one.
     var waitingForSlot = false
 
-    /// What the primary plane converts each kind of buffer with, and the output
-    /// color pipeline it was solved for.
-    var planeColors:
-        [ScanoutBufferColor: (pipeline: OutputColorPipeline, solution: DrmPlaneColorSolution?)] =
-            [:]
-    /// What the primary plane shows the display's own signal through where
-    /// the output has a curve, and the output color pipeline it was solved for.
-    var signalColor: (pipeline: OutputColorPipeline, solution: DrmPlaneColorSolution?)?
+    /// What one plane converts buffers with, and the output color pipeline
+    /// each conversion was solved for.
+    struct PlaneColors {
+        typealias Solved = (pipeline: OutputColorPipeline, solution: DrmPlaneColorSolution?)
+        var buffers: [ScanoutBufferColor: Solved] = [:]
+        /// What it shows the display's own signal through where the output
+        /// has a curve.
+        var signal: Solved?
+    }
+    var primaryColors = PlaneColors()
+    var overlayColors = PlaneColors()
+    /// The client whose buffer the next frame shows, under what covers it.
+    struct Covering {
+        let client: ClientScanoutBuffer
+        let clientColor: DrmPlaneColorSolution?
+        /// What the overlay plane shows the composition through.
+        let coverColor: DrmPlaneColorSolution?
+    }
+    var covering: Covering?
+    /// What the display shows over a client's buffer.
+    var shownCover: ScanoutOffer.Cover?
     /// What the primary plane shows the composition being drawn through:
     /// where it takes the final pass's place, that conversion.
     var compositionColor: DrmPlaneColorSolution?
@@ -271,6 +286,13 @@ struct ScanoutBufferColor: Hashable {
         self.planes = planes
         self.slots = OutputBufferPool(slots.map(\.slot))
         drawings = slots
+        overlayShowsBuffers =
+            planes.overlay.map { overlay in
+                slots.allSatisfy {
+                    overlay.formats.supportsFormatModifier(
+                        $0.slot.buffer.drmFormat, $0.slot.modifier)
+                }
+            } ?? false
         self.format = format
         self.queueFamily = queueFamily
         self.width = width

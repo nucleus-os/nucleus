@@ -333,7 +333,12 @@ struct PlanCounters: Equatable, Sendable {
 /// each appearance in traversal order, including added or removed views.
 package struct LayerAppearance: Hashable, Sendable {
     package let layer: UInt64
-    package var index: Int = 0
+    package var index: Int
+
+    package init(layer: UInt64, index: Int = 0) {
+        self.layer = layer
+        self.index = index
+    }
 }
 
 /// What one appearance of a layer drew: the record a later frame compares its

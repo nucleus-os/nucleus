@@ -426,6 +426,12 @@ extension RenderCore {
             return
         }
         let direct = directFrames[outputID]
+        if direct?.cover != nil {
+            // No one image holds what the output shows. A frame with copies
+            // to serve is composed whole.
+            restoreFrameCopies(copies, outputID: outputID)
+            return
+        }
         let image: nucleus.skia.Image?
         if let direct {
             unsafe image = direct.source == nil ? nil : direct.image

@@ -2,6 +2,7 @@ internal import CompositorDisplayPlanning
 internal import FramePlanning
 internal import NucleusGraphics
 internal import NucleusRendering
+internal import RenderModel
 internal import Renderer
 
 // Everything that passes between the threads of DRM presentation. The
@@ -20,6 +21,15 @@ struct DisplayPlaneFacts: Sendable {
     let colorPipelines: DrmPlaneColorPipelines?
     /// The bits per component its link carries.
     let linkBitsPerComponent: Int
+    /// Nil where nothing can lie over the primary plane but the cursor.
+    var overlay: Overlay? = nil
+
+    /// What the plane over the primary one can show.
+    struct Overlay: Sendable {
+        let formats: FormatSet
+        /// See `DisplayPlaneFacts.colorPipelines`.
+        let colorPipelines: DrmPlaneColorPipelines?
+    }
 }
 
 /// A new binding of an output to make.
@@ -132,6 +142,17 @@ struct ScanoutOffer: Sendable {
         case client(ClientScanoutBuffer, clientSurfaceID: UInt64)
     }
 
+    /// What lies over a client's buffer: the part of an output buffer that
+    /// holds the finished picture there.
+    struct Cover: Sendable {
+        let buffer: OutputBufferPool<ScanoutSlot>.Reservation
+        /// Signals once `area` of it is drawn.
+        let fence: SyncFile
+        let area: RegionRect
+        /// What the overlay plane converts it with; nil shows it as it is.
+        let planeColor: DrmPlaneColorSolution?
+    }
+
     let frame: FrameOffer
     /// The binding the frame is for. No other shows it.
     let generation: UInt64
@@ -140,6 +161,8 @@ struct ScanoutOffer: Sendable {
     let image: Image
     /// What the primary plane converts the image with; nil shows it as it is.
     let planeColor: DrmPlaneColorSolution?
+    /// What covers part of a client's buffer; nil where nothing does.
+    var cover: Cover? = nil
     /// What the image shows of each client.
     let contributions: [FrameContribution]
 
@@ -189,6 +212,8 @@ struct FrameCommit: Sendable {
     /// One client's window fills the output, whose cadence variable refresh
     /// follows.
     let clientFillsOutput: Bool
+    /// One client's window fills the output, whatever lies over it.
+    let clientSpansOutput: Bool
 }
 
 /// The display's answer to an offer.

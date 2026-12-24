@@ -107,7 +107,10 @@ import Testing
                     try await presenter.onDisplay { device in
                         try prepare(device)
                         device.show(
-                            offer, as: FrameCommit(cursor: .hidden, clientFillsOutput: false)
+                            offer,
+                            as: FrameCommit(
+                                cursor: .hidden, clientFillsOutput: false,
+                                clientSpansOutput: false)
                         ) { continuation.resume(returning: $0) }
                     }
                 } catch {
@@ -1010,44 +1013,76 @@ import Testing
             PlaneColorConversion(from: .sRGB, to: nightLight), "night light takes no plane")
         let solution = try requireValue(
             DrmColorSolver.solve(conversion, on: pipelines), "no pipeline takes night light")
-        var written: WritebackFrame??
-        let answer = OwedAnswer<WritebackFrame?>(answers, unanswered: nil) { written = .some($0) }
+        let overlaySolution = try await presenter.onDisplay {
+            let overlay = try requireValue(
+                $0.bindings[id]?.drm.overlayPlane, "vkms's default device has no overlay plane")
+            return try requireValue(
+                overlay.colorPipelines.flatMap { DrmColorSolver.solve(conversion, on: $0) },
+                "no overlay pipeline takes night light")
+        }
+        let unconverted = try requireValue(plain, "no plain frame")
+        // Part of every color, at no edge of one.
+        let area = RegionRect(
+            x: Int32(width / 9), y: Int32(height / 8), width: Int32(width * 7 / 9),
+            height: Int32(height / 4))
         let slot = try await presenter.onRenderer {
             try requireValue(
                 $0.swapchains[id]?.slots.reserve(), "no retired frame for conversion")
         }
-        let result = try await presenter.onDisplay { device in
-            let binding = try requireValue(device.bindings[id], "the output did not bind")
-            let capture = try requireValue(
-                WritebackCapture.make(
-                    id: 0, gbm: device.gbm, width: binding.drm.width, height: binding.drm.height,
-                    answer: answer), "no writeback buffer")
-            let result = binding.drm.commitScanout(
-                retaining: slot, fbId: slot.buffer.fbId, requestedVrr: false, modeset: false,
-                writeback: DrmAtomicOutputState.WritebackRequest(
-                    framebufferID: capture.framebuffer.id,
-                    outFencePointer: UInt64(UInt(bitPattern: unsafe capture.outFence))),
-                planeColor: solution)
-            if result == 0 { binding.committedCapture = capture }
-            return result
-        }
-        try requireTrue(result == 0, "the kernel refused the pipeline: \(result)")
-        serve { written != nil }
-        let converted = try requireValue(written ?? nil, "the converted frame was not written back")
-        let unconverted = try requireValue(plain, "no plain frame")
 
-        for (index, _) in colors.enumerated() {
-            let x = UInt32((Float(index) + 0.5) * width / 3)
-            let y = UInt32(height / 2)
-            let source = Self.channels(unconverted.rgb(x: x, y: y))
-            let expected = conversion.composed(
-                SIMD3(Double(source[0]), Double(source[1]), Double(source[2])) / 255)
-            let sent = Self.channels(converted.rgb(x: x, y: y))
-            let want = [expected.x, expected.y, expected.z].map { Int(($0 * 255).rounded()) }
-            #expect(
-                zip(sent, want).allSatisfy { abs($0 - $1) <= 1 },
-                "the plane sent \(sent) for \(source), the final pass \(want)")
+        /// Commit the frame again, and check which of two rows of it, the
+        /// first of them in `area`, the display converts.
+        func check(
+            _ planeColor: DrmPlaneColorSolution?, overlay: Bool, converts: (Bool, Bool)
+        ) async throws {
+            var written: WritebackFrame??
+            let answer = OwedAnswer<WritebackFrame?>(answers, unanswered: nil) {
+                written = .some($0)
+            }
+            let result = try await presenter.onDisplay { device in
+                let binding = try requireValue(device.bindings[id], "the output did not bind")
+                let capture = try requireValue(
+                    WritebackCapture.make(
+                        id: 0, gbm: device.gbm, width: binding.drm.width,
+                        height: binding.drm.height, answer: answer), "no writeback buffer")
+                let result = binding.drm.commitScanout(
+                    retaining: slot, fbId: slot.buffer.fbId, requestedVrr: false, modeset: false,
+                    writeback: DrmAtomicOutputState.WritebackRequest(
+                        framebufferID: capture.framebuffer.id,
+                        outFencePointer: UInt64(UInt(bitPattern: unsafe capture.outFence))),
+                    planeColor: planeColor,
+                    overlay: overlay
+                        ? .init(
+                            framebufferID: slot.buffer.fbId, area: area,
+                            planeColor: overlaySolution) : nil)
+                if result == 0 { binding.committedCapture = capture }
+                return result
+            }
+            try requireTrue(result == 0, "the kernel refused the commit: \(result)")
+            serve { written != nil }
+            let shown = try requireValue(written ?? nil, "the frame was not written back")
+            for (y, isConverted) in [
+                (UInt32(height / 4), converts.0), (UInt32(height * 3 / 4), converts.1),
+            ] {
+                for index in colors.indices {
+                    let x = UInt32((Float(index) + 0.5) * width / 3)
+                    let source = Self.channels(unconverted.rgb(x: x, y: y))
+                    let composed = conversion.composed(
+                        SIMD3(Double(source[0]), Double(source[1]), Double(source[2])) / 255)
+                    let want =
+                        isConverted
+                        ? [composed.x, composed.y, composed.z].map { Int(($0 * 255).rounded()) }
+                        : source
+                    let sent = Self.channels(shown.rgb(x: x, y: y))
+                    #expect(
+                        zip(sent, want).allSatisfy { abs($0 - $1) <= 1 },
+                        "row \(y) shows \(sent) for \(source), not \(want)")
+                }
+            }
         }
+        // The overlay covers its own area alone, and goes with the next frame.
+        try await check(nil, overlay: true, converts: (true, false))
+        try await check(solution, overlay: false, converts: (true, true))
 
         // The kernel keeps the pipeline until something clears it.
         let (held, kept) = try await presenter.onDisplay { device in

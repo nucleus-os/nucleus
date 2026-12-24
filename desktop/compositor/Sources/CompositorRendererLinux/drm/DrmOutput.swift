@@ -56,6 +56,9 @@ enum DrmAtomicOutputState: Sendable, Equatable {
         /// What the primary plane's color pipeline converts the framebuffer
         /// with; nil bypasses it.
         var planeColor: DrmPlaneColorSolution? = nil
+        /// What the overlay plane shows over the framebuffer; nil turns it
+        /// off.
+        var overlay: DrmOverlayPlane.State? = nil
     }
 
     struct WritebackRequest: Sendable, Equatable {
@@ -137,6 +140,9 @@ final class DrmOutput {
     /// The blobs the current plane-color solution commits with, destroyed
     /// before the device closes.
     private var planeColorBlobs: DrmPlaneColorBlobs?
+    /// Nil where the output has no overlay plane.
+    let overlayPlane: DrmOverlayPlane?
+    private var overlayColorBlobs: DrmPlaneColorBlobs?
 
     var vrr: VrrState
     var recovery = RecoveryState()
@@ -179,6 +185,7 @@ final class DrmOutput {
         props: AtomicProps,
         cursorProps: CursorPlaneProps = CursorPlaneProps(),
         colorPipelines: DrmPlaneColorPipelines? = nil,
+        overlayPlane: DrmOverlayPlane? = nil,
         writeback: WritebackConnector? = nil,
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
@@ -198,6 +205,7 @@ final class DrmOutput {
         self.props = props
         self.cursorProps = cursorProps
         self.colorPipelines = colorPipelines
+        self.overlayPlane = overlayPlane
         self.vrr = VrrState(capable: vrrCapable, adaptiveSync: adaptiveSync)
         self.flipToken = DrmPageFlipToken(onFlip: onPageFlip)
     }
@@ -210,6 +218,7 @@ final class DrmOutput {
         // double-free.
         if modeBlobId != 0 { _ = drmModeDestroyPropertyBlob(deviceFd, modeBlobId) }
         planeColorBlobs?.release()
+        overlayColorBlobs?.release()
         if hdrMetadataBlobId != 0 {
             _ = drmModeDestroyPropertyBlob(deviceFd, hdrMetadataBlobId)
         }
@@ -223,6 +232,7 @@ final class DrmOutput {
         crtcId: UInt32,
         planeId: UInt32,
         cursorPlaneId: UInt32,
+        overlayPlaneId: UInt32 = 0,
         modeBlobId: UInt32,
         width: UInt32,
         height: UInt32,
@@ -244,17 +254,31 @@ final class DrmOutput {
             cursorPlaneId != 0
             ? CursorPlaneProps.discover(fd: device.fileDescriptor, planeId: cursorPlaneId)
             : CursorPlaneProps()
+        func pipelines(_ plane: UInt32) -> DrmPlaneColorPipelines? {
+            guard
+                var planes = DrmColorPipelineDiscovery.discover(
+                    fd: device.fileDescriptor, planeId: plane)
+            else { return nil }
+            planes.hasOutputCurve = props.crtcOutputCurve != nil
+            return planes
+        }
+        func entries(_ plane: UInt32) -> [DrmPropertyEntry] {
+            plane == 0
+                ? []
+                : DrmProperties.enumerate(
+                    fd: device.fileDescriptor, objectId: plane, kind: .plane)
+        }
         return DrmOutput(
             device: device, connectorId: connectorId, crtcId: crtcId, planeId: planeId,
             cursorPlaneId: cursorPlaneId, modeBlobId: modeBlobId, width: width, height: height,
             props: props, cursorProps: cursor,
-            colorPipelines: DrmColorPipelineDiscovery.discover(
-                fd: device.fileDescriptor, planeId: planeId
-            ).map {
-                var planes = $0
-                planes.hasOutputCurve = props.crtcOutputCurve != nil
-                return planes
-            },
+            colorPipelines: pipelines(planeId),
+            overlayPlane: overlayPlaneId == 0
+                ? nil
+                : DrmOverlayPlane.make(
+                    planeId: overlayPlaneId, plane: entries(overlayPlaneId),
+                    primary: entries(planeId), cursor: entries(cursorPlaneId),
+                    colorPipelines: pipelines(overlayPlaneId)),
             writeback: WritebackConnector.find(fd: device.fileDescriptor, crtcId: crtcId),
             vrrCapable: vrrCapable,
             adaptiveSync: adaptiveSync,
@@ -378,6 +402,7 @@ final class DrmOutput {
                 _ = colorPipelines.add(
                     nil, blobs: blobs(), plane: planeId, into: &builder)
             }
+            _ = overlayPlane?.add(nil, crtc: crtcId, blobs: overlayBlobs, into: &builder)
             props.crtcOutputCurve?.add(nil, blob: 0, crtc: crtcId, into: &builder)
             addCursorPlaneState(into: &builder, cursor: nil)
             if let writeback {
@@ -421,6 +446,14 @@ final class DrmOutput {
                         active.planeColor, blobs: blobs(), plane: planeId, into: &builder)
                 else { return false }
             } else if active.planeColor != nil {
+                return false
+            }
+            if let overlayPlane {
+                guard
+                    overlayPlane.add(
+                        active.overlay, crtc: crtcId, blobs: overlayBlobs, into: &builder)
+                else { return false }
+            } else if active.overlay != nil {
                 return false
             }
             // In the commit of the plane it completes, and neutral in every
@@ -475,6 +508,13 @@ final class DrmOutput {
         if let planeColorBlobs { return planeColorBlobs }
         let made = DrmPlaneColorBlobs(fd: deviceFd)
         planeColorBlobs = made
+        return made
+    }
+
+    private func overlayBlobs() -> DrmPlaneColorBlobs {
+        if let overlayColorBlobs { return overlayColorBlobs }
+        let made = DrmPlaneColorBlobs(fd: deviceFd)
+        overlayColorBlobs = made
         return made
     }
 
@@ -535,13 +575,14 @@ final class DrmOutput {
         requiresTest: Bool = false, inFenceFd: Int32 = -1,
         cursor: DrmCursorCommit? = nil,
         writeback: DrmAtomicOutputState.WritebackRequest? = nil,
-        planeColor: DrmPlaneColorSolution? = nil
+        planeColor: DrmPlaneColorSolution? = nil,
+        overlay: DrmOverlayPlane.State? = nil
     ) -> Int32 {
         let proposal = Proposal(
             state: .init(
                 framebufferID: fbId, inFenceFD: inFenceFd,
                 vrrEnabled: requestedVrr, cursor: cursor?.state, writeback: writeback,
-                planeColor: planeColor), modeset: modeset, requiresTest: requiresTest)
+                planeColor: planeColor, overlay: overlay), modeset: modeset, requiresTest: requiresTest)
         return submit(proposal, retaining: buffer, cursor: cursor?.reservation) {
             state, flags, testing in
             guard var builder = AtomicRequestBuilder(),

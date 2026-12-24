@@ -470,7 +470,8 @@ struct PresentedDisplay {
                 candidate: scanout),
             publication: publication, colorAdjustment: colorAdjustment,
             commit: FrameCommit(
-                cursor: plan, clientFillsOutput: scanout?.clientFillsOutput ?? false),
+                cursor: plan, clientFillsOutput: scanout?.clientFillsOutput ?? false,
+                clientSpansOutput: scanout?.clientSpansOutput ?? false),
             decision: decision, copiesFrames: display(of: id).copiesFrames,
             preparation: preparation, renderer: renderer(at: drawing).owner,
             display: display(of: id).display,

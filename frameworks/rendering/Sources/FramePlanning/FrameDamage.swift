@@ -27,6 +27,12 @@ package struct FrameDamage: Sendable {
     /// Whether the composition is drawn whole, whatever it holds.
     package var full: Bool
 
+    package init(repair: Region, presented: Region, full: Bool) {
+        self.repair = repair
+        self.presented = presented
+        self.full = full
+    }
+
     /// More rectangles than this cost more to draw one by one than the pixels
     /// between them.
     package static let maximumRectangles = 16

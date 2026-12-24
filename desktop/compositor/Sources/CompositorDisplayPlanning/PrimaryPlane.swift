@@ -256,8 +256,13 @@ extension ScanoutCandidate {
     /// composed over it: what variable refresh follows, whether its buffer
     /// scans out directly or through the output's final pass.
     package var clientFillsOutput: Bool {
-        blocked == nil && candidate.layoutFillsOutput
-            && candidate.restsAtOutputOrigin
+        blocked == nil && clientSpansOutput
+    }
+
+    /// Whether one client's window fills the output at rest, whatever is
+    /// composed over it.
+    package var clientSpansOutput: Bool {
+        candidate.layoutFillsOutput && candidate.restsAtOutputOrigin
     }
 }
 

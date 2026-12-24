@@ -141,6 +141,9 @@ package struct PreparedFrame: Sendable {
     let isDirect: Bool
     /// Whether the frame needs the composition kept, whatever holds it now.
     let needsComposition: Bool
+    /// The client whose buffer the display shows, where the frame draws only
+    /// what covers it.
+    var cover: ClientCover? = nil
     /// What the composition lacks to show the frame.
     let damage: FrameDamage
     /// The passes that bring the composition up to the frame.
@@ -174,6 +177,28 @@ package struct PreparedFrame: Sendable {
         of contentRange: ContentRange, through pipeline: OutputColorPipeline?
     ) -> ContentRange {
         pipeline == nil ? contentRange : .extended
+    }
+
+    /// The frame drawing only what covers its client, whatever any image
+    /// holds.
+    func drawing(_ cover: ClientCover) -> PreparedFrame {
+        let size = target.pixelSize
+        return PreparedFrame(
+            target: target, generations: generations, plan: plan, content: content, lease: lease,
+            contentRange: contentRange, colorPipeline: colorPipeline,
+            isDirect: !needsComposition, needsComposition: needsComposition, cover: cover,
+            damage: FrameDamage(
+                repair: cover.composed, presented: cover.area.map { Region($0) } ?? Region(),
+                full: false),
+            composition: FrameComposition(
+                plan,
+                output: RegionRect(
+                    x: 0, y: 0, width: Int32(clamping: size.width),
+                    height: Int32(clamping: size.height)),
+                repair: cover.composed, paints: content.paints),
+            cursor: cursor, copies: [], presentationNs: presentationNs,
+            publicationNs: publicationNs, planNs: planNs, damageNs: damageNs,
+            preparedAt: preparedAt)
     }
 
     /// Whether the output already shows exactly what the frame draws.

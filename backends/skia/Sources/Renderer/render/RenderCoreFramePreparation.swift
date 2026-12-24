@@ -22,6 +22,8 @@ package struct FrameClaim: Sendable {
     let nextContentGeneration: UInt64
     /// Whether the output owes a frame that changes nothing it shows.
     let isForced: Bool
+    /// Whether the display may show a client's buffer under the frame.
+    let scansOut: Bool
     /// The copies that asked for a frame before the claim.
     let copies: [UInt64]
 
@@ -63,7 +65,7 @@ extension RenderCore {
     /// output takes no frame now.
     func claimFrame(
         outputID: UInt64, adopted publication: ScenePublication, forceFullDamage: Bool = false,
-        isForced: Bool = false, cursor: CursorComposition = .init()
+        isForced: Bool = false, scansOut: Bool = false, cursor: CursorComposition = .init()
     ) -> FrameClaim? {
         releaseClaim(outputID: outputID)
         let scene = publication.scene
@@ -98,6 +100,7 @@ extension RenderCore {
             resourceHost: resourceHost, topology: topology, device: deviceGeneration,
             resourceGeneration: resourceGeneration, nextContentGeneration: nextContentGeneration,
             isForced: isForced || owed,
+            scansOut: scansOut && scene.lockComposition == nil,
             copies: pendingFrameCopies[outputID]?.map(\.id) ?? [])
     }
 

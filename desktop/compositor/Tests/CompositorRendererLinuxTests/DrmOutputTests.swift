@@ -1,6 +1,7 @@
 import Drm
 import Glibc
 import CompositorDrmC
+import RenderModel
 import Testing
 
 @testable import CompositorRendererLinux
@@ -203,6 +204,86 @@ import Testing
             #expect(value("crtc.NV_CRTC_REGAMMA_LUT") == 0)
             #expect(value("crtc.NV_CRTC_REGAMMA_DIVISOR") == UInt64(1) << 32)
         }
+    }
+
+    private static let planeNames = [
+        "FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W",
+        "CRTC_H", "IN_FENCE_FD",
+    ]
+
+    /// An overlay plane's properties, at `zpos` where the driver says.
+    private static func overlayEntries(zpos: UInt64? = nil) -> [DrmPropertyEntry] {
+        var entries = planeNames.enumerated().map {
+            DrmPropertyEntry(id: 50 + UInt32($0.offset), value: 0, name: $0.element)
+        }
+        entries.append(
+            DrmPropertyEntry(
+                id: 70, value: 0, name: "pixel blend mode",
+                enums: [
+                    DrmEnumValue(name: "Pre-multiplied", value: 0),
+                    DrmEnumValue(name: "None", value: 2),
+                ]))
+        if let zpos { entries.append(DrmPropertyEntry(id: 71, value: zpos, name: "zpos")) }
+        return entries
+    }
+
+    /// The overlay shows its own part of its buffer, opaque and unscaled. A
+    /// frame without one and a disabled output both turn it off.
+    @Test func everyCommitSaysWhatTheOverlayShows() throws {
+        let overlay = try #require(
+            DrmOverlayPlane.make(
+                planeId: 400, plane: Self.overlayEntries(), primary: [], cursor: [],
+                colorPipelines: nil))
+        let output = DrmOutput(
+            device: DrmDeviceLifetime(adopting: -1) { _ in },
+            connectorId: 100, crtcId: 200, planeId: 300,
+            modeBlobId: 1, width: 640, height: 480, props: Self.syntheticProps(),
+            overlayPlane: overlay)
+        func values(_ state: DrmAtomicOutputState) -> [String: UInt64] {
+            guard var builder = AtomicRequestBuilder() else {
+                Issue.record("builder-alloc")
+                return [:]
+            }
+            #expect(output.addAtomicState(state, into: &builder))
+            let entries = builder.entries.filter { $0.label.hasPrefix("overlay.") }
+            return Dictionary(uniqueKeysWithValues: entries.map { ($0.label, $0.value) })
+        }
+        var frame = DrmAtomicOutputState.Active(
+            framebufferID: 1, inFenceFD: -1, vrrEnabled: false, cursor: nil)
+        let off: [String: UInt64] = ["overlay.FB_ID": 0, "overlay.CRTC_ID": 0]
+        #expect(values(.active(frame)) == off)
+        #expect(values(.disabled) == off)
+
+        frame.overlay = .init(
+            framebufferID: 9, inFenceFD: 5,
+            area: RegionRect(x: 11, y: 22, width: 33, height: 44), planeColor: nil)
+        #expect(
+            values(.active(frame)) == [
+                "overlay.FB_ID": 9, "overlay.CRTC_ID": 200, "overlay.IN_FENCE_FD": 5,
+                "overlay.SRC_X": 11 << 16, "overlay.SRC_Y": 22 << 16,
+                "overlay.SRC_W": 33 << 16, "overlay.SRC_H": 44 << 16,
+                "overlay.CRTC_X": 11, "overlay.CRTC_Y": 22, "overlay.CRTC_W": 33,
+                "overlay.CRTC_H": 44, "overlay.pixel blend mode": 2,
+            ])
+    }
+
+    @Test func anOverlayLiesBetweenTheFrameAndTheCursor() {
+        func isUsable(_ own: UInt64?, above primary: UInt64, below cursor: UInt64) -> Bool {
+            DrmOverlayPlane.make(
+                planeId: 400, plane: Self.overlayEntries(zpos: own),
+                primary: [DrmPropertyEntry(id: 1, value: primary, name: "zpos")],
+                cursor: [DrmPropertyEntry(id: 1, value: cursor, name: "zpos")],
+                colorPipelines: nil) != nil
+        }
+        #expect(isUsable(1, above: 0, below: 2))
+        #expect(isUsable(nil, above: 0, below: 2))
+        #expect(!isUsable(0, above: 1, below: 2))
+        #expect(!isUsable(3, above: 0, below: 2))
+        // One that cannot wait for the GPU would show an undrawn frame.
+        #expect(
+            DrmOverlayPlane.make(
+                planeId: 400, plane: Self.overlayEntries().filter { $0.name != "IN_FENCE_FD" },
+                primary: [], cursor: [], colorPipelines: nil) == nil)
     }
 
     /// Clearing what a dead compositor left touches only what holds a color

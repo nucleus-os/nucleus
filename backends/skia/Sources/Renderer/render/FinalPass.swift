@@ -43,6 +43,13 @@ package final class FinalPassHistory {
                 ? Region(RegionRect(x: 0, y: 0, width: 1, height: 1)) : repair
         }
 
+        /// Draw only `area` into the image, whatever it held. What the pool's
+        /// images hold is not known afterwards.
+        func beginCover(_ area: Region) -> Region {
+            history.invalidate()
+            return area
+        }
+
         func submitted() {
             if history.conversion != nil { history.pending[slot] = Region() }
         }

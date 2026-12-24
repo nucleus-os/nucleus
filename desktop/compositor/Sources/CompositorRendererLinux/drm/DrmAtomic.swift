@@ -110,6 +110,35 @@ struct PlaneAtomicProps: Sendable, Equatable {
     var inFenceFd: UInt32 = 0
     var colorRange: UInt32 = 0
 
+    init(
+        fbId: UInt32 = 0, crtcId: UInt32 = 0, srcX: UInt32 = 0, srcY: UInt32 = 0,
+        srcW: UInt32 = 0, srcH: UInt32 = 0, crtcX: UInt32 = 0, crtcY: UInt32 = 0,
+        crtcW: UInt32 = 0, crtcH: UInt32 = 0, inFenceFd: UInt32 = 0, colorRange: UInt32 = 0
+    ) {
+        self.fbId = fbId
+        self.crtcId = crtcId
+        self.srcX = srcX
+        self.srcY = srcY
+        self.srcW = srcW
+        self.srcH = srcH
+        self.crtcX = crtcX
+        self.crtcY = crtcY
+        self.crtcW = crtcW
+        self.crtcH = crtcH
+        self.inFenceFd = inFenceFd
+        self.colorRange = colorRange
+    }
+
+    /// The properties `plane` has.
+    init(_ plane: [DrmPropertyEntry]) {
+        func id(_ name: String) -> UInt32 { DrmProperties.findId(in: plane, name: name) }
+        self.init(
+            fbId: id("FB_ID"), crtcId: id("CRTC_ID"), srcX: id("SRC_X"), srcY: id("SRC_Y"),
+            srcW: id("SRC_W"), srcH: id("SRC_H"), crtcX: id("CRTC_X"), crtcY: id("CRTC_Y"),
+            crtcW: id("CRTC_W"), crtcH: id("CRTC_H"), inFenceFd: id("IN_FENCE_FD"),
+            colorRange: id("COLOR_RANGE"))
+    }
+
     /// The geometry + framebuffer props a scanout commit cannot omit. IN_FENCE_FD
     /// and COLOR_RANGE are optional.
     var hasRequired: Bool {

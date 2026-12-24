@@ -134,6 +134,22 @@ import Testing
         #expect(result.snapshot.assignments.compactMap(\.cursorPlaneID).count == 1)
     }
 
+    @Test static func eachOutputTakesAnOverlayPlaneOfItsOwn() {
+        let connectors = [connector(1, crtcs: [10]), connector(2, crtcs: [20])]
+        let planes = [
+            plane(100, .primary, crtcs: [10]), plane(200, .primary, crtcs: [20]),
+            plane(400, .overlay, crtcs: [10, 20]), plane(401, .overlay, crtcs: [10, 20]),
+        ]
+        let first = plan(inventory(connectors: connectors, planes: planes)).snapshot
+        #expect(first.assignments.map(\.overlayPlaneID?.rawValue) == [400, 401])
+        // The output that stays keeps the plane that shows it.
+        let left = plan(
+            inventory(connectors: [connectors[1]], planes: planes), generation: 2,
+            preserving: first
+        ).snapshot
+        #expect(left.assignments.map(\.overlayPlaneID?.rawValue) == [401])
+    }
+
     @Test static func validExistingPipelineSurvivesUnrelatedConnector() {
         let oldMode = mode()
         let previous = OutputTopologySnapshot(

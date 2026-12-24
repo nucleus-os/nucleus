@@ -291,6 +291,7 @@ internal import VulkanC
         else { return }
         swapchain.undecided = nil
         guard accepted else { return }
+        swapchain.shownCover = offer.cover
         undecided.sync?.dropFence()
         swapchain.accepted = undecided
         if case .client(let buffer, let clientSurfaceID) = offer.image {
@@ -437,21 +438,113 @@ internal import VulkanC
         // A buffer goes to the screen as it is in the space the output shows
         // as it is, and converted where the primary plane's color pipeline
         // can take its conversion.
-        let color = core.clientSurfaceColor(candidate.rootClientSurfaceID)
-        let isFloat = candidate.surface?.dmabuf?.format == DrmFourcc.abgr16161616f
+        switch clientColor(
+            candidate.rootClientSurfaceID,
+            isFloat: candidate.surface?.dmabuf?.format == DrmFourcc.abgr16161616f, on: swapchain)
+        {
+        case .shown(let planeColor):
+            return .eligible(rootClientSurfaceID: clientSurfaceID, planeColor: planeColor)
+        case .needsComposition: return .blockedOutput(.colorConversion)
+        }
+    }
+
+    private enum ClientColor {
+        /// The primary plane shows it, converted or, for nil, as it is.
+        case shown(DrmPlaneColorSolution?)
+        case needsComposition
+    }
+
+    /// How `swapchain`'s primary plane shows the buffer of `clientSurfaceID`.
+    private func clientColor(
+        _ clientSurfaceID: UInt64, isFloat: Bool, on swapchain: ScanoutSwapchain
+    ) -> ClientColor {
+        let color = core.clientSurfaceColor(clientSurfaceID)
         let signal = signalColor(on: swapchain)
-        let planeColor: DrmPlaneColorSolution?
         if core.outputScanoutSpace(swapchain.outputID) == color.space,
             fits(color, on: swapchain), signal == nil || !isFloat
         {
-            planeColor = signal
-        } else {
-            guard let solution = self.planeColor(of: color, isFloat: isFloat, on: swapchain) else {
-                return .blockedOutput(.colorConversion)
-            }
-            planeColor = solution
+            return .shown(signal)
         }
-        return .eligible(rootClientSurfaceID: clientSurfaceID, planeColor: planeColor)
+        return planeColor(of: color, isFloat: isFloat, on: swapchain).map { .shown($0) }
+            ?? .needsComposition
+    }
+
+    // MARK: - Covered clients
+
+    /// A cover larger than this part of its output costs the display more to
+    /// read than composing the output costs.
+    private static let largestCover = 0.5
+
+    func showsCovered(_ cover: ClientCover, outputID: UInt64) -> Bool {
+        guard let swapchain = swapchains[outputID] else { return false }
+        swapchain.covering = nil
+        let display = device(of: outputID)
+        // What `finishFrame` brought in is what the frame shows.
+        guard display.scansOutClients, !display.allocation.crossesDevices,
+            let client = clientBuffers[cover.clientSurfaceID],
+            core.gpu.hasImport(
+                forClientSurface: cover.clientSurfaceID, retaining: client.attachment),
+            client.framebuffer.width >= UInt32(swapchain.width),
+            client.framebuffer.height >= UInt32(swapchain.height),
+            swapchain.planes.formats.supportsFormatModifier(
+                client.framebuffer.format, client.framebuffer.modifier),
+            case .shown(let clientColor) = clientColor(
+                cover.clientSurfaceID,
+                isFloat: client.framebuffer.format == DrmFourcc.abgr16161616f, on: swapchain)
+        else { return false }
+        var coverColor: DrmPlaneColorSolution?
+        if let area = cover.area {
+            let pixels = Double(swapchain.width) * Double(swapchain.height)
+            guard swapchain.overlayShowsBuffers,
+                Double(area.width) * Double(area.height) <= pixels * Self.largestCover
+            else { return false }
+            if swapchain.convertsCompositions {
+                coverColor = planeColor(
+                    of: .sRGB, isFloat: false, on: swapchain, plane: \.overlayColors)
+                if coverColor == nil { return false }
+            } else {
+                coverColor = signalColor(on: swapchain, plane: \.overlayColors)
+            }
+            // Both planes reach the screen through one curve.
+            guard coverColor?.outputCurve == clientColor?.outputCurve else { return false }
+        }
+        swapchain.covering = .init(
+            client: client, clientColor: clientColor, coverColor: coverColor)
+        return true
+    }
+
+    func presentCovered(
+        _ offer: FrameOffer, cover: ClientCover, contributions: [FrameContribution]
+    ) -> PresentationAnswer {
+        guard let swapchain = swapchains[offer.outputID],
+            cover.area == nil || swapchain.shownCover != nil
+        else { return .refused }
+        return present(
+            offer, over: cover, under: cover.area == nil ? nil : swapchain.shownCover, sync: nil,
+            contributions: contributions, on: swapchain)
+    }
+
+    /// Offer the client `showsCovered` agreed to under `image`.
+    private func present(
+        _ frame: FrameOffer, over cover: ClientCover, under image: ScanoutOffer.Cover?,
+        sync: DrmRenderSync?, contributions: [FrameContribution], on swapchain: ScanoutSwapchain
+    ) -> PresentationAnswer {
+        guard let request, let covering = swapchain.covering else { return .refused }
+        swapchain.covering = nil
+        swapchain.undecided = .init(
+            frame: frame, sync: sync, offeredNs: rendererMonotonicNowNs())
+        scanoutReason = image == nil ? "direct" : "covered"
+        let direct = FrameContribution.direct(
+            clientSurfaceID: cover.clientSurfaceID,
+            content: core.clientContent(clientSurfaceID: cover.clientSurfaceID),
+            width: UInt32(swapchain.width), height: UInt32(swapchain.height))
+        offer = ScanoutOffer(
+            frame: frame, generation: request.generation, requestID: request.requestID,
+            image: .client(covering.client, clientSurfaceID: cover.clientSurfaceID),
+            planeColor: covering.clientColor, cover: image,
+            // The lowest is the client itself.
+            contributions: [direct] + contributions.dropFirst())
+        return .pending
     }
 
     /// Log `eligibility` where it differs from the output's last frame's.
@@ -476,17 +569,29 @@ internal import VulkanC
         return color.peak.map { Double($0) <= output.headroom + 1e-3 } ?? false
     }
 
-    /// What `swapchain`'s primary plane converts a buffer of `color` with; nil
-    /// when its pipelines cannot. Solved once per kind of buffer and output
+    private typealias PlaneColors = ReferenceWritableKeyPath<
+        ScanoutSwapchain, ScanoutSwapchain.PlaneColors
+    >
+
+    private func pipelines(
+        of plane: PlaneColors, on swapchain: ScanoutSwapchain
+    ) -> DrmPlaneColorPipelines? {
+        plane == \.primaryColors
+            ? swapchain.planes.colorPipelines : swapchain.planes.overlay?.colorPipelines
+    }
+
+    /// What `plane` of `swapchain`'s output converts a buffer of `color` with;
+    /// nil when its pipelines cannot. Solved once per kind of buffer and output
     /// color pipeline.
     private func planeColor(
-        of color: SurfaceColor, isFloat: Bool, on swapchain: ScanoutSwapchain
+        of color: SurfaceColor, isFloat: Bool, on swapchain: ScanoutSwapchain,
+        plane: PlaneColors = \.primaryColors
     ) -> DrmPlaneColorSolution? {
-        guard let planes = swapchain.planes.colorPipelines,
+        guard let planes = pipelines(of: plane, on: swapchain),
             let pipeline = core.colorPipeline(outputID: swapchain.outputID)
         else { return nil }
         let buffer = ScanoutBufferColor(color: color, isFloat: isFloat)
-        if let known = swapchain.planeColors[buffer], known.pipeline == pipeline {
+        if let known = swapchain[keyPath: plane].buffers[buffer], known.pipeline == pipeline {
             return known.solution
         }
         let conversion = PlaneColorConversion(from: color, isFloat: isFloat, to: pipeline)
@@ -495,10 +600,10 @@ internal import VulkanC
         }
         if solution?.outputCurve != nil {
             // Without a way to show the signal, every frame is the signal.
-            solution?.cursor = signalColor(on: swapchain)?.cursor
+            solution?.cursor = signalColor(on: swapchain, plane: plane)?.cursor
             if solution?.cursor == nil { solution = nil }
         }
-        swapchain.planeColors[buffer] = (pipeline, solution)
+        swapchain[keyPath: plane].buffers[buffer] = (pipeline, solution)
         logScanout(
             "output \(swapchain.outputID): "
                 + (solution.map { "pipeline \($0.pipeline) converts \(color)" }
@@ -509,20 +614,22 @@ internal import VulkanC
         return solution
     }
 
-    /// What `swapchain`'s primary plane shows a buffer in the display's own
+    /// What `plane` of `swapchain`'s output shows a buffer in the display's own
     /// space through, on an output with a curve; nil on any other, whose
     /// signal reaches the screen as it is.
     ///
     /// The curve stays while the output's frames alternate between buffers
     /// that need converting and ones that do not: only the plane changes, in
     /// the commit that changes its buffer, and the cursor over it stays.
-    private func signalColor(on swapchain: ScanoutSwapchain) -> DrmPlaneColorSolution? {
-        guard let planes = swapchain.planes.colorPipelines, planes.hasOutputCurve,
+    private func signalColor(
+        on swapchain: ScanoutSwapchain, plane: PlaneColors = \.primaryColors
+    ) -> DrmPlaneColorSolution? {
+        guard let planes = pipelines(of: plane, on: swapchain), planes.hasOutputCurve,
             let pipeline = core.colorPipeline(outputID: swapchain.outputID)
         else { return nil }
-        if let known = swapchain.signalColor, known.pipeline == pipeline { return known.solution }
+        if let known = swapchain[keyPath: plane].signal, known.pipeline == pipeline { return known.solution }
         let solution = DrmColorSolver.signal(of: pipeline, on: planes)
-        swapchain.signalColor = (pipeline, solution)
+        swapchain[keyPath: plane].signal = (pipeline, solution)
         return solution
     }
 
@@ -684,6 +791,14 @@ internal import VulkanC
             let frame = swapchain.recording, let fence = frame.sync.fence
         else { return .refused }
         swapchain.recording = nil
+        if let cover = recorded.cover, let area = cover.area {
+            return present(
+                recorded.offer, over: cover,
+                under: .init(
+                    buffer: frame.reservation, fence: fence, area: area,
+                    planeColor: swapchain.covering?.coverColor),
+                sync: frame.sync, contributions: recorded.contributions, on: swapchain)
+        }
         swapchain.undecided = .init(
             frame: recorded.offer, sync: frame.sync, offeredNs: rendererMonotonicNowNs())
         offer = ScanoutOffer(

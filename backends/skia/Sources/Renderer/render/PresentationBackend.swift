@@ -1,3 +1,4 @@
+package import FramePlanning
 package import NucleusGraphics
 // The presentation-backend boundary: the render core is platform-agnostic and
 // trades in these types; the concrete backend (Linux DRM/KMS scanout, a Vulkan
@@ -69,6 +70,18 @@ package protocol PresentationBackend: AnyObject {
     /// core settles nothing about it, until the display accepts it.
     func present(_ frame: RecordedFrame) -> PresentationAnswer
 
+    /// Whether the display shows the buffer of `cover`'s client by itself and
+    /// `cover`'s area of another image over it, in `outputID`'s next frame.
+    /// The core then draws that area alone, or nothing where the display still
+    /// has it, and offers the frame with `present` or `presentCovered`.
+    func showsCovered(_ cover: ClientCover, outputID: UInt64) -> Bool
+
+    /// Hand over `offer`, which shows the client `showsCovered` agreed to
+    /// under the image that covers it now, or under nothing.
+    func presentCovered(
+        _ offer: FrameOffer, cover: ClientCover, contributions: [FrameContribution]
+    ) -> PresentationAnswer
+
     /// Undo a successful `acquireTarget` whose frame the core could not submit.
     /// WSI consumes the acquire semaphore and releases the checked-out image with
     /// `VK_KHR_swapchain_maintenance1`. DRM returns its recording reservation.
@@ -100,6 +113,11 @@ extension PresentationBackend {
     package func prepareSurfaceHints(_ frame: PreparedFrame) {}
     package var defersGpuResourceRetirement: Bool { false }
     package func didSubmitTarget(_ frame: RecordedFrame) -> Bool { true }
+    /// Default: every frame is composed whole.
+    package func showsCovered(_ cover: ClientCover, outputID: UInt64) -> Bool { false }
+    package func presentCovered(
+        _ offer: FrameOffer, cover: ClientCover, contributions: [FrameContribution]
+    ) -> PresentationAnswer { .refused }
     /// A backend with no outstanding reservation has nothing to undo.
     package func discardAcquiredTarget(_ outputID: UInt64) {}
 

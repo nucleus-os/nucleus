@@ -77,6 +77,8 @@ struct DrmPipelineAssignment: Sendable, Equatable {
     let crtcID: CrtcID
     let primaryPlaneID: PlaneID
     let cursorPlaneID: PlaneID?
+    /// Shows part of a frame above the primary plane.
+    var overlayPlaneID: PlaneID? = nil
     let mode: DrmModeInfo
 }
 
@@ -284,32 +286,33 @@ enum DrmTopologyPlanner {
         }
         search(0)
 
-        let cursorPlanes = inventory.planes
-            .filter { $0.kind == .cursor }
-            .sorted { $0.planeID < $1.planeID }
-        var usedCursorPlanes: Set<PlaneID> = []
+        /// The free plane of `kind` that `crtc` can show, or the one it had.
+        var usedPlanes: Set<PlaneID> = []
+        func takePlane(_ kind: DrmPlaneKind, on crtc: CrtcID, previous: PlaneID?) -> PlaneID? {
+            let free = inventory.planes.filter {
+                $0.kind == kind && $0.compatibleCrtcIDs.contains(crtc)
+                    && !usedPlanes.contains($0.planeID)
+            }.map(\.planeID).sorted()
+            let taken = free.first { $0 == previous } ?? free.first
+            if let taken { usedPlanes.insert(taken) }
+            return taken
+        }
         var assignments: [DrmPipelineAssignment] = []
         for item in eligible.sorted(by: {
             $0.connector.connectorID < $1.connector.connectorID
         }) {
             let connectorID = item.connector.connectorID
             guard let pipeline = best[connectorID] else { continue }
-            let compatibleCursorPlanes = cursorPlanes.filter {
-                $0.compatibleCrtcIDs.contains(pipeline.crtcID)
-                    && !usedCursorPlanes.contains($0.planeID)
-            }
-            let previousCursor = previousByConnector[connectorID]?.cursorPlaneID
-            let cursor =
-                compatibleCursorPlanes.first {
-                    $0.planeID == previousCursor
-                } ?? compatibleCursorPlanes.first
-            if let cursor { usedCursorPlanes.insert(cursor.planeID) }
+            let previous = previousByConnector[connectorID]
             assignments.append(
                 DrmPipelineAssignment(
                     connectorID: connectorID,
                     crtcID: pipeline.crtcID,
                     primaryPlaneID: pipeline.primaryPlaneID,
-                    cursorPlaneID: cursor?.planeID,
+                    cursorPlaneID: takePlane(
+                        .cursor, on: pipeline.crtcID, previous: previous?.cursorPlaneID),
+                    overlayPlaneID: takePlane(
+                        .overlay, on: pipeline.crtcID, previous: previous?.overlayPlaneID),
                     mode: item.mode))
         }
 

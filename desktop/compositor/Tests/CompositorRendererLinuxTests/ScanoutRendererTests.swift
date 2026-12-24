@@ -51,12 +51,14 @@ import Testing
         /// Draw the scene as it is now.
         @MainActor
         func draw(
-            _ candidate: ScanoutCandidate?, cursor: OutputCursor? = nil
+            _ candidate: ScanoutCandidate?, cursor: OutputCursor? = nil,
+            wantsPresent: Bool = true
         ) throws -> ScanoutDrawing {
             let publication = try requireValue(scene.publish(), "no room for the scene")
             drawn.publication = publication
             return frames.draw(
-                Self.request(candidate, cursor: cursor), of: publication,
+                Self.request(candidate, cursor: cursor, wantsPresent: wantsPresent),
+                of: publication,
                 colorAdjustment: .init())
         }
 
@@ -79,12 +81,19 @@ import Testing
             frames.settle(offer, accepted: true)
         }
 
-        /// Mark the client's whole surface changed, as its commit does.
+        /// Mark `damage` of the client's surface changed, or all of it, as its
+        /// commit does. An `isOpaque` one declares the whole surface so.
         @MainActor
-        func commit() throws {
+        func commit(_ damage: [RenderRect]? = nil, isOpaque: Bool = false) throws {
             var update = LayerPropertyUpdate(nodeId: 1)
             update.content = .external(ClientSurfaceID(raw: UInt32(surfaceID)))
-            update.contentDamage = [RenderRect(x: 0, y: 0, w: Float(side), h: Float(side))]
+            update.contentDamage =
+                damage ?? [RenderRect(x: 0, y: 0, w: Float(side), h: Float(side))]
+            if isOpaque {
+                update.contentSample = ContentSample(
+                    srcSize: (Float(side), Float(side)),
+                    logicalSize: Bounds(w: Float(side), h: Float(side)), opaqueFullSurface: true)
+            }
             var transaction = Transaction(contextId: compositorContextId)
             transaction.propertyUpdates = [update]
             try scene.store.ingest(transaction).get()
@@ -102,11 +111,11 @@ import Testing
         @MainActor
         static func request(
             _ candidate: ScanoutCandidate?, cursor: OutputCursor? = nil,
-            on output: UInt64 = outputID
+            on output: UInt64 = outputID, wantsPresent: Bool = true
         ) -> ScanoutFrameRequest {
             ScanoutFrameRequest(
                 outputID: output, generation: generation, requestID: 1, targetNs: 0,
-                cursor: CursorComposition(image: cursor), wantsPresent: true,
+                cursor: CursorComposition(image: cursor), wantsPresent: wantsPresent,
                 candidate: candidate)
         }
 
@@ -132,7 +141,7 @@ import Testing
     /// buffers in every layout the renderer draws into. The client's surface
     /// covers it, and a frame has drawn the surface before anything was
     /// attached to it.
-    private func makeLane() throws -> Lane {
+    private func makeLane(hasOverlay: Bool = false) throws -> Lane {
         let resourceHost = SwiftResourceHost()
         let renderNode = try requireProvisionedDrmRenderNode()
         let renderer = try requireValue(
@@ -160,13 +169,15 @@ import Testing
                 wake: RendererTestWakeSink()),
             gbm: gbm, modifiers: modifiers)
         renderer.presenter = lane.frames
-        try attachOutput(Self.outputID, to: lane)
+        try attachOutput(Self.outputID, to: lane, hasOverlay: hasOverlay)
         try lane.show(Self.surfaceID, as: 1, at: 0)
         return lane
     }
 
     /// Give `lane` the output `id`, which shows the whole scene.
-    private func attachOutput(_ id: UInt64, to lane: Lane) throws {
+    private func attachOutput(
+        _ id: UInt64, to lane: Lane, hasOverlay: Bool = false
+    ) throws {
         let slots = try (0..<2).map { _ in
             SlotDrawing(ScanoutSlot(buffer: try lane.makeBuffer(), framebuffer: nil))
         }
@@ -175,7 +186,11 @@ import Testing
                 outputID: id, generation: Self.generation,
                 planes: DisplayPlaneFacts(
                     formats: FormatSet(lane.modifiers.map { (drmFormatXRGB8888, $0) }),
-                    colorPipelines: nil, linkBitsPerComponent: 8),
+                    colorPipelines: nil, linkBitsPerComponent: 8,
+                    overlay: hasOverlay
+                        ? .init(
+                            formats: FormatSet(lane.modifiers.map { (DrmFourcc.argb8888, $0) }),
+                            colorPipelines: nil) : nil),
                 slots: slots, format: vulkanFormatForDrm(DrmFourcc.argb8888),
                 queueFamily: lane.renderer.core.gpu.device.graphicsQueueFamily,
                 width: Int32(Self.side), height: Int32(Self.side)),
@@ -216,6 +231,18 @@ import Testing
             buffer, width: Int32(side), height: Int32(side), color: color,
             core: lane.renderer.core)
         if !fenced { lane.renderer.waitForGpuIdle() }
+        try register(
+            buffer, in: lane, as: object, to: surface, content: content,
+            fence: fenced ? painted.fence : nil, retired: retired)
+        withExtendedLifetime(painted) {}
+    }
+
+    /// Attach `buffer` to `surface` as it is, once `fence` signals.
+    private func register(
+        _ buffer: ScanoutBuffer, in lane: Lane, as object: AnyObject? = nil, to surface: UInt64,
+        content: UInt64, fence: SyncFile?, retired: @escaping @Sendable () -> Void = {}
+    ) throws {
+        let side = Self.side
         let refusals = ReleaseLog()
         lane.renderer.registerSurfaceDmabuf(
             ImportedClientBuffer(
@@ -225,10 +252,9 @@ import Testing
                 modifier: buffer.modifier, planes: Self.planes(of: buffer),
                 content: content),
             attachment: ClientAttachment(refused: refusals.handler("refused"), retired: retired),
-            acquireFence: fenced ? painted.fence?.fileDescriptor : nil)
+            acquireFence: fence?.fileDescriptor)
         try requireTrue(refusals.released.isEmpty, "the client's buffer did not import")
         lane.renderer.waitForGpuIdle()
-        withExtendedLifetime(painted) {}
     }
 
     private static func planes(of buffer: ScanoutBuffer) -> [DmaBufPlane] {
@@ -929,5 +955,186 @@ import Testing
 
         // Without it, the buffer goes by itself.
         #expect(try lane.draw(candidate).offer?.isClientBuffer == true)
+    }
+
+    // MARK: - Covered clients
+
+    /// Put a translucent square with a shadow over the client.
+    private func addCover(
+        to lane: Lane, at position: Float = 16, side: Float = 16
+    ) throws {
+        var square = LayerCreated(
+            nodeId: 2, kind: .container, position: Point2D(x: position, y: position),
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: side, h: side))
+        square.visualStyle = VisualStyle(
+            backgroundColor: Color(0, 0, 1, 0.5),
+            shadow: LayerShadow(offsetX: 2, blurRadius: 3, color: Color(0, 0, 0, 0.8)))
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.created = [square]
+        transaction.inserted = [LayerInserted(nodeId: 2, parentId: 0, index: 1)]
+        try lane.scene.store.ingest(transaction).get()
+    }
+
+    /// The display takes `drawing`'s frame, and the GPU finishes it.
+    private func accept(_ drawing: ScanoutDrawing, in lane: Lane) throws -> ScanoutOffer {
+        let offer = try requireValue(drawing.offer, "nothing was offered")
+        lane.frames.settle(offer, accepted: true)
+        lane.renderer.waitForGpuIdle()
+        lane.renderer.pollGpuWork()
+        lane.frames.retireCompletedFrames()
+        return offer
+    }
+
+    /// Every pixel of the output's next frame, composed whole.
+    private func composedPixels(in lane: Lane, copy id: UInt64) throws -> [UInt8] {
+        var pixels: [UInt8]?
+        try lane.copy(id) { outcome in
+            guard case .copied(let copied?) = outcome else {
+                pixels = []
+                return
+            }
+            pixels = copied.bytes()
+        }
+        let drawing = try lane.draw(nil)
+        #expect(drawing.offer?.isClientBuffer == false, "a frame to copy was not composed")
+        _ = try accept(drawing, in: lane)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while pixels == nil, ContinuousClock.now < deadline {
+            lane.renderer.core.pollCaptureWork()
+            sched_yield()
+        }
+        return try requireValue(pixels, "copy \(id) never finished")
+    }
+
+    /// The display shows the client's buffer and, over it, the finished
+    /// picture of what covers it, as a composed frame has it there.
+    @Test func gpuDRM_aCoverHoldsWhatAComposedFrameShowsThere() throws {
+        let lane = try makeLane(hasOverlay: true)
+        try attach(try lane.makeBuffer(), in: lane)
+        try lane.commit(isOpaque: true)
+        try addCover(to: lane)
+        let drawing = try lane.draw(nil)
+        #expect(drawing.scanoutReason == "covered")
+        let offer = try accept(drawing, in: lane)
+        #expect(offer.isClientBuffer)
+        #expect(offer.contributions.map(\.path) == [.direct])
+        #expect(offer.contributions.map(\.content) == [5])
+        let cover = try requireValue(offer.cover, "nothing covers the client")
+        let area = cover.area
+        #expect(area.x <= 16 && area.y <= 16 && area.width > 16 && area.width < 40)
+
+        let composed = try composedPixels(in: lane, copy: 1)
+        // Show the cover's own buffer, to read it.
+        try register(
+            cover.buffer.buffer.buffer, in: lane, to: 43, content: 6, fence: cover.fence)
+        try lane.show(43, as: 3, at: 2)
+        let held = try composedPixels(in: lane, copy: 2)
+        let side = Int(Self.side)
+        var wrong: [String] = []
+        for y in Int(area.y)..<Int(area.y + area.height) {
+            for x in Int(area.x)..<Int(area.x + area.width) {
+                let pixel = (y * side + x) * 4..<(y * side + x) * 4 + 3
+                // A color halfway between two codes takes either, depending
+                // on the images it was drawn through.
+                if zip(held[pixel], composed[pixel]).contains(where: {
+                    abs(Int($0) - Int($1)) > 1
+                }) {
+                    wrong.append("(\(x), \(y)): \(held[pixel]), not \(composed[pixel])")
+                }
+            }
+        }
+        #expect(wrong.isEmpty, "\(wrong.count) pixels differ: \(wrong.prefix(4))")
+        // Blue over the client's green, which its shadow darkens.
+        let inside = (24 * side + 24) * 4
+        #expect(composed[inside] > 100 && composed[inside + 1] > 10)
+    }
+
+    /// The cover stays on its plane while nothing in it changes, whatever its
+    /// client draws elsewhere.
+    @Test func gpuDRM_aCoverIsDrawnAgainOnlyWhereItChanged() throws {
+        let lane = try makeLane(hasOverlay: true)
+        try attach(try lane.makeBuffer(), in: lane)
+        try lane.commit(isOpaque: true)
+        try addCover(to: lane)
+        let first = try accept(try lane.draw(nil), in: lane)
+        var shown = try requireValue(first.cover, "nothing covers the client")
+
+        try lane.commit([RenderRect(x: 50, y: 50, w: 8, h: 8)])
+        let elsewhere = try lane.draw(nil, wantsPresent: false)
+        #expect(elsewhere.telemetry == nil, "an unchanged cover was drawn again")
+        let kept = try accept(elsewhere, in: lane)
+        #expect(kept.isClientBuffer && kept.cover?.buffer === shown.buffer)
+
+        // A change off the output shows nothing new.
+        let hidden = LayerCreated(
+            nodeId: 4, kind: .container, position: Point2D(x: 200, y: 200),
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 8, h: 8))
+        var addition = Transaction(contextId: compositorContextId)
+        addition.created = [hidden]
+        addition.inserted = [LayerInserted(nodeId: 4, parentId: 0, index: 2)]
+        try lane.scene.store.ingest(addition).get()
+        let nothing = try lane.draw(nil, wantsPresent: false)
+        #expect(nothing.outcome == .unchanged, "\(nothing.outcome) \(nothing.scanoutReason)")
+
+        try lane.commit([RenderRect(x: 20, y: 20, w: 4, h: 4)])
+        let under = try lane.draw(nil, wantsPresent: false)
+        #expect(under.telemetry != nil)
+        let redrawn = try accept(under, in: lane)
+        shown = try requireValue(redrawn.cover, "nothing covers the client")
+        #expect(shown.buffer !== kept.cover?.buffer)
+
+        // With nothing left over it, the client shows by itself.
+        var removal = Transaction(contextId: compositorContextId)
+        removal.removed = [LayerRemoved(nodeId: 2)]
+        try lane.scene.store.ingest(removal).get()
+        let alone = try accept(try lane.draw(nil), in: lane)
+        #expect(alone.isClientBuffer && alone.cover == nil)
+    }
+
+    /// A display that refuses the two images gets one frame of both.
+    @Test func gpuDRM_aRefusedCoverIsComposedWithItsClient() throws {
+        let lane = try makeLane(hasOverlay: true)
+        try attach(try lane.makeBuffer(), in: lane)
+        try lane.commit(isOpaque: true)
+        try addCover(to: lane)
+        do {
+            let drawing = try lane.draw(nil)
+            let covered = try requireValue(drawing.offer, "nothing was offered")
+            #expect(covered.cover != nil)
+            lane.frames.settle(covered, accepted: false)
+        }
+        lane.renderer.waitForGpuIdle()
+        lane.frames.retireCompletedFrames()
+        let composed = try accept(try lane.compose(nil), in: lane)
+        #expect(!composed.isClientBuffer && composed.cover == nil)
+        // The next frame may use both planes again.
+        #expect(try lane.draw(nil).offer?.cover != nil)
+    }
+
+    @Test func gpuDRM_whatNoOverlayShowsIsComposed() throws {
+        let without = try makeLane()
+        try attach(try without.makeBuffer(), in: without)
+        try without.commit(isOpaque: true)
+        try addCover(to: without)
+        #expect(try without.draw(nil).offer?.isClientBuffer == false)
+
+        // Too large to be worth a second plane.
+        let lane = try makeLane(hasOverlay: true)
+        try attach(try lane.makeBuffer(), in: lane)
+        try lane.commit(isOpaque: true)
+        try addCover(to: lane, at: 2, side: 60)
+        #expect(try lane.draw(nil).offer?.isClientBuffer == false)
+    }
+
+    /// The pointer no plane shows is drawn over everything, in one image.
+    @Test func gpuDRM_aComposedCursorKeepsACoveredClientOffThePlane() throws {
+        let lane = try makeLane(hasOverlay: true)
+        try attach(try lane.makeBuffer(), in: lane)
+        try lane.commit(isOpaque: true)
+        try addCover(to: lane)
+        let cursor = OutputCursor(
+            pixels: Array(repeating: 255, count: 8 * 8 * 4), width: 8, height: 8, x: 4, y: 4,
+            generation: 1)
+        #expect(try lane.draw(nil, cursor: cursor).offer?.isClientBuffer == false)
     }
 }

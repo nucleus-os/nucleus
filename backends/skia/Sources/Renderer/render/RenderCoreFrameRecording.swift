@@ -189,7 +189,7 @@ extension RenderCore {
                     outputID: outputID, serial: serial, revision: prepared.generations.scene),
                 contributions: contributions,
                 acquiredClientSurfaceIDs: encoded.acquiredSurfaceIDs,
-                changed: encoded.changed, written: encoded.written),
+                changed: encoded.changed, written: encoded.written, cover: prepared.cover),
             copies: trackFrameCopies(recordedCopies, serial: serial),
             damage: copiedDamage, referencedCommitInstants: referenced)
         return (composed, telemetry)
@@ -466,7 +466,7 @@ extension RenderCore {
             let claim = claimFrame(
                 outputID: outputID, adopted: publication,
                 forceFullDamage: invalidation.forceFullDamage || isWhole, isForced: forced,
-                cursor: backend.cursorComposition(outputID))
+                scansOut: scanout != nil, cursor: backend.cursorComposition(outputID))
         else { return report(.failed(.planning)) }
         return .claimed(claim)
     }
@@ -483,7 +483,7 @@ extension RenderCore {
         // Whatever ends the frame before it is offered leaves its damage.
         defer { if frameClaims[outputID]?.id == claim.id { releaseClaim(outputID: outputID) } }
         guard
-            let prepared = finishFrame(
+            var prepared = finishFrame(
                 draft, of: claim,
                 displayConverts: { backend.convertsComposition(outputID, contentRange: $0) },
                 targetHolds: { backend.holdsComposition(outputID, contentRange: $0) })
@@ -504,6 +504,37 @@ extension RenderCore {
                 outputID: outputID, outcome: .unchanged,
                 copies: TakenFrameCopies(
                     ids: taken.map(\.id), frame: shownFrame(outputID: outputID), damage: nil))
+        }
+        if claim.scansOut, prepared.copies.isEmpty, prepared.cursor.image == nil,
+            let cover = prepared.plan.clientCover, backend.showsCovered(cover, outputID: outputID)
+        {
+            // Nothing drawn before counts for a frame that must be whole.
+            let mustDraw = claim.isForced || claim.request.frame.fullDamage
+            let kept =
+                mustDraw ? nil : directFrames[outputID]?.cover?.damage(to: prepared, under: cover)
+            if let kept, !backend.wantsPresent(outputID), kept.presented.isEmpty {
+                outputPresentationLedger.settle(
+                    endClaim(outputID: outputID)?.binding, accepted: true)
+                finishPresentedRevision()
+                return report(.unchanged)
+            }
+            if kept != nil || cover.area == nil {
+                let offer = FrameOffer(
+                    outputID: outputID, serial: allocateSubmissionSerial(),
+                    revision: prepared.generations.scene)
+                beginOffer(offer, composed: nil, cover: ShownCover(cover, of: prepared))
+                let contributions = prepared.plan.contributions.map {
+                    var contribution = $0
+                    contribution.path = .retained
+                    contribution.content = clientContents[$0.clientSurfaceID]
+                    return contribution
+                }
+                return answered(
+                    offer,
+                    backend.presentCovered(offer, cover: cover, contributions: contributions),
+                    telemetry: nil)
+            }
+            prepared = prepared.drawing(cover)
         }
         // The backend prepares a target that holds the frame's colors
         // before acquiring it, so no frame presents clipped.
@@ -533,7 +564,9 @@ extension RenderCore {
         telemetry.acquireTargetNs = elapsedNanoseconds(acquireStarted, recordStarted)
         telemetry.recordNs = elapsedNanoseconds(recordStarted, finalizeStarted)
         let frame = recorded.composed.frame
-        beginOffer(frame.offer, composed: recorded.composed)
+        beginOffer(
+            frame.offer, composed: recorded.composed,
+            cover: prepared.cover.map { ShownCover($0, of: prepared) })
         backend.prepareSurfaceHints(prepared)
         let finalized = backend.didSubmitTarget(frame)
         let offered = telemetryClock.now
