@@ -110,9 +110,8 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/planning
+      # Match the join rehearsal, including DocC's Linux compile environment.
       - uses: ./.github/actions/linux-role
-        with:
-          trees: swift
       - name: Join the qualified packages
         id: assemble
         run: |

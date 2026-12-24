@@ -542,9 +542,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/planning
+      # sdk.docs runs DocC in the full Linux compile environment.
       - uses: ./.github/actions/linux-role
-        with:
-          trees: swift
       - name: Receive the verdict
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

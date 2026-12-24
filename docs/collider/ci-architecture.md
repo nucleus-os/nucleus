@@ -816,9 +816,10 @@ since Go's build cache reuses what is unchanged within it, and the Linux
 role's three entries: the files its trees are assembled from, 3.2 GB under
 the lock's key; the Swift tree's alone, 1.1 GB under the toolchain inputs'
 key; and the host's packages for one image. The second repeats part of the
-first because `hygiene` and a delivery's applications read only the Swift
-tree, and restoring every file took longer than anything else in their
-setup. Each is an exact
+first because `hygiene` and the public SwiftPM check read only the Swift
+tree. The join rehearsal and delivery assembly restore the full cache.
+Both run DocC in the Linux compile environment, which also reads the
+runtime, compiler, native and tools trees. Each cache is an exact
 entry without prefix restoration, so a changed lock fetches every file from
 its origin once and an entry never accumulates files no pin names. A
 missing or incompatible package entry fails activation. Gradle keeps no
