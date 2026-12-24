@@ -51,6 +51,12 @@ point arguments in declaration order. Use `BackdropView(effect:
 Use `VisualEffectView` for semantic materials. Call `window.toggleFullScreen()`
 from a gesture and observe `isFullScreen` or `onFullScreenChange` for confirmation.
 
+Lay out in points and never round a frame to pixels: the renderer moves the edges of
+resting views, borders, separators and images to whole display pixels. Draw a divider
+with `Separator`, or `GraphicsContext.fill(rect)` one point thick, and an outline with
+the view's border. Both have whole pixels at every scale. A stroked `Path` keeps its
+exact edges and can blur at a fractional scale.
+
 The API reference is at <https://nucleus-os.github.io/nucleus-sdk/>, one site per published
 version. See <https://github.com/nucleus-os/samples> for examples of controls,
 animation, gestures, persistence and GPU rendering. The SDK is prebuilt on both platforms: one

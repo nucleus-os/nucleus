@@ -205,15 +205,11 @@ package final class BatteryWidget: BarWidget {
 
         // Outline, inset by half its width so it lands inside the cell rather
         // than straddling the edge.
-        var outline = Path()
-        outline.addRoundedRect(
+        context.strokeRect(
             Rect(
                 x: 0.5, y: top + 0.5,
                 width: body.size.width - 1, height: body.size.height - 1),
-            radius: 2.5)
-        context.strokeColor = resolve(tint.opacity(0.75))
-        context.lineWidth = 1
-        context.stroke(outline)
+            color: resolve(tint.opacity(0.75)), cornerRadius: 2.5, width: 1)
 
         // Terminal nub on the trailing edge.
         var terminal = Path()

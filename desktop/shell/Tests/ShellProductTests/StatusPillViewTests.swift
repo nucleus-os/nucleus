@@ -40,7 +40,7 @@ import Testing
         #expect(!fill.flags.contains(.stroke), "the body is filled")
 
         let outline = commands[1]
-        #expect(outline.kind == .path)
+        #expect(outline.kind == .roundedRect)
         #expect(outline.flags.contains(.stroke), "the outline is stroked")
         #expect(outline.strokeWidth == 1)
     }

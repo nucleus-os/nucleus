@@ -257,7 +257,8 @@ a hook without changing geometry. Run pending hooks in parent-before-child
 order, skip detached recipients and revisit branches scheduled during a
 hook before displaying the result.
 
-Pixel alignment belongs to publication. Setting `isHidden` collapses an
+[Pixel alignment](nucleus-ui-graphics-contract.md#backing-pixels) belongs to
+the renderer. Setting `isHidden` collapses an
 arranged view. Style visibility `.hidden` reserves space and `.excluded`
 zeros the subtree. Overflow `.clip` and `.scroll` clip to bounds. Scroll
 owners control offsets. Animated removals serialize exit and reflow,

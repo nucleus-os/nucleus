@@ -29,9 +29,9 @@ import TextBackend
 
     /// `beyond` lengthens the background past the painting, whose edge then
     /// decides nothing.
-    private nonisolated static func labelCommands(text: UInt64, beyond: Float = 0)
-        -> [PaintCommand]
-    {
+    private nonisolated static func labelCommands(
+        text: UInt64, beyond: Float = 0, rule: PlanRect = PlanRect(x: 4, y: 30, w: 60, h: 1)
+    ) -> [PaintCommand] {
         var words = PaintCommand(kind: .textLayout, x: 4, y: 6, w: 70, h: 18)
         words.color = Color(r: 0, g: 0, b: 0, a: 1)
         words.textLayoutHandle = text
@@ -40,7 +40,7 @@ import TextBackend
             fill(0, 0, label.w + beyond, label.h + beyond, Color(r: 1, g: 1, b: 1, a: 1)),
             words,
             // A one-point rule.
-            fill(4, 30, 60, 1, Color(r: 0.8, g: 0, b: 0, a: 1)),
+            fill(rule.x, rule.y, rule.w, rule.h, Color(r: 0.8, g: 0, b: 0, a: 1)),
             PaintCommand(
                 kind: .roundedRect, x: 50.5, y: 8.5, w: 21, h: 17, radius: 6,
                 color: Color(r: 0, g: 0.4, b: 0.8, a: 1)),
@@ -182,13 +182,22 @@ import TextBackend
             }
             #expect(blended == 0, "\(blended) of the board's pixels are blended")
 
-            // The label's commands alone, at exactly the output's scale.
+            // The label's commands alone, at exactly the output's scale. Its
+            // rule lies nearer the far edges, twelve and seventeen points in.
+            func whole(_ points: Double) -> Double { (points * scale).rounded() }
+            let left = whole(4)
+            let right = Double(label.width) - whole(17)
+            let bottom = Double(label.height) - whole(12)
+            let thickness = whole(1)
+            let rule = PlanRect(
+                x: Float(left / scale), y: Float((bottom - thickness) / scale),
+                w: Float((right - left) / scale), h: Float(thickness / scale))
             serial += 1
             let recorder = unsafe context.makeRecorder()
             let surface = unsafe recorder.makeOffscreenSurface(label.width, label.height, .standard)
             unsafe PaintRasterizer.draw(
-                commands: Self.labelCommands(text: layout.handle.rawValue, beyond: 2), payload: [],
-                onto: surface.getCanvas(), scaleX: Float(scale), scaleY: Float(scale),
+                commands: Self.labelCommands(text: layout.handle.rawValue, beyond: 2, rule: rule),
+                payload: [], onto: surface.getCanvas(), scaleX: Float(scale), scaleY: Float(scale),
                 resolveImage: { _ in nil }, resolveEffect: { _ in nil })
             let recording = unsafe recorder.snapRecording()
             try requireTrue(

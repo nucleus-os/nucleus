@@ -371,6 +371,27 @@ per-frame clear), never a compositor-owned wallpaper.
 
 ## The same desktop at every scale
 
+Layout, positions and input stay in logical points. Only the renderer meets the pixel grid,
+and it aligns a layer once, where the output or an application's window is composed.
+
+- **Layers at rest lie on whole pixels.** A layer is at rest while neither it nor anything
+  containing it is animating, and it aligns when it is only moved, not scaled or turned. Each
+  edge goes to the nearest pixel, measured from its window's origin, so neighbors meet and
+  rounding never adds up through nested layers. The
+  [graphics contract](../../frameworks/ui/nucleus-ui-graphics-contract.md#backing-pixels)
+  owns the rules for views, borders and drawing.
+- **A window is as large as its buffer.** Its layers take the whole pixels nearest their
+  size, wherever they lie, because the client drew `round(size × scale)` pixels. Its contents
+  round from its own origin, so moving a window rounds none of them anew.
+- **Moving layers are exact.** They land on whole pixels when they stop, less than one away.
+  A scroll shows its offset in whole pixels throughout.
+- **Every surface has its output's scale.** A window, its popups and its subsurfaces enter
+  the same outputs and receive one fractional scale, before the first configure. Shell
+  surfaces do too. A scale is a whole number of 1/120 steps, from 0.25 to 8, and the renderer
+  uses exactly the value clients receive.
+- **Outputs and windows lie at whole points.** Every size a client or a tool reads is the
+  output's logical size rounded up, so a maximized window covers the last pixel and the
+  renderer crops the rest. Tiles share one edge.
 - **Distances are points.** Pointer motion and a material's blur cover the same points on
   every output. The renderer multiplies a blur by the output's scale.
 - **Captures are the output's own pixels.** A region's or a window's edges are the pixel

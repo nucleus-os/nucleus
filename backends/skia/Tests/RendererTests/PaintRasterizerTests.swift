@@ -184,6 +184,92 @@ private enum PaintFixtureResources {
         #expect(blended > 100 && blended < 155)
     }
 
+    /// One-point rules, a border, a focus ring's stroke, a border whose sides
+    /// differ and an image, each at a fraction of a point: every pixel is
+    /// theirs or the ground's, and each line is as thick on every side.
+    @Test(arguments: [1, 1.25, Float(160) / 120, 1.5, 1.75, 2])
+    func straightLinesAndImagesCoverWholePixels(scale: Float) throws {
+        let white = Color(r: 1, g: 1, b: 1, a: 1)
+        let length: Float = 40.4
+        let side = Int((length * scale).rounded())
+        let one = max(Int(scale.rounded()), 1)
+        let two = Int((2 * scale).rounded())
+        let edges = try #require(
+            PaintEdges(
+                of: .init(commands: [], width: length, height: length), width: Int32(side),
+                height: Int32(side), scale: Double(scale)))
+        let imageSurface = unsafe nucleus.skia.makeRasterSurface(2, 2)
+        var opaque = nucleus.skia.Color()
+        (opaque.r, opaque.g, opaque.b, opaque.a) = (1, 1, 1, 1)
+        unsafe imageSurface.getCanvas().clear(opaque)
+        let image = unsafe imageSurface.snapshotImage()
+
+        /// Which pixels `commands` cover.
+        func cover(_ commands: [PaintCommand], _ payload: [UInt8] = []) throws -> [[Bool]] {
+            let surface = unsafe nucleus.skia.makeRasterSurface(Int32(side), Int32(side))
+            var black = nucleus.skia.Color()
+            black.a = 1
+            unsafe surface.getCanvas().clear(black)
+            unsafe PaintRasterizer.draw(
+                commands: commands, payload: payload, onto: surface.getCanvas(),
+                scaleX: scale, scaleY: scale, edges: edges,
+                resolveImage: { _ in unsafe image }, resolveEffect: { _ in nil })
+            var pixels = [UInt8](repeating: 0, count: side * side * 4)
+            var span = pixels.mutableSpan
+            let read = unsafe surface.readPixelsRGBA(&span, Int32(side * 4))
+            try #require(read)
+            let blends = stride(from: 0, to: pixels.count, by: 4).count {
+                pixels[$0] > 2 && pixels[$0] < 253
+            }
+            #expect(blends == 0, "\(blends) blended pixels")
+            return (0..<side).map { y in (0..<side).map { pixels[(y * side + $0) * 4] > 127 } }
+        }
+        /// The lengths of the covered runs along a row or a column.
+        func runs(_ line: [Bool]) -> [Int] { line.split(separator: false).map(\.count) }
+        func column(_ rows: [[Bool]], _ x: Int) -> [Bool] { rows.map { $0[x] } }
+
+        for offset in stride(from: Float(0), to: 38, by: 2.7) {
+            let shift = PaintTransform(a: 1, b: 0, c: 0, d: 1, tx: 3.3, ty: offset)
+            let across = try cover([
+                PaintCommand(kind: .rect, x: 0, y: 0.4, w: 20, h: 1, color: white, transform: shift)
+            ])
+            #expect(runs(column(across, side / 4)) == [one])
+            let down = try cover([
+                PaintCommand(kind: .rect, x: offset, y: 3.3, w: 1, h: 20, color: white)
+            ])
+            #expect(runs(down[side / 4]) == [one])
+        }
+
+        func border(width: Float) -> PaintCommand {
+            PaintCommand(
+                kind: .rect, x: width / 2, y: width / 2, w: length - width, h: length - width,
+                strokeWidth: width, color: white, stroke: true)
+        }
+        for (width, pixels) in [(Float(1), one), (2, two)] {
+            let rows = try cover([border(width: width)])
+            #expect(runs(rows[side / 2]) == [pixels, pixels])
+            #expect(runs(column(rows, side / 2)) == [pixels, pixels])
+            #expect(rows[0].allSatisfy(\.self) && rows[side - 1].allSatisfy(\.self))
+        }
+
+        var bytes: [UInt8] = []
+        let outer = rectPath(0, 0, length, length)
+        let inner = rectPath(2, 1, length - 3, length - 3)
+        var ring = pathCommand(
+            verbs: outer.0 + inner.0, points: outer.1 + inner.1, into: &bytes)
+        ring.antialias = true
+        ring.flags.formUnion([.evenOddFill, .snapsToPixels])
+        let rows = try cover([ring], bytes)
+        #expect(runs(rows[side / 2]) == [two, one])
+        #expect(runs(column(rows, side / 2)) == [one, two])
+
+        for offset in stride(from: Float(0), to: 20, by: 2.7) {
+            _ = try cover([
+                PaintCommand(kind: .image, x: offset, y: offset / 2, w: 16, h: 16, imageHandle: 1)
+            ])
+        }
+    }
+
     @Test func localizedReplayPreservesTransformedClipsAndDestinationBlends() {
         var bytes: [UInt8] = []
         let (verbs, points) = rectPath(0, 0, 6.5, 8)

@@ -152,8 +152,9 @@ verification below.
     per frame.
 11. Shutdown, revocation, the lock and device loss hold in combination.
     Preserve the [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
-12. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 9,
-    which aligns views and qualifies the shared controls.
+12. Views, borders, rules and text lie on whole pixels at every scale.
+    Preserve the [pixel rules](frameworks/ui/nucleus-ui-graphics-contract.md#backing-pixels)
+    and the [scale rules](desktop/compositor/shell-agnostic-compositor-architecture.md#the-same-desktop-at-every-scale).
 13. Complete [Wayland compositor residual qualification](desktop/wayland/wayland-compositor-residual-qualification-plan.md).
     Retain the physical scenarios as repeatable acceptance tests for later
     changes to presentation, input, capture and session ownership.

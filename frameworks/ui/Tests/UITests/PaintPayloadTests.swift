@@ -179,7 +179,7 @@ private typealias PaintColor = NucleusGraphics.Color
             context.fill(Rect(x: 0, y: 0, width: 10, height: 10))
         }
         let kinds = context.recording.commands.map(\.kind)
-        #expect(kinds == [.save, .path, .restore])
+        #expect(kinds == [.save, .rect, .restore])
     }
 
     /// Reading `recording` must not consume or mutate the balancing, so a

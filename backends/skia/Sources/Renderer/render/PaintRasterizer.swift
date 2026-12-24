@@ -38,7 +38,8 @@ internal import FramePlanning
     /// Draw a whole command list, into a texture of its own or where it is
     /// shown. `alpha` fades each command, so it must be one for commands that
     /// cover one another, and for text. `edges` moves what meets the painting's
-    /// far edges to those of its last whole pixels.
+    /// far edges to those of its last whole pixels, and rules, rectangles'
+    /// strokes and images to whole pixels.
     static func draw(
         commands: [PaintCommand],
         payload: [UInt8],
@@ -52,20 +53,54 @@ internal import FramePlanning
     ) {
         for var command in commands {
             command.alpha *= alpha
-            // A stroke is centered on its outline, so it meets no edge.
-            let edges = command.stroke ? nil : edges?.local(to: command.transform)
-            if let edges {
-                switch command.kind {
-                case .rect, .roundedRect, .image:
-                    command.w = max(edges.x(command.x + command.w) - command.x, 0)
-                    command.h = max(edges.y(command.y + command.h) - command.y, 0)
-                case .path, .clipPath, .textLayout, .save, .restore: break
-                }
-            }
+            let edges = edges?.local(to: command.transform)
+            if let edges { align(&command, to: edges) }
+            // A stroked path is centered on its outline, so it meets no edge.
             unsafe drawPaintCommand(
-                command, payload: payload, onto: canvas, scaleX: sx, scaleY: sy, edges: edges,
+                command, payload: payload, onto: canvas, scaleX: sx, scaleY: sy,
+                edges: command.stroke ? nil : edges,
                 resolveImage: resolveImage, resolveEffect: resolveEffect)
         }
+    }
+
+    /// Move a command's rectangle to the pixels it is drawn over.
+    private static func align(_ command: inout PaintCommand, to edges: PaintEdges.Local) {
+        typealias Span = PaintEdges.Span
+        var across = Span(start: command.x, length: command.w)
+        var down = Span(start: command.y, length: command.h)
+        switch command.kind {
+        case .path, .clipPath, .textLayout, .save, .restore: return
+        case .rect where command.stroke, .roundedRect where command.stroke:
+            // The outer edges and the thickness are whole pixels, so all four
+            // sides are as thick and none is a blend.
+            let width = command.strokeWidth
+            guard width > 0, abs(edges.x.pixels - edges.y.pixels) < 1 / 1024 else { return }
+            let aligned = edges.x.thickness(width)
+            func outline(_ span: Span, _ axis: PaintEdges.Axis) -> Span {
+                let outer = axis.nearest(
+                    Span(start: span.start - width / 2, length: span.length + width))
+                return Span(start: outer.start + aligned / 2, length: outer.length - aligned)
+            }
+            across = outline(across, edges.x)
+            down = outline(down, edges.y)
+            guard across.length > 0, down.length > 0 else { return }
+            if command.radius > 0 {
+                command.radius = max(command.radius + (width - aligned) / 2, 0)
+            }
+            command.strokeWidth = aligned
+        case .image where command.blurSigma == 0:
+            across = edges.x.nearest(across)
+            down = edges.y.nearest(down)
+        case .rect
+        where command.blurSigma == 0 && (edges.x.isRule(across) || edges.y.isRule(down)):
+            across = edges.x.isRule(across) ? edges.x.rule(across) : edges.x.nearest(across)
+            down = edges.y.isRule(down) ? edges.y.rule(down) : edges.y.nearest(down)
+        case .rect, .roundedRect, .image:
+            across.length = max(edges.x.edge(across.end) - across.start, 0)
+            down.length = max(edges.y.edge(down.end) - down.start, 0)
+        }
+        (command.x, command.w) = (across.start, across.length)
+        (command.y, command.h) = (down.start, down.length)
     }
 
     static func drawPaintCommand(
@@ -216,7 +251,8 @@ internal import FramePlanning
             let regions = PaintPayload.decode(
                 payload, offset: command.payloadOffset, length: command.payloadLength),
             let path = makeSkiaPath(
-                regions, evenOdd: command.evenOddFill, scaleX: sx, scaleY: sy, edges: edges)
+                regions, evenOdd: command.evenOddFill, scaleX: sx, scaleY: sy, edges: edges,
+                snaps: command.flags.contains(.snapsToPixels))
         else { return }
 
         guard
@@ -241,16 +277,21 @@ internal import FramePlanning
                 payload, offset: command.payloadOffset, length: command.payloadLength)
         else { return nil }
         return makeSkiaPath(
-            regions, evenOdd: command.evenOddFill, scaleX: sx, scaleY: sy, edges: edges)
+            regions, evenOdd: command.evenOddFill, scaleX: sx, scaleY: sy, edges: edges,
+            snaps: command.flags.contains(.snapsToPixels))
     }
 
     /// Scale authored points into raster space and build the path, moving
-    /// those on `edges`. Arc verbs encode (origin, size, angles): the first
-    /// four floats scale, the two angles must not.
+    /// those on `edges`, or every one to a whole pixel when it `snaps`. Arc
+    /// verbs encode (origin, size, angles): the first four floats scale, the
+    /// two angles must not.
     static func makeSkiaPath(
         _ regions: PaintPayload.Regions, evenOdd: Bool, scaleX sx: Float, scaleY sy: Float,
-        edges: PaintEdges.Local? = nil
+        edges: PaintEdges.Local? = nil, snaps: Bool = false
     ) -> nucleus.skia.Path? {
+        func moved(_ value: Float, _ axis: PaintEdges.Axis) -> Float {
+            snaps ? axis.nearest(value) : axis.edge(value)
+        }
         var verbs: [UInt8] = []
         verbs.reserveCapacity(regions.verbs.count)
         for verb in regions.verbs { verbs.append(verb.rawValue) }
@@ -263,8 +304,8 @@ internal import FramePlanning
                 if let edges {
                     let x = points[cursor]
                     let y = points[cursor + 1]
-                    points[cursor + 2] = edges.x(x + points[cursor + 2]) - x
-                    points[cursor + 3] = edges.y(y + points[cursor + 3]) - y
+                    points[cursor + 2] = edges.x.edge(x + points[cursor + 2]) - x
+                    points[cursor + 3] = edges.y.edge(y + points[cursor + 3]) - y
                 }
                 points[cursor] *= sx
                 points[cursor + 1] *= sy
@@ -274,8 +315,8 @@ internal import FramePlanning
                 var i = 0
                 while i < verb.floatCount {
                     if let edges {
-                        points[cursor + i] = edges.x(points[cursor + i])
-                        points[cursor + i + 1] = edges.y(points[cursor + i + 1])
+                        points[cursor + i] = moved(points[cursor + i], edges.x)
+                        points[cursor + i + 1] = moved(points[cursor + i + 1], edges.y)
                     }
                     points[cursor + i] *= sx
                     points[cursor + i + 1] *= sy

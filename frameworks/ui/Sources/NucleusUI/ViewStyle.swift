@@ -186,7 +186,11 @@ extension ViewStyle {
                 width: strokeWidth)
             return
         }
+        // Straight sides lie on whole pixels. Moving a curve's points would
+        // dent its corners, so a rounded border of differing sides does not.
+        context.snapsToPixels = radii.isUniform && radii.topLeft <= 0
         drawEdges(in: context, rect: rect, radii: radii)
+        context.snapsToPixels = false
     }
 
     /// Per-side borders: the ring between the outer rounded rectangle and the

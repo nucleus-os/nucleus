@@ -104,7 +104,7 @@ scroll documents and prepared cells keep their own placement. The scheduler
 defers reentrant edits and applies changed frames before display.
 [Labels](../../../frameworks/ui/Sources/NucleusUI/Label.swift) retain the
 natural and last bounded layouts. Fractional geometry stays logical
-through hit testing. The [publication plan](view-pixel-alignment-plan.md#phase-9--views-on-the-backing-stores-pixels)
+through hit testing. The [graphics contract](nucleus-ui-graphics-contract.md#backing-pixels)
 owns backing-pixel alignment.
 
 Styled views replaced `StackView`, `FlexView`, `Spacer`, `GridView` and

@@ -100,6 +100,9 @@ package struct ModelProperties: Equatable, Sendable {
     /// How the layer follows its parent's presented bounds; the presentation
     /// walk resolves it at every frame.
     package var resizing: LayerResizing = .none
+    /// Whether the layer is a window around a client's buffer, whose pixels
+    /// follow its size alone.
+    package var framesClient = false
 
     package init(
         position: Point2D = Point2D(),

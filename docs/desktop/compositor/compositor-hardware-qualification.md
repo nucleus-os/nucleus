@@ -1189,6 +1189,11 @@ the actual revision and hardware before making product claims.
   passed on the relinked binaries with the RTX 4090. Those binaries
   differ from their predecessors in build identifier, dynamic strings
   and debug sections alone. No seat case was repeated on them.
+- Virtual displays and readbacks show views, borders, rules, images, text
+  and the cursor on [whole pixels](../../frameworks/ui/nucleus-ui-graphics-contract.md#backing-pixels)
+  at every scale from 1 to 2. The same has not been looked at on a monitor.
+  At 1.25 and 1.5 check a window's border, a separator, a focus ring, the
+  cursor's tip and a window as its motion settles.
 
 Carry forward the [unverified cases](../../architecture/nucleus-runtime-architecture.md#verification-boundary).
 Record the KWin comparison, native fullscreen scanout, actual device-loss

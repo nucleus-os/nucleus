@@ -27,9 +27,10 @@ public final class Separator: View, ~Sendable {
         }
     }
 
-    /// The rule's own width. Not scaled by anything: a hairline that rounds to
-    /// zero on one display and two pixels on another is worse than a consistent
-    /// one.
+    /// The rule's own width, in points. A rule of one point or less is drawn
+    /// with the whole display pixels nearest its width, and at least one: one
+    /// point is one pixel at 1 and 1.25, and two at 1.5, 1.75 and 2. Every
+    /// rule of a width is then as thick and as crisp, wherever it lies.
     public var thickness: Double = 1 {
         didSet {
             guard thickness != oldValue else { return }

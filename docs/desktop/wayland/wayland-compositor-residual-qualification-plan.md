@@ -1,6 +1,6 @@
 # Wayland compositor residual qualification plan
 
-Status: active. Start after Phase 9 of [view pixel alignment](../../frameworks/ui/view-pixel-alignment-plan.md).
+Status: active. Phase 1 is next.
 
 ## Invariant
 

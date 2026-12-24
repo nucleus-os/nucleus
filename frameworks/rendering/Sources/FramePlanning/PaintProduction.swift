@@ -111,7 +111,7 @@ package struct PaintPlacement: Equatable, Sendable {
     package let area: PlanRect
     package let scaleX: Float
     package let scaleY: Float
-    /// What moves the painting's far edges; nil where they lie on `area`'s.
+    /// What moves the painting's far edges, and its rules, to whole pixels.
     package let edges: PaintEdges?
 
     package init(of content: PaintContentStore.Content, over whole: PlanRect, scale: Double) {
@@ -130,7 +130,8 @@ package struct PaintPlacement: Equatable, Sendable {
             area = whole
             scaleX = content.width > 0 ? whole.w / content.width : 1
             scaleY = content.height > 0 ? whole.h / content.height : 1
-            edges = nil
+            // Its rules keep whole pixels of thickness while it moves.
+            edges = PaintEdges(of: content, stretchedBy: SIMD2(scaleX, scaleY))
         }
     }
 
@@ -141,23 +142,37 @@ package struct PaintPlacement: Equatable, Sendable {
     }
 }
 
-/// Moves what meets a painting's far edges to the edges of its last whole
-/// pixels, less than one away, so neighbors meet without a blended seam.
+/// Where a painting's straight lines lie on its pixels.
+///
+/// What meets the painting's far edges moves to those of its last whole
+/// pixel, less than one away, so neighbors meet without a blended seam. A
+/// line one point thick or less, a rectangle's stroke and an image move to
+/// whole pixels too. They are measured from the nearer of the painting's two
+/// edges, so equal insets on opposite sides stay equal.
 package struct PaintEdges: Equatable, Sendable {
     /// The painting's own size.
     let size: SIMD2<Float>
     /// The size, in its units, that its pixels hold.
     let reach: SIMD2<Float>
+    /// The pixels of one unit.
+    let scale: SIMD2<Float>
 
-    /// Nil where the pixels hold exactly the painting.
+    /// A painting over whole pixels; nil without a scale.
     package init?(
         of content: PaintContentStore.Content, width: Int32, height: Int32, scale: Double
     ) {
         guard scale > 0 else { return nil }
         size = SIMD2(content.width, content.height)
         reach = SIMD2(Float(Double(width) / scale), Float(Double(height) / scale))
-        let moved = reach - size
-        if abs(moved.x) < Self.tolerance, abs(moved.y) < Self.tolerance { return nil }
+        self.scale = SIMD2(repeating: Float(scale))
+    }
+
+    /// A painting between pixels; nil where it is stretched to nothing.
+    init?(of content: PaintContentStore.Content, stretchedBy scale: SIMD2<Float>) {
+        guard scale.x > 0, scale.y > 0 else { return nil }
+        size = SIMD2(content.width, content.height)
+        reach = size
+        self.scale = scale
     }
 
     private static let tolerance: Float = 1 / 256
@@ -165,25 +180,86 @@ package struct PaintEdges: Equatable, Sendable {
     /// The edges in the space of a command drawn through `transform`; nil
     /// where that turns or mirrors it, so its sides are not the painting's.
     package func local(to transform: PaintTransform?) -> Local? {
-        guard let transform else { return Local(from: size, to: reach) }
+        let transform = transform ?? PaintTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)
         guard transform.b == 0, transform.c == 0, transform.a > 0, transform.d > 0 else {
             return nil
         }
-        let offset = SIMD2(transform.tx, transform.ty)
-        let scale = SIMD2(transform.a, transform.d)
-        return Local(from: (size - offset) / scale, to: (reach - offset) / scale)
+        return Local(
+            x: Axis(
+                size: size.x, reach: reach.x, scale: scale.x, offset: transform.tx,
+                factor: transform.a),
+            y: Axis(
+                size: size.y, reach: reach.y, scale: scale.y, offset: transform.ty,
+                factor: transform.d))
     }
 
     package struct Local {
-        let from: SIMD2<Float>
-        let to: SIMD2<Float>
+        package let x: Axis
+        package let y: Axis
+    }
 
-        package func x(_ value: Float) -> Float {
-            abs(value - from.x) < PaintEdges.tolerance ? to.x : value
+    /// One axis of a command's own space.
+    package struct Axis {
+        let size: Float
+        let reach: Float
+        let scale: Float
+        /// A command's `value` lies at `value * factor + offset`.
+        let offset: Float
+        let factor: Float
+
+        /// The pixels of one unit of the command's space.
+        package var pixels: Float { factor * scale }
+
+        /// `value`, moved to the last pixel's edge if it meets the far edge.
+        package func edge(_ value: Float) -> Float {
+            abs(value - (size - offset) / factor) < PaintEdges.tolerance
+                ? (reach - offset) / factor : value
         }
 
-        package func y(_ value: Float) -> Float {
-            abs(value - from.y) < PaintEdges.tolerance ? to.y : value
+        /// The boundary between pixels nearest `value`.
+        package func nearest(_ value: Float) -> Float {
+            let position = value * factor + offset
+            let whole =
+                position > size / 2
+                ? reach - PixelGrid.nearest((size - position) * scale) / scale
+                : PixelGrid.nearest(position * scale) / scale
+            return (whole - offset) / factor
+        }
+
+        /// The pixels nearest a span's two edges: at least one.
+        package func nearest(_ span: Span) -> Span {
+            let start = nearest(span.start)
+            return Span(start: start, length: max(nearest(span.end) - start, 1 / pixels))
+        }
+
+        /// The length of the whole pixels a line `length` thick is drawn with.
+        package func thickness(_ length: Float) -> Float {
+            PixelGrid.wholeWidth(length * pixels) / pixels
+        }
+
+        /// Whether a span is a rule: no thicker than one point.
+        package func isRule(_ span: Span) -> Bool {
+            span.length > 0 && span.length * factor <= 1
+        }
+
+        /// The whole pixels a rule is drawn with, inside the painting.
+        package func rule(_ span: Span) -> Span {
+            let length = thickness(span.length)
+            let middle = (span.start + span.length / 2) * factor + offset
+            return middle > size / 2
+                ? Span(start: nearest(span.end) - length, length: length)
+                : Span(start: nearest(span.start), length: length)
+        }
+    }
+
+    package struct Span {
+        package var start: Float
+        package var length: Float
+        package var end: Float { start + length }
+
+        package init(start: Float, length: Float) {
+            self.start = start
+            self.length = length
         }
     }
 }

@@ -125,6 +125,34 @@ The supported blend modes are source-over, source, multiply, screen, plus,
 overlay, destination-in, and destination-out. Unsupported Core Graphics blend
 modes are not approximated.
 
+## Backing pixels
+
+`frame`, layout and hit testing are never rounded. The renderer moves what it
+draws to whole pixels of the window's backing store:
+
+- **Views.** Each edge of a resting view that is only translated goes to the
+  nearest pixel, so views that share an edge share its pixel. A view that is
+  animating, scaled or turned keeps its exact geometry.
+- **Rules.** A view, or a rectangle filled with a color, that is one point
+  thick or less has the whole pixels nearest its thickness, and at least one.
+  One point is one pixel at 1 and 1.25, and two at 1.5, 1.75 and 2.
+- **Borders and focus rings.** Every side has whole pixels, at least one, and
+  the outer edge lies between two. A rounded border whose sides or corners
+  differ is drawn as authored, because moving a curve's points would dent it.
+- **Images.** Each edge of the destination goes to the nearest pixel. A
+  blurred image keeps its exact place.
+- **Text.** Glyphs stand on a whole pixel at their baseline.
+- **Everything else.** Paths, circles, gradients and thicker rectangles keep
+  their exact edges, except that what ends with the view ends with its last
+  pixel.
+
+Inside a view these distances are measured from the nearer of its two edges,
+so equal insets stay equal. Thicknesses stay the same while a view moves, so
+nothing changes weight as it comes to rest.
+
+`PixelAlignmentTests`, `PaintRasterizerTests`, `ControlPixelTests` and
+`ScaledPaintingPixelTests` check this at 1, 1.25, 160/120, 1.5, 1.75 and 2.
+
 ## Recording and raster behavior
 
 `GraphicsContext` records whole-view retained command lists. Graphics state

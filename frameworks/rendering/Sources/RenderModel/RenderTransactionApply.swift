@@ -126,6 +126,7 @@ package struct LayerPropertyUpdate: Sendable {
     package var clip: RenderClip??
     package var scrollOffset: Point2D?
     package var resizing: LayerResizing?
+    package var framesClient: Bool?
     package var foregroundVibrancy: ForegroundVibrancyMode?
     package var visualStyle: VisualStyleDelta = .unchanged
     package var backgroundColor: NucleusGraphics.Color?
@@ -604,6 +605,9 @@ package enum TransactionApplier: Sendable {
         }
         if let so = pu.scrollOffset { node.model.properties.scrollOffset = so }
         if let resizing = pu.resizing { node.model.properties.resizing = resizing }
+        if let framesClient = pu.framesClient {
+            node.model.properties.framesClient = framesClient
+        }
 
         applyVisualStyleDelta(pu.visualStyle, to: &node)
         applyVisualStyleProperties(pu, to: &node)

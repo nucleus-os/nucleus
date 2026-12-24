@@ -140,6 +140,8 @@ public final class GraphicsContext {
         var blendMode: BlendMode = .srcOver
         var alpha: Double = 1
         var antialias = true
+        /// Whether paths move to the display's whole pixels.
+        var snapsToPixels = false
         var transform = AffineTransform.identity
     }
 
@@ -219,6 +221,13 @@ public final class GraphicsContext {
     public var strokeColor: Color {
         get { state.strokeColor }
         set { state.strokeColor = newValue }
+    }
+
+    /// Whether each point of a path moves to a whole pixel, for straight edges
+    /// that a rectangle's fill or stroke cannot describe.
+    var snapsToPixels: Bool {
+        get { state.snapsToPixels }
+        set { state.snapsToPixels = newValue }
     }
 
     public var lineWidth: Double {
@@ -374,7 +383,14 @@ public final class GraphicsContext {
         append(command)
     }
 
+    /// Fill a rectangle. One a point thick or less is a rule: filled with a
+    /// color, it is drawn with the whole display pixels nearest its thickness,
+    /// and at least one, so it is as crisp and as thick wherever it lies.
     public func fill(_ rect: Rect, with shading: Shading) {
+        if case .color(let color) = shading, rect.isFinite, !rect.isEmpty {
+            fillRect(rect, color: color, cornerRadius: 0)
+            return
+        }
         var path = Path()
         path.addRect(rect)
         fill(path, with: shading)
@@ -497,6 +513,8 @@ public final class GraphicsContext {
         append(command)
     }
 
+    /// Stroke a rectangle with whole display pixels: its outer edges lie
+    /// between two, and its four sides are as thick.
     package func strokeRect(
         _ rect: Rect, color: Color, cornerRadius: Double, width: Double
     ) {
@@ -521,6 +539,7 @@ public final class GraphicsContext {
     private func pathFlags(_ path: Path, stroke: Bool) -> PaintCommandFlags {
         var flags: PaintCommandFlags = state.antialias ? [.antialias] : []
         if stroke { flags.insert(.stroke) }
+        if state.snapsToPixels { flags.insert(.snapsToPixels) }
         if path.usesEvenOddFillRule { flags.insert(.evenOddFill) }
         return flags
     }

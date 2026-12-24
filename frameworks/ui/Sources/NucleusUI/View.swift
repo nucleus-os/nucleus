@@ -1218,14 +1218,19 @@ open class View: Responder, Accessible, ~Sendable {
         let inputs = RingInputs(
             size: bounds.size, radii: cornerRadius, color: resolve(.role(.primary)))
         context.retain(&ringVisual, inputs) { context in
+            let outline = Rect(
+                x: 1,
+                y: 1,
+                width: max(0, bounds.size.width - 2),
+                height: max(0, bounds.size.height - 2))
+            let radii = cornerRadius.map { max(2, $0) }
+            if radii.isUniform {
+                context.strokeRect(
+                    outline, color: inputs.color, cornerRadius: radii.topLeft, width: 2)
+                return
+            }
             var path = Path()
-            path.addRoundedRect(
-                Rect(
-                    x: 1,
-                    y: 1,
-                    width: max(0, bounds.size.width - 2),
-                    height: max(0, bounds.size.height - 2)),
-                radii: cornerRadius.map { max(2, $0) })
+            path.addRoundedRect(outline, radii: radii)
             context.strokeColor = inputs.color
             context.lineWidth = 2
             context.stroke(path)

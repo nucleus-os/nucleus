@@ -52,13 +52,13 @@ struct ParentFrame {
 /// at the output's origin plus multiples of one over its scale.
 ///
 /// A layer at rest whose world transform is a plain translation is aligned
-/// to its output's grid: its origin moves to the nearest pixel and its size
-/// to whole pixels, so a client buffer rendered at the output's scale is
-/// sampled one buffer pixel per output pixel and an edge is never a blend of
-/// two. Everything a layer contains aligns relative to it, so offsets inside
-/// a window round from the same whole-pixel origin and adjoining parts meet.
-/// A painted layer has no buffer to match, so both its edges move to the
-/// nearest pixel instead (see `alignedSize`).
+/// to its output's grid, so no edge is a blend of two pixels. Each of its
+/// edges moves to the nearest pixel, measured from the origin of the window
+/// it is in (`AlignedOrigin`). Rounding never adds up through nested layers,
+/// so views that share an edge share its pixel whatever contains them.
+/// A layer that shows a client's buffer, or a window around one, takes the
+/// whole pixels nearest its size instead, wherever it lies: the client drew
+/// its buffer for the size alone.
 /// A layer in motion keeps its exact geometry and lands aligned. Scrolled
 /// content stays aligned: its offset is whole pixels in every frame.
 struct PixelGrid {
@@ -78,32 +78,65 @@ struct PixelGrid {
         return Float((Double(length) * scale).rounded() / scale)
     }
 
-    /// The logical size of the pixels between the boundaries nearest the edges
-    /// of a rectangle at `x`, `y`: at least one pixel along each axis that has
-    /// a length. Two rectangles that share an edge share its boundary.
-    func alignedSize(_ size: Bounds, x: Float, y: Float) -> Bounds {
-        guard scale > 0 else { return size }
-        func length(_ length: Float, from start: Float, origin: Double) -> Float {
-            guard length > 0 else { return length }
-            let near = ((Double(start) - origin) * scale).rounded()
-            let far = ((Double(start) + Double(length) - origin) * scale).rounded()
-            return Float(max(far - near, 1) / scale)
+    /// `value`, a distance from a whole pixel, as the nearest whole pixels.
+    func aligned(_ value: Double) -> Double {
+        guard scale > 0 else { return value }
+        return Self.nearest(value * scale) / scale
+    }
+
+    /// The boundary between pixels nearest `position`, in pixels. Halfway goes
+    /// up on either side of zero, and so does what only the rounding of a sum
+    /// kept below halfway, so an edge reached by two sums has one boundary.
+    static func nearest<Value: BinaryFloatingPoint>(_ position: Value) -> Value {
+        (position + 0.5 + 1 / 1024).rounded(.down)
+    }
+
+    /// The pixels between the boundaries nearest the edges of a span at
+    /// `start`, a distance from a whole pixel: at least one where the span has
+    /// a length. A rule, a span of one point or less, has the pixels nearest
+    /// its thickness wherever it lies, and ends at its far edge's boundary, so
+    /// what follows it covers none of it.
+    func alignedSpan(_ start: Double, _ length: Float) -> (start: Double, length: Float) {
+        guard scale > 0, length > 0 else { return (aligned(start), length) }
+        let near = Self.nearest(start * scale)
+        let far = Self.nearest((start + Double(length)) * scale)
+        guard length <= 1 else {
+            return (near / scale, Float(max(far - near, 1) / scale))
         }
-        return Bounds(
-            w: length(size.w, from: x, origin: originX),
-            h: length(size.h, from: y, origin: originY))
+        let thickness = Double(PixelGrid.wholeWidth(length * Float(scale)))
+        return ((far - thickness) / scale, Float(thickness / scale))
     }
 
-    /// The logical x of the pixel boundary nearest `x`.
-    func alignedX(_ x: Float) -> Float {
-        guard scale > 0 else { return x }
-        return Float(originX + ((Double(x) - originX) * scale).rounded() / scale)
+    /// The whole pixels a line `width` pixels wide is drawn with: the nearest
+    /// number, and at least one for a line that has a width.
+    static func wholeWidth(_ width: Float) -> Float {
+        width > 0 ? max(nearest(width), 1) : 0
     }
 
-    /// The logical y of the pixel boundary nearest `y`.
-    func alignedY(_ y: Float) -> Float {
-        guard scale > 0 else { return y }
-        return Float(originY + ((Double(y) - originY) * scale).rounded() / scale)
+    /// Where layers under `parentMatrix`, a plain translation, measure from.
+    func origin(at parentMatrix: M44) -> AlignedOrigin {
+        AlignedOrigin(
+            baseX: originX, baseY: originY,
+            x: Double(parentMatrix.c3.x) - originX, y: Double(parentMatrix.c3.y) - originY)
+    }
+}
+
+/// Where an aligned layer's sublayers measure from: a whole pixel, and the
+/// layer's exact distance from it. A window's own origin is the whole pixel
+/// for all its contents, so moving the window rounds none of them anew.
+struct AlignedOrigin: Equatable {
+    /// The whole pixel, in world coordinates.
+    var baseX: Double
+    var baseY: Double
+    /// The layer's own origin from there, as authored.
+    var x: Double
+    var y: Double
+
+    /// The origin of content scrolled by `offset`, which shows at whole pixels.
+    func scrolled(by offset: Point2D, on grid: PixelGrid) -> AlignedOrigin {
+        AlignedOrigin(
+            baseX: baseX - grid.aligned(Double(offset.x)),
+            baseY: baseY - grid.aligned(Double(offset.y)), x: x, y: y)
     }
 }
 

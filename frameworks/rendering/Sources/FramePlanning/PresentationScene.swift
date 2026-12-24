@@ -21,7 +21,9 @@ struct LayerInput {
     var combinedOpacity: Float
     /// Whether the layer is aligned to its output's pixel grid this frame
     /// (see `PixelGrid`).
-    var aligned: Bool = false
+    var aligned: Bool { origin != nil }
+    /// Where the layer's sublayers measure from, when it is aligned.
+    var origin: AlignedOrigin?
 }
 
 /// Resolve a layer's world matrix, accumulated clip, mapped rect, visible rect,
@@ -36,6 +38,7 @@ func lowerLayerInput(
     parentFrame: ParentFrame?,
     layerOpacity: Float,
     grid: PixelGrid? = nil,
+    origin parentOrigin: AlignedOrigin? = nil,
     atRest: Bool = false,
     compiled: CompiledLayer? = nil, preparedClip: RenderClip? = nil
 ) -> LayerInput? {
@@ -44,10 +47,14 @@ func lowerLayerInput(
         atRest && parentMatrix.isTranslation
             && (compiled?.translates ?? layer.composedTransform().isTranslation)
         ? grid : nil
-    // A client's buffer has the pixels of its size alone, wherever it lies. A
-    // painting is drawn for the pixels between its edges.
-    let painted = if case .paint = layer.presentedContent() { true } else { false }
-    let sizing = painted ? nil : alignment
+    // A client's buffer has the pixels of its size alone, wherever it lies.
+    let isSized =
+        switch layer.presentedContent() {
+        case .external, .snapshot: true
+        case .paint: false
+        case .none: layer.model.properties.framesClient
+        }
+    let sizing = isSized ? alignment : nil
     let geometry: ResolvedLayerGeometry
     if let local = compiled?.local,
         sizing == nil
@@ -60,14 +67,33 @@ func lowerLayerInput(
     }
     var bounds = geometry.bounds
     var worldMatrix = parentMatrix.concat(geometry.localMatrix)
-    var aligned = false
+    var origin: AlignedOrigin?
     if let alignment, worldMatrix.isTranslation {
-        if painted {
-            bounds = alignment.alignedSize(bounds, x: worldMatrix.c3.x, y: worldMatrix.c3.y)
+        var from = parentOrigin ?? alignment.origin(at: parentMatrix)
+        from.x += Double(geometry.localMatrix.c3.x)
+        from.y += Double(geometry.localMatrix.c3.y)
+        if isSized {
+            // Its contents round from its own whole pixel.
+            from = AlignedOrigin(
+                baseX: from.baseX + alignment.aligned(from.x),
+                baseY: from.baseY + alignment.aligned(from.y), x: 0, y: 0)
+            worldMatrix.c3.x = Float(from.baseX)
+            worldMatrix.c3.y = Float(from.baseY)
+        } else {
+            let across = alignment.alignedSpan(from.x, bounds.w)
+            let down = alignment.alignedSpan(from.y, bounds.h)
+            bounds = Bounds(w: across.length, h: down.length)
+            worldMatrix.c3.x = Float(from.baseX + across.start)
+            worldMatrix.c3.y = Float(from.baseY + down.start)
         }
-        worldMatrix.c3.x = alignment.alignedX(worldMatrix.c3.x)
-        worldMatrix.c3.y = alignment.alignedY(worldMatrix.c3.y)
-        aligned = true
+        origin = from
+    } else if let parentOrigin {
+        // In motion or turned: exactly where it is, not where its parent's
+        // rounding would carry it.
+        var exact = parentMatrix
+        exact.c3.x = Float(parentOrigin.baseX + parentOrigin.x)
+        exact.c3.y = Float(parentOrigin.baseY + parentOrigin.y)
+        worldMatrix = exact.concat(geometry.localMatrix)
     }
     // Resizing or fractional alignment can change the scale of the authored clip.
     let usePrepared = preparedClip != nil && bounds == layer.effectiveBounds()
@@ -79,7 +105,7 @@ func lowerLayerInput(
         layerId: layerId, layer: layer, bounds: bounds,
         parentMatrix: parentMatrix, worldMatrix: worldMatrix, clip: clip,
         layerRect: layerRect, visibleRect: clipLayerRect(clip, layerRect),
-        combinedOpacity: parentOpacity * layerOpacity, aligned: aligned)
+        combinedOpacity: parentOpacity * layerOpacity, origin: origin)
 }
 
 /// Wayland-surface backdrop source kinds with distinct synthetic ids. Mirrors

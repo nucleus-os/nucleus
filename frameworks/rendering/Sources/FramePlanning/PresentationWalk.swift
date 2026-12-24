@@ -88,6 +88,7 @@ package enum PresentationWalk {
         _ contextStack: inout [ContextID],
         _ lockContexts: Set<ContextID>?,
         _ damage: [UInt64: DamageState]?,
+        origin parentOrigin: AlignedOrigin? = nil,
         atRest parentAtRest: Bool
     ) {
         guard var layer = tree.get(layerId) else { return }
@@ -97,12 +98,13 @@ package enum PresentationWalk {
         // A layer is at rest while neither it nor anything containing it is
         // animating; only then does it align to the output's pixels.
         let atRest = parentAtRest && !layer.isInMotion
+        let grid = PixelGrid(target)
         guard
             let input = lowerLayerInput(
                 layerId: layerId, layer: layer, parentMatrix: parentMatrix,
                 parentOpacity: parentOpacity, parentClip: parentClip,
                 parentFrame: parentFrame, layerOpacity: layerOpacity,
-                grid: PixelGrid(target), atRest: atRest, compiled: record,
+                grid: grid, origin: parentOrigin, atRest: atRest, compiled: record,
                 preparedClip: layer.model.properties.clip == nil ? nil : compiled?.clips[layerId]
             )
         else { return }
@@ -157,11 +159,14 @@ package enum PresentationWalk {
         // Children compose against the scrolled matrix; this layer's own
         // content, drawn above, does not.
         let childMatrix = layerContentMatrix(input.worldMatrix, layer, compiled: record)
+        let childOrigin = input.origin?.scrolled(
+            by: record?.scroll ?? layer.effectiveScrollOffset(), on: grid)
         for childId in layer.children {
             walk(
                 tree, compiled, childId, childMatrix, input.combinedOpacity, input.clip, frame,
                 childStack,
-                target, &plan, &contextStack, lockContexts, damage, atRest: atRest)
+                target, &plan, &contextStack, lockContexts, damage, origin: childOrigin,
+                atRest: atRest)
         }
     }
 
@@ -193,7 +198,7 @@ package enum PresentationWalk {
             walk(
                 tree, compiled, rootId, input.worldMatrix, input.combinedOpacity,
                 input.clip, frame, vibrancyStack, target, &plan, &contextStack, lockContexts,
-                damage,
+                damage, origin: input.origin,
                 atRest: atRest)
         }
     }
@@ -472,15 +477,16 @@ package enum PresentationWalk {
         guard visible else { return }
         let scale = Float(target.fractionalScale)
         let radii = input.layer.effectiveCornerRadii()
+        // Whole pixels also in motion, so a border keeps its thickness as its
+        // layer comes to rest.
+        func width(_ edge: BorderEdge) -> Float { PixelGrid.wholeWidth(edge.width * scale) }
         plan.appendVisualStyle(
             VisualStyleQuad(
                 dst: dst,
                 backgroundColor: float4(style.backgroundColor, &plan),
                 borderWidths: (
-                    max(0, style.borderTop.width * scale),
-                    max(0, style.borderRight.width * scale),
-                    max(0, style.borderBottom.width * scale),
-                    max(0, style.borderLeft.width * scale)
+                    width(style.borderTop), width(style.borderRight),
+                    width(style.borderBottom), width(style.borderLeft)
                 ),
                 borderTopColor: float4(style.borderTop.color, &plan),
                 borderRightColor: float4(style.borderRight.color, &plan),

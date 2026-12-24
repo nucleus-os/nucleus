@@ -161,6 +161,10 @@ package struct LayerPropertyUpdate: Sendable, Equatable {
     /// How the layer follows its superlayer's presented bounds. A layer
     /// starts with `.none`.
     package var resizing: LayerResizing?
+    /// Whether the layer is a window around a client's buffer, which has the
+    /// whole pixels nearest its size wherever it lies. Any other layer's edges
+    /// each move to the nearest pixel. A layer starts without it.
+    package var framesClient: Bool?
     package var transform: GeometryTransform?
     package var clip: ClipMutation?
     package var cornerRadii: CornerRadii?
@@ -193,6 +197,7 @@ package struct LayerPropertyUpdate: Sendable, Equatable {
         anchorPoint: GeometryPoint? = nil,
         scrollOffset: GeometryPoint? = nil,
         resizing: LayerResizing? = nil,
+        framesClient: Bool? = nil,
         transform: GeometryTransform? = nil,
         clip: ClipMutation? = nil,
         cornerRadii: CornerRadii? = nil,
@@ -218,6 +223,7 @@ package struct LayerPropertyUpdate: Sendable, Equatable {
         self.anchorPoint = anchorPoint
         self.scrollOffset = scrollOffset
         self.resizing = resizing
+        self.framesClient = framesClient
         self.transform = transform
         self.clip = clip
         self.cornerRadii = cornerRadii

@@ -91,11 +91,16 @@ public struct PaintCommandFlags: Swift.OptionSet, Swift.Sendable {
     /// geometry and scalar style never take a separate pre-transformed path.
     public static let hasTransform = PaintCommandFlags(rawValue: 1 << 8)
 
+    /// Moves each point of a path to the nearest whole pixel of the display.
+    /// It is for paths with only straight sides along the axes and the lines
+    /// that join their corners, as a border whose sides differ.
+    public static let snapsToPixels = PaintCommandFlags(rawValue: 1 << 9)
+
     public static let `default`: PaintCommandFlags = [.antialias]
 
     public static let known: PaintCommandFlags = [
         .stroke, .antialias, .evenOddFill, .tintImage,
-        .capRound, .capSquare, .joinRound, .joinBevel, .hasTransform,
+        .capRound, .capSquare, .joinRound, .joinBevel, .hasTransform, .snapsToPixels,
     ]
 }
 

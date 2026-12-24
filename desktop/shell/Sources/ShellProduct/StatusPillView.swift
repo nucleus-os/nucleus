@@ -67,15 +67,11 @@ package final class StatusPillView: View {
 
         // Hairline outline, inset by half its width so it lands inside the
         // pill rather than straddling the edge.
-        var outline = Path()
-        outline.addRoundedRect(
+        context.strokeRect(
             Rect(
                 x: 0.5, y: 0.5,
                 width: bounds.size.width - 1, height: bounds.size.height - 1),
-            radius: max(0, radius - 0.5))
-        context.strokeColor = accent.opacity(0.55)
-        context.lineWidth = 1
-        context.stroke(outline)
+            color: accent.opacity(0.55), cornerRadius: max(0, radius - 0.5), width: 1)
 
         drawIndicator(in: context, bounds: bounds)
     }

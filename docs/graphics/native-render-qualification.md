@@ -272,7 +272,7 @@ color as the likely 14.319 ms call by replay. The original descriptor
 is unknown.
 
 The December 19 220322 UTC replay checked the
-[moving-layer rule](../frameworks/ui/view-pixel-alignment-plan.md#phase-1--resting-layers-on-whole-output-pixels)
+[moving-layer rule](../desktop/compositor/shell-agnostic-compositor-architecture.md#the-same-desktop-at-every-scale)
 at scale 1. The titlebar retained its 28-point layout height. For the
 matched installed shell frame the transformed height was 27.492 px.
 The top at 89.696 and bottom at 117.188 touched rows 89 through 117.

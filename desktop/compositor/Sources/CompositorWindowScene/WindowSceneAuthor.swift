@@ -397,19 +397,23 @@ package final class WindowSceneAuthor {
             var rootStyle = LayerPropertyUpdate.decomposedFrame(frame, actionPolicy: .default)
             rootStyle.shadow = Self.defaultWindowShadow
             rootStyle.cornerRadii = Self.windowCornerRadii
+            rootStyle.framesClient = true
             try transaction.setProperties(rootStyle, for: root)
 
             var contentStyle = LayerPropertyUpdate.decomposedFrame(local)
             contentStyle.clip = .set(Self.clip(for: frame, squareTop: false))
             contentStyle.resizing = Self.viewportResizing
+            contentStyle.framesClient = true
             try transaction.setProperties(contentStyle, for: content)
 
             var surfaceStyle = LayerPropertyUpdate.decomposedFrame(local)
             surfaceStyle.resizing = .scalesToFill
+            surfaceStyle.framesClient = true
             try transaction.setProperties(surfaceStyle, for: surface)
 
             var popupStyle = LayerPropertyUpdate.decomposedFrame(local)
             popupStyle.resizing = Self.viewportResizing
+            popupStyle.framesClient = true
             try transaction.setProperties(popupStyle, for: popup)
 
             rootID = root.id
@@ -916,6 +920,7 @@ package final class WindowSceneAuthor {
                 var containerStyle = LayerPropertyUpdate.decomposedFrame(local)
                 containerStyle.anchorPoint = GeometryPoint(x: 0, y: 0)
                 containerStyle.resizing = .scalesToFill
+                containerStyle.framesClient = true
                 try transaction.setProperties(containerStyle, for: container)
                 var snapshotStyle = LayerPropertyUpdate.decomposedFrame(buffer)
                 snapshotStyle.anchorPoint = GeometryPoint(x: 0, y: 0)
