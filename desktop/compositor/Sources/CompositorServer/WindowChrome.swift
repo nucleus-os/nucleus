@@ -39,6 +39,10 @@ package struct WindowStyleMask: OptionSet, Sendable, Equatable {
     /// plus edge resizing.
     package static let titledResizable: WindowStyleMask =
         [.titled, .closable, .minimizable, .maximizable, .resizable]
+
+    /// A managed window whose client draws the titlebar, or wants none.
+    package static let clientTitled: WindowStyleMask =
+        [.closable, .minimizable, .maximizable, .resizable]
 }
 
 /// Per-edge geometry around a window's content, mirroring `NSEdgeInsets`

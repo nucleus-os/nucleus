@@ -406,13 +406,15 @@ extension WindowManager {
     /// Center a floating window's committed size for its first placement: over
     /// its parent for a dialog/transient with a mapped parent, otherwise on its
     /// output's usable area. Returns nil when the window owns its placement
-    /// (fullscreen / maximized), so the caller keeps the configured rect.
-    package func centeredFirstMapRect(windowID: UInt64, contentWidth: Double, contentHeight: Double)
-        -> WindowRect?
-    {
+    /// (fullscreen / maximized), so the caller keeps the configured rect, unless
+    /// that is to be the frame it `returns` to from there.
+    package func centeredFirstMapRect(
+        windowID: UInt64, contentWidth: Double, contentHeight: Double, returns: Bool = false
+    ) -> WindowRect? {
         guard let window = server.window(id: windowID) else { return nil }
-        if window.requestedFullscreen || window.requestedMaximized || window.activeFullscreen
-            || window.activeMaximized
+        if !returns,
+            window.requestedFullscreen || window.requestedMaximized || window.activeFullscreen
+                || window.activeMaximized
         {
             return nil
         }
@@ -452,6 +454,33 @@ extension WindowManager {
             width: w,
             height: h
         )
+    }
+
+    /// Where the frame of a window opens whose client chose its position: there,
+    /// but with its top edge in the work area, where the menu bar leaves the
+    /// titlebar in reach, as macOS constrains a window to its screen. One that
+    /// would not show in the work area at all opens where any other would. Nil
+    /// when the window has no output.
+    package func constrainedFirstMapRect(windowID: UInt64) -> WindowRect? {
+        guard let window = server.window(id: windowID),
+            let output = server.spaces.placementOutput(
+                for: window, layout: server.layout, fullscreen: false)
+        else { return nil }
+        let usable = usableArea(for: output)
+        let minX = output.logicalRect.x + Double(usable.x)
+        let minY = output.logicalRect.y + Double(usable.y)
+        var frame = window.frame
+        guard frame.x < minX + Double(usable.w), frame.x + frame.width > minX,
+            frame.y < minY + Double(usable.h), frame.y + frame.height > minY
+        else {
+            let content = window.contentRect(forFrameRect: frame)
+            return centeredFirstMapRect(
+                windowID: windowID, contentWidth: content.width, contentHeight: content.height,
+                returns: true
+            ).map { WindowRect(x: $0.x, y: $0.y, width: frame.width, height: frame.height) }
+        }
+        frame.y = max(frame.y, minY)
+        return frame
     }
 
     /// The frame a window that opened larger than its output's work area is

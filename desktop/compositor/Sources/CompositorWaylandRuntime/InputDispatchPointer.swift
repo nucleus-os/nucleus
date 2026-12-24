@@ -182,6 +182,16 @@ extension InputDispatch {
             if !admitted { graph.seat.cancelPopupGrabs() }
             return
         }
+        // The same goes for an X client's menu, which its client closes.
+        if down, seatFocus.buttonCount == 0, let xwayland = windowDriver?.xwaylandDriver,
+            !xwayland.pointerIsOverX11Window, let menu = xwayland.menuTakingPress(),
+            let point = graph.hitTester.position(sx: cursorX, sy: cursorY, in: menu)
+        {
+            setPointerFocusSurface(menu, sx: point.x, sy: point.y)
+            pointerFocusWasXwayland = true
+            deliverPointerButton(event, button: button, down: down)
+            return
+        }
 
         // A release with an armed control button fires/cancels its verb, then delivers
         // only to balance the button bookkeeping (focus is null over chrome).

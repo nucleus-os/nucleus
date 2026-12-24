@@ -111,6 +111,25 @@ stays the key window. A press anywhere else closes every menu and does nothing m
 macOS. So do focus moving to another window and the session locking. A grab the user's
 input does not back closes the menu and leaves its client running.
 
+When the key window closes, the next window in front becomes key.
+
+An X window follows the rules a native one does, and these cover where X differs:
+
+- The window manager publishes what it supports, its settings and the work area before it
+  claims `WM_S0`. Xwayland admits clients at that claim, and toolkits keep what they read as
+  they start.
+- A window opens where a native one would unless its user placed it, with its top below the
+  menu bar in either case. It opens maximized or fullscreen when its client asked before
+  mapping it. A maximized window that goes fullscreen is maximized again when it leaves.
+- A client that asks for no titlebar draws its own. A press on it moves or resizes the window
+  at the client's request, while that press is held.
+- An override-redirect window is placed by its client and never becomes key. Its client grabs
+  the keyboard for it, which the X server allows only while an X window has the seat's
+  keyboard, so one that opens over a Wayland window is given the keyboard.
+- A press off an open X menu that lands on no X window goes to the menu at its place outside
+  the menu's edge, since the X server would not see it. The menu closes, and the press does
+  nothing more. A menu that stays open through one such press takes no others.
+
 A drag grabs the pointer from its start to its drop or cancellation, and no longer. The
 drop ends the grab while the receiver still reads what it accepted: the pointer belongs at
 once to what it rests on, so the next click lands there, and the source waits apart for
@@ -362,7 +381,9 @@ owns the per-window relay and its first consumer.
 - **Windows open and close on layers.** An application window fades in from 0.95 scale as
   it maps. A closing one leaves the model at once; its scene departs over a snapshot of its
   last content, fading out to 0.95 scale, and is removed when the fade ends, when the
-  session locks, when its output goes away, or at shutdown.
+  session locks, when its output goes away, or at shutdown. Opening, closing, minimizing and
+  restoring animate the window's transform and opacity alone. Its position and size are its
+  frame's, so a frame that changes meanwhile is where the window ends.
 
 ## What the compositor keeps drawing
 

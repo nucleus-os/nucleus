@@ -15,7 +15,7 @@
 @unsafe import Glibc
 internal import CompositorServer
 package import CompositorServerTypes
-internal import CompositorWindowManager
+package import CompositorWindowManager
 @unsafe import CompositorXcbC
 import NucleusDiagnostics
 
@@ -81,7 +81,21 @@ private func xwmLog(_ s: String) {
             fetchCursor(apply: false)
         }
         refreshDesktopState()
+        claimSelections()
         xwmLog("ready on root \(rootWindow)")
+    }
+
+    /// Xwayland admits its clients once the window manager owns `WM_S0`. A
+    /// toolkit reads what the window manager supports, its settings and the
+    /// work area as it starts, and keeps what it read, so all of them are
+    /// published first.
+    private func claimSelections() {
+        unsafe io.write { [wmWindow, atoms] conn in
+            for selection in [atoms[._NET_WM_CM_S0], atoms[.WM_S0]] {
+                _ = unsafe xcb_set_selection_owner(
+                    conn, wmWindow, selection, 0 /* XCB_CURRENT_TIME */)
+            }
+        }
     }
 
     isolated deinit {
@@ -265,12 +279,13 @@ private func xwmLog(_ s: String) {
     /// first placement a native window gets, and one larger than its
     /// output's work area whose user chose no size is fitted to it.
     private func showPaired(_ surface: XwaylandSurface) {
-        if !surface.overrideRedirect, !surface.sizeHints.userPosition {
-            driver.placeForFirstMap(windowID: surface.routerWindowID)
+        if !surface.overrideRedirect {
+            driver.placeForFirstMap(
+                windowID: surface.routerWindowID, positioned: surface.sizeHints.userPosition)
         }
         driver.setMapped(windowID: surface.routerWindowID, mapped: true)
-        if !surface.overrideRedirect, !surface.sizeHints.userSize {
-            driver.fitToWorkArea(windowID: surface.routerWindowID, hints: surface.sizeHints)
+        if !surface.overrideRedirect {
+            driver.sizeForFirstMap(windowID: surface.routerWindowID, hints: surface.sizeHints)
         }
     }
 
@@ -368,6 +383,22 @@ private func xwmLog(_ s: String) {
             unsafe handleNetWmState(ev)
             return
         }
+        if e.type == atoms[._NET_WM_MOVERESIZE], e.format == 32 {
+            handleMoveResize(e.window, direction: unsafe e.data.data32.2)
+        }
+    }
+
+    /// A client whose user pressed the titlebar or edge it draws itself asks
+    /// for the window to follow the pointer. The directions by keyboard are
+    /// not offered, and a drag ends with its press, not on request.
+    private func handleMoveResize(_ window: xcb_window_t, direction: UInt32) {
+        guard let surface = windowMap[window], surface.routerWindowID != 0 else { return }
+        let edges: [ResizeEdges] = [
+            [.top, .left], .top, [.top, .right], .right, [.bottom, .right], .bottom,
+            [.bottom, .left], .left, [],
+        ]
+        guard direction < edges.count else { return }
+        driver.beginMoveResize(windowID: surface.routerWindowID, edges: edges[Int(direction)])
     }
 
     private func onSurfaceSerial(_ window: xcb_window_t, _ serial: UInt64) {
@@ -403,7 +434,7 @@ private func xwmLog(_ s: String) {
             return
         }
         if plan.requestConfigure {
-            driver.applyStateConfigure(windowID: surface.routerWindowID)
+            driver.applyStateConfigure(windowID: surface.routerWindowID, request: nil)
         }
         if plan.raise { driver.raiseWindow(windowID: surface.routerWindowID) }
         if plan.activate {
@@ -485,13 +516,16 @@ private func xwmLog(_ s: String) {
     }
 
     /// A desktop action has already passed policy. Configure the same managed
-    /// window and publish the resulting EWMH state without requesting focus.
-    package func configureState(windowID: UInt64) {
+    /// window for `request`, or for the state asked of it, and publish the
+    /// resulting EWMH state without requesting focus. Returns whether that
+    /// changed anything.
+    @discardableResult
+    package func configureState(windowID: UInt64, request: ConfigureRequest? = nil) -> Bool {
         guard windowID != 0,
             let surface = windowMap.values.first(where: { $0.routerWindowID == windowID })
-        else { return }
-        driver.applyStateConfigure(windowID: windowID)
-        syncWindowNetState(surface)
+        else { return false }
+        defer { syncWindowNetState(surface) }
+        return driver.applyStateConfigure(windowID: windowID, request: request)
     }
 
     func closeWindow(_ surface: XwaylandSurface) {

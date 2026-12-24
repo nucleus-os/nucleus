@@ -32,6 +32,8 @@ final class RouterXwaylandDriver {
     }
     /// By model window id.
     private var peers: [UInt64: Peer] = [:]
+    /// The open menus that were given a press made off them.
+    private var menusPressedOff: Set<UInt64> = []
     /// The scale the X windows were last sized for.
     private var sizedForScale = 1.0
 
@@ -217,14 +219,18 @@ final class RouterXwaylandDriver {
 
     /// Give a managed window that is about to map its first place on the
     /// desktop, as a native toplevel gets at its first map: centered over its
-    /// mapped parent, or on its output's usable area. The X window is told
-    /// where its content now is.
-    func placeForFirstMap(windowID: UInt64) {
+    /// mapped parent, or on its output's usable area. One its client
+    /// `positioned` opens there, within reach. The X window is told where its
+    /// content now is.
+    func placeForFirstMap(windowID: UInt64, positioned: Bool) {
         guard let window = server.window(id: windowID), !window.mapped else { return }
         let content = window.committedLogicalSize
         guard
-            let rect = windowManager.centeredFirstMapRect(
-                windowID: windowID, contentWidth: content.w, contentHeight: content.h)
+            let rect = positioned
+                ? windowManager.constrainedFirstMapRect(windowID: windowID)
+                : windowManager.centeredFirstMapRect(
+                    windowID: windowID, contentWidth: content.w, contentHeight: content.h,
+                    returns: true)
         else { return }
         let frame = window.frame
         window.setFrame(WindowRect(x: rect.x, y: rect.y, width: frame.width, height: frame.height))
@@ -232,16 +238,21 @@ final class RouterXwaylandDriver {
         place(window)
     }
 
-    /// Size a managed window that mapped larger than its output's work area
-    /// to fit it, as a native toplevel is at its first map. An X client
-    /// learns no bounds before it sizes itself, so the fit is the window
-    /// manager's configure: to the largest size within the work area that
-    /// `hints` allow, in a layout transaction the client's commit at that
-    /// size completes.
-    func fitToWorkArea(windowID: UInt64, hints: SizeHints) {
+    /// Size a managed window that just mapped as a native toplevel is at its
+    /// first map: to the fullscreen or maximized state its client asked for
+    /// beforehand, or, larger than its output's work area, to fit that unless
+    /// its user chose the size. An X client learns no bounds before it sizes
+    /// itself, so the fit is the window manager's configure: to the largest
+    /// size within the work area that `hints` allow, in a layout transaction
+    /// the client's commit at that size completes.
+    func sizeForFirstMap(windowID: UInt64, hints: SizeHints) {
         let wm = windowManager
-        guard let window = server.window(id: windowID), window.mapped,
-            let fitted = wm.fittedFirstMapRect(windowID: windowID)
+        guard let window = server.window(id: windowID), window.mapped else { return }
+        if window.requestedFullscreen || window.requestedMaximized {
+            applyStateConfigure(windowID: windowID, request: nil, animated: false)
+            return
+        }
+        guard !hints.userSize, let fitted = wm.fittedFirstMapRect(windowID: windowID)
         else { return }
         let bounds = window.contentRect(forFrameRect: fitted)
         let now = pixels(of: window, in: window.frame)
@@ -277,6 +288,10 @@ final class RouterXwaylandDriver {
                 height: rect.height)
             if wm.canActivate(windowID: windowID), wm.shouldFocusOnMap(windowID: windowID) {
                 seatDriver.setKeyboardFocus(toSurfaceId: surfaceId)
+            } else if !keyWindowIsX11,
+                wm.xwaylandRole(windowID: windowID)?.needsKeyboardToGrab == true
+            {
+                seatDriver.setKeyboardFocus(toSurfaceId: surfaceId)
             }
             RenderBridge.requestFrame(
                 server: server,
@@ -288,11 +303,33 @@ final class RouterXwaylandDriver {
             }
             model.transactions.cancel(windowID)
             window.mapped = false
+            menusPressedOff.remove(windowID)
             seatDriver.surfaceUnmapped(surfaceId: surfaceId)
             RenderBridge.requestFrame(
                 server: server,
                 forWindowID: windowID)
         }
+    }
+
+    private var keyWindowIsX11: Bool {
+        server.windows.window(bySurfaceObjectId: seatDriver.focusedSurfaceId)?.source == .xwayland
+    }
+
+    /// The surface of the menu an X client has open that takes a press made on
+    /// none of the X windows. The X server reports to a menu's grab only what
+    /// the seat reports to an X window, so the menu's own surface is given the
+    /// press, off its edge, and its client closes it. One that stays open after
+    /// that is no menu in the way of the desktop.
+    func menuTakingPress() -> UInt64? {
+        guard keyWindowIsX11,
+            let menu = server.windows.windowsFrontToBack.first(where: {
+                $0.eligibleForInput() && $0.surfaceObjectId != 0
+                    && windowManager.xwaylandRole(windowID: $0.id)?.isMenu == true
+                    && !menusPressedOff.contains($0.id)
+            })
+        else { return nil }
+        menusPressedOff.insert(menu.id)
+        return UInt64(menu.surfaceObjectId)
     }
 
     /// Tear the model window + scene down on X11 DestroyNotify / surface destruction.
@@ -310,22 +347,34 @@ final class RouterXwaylandDriver {
         }
         model.transactions.cancel(windowID)
         peers[windowID] = nil
+        menusPressedOff.remove(windowID)
         wm.xwaylandDestroyed(windowID: windowID)
         wm.server.destroyWindow(id: windowID)
     }
 
-    /// Apply an EWMH fullscreen/maximize transition to the shared window model
-    /// and immediately issue the corresponding X ConfigureWindow. X11 has no
-    /// xdg-style configure serial/ack; the WM configure is authoritative.
-    func applyStateConfigure(windowID: UInt64) {
+    /// Apply `request`, such as a tile, or an EWMH fullscreen/maximize
+    /// transition to the shared window model and immediately issue the
+    /// corresponding X ConfigureWindow. X11 has no xdg-style configure
+    /// serial/ack; the WM configure is authoritative.
+    @discardableResult
+    func applyStateConfigure(windowID: UInt64, request: ConfigureRequest?) -> Bool {
+        applyStateConfigure(windowID: windowID, request: request, animated: true)
+    }
+
+    @discardableResult
+    private func applyStateConfigure(
+        windowID: UInt64, request: ConfigureRequest?, animated: Bool
+    ) -> Bool {
         let wm = windowManager
         guard let window = wm.server.window(id: windowID),
             let plan = wm.planConfigure(
-                ConfigureRequest(
-                    windowID: windowID, reason: .xwaylandStateRequest,
-                    activated: wm.server.windows.focusedWindow?.id == windowID,
-                    tileEdges: window.tileEdges))
-        else { return }
+                request
+                    ?? ConfigureRequest(
+                        windowID: windowID, reason: .xwaylandStateRequest,
+                        activated: wm.server.windows.focusedWindow?.id == windowID,
+                        tileEdges: window.tileEdges)),
+            plan.shouldConfigure
+        else { return false }
         window.activeMaximized = plan.activeMaximized
         window.activeFullscreen = plan.activeFullscreen
         window.specialOutputID = plan.specialOutputID
@@ -349,7 +398,7 @@ final class RouterXwaylandDriver {
         if window.mapped {
             configure(
                 window, to: content, frame: target,
-                animated: plan.shouldPresent && plan.animates)
+                animated: animated && plan.shouldPresent && plan.animates)
         } else {
             window.setFrame(target)
             tell(window, content)
@@ -357,6 +406,22 @@ final class RouterXwaylandDriver {
         RenderBridge.requestFrame(
             server: server,
             forWindowID: windowID)
+        return true
+    }
+
+    /// Only a press the window's client holds moves or sizes it, as a native
+    /// client's request quotes the press it answers.
+    func beginMoveResize(windowID: UInt64, edges: ResizeEdges) {
+        guard windowManager.allowsWindowRequest(windowID, from: .xwayland),
+            !model.sessionLockGate.isActive(), server.seatFocus.buttonCount > 0,
+            let window = server.window(id: windowID), window.surfaceObjectId != 0,
+            server.seatFocus.pointerSurfaceID == UInt64(window.surfaceObjectId)
+        else { return }
+        if edges.isEmpty {
+            windowDriver.input?.beginInteractiveMove(windowID: windowID)
+        } else {
+            windowDriver.input?.beginInteractiveResize(windowID: windowID, edges: edges.rawValue)
+        }
     }
 
     /// EWMH activation uses the same family raise, model focus, and wl_keyboard
@@ -390,7 +455,7 @@ final class RouterXwaylandDriver {
             if window.requestedFullscreen || window.activeFullscreen
                 || window.requestedMaximized || window.activeMaximized
             {
-                applyStateConfigure(windowID: window.id)
+                applyStateConfigure(windowID: window.id, request: nil)
             } else if rescaled {
                 tell(window, pixels(of: window, in: window.frame))
             }

@@ -68,17 +68,38 @@ private enum Application {
     static let firefox = find("firefox").flatMap { isProgram($0) ? $0 : nil }
 }
 
-/// A web browser a page is opened in: each has its own Wayland client.
-enum Browser: String, CaseIterable, CustomStringConvertible {
-    case chrome
-    case firefox
-
-    static let installed = allCases.filter { $0.executable != nil }
+/// The windowing system an application is a client of.
+enum WindowSystem: String, CaseIterable, CustomStringConvertible {
+    case wayland
+    case x11
 
     var description: String { rawValue }
 
+    /// What GTK reads to be its client.
+    var gtk: [String: String] { ["GDK_BACKEND": rawValue] }
+}
+
+/// A web browser a page is opened in, as a client of one windowing system:
+/// each program has its own client for each.
+struct Browser: CustomStringConvertible {
+    enum Program: String, CaseIterable {
+        case chrome
+        case firefox
+    }
+
+    let program: Program
+    let system: WindowSystem
+
+    static let chrome = Browser(program: .chrome, system: .wayland)
+    static let installed = WindowSystem.allCases.flatMap { system in
+        Program.allCases.map { Browser(program: $0, system: system) }
+    }
+    .filter { $0.executable != nil }
+
+    var description: String { "\(program.rawValue)-\(system)" }
+
     private var executable: String? {
-        switch self {
+        switch program {
         case .chrome: Application.chrome
         case .firefox: Application.firefox
         }
@@ -92,13 +113,13 @@ enum Browser: String, CaseIterable, CustomStringConvertible {
     ) throws -> TestClient {
         let executable = try #require(executable)
         let profile = scratch.appendingPathComponent("profile")
-        switch self {
+        switch program {
         case .chrome:
             let address = "data:text/html;base64," + Data(page.utf8).base64EncodedString()
             return try session.launch(
                 executable,
                 arguments: [
-                    "--ozone-platform=wayland", "--user-data-dir=\(profile.path)",
+                    "--ozone-platform=\(system)", "--user-data-dir=\(profile.path)",
                     "--no-first-run", "--no-default-browser-check",
                     "--disable-search-engine-choice-screen", "--password-store=basic",
                     "--disable-background-networking", "--disable-component-update",
@@ -113,7 +134,9 @@ enum Browser: String, CaseIterable, CustomStringConvertible {
             try page.write(to: file, atomically: true, encoding: .utf8)
             return try session.launch(
                 executable,
-                arguments: ["--new-instance", "--profile", profile.path, file.absoluteString])
+                arguments: ["--new-instance", "--profile", profile.path, file.absoluteString],
+                environment: system.gtk.merging(
+                    ["MOZ_ENABLE_WAYLAND": system == .wayland ? "1" : "0"]) { $1 })
         }
     }
 
@@ -339,8 +362,10 @@ extension SessionTests {
         /// Menus show at their own size where they were asked for, and the
         /// click on an entry reaches it, in a menu of a menu too. A click off
         /// them closes them.
-        @Test(.enabled(if: Application.gtkPython != nil), arguments: [1.0, 1.5])
-        func gtkTakesClicksInItsMenus(scale: Double) async throws {
+        @Test(
+            .enabled(if: Application.gtkPython != nil), arguments: WindowSystem.allCases,
+            [1.0, 1.5])
+        func gtkTakesClicksInItsMenus(_ system: WindowSystem, scale: Double) async throws {
             let python = try #require(Application.gtkPython)
             let configuration = """
                 {"config_version": 1,
@@ -353,7 +378,8 @@ extension SessionTests {
             let more = TestColor(red: 0x70, green: 0x40, blue: 0x50)
             let pick = TestColor(red: 0x30, green: 0x50, blue: 0x70)
             try await TestSession.run(configuration: configuration) { session in
-                _ = try session.launch(python, arguments: ["-c", Self.gtkMenus])
+                _ = try session.launch(
+                    python, arguments: ["-c", Self.gtkMenus], environment: system.gtk)
                 let window = try await session.awaitWindow(timeoutSeconds: 60) {
                     $0.title == "compat-gtk" && $0.focused && !$0.animating
                 }
@@ -368,7 +394,9 @@ extension SessionTests {
                 _ = try await Self.middle(of: more, on: output, in: session)
                 let entry = try #require(
                     try session.capture(output, source: .composited).bounds(of: more))
-                let button = Double(entry.maxX - entry.minX + 1) / scale
+                // GTK draws at a whole scale alone as an X client, here 1.
+                let drawn = system == .x11 ? 1 : scale
+                let button = Double(entry.maxX - entry.minX + 1) / drawn
                 #expect(abs(button - 160) <= 2, "the menu's button shows \(button) points wide")
 
                 try await click(more)
@@ -386,6 +414,65 @@ extension SessionTests {
                     try await Task.sleep(for: .milliseconds(60))
                 }
                 #expect(!shown, "a click off the menus leaves them open")
+            }
+        }
+
+        /// A window with a text field that opens a dialog with another on
+        /// Return, which closes the dialog. Each is titled what is typed in it.
+        private static let gtkDialog = """
+            import gi
+            gi.require_version("Gtk", "4.0")
+            from gi.repository import Gtk
+            def field(window, action):
+                made = Gtk.Entry(valign=Gtk.Align.CENTER)
+                made.connect("changed", lambda e: window.set_title(e.get_text()))
+                made.connect("activate", action)
+                window.set_child(made)
+                window.present()
+                made.grab_focus()
+            def ask(window):
+                dialog = Gtk.Window(title="compat-dialog", transient_for=window, modal=True,
+                                    default_width=240, default_height=120)
+                field(dialog, lambda _: dialog.close())
+            def started(app):
+                window = Gtk.ApplicationWindow(application=app, title="compat-parent",
+                                               default_width=600, default_height=400)
+                field(window, lambda _: ask(window))
+            app = Gtk.Application()
+            app.connect("activate", started)
+            app.run()
+            """
+
+        /// A dialog opens in the middle of its window with the keyboard, and
+        /// its window has the keyboard back once it closes.
+        @Test(.enabled(if: Application.gtkPython != nil), arguments: WindowSystem.allCases)
+        func aDialogTakesTheKeyboardAndGivesItBack(_ system: WindowSystem) async throws {
+            let python = try #require(Application.gtkPython)
+            try await TestSession.run { session in
+                _ = try session.launch(
+                    python, arguments: ["-c", Self.gtkDialog], environment: system.gtk)
+                let window = try await session.awaitWindow(timeoutSeconds: 60) {
+                    $0.title == "compat-parent" && $0.focused && !$0.animating
+                }
+                session.keyboard.strike(Key.enter)
+                let dialog = try await session.awaitWindow {
+                    $0.title == "compat-dialog" && $0.focused && !$0.animating
+                }
+                let (over, under) = (dialog.frame, window.frame)
+                #expect(
+                    abs(over.x + over.width / 2 - under.x - under.width / 2) <= 1
+                        && abs(over.y + over.height / 2 - under.y - under.height / 2) <= 1,
+                    "the dialog opens at \(over) over \(under)")
+
+                for key in Key.word { session.keyboard.strike(key) }
+                _ = try await session.awaitWindow { $0.id == dialog.id && $0.title == "nucleus" }
+                session.keyboard.strike(Key.enter)
+                _ = try await session.awaitWindow { $0.id == window.id && $0.focused }
+                let left = try session.windows().map(\.id)
+                #expect(!left.contains(dialog.id))
+
+                for key in Key.word { session.keyboard.strike(key) }
+                _ = try await session.awaitWindow { $0.id == window.id && $0.title == "nucleus" }
             }
         }
 
@@ -708,23 +795,19 @@ extension SessionTests {
                     try await Self.expectFilled(opened, with: page, in: session)
 
                     session.keyboard.strike(f11)
+                    let whole = ControlRect(
+                        x: Double(output.x), y: Double(output.y), width: Double(output.width),
+                        height: Double(output.height))
                     let filling = try await session.awaitWindow(timeoutSeconds: 10) {
-                        $0.id == opened.id && $0.fullscreen && !$0.animating
+                        $0.id == opened.id && $0.fullscreen && !$0.animating && $0.frame == whole
                     }
-                    #expect(
-                        filling.frame.x == Double(output.x) && filling.frame.y == Double(output.y)
-                            && filling.frame.width == Double(output.width)
-                            && filling.frame.height == Double(output.height),
-                        "fullscreen, \(browser)'s frame is \(filling.frame) on \(output.name)")
                     try await Self.expectFilled(filling, with: page, in: session)
 
                     session.keyboard.strike(f11)
                     let restored = try await session.awaitWindow(timeoutSeconds: 10) {
                         $0.id == opened.id && !$0.fullscreen && !$0.animating
+                            && $0.frame == opened.frame && $0.maximized == opened.maximized
                     }
-                    #expect(
-                        restored.frame == opened.frame,
-                        "\(browser) came back to \(restored.frame), not \(opened.frame)")
                     try await Self.expectFilled(restored, with: page, in: session)
                 }
             }

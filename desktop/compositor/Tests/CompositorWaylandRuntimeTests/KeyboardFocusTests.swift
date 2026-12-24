@@ -188,6 +188,39 @@ struct KeyboardFocusTests {
         #expect(scene.server.seatFocus.keyboardSurfaceID == UInt64(second.surface))
     }
 
+    /// A dialog that closes gives the keyboard back to the window it was over.
+    @Test func theNextWindowBecomesKeyWhenTheKeyWindowCloses() throws {
+        let scene = try FocusScene()
+        let back = try scene.mapWindow()
+        let front = try scene.mapWindow()
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: front.surface)
+        _ = scene.focusEvents()
+
+        front.window.mapped = false
+        scene.seatDriver.surfaceUnmapped(surfaceId: front.surface)
+
+        #expect(scene.focusEvents() == ["leave \(front.wire)", "enter \(back.wire)"])
+        #expect(scene.server.windows.focusedWindow?.id == back.window.id)
+
+        back.window.mapped = false
+        scene.seatDriver.surfaceUnmapped(surfaceId: back.surface)
+        #expect(scene.server.seatFocus.keyboardSurfaceID == 0)
+    }
+
+    /// An X client reads its menu's keys through a grab, for which its window
+    /// has to stay key.
+    @Test func aPressInAnXMenuLeavesItsWindowKey() throws {
+        let scene = try FocusScene()
+        let window = try scene.mapWindow(source: .xwayland)
+        let menu = try scene.mapWindow(source: .xwayland)
+        menu.window.managedAppWindow = false
+        menu.window.wantsKeyboardFocus = false
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: window.surface)
+
+        #expect(!scene.runtime.windowDriver.focusSurfaceForPress(surfaceId: menu.surface))
+        #expect(scene.server.windows.focusedWindow?.id == window.window.id)
+    }
+
     @Test func minimizingTheFocusedWindowFocusesTheNextAndRedraws() throws {
         let scene = try FocusScene()
         let back = try scene.mapWindow()

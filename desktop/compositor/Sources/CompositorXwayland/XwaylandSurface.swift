@@ -29,7 +29,7 @@ package struct SizeHints: Equatable {
     var userPosition = false
     /// The user chose the window's size (`USSize`), as with a `-geometry`
     /// argument: the desktop leaves it the size it asked to be.
-    var userSize = false
+    package var userSize = false
     var minWidth: UInt16 = 0
     var minHeight: UInt16 = 0
     var maxWidth: UInt16 = 0

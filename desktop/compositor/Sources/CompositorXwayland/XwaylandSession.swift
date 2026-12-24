@@ -82,7 +82,6 @@ package struct XCursor: Sendable {
 
         selectRootEvents()
         createWmWindow()
-        claimWmSelection()
         advertiseEwmh()
         enableCompositeRedirect()
         initXfixes()
@@ -114,13 +113,6 @@ package struct XCursor: Sendable {
             bytes: Array("Nucleus".utf8))
     }
 
-    private func claimWmSelection() {
-        _ = unsafe xcb_set_selection_owner(
-            conn, wmWindow, atoms[.WM_S0], 0 /* XCB_CURRENT_TIME */)
-        _ = unsafe xcb_set_selection_owner(
-            conn, wmWindow, atoms[._NET_WM_CM_S0], 0)
-    }
-
     private func enableCompositeRedirect() {
         _ = unsafe xcb_composite_redirect_subwindows(
             conn, rootWindow, UInt8(XCB_COMPOSITE_REDIRECT_MANUAL.rawValue))
@@ -135,7 +127,8 @@ package struct XCursor: Sendable {
                 raw.baseAddress)
             _ = unsafe xcb_change_property(
                 conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), wmWindow,
-                atoms[._NET_SUPPORTING_WM_CHECK], atoms[.ATOM], 32, 1, raw.baseAddress)
+                atoms[._NET_SUPPORTING_WM_CHECK], xcb_atom_t(XCB_ATOM_WINDOW.rawValue), 32, 1,
+                raw.baseAddress)
         }
         changeProperty8(
             window: wmWindow, property: atoms[._NET_WM_NAME], type: atoms[.UTF8_STRING],

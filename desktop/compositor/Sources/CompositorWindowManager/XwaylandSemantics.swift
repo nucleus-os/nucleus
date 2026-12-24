@@ -18,10 +18,20 @@ extension WindowManager {
         role.hints = metadata.hints
         role.focusModel = metadata.hints.focusModel(protocols: metadata.protocols)
         role.windowTypes = metadata.windowTypes
-        role.netState = metadata.netState
+        // A client states how its window opens in `_NET_WM_STATE`. From then on
+        // the property is what the window manager wrote, which can be older
+        // than what the client has requested since.
+        if !window.mapped {
+            role.netState = metadata.netState
+            window.requestedFullscreen = metadata.netState.contains(.fullscreen)
+            window.requestedMaximized = metadata.netState.maximized
+            window.level =
+                metadata.netState.contains(.above)
+                ? 1 : (metadata.netState.contains(.below) ? -1 : 0)
+        }
         role.processID = metadata.processID
         role.userTime = metadata.userTime
-        role.urgent = metadata.hints.urgent || metadata.netState.contains(.demandsAttention)
+        role.urgent = metadata.hints.urgent || role.netState.contains(.demandsAttention)
         role.decorationsOff = metadata.hints.decorationsOff
 
         window.managedAppWindow =
@@ -30,10 +40,26 @@ extension WindowManager {
                 XwaylandWindowType([.dock, .desktop, .notification, .tooltip])
             ).isEmpty
         window.wantsKeyboardFocus = role.wantsKeyboardFocus
-        window.requestedFullscreen = metadata.netState.contains(.fullscreen)
-        window.requestedMaximized = !window.requestedFullscreen && metadata.netState.maximized
-        window.level =
-            metadata.netState.contains(.above) ? 1 : (metadata.netState.contains(.below) ? -1 : 0)
+        if !window.managedAppWindow || metadata.windowTypes.contains(.splash) {
+            setStyle(.borderless, of: window)
+        } else {
+            setStyle(metadata.hints.decorationsOff ? .clientTitled : .titledResizable, of: window)
+        }
+    }
+
+    /// Give `window` the frame of `style` around the content it has. The content
+    /// of one that shows stays where it is; the corner of one yet to open is
+    /// where its client put it.
+    private func setStyle(_ style: WindowStyleMask, of window: Window) {
+        guard window.styleMask != style else { return }
+        var frame = window.contentRect(forFrameRect: window.frame)
+        window.styleMask = style
+        let insets = window.chromeInsets
+        frame.width += insets.horizontal
+        frame.height += insets.vertical
+        frame.x = window.mapped ? frame.x - insets.left : window.frame.x
+        frame.y = window.mapped ? frame.y - insets.top : window.frame.y
+        window.setFrame(frame, motion: .follow)
     }
 
     package func xwaylandNetStateSnapshot(windowID: UInt64) -> XwaylandNetState {
@@ -86,11 +112,10 @@ extension WindowManager {
         if let fullscreen = fullscreenTarget {
             requestConfigure = true
             window.requestedFullscreen = fullscreen
+            // A maximized window stays maximized behind fullscreen, and is
+            // again when it leaves.
             if fullscreen {
-                window.requestedMaximized = false
                 state.insert(.fullscreen)
-                state.remove(.maximizedVert)
-                state.remove(.maximizedHorz)
             } else {
                 window.fullscreenTarget = .automatic
                 state.remove(.fullscreen)
@@ -100,9 +125,13 @@ extension WindowManager {
         let maximizedTarget = target(.maximizedVert) ?? target(.maximizedHorz)
         if let maximized = maximizedTarget {
             requestConfigure = true
-            requestMaximize(
-                windowID: request.windowID, requested: maximized && fullscreenTarget != true,
-                from: .xwayland)
+            if fullscreenTarget == true {
+                window.requestedMaximized = maximized
+            } else {
+                requestMaximize(
+                    windowID: request.windowID, requested: maximized, from: .xwayland)
+                if !window.requestedFullscreen { state.remove(.fullscreen) }
+            }
             if window.requestedMaximized {
                 state.insert(.maximizedVert)
                 state.insert(.maximizedHorz)

@@ -58,11 +58,23 @@ package final class XwaylandRole: WindowRole {
         self.focusModel = wantsKeyboardFocus ? .passive : .noInput
     }
 
+    /// Whether this can be the key window. One its client places itself never
+    /// is: the client reads the keyboard for it through a grab, while its key
+    /// window stays key.
     package var wantsKeyboardFocus: Bool {
-        if overrideRedirect {
-            return windowTypes.wantsOverrideRedirectFocus
-        }
-        return focusModel != .noInput
+        !overrideRedirect && focusModel != .noInput
+    }
+
+    /// Whether the X server needs the seat's keyboard for this window's client
+    /// to grab it, as a launcher does that opens over a Wayland window. A menu
+    /// or tooltip comes with a window of its client's that has it.
+    package var needsKeyboardToGrab: Bool {
+        overrideRedirect && hints.input && windowTypes.isDisjoint(with: .accompanying)
+    }
+
+    /// Whether this is a menu open on the desktop.
+    package var isMenu: Bool {
+        overrideRedirect && !windowTypes.isDisjoint(with: .menus)
     }
 }
 
@@ -92,14 +104,14 @@ extension WindowManager {
         server.window(id: windowID)?.parentWindowID = parentWindowID
     }
 
-    package func xdgRequestFullscreen(windowID: UInt64, target: UInt64?) {
+    package func requestFullscreen(windowID: UInt64, target: UInt64?) {
         guard let window = server.window(id: windowID) else { return }
         window.requestedFullscreen = true
         window.fullscreenTarget = target.map { .output($0) } ?? .automatic
         xdgRole(windowID: windowID)?.requestedFullscreenTarget = target
     }
 
-    package func xdgUnsetFullscreen(windowID: UInt64) {
+    package func unsetFullscreen(windowID: UInt64) {
         guard let window = server.window(id: windowID) else { return }
         window.requestedFullscreen = false
         window.fullscreenTarget = .automatic

@@ -1259,7 +1259,7 @@ struct WindowManagerBehaviorTests {
         server.window(id: windowID)?.title = "Terminal"
         server.window(id: windowID)?.appId = "org.example.Terminal"
         windowManager.xdgSetParent(windowID: windowID, parentWindowID: 42)
-        windowManager.xdgRequestFullscreen(windowID: windowID, target: 7)
+        windowManager.requestFullscreen(windowID: windowID, target: 7)
 
         let role = windowManager.xdgRole(windowID: windowID)
         #expect(server.window(id: windowID)?.title == "Terminal")
@@ -1272,7 +1272,7 @@ struct WindowManagerBehaviorTests {
         #expect(server.window(id: windowID)?.requestedFullscreen == false)
         #expect(server.window(id: windowID)?.requestedMaximized == true)
 
-        windowManager.xdgUnsetFullscreen(windowID: windowID)
+        windowManager.unsetFullscreen(windowID: windowID)
         windowManager.requestMaximize(windowID: windowID, requested: false, from: .xdg)
         #expect(server.window(id: windowID)?.requestedFullscreen == false)
         #expect(server.window(id: windowID)?.requestedMaximized == false)
@@ -1430,6 +1430,113 @@ struct WindowManagerBehaviorTests {
         #expect(role?.decorationsOff == true)
     }
 
+    /// The metadata of an X window of `types` that asks for nothing else.
+    private func xMetadata(
+        _ id: UInt64, types: Int = 0, states: Int = 0, overrideRedirect: Bool = false,
+        undecorated: Bool = false
+    ) -> XwaylandWindowMetadata {
+        XwaylandWindowMetadata(
+            x11WindowID: id, transientForX11: 0, windowTypeMask: UInt64(types),
+            netStateMask: UInt64(states),
+            protocolMask: 0, pid: 0, userTime: 0, overrideRedirect: overrideRedirect,
+            inputHint: true, urgent: false, decorationsOff: undecorated)
+    }
+
+    /// The state property is the client's word on how its window opens. Read
+    /// again later, it undoes nothing requested since.
+    @MainActor
+    @Test func anXWindowsStatePropertyCountsUntilItOpens() throws {
+        server.serverReset()
+        windowManager.reset()
+        let maximized = Int(xwaylandNetStateMaximizedVert) | Int(xwaylandNetStateMaximizedHorz)
+        let fullscreen = Int(xwaylandNetStateFullscreen)
+        let id = windowManager.xwaylandCreated(
+            x11WindowID: 0x20004, overrideRedirect: false, wantsKeyboardFocus: true)
+        let window = try #require(server.window(id: id))
+        windowManager.xwaylandApplyMetadata(
+            windowID: id, metadata: xMetadata(0x20004, states: maximized))
+        #expect(window.requestedMaximized && !window.requestedFullscreen)
+
+        window.mapped = true
+        for action in [1, 0] as [UInt32] {
+            _ = windowManager.xwaylandHandleStateRequest(
+                XwaylandStateRequest(
+                    windowID: id, action: action, stateMask: UInt64(fullscreen),
+                    sourceIndication: 0))
+            for stale in [0, maximized, fullscreen, maximized | fullscreen] {
+                windowManager.xwaylandApplyMetadata(
+                    windowID: id, metadata: xMetadata(0x20004, states: stale))
+                #expect(window.requestedMaximized)
+                #expect(window.requestedFullscreen == (action == 1))
+            }
+        }
+    }
+
+    /// An X client that draws its own titlebar gets no second one, and its
+    /// content stays where it shows.
+    @MainActor
+    @Test func anXWindowThatAsksForNoTitlebarHasNone() throws {
+        server.serverReset()
+        windowManager.reset()
+        let id = windowManager.xwaylandCreated(
+            x11WindowID: 0x20003, overrideRedirect: false, wantsKeyboardFocus: true)
+        let window = try #require(server.window(id: id))
+        windowManager.xwaylandApplyMetadata(windowID: id, metadata: xMetadata(0x20003))
+        #expect(window.frameView.hasTitlebar)
+
+        window.setFrame(WindowRect(x: 50, y: 60, width: 300, height: 200))
+        window.mapped = true
+        let content = window.contentRect(forFrameRect: window.frame)
+        windowManager.xwaylandApplyMetadata(
+            windowID: id, metadata: xMetadata(0x20003, undecorated: true))
+        #expect(!window.frameView.hasTitlebar)
+        #expect(window.styleMask.contains(.resizable))
+        #expect(window.frame == content)
+    }
+
+    /// The keyboard goes to an X launcher, which has no other window to read it
+    /// through, and to no menu or tooltip. None of them becomes key.
+    @MainActor
+    @Test func onlyAnXWindowOnItsOwnNeedsTheKeyboardToGrabIt() throws {
+        server.serverReset()
+        windowManager.reset()
+        for (index, (types, needs)) in [
+            (0, true), (Int(xwaylandWindowTypeDialog), true),
+            (Int(xwaylandWindowTypePopupMenu), false), (Int(xwaylandWindowTypeCombo), false),
+            (Int(xwaylandWindowTypeTooltip), false), (Int(xwaylandWindowTypeDnd), false),
+        ].enumerated() {
+            let xid = UInt64(0x21000 + index)
+            let id = windowManager.xwaylandCreated(
+                x11WindowID: xid, overrideRedirect: true, wantsKeyboardFocus: true)
+            windowManager.xwaylandApplyMetadata(
+                windowID: id, metadata: xMetadata(xid, types: types, overrideRedirect: true))
+            let role = try #require(windowManager.xwaylandRole(windowID: id))
+            #expect(role.needsKeyboardToGrab == needs, "type \(types)")
+            #expect(server.window(id: id)?.wantsKeyboardFocus == false)
+        }
+    }
+
+    /// A window opens where its client put it, with its top edge on the output,
+    /// or like any other where it would not show at all.
+    @MainActor
+    @Test func aWindowItsClientPlacedOpensWithinReach() throws {
+        server.serverReset()
+        windowManager.reset()
+        var mode = WireDisplayMode()
+        mode.pixelWidth = 1000
+        mode.pixelHeight = 800
+        mode.refreshMhz = 60_000
+        server.applyDisplay(OutputState(id: 9, name: "Test", mode: mode), primary: true)
+        let window = server.createWindow(source: .xwayland)
+        func opens(_ x: Double, _ y: Double) -> WindowRect? {
+            window.setFrame(WindowRect(x: x, y: y, width: 200, height: 100))
+            return windowManager.constrainedFirstMapRect(windowID: window.id)
+        }
+        #expect(opens(30, 40) == WindowRect(x: 30, y: 40, width: 200, height: 100))
+        #expect(opens(-20, -40) == WindowRect(x: -20, y: 0, width: 200, height: 100))
+        #expect(opens(4000, 40) == WindowRect(x: 400, y: 350, width: 200, height: 100))
+    }
+
     @MainActor
     @Test func xwaylandNetWmStateRequestsMutateSwiftPolicy() throws {
         server.serverReset()
@@ -1465,7 +1572,7 @@ struct WindowManagerBehaviorTests {
         #expect(plan.handled == true)
         #expect(plan.requestConfigure == true)
         #expect(plan.requestedFullscreen == true)
-        #expect(plan.requestedMaximized == false)
+        #expect(plan.requestedMaximized == true)
         #expect(server.window(id: windowID)?.requestedFullscreen == true)
 
         plan = windowManager.xwaylandHandleStateRequest(
@@ -1477,17 +1584,20 @@ struct WindowManagerBehaviorTests {
             ))
         #expect(plan.requestedFullscreen == false)
         #expect(server.window(id: windowID)?.requestedFullscreen == false)
-
-        plan = windowManager.xwaylandHandleStateRequest(
-            XwaylandStateRequest(
-                windowID: windowID,
-                action: 2,
-                stateMask: UInt64(xwaylandNetStateMaximizedHorz),
-                sourceIndication: 0
-            ))
         #expect(plan.requestedMaximized == true)
-        #expect(plan.netState.contains(.maximizedVert))
-        #expect(plan.netState.contains(.maximizedHorz))
+
+        for maximized in [false, true] {
+            plan = windowManager.xwaylandHandleStateRequest(
+                XwaylandStateRequest(
+                    windowID: windowID,
+                    action: 2,
+                    stateMask: UInt64(xwaylandNetStateMaximizedHorz),
+                    sourceIndication: 0
+                ))
+            #expect(plan.requestedMaximized == maximized)
+            #expect(plan.netState.contains(.maximizedVert) == maximized)
+            #expect(plan.netState.contains(.maximizedHorz) == maximized)
+        }
     }
 
     @MainActor

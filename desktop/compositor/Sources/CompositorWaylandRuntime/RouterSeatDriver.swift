@@ -165,14 +165,19 @@ final class RouterSeatDriver {
         setKeyboardFocus(toSurfaceId: 0)
     }
 
-    /// Drop keyboard focus if the surface with `surfaceId` holds it (its window is
-    /// unmapping/destroying). No leave is sent — the client is tearing down — only
-    /// the model focus is cleared so a stale surface id never lingers as the focus.
+    /// The surface with `surfaceId` shows no longer. If it held the keyboard, the
+    /// frontmost window that can take it does, as the next window becomes key
+    /// when one closes on macOS. Its own window must have left the screen.
     func surfaceUnmapped(surfaceId: UInt32) {
         guard surfaceId != 0, focusedSurfaceId == surfaceId else { return }
         seat.textInputSeat?.focusedSurfaceDestroyed(
             surfaceID: surfaceId)
         server.seatFocus.clearKeyboardFocus()
+        // What was beneath a layer surface that held the keyboard for itself
+        // gets it back, in `layerSurfacesChanged`.
+        guard surfaceId != keyboardLayerSurface else { return }
+        let next = nextFocus()
+        if next != 0 { setKeyboardFocus(toSurfaceId: next) }
     }
 
     /// The session left its VT. The key window stays key, but its surface's

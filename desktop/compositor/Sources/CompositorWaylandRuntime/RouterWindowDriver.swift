@@ -437,9 +437,9 @@ final class RouterWindowDriver {
         let wm = windowManager
         guard let windowID = toplevelState[toplevel.id]?.windowID else { return }
         if on {
-            wm.xdgRequestFullscreen(windowID: windowID, target: outputID)
+            wm.requestFullscreen(windowID: windowID, target: outputID)
         } else {
-            wm.xdgUnsetFullscreen(windowID: windowID)
+            wm.unsetFullscreen(windowID: windowID)
         }
         toplevelState[toplevel.id]?.replanReason = on ? .fullscreen : .restore
     }
@@ -448,7 +448,8 @@ final class RouterWindowDriver {
         let surfaceID = toplevel.xdgSurface?.surface?.objectId ?? 0
         let wm = windowManager
         guard let entry = toplevelState.removeValue(forKey: toplevel.id) else { return }
-        seatDriver.surfaceUnmapped(surfaceId: surfaceID)
+        // The keyboard goes to another window once this one is gone.
+        defer { seatDriver.surfaceUnmapped(surfaceId: surfaceID) }
         wm.xdgDestroyed(windowID: entry.windowID)
         guard let window = wm.server.window(id: entry.windowID) else { return }
         // The window leaves the model at once; its scene departs.
@@ -482,12 +483,14 @@ final class RouterWindowDriver {
         guard let windowID = windowID(forSurfaceId: surfaceId),
             let window = server.window(id: windowID)
         else { return false }
-        // A layer surface that asks for no keyboard, a bar, leaves focus
-        // where it is.
-        if window.source == .layerShell, !window.wantsKeyboardFocus { return false }
+        // A bar, which asks for no keyboard, and an X client's menu leave focus
+        // where it is. So does an application window that takes no keyboard,
+        // though a press raises it.
+        guard window.managedAppWindow || window.wantsKeyboardFocus else { return false }
         server.windows.raise(id: windowID)
+        guard window.wantsKeyboardFocus else { return false }
         server.windows.focus(id: windowID)
-        return window.wantsKeyboardFocus
+        return true
     }
 
     func setForeignParentImpl(childSurfaceId: UInt32, parentSurfaceId: UInt32?) {
@@ -575,15 +578,12 @@ final class RouterWindowDriver {
         foreignSetMaximized(windowID: windowID, !window.requestedMaximized)
     }
 
-    /// Toggle the fullscreen state of the toplevel owning `surfaceId`.
+    /// Toggle the fullscreen state of the window owning `surfaceId`.
     func toggleFullscreen(surfaceId: UInt32) {
-        guard let toplevel = toplevel(forSurfaceId: surfaceId),
-            let windowID = windowID(forSurfaceId: surfaceId),
+        guard let windowID = windowID(forSurfaceId: surfaceId),
             let window = server.window(id: windowID)
         else { return }
-        setFullscreen(
-            !window.requestedFullscreen, for: toplevel, outputID: nil)
-        toplevel.xdgSurface?.configureToplevel(initial: false)
+        foreignSetFullscreen(windowID: windowID, !window.requestedFullscreen, outputID: nil)
     }
 
     /// Ask the toplevel owning `surfaceId` to close (xdg_toplevel.close).
@@ -619,7 +619,6 @@ final class RouterWindowDriver {
         case .maximize:
             return maximizeFromDesktop(windowID: windowID, true)
         case .tile:
-            guard let toplevel = toplevel(forSurfaceId: surfaceId) else { return false }
             let request = ConfigureRequest(
                 windowID: windowID,
                 reason: .tile,
@@ -628,6 +627,10 @@ final class RouterWindowDriver {
                 activated: isFocused(windowID),
                 resizing: false,
                 tileEdges: tilePlan.edges)
+            guard let toplevel = toplevel(forSurfaceId: surfaceId) else {
+                guard let xwm = xwaylandHost?.xwm else { return false }
+                return xwm.configureState(windowID: windowID, request: request)
+            }
             guard let plan = wm.planConfigure(request), plan.shouldConfigure else { return false }
             toplevelState[toplevel.id]?.pendingPlan = plan
             toplevelState[toplevel.id]?.replanReason = .tile
@@ -833,11 +836,18 @@ final class RouterWindowDriver {
     func foreignSetFullscreen(
         windowID: UInt64, _ on: Bool, outputID: UInt64?
     ) {
-        guard permitsDesktopControl(windowID), let toplevel = toplevel(forWindowId: windowID) else {
-            return
+        guard permitsDesktopControl(windowID) else { return }
+        if let toplevel = toplevel(forWindowId: windowID) {
+            setFullscreen(on, for: toplevel, outputID: outputID)
+            toplevel.xdgSurface?.configureToplevel(initial: false)
+        } else if let xwm = xwaylandHost?.xwm {
+            if on {
+                windowManager.requestFullscreen(windowID: windowID, target: outputID)
+            } else {
+                windowManager.unsetFullscreen(windowID: windowID)
+            }
+            xwm.configureState(windowID: windowID)
         }
-        setFullscreen(on, for: toplevel, outputID: outputID)
-        toplevel.xdgSurface?.configureToplevel(initial: false)
     }
 
     func foreignSetMinimized(windowID: UInt64, _ on: Bool) {

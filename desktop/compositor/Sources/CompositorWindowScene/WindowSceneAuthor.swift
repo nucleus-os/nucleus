@@ -57,9 +57,9 @@ package enum WindowLayoutTransition: Sendable, Equatable {
     case spring(WindowSpring)
 }
 
-/// Where a layer shows on screen in its parent, its animations included.
+/// Where a window shows on screen, its animations included.
 package struct PresentedPlace: Equatable, Sendable {
-    /// Its position, and its size before scaling.
+    /// Its top-left corner, and its size before scaling.
     package var frame: GeometryRect
     /// The scale about its top-left corner.
     package var scale: GeometryPoint
@@ -68,19 +68,30 @@ package struct PresentedPlace: Equatable, Sendable {
         self.frame = frame
         self.scale = scale
     }
+}
+
+/// A layer's presented geometry in its parent.
+package struct PresentedLayer: Equatable, Sendable {
+    /// Its position and size before its transform.
+    package var frame: GeometryRect
+    /// How far its transform moves its top-left corner.
+    package var offset: GeometryPoint
+    /// Its transform's scale about that corner.
+    package var scale: GeometryPoint
 
     package init(
-        x: Double, y: Double, width: Double, height: Double, scaleX: Double, scaleY: Double
+        x: Double, y: Double, width: Double, height: Double,
+        offsetX: Double, offsetY: Double, scaleX: Double, scaleY: Double
     ) {
-        self.init(
-            frame: GeometryRect(x: x, y: y, width: width, height: height),
-            scale: GeometryPoint(x: scaleX, y: scaleY))
+        frame = GeometryRect(x: x, y: y, width: width, height: height)
+        offset = GeometryPoint(x: offsetX, y: offsetY)
+        scale = GeometryPoint(x: scaleX, y: scaleY)
     }
 }
 
-/// Reads where a layer shows: the renderer's retained store answers for the
-/// compositor.
-package typealias PresentedLayerPlace = @MainActor (_ layerID: UInt64) -> PresentedPlace?
+/// Reads a layer's presented geometry: the renderer's retained store answers
+/// for the compositor.
+package typealias PresentedLayerReader = @MainActor (_ layerID: UInt64) -> PresentedLayer?
 
 /// The window geometry derived from one layout: its frame, and the content
 /// viewport inside the chrome insets.
@@ -146,7 +157,7 @@ package final class WindowSceneAuthor {
     private static let windowCornerRadius: Float = 10
 
     private let commitSinkFactory: CommitSinkFactory
-    private let layerPlace: PresentedLayerPlace?
+    private let presentedLayer: PresentedLayerReader?
     /// Keys for departing scenes, outside the surface id space.
     private var nextDepartingKey: UInt64 = 1 << 63
     private var contexts: [UInt64: Context] = [:]
@@ -187,15 +198,15 @@ package final class WindowSceneAuthor {
 
     /// - Parameters:
     ///   - commitSinkFactory: Makes the commit sink each context publishes to.
-    ///   - layerPlace: Reads where a layer shows on screen, so a motion can
+    ///   - presentedLayer: Reads a layer's presented geometry, so a motion can
     ///     stop at its presented values. Without one, a stopped motion shows
     ///     its model.
     package init(
         commitSinkFactory: @escaping CommitSinkFactory,
-        layerPlace: PresentedLayerPlace? = nil
+        presentedLayer: PresentedLayerReader? = nil
     ) {
         self.commitSinkFactory = commitSinkFactory
-        self.layerPlace = layerPlace
+        self.presentedLayer = presentedLayer
     }
 
     private func captureTopology(
@@ -677,16 +688,22 @@ package final class WindowSceneAuthor {
         guard let scene = scenes[surfaceID], let model = authoredLayouts[surfaceID]?.frame
         else { return nil }
         guard motionStates[surfaceID]?.motionInFlight == true else { return model }
-        return layerPlace?(scene.rootLayer.rawValue)?.frame ?? model
+        return presentedLayer?(scene.rootLayer.rawValue)?.frame ?? model
     }
 
-    /// Where the window shows on screen, with the scale of an open, minimize or
-    /// restore effect.
+    /// Where the window shows on screen, with what an open, minimize or
+    /// restore effect does to it.
     package func presentedPlace(surfaceID: UInt64) -> PresentedPlace? {
         guard let scene = scenes[surfaceID], let model = authoredLayouts[surfaceID]?.frame
         else { return nil }
-        let place = isAnimating(surfaceID: surfaceID) ? layerPlace?(scene.rootLayer.rawValue) : nil
-        return place ?? PresentedPlace(frame: model)
+        guard isAnimating(surfaceID: surfaceID),
+            let root = presentedLayer?(scene.rootLayer.rawValue)
+        else { return PresentedPlace(frame: model) }
+        return PresentedPlace(
+            frame: GeometryRect(
+                x: root.frame.x + root.offset.x, y: root.frame.y + root.offset.y,
+                width: root.frame.width, height: root.frame.height),
+            scale: root.scale)
     }
 
     /// What the window's layers may cover while its frame motion runs: the
@@ -717,34 +734,29 @@ package final class WindowSceneAuthor {
         }.rawValue
     }
 
-    /// Animate the root between `from` and `to`, with every channel on
-    /// `spring`: its origin, its scale (the root is anchored at its top-left
-    /// corner), and its opacity. The model takes the `to` values.
+    /// Animate the root between `from` and `to`, with its transform and its
+    /// opacity on `spring`. The model takes the `to` values. The position and
+    /// bounds stay the frame's, so a layout during the effect moves the window
+    /// and the effect carries on from there.
     private func animateRoot(
         surfaceID: UInt64,
-        from: (origin: GeometryPoint, scale: GeometryPoint, opacity: Double),
-        to: (origin: GeometryPoint, scale: GeometryPoint, opacity: Double),
+        from: (transform: GeometryTransform, opacity: Double),
+        to: (transform: GeometryTransform, opacity: Double),
         spring: WindowSpring, token: UInt64
     ) throws {
         guard let context = contexts[surfaceID], let scene = scenes[surfaceID],
             let root = context.layers[scene.rootLayer]
         else { return }
         try context.transaction { transaction in
-            var update = LayerPropertyUpdate(
-                actionPolicy: .none, position: to.origin,
-                transform: GeometryTransform.scale(x: to.scale.x, y: to.scale.y))
+            var update = LayerPropertyUpdate(actionPolicy: .none, transform: to.transform)
             update.opacity = to.opacity
             try transaction.setProperties(update, for: root)
             try Self.addSprings(
-                [
-                    (.positionX, from.origin.x, to.origin.x),
-                    (.positionY, from.origin.y, to.origin.y),
-                    (.opacity, from.opacity, to.opacity),
-                ], spring: spring, token: token, to: root, transaction: &transaction)
+                [(.opacity, from.opacity, to.opacity)],
+                spring: spring, token: token, to: root, transaction: &transaction)
             try transaction.add(
                 .transform(
-                    from: .scale(x: from.scale.x, y: from.scale.y),
-                    to: .scale(x: to.scale.x, y: to.scale.y), duration: 0,
+                    from: from.transform, to: to.transform, duration: 0,
                     curve: .spring(
                         stiffness: spring.stiffness, damping: spring.damping,
                         mass: spring.mass, initialVelocity: 0),
@@ -753,18 +765,25 @@ package final class WindowSceneAuthor {
         }
     }
 
-    /// The root's origin when it shows `frame` scaled by `scale` about the
-    /// frame's center.
-    private static func origin(
-        of frame: GeometryRect, scaledAboutCenterBy scale: Double
-    ) -> GeometryPoint {
-        GeometryPoint(
-            x: frame.x + frame.width * (1 - scale) / 2,
-            y: frame.y + frame.height * (1 - scale) / 2)
+    /// The transform that shows a root at `frame`, which is anchored at its
+    /// top-left corner, filling `shown`.
+    private static func transform(
+        from frame: GeometryRect, to shown: GeometryRect
+    ) -> GeometryTransform {
+        var transform = GeometryTransform.scale(
+            x: shown.width / max(1, frame.width), y: shown.height / max(1, frame.height))
+        transform.m30 = shown.x - frame.x
+        transform.m31 = shown.y - frame.y
+        return transform
     }
 
-    /// The scale an opening or departing window shows at its far end.
-    private static let presenceScale = 0.95
+    /// An opening or departing window at its far end: 0.95 of its size, about
+    /// its center.
+    private static func recessed(_ frame: GeometryRect) -> GeometryTransform {
+        transform(
+            from: frame,
+            to: frame.insetBy(dx: frame.width * 0.025, dy: frame.height * 0.025))
+    }
 
     /// A window that maps fades in from transparent and scales up from 0.95
     /// about its center, on `spring`.
@@ -772,14 +791,8 @@ package final class WindowSceneAuthor {
         guard let context = contexts[surfaceID], let frame = authoredLayouts[surfaceID]?.frame
         else { return }
         let token = effectCompletion(surfaceID: surfaceID, context: context)
-        let scale = Self.presenceScale
         try animateRoot(
-            surfaceID: surfaceID,
-            from: (
-                Self.origin(of: frame, scaledAboutCenterBy: scale),
-                GeometryPoint(x: scale, y: scale), 0
-            ),
-            to: (GeometryPoint(x: frame.x, y: frame.y), GeometryPoint(x: 1, y: 1), 1),
+            surfaceID: surfaceID, from: (Self.recessed(frame), 0), to: (.identity, 1),
             spring: spring, token: token)
     }
 
@@ -798,13 +811,9 @@ package final class WindowSceneAuthor {
         }
         try endFrameMotion(surfaceID: surfaceID, at: frame)
         let token = effectCompletion(surfaceID: surfaceID, context: context, then: onFinish)
-        let scale = GeometryPoint(
-            x: target.width / max(1, frame.width), y: target.height / max(1, frame.height))
         try animateRoot(
-            surfaceID: surfaceID,
-            from: (GeometryPoint(x: frame.x, y: frame.y), GeometryPoint(x: 1, y: 1), 1),
-            to: (GeometryPoint(x: target.x, y: target.y), scale, 0),
-            spring: spring, token: token)
+            surfaceID: surfaceID, from: (.identity, 1),
+            to: (Self.transform(from: frame, to: target), 0), spring: spring, token: token)
     }
 
     /// The reverse of `minimize`: the window grows out of `source` back to its
@@ -815,13 +824,9 @@ package final class WindowSceneAuthor {
         guard let context = contexts[surfaceID], let frame = authoredLayouts[surfaceID]?.frame
         else { return }
         let token = effectCompletion(surfaceID: surfaceID, context: context)
-        let scale = GeometryPoint(
-            x: source.width / max(1, frame.width), y: source.height / max(1, frame.height))
         try animateRoot(
-            surfaceID: surfaceID,
-            from: (GeometryPoint(x: source.x, y: source.y), scale, 0),
-            to: (GeometryPoint(x: frame.x, y: frame.y), GeometryPoint(x: 1, y: 1), 1),
-            spring: spring, token: token)
+            surfaceID: surfaceID, from: (Self.transform(from: frame, to: source), 0),
+            to: (.identity, 1), spring: spring, token: token)
     }
 
     /// End the window's frame motion at `frame`, which becomes its model.
@@ -859,14 +864,8 @@ package final class WindowSceneAuthor {
             try setWindowOrder(renamed)
         }
         let token = effectCompletion(surfaceID: key, context: context) { onFinish(key) }
-        let scale = Self.presenceScale
         try animateRoot(
-            surfaceID: key,
-            from: (GeometryPoint(x: frame.x, y: frame.y), GeometryPoint(x: 1, y: 1), 1),
-            to: (
-                Self.origin(of: frame, scaledAboutCenterBy: scale),
-                GeometryPoint(x: scale, y: scale), 0
-            ),
+            surfaceID: key, from: (.identity, 1), to: (Self.recessed(frame), 0),
             spring: spring, token: token)
         return key
     }

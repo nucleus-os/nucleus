@@ -93,7 +93,8 @@ connection's 64 rights.
 ## Client matrix
 
 `ClientCompatibilityTests` and `XwaylandTests` in the session lane hold
-these observations.
+these observations. The browsers' and GTK 4's hold both as Wayland and as
+X clients, except the drag from Chrome.
 
 | Peer | Client | Observed | Test |
 | --- | --- | --- | --- |
@@ -101,9 +102,11 @@ these observations.
 | | | Has the pointer where the display shows it, at scales 1 to 2 | `aBrowserHasThePointerWhereItIs` |
 | | | Takes a click on an entry of a page's menu | `aBrowserTakesAClickInAMenu` |
 | | | Opens at scale 1.5 on such an output, fills a tile, and fills its frame on the other output once its own is unplugged | `aBrowserFollowsATileAFractionalScaleAndItsOutputGoing` |
-| | | Goes fullscreen at its own request and comes back to its frame | `aBrowserGoesFullscreenAtItsOwnRequestAndBack` |
+| | | Goes fullscreen at its own request and comes back to its frame, maximized if it was | `aBrowserGoesFullscreenAtItsOwnRequestAndBack` |
 | Chromium | Chrome 159 | Text dragged from its page drops into a terminal, and the next click lands | `textDraggedFromChromeDropsIntoGhostty` |
-| GTK | Ghostty 1.4.1 | Shows its color and reads the keyboard; follows a tile, a fractional scale and its output going | `ghosttyDrawsThroughGTKAndReadsTheKeyboard`, `ghosttyFollowsATileAFractionalScaleAndItsOutputGoing` |
+| GTK | GTK 4 through Python | Takes clicks in its menus, and a press off them closes them | `gtkTakesClicksInItsMenus` |
+| | | A dialog opens over its window with the keyboard, and closing it gives the keyboard back | `aDialogTakesTheKeyboardAndGivesItBack` |
+| | Ghostty 1.4.1 | Shows its color and reads the keyboard; follows a tile, a fractional scale and its output going | `ghosttyDrawsThroughGTKAndReadsTheKeyboard`, `ghosttyFollowsATileAFractionalScaleAndItsOutputGoing` |
 | Qt | Qt 6.11 Widgets | Draws through shared memory, reads the keyboard, copies to another application | `aQtApplicationReadsTheKeyboardAndCopiesToAnotherApplication` |
 | Shared memory | foot 1.27 | Shows its color and reads the keyboard; scrolls 20,000 lines and survives three resizes | `footDrawsThroughSharedMemoryAndReadsTheKeyboard`, `footScrollsAndResizesThroughItsSparsePools` |
 | Vulkan | vkcube 1.4.341 | Presents through its driver's swapchain at the output's refresh | `vkcubePresentsThroughAVulkanSwapchainAtItsOutputsRefresh` |
@@ -142,6 +145,14 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
   as it maps. An X window is too, on the steps its size hints give.
 - An X window's content is the size its surface commits, and a client that
   sizes its own window takes its frame with it.
+- An X client reads what the window manager supports once, as it starts, so
+  the X server admits none before all of it is published. GTK 3 offers no
+  fullscreen otherwise.
+- An X window opens maximized or fullscreen when its client asked for that
+  before mapping it, as Firefox does on a small display.
+- An X menu closes on a press the X server never sees, over the desktop or a
+  Wayland window.
+- When the key window closes, the next one takes the keyboard.
 - A surface takes a shell role after a commit that carried no buffer.
 - A client's declared pool size is bounded far above what it maps.
 
@@ -156,7 +167,7 @@ benchmark and workloads missing from the hosted run.
 | Observation | Closes when |
 | --- | --- |
 | Suspend and resume with clients running | `SeatTests` switches the virtual terminal away and back with a key window. Run the seat tier with the matrix's clients on a physical display. |
-| Firefox and an Electron application | Either is installed outside a snap, which cannot start in a test session. |
+| An Electron application | One has a test. |
 | A game through Proton or gamescope | One is chosen. SDL's own Vulkan program stands for native games. |
 | Display-wide limits other than connections engaging in a session | A workload reaches one. The fixtures reach each with reduced budgets. |
 | Layer-shell acknowledgements withheld across unmap, destruction and disconnect, and fragmented or nested commits beside a presenting client | A defect reproduces there. The runtime suite covers serial wrap, layer remap and 256 fragments a region with one client. |

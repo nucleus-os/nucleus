@@ -39,9 +39,12 @@ package struct XwaylandWindowType: OptionSet, Sendable, Equatable {
     package static let dragAndDrop = XwaylandWindowType(rawValue: UInt64(xwaylandWindowTypeDnd))
     package static let combo = XwaylandWindowType(rawValue: UInt64(xwaylandWindowTypeCombo))
 
-    package var wantsOverrideRedirectFocus: Bool {
-        !intersection(XwaylandWindowType([.popupMenu, .dropdownMenu, .combo, .dragAndDrop])).isEmpty
-    }
+    package static let menus: XwaylandWindowType = [.menu, .dropdownMenu, .popupMenu, .combo]
+    /// Windows that come with another of their client's.
+    package static let accompanying: XwaylandWindowType = [
+        .menus, .tooltip, .notification, .dragAndDrop, .splash, .dock, .desktop, .toolbar,
+        .utility,
+    ]
 }
 
 package struct XwaylandNetState: OptionSet, Sendable, Equatable {

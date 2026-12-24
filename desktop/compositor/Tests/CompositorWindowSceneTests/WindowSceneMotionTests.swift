@@ -249,6 +249,23 @@ import Testing
         #expect(!fixture.store.hasActiveAnimations)
     }
 
+    /// A client maximized as it opens has its new frame land while the window
+    /// still fades in.
+    @Test func aWindowMovedWhileItOpensEndsWhereItMoved() throws {
+        let fixture = try fixture(frame: GeometryRect(x: 300, y: 200, width: 400, height: 300))
+        try fixture.author.opened(surfaceID: Self.surfaceID, spring: Self.spring)
+        fixture.store.evaluateAnimations(atPresentationNs: ns(10))
+        fixture.store.evaluateAnimations(atPresentationNs: ns(10.05))
+        try layout(
+            fixture.author, GeometryRect(x: 0, y: 28, width: 1000, height: 700),
+            transition: .immediate)
+        fixture.store.evaluateAnimations(atPresentationNs: ns(12))
+        fixture.store.markPresented()
+        #expect(!fixture.author.isAnimating(surfaceID: Self.surfaceID))
+        let content = try #require(drawn(fixture.store)[fixture.backing])
+        #expect(content.isClose(to: Rect(x: 0, y: 28, w: 1000, h: 700)), "it shows at \(content)")
+    }
+
     @Test func aDepartingSceneFadesAndShrinksAboutItsCenterThenReportsItsEnd() throws {
         let fixture = try fixture(frame: GeometryRect(x: 0, y: 0, width: 400, height: 300))
         var finished: [UInt64] = []
@@ -267,8 +284,8 @@ import Testing
         let (sx, _) = presentedScale(fixture.store, fixture.root)
         #expect(abs(Double(sx) - expected(from: 1, to: 0.95, elapsed: 0.05)) < 0.001)
         // Scaling about the center keeps the scaled frame centered.
-        let x = Double(presented(fixture.store, fixture.root, .positionX))
-        #expect(abs(x - 200 * (1 - Double(sx))) < 0.01)
+        let content = try #require(drawn(fixture.store)[fixture.backing])
+        #expect(abs(content.x - 200 * (1 - Double(sx))) < 0.01)
 
         fixture.store.evaluateAnimations(atPresentationNs: ns(12))
         fixture.store.markPresented()

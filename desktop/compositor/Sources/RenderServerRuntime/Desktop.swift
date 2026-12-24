@@ -105,14 +105,15 @@ package final class Desktop<Backend: OutputBackend> {
                     runtimeHost: hostBundle.layersHost,
                     requestFrame: { frameDemand.requestFrame() })
             },
-            layerPlace: { layerID in
+            presentedLayer: { layerID in
                 guard let layer = store.presentedTree.get(layerID) else { return nil }
                 let position = layer.effectivePosition()
                 let bounds = layer.effectiveBounds()
                 let unit = layer.composedTransform().mapRect(0, 0, 1, 1)
-                return PresentedPlace(
+                return PresentedLayer(
                     x: Double(position.x), y: Double(position.y),
                     width: Double(bounds.w), height: Double(bounds.h),
+                    offsetX: Double(unit.x), offsetY: Double(unit.y),
                     scaleX: Double(unit.w), scaleY: Double(unit.h))
             })
         self.sceneAuthor = sceneAuthor
