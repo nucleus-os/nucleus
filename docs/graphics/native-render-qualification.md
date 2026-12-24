@@ -3847,6 +3847,20 @@ untraced control remain unmeasured.
 the whole image as the failing control for the ownership move and the other
 two as passing ones. Resolve the failure in [rendering Phase 12](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks).
 
+##### Aiming overruns at a reachable refresh
+
+The clock no longer caps its lead at one refresh once four frames in a row
+cost more than one. The December 24 run at 033311 UTC repeated the traced
+sweep with that change on the same output and driver. It did not reach the
+failing state: memory stayed at 10251 MHz and the link at generation 4 in
+all 575 samples, in performance state P2. Chrome and Blender held compute
+contexts on the GPU. Of 6,453 frames 6,452 cost under 4 ms and none of them
+missed. The other cost over 13 ms and missed.
+
+**Open.** Repeat the sweep with no compute context on the GPU, so the driver
+can lower its clocks. Expect the whole image to present at the refresh it
+aims at, every second one, with its transfer as long as before.
+
 ## Adoption record
 
 Keep a decision per operation and backend with artifact identities, tested

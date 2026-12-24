@@ -1,7 +1,7 @@
 # Rendering pipeline
 
 Status: active. Phases 1 through 6, 8 and 10 are complete, and Phases 7
-and 9 are decided. The owners this plan builds on are in place: scene publications are immutable, the compositor's renderer and
+and 9 are decided. Phase 12 is under way. The owners this plan builds on are in place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
 lost renderer. The [runtime architecture](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
@@ -800,7 +800,16 @@ never disqualifies an application frame. Preserve the commit latch even
 when preparation starts early, and invalidate affected work for a commit
 that becomes eligible. Never advance the client cutoff silently.
 
-Measure how long each driver holds an atomic commit, and count it here.
+**Costs and targets: done.** The
+[output clock](../architecture/nucleus-runtime-architecture.md) keeps costs
+per path, drops them with a mode or binding and aims sustained overruns at a
+refresh they can make. NVIDIA holds an ordinary atomic commit for 0.07 ms at
+the median and 0.15 ms at the 99th percentile at 4K 120 Hz, already inside
+the measured cost. Keep the longest-recent-cost estimate: replaying about
+6,000 recorded frames, every estimate that started later on average missed
+more refreshes. The
+[low-clock run](native-render-qualification.md#aiming-overruns-at-a-reachable-refresh)
+is outstanding.
 
 **Bound the work.** Coalesce unpublished snapshots and reject obsolete
 prepared frames. Prefer the newest complete frame and keep the last
