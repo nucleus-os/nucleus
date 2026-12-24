@@ -14,9 +14,9 @@ compiles on every platform. A view at rest requests no frames.
 `GPUView` is built on [ExternalImageView](nucleus-gpu-plan.md#phase-2--supply-vulkan-and-slang),
 which stays public for producers with their own device, such as a decoder.
 The window's renderer composites the view like any other content.
-Presenting without that composition is separate work in
-[rendering Phase 14](rendering-pipeline-plan.md#phase-14--carry-the-results-into-applications)
-and must fit beneath this interface.
+Presenting without that composition is
+[left out](rendering-pipeline-plan.md#phase-14--qualify-every-application-host)
+until a real application needs it, and must then fit beneath this interface.
 
 ## Why now
 

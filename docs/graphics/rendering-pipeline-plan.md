@@ -169,8 +169,7 @@ are a separate investigation.
 | 8 Motion | Evaluate the shared rules at callback time. The baseline cannot advance them while the main thread is blocked. |
 | 12 Deadlines | Coalesce requests and resume without replaying missed callbacks. Leave the submission deadline unknown. |
 | 13 Late input | Sample eligible input already in the current turn. Never pump the event loop for newer input. |
-| 14 Applications | Keep serial recording available. |
-| 15 API | Verify the same application source against the browser SDK, with no native display handle or threading assumption in shared contracts. |
+| 14 Applications | Hold the repair, lifetime and recovery rules on the canvas. Verify the same application source against the browser SDK, with no native display handle or threading assumption in shared contracts. |
 
 ## Decisions made on evidence
 
@@ -187,7 +186,7 @@ delete the losing code. A phase can close on the default.
 | Shape of sparse damage | Phase 3 | The simplest policy within noise |
 | Which content gets a hardware overlay | Phase 11 | Composition |
 | Which interactions sample input late | Phase 13 | None: sample at preparation |
-| Parallel recording | Phase 14 | One recorder |
+| Parallel recording | Phase 14 | One recorder, kept without an experiment |
 
 Skia keeps complex paths, text rasterization, image codecs and custom
 paint in every outcome. Full Skia replacement is not a goal.
@@ -847,62 +846,59 @@ refresh after the request, as many busy displays on one GPU could cause.
 The [combined lifecycle checks](../desktop/desktop-handoff-qualification.md#combined-lifecycle)
 qualify the combined policy under failure.
 
-## Phase 14 — Carry the results into applications
+## Phase 14 — Qualify every application host
 
-Applies items 3 and 4 of the invariant to every application host, on the
-[Android baseline](../platforms/android/android-render-stack-plan.md#phase-5--qualify-devices)
-and the desktop hosts.
+Applications already draw through the compositor's renderer: moves, fades and
+scrolls publish no drawing, simple drawings batch, complex ones keep a
+texture or tiles, and a frame repaints its damage. This phase checks that
+each host keeps the rules around that renderer. It judges correctness, and
+adds no way of drawing.
 
-**Proven operations first.** Compare persistent geometry, property
-updates, image and glyph batches and reusable Skia coverage with fresh
-recording on shell, Swift and NitroUI workloads, on Vulkan and Metal
-separately. Text shaping, raster quality and custom drawing keep their
-semantics. Exercise macOS drawables and external textures, Wayland
-release and Android swapchain recreation. Keep one submission authority
-per device and application shaders independent of renderer shaders.
+On Linux, macOS, Windows and Android, with the shell and a Swift application:
 
-**Then parallel recording, only if it pays.** Reprofile what recording
-remains. Move runtime-effect and pipeline compilation off the
-deadline path and recheck the first opaque frame against the
-[warm-up contract](../architecture/nucleus-runtime-architecture.md#gpu-pipelines).
-If producer recording is still material, add a bounded pool with one
-recorder per worker, immutable inputs, ordered insertion on the GPU owner
-and a memory budget each. Join before any operation that samples an
-earlier result. Never share a recorder or split ordered composition
-arbitrarily, and keep a serial path for small frames.
+1. **Repair.** A frame drawn into a reused image matches a whole redraw. A
+   replaced or resized image, or one whose contents are unknown, is drawn
+   whole.
+2. **Lifetime.** Wayland buffers, Metal drawables, swapchain images and
+   external textures are released once, after their last use. Each device has
+   one submission authority.
+3. **Recovery.** The window shows its newest content after a resize, a
+   replaced surface or swapchain, a return from the background and a lost
+   device.
+4. **First frames.** The renderer's own pipelines compile before the frames
+   that need them, by the
+   [warm-up contract](../architecture/nucleus-runtime-architecture.md#gpu-pipelines).
 
-**Then GPU views.** Compare the external-image view with direct
-presentation for an independent second workload, preserving clipping,
-effects, accessibility and input. An unused opportunity returns its
-resources, and a submitted image survives until its consumer releases it.
-Generalize only with demonstrated savings and external SDK tests.
+Record which host's existing tests cover a rule and write only those missing.
+NitroUI repeats them at [its own milestone](../platforms/android/android-render-stack-plan.md#deferred-nitroui-integration).
 
-**Removes** each host's replaced drawing implementation.
+Three additions are left out. Each reopens for a real application that is
+measurably slow for want of it:
 
-**Gate.** Repeat the production comparison on each affected host and its
-staged and published consumers. Any pool passes recorder ownership,
-order, cache replacement, backdrop, device loss, cancellation, thread
-sanitizer, pixel and memory pressure checks, and improves CPU-bound
-scenes without slowing simple or GPU-bound ones.
+- **Finer reuse of drawing**, as part of a view, a curve's geometry or a
+  batch of glyphs. A changed view runs all its drawing code either way, and
+  batches of our own would work around [Graphite](#phase-7--keep-graphite-as-the-encoder).
+- **Parallel recording.** Each device keeps one recorder.
+- **GPU views shown without composition.** They stay ordinary content of
+  their window.
 
-## Phase 15 — Close the contract
+**Removes** any drawing code a host still has beside the shared renderer.
 
-Verify every native host uses the asynchronous boundary under load, and
-that handoff costs still hold. Keep cross-module declarations `package`
-unless a supported product consumes them. C++ and Vulkan types stay
-behind the GPU owner. Hosts see opaque handles, scalars and immutable
-values.
+**Gate.** Every rule holds on every host by a named test, or is recorded as
+open with the device it needs.
 
-Move the remaining executor, graph, scheduling, encoder, synchronization
-and shutdown rules into the runtime architecture, and the accepted
-baselines into [render benchmarking](render-benchmarking.md). Re-audit
-the Android, screen recording, direct scanout, shell and compositor
-documents against them.
+## Phase 15 — Close the plan
 
-**Gate.** Telemetry and sanitizers confirm that the compositor's main
-loop records, submits, waits for and tears down nothing on the GPU, no
-recorder is shared, prepared work and frames in flight are bounded and
-every completion names the revisions it presented. Repeat the
-[responsiveness matrix](render-benchmarking.md#desktop-responsiveness)
-with slow consumers, UI stalls, saturation and mixed displays. Publish
-the final budgets and retire this plan.
+Move the rules that only this plan holds, for the graph, scheduling, encoding
+and planes, into the runtime architecture, and open evidence into the
+qualification documents. Check the Android, screen recording, direct scanout,
+shell and compositor documents against them. Keep cross-module declarations
+`package` unless a supported product consumes them, and C++ and Vulkan types
+behind the GPU owner.
+
+**Gate.** Tests and sanitizers confirm that the compositor's main loop
+records, submits, waits for and tears down nothing on the GPU, no recorder is
+shared, prepared work and frames in flight are bounded and every completion
+names the revision it presented. Slow clients, a stalled UI, a saturated GPU
+and displays of different rates end with the newest content shown and nothing
+leaked. Then update every reference and delete this plan.

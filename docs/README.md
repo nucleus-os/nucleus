@@ -538,9 +538,9 @@ and the following work independent of each other.
    Phases 1 through 5 passed with native Swift views, disposable emulator
    coverage and Pixel 7 Pro presentation at 120 Hz. NitroUI integration
    remains deferred.
-4. Complete Phases 14 and 15 of the [rendering pipeline](graphics/rendering-pipeline-plan.md#phase-14--carry-the-results-into-applications):
-   carry the qualified operations into applications, record in parallel
-   only where that pays, then close the contract.
+4. Complete Phases 14 and 15 of the [rendering pipeline](graphics/rendering-pipeline-plan.md#phase-14--qualify-every-application-host):
+   check repair, lifetimes and recovery on every application host, then
+   close the plan.
 5. Complete the [distributed actors plan](desktop/session/distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and

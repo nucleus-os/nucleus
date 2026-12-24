@@ -15,8 +15,8 @@ owns Choreographer and leases the native window for presentation.
 The [Android integration](../../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
 supplies surface requirements and handles replacement. The Vulkan
 backend owns reusable swapchain operations and synchronization.
-The [rendering pipeline](../../graphics/rendering-pipeline-plan.md#phase-14--carry-the-results-into-applications)
-qualifies application operations after this baseline.
+The [rendering pipeline](../../graphics/rendering-pipeline-plan.md#phase-14--qualify-every-application-host)
+qualifies this host's repair, lifetime and recovery after this baseline.
 
 The [Android SDK and samples plan](../../distribution/android-sdk-and-samples-plan.md)
 owns consumer registration, standalone builds and the move of Cape Solis

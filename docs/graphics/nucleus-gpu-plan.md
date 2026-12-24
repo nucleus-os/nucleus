@@ -86,8 +86,8 @@ Retain tooling only with a concrete consumer.
 
 The [runtime architecture](../architecture/nucleus-runtime-architecture.md#frame-opportunities)
 owns presentation cadence, and the
-[rendering pipeline](rendering-pipeline-plan.md#phase-14--carry-the-results-into-applications)
-owns GPU views. Keep queue capacity,
+[rendering pipeline](rendering-pipeline-plan.md#phase-14--qualify-every-application-host)
+owns how a window composes GPU views. Keep queue capacity,
 completion fences and resource retirement with the device and its consumer.
 
 The first Linux implementation shares `RenderDevice`, the direct drawing
