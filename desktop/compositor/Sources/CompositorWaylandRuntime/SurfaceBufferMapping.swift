@@ -9,6 +9,9 @@ struct SurfaceBufferMapping: Equatable {
     var transform: BufferTransform
     /// In surface coordinates before the viewport sizes it.
     var viewportSource: WlFRect?
+    /// How many of the client's own units make one point: more than one for
+    /// the X server, which counts in X pixels.
+    var clientScale = 1.0
 
     private var pointScale: Double { Double(max(1, scale)) }
 
@@ -42,12 +45,16 @@ struct SurfaceBufferMapping: Equatable {
             to: rect, width: Double(pixels.width), height: Double(pixels.height))
     }
 
-    /// The surface's size, with `destination` what its viewport asks for.
+    /// The surface's size in points, with `destination` what its viewport
+    /// asks for.
     func logicalSize(destination: WlSize?) -> SurfaceLogicalSize {
-        if let destination { return destination.surfaceLogicalSize }
         let shown = shownUpright
+        let size =
+            destination?.surfaceLogicalSize
+            ?? SurfaceLogicalSize(
+                width: shown.width / pointScale, height: shown.height / pointScale)
         return SurfaceLogicalSize(
-            width: shown.width / pointScale, height: shown.height / pointScale)
+            width: size.width / clientScale, height: size.height / clientScale)
     }
 
     /// What the surface shows of the buffer's four-byte `pixels`, upright.

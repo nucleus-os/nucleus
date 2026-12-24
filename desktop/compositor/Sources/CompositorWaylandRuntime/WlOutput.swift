@@ -89,8 +89,34 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
             height: Int32(clamping: Int(size.height)))
     }
 
-    init(state: OutputState) {
+    /// The rect `client` is told: `logicalRect`, or for the X server the
+    /// output's own in X pixels.
+    func logicalRect(for client: WaylandClientID?) -> WlRect {
+        guard xwayland.scale(for: client) != nil else { return logicalRect }
+        let rect = state.logicalRect
+        let pixels = xwayland.pixels(
+            WindowRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height))
+        return WlRect(
+            x: Int32(clamping: pixels.x), y: Int32(clamping: pixels.y),
+            width: Int32(clamping: pixels.width), height: Int32(clamping: pixels.height))
+    }
+
+    private let xwayland: XwaylandCoordinates
+
+    init(state: OutputState, xwayland: XwaylandCoordinates = XwaylandCoordinates()) {
         self.state = state
+        self.xwayland = xwayland
+    }
+
+    /// Tell the X server the output's rect again, as its units changed.
+    func xwaylandScaleChanged() {
+        guard let server = xwayland.client?.identity else { return }
+        for xdg in globalState.liveXdgOutputs() where xdg.clientID == server {
+            xdg.sendDescription(initial: false, descriptionChanged: false)
+        }
+        for resource in resources(forClient: server) {
+            sendState(to: resource, initial: false, descriptionChanged: false)
+        }
     }
 
     func installGlobal(_ handle: NucleusWaylandRouter.GlobalHandle?) -> Bool {
@@ -165,7 +191,7 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
     private func sendState(
         to resource: WaylandResourceHandle<WlOutputServer>, initial: Bool, descriptionChanged: Bool
     ) {
-        let rect = logicalRect
+        let rect = logicalRect(for: resource.clientID)
         resource.sendGeometry(
             x: rect.x, y: rect.y,
             physical_width: state.physicalWidthMM,

@@ -202,8 +202,8 @@ struct WindowMotionTests {
         let committed = scene.window.committedFrameSize()
         #expect(frame.x == 0 && frame.height == 1080, "the latch applied the tile: \(frame)")
         #expect(
-            Double(frame.width) == committed.w.rounded(.up)
-                && Double(frame.height) == committed.h.rounded(.up),
+            frame.width == committed.w.rounded(.up)
+                && frame.height == committed.h.rounded(.up),
             "the latch applied the answer with it: frame \(frame), content \(committed)")
     }
 
@@ -427,8 +427,8 @@ struct WindowMotionTests {
         let scene = try scene()
         defer { scene.client.close(fixture: scene.fixture) }
         let frame = scene.window.frame
-        let edgeX = frame.x + Double(frame.width) + 2
-        let midY = frame.y + Double(frame.height) / 2
+        let edgeX = frame.x + frame.width + 2
+        let midY = frame.y + frame.height / 2
         movePointer(scene, toX: edgeX, y: midY)
         button(scene, down: true)
         var grew = false
@@ -443,7 +443,7 @@ struct WindowMotionTests {
             scene.fixture.presentFrame()
             let committed = scene.window.committedFrameSize()
             #expect(
-                Double(scene.window.frame.width) == committed.w.rounded(.up),
+                scene.window.frame.width == committed.w.rounded(.up),
                 "step \(step): frame \(scene.window.frame.width) over content \(committed.w)")
             grew = grew || scene.window.frame.width > frame.width
         }

@@ -445,13 +445,12 @@ final class RouterSurfaceSceneDriver {
             let window = server.windows.window(bySurfaceObjectId: surface.objectId),
             window.source == .xwayland, window.mapped
         else { return }
-        let width = UInt32(max(1, surface.committedLogicalWidth.rounded()))
-        let height = UInt32(max(1, surface.committedLogicalHeight.rounded()))
-        let insets = window.chromeInsets
-        let frameSize = RenderSize(
-            w: Double(width) + insets.horizontal, h: Double(height) + insets.vertical)
+        let frameSize = window.committedFrameSize()
         switch model.transactions.clientCommitted(
-            window.id, ackedSerial: nil, x11Size: (width, height), frameSize: frameSize)
+            window.id, ackedSerial: nil,
+            x11Size: surface.clientUnits(
+                width: surface.committedLogicalWidth, height: surface.committedLogicalHeight),
+            frameSize: frameSize)
         {
         case .answered:
             RenderBridge.requestFrame(server: server, forWindowID: window.id)
@@ -474,11 +473,12 @@ final class RouterSurfaceSceneDriver {
             window.tileEdges == TileEdges()
         else { return }
         let previous = window.frame
-        let width = UInt32(max(1, frameSize.w.rounded()))
-        let height = UInt32(max(1, frameSize.h.rounded()))
-        guard width != previous.width || height != previous.height else { return }
+        guard
+            abs(frameSize.w - previous.width) > XwaylandCoordinates.tolerance
+                || abs(frameSize.h - previous.height) > XwaylandCoordinates.tolerance
+        else { return }
         window.setFrame(
-            WindowRect(x: previous.x, y: previous.y, width: width, height: height),
+            WindowRect(x: previous.x, y: previous.y, width: frameSize.w, height: frameSize.h),
             motion: .follow)
         RenderBridge.requestFrame(
             server: server, forWindowID: window.id, includingPreviousRect: previous)
@@ -559,10 +559,7 @@ final class RouterSurfaceSceneDriver {
             else { return nil }
             return surfaceContentDamage(
                 surface: commit.surfaceDamage, buffer: commit.bufferDamage,
-                mapping: SurfaceBufferMapping(
-                    pixels: commit.bufferPixelSize, scale: commit.bufferScale,
-                    transform: commit.bufferTransform,
-                    viewportSource: commit.aux.viewportSource),
+                mapping: surface.mapping(ofBuffer: commit.bufferPixelSize),
                 logical: logicalSize)
         }
         surface.committedLogicalWidth = logicalSize.width
@@ -663,9 +660,7 @@ final class RouterSurfaceSceneDriver {
         }
         window.committedLogicalSize = RenderSize(w: max(1, w), h: max(1, h))
         window.currentOutputID = layerSurface.outputID
-        window.setFrame(
-            WindowRect(
-                x: x, y: y, width: UInt32(max(1, w)), height: UInt32(max(1, h))))
+        window.setFrame(WindowRect(x: x, y: y, width: w, height: h))
         if !window.mapped {
             window.mapped = true
             feeder?.windowMapped(
@@ -701,7 +696,7 @@ final class RouterSurfaceSceneDriver {
         let h = Double(max(1, rect.height))
         window.committedLogicalSize = RenderSize(w: w, h: h)
         window.currentOutputID = lockSurface.outputID
-        window.setFrame(WindowRect(x: x, y: y, width: UInt32(w), height: UInt32(h)))
+        window.setFrame(WindowRect(x: x, y: y, width: w, height: h))
         if !window.mapped {
             window.mapped = true
             feeder?.windowMapped(
@@ -756,16 +751,19 @@ final class RouterSurfaceSceneDriver {
         for surface: WlSurface, logical: RenderSize
     ) -> Layers.ContentSample {
         let shown = surface.bufferMapping.shown
-        let destination = surface.aux.viewportDestination
+        let size =
+            surface.aux.viewportDestination.map {
+                let size = surface.bufferMapping.logicalSize(destination: $0)
+                return RenderSize(w: size.width, h: size.height)
+            } ?? logical
         return Layers.ContentSample(
             sourceSurfaceID: UInt64(surface.objectId),
             srcX: Float(shown.x), srcY: Float(shown.y),
             srcWidth: Float(max(1, shown.width)), srcHeight: Float(max(1, shown.height)),
             transform: surface.bufferTransform,
-            logicalWidth: Float(destination.map { Double($0.width) } ?? max(1, logical.w)),
-            logicalHeight: Float(destination.map { Double($0.height) } ?? max(1, logical.h)),
-            opaqueFullSurface: Self.opaqueRegionCoversSurface(
-                surface.opaqueRegion, width: logical.w, height: logical.h))
+            logicalWidth: Float(max(1, size.w)),
+            logicalHeight: Float(max(1, size.h)),
+            opaqueFullSurface: surface.isDeclaredOpaque(width: logical.w, height: logical.h))
     }
 
     private func contentSample(for surface: WlSurface) -> Layers.ContentSample? {
@@ -781,14 +779,4 @@ final class RouterSurfaceSceneDriver {
                 ? RenderSize(w: surface.committedLogicalWidth, h: surface.committedLogicalHeight)
                 : window.committedLogicalSize)
     }
-
-    private static func opaqueRegionCoversSurface(
-        _ region: RegionSnapshot?, width: Double, height: Double
-    ) -> Bool {
-        guard let region, width > 0, height > 0 else { return false }
-        let coverW = Int32(max(1, width.rounded(.up)))
-        let coverH = Int32(max(1, height.rounded(.up)))
-        return region.region.contains(RegionRect(x: 0, y: 0, width: coverW, height: coverH))
-    }
-
 }

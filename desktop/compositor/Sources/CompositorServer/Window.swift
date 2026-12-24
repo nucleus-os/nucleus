@@ -19,13 +19,15 @@ package enum WindowSource: UInt32, Sendable {
     case lock = 4
 }
 
+/// A window's frame in points. A Wayland client's is a whole number of them
+/// in size; an X client's is a whole number of X pixels.
 package struct WindowRect: Sendable, Equatable {
     package var x: Double
     package var y: Double
-    package var width: UInt32
-    package var height: UInt32
+    package var width: Double
+    package var height: Double
 
-    package init(x: Double = 0, y: Double = 0, width: UInt32 = 1, height: UInt32 = 1) {
+    package init(x: Double = 0, y: Double = 0, width: Double = 1, height: Double = 1) {
         self.x = x
         self.y = y
         self.width = max(1, width)
@@ -333,8 +335,8 @@ package final class Window {
         return WindowRect(
             x: frame.x + insets.left,
             y: frame.y + insets.top,
-            width: UInt32(max(1, Double(frame.width) - insets.horizontal)),
-            height: UInt32(max(1, Double(frame.height) - insets.vertical))
+            width: frame.width - insets.horizontal,
+            height: frame.height - insets.vertical
         )
     }
 
@@ -345,8 +347,8 @@ package final class Window {
         return WindowRect(
             x: content.x - insets.left,
             y: content.y - insets.top,
-            width: UInt32(max(1, Double(content.width) + insets.horizontal)),
-            height: UInt32(max(1, Double(content.height) + insets.vertical))
+            width: content.width + insets.horizontal,
+            height: content.height + insets.vertical
         )
     }
 

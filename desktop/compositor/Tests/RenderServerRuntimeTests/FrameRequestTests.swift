@@ -111,13 +111,13 @@ private final class RequestScene {
         let rect = WindowRect(x: display.logicalRect.x + 40, y: 40, width: 200, height: 100)
         let window = desktop.server.createWindow(source: .xdg)
         window.surfaceObjectId = surface.objectId
-        let size = RenderSize(w: Double(rect.width), h: Double(rect.height))
+        let size = RenderSize(w: rect.width, h: rect.height)
         window.committedLogicalSize = size
         window.setFrame(rect)
         window.mapped = true
         fixture.runtime.feeder.windowMapped(
             surfaceID: surface.objectId, x: Double(rect.x), y: Double(rect.y),
-            width: Double(rect.width), height: Double(rect.height),
+            width: rect.width, height: rect.height,
             clientSurfaceID: clientSurfaceID)
         return Content(wire: wire, surface: surface, clientSurfaceID: clientSurfaceID)
     }

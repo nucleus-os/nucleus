@@ -183,6 +183,7 @@ package final class WaylandRouterRuntime {
             seatDriver: seatDriver, compositor: compositor, feeder: feeder,
             sceneDriver: windowDriver.sceneDriver, windowDriver: windowDriver,
             model: model)
+        windowDriver.xwaylandDriver = xwaylandDriver
         let frameCopies = FrameCopyScheduler(server: server)
         let renderDriver = RouterRenderDriver(server: server, frameCopies: frameCopies)
         renderDriver.compositor = compositor
@@ -461,6 +462,7 @@ package final class WaylandRouterRuntime {
 
     /// Add or update one stable connector identity.
     func applyOutput(_ state: OutputState) {
+        followLargestScale(adopting: state)
         if let output = compositor.output(id: state.id) {
             output.apply(state)
             compositor.outputStateChanged(id: state.id)
@@ -469,7 +471,7 @@ package final class WaylandRouterRuntime {
             outputTopologyChangedForXwayland()
             return
         }
-        let output = WlOutput(state: state)
+        let output = WlOutput(state: state, xwayland: compositor.xwayland)
         guard output.register(in: router) else { return }
         // The compositor also retains the output so surfaces can resolve their
         // overlapping DisplayIDs to bound wl_output resources for enter/leave.
@@ -492,8 +494,20 @@ package final class WaylandRouterRuntime {
     func finishOutputRemoval(_ outputID: UInt64) {
         guard compositor.finishOutputRemoval(id: outputID) != nil
         else { return }
+        followLargestScale()
         xdgShell.outputTopologyChanged()
         outputTopologyChangedForXwayland()
+    }
+
+    /// X clients draw at the largest scale of the outputs, `state`'s among
+    /// them. When that changes, the X server hears where the others are again,
+    /// before it hears of `state`.
+    private func followLargestScale(adopting state: OutputState? = nil) {
+        let others = compositor.outputs.filter { $0.outputId != state?.id }
+        let scales =
+            others.map(\.state.fractionalScale) + [state?.fractionalScale].compactMap(\.self)
+        guard compositor.xwayland.follow(scales) else { return }
+        for output in others { output.xwaylandScaleChanged() }
     }
 
     func removeOutput(_ outputID: UInt64) {
@@ -543,6 +557,7 @@ package final class WaylandRouterRuntime {
         for windowID in transactions.takeAbandonedContent(nowNs: nowNs) {
             if let window = server.window(id: windowID) { feeder.contentLanded(window) }
         }
+        xwaylandDriver.placeWindows()
         feeder.flush()
     }
 

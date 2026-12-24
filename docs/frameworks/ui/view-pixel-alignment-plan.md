@@ -1,6 +1,6 @@
 # View pixel alignment plan
 
-Status: active. Phases 1 through 5 are complete. Phase 6 is next.
+Status: active. Phases 1 through 6 are complete. Phase 7 is next.
 
 ## Invariant
 
@@ -24,15 +24,12 @@ and scanout tests on native targets.
 
 ## State today
 
-Phases 1 through 5 aligned resting layers, propagated fractional scale to
+Phases 1 through 6 aligned resting layers, propagated fractional scale to
 applications and shell surfaces, quantized scale in 1/120 steps, unified
-whole-point output geometry and drew paintings at exactly the output's
-scale. Keep their pixel, tiling and scanout tests running through the
-remaining work.
+whole-point output geometry, drew paintings at exactly the output's scale
+and gave X clients the display's own pixels. Keep their pixel, tiling and
+scanout tests running through the remaining work.
 
-- **Xwayland runs unscaled.** One X pixel is one logical point, so X
-  windows are enlarged; X clients are also told a DPI and a GDK scale
-  derived from the output's, so their content scales twice.
 - **The cursor ignores scale.** Theme cursors load at 24 pixels on every
   output. Client cursor surfaces ignore `buffer_scale` and the viewport, and
   their hotspot is read as pixels.
@@ -205,6 +202,8 @@ layer's pixels.
 
 ## Phase 6 — Xwayland at fractional scales
 
+Status: complete.
+
 X clients render at device pixels, as in KWin's mode where applications
 scale themselves. The compositor maps X geometry through one Xwayland scale,
 the largest enabled output's: an X pixel is `1 / scale` logical points, so
@@ -220,6 +219,15 @@ Wayland client's. Move a parent and popup between 1.25 and 1.75 outputs,
 then remove the larger-scale output. Check X geometry, DPI, input mapping
 and repaint after the scale change. On the smaller output compare against
 the expected single resample from the common X grid.
+
+Achieved: `XwaylandCoordinates` holds the scale and every crossing converts
+through it. `XwaylandScaleTests` checks the whole gate on virtual displays,
+the checkerboard at 1.25, 1.5 and 1.75, and that a window stays pixel for
+pixel as it is dragged, resized by either side and maximized. Before, the X
+server was never told where a dragged window went, so its menus opened at
+its old place, and dragging an X window's edge did nothing. The
+[X window rules](../../desktop/compositor/shell-agnostic-compositor-architecture.md)
+own the behavior.
 
 ## Phase 7 — The cursor at every scale
 

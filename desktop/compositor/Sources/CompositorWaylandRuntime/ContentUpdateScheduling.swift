@@ -99,9 +99,7 @@ extension WlCompositor {
             let size = surface.logicalSize(after: update)
             answer = LayoutAnswer(
                 window: window.id, ackedSerial: nil,
-                x11Size: (
-                    UInt32(max(1, size.width.rounded())), UInt32(max(1, size.height.rounded()))
-                ))
+                x11Size: surface.clientUnits(width: size.width, height: size.height))
         } else {
             return nil
         }

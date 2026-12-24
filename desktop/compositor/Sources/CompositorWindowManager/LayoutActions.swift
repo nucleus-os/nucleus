@@ -265,8 +265,8 @@ extension WindowManager {
                 rect: WindowRect(
                     x: output.x,
                     y: output.y,
-                    width: UInt32(max(1, output.width.rounded(.up))),
-                    height: UInt32(max(1, output.height.rounded(.up)))
+                    width: output.width.rounded(.up),
+                    height: output.height.rounded(.up)
                 ),
                 edges: tileEdges(left: true, right: true, top: true, bottom: true)
             )
@@ -314,8 +314,8 @@ extension WindowManager {
             rect: WindowRect(
                 x: region.x,
                 y: region.y,
-                width: UInt32(max(1, region.width.rounded(.down))),
-                height: UInt32(max(1, region.height.rounded(.down)))
+                width: region.width.rounded(.down),
+                height: region.height.rounded(.down)
             ),
             edges: tileEdges(
                 left: region.x <= output.x + edgeEpsilon,

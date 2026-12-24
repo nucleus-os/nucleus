@@ -104,20 +104,19 @@ extension RouterHost {
             surfaceObjectID: surface.objectId,
             rootClientSurfaceID: UInt64(surface.renderClientSurfaceID),
             layoutX: layout.x, layoutY: layout.y,
-            layoutWidth: layout.width, layoutHeight: layout.height,
+            layoutWidth: UInt32(layout.width.rounded(.up)),
+            layoutHeight: UInt32(layout.height.rounded(.up)),
             animatedX: presented.x, animatedY: presented.y,
             remapsBuffer: surface.mapping(
                 ofBuffer: BufferPixelSize(
                     width: dmabuf?.width ?? 0, height: dmabuf?.height ?? 0)
             ).remapsBuffer,
-            declaredOpaque: surface.opaqueRegion?.region.contains(
-                WlRect(
-                    x: 0, y: 0, width: Int32(surface.committedLogicalWidth.rounded(.up)),
-                    height: Int32(surface.committedLogicalHeight.rounded(.up)))) ?? false,
+            declaredOpaque: surface.isDeclaredOpaque(
+                width: surface.committedLogicalWidth, height: surface.committedLogicalHeight),
             hasAlphaModifier:
                 surface.aux.alphaMultiplier != .max,
-            currentWidth: UInt32(surface.committedLogicalWidth.rounded()),
-            currentHeight: UInt32(surface.committedLogicalHeight.rounded()),
+            currentWidth: UInt32(surface.committedLogicalWidth.rounded(.up)),
+            currentHeight: UInt32(surface.committedLogicalHeight.rounded(.up)),
             dmabuf: dmabuf)
     }
 }

@@ -352,8 +352,8 @@ struct FractionalScaleAlignmentTests {
             capture,
             left: Int((x * scale).rounded(.up)) + inset,
             top: Int((y * scale).rounded(.up)) + inset,
-            right: Int(((x + Double(content.width)) * scale).rounded(.down)) - inset,
-            bottom: Int(((y + Double(content.height)) * scale).rounded(.down)) - inset,
+            right: Int(((x + content.width) * scale).rounded(.down)) - inset,
+            bottom: Int(((y + content.height) * scale).rounded(.down)) - inset,
             label: "\(placement) at \(scale), content \(content)")
     }
 

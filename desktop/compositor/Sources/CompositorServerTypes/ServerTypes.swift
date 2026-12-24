@@ -260,11 +260,11 @@ package struct WireDisplayMode: Swift.Equatable, Swift.Sendable {
 package struct WireWindowRect: Swift.Equatable, Swift.Sendable {
     package var x: Swift.Double
     package var y: Swift.Double
-    package var width: Swift.UInt32
-    package var height: Swift.UInt32
+    package var width: Swift.Double
+    package var height: Swift.Double
     package init(
-        x: Swift.Double = 0, y: Swift.Double = 0, width: Swift.UInt32 = Swift.UInt32(),
-        height: Swift.UInt32 = Swift.UInt32()
+        x: Swift.Double = 0, y: Swift.Double = 0, width: Swift.Double = 0,
+        height: Swift.Double = 0
     ) {
         self.x = x
         self.y = y

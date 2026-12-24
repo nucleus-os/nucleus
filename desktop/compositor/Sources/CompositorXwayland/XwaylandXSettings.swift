@@ -33,9 +33,9 @@ func resourceManagerString(scale: Double) -> String {
 func serializeXSettings(scale rawScale: Double, serial: UInt32) -> [UInt8] {
     let scale = rawScale <= 0 ? 1.0 : rawScale
 
-    let xftDpi = Int32((scale * 96.0 * 1024.0).rounded())
-    let gdkWindowScaling = max(1, Int32(scale.rounded()))
-    let gdkUnscaledDpi = Int32(((96.0 * 1024.0) / scale).rounded())
+    // An X pixel is a pixel of the display, so a toolkit draws each of its own
+    // as one and takes its size from the DPI alone.
+    let dpi = Int32((scale * 96.0 * 1024.0).rounded())
 
     var buf: [UInt8] = []
     buf.append(0)  // LSBFirst byte order
@@ -43,9 +43,9 @@ func serializeXSettings(scale rawScale: Double, serial: UInt32) -> [UInt8] {
     appendLE32(&buf, serial)
     appendLE32(&buf, 3)  // n_settings
 
-    appendIntSetting(&buf, "Xft/DPI", serial: serial, value: xftDpi)
-    appendIntSetting(&buf, "Gdk/WindowScalingFactor", serial: serial, value: gdkWindowScaling)
-    appendIntSetting(&buf, "Gdk/UnscaledDPI", serial: serial, value: gdkUnscaledDpi)
+    appendIntSetting(&buf, "Xft/DPI", serial: serial, value: dpi)
+    appendIntSetting(&buf, "Gdk/WindowScalingFactor", serial: serial, value: 1)
+    appendIntSetting(&buf, "Gdk/UnscaledDPI", serial: serial, value: dpi)
 
     return buf
 }

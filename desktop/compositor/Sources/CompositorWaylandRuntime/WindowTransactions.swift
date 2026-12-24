@@ -38,7 +38,7 @@ final class WindowTransactions {
         case none
         /// A commit acknowledging the configure with `serial`.
         case configure(serial: UInt32)
-        /// An Xwayland commit at the requested content size.
+        /// An Xwayland commit at the requested content size, in X pixels.
         case x11(width: UInt32, height: UInt32)
     }
 
@@ -63,12 +63,10 @@ final class WindowTransactions {
         /// chose against the target's anchored edges.
         var frame: WindowRect {
             guard let answered else { return target }
-            let width = UInt32(max(1, answered.w.rounded(.up)))
-            let height = UInt32(max(1, answered.h.rounded(.up)))
             return WindowRect(
-                x: anchorsMaxX ? target.x + Double(target.width) - Double(width) : target.x,
-                y: anchorsMaxY ? target.y + Double(target.height) - Double(height) : target.y,
-                width: width, height: height)
+                x: anchorsMaxX ? target.x + target.width - answered.w : target.x,
+                y: anchorsMaxY ? target.y + target.height - answered.h : target.y,
+                width: answered.w, height: answered.h)
         }
     }
 

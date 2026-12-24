@@ -107,8 +107,8 @@ package enum WindowInteraction {
         let dy = cursorY - startCursorY
         let startLeft = startRect.x
         let startTop = startRect.y
-        let startRight = startRect.x + Double(startRect.width)
-        let startBottom = startRect.y + Double(startRect.height)
+        let startRight = startRect.x + startRect.width
+        let startBottom = startRect.y + startRect.height
 
         var left = startLeft
         var top = startTop
@@ -135,11 +135,14 @@ package enum WindowInteraction {
             }
         }
 
+        // An axis nobody drags keeps its size, which can be fractional.
         return WindowRect(
             x: left,
             y: top,
-            width: UInt32(max(1.0, (right - left).rounded(.up))),
-            height: UInt32(max(1.0, (bottom - top).rounded(.up)))
+            width: right - left == startRect.width
+                ? startRect.width : (right - left).rounded(.up),
+            height: bottom - top == startRect.height
+                ? startRect.height : (bottom - top).rounded(.up)
         )
     }
 }

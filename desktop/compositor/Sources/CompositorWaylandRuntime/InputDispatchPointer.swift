@@ -253,8 +253,8 @@ extension InputDispatch {
                 let rect = server.windows.window(
                     bySurfaceObjectId: UInt32(truncatingIfNeeded: surfaceID))?.frame
             else { return }
-            event.x = min(max(event.x, rect.x), rect.x + Double(rect.width) - 1)
-            event.y = min(max(event.y, rect.y), rect.y + Double(rect.height) - 1)
+            event.x = min(max(event.x, rect.x), rect.x + rect.width - 1)
+            event.y = min(max(event.y, rect.y), rect.y + rect.height - 1)
         default:
             break
         }

@@ -138,14 +138,14 @@ private final class TimingScene {
         let window = server.createWindow(source: .xdg, id: nextWindowID)
         nextWindowID += 1
         window.surfaceObjectId = surface.objectId
-        let size = RenderSize(w: Double(rect.width), h: Double(rect.height))
+        let size = RenderSize(w: rect.width, h: rect.height)
         window.committedLogicalSize = size
         window.setFrame(rect)
         window.mapped = true
         runtime.feeder.windowMapped(
             surfaceID: surface.objectId,
             x: Double(rect.x), y: Double(rect.y),
-            width: Double(rect.width), height: Double(rect.height))
+            width: rect.width, height: rect.height)
     }
 
     func fifo(for surface: UInt32) -> UInt32 {

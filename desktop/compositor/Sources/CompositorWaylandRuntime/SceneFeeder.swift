@@ -148,23 +148,23 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         else { return frame }
         let minX = min(frame.x, swept.x)
         let minY = min(frame.y, swept.y)
-        let maxX = max(frame.x + Double(frame.width), swept.x + swept.width)
-        let maxY = max(frame.y + Double(frame.height), swept.y + swept.height)
-        return WindowRect(
-            x: minX, y: minY, width: UInt32((maxX - minX).rounded(.up)),
-            height: UInt32((maxY - minY).rounded(.up)))
+        let maxX = max(frame.x + frame.width, swept.x + swept.width)
+        let maxY = max(frame.y + frame.height, swept.y + swept.height)
+        return WindowRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
     /// Where the window's frame shows on screen: its presented values while a
-    /// motion runs, else its frame.
+    /// motion runs, whole points in size where that is on its way, else its
+    /// frame.
     func presentedFrame(of window: Window) -> WindowRect {
+        let frame = window.frame
         guard window.surfaceObjectId != 0,
             let presented = author.presentedFrame(surfaceID: UInt64(window.surfaceObjectId))
-        else { return window.frame }
+        else { return frame }
         return WindowRect(
             x: presented.x, y: presented.y,
-            width: UInt32(max(1, presented.width.rounded())),
-            height: UInt32(max(1, presented.height.rounded())))
+            width: presented.width == frame.width ? frame.width : presented.width.rounded(),
+            height: presented.height == frame.height ? frame.height : presented.height.rounded())
     }
 
     /// Where the scene as last evaluated shows each window, front to back.
@@ -231,8 +231,8 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
 
     private static func covers(_ frame: WindowRect, _ rect: LogicalRect) -> Bool {
         frame.x <= rect.x && frame.y <= rect.y
-            && frame.x + Double(frame.width) >= rect.x + rect.width
-            && frame.y + Double(frame.height) >= rect.y + rect.height
+            && frame.x + frame.width >= rect.x + rect.width
+            && frame.y + frame.height >= rect.y + rect.height
     }
 
     /// The window surfaces a frame of `outputID` shows: each scene-visible
@@ -458,8 +458,8 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             try author.endFrameMotion(
                 surfaceID: UInt64(surfaceID),
                 at: GeometryRect(
-                    x: frame.x, y: frame.y, width: Double(frame.width),
-                    height: Double(frame.height)))
+                    x: frame.x, y: frame.y, width: frame.width,
+                    height: frame.height))
         }
         contentLanded(window)
     }
@@ -558,8 +558,8 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             try author.applyLayout(
                 surfaceID: surfaceID,
                 frame: GeometryRect(
-                    x: frame.x, y: frame.y, width: Double(frame.width),
-                    height: Double(frame.height)),
+                    x: frame.x, y: frame.y, width: frame.width,
+                    height: frame.height),
                 // The full committed surface, shifted by the negated geometry
                 // origin so the visible sub-rect aligns with the content viewport.
                 backingFrame: GeometryRect(

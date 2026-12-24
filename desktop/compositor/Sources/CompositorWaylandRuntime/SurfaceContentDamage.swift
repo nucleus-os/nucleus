@@ -33,10 +33,12 @@ func surfaceContentDamage(
         guard maxX > x, maxY > y else { return }
         result.append(GeometryRect(x: x, y: y, width: maxX - x, height: maxY - y))
     }
+    let scale = mapping.clientScale
     for rect in surface where !rect.isEmpty {
         add(
-            Double(rect.x), Double(rect.y), Double(rect.x) + Double(rect.width),
-            Double(rect.y) + Double(rect.height))
+            Double(rect.x) / scale, Double(rect.y) / scale,
+            (Double(rect.x) + Double(rect.width)) / scale,
+            (Double(rect.y) + Double(rect.height)) / scale)
     }
     for rect in buffer where !rect.isEmpty {
         let rect = mapping.uprightRect(

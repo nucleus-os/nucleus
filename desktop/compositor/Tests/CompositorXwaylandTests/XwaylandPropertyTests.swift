@@ -265,4 +265,17 @@ import Testing
         stepped.incHeight = 30
         #expect(stepped.largestSize(within: 175, 50) == (160, 50))
     }
+
+    @Test func theNearestSizeKeepsTheWindowsStepsAndLimits() {
+        #expect(SizeHints().nearestSize(301, 77) == (301, 77))
+
+        var stepped = SizeHints()
+        stepped.minWidth = 100
+        stepped.minHeight = 50
+        stepped.maxWidth = 190
+        stepped.incWidth = 30
+        #expect(stepped.nearestSize(174, 60) == (160, 60))
+        #expect(stepped.nearestSize(175, 60) == (190, 60))
+        #expect(stepped.nearestSize(400, 10) == (190, 50))
+    }
 }

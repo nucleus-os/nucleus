@@ -43,7 +43,7 @@ struct LinuxHostPresentationTests {
             nextSample = now + 100_000_000
             let rect = window.contentRect(forFrameRect: window.frame)
             guard let capture = app.fixture.capture(outputID: 7) else { return }
-            let width = Double(rect.width)
+            let width = rect.width
             let page = max(260, min(720, width - 48))
             let x = Int(((Double(rect.x) + (width + page) / 2 - 37) * 1.5).rounded())
             let y = Int(((Double(rect.y) + 86) * 1.5).rounded())
@@ -153,7 +153,7 @@ struct LinuxHostPresentationTests {
         let rect = window.contentRect(forFrameRect: window.frame)
         let wayland = app.fixture.desktop.wayland
         let now = app.fixture.nowNs
-        let x = Double(rect.x) + Double(rect.width) / 2
+        let x = Double(rect.x) + rect.width / 2
         let y = Double(rect.y) + 165
         let events = app.fixture.desktop.server.events
         let dx = (x - events.cursorX).bitPattern
@@ -205,7 +205,7 @@ struct LinuxHostPresentationTests {
         }
         key(15)  // Tab from the editor to the list.
         key(107)  // End
-        let bottom = min(340 + 12 * 60, Double(rect.height) - 24)
+        let bottom = min(340 + 12 * 60, rect.height - 24)
         checkSelection(bottom - 12)
         key(103)  // Up
         checkSelection(bottom - 72)
@@ -522,7 +522,7 @@ struct LinuxHostPresentationTests {
             return zip(actual.prefix(3), expected).allSatisfy { abs($0 - $1) <= 3 }
         }
         let background = pixel(
-            atLogical: Double(content.width) / 2, Double(content.height) * 3 / 4)
+            atLogical: content.width / 2, content.height * 3 / 4)
         #expect(matches(background, (0.1, 0.2, 0.3)), "background \(background)")
         let marker = pixel(atLogical: 60, 48)
         #expect(matches(marker, (0.9, 0.5, 0.1)), "marker \(marker)")
@@ -771,8 +771,8 @@ struct LinuxHostPresentationTests {
             })
         let content = window.contentRect(forFrameRect: window.frame)
         let capture = try #require(app.fixture.capture(outputID: 7))
-        let column = Int(((content.x + Double(content.width) / 2) * 1.5).rounded())
-        let row = Int(((content.y + Double(content.height) * 3 / 4) * 1.5).rounded())
+        let column = Int(((content.x + content.width / 2) * 1.5).rounded())
+        let row = Int(((content.y + content.height * 3 / 4) * 1.5).rounded())
         let offset = (row * capture.width + column) * 4
         let shown = capture.pixels[offset..<(offset + 3)].reversed().map(Int.init)
         let drawn = Self.background.map { Int(($0 * 255).rounded()) }

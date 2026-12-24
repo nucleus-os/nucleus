@@ -407,7 +407,7 @@ extension WindowManager {
     /// its parent for a dialog/transient with a mapped parent, otherwise on its
     /// output's usable area. Returns nil when the window owns its placement
     /// (fullscreen / maximized), so the caller keeps the configured rect.
-    package func centeredFirstMapRect(windowID: UInt64, contentWidth: UInt32, contentHeight: UInt32)
+    package func centeredFirstMapRect(windowID: UInt64, contentWidth: Double, contentHeight: Double)
         -> WindowRect?
     {
         guard let window = server.window(id: windowID) else { return nil }
@@ -422,16 +422,16 @@ extension WindowManager {
         // decorated window sits centered including its titlebar/border. Only the
         // origin is consumed; the returned size is the content extent.
         let insets = window.chromeInsets
-        let frameW = UInt32(max(1, Double(w) + insets.horizontal))
-        let frameH = UInt32(max(1, Double(h) + insets.vertical))
+        let frameW = w + insets.horizontal
+        let frameH = h + insets.vertical
         if let parentID = window.parentWindowID,
             let parent = server.window(id: parentID),
             parent.mapped
         {
             let p = parent.frame
             return WindowRect(
-                x: p.x + ((Double(p.width) - Double(frameW)) / 2).rounded(.down),
-                y: p.y + ((Double(p.height) - Double(frameH)) / 2).rounded(.down),
+                x: p.x + ((p.width - frameW) / 2).rounded(.down),
+                y: p.y + ((p.height - frameH) / 2).rounded(.down),
                 width: w,
                 height: h
             )
@@ -444,11 +444,11 @@ extension WindowManager {
             return WindowRect(x: 0, y: 0, width: w, height: h)
         }
         let usable = usableArea(for: output)
-        let maxX = max(0, usable.w - Int32(frameW))
-        let maxY = max(0, usable.h - Int32(frameH))
+        let maxX = max(0, Double(usable.w) - frameW)
+        let maxY = max(0, Double(usable.h) - frameH)
         return WindowRect(
-            x: output.logicalRect.x + Double(usable.x) + (Double(maxX) / 2).rounded(.down),
-            y: output.logicalRect.y + Double(usable.y) + (Double(maxY) / 2).rounded(.down),
+            x: output.logicalRect.x + Double(usable.x) + (maxX / 2).rounded(.down),
+            y: output.logicalRect.y + Double(usable.y) + (maxY / 2).rounded(.down),
             width: w,
             height: h
         )
@@ -467,14 +467,14 @@ extension WindowManager {
         else { return nil }
         let usable = usableArea(for: output)
         let frame = window.frame
-        let width = min(frame.width, UInt32(max(1, usable.w)))
-        let height = min(frame.height, UInt32(max(1, usable.h)))
+        let width = min(frame.width, Double(max(1, usable.w)))
+        let height = min(frame.height, Double(max(1, usable.h)))
         guard width != frame.width || height != frame.height else { return nil }
         let minX = output.logicalRect.x + Double(usable.x)
         let minY = output.logicalRect.y + Double(usable.y)
         return WindowRect(
-            x: min(max(frame.x, minX), minX + Double(usable.w) - Double(width)),
-            y: min(max(frame.y, minY), minY + Double(usable.h) - Double(height)),
+            x: min(max(frame.x, minX), minX + Double(usable.w) - width),
+            y: min(max(frame.y, minY), minY + Double(usable.h) - height),
             width: width,
             height: height)
     }

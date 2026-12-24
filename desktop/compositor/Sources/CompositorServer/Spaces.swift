@@ -353,8 +353,8 @@ package final class Spaces {
         WindowRect(
             x: output.logicalRect.x,
             y: output.logicalRect.y,
-            width: output.state.wholePointSize.width,
-            height: output.state.wholePointSize.height
+            width: Double(output.state.wholePointSize.width),
+            height: Double(output.state.wholePointSize.height)
         )
     }
 
@@ -362,21 +362,21 @@ package final class Spaces {
         WindowRect(
             x: output.logicalRect.x + Double(usable.x),
             y: output.logicalRect.y + Double(usable.y),
-            width: UInt32(max(1, usable.w)),
-            height: UInt32(max(1, usable.h))
+            width: Double(usable.w),
+            height: Double(usable.h)
         )
     }
 
     package func defaultWindowRect(for output: Display, usable: UsableArea) -> WindowRect {
-        let defaultWidth = UInt32(max(1, min(usable.w, 800)))
-        let defaultHeight = UInt32(max(1, min(usable.h, 600)))
-        let maxX = max(0, usable.w - Int32(defaultWidth))
-        let maxY = max(0, usable.h - Int32(defaultHeight))
+        let defaultWidth = max(1, min(usable.w, 800))
+        let defaultHeight = max(1, min(usable.h, 600))
+        let maxX = max(0, usable.w - defaultWidth)
+        let maxY = max(0, usable.h - defaultHeight)
         return WindowRect(
             x: output.logicalRect.x + Double(usable.x) + (Double(maxX) / 2).rounded(.down),
             y: output.logicalRect.y + Double(usable.y) + (Double(maxY) / 2).rounded(.down),
-            width: defaultWidth,
-            height: defaultHeight
+            width: Double(defaultWidth),
+            height: Double(defaultHeight)
         )
     }
 
@@ -388,12 +388,12 @@ package final class Spaces {
         toUsable: UsableArea,
         layout: DesktopLayout
     ) -> WindowRect {
-        let newWidth = UInt32(max(1, min(Int32(rect.width), toUsable.w)))
-        let newHeight = UInt32(max(1, min(Int32(rect.height), toUsable.h)))
-        let maxCenteredX = max(0, toUsable.w - Int32(newWidth))
-        let maxCenteredY = max(0, toUsable.h - Int32(newHeight))
-        var newX = toOutput.logicalRect.x + Double(toUsable.x) + Double(maxCenteredX / 2)
-        var newY = toOutput.logicalRect.y + Double(toUsable.y) + Double(maxCenteredY / 2)
+        let newWidth = max(1, min(rect.width, Double(toUsable.w)))
+        let newHeight = max(1, min(rect.height, Double(toUsable.h)))
+        let maxX = max(0, Double(toUsable.w) - newWidth)
+        let maxY = max(0, Double(toUsable.h) - newHeight)
+        var newX = toOutput.logicalRect.x + Double(toUsable.x) + (maxX / 2).rounded(.down)
+        var newY = toOutput.logicalRect.y + Double(toUsable.y) + (maxY / 2).rounded(.down)
 
         if let fromOutputID = validOutputID(fromOutputID, layout: layout),
             let oldOutput = layout.display(id: fromOutputID),
@@ -401,12 +401,8 @@ package final class Spaces {
         {
             let relativeX = rect.x - (oldOutput.logicalRect.x + Double(fromUsable.x))
             let relativeY = rect.y - (oldOutput.logicalRect.y + Double(fromUsable.y))
-            let maxX = max(0, toUsable.w - Int32(newWidth))
-            let maxY = max(0, toUsable.h - Int32(newHeight))
-            newX =
-                toOutput.logicalRect.x + Double(toUsable.x) + min(max(relativeX, 0), Double(maxX))
-            newY =
-                toOutput.logicalRect.y + Double(toUsable.y) + min(max(relativeY, 0), Double(maxY))
+            newX = toOutput.logicalRect.x + Double(toUsable.x) + min(max(relativeX, 0), maxX)
+            newY = toOutput.logicalRect.y + Double(toUsable.y) + min(max(relativeY, 0), maxY)
         }
 
         return WindowRect(x: newX, y: newY, width: newWidth, height: newHeight)

@@ -81,6 +81,8 @@ final class RouterWindowDriver {
     weak var input: InputDispatch?
     /// The running Xwayland integration, attached once it is brought up.
     private weak var xwaylandHost: XwaylandHost?
+    /// Sizes the windows that have no toplevel to configure.
+    weak var xwaylandDriver: RouterXwaylandDriver?
 
     init(
         seatDriver: RouterSeatDriver,
@@ -255,10 +257,12 @@ final class RouterWindowDriver {
             wait: resizes ? wait : .none, deadlineNs: deadlineNs)
         entry.anchorsMaxX =
             target.x != frame.x
-            && target.x + Double(target.width) == frame.x + Double(frame.width)
+            && abs(target.x + target.width - frame.x - frame.width)
+                <= XwaylandCoordinates.tolerance
         entry.anchorsMaxY =
             target.y != frame.y
-            && target.y + Double(target.height) == frame.y + Double(frame.height)
+            && abs(target.y + target.height - frame.y - frame.height)
+                <= XwaylandCoordinates.tolerance
         transactions.add(entry)
         // The latch that applies the transaction comes at the next frame of
         // each output the window covers; a waiting one's timeout arms every
@@ -272,8 +276,8 @@ final class RouterWindowDriver {
     }
 
     private func intersects(_ rect: WindowRect, _ output: LogicalRect) -> Bool {
-        rect.x < output.x + output.width && rect.x + Double(rect.width) > output.x
-            && rect.y < output.y + output.height && rect.y + Double(rect.height) > output.y
+        rect.x < output.x + output.width && rect.x + rect.width > output.x
+            && rect.y < output.y + output.height && rect.y + rect.height > output.y
     }
 
     func toplevelDidCommit(
@@ -324,9 +328,9 @@ final class RouterWindowDriver {
             } ?? .init()
         // The frame is the outer rectangle: visible content expanded by the
         // chrome insets.
-        let frameSize = window.committedFrameSize()
-        let frameW = UInt32(max(1, frameSize.w.rounded(.up)))
-        let frameH = UInt32(max(1, frameSize.h.rounded(.up)))
+        let committed = window.committedFrameSize()
+        let frameSize = RenderSize(
+            w: committed.w.rounded(.up), h: committed.h.rounded(.up))
 
         guard window.mapped else {
             // First map: floating windows center over a mapped parent, else on
@@ -334,20 +338,21 @@ final class RouterWindowDriver {
             var x = acceptedConfigure?.rect.x ?? window.frame.x
             var y = acceptedConfigure?.rect.y ?? window.frame.y
             if let rect = wm.centeredFirstMapRect(
-                windowID: entry.windowID, contentWidth: contentW, contentHeight: contentH)
+                windowID: entry.windowID, contentWidth: Double(contentW),
+                contentHeight: Double(contentH))
             {
                 x = rect.x
                 y = rect.y
             }
             model.transactions.cancel(window.id)
             window.mapped = true
-            window.setFrame(WindowRect(x: x, y: y, width: frameW, height: frameH))
+            window.setFrame(WindowRect(x: x, y: y, width: frameSize.w, height: frameSize.h))
             // A freshly-mapped toplevel takes keyboard focus.
             seatDriver.setKeyboardFocus(toSurfaceId: surfaceID)
             NucleusLogger(subsystem: "xdg-window").info(
                 "map surface=\(surfaceID) content=\(contentW)x\(contentH) "
                     + "surface=\(surfaceLogicalWidth)x\(surfaceLogicalHeight) "
-                    + "frame=\(frameW)x\(frameH) "
+                    + "frame=\(frameSize.w)x\(frameSize.h) "
                     + "geometry=\(geometry == nil ? "implicit" : "explicit")")
             // The scene author allocates the window's scene tree and hosts it
             // beneath the compositor root at the window's frame; the window
@@ -356,8 +361,8 @@ final class RouterWindowDriver {
                 surfaceID: surfaceID,
                 x: x,
                 y: y,
-                width: Double(frameW),
-                height: Double(frameH))
+                width: frameSize.w,
+                height: frameSize.h)
             // A window that opened larger than its output's work area, having
             // sized itself without its bounds, is sized to fit it.
             if let fitted = wm.fittedFirstMapRect(windowID: entry.windowID) {
@@ -380,21 +385,21 @@ final class RouterWindowDriver {
             RenderBridge.requestFrame(server: server, forWindowID: window.id)
         case .landedLate:
             feeder?.contentLanded(window)
-            adoptCommittedSize(window, width: frameW, height: frameH)
+            adoptCommittedSize(window, frameSize)
         case .none:
             // Between transactions the frame follows the client's own size.
             if !model.transactions.hasEntry(window.id) {
-                adoptCommittedSize(window, width: frameW, height: frameH)
+                adoptCommittedSize(window, frameSize)
             }
         }
     }
 
     /// The window's frame takes the size its client committed, at its origin.
-    private func adoptCommittedSize(_ window: Window, width: UInt32, height: UInt32) {
+    private func adoptCommittedSize(_ window: Window, _ size: RenderSize) {
         let frame = window.frame
-        guard frame.width != width || frame.height != height else { return }
+        guard frame.width != size.w || frame.height != size.h else { return }
         window.setFrame(
-            WindowRect(x: frame.x, y: frame.y, width: width, height: height), motion: .follow)
+            WindowRect(x: frame.x, y: frame.y, width: size.w, height: size.h), motion: .follow)
         RenderBridge.requestFrame(server: server, forWindowID: window.id)
     }
 
@@ -736,15 +741,14 @@ final class RouterWindowDriver {
         model.transactions.cancel(id)
         feeder?.endMotion(window, at: rect)
         window.setFrame(rect)
-        return (rect.x, rect.y, Double(rect.width), Double(rect.height))
+        return (rect.x, rect.y, rect.width, rect.height)
     }
 
     /// Move `windowId` with the pointer: its frame follows at once, with no
     /// motion.
     func previewInteractiveRect(windowId id: UInt64, x: Double, y: Double, w: Double, h: Double) {
         guard let window = server.window(id: id) else { return }
-        window.setFrame(
-            WindowRect(x: x, y: y, width: UInt32(max(1.0, w)), height: UInt32(max(1.0, h))))
+        window.setFrame(WindowRect(x: x, y: y, width: w, height: h))
     }
 
     /// Drive an interactive-grab configure for `windowId`'s toplevel at its current
@@ -755,13 +759,14 @@ final class RouterWindowDriver {
         windowId id: UInt64, resizing: Bool, targetRect: WireWindowRect? = nil
     ) {
         let wm = windowManager
-        guard let toplevel = toplevel(forWindowId: id),
-            let window = wm.server.window(id: id)
-        else { return }
-        let rect =
-            targetRect.map {
-                WindowRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-            } ?? window.frame
+        guard let window = wm.server.window(id: id) else { return }
+        let rect = targetRect.map(WindowRect.init(wireValue:)) ?? window.frame
+        guard let toplevel = toplevel(forWindowId: id) else {
+            if targetRect != nil {
+                xwaylandDriver?.resize(windowID: id, to: rect, interactive: resizing)
+            }
+            return
+        }
         let request = ConfigureRequest(
             windowID: id,
             reason: resizing ? .resize : .move,

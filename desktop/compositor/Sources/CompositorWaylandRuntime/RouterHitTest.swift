@@ -141,8 +141,8 @@ extension ShownWindow {
     /// `window` where its model has it.
     @MainActor init(modelOf window: Window) {
         let insets = window.chromeInsets
-        let width = Double(window.frame.width)
-        let height = Double(window.frame.height)
+        let width = window.frame.width
+        let height = window.frame.height
         self.init(
             id: window.id,
             place: PresentedPlace(
@@ -184,7 +184,8 @@ private func hitTestSurfaceTree(
 @MainActor
 private func surfaceAcceptsInput(_ surface: WlSurface, localX: Double, localY: Double) -> Bool {
     if let region = surface.inputRegion {
-        return region.contains(x: localX, y: localY)
+        let scale = surface.clientScale
+        return region.contains(x: localX * scale, y: localY * scale)
     }
     return localX >= 0 && localX < surface.committedLogicalWidth
         && localY >= 0 && localY < surface.committedLogicalHeight

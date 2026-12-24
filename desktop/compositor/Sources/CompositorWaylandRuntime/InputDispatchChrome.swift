@@ -193,12 +193,7 @@ extension InputDispatch {
     // MARK: - interactive move/resize grab
 
     package func startRect(from r: (x: Double, y: Double, w: Double, h: Double)) -> WireWindowRect {
-        var rect = WireWindowRect()
-        rect.x = r.x
-        rect.y = r.y
-        rect.width = UInt32(max(1, r.w))
-        rect.height = UInt32(max(1, r.h))
-        return rect
+        WireWindowRect(x: r.x, y: r.y, width: max(1, r.w), height: max(1, r.h))
     }
 
     package func beginInteractiveMoveFromChrome(windowID: UInt64) {
@@ -255,7 +250,7 @@ extension InputDispatch {
             // A move is compositor-owned: the frame follows the pointer at once.
             windowDriver?.previewInteractiveRect(
                 windowId: windowID, x: update.rect.x, y: update.rect.y,
-                w: Double(update.rect.width), h: Double(update.rect.height))
+                w: update.rect.width, h: update.rect.height)
         }
         RenderBridge.requestFrame(
             server: server,

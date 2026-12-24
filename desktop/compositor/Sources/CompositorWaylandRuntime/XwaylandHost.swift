@@ -35,6 +35,7 @@ private func traceXwayland(_ observation: XwaylandObservation) {
 final class XwaylandHost {
     private let routerDisplay: WaylandDisplay
     private let driver: any XwaylandWindowDriver
+    private let coordinates: XwaylandCoordinates
     private let selection: any ClipboardSelection
     private let executablePath: String
     private let traceEnabled: Bool
@@ -46,6 +47,7 @@ final class XwaylandHost {
 
     init(
         routerDisplay: WaylandDisplay, driver: any XwaylandWindowDriver,
+        coordinates: XwaylandCoordinates,
         selection: any ClipboardSelection,
         executablePath: String,
         traceEnabled: Bool,
@@ -53,6 +55,7 @@ final class XwaylandHost {
     ) {
         self.routerDisplay = routerDisplay
         self.driver = driver
+        self.coordinates = coordinates
         self.selection = selection
         self.executablePath = executablePath
         self.traceEnabled = traceEnabled
@@ -83,10 +86,10 @@ final class XwaylandHost {
     private func spawnServer(on d: XwaylandDisplay) {
         guard !processActive else { return }
         let p = XwaylandProcess(
-            connect: { [weak self, display = routerDisplay] fd in
+            connect: { [coordinates, display = routerDisplay] fd in
                 guard let peer = display.createManagedClient(fd: WaylandOwnedFileDescriptor(fd))
                 else { return nil }
-                self?.client = peer
+                coordinates.client = peer
                 return { peer.destroy() }
             },
             executablePath: executablePath,
@@ -162,8 +165,7 @@ final class XwaylandHost {
     }
 
     /// The Wayland client the X server connected as, while it runs.
-    private weak var client: WaylandManagedClient?
-    var clientID: WaylandClientID? { client?.identity }
+    var clientID: WaylandClientID? { coordinates.client?.identity }
 
     /// Re-publish DPI/desktop state after a fractional-scale or layout change.
     func updateScale() { xwm?.refreshDesktopState() }
@@ -194,6 +196,7 @@ extension WaylandRuntime {
         }
         let xwaylandHost = XwaylandHost(
             routerDisplay: host.runtime.router.display, driver: host.runtime.xwaylandDriver,
+            coordinates: host.runtime.compositor.xwayland,
             selection: host.runtime.dataDevice,
             executablePath: executablePath,
             traceEnabled: traceEnabled,

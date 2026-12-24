@@ -123,8 +123,8 @@ struct SeatInputPathTests {
             fixture: fixture, client: client, seat: seat, router: router, scene: scene,
             window: window,
             frame: (
-                placed.frame.x, placed.frame.y, Double(placed.frame.width),
-                Double(placed.frame.height)
+                placed.frame.x, placed.frame.y, placed.frame.width,
+                placed.frame.height
             ))
         return (harness, content)
     }

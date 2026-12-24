@@ -223,11 +223,39 @@ import WaylandServerDispatch
     func mapping(ofBuffer pixels: BufferPixelSize) -> SurfaceBufferMapping {
         SurfaceBufferMapping(
             pixels: pixels, scale: bufferScale, transform: bufferTransform,
-            viewportSource: aux.viewportSource)
+            viewportSource: aux.viewportSource, clientScale: clientScale)
     }
 
     /// How the surface shows the buffer it last committed.
     var bufferMapping: SurfaceBufferMapping { mapping(ofBuffer: committedBufferPixelSize()) }
+
+    /// How many of its client's own units make one point: more than one for
+    /// the X server, which counts in X pixels. Its client's regions, damage
+    /// and pointer positions are in those units.
+    var clientScale: Double {
+        compositor?.xwayland.scale(for: protocolResource?.clientID) ?? 1
+    }
+
+    /// A size in points as the whole number of its client's units it stands for.
+    func clientUnits(width: Double, height: Double) -> (width: UInt32, height: UInt32) {
+        let scale = clientScale
+        return (
+            UInt32(max(1, (width * scale).rounded())), UInt32(max(1, (height * scale).rounded()))
+        )
+    }
+
+    /// Whether the client declared `width` by `height` points of the surface
+    /// opaque.
+    func isDeclaredOpaque(width: Double, height: Double) -> Bool {
+        guard let opaqueRegion, width > 0, height > 0 else { return false }
+        let scale = clientScale
+        // A size that came from whole units is whole again but for rounding.
+        func covering(_ points: Double) -> Int32 {
+            Int32(max(1, (points * scale - 1e-6).rounded(.up)))
+        }
+        return opaqueRegion.region.contains(
+            RegionRect(x: 0, y: 0, width: covering(width), height: covering(height)))
+    }
 
     /// The surface's own size when it shows a buffer of `pixels`.
     func logicalSize(ofBuffer pixels: BufferPixelSize) -> SurfaceLogicalSize {
@@ -1114,7 +1142,8 @@ import WaylandServerDispatch
                 ? bufferPixelSize(update.buffer) : committedBufferPixelSize(),
             scale: update.bufferScale, transform: update.bufferTransform,
             viewportSource: update.auxViewportSourceSet
-                ? update.auxViewportSource : aux.viewportSource
+                ? update.auxViewportSource : aux.viewportSource,
+            clientScale: clientScale
         ).logicalSize(
             destination: update.auxViewportDestinationSet
                 ? update.auxViewportDestination : aux.viewportDestination)

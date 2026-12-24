@@ -100,31 +100,27 @@ private func xwmLog(_ s: String) {
         publishDpiSettings()
     }
 
-    private func logicalOffsetToCardinal(_ v: Double) -> UInt32 { UInt32(max(0.0, v.rounded())) }
-    private func logicalExtentToCardinal(_ v: Double) -> UInt32 { UInt32(max(0.0, v.rounded(.up))) }
+    private func cardinal(_ v: Double) -> UInt32 { UInt32(max(0.0, v.rounded())) }
 
     private func publishRootDesktopState() {
         let b = driver.desktopBounds()
-        let geomW = logicalExtentToCardinal(b.w)
-        let geomH = logicalExtentToCardinal(b.h)
+        let geometry = [cardinal(b.w), cardinal(b.h)]
         let workarea = driver.desktopWorkarea()
-        let cardinal = atoms[.CARDINAL]
-        writeCardinals(rootWindow, atoms[._NET_NUMBER_OF_DESKTOPS], cardinal, [1])
-        writeCardinals(rootWindow, atoms[._NET_CURRENT_DESKTOP], cardinal, [0])
-        writeCardinals(rootWindow, atoms[._NET_DESKTOP_GEOMETRY], cardinal, [geomW, geomH])
-        writeCardinals(rootWindow, atoms[._NET_DESKTOP_VIEWPORT], cardinal, [0, 0])
+        let type = atoms[.CARDINAL]
+        writeCardinals(rootWindow, atoms[._NET_NUMBER_OF_DESKTOPS], type, [1])
+        writeCardinals(rootWindow, atoms[._NET_CURRENT_DESKTOP], type, [0])
+        writeCardinals(rootWindow, atoms[._NET_DESKTOP_GEOMETRY], type, geometry)
+        writeCardinals(rootWindow, atoms[._NET_DESKTOP_VIEWPORT], type, [0, 0])
         writeCardinals(
-            rootWindow, atoms[._NET_WORKAREA], cardinal,
+            rootWindow, atoms[._NET_WORKAREA], type,
             [
-                logicalOffsetToCardinal(workarea.x),
-                logicalOffsetToCardinal(workarea.y),
-                logicalExtentToCardinal(workarea.w),
-                logicalExtentToCardinal(workarea.h),
+                cardinal(workarea.x), cardinal(workarea.y), cardinal(workarea.w),
+                cardinal(workarea.h),
             ])
     }
 
     private func publishDpiSettings() {
-        let scale = driver.shellFractionalScale()
+        let scale = driver.pixelsPerPoint
         io.perform { session in
             unsafe setResourceManager(session.conn, session.rootWindow, session.atoms, scale: scale)
             session.xsettings.publishScale(scale)
@@ -299,9 +295,12 @@ private func xwmLog(_ s: String) {
         surface.y = unsafe ev.pointee.y
         surface.width = unsafe ev.pointee.width
         surface.height = unsafe ev.pointee.height
-        // The compositor owns the paired window's geometry (the router driver's
-        // reverse configure path drives moves/resizes); X-side ConfigureNotify only
-        // updates the cached rect.
+        // The desktop places every other window, and told the X server where.
+        if surface.overrideRedirect, surface.routerWindowID != 0 {
+            driver.applyGeometry(
+                windowID: surface.routerWindowID, x: Int32(surface.x), y: Int32(surface.y),
+                w: UInt32(surface.width), h: UInt32(surface.height))
+        }
     }
 
     private func onConfigureRequest(_ ev: UnsafeMutablePointer<xcb_configure_request_event_t>) {
@@ -531,27 +530,32 @@ private func xwmLog(_ s: String) {
         }
     }
 
-    /// Tell an X11 window where/how big to be (interactive move/resize of a managed
-    /// window). Sends a _NET_WM_SYNC_REQUEST first if the client supports it.
-    func configureWindow(
-        _ surface: XwaylandSurface, _ x: Int16, _ y: Int16, _ w: UInt16, _ h: UInt16
+    /// Tell an X window where and how big to be. Sends a _NET_WM_SYNC_REQUEST
+    /// first if its client supports it.
+    package func configureWindow(
+        _ windowID: UInt32, x: Int, y: Int, width: Int, height: Int
     ) {
-        surface.x = x
-        surface.y = y
-        surface.width = w
-        surface.height = h
+        guard let surface = windowMap[windowID] else { return }
+        surface.width = UInt16(clamping: max(1, width))
+        surface.height = UInt16(clamping: max(1, height))
         if surface.protocols.syncRequest, surface.syncCounter != 0 {
             surface.pendingSyncValue += 1
             sendSyncRequest(surface.windowID, surface.pendingSyncValue)
         }
-        configureWindowRaw(surface.windowID, x, y, w, h)
+        moveWindow(windowID, x: x, y: y)
     }
 
-    package func configureWindowById(
-        _ windowID: UInt32, _ x: Int16, _ y: Int16, _ w: UInt16, _ h: UInt16
-    ) {
+    /// Tell an X window where it is, at the size it has.
+    package func moveWindow(_ windowID: UInt32, x: Int, y: Int) {
         guard let surface = windowMap[windowID] else { return }
-        configureWindow(surface, x, y, w, h)
+        surface.x = Int16(clamping: x)
+        surface.y = Int16(clamping: y)
+        configureWindowRaw(windowID, surface.x, surface.y, surface.width, surface.height)
+    }
+
+    /// What `windowID`'s client asks of its size.
+    package func sizeHints(of windowID: UInt32) -> SizeHints {
+        windowMap[windowID]?.sizeHints ?? SizeHints()
     }
 
     // ── ClientMessage senders ────────────────────────────────────────────────────
@@ -613,9 +617,6 @@ private func xwmLog(_ s: String) {
             return
         }
         surface.routerWindowID = handle
-        driver.applyGeometry(
-            windowID: handle, x: Int32(surface.x), y: Int32(surface.y),
-            w: UInt32(max(1, Int(surface.width))), h: UInt32(max(1, Int(surface.height))))
         syncMetadata(handle, surface)
         // The X server gives a window its surface once the window is mapped,
         // so the pairing usually follows the map: the window shows from here.

@@ -300,6 +300,15 @@ owns the per-window relay and its first consumer.
   window or holds it fullscreen, maximized or tiled. Its title is its UTF-8 name, or its
   ICCCM name while it has no UTF-8 one. A buffer in a format without alpha, which is what the X server
   attaches, covers what is behind it whatever its unused bits hold.
+- **An X pixel is a pixel of the display.** X clients draw at one scale, the largest of the
+  displays', and an X pixel is `1 / scale` points. `XwaylandCoordinates` holds that scale,
+  and outputs, buffers, regions, damage, input and window geometry convert where they
+  cross to the X server; the desktop itself keeps to points. A managed window at rest lies
+  on whole X pixels, and the X server is told of every move, so a menu its client places
+  sits on the window's own pixels. A display with a smaller scale shows X windows
+  resampled once. When the largest scale changes, each X window keeps its size in points
+  and is asked to draw it in the new number of pixels. Toolkits take their size from the
+  DPI alone: 96 × scale, with a window scaling factor of 1.
 - **The X server is a client that can leave.** It starts for the first X client and runs
   until the session ends. If it exits, its windows leave the desktop, a selection it owned
   is cleared, every Wayland client carries on, and the next X client starts it again. One

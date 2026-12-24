@@ -68,6 +68,8 @@ final class WlCompositor {
     /// The scene feeder, which knows the surfaces each output shows. Nil in
     /// protocol-only fixtures, which publish no scene.
     let feeder: SceneFeeder?
+    /// The units the X server counts in.
+    let xwayland = XwaylandCoordinates()
     private var cadence: [UInt64: (binding: UInt64, surface: WlSurfaceID, attachment: UInt64)] = [:]
 
     /// Scene/render seam; surfaces report commits and destruction here.

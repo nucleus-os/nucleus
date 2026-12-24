@@ -553,8 +553,8 @@ struct WindowManagerBehaviorTests {
             commitSequence: 1,
             bufferAttached: true,
             hasBuffer: true,
-            committedWidth: plan.targetRect.width,
-            committedHeight: plan.targetRect.height
+            committedWidth: UInt32(plan.targetRect.width),
+            committedHeight: UInt32(plan.targetRect.height)
         )
         #expect(nucleus_compositor_window_manager_report_configure_commit(report) == 1)
     }
@@ -1025,8 +1025,8 @@ struct WindowManagerBehaviorTests {
             commitSequence: 0,
             bufferAttached: true,
             hasBuffer: true,
-            committedWidth: plan.targetRect.width,
-            committedHeight: plan.targetRect.height
+            committedWidth: UInt32(plan.targetRect.width),
+            committedHeight: UInt32(plan.targetRect.height)
         )
         #expect(nucleus_compositor_window_manager_report_configure_commit(report) == 0)
     }

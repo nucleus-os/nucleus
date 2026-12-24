@@ -41,17 +41,16 @@ import Testing
     }
 
     @Test func toolkitSettings() throws {
-        for (scale, dpi, factor, unscaled): (Double, Int32, Int32, Int32) in [
-            (0, 98304, 1, 98304), (1, 98304, 1, 98304), (1.5, 147456, 2, 65536),
-        ] {
+        // Toolkits draw at whole X pixels, so only the DPI follows the scale.
+        for (scale, dpi): (Double, Int32) in [(0, 98304), (1, 98304), (1.5, 147456)] {
             let blob = serializeXSettings(scale: scale, serial: 0x12345678)
             let decoded = try #require(decode(blob))
             #expect(decoded.serial == 0x12345678)
             #expect(
                 decoded.settings == [
                     Setting(name: "Xft/DPI", value: dpi),
-                    Setting(name: "Gdk/WindowScalingFactor", value: factor),
-                    Setting(name: "Gdk/UnscaledDPI", value: unscaled),
+                    Setting(name: "Gdk/WindowScalingFactor", value: 1),
+                    Setting(name: "Gdk/UnscaledDPI", value: dpi),
                 ])
         }
     }

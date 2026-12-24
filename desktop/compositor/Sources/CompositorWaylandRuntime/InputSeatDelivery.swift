@@ -1,5 +1,6 @@
 // Resolve the focused surface and client at delivery. No event retains
-// a protocol resource across a disconnect.
+// a protocol resource across a disconnect. Positions arrive in points and
+// leave in the client's own units.
 
 import CompositorServerTypes
 import WaylandServer
@@ -33,7 +34,8 @@ final class SeatDelivery {
 
     func pointerEnter(surfaceID: UInt64, x: Double, y: Double) {
         guard let s = pointerDeliverySurface(surfaceID) else { return }
-        _ = seat.pointerEnter(s, surfaceX: x, surfaceY: y)
+        let scale = s.clientScale
+        _ = seat.pointerEnter(s, surfaceX: x * scale, surfaceY: y * scale)
     }
 
     func pointerLeave(surfaceID: UInt64) {
@@ -56,9 +58,11 @@ final class SeatDelivery {
         guard let s = pointerDeliverySurface(surfaceID), let key = clientKey(s) else {
             return
         }
+        let scale = s.clientScale
         seat.pointerMotionRaw(
-            s, clientKey: key, timeMsec: timeMsec, surfaceX: surfaceX, surfaceY: surfaceY,
-            dx: dx, dy: dy, dxUnaccel: dxUnaccel, dyUnaccel: dyUnaccel)
+            s, clientKey: key, timeMsec: timeMsec, surfaceX: surfaceX * scale,
+            surfaceY: surfaceY * scale, dx: dx * scale, dy: dy * scale, dxUnaccel: dxUnaccel,
+            dyUnaccel: dyUnaccel)
     }
 
     /// Returns the button event serial (0 if undelivered), for interactive-grab serials.
@@ -146,7 +150,9 @@ final class SeatDelivery {
         guard let original = surface(surfaceID) else { return }
         if seat.dismissPopupGrabIfOutside(original) { return }
         let s = seat.popupGrabDeliverySurface(fallback: original)
-        _ = seat.touchDown(s, timeMsec: timeMsec, id: id, surfaceX: x, surfaceY: y)
+        let scale = s.clientScale
+        _ = seat.touchDown(
+            s, timeMsec: timeMsec, id: id, surfaceX: x * scale, surfaceY: y * scale)
     }
 
     func touchUp(surfaceID: UInt64, timeMsec: UInt32, id: Int32) {
@@ -158,7 +164,9 @@ final class SeatDelivery {
         surfaceID: UInt64, timeMsec: UInt32, id: Int32, x: Double, y: Double
     ) {
         guard let s = surface(surfaceID), let key = clientKey(s) else { return }
-        seat.touchMotion(clientKey: key, timeMsec: timeMsec, id: id, x: x, y: y)
+        let scale = s.clientScale
+        seat.touchMotion(
+            clientKey: key, timeMsec: timeMsec, id: id, x: x * scale, y: y * scale)
     }
 
     func touchFrame(surfaceID: UInt64) {

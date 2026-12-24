@@ -47,11 +47,12 @@ extension XdgOutputManager: ZxdgOutputManagerV1Requests {
         self.output = output
     }
 
+    var clientID: WaylandClientID? { resource.clientID }
     var usesOutputDone: Bool { (resource.version ?? 0) >= 3 }
 
     func sendDescription(initial: Bool, descriptionChanged: Bool) {
         guard let output else { return }
-        let r = output.logicalRect
+        let r = output.logicalRect(for: clientID)
         resource.sendLogicalPosition(x: r.x, y: r.y)
         resource.sendLogicalSize(width: r.width, height: r.height)
         if initial && resource.supportsName {

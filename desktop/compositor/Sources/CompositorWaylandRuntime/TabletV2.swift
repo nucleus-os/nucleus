@@ -583,7 +583,10 @@ import WaylandServerDispatch
     }
 
     private func sendAxes(_ axes: TabletAxes) {
-        if let x = axes.x, let y = axes.y { _ = resource.sendMotion(x: x, y: y) }
+        if let x = axes.x, let y = axes.y {
+            let scale = activeSurface?.clientScale ?? 1
+            _ = resource.sendMotion(x: x * scale, y: y * scale)
+        }
         if let pressure = axes.pressure {
             _ = resource.sendPressure(pressure: Self.unsignedAxis(pressure))
         }

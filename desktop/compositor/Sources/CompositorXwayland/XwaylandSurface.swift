@@ -43,20 +43,30 @@ package struct SizeHints: Equatable {
     /// whole number of its resize steps past its base size, which is its
     /// minimum when it names no base, and never under its minimum, which is
     /// its base when it names no minimum.
-    package func largestSize(within width: UInt32, _ height: UInt32) -> (
-        width: UInt32, height: UInt32
-    ) {
-        func fit(_ limit: UInt32, min: UInt16, base: UInt16, step: UInt16) -> UInt32 {
-            let floor = UInt32(min != 0 ? min : base)
-            let origin = UInt32(base != 0 ? base : min)
+    package func largestSize(within width: Int, _ height: Int) -> (width: Int, height: Int) {
+        func fit(_ limit: Int, min: UInt16, base: UInt16, step: UInt16) -> Int {
+            let floor = Int(min != 0 ? min : base)
+            let origin = Int(base != 0 ? base : min)
             guard limit > floor else { return Swift.max(1, floor) }
             guard step > 1, limit > origin else { return limit }
-            return Swift.max(floor, origin + (limit - origin) / UInt32(step) * UInt32(step))
+            return Swift.max(floor, origin + (limit - origin) / Int(step) * Int(step))
         }
         return (
             fit(width, min: minWidth, base: baseWidth, step: incWidth),
             fit(height, min: minHeight, base: baseHeight, step: incHeight)
         )
+    }
+
+    /// The size the window draws at nearest to `width` by `height`, within
+    /// the smallest and largest it takes.
+    package func nearestSize(_ width: Int, _ height: Int) -> (width: Int, height: Int) {
+        func limit(_ size: Int, step: UInt16, max: UInt16) -> Int {
+            let halfway = size + Int(step) / 2
+            return max == 0 ? halfway : Swift.min(halfway, Int(max))
+        }
+        return largestSize(
+            within: limit(width, step: incWidth, max: maxWidth),
+            limit(height, step: incHeight, max: maxHeight))
     }
 }
 

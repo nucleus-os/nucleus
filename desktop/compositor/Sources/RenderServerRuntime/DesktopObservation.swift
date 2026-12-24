@@ -182,7 +182,7 @@ package final class DesktopObservation: DesktopModelObserver {
             id: window.id, appId: window.appId, title: window.title,
             processId: surface == 0 ? nil : wayland.clientProcessID(surfaceObjectId: surface),
             frame: ControlRect(
-                x: frame.x, y: frame.y, width: Double(frame.width), height: Double(frame.height)),
+                x: frame.x, y: frame.y, width: frame.width, height: frame.height),
             output: window.currentOutputID.map { OutputID(rawValue: $0) },
             workspace: server.spaces.assignedSpace(forWindow: window.id).map { UInt64($0) },
             focused: server.windows.focusedWindow?.id == window.id,
