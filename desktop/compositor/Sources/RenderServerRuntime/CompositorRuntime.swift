@@ -79,6 +79,8 @@ final class CompositorRuntime {
     /// The recordings `record` requests started, by the session's request id.
     var recordings: [UInt64: OutputRecording] = [:]
     private var exitRequested = false
+    /// The user quit the session, which the exit status tells the supervisor.
+    private(set) var endsSession = false
     /// The switch to another session under way.
     private var departure: Departure?
     private struct Departure {
@@ -181,6 +183,11 @@ final class CompositorRuntime {
 
     deinit {
         close(exitSignalFD)
+    }
+
+    func endSession() {
+        endsSession = true
+        requestExit()
     }
 
     func requestExit() {

@@ -68,5 +68,6 @@ package func runNucleusCompositor(
     }
     await runtime.run()
     await runtime.teardown()
-    return runtime.abandonedOwner == nil ? .finished(status: 0) : .abandoned
+    guard runtime.abandonedOwner == nil else { return .abandoned }
+    return .finished(status: runtime.endsSession ? SessionChildExit.sessionEnded : 0)
 }

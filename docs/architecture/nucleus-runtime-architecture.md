@@ -82,6 +82,9 @@ that only separates responsibilities is a module boundary instead.
   endpoint pair to the compositor for each shell generation.
 - **The PAM helper is apart from the shell.** A PAM module that hangs or
   crashes ends one authentication, never the shell holding the lock screen.
+- **Quitting ends the session.** Ctrl+Alt+Backspace has the compositor exit
+  with `SessionChildExit.sessionEnded`, and the supervisor ends the session
+  as a success. It relaunches a compositor that exits with any other status.
 - **Relaunch is bounded.** A shell or compositor that exits again within ten
   seconds of its last relaunch, including during the relaunch itself, ends
   the session with its typed reason; so does the private bus exiting.

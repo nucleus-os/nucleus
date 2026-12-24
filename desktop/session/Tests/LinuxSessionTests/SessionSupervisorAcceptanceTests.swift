@@ -1012,6 +1012,22 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         }
     }
 
+    /// A compositor whose user quit is not replaced: the session ends, as a
+    /// success.
+    @Test func quittingTheCompositorEndsTheSession() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch(compositorMode: "quit-after-peer-ready")
+        defer { stop(process) }
+        try #require(waitForExit(process, iterations: 1_000), "the session ended")
+        #expect(process.terminationStatus == 0)
+        #expect(fixture.status()?["milestone"] == "terminating")
+        let starts = fixture.sessionLog.split(separator: "\n").filter {
+            $0.contains("spawned compositor pid=")
+        }
+        #expect(starts.count == 1, "\(fixture.sessionLog)")
+    }
+
     @Test func launchedClientsSeeTheSessionContract() throws {
         let fixture = try SupervisorFixture()
         defer { fixture.remove() }

@@ -56,6 +56,24 @@ extension SessionTests {
                 "the session's end ended both applications")
         }
 
+        /// Ctrl+Alt+Backspace ends the session the first time it is pressed.
+        @Test func theQuitKeysEndTheSession() async throws {
+            try await TestSession.run { session in
+                let compositor = session.processID(of: "NucleusCompositor")
+                let chord: [UInt16] = [29, 56, 14]
+                for key in chord { session.keyboard.press(key) }
+                for key in chord.reversed() { session.keyboard.release(key) }
+                try await session.awaitMilestone("terminating")
+                let exited = Date().addingTimeInterval(20)
+                while session.isRunning, Date() < exited {
+                    let current = session.processID(of: "NucleusCompositor")
+                    #expect(current == nil || current == compositor, "a compositor replaced it")
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                #expect(!session.isRunning, "the supervisor ended the session")
+            }
+        }
+
         @Test func aCompositorExitingAgainWithinItsWindowEndsTheSession() async throws {
             try await TestSession.run { session in
                 let firstGeneration = session.processes(inLeaf: "compositor")

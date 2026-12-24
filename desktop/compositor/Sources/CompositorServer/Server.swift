@@ -442,7 +442,8 @@ package protocol CompositorSessionControl: AnyObject {
     func sessionPause()
     /// Leave for the session on virtual terminal `vt`.
     func switchSession(to vt: Int32)
-    func requestExit()
+    /// End the session, as its user asked.
+    func endSession()
 }
 
 /// Input-side hooks the display model needs during output lifetime changes. The

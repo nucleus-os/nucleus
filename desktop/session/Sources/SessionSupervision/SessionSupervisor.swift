@@ -18,11 +18,21 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
     case invalidReadiness(SessionProcessRole)
     case startupTimedOut(SessionProcessRole)
     case exitedRepeatedly(SessionProcessRole)
+    /// The user quit the session.
+    case ended
     /// The compositor closed its end of the shell attachment channel, which
     /// it does only by exiting.
     case compositorClosedAttachments
     case busExited
     case interrupted(Int32)
+
+    /// Whether it says that the user quit the session.
+    var endsSession: Bool {
+        switch self {
+        case .ended, .childExited(.compositor, SessionChildExit.sessionEnded): true
+        default: false
+        }
+    }
 
     /// Whether the shell failed while starting: it exited, or closed or
     /// garbled its readiness channel.
@@ -52,6 +62,8 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
             "\(role) did not become ready before the startup deadline"
         case .exitedRepeatedly(let role):
             "\(role) exited again within its relaunch window"
+        case .ended:
+            "the user quit the session"
         case .compositorClosedAttachments:
             "compositor closed its shell attachment channel"
         case .busExited:
@@ -370,6 +382,9 @@ package final class SessionSupervisor {
                 do {
                     switch exit.role {
                     case .compositor:
+                        guard exit.status != SessionChildExit.sessionEnded else {
+                            throw SupervisorFailure.ended
+                        }
                         try noteRelaunch(of: .compositor)
                         log("render server exited; replacing owner")
                         // What the old compositor started, Xwayland and its
@@ -506,6 +521,12 @@ package final class SessionSupervisor {
                     detail: signal))
             await terminateSession(children)
             return 128 + signal
+        } catch let failure as SupervisorFailure where failure.endsSession {
+            log("the user quit the session")
+            try? statusPublisher.publish(
+                SessionReadinessMessage(role: .supervisor, milestone: .terminating))
+            await terminateSession(children)
+            return 0
         } catch {
             log("\(error)")
             try? statusPublisher.publish(
@@ -557,7 +578,7 @@ package final class SessionSupervisor {
             return .shellStartupTimedOut
         case .busExited:
             return .sessionBusExited
-        case .usage, .system, .channel, .interrupted,
+        case .usage, .system, .channel, .ended, .interrupted,
             .childExited(.supervisor, _),
             .readinessClosed(.supervisor),
             .invalidReadiness(.supervisor),
@@ -1105,7 +1126,10 @@ package final class SessionSupervisor {
     /// ended by itself cleared them.
     private func clearDisplayColor(after children: [SupervisedChild]) async {
         guard
-            children.contains(where: { $0.role == .compositor && ($0.exitStatus ?? 0) != 0 }),
+            children.contains(where: {
+                $0.role == .compositor
+                    && ![0, SessionChildExit.sessionEnded].contains($0.exitStatus ?? 0)
+            }),
             let executable = arguments.compositor.first,
             let child = try? spawn(
                 role: .compositor,

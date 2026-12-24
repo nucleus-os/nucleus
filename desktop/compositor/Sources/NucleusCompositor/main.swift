@@ -43,7 +43,7 @@ LinuxMainRunLoop.run {
             readinessReporter: readiness)
         switch ending {
         case .finished(let status):
-            if status != 0 {
+            if status != 0, status != SessionChildExit.sessionEnded {
                 NucleusLogger(subsystem: "compositor").error(
                     "render server terminated with status \(status)")
             }

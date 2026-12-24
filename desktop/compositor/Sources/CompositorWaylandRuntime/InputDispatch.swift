@@ -139,7 +139,7 @@ final class InputDispatch {
     func dispatchHID(_ record: WireEventRecord) -> Bool {
         switch dispatch(record, location: .hid) {
         case .exitRequested:
-            server.sessionControl?.requestExit()
+            server.sessionControl?.endSession()
             return false
         case .switchVT(let vt):
             server.sessionControl?.switchSession(to: vt)

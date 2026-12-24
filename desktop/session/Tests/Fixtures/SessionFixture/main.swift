@@ -263,6 +263,10 @@ private func run() throws -> Int32 {
         waitForFile(directory + "/\(peer)-ready")
         return role == .compositor ? 72 : 73
     }
+    if mode == "quit-after-peer-ready" {
+        waitForFile(directory + "/shell-ready")
+        return SessionChildExit.sessionEnded
+    }
     if mode == "exit-after-ready" {
         return role == .compositor ? 72 : 73
     }

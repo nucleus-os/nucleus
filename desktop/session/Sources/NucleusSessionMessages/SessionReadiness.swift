@@ -29,6 +29,10 @@ public enum SessionChildExit {
     /// relaunches the compositor, rather than starting a shell against a
     /// compositor that is gone.
     public static let compositorLost: Int32 = 75
+    /// A compositor exits with this status when the user quit the session.
+    /// The supervisor then ends the session, where it relaunches a compositor
+    /// that exits with any other.
+    public static let sessionEnded: Int32 = 76
 }
 
 public enum SessionMilestone: UInt8, Sendable, Equatable {

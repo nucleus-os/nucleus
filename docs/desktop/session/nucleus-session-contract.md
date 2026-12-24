@@ -170,7 +170,8 @@ once, using the same descriptors. A missing executable interpreter can
 also produce this error. Permission failures, invalid readiness and
 startup timeouts remain failures. Once a child starts, only a fresh
 generation can replace it. A shell exit leaves applications and the
-compositor alive. A compositor exit replaces both children. The existing
+compositor alive. A compositor exit replaces both children, unless the user
+quit, which ends the session. The existing
 [relaunch limit](../../architecture/nucleus-runtime-architecture.md#session-processes)
 applies to either role.
 
