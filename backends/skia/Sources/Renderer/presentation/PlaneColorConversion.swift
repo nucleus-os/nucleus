@@ -162,8 +162,8 @@ package struct PlaneColorConversion: Sendable, Hashable {
         case .perceptualQuantizer(let white):
             Double(ColorMath.decodePQ(Float(value))) * 10_000 / Double(white)
         case .signal:
-            (0..<40).reduce(into: 0.0) { linear, step in
-                let next = linear + signalPeak * exp2(-Double(step + 1))
+            (1...40).reduce(into: 0.0) { linear, halvings in
+                let next = linear + signalPeak / Double(1 << halvings)
                 if encode(next, channel: channel) <= value { linear = next }
             }
         }
