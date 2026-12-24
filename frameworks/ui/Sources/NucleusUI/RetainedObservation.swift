@@ -1,7 +1,5 @@
 import Observation
-#if canImport(Synchronization)
 import Synchronization
-#endif
 
 /// Whether one retained observation keeps its model alive.
 ///
@@ -32,11 +30,8 @@ package final class RetainedObservationToken {
     private var scheduledUpdate: Task<Void, Never>?
     private var updateGeneration: UInt64 = 0
     private var changeNotifications = 0
-    #if canImport(Synchronization)
-    // On threaded hosts distinguish the synchronous callback on the
-    // writer's thread from delivery to the main actor.
+    // Count synchronous callbacks separately from main-actor delivery.
     nonisolated private let changeCallbacks = Atomic<Int>(0)
-    #endif
     private var dependencyChanges = 0
     private var updates = 0
 
@@ -45,11 +40,8 @@ package final class RetainedObservationToken {
     /// The token's progress through its observation loop, for a failure
     /// message to show where an update stopped.
     package var observationState: String {
-        var state = "updates=\(updates) "
-        #if canImport(Synchronization)
-        state += "changeCallbacks=\(changeCallbacks.load(ordering: .relaxed)) "
-        #endif
-        return state + "changeNotifications=\(changeNotifications) "
+        "updates=\(updates) changeCallbacks=\(changeCallbacks.load(ordering: .relaxed)) "
+            + "changeNotifications=\(changeNotifications) "
             + "dependencyChanges=\(dependencyChanges) "
             + "updateScheduled=\(scheduledUpdate != nil) cancelled=\(isCancelled)"
     }
@@ -165,9 +157,7 @@ package final class RetainedObservationToken {
                 }
             }
         } onChange: { [weak self] in
-            #if canImport(Synchronization)
             self?.changeCallbacks.add(1, ordering: .relaxed)
-            #endif
             Task { @MainActor [weak self] in
                 self?.changeNotifications += 1
                 self?.dependencyDidChange()

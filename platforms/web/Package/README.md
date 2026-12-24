@@ -66,9 +66,10 @@ the pinned Slang compiler.
 The browser slice includes JavaScriptKit for service adapters.
 Keep rendering and UI code in Swift.
 
-The preview supports retained NucleusUI drawing, browser document input
-and Swift Observation on the single browser thread. Keep observable models
-on that thread. It excludes Swift Foundation, native system services,
+The preview supports retained NucleusUI drawing, browser document input,
+Swift Observation and integer atomics from Swift Synchronization on the
+single browser thread. Keep observable models on that thread. The preview
+excludes Swift Foundation, native system services,
 additional windows, GPU compute and GPU readback.
 Verify accessibility, editing, fonts and input behavior for each app.
 Firefox and WebKitGTK on the tested Linux configuration lack WebGPU.

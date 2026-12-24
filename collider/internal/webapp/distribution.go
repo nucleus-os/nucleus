@@ -116,10 +116,10 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 		case websdk.Name:
 			paths = []string{"/SwiftPlatform", "/apinotes", "/clang/include", "/module.modulemap", "/shims",
 				"/emscripten/wasm32/emscripten-libc.modulemap", "/emscripten/wasm32/swiftrt.o"}
-			for _, module := range strings.Fields("Swift _Concurrency Observation _StringProcessing _RegexParser EmscriptenLibc _Builtin_float Cxx") {
+			for _, module := range strings.Fields("Swift _Concurrency Observation Synchronization _StringProcessing _RegexParser EmscriptenLibc _Builtin_float Cxx") {
 				paths = append(paths, "/emscripten/"+module+".swiftmodule")
 			}
-			for _, lib := range strings.Fields("Core _Concurrency Observation _StringProcessing _RegexParser EmscriptenLibc Cxx CommandLineSupport") {
+			for _, lib := range strings.Fields("Core _Concurrency Observation Synchronization _StringProcessing _RegexParser EmscriptenLibc Cxx CommandLineSupport") {
 				paths = append(paths, "/emscripten/libswift"+lib+".a")
 			}
 		case webrender.Name:

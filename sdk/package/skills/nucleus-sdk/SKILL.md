@@ -153,8 +153,12 @@ The Web target supports Chromium with hardware WebGPU. On the single
 browser thread, use `import Observation`, `@Observable` and
 `withObservationTracking`. Its callback fires before the first tracked
 write. Schedule the view update after the write and track again when
-reading the new state. Stop updates when the view detaches. SDK 0.0.5
+reading the new state. Stop updates when the view detaches. SDK 0.0.7
 and earlier require explicit model updates on Web.
+
+Use `import Synchronization` for 32-bit and 64-bit integer atomics on
+the browser thread. Keep state on that thread. The runtime provides
+neither shared memory across workers nor blocking waits.
 
 Use SDK 0.0.2 or later and the [Nucleus CLI](https://github.com/nucleus-os/cli) for Android.
 From a locked Swift package on Linux x86_64, run

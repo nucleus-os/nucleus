@@ -1,5 +1,6 @@
 import Nucleus
 import Observation
+import Synchronization
 
 @main
 struct Counter: App {
@@ -19,6 +20,7 @@ private final class CounterView: View {
     private let button = Button(title: "Count 0")
     private let field = TextField(string: "Public")
     private let model = CounterModel()
+    nonisolated private let callbacks = Atomic<UInt32>(0)
     private var needsRefresh = true
     private var detached = false
 
@@ -35,11 +37,22 @@ private final class CounterView: View {
             releasedModel = child.model
             child.model.unrelated.toggle()
             precondition(!child.needsRefresh)
+            precondition(child.callbacks.load(ordering: .relaxed) == 0)
             for value in 1...2 {
                 child.model.count = value
                 child.refresh()
                 precondition(child.button.title == "Count \(value)")
+                precondition(child.callbacks.load(ordering: .relaxed) == UInt32(value))
             }
+            // Exercise both halves of a 64-bit value on wasm32, including
+            // the failed compare that must leave the original intact.
+            let revision = Atomic<UInt64>(1 << 32)
+            let latest = (UInt64(1) << 32) | UInt64(child.callbacks.load(ordering: .relaxed))
+            let stale = revision.compareExchange(expected: 0, desired: latest, ordering: .relaxed)
+            precondition(!stale.exchanged && stale.original == 1 << 32)
+            let commit = revision.compareExchange(
+                expected: stale.original, desired: latest, ordering: .relaxed)
+            precondition(commit.exchanged && revision.load(ordering: .relaxed) == latest)
             child.removeFromSuperview()
             child.model.count = 3
             precondition(!child.needsRefresh)
@@ -66,6 +79,7 @@ private final class CounterView: View {
         let count = withObservationTracking {
             model.count
         } onChange: { [weak self] in
+            self?.callbacks.add(1, ordering: .relaxed)
             // The main-actor model calls this synchronously before the write.
             MainActor.assumeIsolated {
                 guard let self, !self.detached else { return }

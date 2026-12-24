@@ -20,7 +20,8 @@ Protected CI now selects the browser archive and combined release.
 passed hosted qualification and public delivery. CLI v0.0.2 presented
 Pelagia in headless Chromium. Application equivalence and broader
 browser coverage remain open. The [Swift module comparison](web-platform-qualification.md#application-module-availability)
-passed single-threaded Observation with a staged client in Chromium.
+passed single-threaded Observation and 32-bit and 64-bit integer atomics
+with a staged client in Chromium.
 Swift Foundation remains open. Qualify each
 additional browser and application capability before expanding support.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)

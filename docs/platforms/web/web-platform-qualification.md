@@ -898,6 +898,14 @@ empty bodies. Keep the pthread experiment separate until it has a safe
 implementation and a concurrent tracking test. Module detection alone
 must never enable shared observation across workers.
 
+Build Swift Synchronization in both runtimes. For the ordinary browser
+target keep `SWIFT_THREADING_PACKAGE=none` and
+`SWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=ON`. Ship
+`Synchronization.swiftmodule` and link `libswiftSynchronization.a`.
+The [Nucleus lock](../../../frameworks/foundation/Sources/NucleusSynchronization/Lock.swift)
+continues to check single-owner reentry. Only the explicit
+`NUCLEUS_WASM_PTHREADS` build selects pthread locks on Wasm.
+
 Use a client outside the package with the same source on each target.
 Check import, compilation, final link and execution separately. Record
 the compiler, runtime, module selection and new browser imports. A probe
@@ -908,7 +916,9 @@ that conditionally omits the operation cannot establish support.
    with `@Observable`, link it and draw in headless Chromium. Before
    first paint the client checks an unrelated write, two tracked writes
    with re-registration, a mutation after detachment and release of the
-   model and view. The client owns its invalidation and detach handling.
+   model and view. Check the 32-bit atomic callback count and both failed
+   and successful 64-bit compare-exchange across the 32-bit boundary.
+   The client owns its invalidation and detach handling.
    The [native tests](../../../frameworks/ui/Tests/UITests/RetainedObservationTests.swift)
    separately exercise the package-only helper and queued cancellation.
 2. Exercise Foundation data and JSON round trips with Unicode and malformed
@@ -926,7 +936,8 @@ passed in headless Chromium with software WebGPU in Collider run
 `20261224T003907.536Z-641382306`. The same source built on Linux with its
 SwiftPM pin. The main-actor model delivers synchronous invalidation before
 the mutation. Counter reads the new value after the write and registers
-again. The runtime needs no Swift Foundation or Synchronization module.
+again. This first Observation check ran without Swift Foundation or
+Synchronization.
 
 Compare the delivered `app.wasm` with `WebAssembly.Module.imports` and
 Node 25.8.1's default gzip settings. All three builds have the same 138
@@ -938,6 +949,21 @@ changes since 0.0.5. The last two isolate the client change.
 | 0.0.5, Counter at `6aac0f297` | 13,606,524 | 5,381,981 |
 | Web distribution `1fd611f10a42`, same Counter | 13,971,278 | 5,529,109 |
 | Same distribution, observable Counter with lifecycle checks | 13,979,635 | 5,532,621 |
+
+For the Synchronization check, build the same Counter source against
+both distributions before changing the client. Then repeat with the
+atomic checks. Inspect the Wasm memory section as well as imports.
+All three applications defined one unshared memory and had the same
+138 imports with no pthread functions. The staged atomic client passed
+in headless Chromium over localhost without cross-origin isolation.
+The same source built against the pinned native SwiftPM dependency on
+Linux. These checks cover single-threaded execution only.
+
+| SDK and Counter source | Wasm bytes | Gzip bytes |
+| --- | ---: | ---: |
+| Web distribution `fb141da11a58`, Counter at `350bc57e0` | 13,982,109 | 5,532,997 |
+| With Synchronization, same Counter | 13,994,096 | 5,538,636 |
+| With Synchronization and atomic checks | 13,994,334 | 5,538,055 |
 
 ### Browser compiler version
 

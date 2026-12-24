@@ -31,8 +31,10 @@ runtime and `icudtl.dat` alongside the executable as required by the build.
 | Application | SwiftPM executable using `Nucleus`, and optionally `NucleusGPUView` |
 | Deployment | Static site served over HTTPS or localhost |
 
-The single-threaded browser runtime includes Swift Observation. Use
-`@Observable` and `withObservationTracking` to track model reads.
+The single-threaded browser runtime includes Swift Observation and
+Synchronization. Use `@Observable` and `withObservationTracking` to track
+model reads. Integer atomics work on the browser thread without shared
+memory or cross-origin isolation. Keep model access on that thread.
 Safari, Firefox and mobile browsers remain unqualified.
 With a Web-capable Nucleus CLI,
 run `swift package resolve`, then `nucleus doctor --platform web --yes`

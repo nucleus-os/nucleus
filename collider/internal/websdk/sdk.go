@@ -109,15 +109,15 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
 		root = root.With(process.Bind{Source: file, Target: path})
 		step(fmt.Sprintf("extract%d", i), task.Acquire, "/usr/bin/tar", "-xf", path)
 	}
-	threading, single, synchronization := "none", "ON", "OFF"
+	threading, single := "none", "ON"
 	swiftFlags, cFlags := "-Xfrontend;-internalize-at-link", "-isystem;"+sys+"/include/compat"
 	if name == Threaded {
-		threading, single, synchronization = "pthreads", "OFF", "ON"
+		threading, single = "pthreads", "OFF"
 		swiftFlags += ";-Xcc;-pthread;-Xcc;-matomics;-Xcc;-mbulk-memory"
 		cFlags += ";-pthread"
 	}
 	step("configure", task.Generate, "/usr/bin/cmake", "-G", "Ninja", "-S", "swift-"+Development, "-B", "stdlib",
-		"-DSWIFT_STDLIB_EXTRA_SWIFT_COMPILE_FLAGS="+swiftFlags, "-DSWIFT_ENABLE_SYNCHRONIZATION="+synchronization,
+		"-DSWIFT_STDLIB_EXTRA_SWIFT_COMPILE_FLAGS="+swiftFlags, "-DSWIFT_ENABLE_SYNCHRONIZATION=ON",
 		"-DZLIB_LIBRARY=/usr/lib/x86_64-linux-gnu/libz.so", "-DZLIB_INCLUDE_DIR=/usr/include",
 		"-DLLVM_BUILD_LIBRARY_DIR=/usr/lib/llvm-22/lib", "-DLLVM_MAIN_INCLUDE_DIR=/usr/lib/llvm-22/include", "-DClang_DIR=/usr/lib/llvm-22/lib/cmake/clang",
 		"-DCMAKE_SYSTEM_NAME=Emscripten", "-DCMAKE_SYSTEM_PROCESSOR=wasm32", "-DUNIX=ON", "-DCMAKE_BUILD_TYPE=Release",

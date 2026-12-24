@@ -52,7 +52,7 @@ func (a application) link() []string {
 	bridge := "/repo/" + webrender.Bridge(a.Modules)
 	const runtime = "/sdk/emscripten"
 	flags := baseFlags("/skia", "/port", strings.TrimSuffix(render, "/"))
-	flags = append(flags, "/skia/out/libskparagraph.a", "-lswift_RegexParser", "-lswiftObservation")
+	flags = append(flags, "/skia/out/libskparagraph.a", "-lswift_RegexParser", "-lswiftObservation", "-lswiftSynchronization")
 	for _, obj := range strings.Fields("TextBackend TextRegistry skia_text_backend TextRenderingBridge") {
 		flags = append(flags, "/render/"+obj+".o")
 	}
