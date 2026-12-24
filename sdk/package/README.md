@@ -28,11 +28,13 @@ runtime and `icudtl.dat` alongside the executable as required by the build.
 | --- | --- |
 | Build host | Linux x86_64, Swift 6.4.4, Python 3.12+, Node, bubblewrap, GNU tar and xz |
 | Browser | Chromium with hardware WebGPU, one application window |
-| Application | SwiftPM executable using `Nucleus`, and optionally `NucleusGPUView`, explicit model updates |
+| Application | SwiftPM executable using `Nucleus`, and optionally `NucleusGPUView` |
 | Deployment | Static site served over HTTPS or localhost |
 
-Swift Observation is unavailable in the browser runtime. Safari, Firefox
-and mobile browsers remain unqualified. With a Web-capable Nucleus CLI,
+The single-threaded browser runtime includes Swift Observation. Use
+`@Observable` and `withObservationTracking` to track model reads.
+Safari, Firefox and mobile browsers remain unqualified.
+With a Web-capable Nucleus CLI,
 run `swift package resolve`, then `nucleus doctor --platform web --yes`
 and `nucleus run --platform web` from the application directory.
 Produce a deployable site with `nucleus build --platform web --output site`.

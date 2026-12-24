@@ -20,7 +20,8 @@ Protected CI now selects the browser archive and combined release.
 passed hosted qualification and public delivery. CLI v0.0.2 presented
 Pelagia in headless Chromium. Application equivalence and broader
 browser coverage remain open. The [Swift module comparison](web-platform-qualification.md#application-module-availability)
-identified gaps in the browser SDK for Foundation and Observation. Qualify each
+passed single-threaded Observation with a staged client in Chromium.
+Swift Foundation remains open. Qualify each
 additional browser and application capability before expanding support.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
@@ -345,10 +346,9 @@ packages both for external applications. Run real applications from the
 
 ## Phase 6 — Deliver the Web SDK
 
-Before requiring observation or Foundation in shared application sources,
-run the [application module checks](web-platform-qualification.md#application-module-availability)
-with the browser compiler. Qualify each capability separately. Existing
-browser clients can continue using explicit updates.
+Keep the [application module checks](web-platform-qualification.md#application-module-availability)
+on the external consumer. Qualify Foundation independently of Observation
+before requiring it in shared application sources.
 
 1. Remove the fixture lock from the browser product. Seal the browser
    archive first. The SDK commit carries its name and checksum in

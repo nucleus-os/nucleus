@@ -64,9 +64,7 @@ open class View: Responder, Accessible, ~Sendable {
         var animations: Animations?
         var propertyLinks: [LinkedProperty: ViewPropertyLink] = [:]
         var scrollEffects: ViewScrollEffects?
-        #if canImport(Observation)
         var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken] = [:]
-        #endif
         var storedFadeTargetOpacity: Double?
         var removalTransaction: LayoutRemovalTransaction?
         var externalLayerFrame: ExternalLayerFrame?
@@ -358,12 +356,10 @@ open class View: Responder, Accessible, ~Sendable {
         animations = state
         return state
     }
-    #if canImport(Observation)
     final package var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken] {
         get { extras?.ownedObservationTokens ?? [:] }
         _modify { yield &activeExtras.ownedObservationTokens }
     }
-    #endif
     final package var storedFadeTargetOpacity: Double? {
         get { extras?.storedFadeTargetOpacity }
         set {
@@ -491,9 +487,7 @@ open class View: Responder, Accessible, ~Sendable {
     isolated deinit {
         if extras != nil {
             removalTransaction?.cancel()
-            #if canImport(Observation)
             cancelOwnedObservations()
-            #endif
             cancelOwnedAnimationHandles()
         }
         uiContext.unregisterEnvironmentConsumer(environmentIndex)

@@ -62,10 +62,11 @@ Use the [UI contract](ui/nucleus-ui-api-contract.md) for exact semantics.
 | `UIHostServices`, `WebResources`, package resources | Foundation bundles and application directories | Check a named image and a text file from one declared package. Preserve browser storage semantics and private directories. Do not expose a fictitious writable file URL. |
 
 Check the selected SDK before using new features. Main adds sectioned
-snapshots and scroll effects beyond this baseline. A package-only
-observation helper is unavailable to an external application even on
-hosts with Swift Observation. Require [browser module evidence](../platforms/web/web-platform-qualification.md#application-module-availability)
-before making tracking a portable requirement.
+snapshots and scroll effects beyond this baseline. Applications can track
+reads with Swift Observation on native targets and the single-threaded
+[browser runtime](../platforms/web/web-platform-qualification.md#application-module-availability).
+The application owns re-registration and cancellation on detach.
+NucleusUI's retained observation helper remains package-only.
 
 ## Behavior across hosts
 

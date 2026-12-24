@@ -1,6 +1,4 @@
-#if canImport(Observation)
 import Observation
-import Synchronization
 
 /// Whether one retained observation keeps its model alive.
 ///
@@ -31,7 +29,6 @@ package final class RetainedObservationToken {
     private var scheduledUpdate: Task<Void, Never>?
     private var updateGeneration: UInt64 = 0
     private var changeNotifications = 0
-    nonisolated private let changeCallbacks = Atomic<Int>(0)
     private var dependencyChanges = 0
     private var updates = 0
 
@@ -40,8 +37,7 @@ package final class RetainedObservationToken {
     /// The token's progress through its observation loop, for a failure
     /// message to show where an update stopped.
     package var observationState: String {
-        "updates=\(updates) changeCallbacks=\(changeCallbacks.load(ordering: .relaxed)) "
-            + "changeNotifications=\(changeNotifications) "
+        "updates=\(updates) changeNotifications=\(changeNotifications) "
             + "dependencyChanges=\(dependencyChanges) "
             + "updateScheduled=\(scheduledUpdate != nil) cancelled=\(isCancelled)"
     }
@@ -157,7 +153,6 @@ package final class RetainedObservationToken {
                 }
             }
         } onChange: { [weak self] in
-            self?.changeCallbacks.add(1, ordering: .relaxed)
             Task { @MainActor [weak self] in
                 self?.changeNotifications += 1
                 self?.dependencyDidChange()
@@ -254,4 +249,3 @@ extension ViewController {
         }
     }
 }
-#endif

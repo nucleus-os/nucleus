@@ -149,8 +149,12 @@ on Linux x86_64. Keep the native SwiftPM lockfile and run
 `nucleus build --platform web --output site` with a new output directory.
 Use `--archive FILE` for a local copy of the selected download. Serve
 the full site over HTTPS or localhost with `application/wasm` for Wasm.
-The Web target supports Chromium with hardware WebGPU. Use explicit model
-updates because Swift Observation is unavailable in this browser SDK.
+The Web target supports Chromium with hardware WebGPU. On the single
+browser thread, use `import Observation`, `@Observable` and
+`withObservationTracking`. Its callback fires before the first tracked
+write. Schedule the view update after the write and track again when
+reading the new state. Stop updates when the view detaches. SDK 0.0.5
+and earlier require explicit model updates on Web.
 
 Use SDK 0.0.2 or later and the [Nucleus CLI](https://github.com/nucleus-os/cli) for Android.
 From a locked Swift package on Linux x86_64, run

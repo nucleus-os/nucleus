@@ -170,14 +170,12 @@ extension View {
         removalTransaction?.cancel()
         attachmentGeneration = uiContext.allocateGeneration()
         if isFocused { window?.detachFirstResponder(self) }
-        #if canImport(Observation)
         cancelOwnedObservations()
         if let owningViewController,
             owningViewController.rootView === self
         {
             owningViewController.cancelOwnedObservations()
         }
-        #endif
         retainedHierarchyWillDetach()
         for child in childViews {
             child.notifyRetainedHierarchyWillDetach()

@@ -800,7 +800,7 @@ NUCLEUS_WEB_NATIVE=1 collider --go-tool test -count=1 -v -timeout 20m ./internal
 The [test](../../../collider/internal/webapp/distribution_test.go)
 stages just the manifest, lock, Swift sources and optional Web
 bindings in a temporary consumer. The [counter](../../../integration-tests/web-client/Package.swift)
-imports only Nucleus. Its [SwiftPM lockfile](../../../integration-tests/web-client/Package.resolved)
+imports Nucleus and Swift Observation. Its [SwiftPM lockfile](../../../integration-tests/web-client/Package.resolved)
 selects the native SDK pin. The CLI passes the selection to the builder
 after verifying the archive. Require a matching lock even with an exact
 requirement. Neither the release number nor the client enters the archive.
@@ -845,10 +845,9 @@ text redaction. Substituting the Wasm file kept input unavailable and
 reported an integrity error. Physical presentation, public release
 selection and the full equivalence matrix remain open.
 
-The browser toolchain lacks Swift Observation. Compile retained model
-tracking only where the module is available. Both native hosts passed
-the UI tests with tracking enabled. Build the unmodified UI sources
-for Wasm and use explicit updates in browser clients.
+Both native hosts passed the UI tests with tracking enabled. Build the
+same UI sources for Wasm and verify the [browser runtime and client](#application-module-availability)
+together.
 
 Collider run `20261219T052731.900Z-3885842125` resolved Web distribution
 `254eff2af4d1`, portable frame `a459a9155c63` and returning application
@@ -889,10 +888,11 @@ The [headless Foundation client](#headless-foundation) exercises
 
 The [SDK recipe](../../../collider/internal/websdk/sdk.go) builds Swift
 revision `85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f`. In those sources
-`SWIFT_ENABLE_EXPERIMENTAL_OBSERVATION` defaults to false. The recipe
-leaves it unset and the [browser link](../../../collider/internal/webapp/link.go)
-omits `swiftObservation`. Try that module on the single-threaded runtime
-first. Check the host's `ObservationMacros` plugin separately. In this
+`SWIFT_ENABLE_EXPERIMENTAL_OBSERVATION` defaults to false. Enable it
+only for the single-threaded runtime. Stage the module and archive in
+the [distribution](../../../collider/internal/webapp/distribution.go)
+and link `swiftObservation` in the [application](../../../collider/internal/webapp/link.go).
+The host compiler supplies the `ObservationMacros` plugin. In this
 revision the Observation lock and unlock paths for `arch(wasm32)` have
 empty bodies. Keep the pthread experiment separate until it has a safe
 implementation and a concurrent tracking test. Module detection alone
@@ -903,11 +903,14 @@ Check import, compilation, final link and execution separately. Record
 the compiler, runtime, module selection and new browser imports. A probe
 that conditionally omits the operation cannot establish support.
 
-1. Exercise Swift Observation tracking, mutation, re-registration and
-   release. Separately compile an `@Observable` model through the actual
-   application builder to test host macro loading. Check that a detached
-   view receives no later update. The existing retained helper has package
-   visibility and cannot serve as the external client API.
+1. Run `collider build sdk.consumer.web.linux-x86_64`. The staged SDK
+   must compile [Counter](../../../integration-tests/web-client/Sources/Counter/Counter.swift)
+   with `@Observable`, link it and draw in headless Chromium. Before
+   first paint the client checks an unrelated write, two tracked writes
+   with re-registration, a mutation after detachment and release of the
+   model and view. The client owns its invalidation and detach handling.
+   The [native tests](../../../frameworks/ui/Tests/UITests/RetainedObservationTests.swift)
+   separately exercise the package-only helper and queued cancellation.
 2. Exercise Foundation data and JSON round trips with Unicode and malformed
    input. Check URL construction and a packaged text resource independently.
    Record any unsupported operations and the change in delivered bytes.
@@ -916,6 +919,25 @@ that conditionally omits the operation cannot establish support.
 3. Prefer the matching upstream modules when supported. Keep browser
    persistence behind an application adapter. Recheck after a compiler or
    runtime change before proposing an alternative tracking implementation.
+
+The December 11 development snapshot built the Emscripten runtime twice
+with the same archive digest prefix `2a56873fbb10`. The packaged client
+passed in headless Chromium with software WebGPU in Collider run
+`20261224T003907.536Z-641382306`. The same source built on Linux with its
+SwiftPM pin. The main-actor model delivers synchronous invalidation before
+the mutation. Counter reads the new value after the write and registers
+again. The runtime needs no Swift Foundation or Synchronization module.
+
+Compare the delivered `app.wasm` with `WebAssembly.Module.imports` and
+Node 25.8.1's default gzip settings. All three builds have the same 138
+imports by module, name and kind. The first two rows include all SDK
+changes since 0.0.5. The last two isolate the client change.
+
+| SDK and Counter source | Wasm bytes | Gzip bytes |
+| --- | ---: | ---: |
+| 0.0.5, Counter at `6aac0f297` | 13,606,524 | 5,381,981 |
+| Web distribution `1fd611f10a42`, same Counter | 13,971,278 | 5,529,109 |
+| Same distribution, observable Counter with lifecycle checks | 13,979,635 | 5,532,621 |
 
 ### Browser compiler version
 

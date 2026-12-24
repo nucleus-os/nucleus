@@ -136,6 +136,8 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
 		"-DSWIFT_STDLIB_SUPPORTS_BACKTRACE_REPORTING=OFF", "-DSWIFT_STDLIB_HAS_DLADDR=OFF",
 		"-DSWIFT_STDLIB_COMPACT_ABSOLUTE_FUNCTION_POINTER=ON",
 		"-DSWIFT_ENABLE_EXPERIMENTAL_CONCURRENCY=ON", "-DSWIFT_ENABLE_EXPERIMENTAL_STRING_PROCESSING=ON",
+		// Observation's wasm32 locks are no-ops in this Swift revision.
+		"-DSWIFT_ENABLE_EXPERIMENTAL_OBSERVATION="+single,
 		"-DSWIFT_PATH_TO_STRING_PROCESSING_SOURCE="+d+"/swift-experimental-string-processing-"+processing,
 		"-DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=ON", "-DSWIFT_SHOULD_BUILD_EMBEDDED_STDLIB=OFF", "-DSWIFT_INCLUDE_TESTS=OFF")
 	step("compile", task.Compile, "/usr/bin/ninja", "-C", "stdlib", "-j6", "swift-stdlib-emscripten-wasm32")

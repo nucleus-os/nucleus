@@ -2,9 +2,7 @@
 open class ViewController: Responder, ~Sendable {
     private var loaded = false
     private var storedView: View?
-    #if canImport(Observation)
     package var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken] = [:]
-    #endif
     public var representedObject: Any?
     package weak var parentWindow: Window?
 
@@ -13,9 +11,7 @@ open class ViewController: Responder, ~Sendable {
     }
 
     isolated deinit {
-        #if canImport(Observation)
         cancelOwnedObservations()
-        #endif
     }
 
     public convenience init(view: View) {
@@ -41,12 +37,10 @@ open class ViewController: Responder, ~Sendable {
     }
 
     public func setView(_ view: View) {
-        #if canImport(Observation)
         if let storedView, storedView !== view {
             cancelOwnedObservations()
             storedView.cancelOwnedObservations()
         }
-        #endif
         storedView?.owningViewController = nil
         storedView = view
         view.owningViewController = self
@@ -54,9 +48,7 @@ open class ViewController: Responder, ~Sendable {
     }
 
     package func clearLoadedView() {
-        #if canImport(Observation)
         cancelOwnedObservations()
-        #endif
         storedView = nil
         loaded = false
     }
