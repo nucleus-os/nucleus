@@ -118,6 +118,15 @@ func exerciseCLI(ctx context.Context, g guest, apk string) (result error) {
 			}()
 		}
 		if err != nil {
+			if emulator {
+				diagnose, cancel := context.WithTimeout(ctx, 10*time.Second)
+				defer cancel()
+				exit, queryErr := g.Run(diagnose, "shell", "dumpsys", "activity", "exit-info", pkg)
+				if queryErr != nil {
+					exit = queryErr.Error()
+				}
+				err = errors.Join(err, fmt.Errorf("Beacon exit history: %s", exit[:min(len(exit), 4096)]), g.failure(diagnose, "Beacon presentation"))
+			}
 			return fmt.Errorf("revision %d: %w", revision, err)
 		}
 		if launch.PID == previous.PID || launch.SHA256 == previous.SHA256 {
