@@ -24,7 +24,6 @@ package final class GlobalBindingResolver {
         case none = 0
         case launch = 1
         case toggleHotkey = 2
-        case dismissHotkey = 3
         case windowMenu = 4
         case closeFocused = 5
         case tile = 6
@@ -183,12 +182,6 @@ package final class GlobalBindingResolver {
             return .deferred(
                 DeferredAction(
                     kind: .toggleHotkey,
-                    configurationIndex: configurationIndex,
-                    value: 0))
-        case .dismissHotkeyOverlay:
-            return .deferred(
-                DeferredAction(
-                    kind: .dismissHotkey,
                     configurationIndex: configurationIndex,
                     value: 0))
         case .tile(let direction):

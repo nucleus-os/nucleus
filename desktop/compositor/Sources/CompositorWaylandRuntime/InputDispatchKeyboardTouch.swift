@@ -144,7 +144,7 @@ extension InputDispatch {
         value: UInt32
     ) {
         switch action {
-        case 1, 2, 3:  // launch / toggle_hotkey / dismiss_hotkey
+        case 1, 2:  // launch / toggle_hotkey
             server.policy?.acceptedShellAction(
                 action: action,
                 configurationIndex: configurationIndex,

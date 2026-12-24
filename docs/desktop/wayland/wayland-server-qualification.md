@@ -112,6 +112,8 @@ X clients, except the drag from Chrome.
 | Shared memory | foot 1.27 | Shows its color and reads the keyboard; scrolls 20,000 lines and survives three resizes | `footDrawsThroughSharedMemoryAndReadsTheKeyboard`, `footScrollsAndResizesThroughItsSparsePools` |
 | Vulkan | vkcube 1.4.341 | Presents through its driver's swapchain at the output's refresh | `vkcubePresentsThroughAVulkanSwapchainAtItsOutputsRefresh` |
 | SDL | SDL 3.4.14 `testvulkan` | Presents at the refresh, fills the output at its own request, and is fullscreen and presenting after a minimize and restore | `anSDLProgramGoesFullscreenAndResumesAfterItIsMinimized` |
+| Pointer capture | SDL 3.4.14, on Wayland and X | Reads motion without end, has the pointer where it counted it afterwards, keeps the pointer in its window up to the edges, and loses it to a window opened over it | `anSDLProgramTakesThePointer` |
+| | Chrome and Firefox, on Wayland and X | A page locks the pointer at a click, reads motion wider than the display, and Escape ends it | `aBrowserGivesAPageThePointer` |
 | Xwayland | xterm 411 on Xwayland 24.1 | Draws, reads the keyboard and opens where a native window would | `xtermDrawsThroughXwaylandAndReadsTheKeyboard` |
 | | | A window that sizes itself takes its frame with it | `anXClientResizingItsOwnWindowIsFollowedByItsFrame` |
 | | kitty 0.48 as an X client | 160 KiB of clipboard crosses whole in each direction | `theClipboardCrossesBetweenXAndWaylandClients` |
@@ -156,6 +158,11 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
 - When the key window closes, the next one takes the keyboard.
 - An input method has a virtual keyboard to hand keys on with. Without one
   every key it has no use for is lost.
+- No desktop shortcut takes a plain key. One bound to Escape kept it from
+  every application.
+- A pointer lock asked for with the pointer already in the window begins at
+  once, and ends when another window takes the keyboard.
+- A surface that confines the pointer keeps it over its window's resize edges.
 - A surface takes a shell role after a commit that carried no buffer.
 - A client's declared pool size is bounded far above what it maps.
 

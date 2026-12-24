@@ -55,9 +55,6 @@ public enum DefaultBinds {
             KeyBind(
                 keys: KeyChord(modifiers: .superKey, keyCode: 53),  // Slash
                 action: .toggleHotkeyOverlay),
-            KeyBind(
-                keys: KeyChord(keyCode: 1),  // Escape
-                action: .dismissHotkeyOverlay),
 
             // Backdrop intensity.
             KeyBind(

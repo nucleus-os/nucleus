@@ -94,7 +94,15 @@ extension SessionTests {
                     TestSession.report("Hotkey overlay answered_ms=\(answered)")
                     #expect(answered <= 100, "the hotkey overlay took \(answered) ms to show")
                 }
-                try session.perform(.dismissHotkeyOverlay)
+                // It has the keyboard, and Escape closes it.
+                let closing = TestEventRecorder(session.client)
+                try await closing.awaitWatching()
+                session.keyboard.strike(1)
+                _ = try await closing.awaitEvent(timeoutSeconds: 5) {
+                    $0.kind == .framePresented && $0.output == output
+                        && $0.presentation?.composition != nil
+                }
+                _ = closing.stop()
             }
         }
     }

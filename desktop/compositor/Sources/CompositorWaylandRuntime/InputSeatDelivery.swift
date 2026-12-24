@@ -9,12 +9,10 @@ import WaylandServer
 final class SeatDelivery {
     private let compositor: WlCompositor
     private let seat: WlSeat
-    private let constraints: PointerConstraintsManager
 
-    init(compositor: WlCompositor, seat: WlSeat, constraints: PointerConstraintsManager) {
+    init(compositor: WlCompositor, seat: WlSeat) {
         self.compositor = compositor
         self.seat = seat
-        self.constraints = constraints
     }
 
     private func surface(_ id: UInt64) -> WlSurface? {
@@ -86,16 +84,6 @@ final class SeatDelivery {
     func pointerFrame(surfaceID: UInt64) {
         guard let s = surface(surfaceID), let key = clientKey(s) else { return }
         seat.pointerFrame(clientKey: key)
-    }
-
-    /// The active pointer-constraint kind on `surfaceID` (0 none, 1 locked, 2 confined).
-    func pointerConstraintKind(surfaceID: UInt64) -> UInt32 {
-        guard let s = surface(surfaceID) else { return 0 }
-        switch constraints.activeConstraintKind(for: s) {
-        case .locked: return 1
-        case .confined: return 2
-        case nil: return 0
-        }
     }
 
     // MARK: - keyboard

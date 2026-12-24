@@ -73,8 +73,8 @@ import WaylandServerDispatch
     // every absolute motion also emits zwp_relative_pointer_v1.relative_motion for
     // the focused client, and a locked constraint suppresses the absolute motion
     // (relative still flows). The managers are retained by the router's global set;
-    // the seat holds them to reach the delivery semantics. The currently
-    // pointer-focused surface drives the constraint active/inactive transitions.
+    // the seat holds them to reach the delivery semantics. The input dispatch
+    // decides which constraint is active.
     var relativePointer: RelativePointerManager?
     var pointerConstraints: PointerConstraintsManager?
     weak var pointerGestures: PointerGestureManager?
@@ -87,7 +87,9 @@ import WaylandServerDispatch
     private weak var keySurface: WlSurface?
     /// The surface the keyboard entered: a menu that grabbed it, else
     /// `keySurface`.
-    private weak var keyboardFocusSurface: WlSurface?
+    private(set) weak var keyboardFocusSurface: WlSurface?
+    /// The keyboard entered another surface, or left one for none.
+    var keyboardFocusChanged: (() -> Void)?
     /// The keys held down whose press went to the input method.
     private var grabbedKeys: Set<UInt32> = []
     /// The keys the input method holds down in the client typed in.
@@ -421,18 +423,14 @@ import WaylandServerDispatch
         if pointerFocusSurface !== surface {
             pointerGestures?.pointerFocusChanged()
         }
-        let old = pointerFocusSurface
         pointerFocusSurface = surface
         pointerPlace = (surfaceX, surfaceY)
         guard let resources = pointers[key], !resources.isEmpty else {
             pointerFocusClientKey = nil
-            pointerConstraints?.notifyPointerFocus(old: old, new: nil)
             return 0
         }
         grantPointerEnter(surface, to: key)
         sendPointerEnter(surface, to: resources)
-        // The constrained surface gains pointer focus: drive its constraint active.
-        pointerConstraints?.notifyPointerFocus(old: old, new: surface)
         return lastPointerEnterSerial
     }
 
@@ -471,14 +469,10 @@ import WaylandServerDispatch
         guard let surface = pointerFocusSurface, client(of: surface)?.key == key else { return }
         if pointerFocusClientKey != key { grantPointerEnter(surface, to: key) }
         sendPointerEnter(surface, to: [resource])
-        pointerConstraints?.notifyPointerFocus(old: nil, new: surface)
     }
 
     func pointerLeave(_ surface: WlSurface) {
         let leavingClientKey = client(of: surface)?.key
-        // Drive the constraint inactive even if the device resource is gone — the
-        // focus transition is what the constraint lifetime keys on.
-        pointerConstraints?.notifyPointerFocus(old: surface, new: nil)
         if pointerFocusSurface === surface {
             pointerGestures?.pointerFocusChanged()
             pointerFocusSurface = nil
@@ -545,8 +539,8 @@ import WaylandServerDispatch
                 clientKey: key, timestampUs: UInt64(timeMsec) &* 1000,
                 dx: dx, dy: dy, dxUnaccel: dxUnaccel, dyUnaccel: dyUnaccel)
         }
-        if let constraints = pointerConstraints,
-            constraints.activeConstraintKind(for: surface) == .locked
+        if let active = pointerConstraints?.active, active.kind == .locked,
+            active.surface === surface
         {
             return
         }
@@ -708,6 +702,7 @@ import WaylandServerDispatch
             sendKeyboardLeave(old)
         }
         if let target { enterKeyboard(target) }
+        keyboardFocusChanged?()
     }
 
     private func enterKeyboard(_ surface: WlSurface) {

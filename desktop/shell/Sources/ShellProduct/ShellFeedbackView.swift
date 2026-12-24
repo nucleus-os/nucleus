@@ -7,6 +7,19 @@ package final class ShellFeedbackView: View {
     package let titleLabel: Label
     package let bodyLabel: Label
     private var actionButtons: [Button] = []
+    /// Escape was pressed.
+    package var onDismiss: (() -> Void)?
+
+    package override var acceptsFirstResponder: Bool { true }
+    package override var drawsFocusRing: Bool { false }
+
+    package override func handleEvent(_ event: Event) -> EventHandling {
+        guard event.type == .keyDown, event.keyCode == .escape, let onDismiss else {
+            return .notHandled
+        }
+        onDismiss()
+        return .handled
+    }
 
     package override init() {
         backgroundEffectView = VisualEffectView(

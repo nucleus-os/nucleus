@@ -19,6 +19,9 @@ private enum Application {
     /// `libsdl3-tests` installs: the windowing layer most native games use.
     static let sdlVulkan = ["/usr/libexec/installed-tests/SDL3/testvulkan"]
         .first { FileManager.default.isExecutableFile(atPath: $0) }
+    /// SDL itself, which a Python program can use.
+    static let sdl = ["/usr/lib/x86_64-linux-gnu/libSDL3.so.0"]
+        .first { FileManager.default.fileExists(atPath: $0) }
     /// Flatpak with a freedesktop runtime, which carries Python, installed
     /// for the user: where its installation is, and the runtime to run.
     static let flatpak: (executable: String, userDirectory: String, runtime: String)? = {
@@ -194,6 +197,9 @@ extension SessionTests {
             static let v: UInt16 = 47
             static let enter: UInt16 = 28
             static let two: UInt16 = 3
+            static let escape: UInt16 = 1
+            static let r: UInt16 = 19
+            static let g: UInt16 = 34
             /// The letters of "nucleus".
             static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
         }
@@ -686,6 +692,204 @@ extension SessionTests {
                     session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
                     _ = try await session.awaitWindow { $0.title.hasPrefix("unucleus\u{5357}") }
                     #expect(try session.windows().contains { $0.id == window.id && $0.focused })
+                }
+            }
+        }
+
+        /// An SDL window that takes the pointer as a game does: R looks around
+        /// with it and G keeps it in the window. Its title has its mode, how far
+        /// the mouse went and where the pointer is.
+        private static let sdlPointer = """
+            import ctypes, sys, time
+            sdl = ctypes.CDLL("libSDL3.so.0")
+            sdl.SDL_CreateWindow.restype = ctypes.c_void_p
+            sdl.SDL_CreateRenderer.restype = ctypes.c_void_p
+            sdl.SDL_Init.restype = sdl.SDL_PollEvent.restype = ctypes.c_bool
+            name = sys.argv[1]
+            assert sdl.SDL_Init(0x20)
+            window = ctypes.c_void_p(sdl.SDL_CreateWindow(name.encode(), 600, 400, 0))
+            renderer = ctypes.c_void_p(sdl.SDL_CreateRenderer(window, None))
+            event = ctypes.create_string_buffer(128)
+            mode, far, at = "free", [0.0, 0.0], (0.0, 0.0)
+            while True:
+                while sdl.SDL_PollEvent(event):
+                    kind = ctypes.c_uint32.from_buffer(event).value
+                    if kind == 0x100:
+                        sys.exit()
+                    elif kind == 0x400:
+                        x, y, dx, dy = (ctypes.c_float * 4).from_buffer(event, 28)
+                        at = (x, y)
+                        far[0] += dx
+                        far[1] += dy
+                    elif kind == 0x300:
+                        key = ctypes.c_uint32.from_buffer(event, 24).value
+                        wanted = {21: "look", 10: "keep"}.get(key, mode)
+                        mode = "free" if wanted == mode else wanted
+                        sdl.SDL_SetWindowRelativeMouseMode(window, mode == "look")
+                        sdl.SDL_SetWindowMouseGrab(window, mode == "keep")
+                        far = [0.0, 0.0]
+                title = "%s %s %d %d %d %d" % (name, mode, *far, *at)
+                sdl.SDL_SetWindowTitle(window, title.encode())
+                sdl.SDL_SetRenderDrawColor(renderer, 48, 48, 48, 255)
+                sdl.SDL_RenderClear(renderer)
+                sdl.SDL_RenderPresent(renderer)
+                time.sleep(0.008)
+            """
+
+        /// What an SDL window says in its title.
+        private struct PointerReport {
+            let mode: Substring
+            /// How far the mouse went, and where the pointer is.
+            let (farX, farY, x, y): (Int, Int, Int, Int)
+
+            init?(_ title: String, of name: String) {
+                let words = title.split(separator: " ")
+                let numbers = words.dropFirst(2).compactMap { Int($0) }
+                guard words.first == name[...], numbers.count == 4 else { return nil }
+                mode = words[1]
+                (farX, farY, x, y) = (numbers[0], numbers[1], numbers[2], numbers[3])
+            }
+        }
+
+        /// The pointer moves one point per device unit.
+        private static let pointConfiguration = """
+            {"config_version": 1,
+             "input": {"mouse": {
+                "accel_profile": "flat",
+                "accel_speed": \(TestSession.pixelPointerSpeed(at: 1))}}}
+            """
+
+        /// A game has the mouse without end while it looks around, the pointer
+        /// kept in its window when it asks for that, and neither once another
+        /// window is in use.
+        @Test(
+            .enabled(if: Application.sdl != nil && Application.python != nil),
+            arguments: WindowSystem.allCases)
+        func anSDLProgramTakesThePointer(_ system: WindowSystem) async throws {
+            let python = try #require(Application.python)
+            try await TestSession.run(configuration: Self.pointConfiguration) { session in
+                @MainActor func open(_ name: String) async throws -> ControlWindow {
+                    _ = try session.launch(
+                        python, arguments: ["-c", Self.sdlPointer, name],
+                        environment: ["SDL_VIDEO_DRIVER": system.rawValue])
+                    return try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title.hasPrefix(name) && $0.focused && !$0.animating
+                    }
+                }
+                @MainActor @discardableResult
+                func report(
+                    _ name: String, _ matching: (PointerReport) -> Bool
+                ) async throws -> PointerReport {
+                    let window = try await session.awaitWindow(timeoutSeconds: 10) {
+                        PointerReport($0.title, of: name).map(matching) ?? false
+                    }
+                    return try #require(PointerReport(window.title, of: name))
+                }
+                let window = try await open("one")
+                session.pointer.move(dx: -20_000, dy: -20_000)
+                session.pointer.move(
+                    dx: Int32(window.frame.x + window.frame.width / 2),
+                    dy: Int32(window.frame.y + window.frame.height / 2))
+                try await report("one") { $0.x > 250 && $0.x < 350 }
+
+                // Much farther than the display is wide.
+                session.keyboard.strike(Key.r)
+                try await report("one") { $0.mode == "look" }
+                for _ in 0..<20 {
+                    session.pointer.move(dx: 300, dy: 100)
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                try await report("one") { $0.farX == 6000 && $0.farY == 2000 }
+                // SDL counts a place in the window as it goes, by now the last
+                // one, and has the pointer appear there.
+                session.pointer.move(dx: -299, dy: -199)
+                let counted = try await report("one") { $0.farX == 5701 }
+                session.keyboard.strike(Key.r)
+                try await report("one") { $0.mode == "free" }
+                session.pointer.move(dx: 4, dy: 0)
+                let after = try await report("one") { $0.mode == "free" && $0.x != counted.x }
+                #expect(
+                    abs(after.x - counted.x - 4) <= 1 && abs(after.y - counted.y) <= 1,
+                    "the pointer went from \(counted) to \(after)")
+
+                session.keyboard.strike(Key.g)
+                try await report("one") { $0.mode == "keep" }
+                session.pointer.move(dx: -20_000, dy: -20_000)
+                try await report("one") { $0.x == 0 && $0.y == 0 }
+                session.pointer.move(dx: 20_000, dy: 20_000)
+                try await report("one") { $0.x == 599 && $0.y == 399 }
+                session.keyboard.strike(Key.g)
+                try await report("one") { $0.mode == "free" }
+
+                // Another window takes the keyboard, and the pointer is free.
+                session.keyboard.strike(Key.r)
+                try await report("one") { $0.mode == "look" }
+                let other = try await open("two")
+                session.pointer.move(dx: -20_000, dy: -20_000)
+                session.pointer.move(
+                    dx: Int32(other.frame.x + 100), dy: Int32(other.frame.y + 200))
+                try await report("two") { abs($0.x - 100) <= 2 }
+            }
+        }
+
+        /// A page that takes the pointer at a click, as a game in a browser does.
+        private static let lockPage = """
+            <title>compat-lock free 0</title>
+            <body style="background:#303030; margin:0; height:100vh">
+            <script>
+            let far = 0;
+            const say = () => {
+                const mode = document.pointerLockElement ? "look" : "free";
+                document.title = "compat-lock " + mode + " " + far;
+            };
+            document.onpointerlockchange = say;
+            onclick = () => document.body.requestPointerLock();
+            onmousemove = e => {
+                if (document.pointerLockElement) far += e.movementX;
+                say();
+            };
+            </script>
+            """
+
+        /// A page has the mouse without end once it took the pointer, until
+        /// Escape.
+        @Test(.enabled(if: !Browser.installed.isEmpty), arguments: Browser.installed)
+        func aBrowserGivesAPageThePointer(_ browser: Browser) async throws {
+            try await Self.withScratch { scratch in
+                try await TestSession.run(configuration: Self.pointConfiguration) { session in
+                    @MainActor func report(
+                        _ matching: (_ mode: Substring, _ far: Int) -> Bool
+                    ) async throws {
+                        _ = try await session.awaitWindow(timeoutSeconds: 15) {
+                            let words = $0.title.split(separator: " ")
+                            guard words.count > 2, words[0] == "compat-lock",
+                                let far = Int(words[2])
+                            else { return false }
+                            return matching(words[1], far)
+                        }
+                    }
+                    try browser.open(Self.lockPage, bare: true, profile: scratch, in: session)
+                    let window = try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title.hasPrefix("compat-lock") && $0.focused && !$0.animating
+                    }
+                    session.pointer.move(dx: -20_000, dy: -20_000)
+                    session.pointer.move(
+                        dx: Int32(window.frame.x + window.frame.width / 2),
+                        dy: Int32(window.frame.y + window.frame.height / 2))
+                    // A browser drops input for a moment after a page opens.
+                    try await Task.sleep(for: .seconds(1))
+                    session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
+                    try await report { mode, _ in mode == "look" }
+                    // Chrome under X puts the pointer back in the middle when it
+                    // nears the window's edge, and Xwayland holds it only from
+                    // then on, so it has to get there in more than one step.
+                    for _ in 0..<80 {
+                        session.pointer.move(dx: 50, dy: 0)
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                    try await report { _, far in far > 3000 }
+                    session.keyboard.strike(Key.escape)
+                    try await report { mode, _ in mode == "free" }
                 }
             }
         }

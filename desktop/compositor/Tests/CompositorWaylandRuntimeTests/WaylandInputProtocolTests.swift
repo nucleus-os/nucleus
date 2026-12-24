@@ -166,7 +166,7 @@ extension WaylandProtocolConformanceTests {
         #expect(try bindPointer(9).isEmpty)
     }
 
-    @Test func pointerConstraintsFollowFocusAndMotionPreservesFixedPointDeltas() throws {
+    @Test func oneConstraintIsActiveAndMotionPreservesFixedPointDeltas() throws {
         let sink = InMemoryCommitSink()
         let author = WindowSceneAuthor(commitSinkFactory: { sink })
         let runtime = try #require(graph.routerRuntime(author: author))
@@ -205,15 +205,14 @@ extension WaylandProtocolConformanceTests {
         let locked = try #require(surface(in: runtime.compositor, withWireObjectID: 9))
         let confined = try #require(surface(in: runtime.compositor, withWireObjectID: 10))
         let constraints = runtime.pointerConstraints
-        constraints.notifyPointerFocus(old: nil, new: locked)
+        constraints.activate(constraints.constraint(for: locked))
         let key = try #require(locked.protocolResource?.clientID)
         let relative = try #require(runtime.seat.relativePointer)
         relative.emitRelativeMotion(
             clientKey: key, timestampUs: (UInt64(1) << 32) | 2,
             dx: 1, dy: 2, dxUnaccel: 3, dyUnaccel: 4)
-        constraints.notifyPointerFocus(old: locked, new: nil)
-        constraints.notifyPointerFocus(old: nil, new: confined)
-        constraints.notifyPointerFocus(old: confined, new: nil)
+        constraints.activate(constraints.constraint(for: confined))
+        constraints.activate(nil)
         let events = client.drainEvents()
         let motion = try #require(WireMessage.first(events, object: 8, opcode: 0))
         #expect([0, 4, 8, 12, 16, 20].map { motion.i32($0) } == [1, 2, 256, 512, 768, 1024])

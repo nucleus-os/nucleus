@@ -57,9 +57,6 @@ package final class ShellActionDispatcher {
             case .toggleHotkeyOverlay:
                 setFeedback(feedback == .hotkey ? .hidden : .hotkey)
                 return true
-            case .dismissHotkeyOverlay:
-                setFeedback(.hidden)
-                return true
             case .showWindowMenu:
                 return false
             case .closeWindow, .minimizeWindow, .tile, .adjustBackdropIntensity,

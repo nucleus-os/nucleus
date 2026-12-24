@@ -58,6 +58,7 @@ extension ShellHost {
             nativePublicationContext
             .withSemanticContext {
                 let view = ShellFeedbackView()
+                view.onDismiss = { [weak self] in self?.actionDispatcher.dismissFeedback() }
                 switch state {
                 case .hidden:
                     break

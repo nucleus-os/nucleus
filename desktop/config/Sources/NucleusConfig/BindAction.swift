@@ -36,10 +36,8 @@ public enum BindAction: Equatable, Sendable {
     /// Open the window menu for the focused window.
     case showWindowMenu
     /// Show the overlay that lists the key bindings, or hide it if it is
-    /// showing.
+    /// showing. Escape hides it too.
     case toggleHotkeyOverlay
-    /// Hide the key binding overlay.
-    case dismissHotkeyOverlay
     /// Tile the focused window into a region of its output.
     case tile(TileDirection)
     /// Add a delta, positive or negative, to the backdrop's current intensity.
@@ -58,7 +56,6 @@ public enum BindAction: Equatable, Sendable {
         case .minimizeWindow: "minimize-window"
         case .showWindowMenu: "show-window-menu"
         case .toggleHotkeyOverlay: "toggle-hotkey-overlay"
-        case .dismissHotkeyOverlay: "dismiss-hotkey-overlay"
         case .tile: "tile"
         case .adjustBackdropIntensity: "adjust-backdrop-intensity"
         case .activateWorkspace: "activate-workspace"
@@ -71,8 +68,8 @@ public enum BindAction: Equatable, Sendable {
     /// these.
     public static let allNames = [
         "close-window", "minimize-window", "show-window-menu", "toggle-hotkey-overlay",
-        "dismiss-hotkey-overlay", "tile", "adjust-backdrop-intensity",
-        "activate-workspace", "move-window-to-workspace", "launch",
+        "tile", "adjust-backdrop-intensity", "activate-workspace", "move-window-to-workspace",
+        "launch",
     ]
 
     /// The process that carries out an action's effect.
@@ -86,8 +83,7 @@ public enum BindAction: Equatable, Sendable {
     /// The one process allowed to execute this action's semantic effect.
     public var runtimeOwner: RuntimeOwner {
         switch self {
-        case .launch, .toggleHotkeyOverlay, .dismissHotkeyOverlay,
-            .showWindowMenu:
+        case .launch, .toggleHotkeyOverlay, .showWindowMenu:
             .shell
         case .closeWindow, .minimizeWindow, .tile, .adjustBackdropIntensity,
             .activateWorkspace, .moveWindowToWorkspace:
@@ -120,7 +116,6 @@ extension BindAction: Codable {
         case "minimize-window": self = .minimizeWindow
         case "show-window-menu": self = .showWindowMenu
         case "toggle-hotkey-overlay": self = .toggleHotkeyOverlay
-        case "dismiss-hotkey-overlay": self = .dismissHotkeyOverlay
         case "tile":
             self = .tile(
                 try container.decode(TileDirection.self, forKey: .direction))
@@ -179,8 +174,7 @@ extension BindAction: Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(name, forKey: .action)
         switch self {
-        case .closeWindow, .minimizeWindow, .showWindowMenu, .toggleHotkeyOverlay,
-            .dismissHotkeyOverlay:
+        case .closeWindow, .minimizeWindow, .showWindowMenu, .toggleHotkeyOverlay:
             break
         case .tile(let direction):
             try container.encode(direction, forKey: .direction)

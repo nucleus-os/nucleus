@@ -43,6 +43,7 @@ extension InputDispatch {
     }
 
     private func targetPointer(_ event: WireEventRecord, deliverMotion: Bool) {
+        defer { updatePointerConstraint() }
         let sx = cursorX
         let sy = cursorY
         let hit = graph.hitTester.hitTest(sx: sx, sy: sy)
@@ -58,19 +59,22 @@ extension InputDispatch {
         }
         // A press holds the pointer until the last button is up: its surface has
         // every motion, wherever that is, and one that began on no surface
-        // gives the pointer to none. While a menu holds the seat, the pointer is
-        // on whichever of its client's surfaces it is over, pressed or not, so
-        // a press can open a menu and end on an entry.
+        // gives the pointer to none. An active constraint holds it for its
+        // surface, over the window's resize edges too. While a menu holds the
+        // seat, the pointer is on whichever of its client's surfaces it is over,
+        // pressed or not, so a press can open a menu and end on an entry.
         let pointerFocus = pointerFocusID()
         let menuHolds = graph.seat.popupGrab != nil
-        let pressed = seatFocus.buttonCount > 0 && !menuHolds
+        let held =
+            !menuHolds
+            && (seatFocus.buttonCount > 0 || graph.pointerConstraints.active != nil)
         let chromeRegion = ChromeRegion(rawValue: hit.chromeRegion) ?? .content
         let chromeIsChrome =
             chromeRegion != .content && hit.windowId != 0 && !menuHolds
-            && !(pressed && pointerFocus != 0)
+            && !(held && pointerFocus != 0)
 
         var candidate = PointerCandidate(surfaceID: nil, surfaceX: sx, surfaceY: sy)
-        if pressed {
+        if held {
             if pointerFocus != 0,
                 let point = graph.hitTester.position(sx: sx, sy: sy, in: pointerFocus)
             {
@@ -174,6 +178,13 @@ extension InputDispatch {
             return
         }
 
+        // A surface that holds the pointer has its buttons, over the window's
+        // resize edges too.
+        if graph.pointerConstraints.active != nil {
+            deliverPointerButton(event, button: button, down: down)
+            return
+        }
+
         // A press off the menus that hold the seat closes them and does
         // nothing else.
         if down, graph.seat.popupGrab != nil {
@@ -268,27 +279,73 @@ extension InputDispatch {
         }
     }
 
-    /// Locked/confined pointer constraint clamping, applied before the event reaches
-    /// EventServer.apply. Locked freezes the cursor; confined clamps to the focused
-    /// window's animated rect. Motion deltas in the payload are preserved.
+    /// The active constraint's hold on the pointer, applied before the event reaches
+    /// EventServer.apply. A lock freezes the cursor; confinement keeps it in its
+    /// area. Motion deltas in the payload are preserved.
     package func applyPointerConstraints(_ event: inout WireEventRecord) {
         guard isMotion(event.kind) else { return }
-        let surfaceID = pointerFocusID()
-        if surfaceID == 0 { return }
-        switch seatDelivery.pointerConstraintKind(surfaceID: surfaceID) {
-        case 1:  // locked
+        updatePointerConstraint()
+        guard let active = graph.pointerConstraints.active else { return }
+        switch active.kind {
+        case .locked:
             event.x = cursorX
             event.y = cursorY
-        case 2:  // confined
-            guard
-                let rect = server.windows.window(
-                    bySurfaceObjectId: UInt32(truncatingIfNeeded: surfaceID))?.frame
-            else { return }
-            event.x = min(max(event.x, rect.x), rect.x + rect.width - 1)
-            event.y = min(max(event.y, rect.y), rect.y + rect.height - 1)
-        default:
-            break
+        case .confined:
+            guard let surface = active.surface, let start = cursorPosition(in: surface) else {
+                return
+            }
+            let scale = surface.clientScale
+            let target = (
+                x: start.x + (event.x - cursorX) * scale, y: start.y + (event.y - cursorY) * scale
+            )
+            guard let place = active.area.nearest(to: target, from: start) else { return }
+            event.x = cursorX + (place.x - start.x) / scale
+            event.y = cursorY + (place.y - start.y) / scale
         }
+    }
+
+    /// Have the constraint active that should be. The pointer goes where a lock
+    /// that ended leaves it, and belongs to what it rests on again.
+    func updatePointerConstraint() {
+        let constraints = graph.pointerConstraints
+        if !constraints.isEmpty { constraints.activate(dueConstraint()) }
+        guard let end = constraints.takeEnd() else { return }
+        defer { retargetPointer() }
+        guard let place = end.place, let start = cursorPosition(in: place.surface) else { return }
+        let surface = place.surface
+        let scale = surface.clientScale
+        guard place.x >= 0, place.y >= 0, place.x < surface.committedLogicalWidth * scale,
+            place.y < surface.committedLogicalHeight * scale
+        else { return }
+        cursorX += (place.x - start.x) / scale
+        cursorY += (place.y - start.y) / scale
+        server.events.setCursor(x: cursorX, y: cursorY)
+        model.pointerCursorSurface.followPointer(in: graph.compositor)
+        server.updateCursor()
+    }
+
+    /// The constraint of the surface with the pointer, while its window has the
+    /// keyboard, so changing to another window frees the pointer. It begins once
+    /// the pointer is in its area.
+    private func dueConstraint() -> PointerConstraint? {
+        guard !windowManager.interactiveGrabActive(), !graph.dataDevice.dragActive,
+            graph.seat.popupGrab == nil, let surface = surface(pointerFocusID()),
+            let constraint = graph.pointerConstraints.constraint(for: surface),
+            !constraint.isDead, let keyboard = graph.seat.keyboardFocusSurface,
+            graph.compositor.rootSurface(of: keyboard)
+                === graph.compositor.rootSurface(of: surface)
+        else { return nil }
+        if constraint === graph.pointerConstraints.active { return constraint }
+        guard let place = cursorPosition(in: surface),
+            constraint.area.contains(x: place.x, y: place.y)
+        else { return nil }
+        return constraint
+    }
+
+    /// Where the pointer is in `surface`, in its client's coordinates.
+    private func cursorPosition(in surface: WlSurface) -> (x: Double, y: Double)? {
+        graph.hitTester.position(sx: cursorX, sy: cursorY, in: UInt64(surface.objectId))
+            .map { ($0.x * surface.clientScale, $0.y * surface.clientScale) }
     }
 
     // MARK: - chrome interaction

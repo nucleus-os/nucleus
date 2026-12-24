@@ -182,15 +182,22 @@ import Testing
                 { "keys": "Super+Q", "action": "close-window" },
                 { "keys": "Super+M", "action": "minimize-window" },
                 { "keys": "Super+Shift+M", "action": "show-window-menu" },
-                { "keys": "Super+Slash", "action": "toggle-hotkey-overlay" },
-                { "keys": "Escape", "action": "dismiss-hotkey-overlay" }
+                { "keys": "Super+Slash", "action": "toggle-hotkey-overlay" }
             ] }
             """#)
         #expect(
             table.map(\.action) == [
-                .closeWindow, .minimizeWindow, .showWindowMenu,
-                .toggleHotkeyOverlay, .dismissHotkeyOverlay,
+                .closeWindow, .minimizeWindow, .showWindowMenu, .toggleHotkeyOverlay,
             ])
+    }
+
+    /// A key a binding takes reaches no application, so none takes one that an
+    /// application reads by itself.
+    @Test func theDefaultsLeaveApplicationsEveryPlainKey() {
+        #expect(
+            DefaultBinds.table.allSatisfy {
+                !$0.keys.modifiers.subtracting(.shift).isEmpty
+            })
     }
 
     @Test func decodesParameterizedActions() throws {

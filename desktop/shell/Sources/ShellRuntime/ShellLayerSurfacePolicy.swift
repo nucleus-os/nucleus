@@ -28,6 +28,8 @@ extension NucleusDesktopLayerSurfaceConfiguration {
             namespace: namespace)
     }
 
+    /// It has the keyboard while it shows, so Escape closes it, and reaches
+    /// applications when it does not.
     static func shellFeedback(
         width: UInt32,
         height: UInt32,
@@ -41,7 +43,7 @@ extension NucleusDesktopLayerSurfaceConfiguration {
             width: width,
             height: height,
             exclusiveZone: -1,
-            keyboard: .onDemand,
+            keyboard: .exclusive,
             namespace: namespace,
             marginTop: marginTop,
             marginLeft: marginLeft)

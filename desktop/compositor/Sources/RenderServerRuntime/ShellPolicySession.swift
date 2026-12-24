@@ -168,8 +168,6 @@ extension CompositorRuntime {
             1
         case .toggleHotkeyOverlay:
             2
-        case .dismissHotkeyOverlay:
-            3
         case .showWindowMenu:
             4
         case .closeWindow, .minimizeWindow, .tile, .adjustBackdropIntensity,

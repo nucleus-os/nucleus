@@ -161,8 +161,7 @@ final class InputDispatch {
     init(xkb: XkbKeyboard, graph: WaylandRouterRuntime) {
         self.xkb = xkb
         self.graph = graph
-        let seatDelivery = SeatDelivery(
-            compositor: graph.compositor, seat: graph.seat, constraints: graph.pointerConstraints)
+        let seatDelivery = SeatDelivery(compositor: graph.compositor, seat: graph.seat)
         self.seatDelivery = seatDelivery
         self.clientPolicy = InputClientPolicy(seatDelivery: seatDelivery) {
             [driver = graph.windowDriver, policy = graph.model.windowManager] surface in
@@ -170,6 +169,8 @@ final class InputDispatch {
             return id == 0 || policy.nativeCommandPolicy(windowID: id)
         }
         graph.seat.popupGrabChanged = { [weak self] in self?.retargetPointer() }
+        graph.seat.keyboardFocusChanged = { [weak self] in self?.updatePointerConstraint() }
+        graph.pointerConstraints.changed = { [weak self] in self?.updatePointerConstraint() }
     }
 
     func attach(inputHost: InputHost?) { self.inputHost = inputHost }

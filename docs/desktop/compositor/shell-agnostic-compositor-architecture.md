@@ -22,17 +22,21 @@ Two consequences follow:
   window/workspace state, and no action bypasses that single funnel. The compositor's own
   keybinds drive the same model, so there is never a second source of truth.
 
-- **The compositor draws only its own UI.** It may draw UI for actions/state that no
-  external shell can know about — the window right-click menu (`xdg show_window_menu`, part
-  of server-side decorations), compositor-action feedback (e.g. "screenshot saved"), and the
-  hotkey / effect bezel. It draws **no** bar, dock, launcher, global application menu bar,
-  app notifications, or volume/brightness OSD — those belong to the shell, over the relevant
-  protocols.
+- **The compositor draws windows, and the shell draws the desktop's UI.** The compositor
+  draws a window's title bar and its buttons. The shell draws everything else, the window
+  menu and the shortcut sheet included.
+- **The compositor matches global shortcuts, and never takes a plain key.** A key a binding
+  takes reaches no application, so every default binding has Super, Control or Alt. A panel
+  that Escape closes takes the keyboard while it shows.
 
 ## What every shell speaks
 
-The compositor serves one protocol set that third-party shells and `nucleus-shell` consume
-identically — there is no Nucleus-private shell protocol. Already served: `wl_compositor` /
+The compositor serves one Wayland protocol set that third-party shells and `nucleus-shell`
+consume identically. There is no private Wayland protocol for a shell. What only the
+session's own shell may know or do travels on the
+[session's policy channel](../session/nucleus-session-contract.md): the shortcuts the
+compositor accepted for it, and the window menu to show. The shortcuts themselves reach it
+with its [configuration](../shell/shell-configuration-and-control-plan.md). Already served: `wl_compositor` /
 `wl_shm` / `wl_output`, `xdg-output`, `xdg-shell`, `wlr-layer-shell`, `ext-idle-notify` +
 `idle-inhibit`, `wlr-gamma-control`, `ext-background-effect`, `viewporter` +
 `fractional-scale`, `xdg-activation`, `cursor-shape`. Plus the management surface the desktop
@@ -55,6 +59,17 @@ through a virtual keyboard:
 - The lock screen has no input method: a password is read from the keyboard alone.
 - Only a client that is the input method, or the shell's private connection, may have a
   virtual keyboard.
+
+An application can lock the pointer in place or confine it to an area, as a game does:
+
+- One constraint is active: that of the surface with the pointer, in the window with the
+  keyboard. It begins once the pointer is in its area, and changing to another window, a
+  menu, a drag or the session's lock ends it.
+- While it is active, its surface has the pointer and its buttons, over the window's resize
+  edges too.
+- A locked pointer stays put and its client reads relative motion alone. As the lock ends,
+  the pointer goes where the client says it drew its own.
+- A confined pointer reaches the parts of its area that touch the part it is in.
 
 ## Wayland protocol coverage
 
@@ -399,19 +414,7 @@ owns the per-window relay and its first consumer.
   restoring animate the window's transform and opacity alone. Its position and size are its
   frame's, so a frame that changes meanwhile is where the window ends.
 
-## What the compositor keeps drawing
-
-`NucleusCompositorOverlay` renders three compositor-owned surfaces, none of which are shell
-chrome:
-
-- **the window right-click menu** (`show_window_menu`) — server-side-decoration UI the
-  compositor owns;
-- **compositor-action notifications** — screenshot saved/failed and thumbnails; the
-  compositor connects to the notification bus but **never claims
-  `org.freedesktop.Notifications`** (the shell owns the notification daemon), so this path
-  only ever shows the compositor's own action feedback;
-- **the hotkey overlay** — a reference sheet for the compositor's own keybinds, toggled by a
-  hotkey; compositor state no external shell can see.
+## The desktop background
 
 The compositor draws **no wallpaper**. Like niri, the desktop background is a `wlr-layer-shell`
 BACKGROUND surface a shell client provides (Noctalia / swaybg / `nucleus-shell`), rendered

@@ -5,53 +5,76 @@
 //   - zwp_confined_pointer_v1 — the cursor moves freely within a region; motion
 //     keeps flowing, the cursor is just clamped.
 //
-// A constraint becomes active when its surface has pointer focus on the seat, and
-// deactivates on focus loss; a `oneshot` constraint that deactivated once is
-// permanently dead, while `persistent` reactivates on the next focus-enter. Only
-// one constraint may exist per (surface, pointer): re-requesting raises
-// already_constrained. InputDispatch applies the cursor clamp/freeze; this owns the
-// lifetime/active/dead transitions and the (un)locked/(un)confined wire events.
+// InputDispatch decides which constraint is active: that of the surface with the
+// pointer, in the window with the keyboard, from when the pointer is in the
+// constraint's region. A `oneshot` constraint that was active once is dead,
+// while a `persistent` one can be active again. One constraint may exist per
+// (surface, pointer): re-requesting raises already_constrained.
 
+import RenderModel
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
 
 @MainActor
 @safe final class PointerConstraintsManager {
+    /// Where an ended lock leaves the pointer, in its surface's coordinates.
+    struct Place {
+        let surface: WlSurface
+        let x: Double
+        let y: Double
+    }
+
+    /// The active constraint is no longer, and its lock left the pointer at `place`.
+    struct End {
+        let place: Place?
+    }
+
     private var constraints = WeakObjectList<PointerConstraint>()
+    private(set) weak var active: PointerConstraint?
+    private var end: End?
+    /// A constraint came, went or has another region.
+    var changed: (() -> Void)?
+
+    /// Whether no surface asks for a constraint.
+    var isEmpty: Bool { constraints.isEmpty }
 
     fileprivate func add(_ constraint: PointerConstraint) {
         constraints.append(constraint)
+        changed?()
     }
 
     fileprivate func remove(_ constraint: PointerConstraint) {
         constraints.remove(constraint)
+        if constraint.isActive {
+            active = nil
+            end = End(place: constraint.place)
+        }
+        changed?()
     }
 
-    fileprivate func constraint(for surface: WlSurface) -> PointerConstraint? {
+    func constraint(for surface: WlSurface) -> PointerConstraint? {
         constraints.first { $0.surface === surface }
     }
 
-    /// The kind of the active constraint on `surface`, or nil if none is active.
-    /// The seat consults this on motion (a locked constraint suppresses the absolute
-    /// wl_pointer.motion) and the input feed consults it (by surface id) to clamp
-    /// / freeze the compositor cursor.
-    func activeConstraintKind(for surface: WlSurface) -> PointerConstraint.Kind? {
-        guard let c = constraint(for: surface), c.active else { return nil }
-        return c.kind
+    /// Make `constraint` the active one, or none.
+    func activate(_ constraint: PointerConstraint?) {
+        guard constraint !== active else { return }
+        if let ended = active {
+            active = nil
+            end = End(place: ended.place)
+            ended.end()
+        }
+        if let constraint {
+            active = constraint
+            constraint.begin()
+        }
     }
 
-    /// Drive the active/inactive transitions alongside wl_pointer.enter/leave.
-    func notifyPointerFocus(old: WlSurface?, new: WlSurface?) {
-        if let old, let c = constraint(for: old), c.active {
-            c.active = false
-            c.sendInactive()
-            if c.lifetime == .oneshot { c.dead = true }
-        }
-        if let new, let c = constraint(for: new), !c.active, !c.dead {
-            c.active = true
-            c.sendActive()
-        }
+    /// How the active constraint ended, once.
+    func takeEnd() -> End? {
+        defer { end = nil }
+        return end
     }
 
     fileprivate func prepareConstraint(
@@ -110,6 +133,7 @@ extension PointerConstraintsManager: ZwpPointerConstraintsV1Requests {
                     region: prepared.region)
             },
             installed: { constraint in
+                prepared.surface.addCommitObserver(constraint)
                 self.add(constraint)
             })
     }
@@ -144,6 +168,7 @@ extension PointerConstraintsManager: ZwpPointerConstraintsV1Requests {
                     region: prepared.region)
             },
             installed: { constraint in
+                prepared.surface.addCommitObserver(constraint)
                 self.add(constraint)
             })
     }
@@ -157,15 +182,18 @@ extension PointerConstraintsManager: ZwpPointerConstraintsV1Requests {
     enum Lifetime { case oneshot, persistent }
 
     private weak var manager: PointerConstraintsManager?
-    weak var surface: WlSurface?
+    private(set) weak var surface: WlSurface?
     let kind: Kind
-    let lifetime: Lifetime
-    var active = false
-    /// A oneshot constraint that deactivated once cannot reactivate.
-    var dead = false
-    var region: RegionSnapshot?
-    /// Locked-only: where the cursor lands on deactivation (surface-local).
-    var cursorPositionHint: (x: Double, y: Double)?
+    private let lifetime: Lifetime
+    fileprivate private(set) var isActive = false
+    /// A oneshot constraint that was active once cannot be again.
+    private(set) var isDead = false
+    private var region: RegionSnapshot?
+    /// Locked-only: where the client drew its own cursor (surface-local).
+    private var hint: (x: Double, y: Double)?
+    /// What the surface's next commit applies.
+    private var pendingRegion: RegionSnapshot??
+    private var pendingHint: (x: Double, y: Double)?
     @MainActor
     enum Resource {
         case locked(WaylandResourceHandle<ZwpLockedPointerV1Server>)
@@ -188,21 +216,72 @@ extension PointerConstraintsManager: ZwpPointerConstraintsV1Requests {
         self.region = region
     }
 
-    fileprivate func sendActive() {
+    /// The part of the surface the constraint is for, in the client's
+    /// coordinates: where the surface takes input, in the region asked for.
+    var area: Region {
+        guard let surface else { return Region() }
+        let scale = surface.clientScale
+        var area = Region(
+            RegionRect(
+                x: 0, y: 0,
+                width: Int32(clamping: Int((surface.committedLogicalWidth * scale).rounded(.up))),
+                height: Int32(
+                    clamping: Int((surface.committedLogicalHeight * scale).rounded(.up)))))
+        if let input = surface.inputRegion { area = area.intersection(input.region) }
+        if let region { area = area.intersection(region.region) }
+        return area
+    }
+
+    fileprivate var place: PointerConstraintsManager.Place? {
+        guard let hint, let surface else { return nil }
+        return PointerConstraintsManager.Place(surface: surface, x: hint.x, y: hint.y)
+    }
+
+    fileprivate func begin() {
+        isActive = true
         switch resource {
         case .locked(let handle): handle.sendLocked()
         case .confined(let handle): handle.sendConfined()
         }
     }
 
-    fileprivate func sendInactive() {
+    fileprivate func end() {
+        isActive = false
+        isDead = lifetime == .oneshot
         switch resource {
         case .locked(let handle): handle.sendUnlocked()
         case .confined(let handle): handle.sendUnconfined()
         }
     }
 
-    isolated deinit { manager?.remove(self) }
+    isolated deinit {
+        surface?.removeCommitObserver(self)
+        manager?.remove(self)
+    }
+}
+
+extension PointerConstraint: WlSurfaceCommitObserver {
+    func captureSurfaceCommit(
+        _ surface: WlSurface,
+        bufferAttached: Bool,
+        attachedBufferIsNonNull: Bool,
+        attachedBufferSupportsExplicitSync: Bool,
+        aux: inout SurfaceAuxState,
+        effects: inout [() -> Void]
+    ) -> Bool {
+        if let hint = pendingHint {
+            pendingHint = nil
+            effects.append { [weak self] in self?.hint = hint }
+        }
+        if let region = pendingRegion {
+            pendingRegion = nil
+            effects.append { [weak self] in
+                self?.region = region
+                self?.manager?.changed?()
+            }
+        }
+        return true
+    }
 }
 
 // Per-resource owner for both constraint kinds. locked adds set_cursor_position_hint;
@@ -221,7 +300,7 @@ extension PointerConstraint: ZwpLockedPointerV1Requests, ZwpConfinedPointerV1Req
     func setCursorPositionHint(
         _ request: WaylandRequest<ZwpLockedPointerV1Server>, surface_x: Double, surface_y: Double
     ) {
-        cursorPositionHint = (surface_x, surface_y)
+        pendingHint = (surface_x, surface_y)
     }
 
     func setRegion(
@@ -239,6 +318,60 @@ extension PointerConstraint: ZwpLockedPointerV1Requests, ZwpConfinedPointerV1Req
     }
 
     private func setRegion(_ regionObject: WaylandBorrowedObject<WlRegionServer>?) {
-        region = regionObject?.owner(as: WlRegion.self)?.snapshot()
+        pendingRegion = .some(regionObject?.owner(as: WlRegion.self)?.snapshot())
     }
+}
+
+extension Region {
+    /// The point nearest `target` that a pointer at `start` can move to without
+    /// leaving the region. A pointer outside it can go to any part.
+    func nearest(to target: (x: Double, y: Double), from start: (x: Double, y: Double)) -> (
+        x: Double, y: Double
+    )? {
+        var reach = rectangles.filter {
+            Region($0).contains(x: start.x, y: start.y)
+        }
+        var rest = rectangles
+        if reach.isEmpty {
+            reach = rectangles
+        } else {
+            rest.removeAll { reach.contains($0) }
+            var next = 0
+            while next < reach.count {
+                let from = reach[next]
+                next += 1
+                rest.removeAll { rect in
+                    guard Self.areJoined(from, rect) else { return false }
+                    reach.append(rect)
+                    return true
+                }
+            }
+        }
+        // The last place in a rectangle a wl_fixed can name.
+        let step = 1.0 / 256
+        return reach.map { rect in
+            let x = min(max(target.x, Double(rect.x)), Double(rect.x) + Double(rect.width) - step)
+            let y = min(max(target.y, Double(rect.y)), Double(rect.y) + Double(rect.height) - step)
+            return (x: x, y: y)
+        }
+        .min {
+            hypotenuseSquared($0, target) < hypotenuseSquared($1, target)
+        }
+    }
+
+    /// Whether two rectangles of a region share a part of an edge.
+    private static func areJoined(_ a: RegionRect, _ b: RegionRect) -> Bool {
+        func overlap(_ a: Int32, _ aLength: Int32, _ b: Int32, _ bLength: Int32) -> Int64 {
+            min(Int64(a) + Int64(aLength), Int64(b) + Int64(bLength)) - max(Int64(a), Int64(b))
+        }
+        let across = overlap(a.x, a.width, b.x, b.width)
+        let down = overlap(a.y, a.height, b.y, b.height)
+        return across >= 0 && down >= 0 && across + down > 0
+    }
+}
+
+private func hypotenuseSquared(
+    _ a: (x: Double, y: Double), _ b: (x: Double, y: Double)
+) -> Double {
+    (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)
 }
