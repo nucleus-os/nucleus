@@ -1,6 +1,8 @@
 # Aufbau and NucleusUI performance redesign
 
-Status: active. Phases 0–12 are complete on Linux. Phase 13 is next.
+Status: active. Phases 0–12 are complete on Linux. The
+[application layout comparison](native-layout-qualification.md#application-layout-comparison)
+establishes the SDK baseline for Phase 13. Priority implementation is next.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -211,7 +213,11 @@ core in this order:
    so a tree that sets no priority keeps its geometry.
 2. Native defaults for stacks built in Swift, with filling as the
    default distribution. Compare each shared arrangement with
-   `NSStackView` on macOS.
+   `NSStackView` on macOS. Run the [application cases](native-layout-qualification.md#application-layout-comparison)
+   before choosing a Swift stack interface. Use UIKit axis, spacing,
+   alignment and distribution terminology for matching semantics. Add a
+   distinct stack type only if it owns behavior the styled view cannot
+   express cleanly. Keep one solver and one ordered child hierarchy.
 3. A public container protocol with the same caching and skipped work as
    the built-in containers. Only a custom container pays for a callback.
 4. Anchored placement, then alignment guides resolved by a named

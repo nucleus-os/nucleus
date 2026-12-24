@@ -24,6 +24,49 @@ when one has not already been supplied. A host that owns the process
 loop can supply its own integration. The [desktop shell](../desktop/shell/shell-architecture.md)
 uses the shared Linux client infrastructure and owns its loop.
 
+## Apple API alignment
+
+Start a public API review with the closest Apple operation. Match its Swift
+vocabulary, defaults, ownership and observable behavior when the same
+operation makes sense on every supported host. Use UIKit for view and
+control interactions, AppKit for desktop behavior, Core Animation for
+retained presentation and Foundation for data and resources. When the
+frameworks disagree, choose the reference for the operation and exercise
+the difference in an external Swift client. Prefer a distinct name when
+the familiar one would promise a different result.
+
+Keep unprefixed Swift names, typed actions and the existing actor and
+renderer boundaries. A new spelling alone does not justify a second
+entry point. Before replacing a published operation, identify the callers,
+test the observable difference and migrate the SDK documentation, skill,
+fixtures and consumers together. Keep the independent samples on the
+published SDK they exercise.
+
+### Public surface review
+
+The baseline is [SDK 0.0.5](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.5).
+The table groups application-facing types by the decision an author makes.
+Use the [UI contract](ui/nucleus-ui-api-contract.md) for exact semantics.
+
+| Nucleus surface | Apple reference | Decision and consumer check |
+| --- | --- | --- |
+| `App`, `Scene`, `SceneBuilder`, `WindowGroup` | SwiftUI scene declaration | Keep the small declarative entry point. Each window builds a retained root in its own context. Open two windows and verify independent focus and state. |
+| `Application`, `WindowScene`, `Window`, `Responder`, `Menu` | AppKit windows, first responder and command routing | Keep activation and key-window behavior with the host. Check the same action from a menu and keyboard through [desktop foundations](ui/nucleus-ui-desktop-foundations-plan.md). |
+| `ViewController`, `View` | AppKit content controllers and UIKit containment | Reuse the existing controller. Loading, appearing and layout callbacks exist. Check their order on replacement before promising child containment or disappearance hooks. A plain root remains valid. |
+| `View`, `LayoutStyle`, `LayoutGrid`, `LayoutConstraints` | AppKit stack sizing, UIKit arranged membership | Start with the [layout comparison](ui/native-layout-qualification.md#application-layout-comparison). Resolve hierarchy differences before adopting a public `StackView` name. |
+| `Control`, `Button`, `Slider`, gesture recognizers | UIKit primary actions and recognizers | Check one activation per pointer, keyboard or accessibility action. `Button.onPress` forwards to the primary action with a typed sender. Require competing gestures to resolve before activation. |
+| `Label`, `TextField`, `TextView`, pasteboard | UIKit text input, AppKit editing commands | Keep marked text distinct from a committed edit. Programmatic assignment and composition both reach `onChange`. Exercise cancellation and reopening in Cape Solis before designing an autosave event. |
+| `ScrollView`, `ListView`, `VirtualGridView`, `CollectionSnapshot` | AppKit scroll documents and UIKit diffable collections | Preserve item identities and the visible anchor through insertions and resizing. Use Field Notes to exercise selection and recycled accessibility items. |
+| `UIEnvironment`, `Palette`, `SceneInsets`, `AccessibilityProperties` | UIKit traits and safe areas, AppKit appearance | Test increased text size, contrast, keyboard obstruction and focus in the same retained hierarchy. Keep the illustration full bleed while interactive controls remain reachable. |
+| `View.animate`, `AnimationHandle`, `FrameRequest` | Core Animation model and presentation values, display links | Keep renderer interpolation separate from main-actor value updates. Value animations already have repeat and autoreverse. Check reduced motion, interruption and pause before expanding the retained API. |
+| `UIHostServices`, `WebResources`, package resources | Foundation bundles and application directories | Check a named image and a text file from one declared package. Preserve browser storage semantics and private directories. Do not expose a fictitious writable file URL. |
+
+Check the selected SDK before using new features. Main adds sectioned
+snapshots and scroll effects beyond this baseline. A package-only
+observation helper is unavailable to an external application even on
+hosts with Swift Observation. Require [browser module evidence](../platforms/web/web-platform-qualification.md#application-module-availability)
+before making tracking a portable requirement.
+
 ## Behavior across hosts
 
 Use the [UI API](ui/nucleus-ui-api-contract.md), [graphics contract](ui/nucleus-ui-graphics-contract.md)

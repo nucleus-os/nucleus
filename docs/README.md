@@ -250,7 +250,12 @@ delivery starts here and has no NitroUI or engine dependency.
    in-tree artwork with an independent fixture in Phase 4. Qualify the
    shared application's interactions and extend public sample checks
    in Phases 5 and 6.
-4. Defer [`nucleus new`](distribution/nucleus-command-line-tool-plan.md#phase-2--create-run-and-diagnose)
+4. Use the [Apple API review](frameworks/application-framework-architecture.md#apple-api-alignment)
+   and [UI Basics layout cases](frameworks/ui/native-layout-qualification.md#application-layout-comparison)
+   to check the conventions an application should teach. Verify
+   [browser module availability](platforms/web/web-platform-qualification.md#application-module-availability)
+   before requiring Observation or Foundation in shared application code.
+   Defer [`nucleus new`](distribution/nucleus-command-line-tool-plan.md#phase-2--create-run-and-diagnose)
    until the samples demonstrate a project structure worth teaching.
    Use existing sample packages for CLI installation and launch checks
    in the meantime.

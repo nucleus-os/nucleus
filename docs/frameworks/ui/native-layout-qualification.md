@@ -4,6 +4,45 @@ Compare engines only on traces that produce the same geometry. Keep the
 cost of a logical solve separate from pixel alignment and from applying
 frames to live views. Use each host's own results to budget Swift layout.
 
+## Application layout comparison
+
+Use [UI Basics](https://github.com/nucleus-os/samples/tree/ed43e65/ui-basics)
+as an independent SDK example. Its column uses intrinsic control sizes,
+wrapping text and a growing list. Only the track places a child by hand.
+The Linux SwiftPM build and a checked Windows launch through Proton
+passed with SDK 0.0.5 and CLI v0.0.4. The 792 × 566 capture showed the
+controls, track and nine row titles. This checks initial presentation.
+Interaction, resize, scaled text and native Apple comparisons remain open.
+
+Two cases from that exercise belong in the in-tree layout tests. Keep
+those fixtures independent of the samples checkout.
+
+1. Set only the flow and gap on an existing view. With start alignment
+   the list disappeared and the track fit only the ball. Explicit stretch
+   gave both children the available width. Compare with `View(flow:)` and
+   record the intended defaults for each construction path.
+2. Offer a short button 744 points across a column. With `alignSelf` set
+   to start the button still measured 744 points wide in the trial.
+   Compare intrinsic, measured and placed widths before changing either
+   measurement or alignment. The sample caps its button at 160 points.
+
+For each shared arrangement record the axis, distribution, alignment,
+spacing, insets, child measurements and available size. On macOS compare
+the same inputs with [NSStackView](https://developer.apple.com/documentation/appkit/nsstackview).
+Use fixed intrinsic test leaves to isolate allocation from font metrics.
+Then repeat with real labels, a button and a field at natural size, in
+surplus and under compression. Check baseline, wrapping and hit regions.
+Test both axes, equal and unequal priorities, direction reversal and
+increased text scale. For ambiguous ties state the Nucleus rule explicitly.
+
+Remove one arranged child, hide another and reorder the rest. Check
+hierarchy, frames, focus, accessibility order and surviving identity
+against the [membership contract](nucleus-ui-api-contract.md#layout-model).
+Exercise list updates in Field Notes and a switch between stacked and
+side-by-side content in Cape Solis. Preserve selection, scroll position
+and marked text across the switch. Keep timing evidence in the existing
+physical qualification lanes.
+
 ## Integrated redesign checks
 
 Use the live NucleusUI hierarchy to decide whether the

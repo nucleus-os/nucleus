@@ -58,6 +58,12 @@ A secure field contributes no text. A closed window releases its operations.
 
 ## Phase 2 — Preferences
 
+Use the [application API review](application-framework-architecture.md#public-surface-review)
+to distinguish a Foundation-style preference from a document or bundled
+resource. Exercise an ordinary setting without a view, including absent
+storage and a failed write. Keep persisted state independent of the
+availability of Swift Observation.
+
 An application declares a preference once with its name, type and default.
 Reading is synchronous from memory, and writing notifies observers in every
 window. Values are loaded before the first window opens.

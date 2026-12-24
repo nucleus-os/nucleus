@@ -19,7 +19,8 @@ Protected CI now selects the browser archive and combined release.
 [SDK 0.0.2](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.2)
 passed hosted qualification and public delivery. CLI v0.0.2 presented
 Pelagia in headless Chromium. Application equivalence and broader
-browser coverage remain open. Qualify each
+browser coverage remain open. The [Swift module comparison](web-platform-qualification.md#application-module-availability)
+identified gaps in the browser SDK for Foundation and Observation. Qualify each
 additional browser and application capability before expanding support.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
@@ -343,6 +344,11 @@ packages both for external applications. Run real applications from the
 [samples repository](https://github.com/nucleus-os/samples) for acceptance.
 
 ## Phase 6 — Deliver the Web SDK
+
+Before requiring observation or Foundation in shared application sources,
+run the [application module checks](web-platform-qualification.md#application-module-availability)
+with the browser compiler. Qualify each capability separately. Existing
+browser clients can continue using explicit updates.
 
 1. Remove the fixture lock from the browser product. Seal the browser
    archive first. The SDK commit carries its name and checksum in

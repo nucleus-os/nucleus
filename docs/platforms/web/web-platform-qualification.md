@@ -875,6 +875,37 @@ produced the same resized pixels and allowed the next click. This forces
 the host response. The [lifetime tests](../../graphics/render-benchmarking.md#held-revision-publication)
 exercise actual credit exhaustion and release in Swift.
 
+### Application module availability
+
+The SDK 0.0.5 `NucleusWeb.json` selects the archive whose SHA-256 begins
+`2bfe3d273d67`. Its `sdk/emscripten` contains the Swift runtime and
+concurrency modules. Neither Swift Foundation nor Observation is present.
+Foundation shim headers alone do not provide a Swift module.
+The separate [Swift 6.4.4 WASI input](../../../collider/toolchain/toolchain-inputs.json)
+contains both modules and static libraries for `wasm32-unknown-wasip1`.
+The browser uses `wasm32-unknown-emscripten`. Keep the runtimes separate.
+The [headless Foundation client](#headless-foundation) exercises
+`NucleusFoundation`, a Nucleus product.
+
+Use a client outside the package with the same source on each target.
+Check import, compilation, final link and execution separately. Record
+the compiler, runtime, module selection and new browser imports. A probe
+that conditionally omits the operation cannot establish support.
+
+1. Exercise Swift Observation tracking, mutation, re-registration and
+   release. Separately compile an `@Observable` model through the actual
+   application builder to test host macro loading. Check that a detached
+   view receives no later update. The existing retained helper has package
+   visibility and cannot serve as the external client API.
+2. Exercise Foundation data and JSON round trips with Unicode and malformed
+   input. Check URL construction and a packaged text resource independently.
+   Record any unsupported operations and the change in delivered bytes.
+   File access, persistent storage and browser permissions need their own
+   host checks.
+3. Prefer the matching upstream modules when supported. Keep browser
+   persistence behind an application adapter. Recheck after a compiler or
+   runtime change before proposing an alternative tracking implementation.
+
 ### Browser compiler version
 
 The installed Swift, 6.4.4, reads manifests. The browser compiler stays the

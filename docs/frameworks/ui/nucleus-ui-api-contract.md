@@ -8,6 +8,9 @@ tree; it is not an AppKit, UIKit, Core Animation, or Core Graphics
 implementation. The platform host owns surfaces, event-loop integration,
 activation, environment sources, and teardown.
 
+Apply the [Apple API review](../application-framework-architecture.md#apple-api-alignment)
+to changes in public vocabulary, defaults and lifecycle.
+
 ## Ownership and lifecycle
 
 `View`, `Window`, `WindowScene`, controllers, and mutable UI services are
@@ -301,6 +304,18 @@ content-sized floor unless its style sets a minimum. Where a Nucleus
 container and an AppKit stack view express the same arrangement, AppKit
 is the reference for the result. Nucleus promises neither source
 compatibility with AppKit nor CSS conformance.
+
+The same axis can have different cross-axis defaults. `View(flow:)`
+defaults to stretch. Setting only `layoutStyle.flow` on a plain view
+keeps the style's start alignment. Choose alignment explicitly when a
+child needs the offered width. `isHidden` collapses an arranged child,
+whereas `layoutStyle.visibility = .hidden` reserves its space.
+`removeArrangedSubview` currently detaches a matching
+child from the hierarchy. UIKit's
+[`removeArrangedSubview(_:)`](https://developer.apple.com/documentation/uikit/uistackview/removearrangedsubview%28_%3A%29)
+keeps it as an ordinary subview. AppKit also has a distinct
+[hidden-view detachment policy](https://developer.apple.com/documentation/appkit/nsstackview/detacheshiddenviews).
+Call `removeFromSuperview()` for an intentional hierarchy removal.
 
 There is no global constraint solver. An arrangement that relates views
 across containers names the ancestor that resolves it.

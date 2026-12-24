@@ -48,6 +48,12 @@ view and its native host. No navigation API crosses that boundary.
 
 ## Phase 2 — Own a portable stack
 
+Use the [application API review](application-framework-architecture.md#public-surface-review)
+to compare push, pop, replacement and callback order with UIKit navigation.
+Test plain roots and the existing `ViewController` lifecycle separately.
+A typed destination owns its occurrence in the path. Introducing another
+controller hierarchy would require a demonstrated containment need.
+
 After the isolated build, implement one typed Swift path and destination
 lookup in NucleusUI. Give every occurrence its own stable identity, even
 when two entries have equal route values. Build content on the main actor
