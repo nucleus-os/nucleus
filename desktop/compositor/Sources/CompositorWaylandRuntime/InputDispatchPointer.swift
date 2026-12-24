@@ -54,25 +54,29 @@ extension InputDispatch {
         {
             return
         }
+        // A press holds the pointer until the last button is up: its surface has
+        // every motion, wherever that is, and one that began on no surface
+        // gives the pointer to none.
+        let pointerFocus = pointerFocusID()
+        let pressed = seatFocus.buttonCount > 0
         let chromeRegion = ChromeRegion(rawValue: hit.chromeRegion) ?? .content
-        let chromeIsChrome = chromeRegion != .content && hit.windowId != 0
+        let chromeIsChrome =
+            chromeRegion != .content && hit.windowId != 0 && !(pressed && pointerFocus != 0)
 
         var candidate = PointerCandidate(surfaceID: nil, surfaceX: sx, surfaceY: sy)
-        if hit.surfaceId != 0 {
+        if pressed {
+            if pointerFocus != 0,
+                let point = graph.hitTester.position(sx: sx, sy: sy, in: pointerFocus)
+            {
+                candidate = PointerCandidate(
+                    surfaceID: pointerFocus, surfaceX: point.x, surfaceY: point.y,
+                    origin: pointerFocusWasXwayland ? .xwayland : .none)
+            }
+        } else if hit.surfaceId != 0 {
             candidate = PointerCandidate(
                 surfaceID: hit.surfaceId, surfaceX: hit.localX, surfaceY: hit.localY,
                 windowID: hit.windowId != 0 ? hit.windowId : nil,
                 origin: InputTargeting.origin(fromSource: hit.windowSource))
-        }
-
-        // Implicit pointer grab: while a button is held, motion sticks to the focused
-        // surface even when it leaves that surface's hit area.
-        let pointerFocus = pointerFocusID()
-        if candidate.surfaceID == nil && seatFocus.buttonCount > 0 && pointerFocus != 0 {
-            let point = graph.hitTester.position(sx: sx, sy: sy, in: pointerFocus)
-            candidate = PointerCandidate(
-                surfaceID: pointerFocus, surfaceX: point?.x ?? sx, surfaceY: point?.y ?? sy,
-                origin: pointerFocusWasXwayland ? .xwayland : .none)
         }
 
         let decision = InputTargeting.resolvePointerTarget(
@@ -135,6 +139,9 @@ extension InputDispatch {
         let button = UInt32(truncatingIfNeeded: event.data0)
         let down = isButtonDown(event.kind)
         let timeMsec = msec(event)
+        // The last release ends the press's hold: the pointer belongs to what
+        // it rests on.
+        defer { if !down { retargetPointer() } }
 
         // While the session is locked, deny every compositor-policy branch below —
         // shell-overlay routing, interactive grabs, window chrome (raise / move /
@@ -150,8 +157,6 @@ extension InputDispatch {
             deliverPointerButton(event, button: button, down: down)
             if !down, seatFocus.buttonCount == 0 {
                 _ = graph.dataDevice.dropActiveDrag()
-                // The grab is over: the pointer belongs to what it rests on.
-                retargetPointer()
             }
             return
         }

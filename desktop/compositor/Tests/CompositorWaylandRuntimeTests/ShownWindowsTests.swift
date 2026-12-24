@@ -114,13 +114,26 @@ import WaylandTestSupport
 
         func hit(_ x: Double) -> HitResult { runtime.hitTester.hitTest(sx: x, sy: 50) }
 
-        /// The pointer events the client has had since the last call.
-        func pointerEvents() -> [UInt16] {
+        func move(to x: Double, _ y: Double = 50) {
+            input.cursorX = x
+            input.cursorY = y
+            input.processCursorMotion(WireEventRecord(kind: .mouseMoved, x: x, y: y))
+        }
+
+        /// The left button goes down or up.
+        func press(_ down: Bool) {
+            input.handleMouseButton(
+                WireEventRecord(kind: down ? .leftMouseDown : .leftMouseUp, data0: 0x110))
+        }
+
+        /// What the client's pointer has had since the last call, but frames.
+        func pointerMessages() -> [WireMessage] {
             runtime.router.flushClients()
             client.pump()
-            return client.drainEvents().filter { $0.objectId == pointer }.map(\.opcode)
-                .filter { $0 != 5 }
+            return client.drainEvents().filter { $0.objectId == pointer && $0.opcode != 5 }
         }
+
+        func pointerEvents() -> [UInt16] { pointerMessages().map(\.opcode) }
     }
 
     @Test func aMovingWindowTakesInputWhereItIsSeen() throws {
@@ -233,6 +246,36 @@ import WaylandTestSupport
         #expect(stage.pointerEvents().isEmpty)
         stage.present(stage.submit([(window, 300, 1)]))
         #expect(stage.pointerEvents() == [leave])
+    }
+
+    /// A window dragged across, as a selection is, has the pointer to the end
+    /// of the press. What the pointer is over has it afterwards.
+    @Test func aPressHoldsThePointerUntilItsRelease() throws {
+        let stage = try Stage()
+        let left = try stage.map(at: 0)
+        let right = try stage.map(at: 200)
+        stage.present(stage.submit([(right, 200, 1), (left, 0, 1)]))
+        let (enter, leave, motion, button): (UInt16, UInt16, UInt16, UInt16) = (0, 1, 2, 3)
+        stage.move(to: 50)
+        _ = stage.pointerEvents()
+
+        stage.press(true)
+        #expect(stage.pointerEvents() == [button])
+        stage.move(to: 300)
+        let moved = stage.pointerMessages()
+        #expect(moved.map(\.opcode) == [motion])
+        #expect(moved.first?.i32(4) == Int32((300 - left.chromeInsets.left) * 256))
+        stage.press(false)
+        #expect(stage.pointerEvents() == [button, leave, enter])
+
+        // A press on nothing gives the pointer to nothing it crosses.
+        stage.move(to: 500)
+        #expect(stage.pointerEvents() == [leave])
+        stage.press(true)
+        stage.move(to: 300)
+        #expect(stage.pointerEvents().isEmpty)
+        stage.press(false)
+        #expect(stage.pointerEvents() == [enter])
     }
 
     /// The cursors asked for by name, in order.
