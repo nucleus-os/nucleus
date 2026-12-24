@@ -57,6 +57,82 @@ private enum Application {
             .map { "\($0)/\(name)" }
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }
+
+    /// Whether `path` is a program itself. A distribution that ships Firefox
+    /// as a snap installs a script in its place, which only starts the snap.
+    fileprivate static func isProgram(_ path: String) -> Bool {
+        guard let file = FileHandle(forReadingAtPath: path) else { return false }
+        return (try? file.read(upToCount: 4)) == Data([0x7F, 0x45, 0x4C, 0x46])
+    }
+
+    static let firefox = find("firefox").flatMap { isProgram($0) ? $0 : nil }
+}
+
+/// A web browser a page is opened in: each has its own Wayland client.
+enum Browser: String, CaseIterable, CustomStringConvertible {
+    case chrome
+    case firefox
+
+    static let installed = allCases.filter { $0.executable != nil }
+
+    var description: String { rawValue }
+
+    private var executable: String? {
+        switch self {
+        case .chrome: Application.chrome
+        case .firefox: Application.firefox
+        }
+    }
+
+    /// Opens `page` with a new profile of its own in `scratch`. `bare` leaves
+    /// out the tabs and toolbar where the browser has such a window.
+    @MainActor @discardableResult
+    func open(
+        _ page: String, bare: Bool = false, profile scratch: URL, in session: TestSession
+    ) throws -> TestClient {
+        let executable = try #require(executable)
+        let profile = scratch.appendingPathComponent("profile")
+        switch self {
+        case .chrome:
+            let address = "data:text/html;base64," + Data(page.utf8).base64EncodedString()
+            return try session.launch(
+                executable,
+                arguments: [
+                    "--ozone-platform=wayland", "--user-data-dir=\(profile.path)",
+                    "--no-first-run", "--no-default-browser-check",
+                    "--disable-search-engine-choice-screen", "--password-store=basic",
+                    "--disable-background-networking", "--disable-component-update",
+                    bare ? "--app=\(address)" : address,
+                ])
+        case .firefox:
+            try FileManager.default.createDirectory(
+                at: profile, withIntermediateDirectories: true)
+            try Self.firefoxPreferences.write(
+                to: profile.appendingPathComponent("user.js"), atomically: true, encoding: .utf8)
+            let file = scratch.appendingPathComponent("page.html")
+            try page.write(to: file, atomically: true, encoding: .utf8)
+            return try session.launch(
+                executable,
+                arguments: ["--new-instance", "--profile", profile.path, file.absoluteString])
+        }
+    }
+
+    /// Nothing but the page: no welcome, terms, notices or background
+    /// requests. A page's menus have the page's colors.
+    private static let firefoxPreferences = """
+        user_pref("browser.aboutwelcome.enabled", false);
+        user_pref("browser.preonboarding.enabled", false);
+        user_pref("termsofuse.bypassNotification", true);
+        user_pref("browser.shell.checkDefaultBrowser", false);
+        user_pref("browser.startup.homepage_override.mstone", "ignore");
+        user_pref("datareporting.policy.dataSubmissionEnabled", false);
+        user_pref("datareporting.healthreport.uploadEnabled", false);
+        user_pref("network.captive-portal-service.enabled", false);
+        user_pref("network.connectivity-service.enabled", false);
+        user_pref("app.normandy.enabled", false);
+        user_pref("browser.translations.enable", false);
+        user_pref("dom.forms.select.customstyling", true);
+        """
 }
 
 extension SessionTests {
@@ -83,41 +159,26 @@ extension SessionTests {
 
         /// A dark page whose title follows what is typed into it.
         private static let page = """
-            <title>compat-chrome</title>
+            <title>compat-page</title>
             <body style="background:#303030">
             <textarea autofocus oninput="document.title = this.value"></textarea>
             """
 
-        /// Chrome on Wayland with a new profile of its own in `scratch`.
-        private static func chromeArguments(profile scratch: URL) -> [String] {
-            [
-                "--ozone-platform=wayland",
-                "--user-data-dir=\(scratch.appendingPathComponent("profile").path)",
-                "--no-first-run", "--no-default-browser-check",
-                "--disable-search-engine-choice-screen", "--password-store=basic",
-                "--disable-background-networking", "--disable-component-update",
-            ]
-        }
-
-        /// Chrome maps a window, reads typed text from the seat's keyboard,
+        /// A browser maps a window, reads typed text from the seat's keyboard,
         /// and what it copies pastes into a terminal focused afterwards.
-        @Test(.enabled(if: Application.chrome != nil))
-        func chromeMapsReadsTheKeyboardAndCopiesToAnotherApplication() async throws {
-            let chrome = try #require(Application.chrome)
+        @Test(.enabled(if: !Browser.installed.isEmpty), arguments: Browser.installed)
+        func aBrowserReadsTheKeyboardAndCopiesToAnotherApplication(_ browser: Browser)
+            async throws
+        {
             try await Self.withScratch { scratch in
                 let pasted = scratch.appendingPathComponent("pasted")
                 try await TestSession.run { session in
-                    _ = try session.launch(
-                        chrome,
-                        arguments: Self.chromeArguments(profile: scratch) + [
-                            "--app=data:text/html;base64,"
-                                + Data(Self.page.utf8).base64EncodedString()
-                        ])
+                    try browser.open(Self.page, bare: true, profile: scratch, in: session)
                     _ = try await session.awaitWindow(timeoutSeconds: 60) {
-                        $0.title == "compat-chrome" && $0.focused && !$0.animating
+                        $0.title.hasPrefix("compat-page") && $0.focused && !$0.animating
                     }
                     for key in Key.word { session.keyboard.strike(key) }
-                    _ = try await session.awaitWindow { $0.title == "nucleus" }
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("nucleus") }
 
                     try await Self.expectCopiedWordPastes(into: pasted, in: session)
                 }
@@ -140,9 +201,10 @@ extension SessionTests {
 
         /// A client has the pointer where the display shows it, whatever
         /// margins its window's buffer has around the window.
-        @Test(.enabled(if: Application.chrome != nil), arguments: [1.0, 1.25, 1.5, 2.0])
-        func chromeHasThePointerWhereItIs(scale: Double) async throws {
-            let chrome = try #require(Application.chrome)
+        @Test(
+            .enabled(if: !Browser.installed.isEmpty), arguments: Browser.installed,
+            [1.0, 1.25, 1.5, 2.0])
+        func aBrowserHasThePointerWhereItIs(_ browser: Browser, scale: Double) async throws {
             let configuration = """
                 {"config_version": 1,
                  "outputs": [{"name": "@CONNECTOR-1@", "scale": \(scale)}],
@@ -152,12 +214,7 @@ extension SessionTests {
                 """
             try await Self.withScratch { scratch in
                 try await TestSession.run(configuration: configuration) { session in
-                    _ = try session.launch(
-                        chrome,
-                        arguments: Self.chromeArguments(profile: scratch) + [
-                            "data:text/html;base64,"
-                                + Data(Self.pointerPage.utf8).base64EncodedString()
-                        ])
+                    try browser.open(Self.pointerPage, profile: scratch, in: session)
                     let window = try await session.awaitWindow(timeoutSeconds: 60) {
                         $0.title.hasPrefix("compat-pointer") && $0.focused && !$0.animating
                     }
@@ -173,6 +230,9 @@ extension SessionTests {
                     var last: TestCapture?
                     session.pointer.move(dx: 5, dy: 0)
                     while Date() < deadline {
+                        // Firefox drops input for a moment after a page opens.
+                        session.pointer.move(dx: -1, dy: 0)
+                        session.pointer.move(dx: 1, dy: 0)
                         let capture = try session.capture(output, source: .composited)
                         last = capture
                         if let square = capture.bounds(of: mark), square.count > 400 {
@@ -182,7 +242,7 @@ extension SessionTests {
                         try await Task.sleep(for: .milliseconds(60))
                     }
                     let seen = try #require(
-                        corner, "\(last?.keep(named: "pointer-\(scale)") ?? "")")
+                        corner, "\(last?.keep(named: "pointer-\(browser)-\(scale)") ?? "")")
                     #expect(
                         abs(seen.x - x) <= 1 && abs(seen.y - y) <= 1,
                         "the page has the pointer at \(seen), not (\(x), \(y))")
@@ -203,9 +263,9 @@ extension SessionTests {
             """
 
         /// A menu takes the click on the entry it lands on.
-        @Test(.enabled(if: Application.chrome != nil), arguments: [1.0, 1.5])
-        func chromeTakesAClickInAMenu(scale: Double) async throws {
-            let chrome = try #require(Application.chrome)
+        @Test(
+            .enabled(if: !Browser.installed.isEmpty), arguments: Browser.installed, [1.0, 1.5])
+        func aBrowserTakesAClickInAMenu(_ browser: Browser, scale: Double) async throws {
             let configuration = """
                 {"config_version": 1,
                  "outputs": [{"name": "@CONNECTOR-1@", "scale": \(scale)}],
@@ -215,12 +275,7 @@ extension SessionTests {
                 """
             try await Self.withScratch { scratch in
                 try await TestSession.run(configuration: configuration) { session in
-                    _ = try session.launch(
-                        chrome,
-                        arguments: Self.chromeArguments(profile: scratch) + [
-                            "data:text/html;base64,"
-                                + Data(Self.menuPage.utf8).base64EncodedString()
-                        ])
+                    try browser.open(Self.menuPage, profile: scratch, in: session)
                     let window = try await session.awaitWindow(timeoutSeconds: 60) {
                         $0.title.hasPrefix("compat-menu") && $0.focused && !$0.animating
                     }
@@ -344,7 +399,8 @@ extension SessionTests {
             while Date() < deadline {
                 let capture = try session.capture(output, source: .composited)
                 last = capture
-                if let area = capture.bounds(of: color), area.count > 400 {
+                // The edge of a letter elsewhere can come near the color.
+                if let area = capture.bounds(of: color, tolerance: 1), area.count > 400 {
                     let middle = (x: (area.minX + area.maxX) / 2, y: (area.minY + area.maxY) / 2)
                     if let previous, previous == middle { return middle }
                     previous = middle
@@ -360,20 +416,16 @@ extension SessionTests {
         /// same surface.
         @Test(.enabled(if: Application.chrome != nil))
         func chromeShowsItsWindowAgainAfterItsOnlyTabIsDragged() async throws {
-            let chrome = try #require(Application.chrome)
             let configuration = """
                 {"config_version": 1,
                  "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
                 """
             try await Self.withScratch { scratch in
                 try await TestSession.run(configuration: configuration) { session in
-                    let client = try session.launch(
-                        chrome,
-                        arguments: Self.chromeArguments(profile: scratch) + [
-                            "data:text/html;base64," + Data(Self.page.utf8).base64EncodedString()
-                        ])
+                    let client = try Browser.chrome.open(
+                        Self.page, profile: scratch, in: session)
                     let window = try await session.awaitWindow(timeoutSeconds: 60) {
-                        $0.title.hasPrefix("compat-chrome") && $0.focused && !$0.animating
+                        $0.title.hasPrefix("compat-page") && $0.focused && !$0.animating
                     }
                     // On the tab's title, left of its close button.
                     session.pointer.move(dx: -10_000, dy: -10_000)
@@ -390,7 +442,7 @@ extension SessionTests {
                     #expect(taken, "the drag did not take the window")
                     session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
                     _ = try await session.awaitWindow {
-                        $0.title.hasPrefix("compat-chrome") && !$0.animating
+                        $0.title.hasPrefix("compat-page") && !$0.animating
                     }
                     #expect(client.isRunning)
                 }
@@ -575,7 +627,6 @@ extension SessionTests {
         /// toolkits' clients.
         @Test(.enabled(if: Application.chrome != nil && Application.ghostty != nil))
         func textDraggedFromChromeDropsIntoGhostty() async throws {
-            let chrome = try #require(Application.chrome)
             let ghostty = try #require(Application.ghostty)
             try await Self.withScratch { scratch in
                 let typed = scratch.appendingPathComponent("typed")
@@ -592,12 +643,8 @@ extension SessionTests {
                         $0.title == "compat-ghostty" && $0.focused && !$0.animating
                     }
                     try session.perform(.tile(.right))
-                    _ = try session.launch(
-                        chrome,
-                        arguments: Self.chromeArguments(profile: scratch) + [
-                            "--app=data:text/html;base64,"
-                                + Data(Self.draggablePage.utf8).base64EncodedString()
-                        ])
+                    try Browser.chrome.open(
+                        Self.draggablePage, bare: true, profile: scratch, in: session)
                     let browser = try await session.awaitWindow(timeoutSeconds: 60) {
                         $0.title == "compat-drag" && $0.focused && !$0.animating
                     }
@@ -637,23 +684,17 @@ extension SessionTests {
             }
         }
 
-        /// Chrome goes fullscreen at its own request and comes back: it fills
-        /// its whole output, then its frame from before.
-        @Test(.enabled(if: Application.chrome != nil))
-        func chromeGoesFullscreenAtItsOwnRequestAndBack() async throws {
-            let chrome = try #require(Application.chrome)
+        /// A browser goes fullscreen at its own request and comes back: it
+        /// fills its whole output, then its frame from before.
+        @Test(.enabled(if: !Browser.installed.isEmpty), arguments: Browser.installed)
+        func aBrowserGoesFullscreenAtItsOwnRequestAndBack(_ browser: Browser) async throws {
             let page = TestColor(red: 0x30, green: 0x30, blue: 0x30)
             let f11: UInt16 = 87
             try await Self.withScratch { scratch in
                 try await TestSession.run { session in
-                    _ = try session.launch(
-                        chrome,
-                        arguments: Self.chromeArguments(profile: scratch) + [
-                            "--app=data:text/html;base64,"
-                                + Data(Self.page.utf8).base64EncodedString()
-                        ])
+                    try browser.open(Self.page, bare: true, profile: scratch, in: session)
                     let mapped = try await session.awaitWindow(timeoutSeconds: 60) {
-                        $0.title == "compat-chrome" && $0.focused && !$0.animating
+                        $0.title.hasPrefix("compat-page") && $0.focused && !$0.animating
                     }
                     let output = try #require(
                         try session.outputs().first { $0.id == mapped.output })
@@ -674,7 +715,7 @@ extension SessionTests {
                         filling.frame.x == Double(output.x) && filling.frame.y == Double(output.y)
                             && filling.frame.width == Double(output.width)
                             && filling.frame.height == Double(output.height),
-                        "fullscreen, Chrome's frame is \(filling.frame) on \(output.name)")
+                        "fullscreen, \(browser)'s frame is \(filling.frame) on \(output.name)")
                     try await Self.expectFilled(filling, with: page, in: session)
 
                     session.keyboard.strike(f11)
@@ -683,7 +724,7 @@ extension SessionTests {
                     }
                     #expect(
                         restored.frame == opened.frame,
-                        "Chrome came back to \(restored.frame), not \(opened.frame)")
+                        "\(browser) came back to \(restored.frame), not \(opened.frame)")
                     try await Self.expectFilled(restored, with: page, in: session)
                 }
             }
@@ -835,11 +876,14 @@ extension SessionTests {
             }
         }
 
-        /// Two outputs side by side, the first at a fractional scale.
+        /// Two outputs side by side, the first at a fractional scale and wide
+        /// enough that a browser, which is at least 500 points wide, fits a
+        /// half of it.
         private static let fractionalFirst = """
             {"config_version": 1,
              "outputs": [
-                {"name": "@CONNECTOR-1@", "position": {"x": 0, "y": 0}, "scale": 1.5},
+                {"name": "@CONNECTOR-1@", "position": {"x": 0, "y": 0}, "scale": 1.5,
+                 "mode": {"width": 1920, "height": 1080, "refresh": 60, "custom": true}},
                 {"name": "@CONNECTOR-2@"}
              ]}
             """
@@ -864,21 +908,17 @@ extension SessionTests {
             }
         }
 
-        /// Chrome follows the desktop the same way.
-        @Test(.enabled(if: Application.chrome != nil))
-        func chromeFollowsATileAFractionalScaleAndItsOutputGoing() async throws {
-            let chrome = try #require(Application.chrome)
+        /// A browser follows the desktop the same way.
+        @Test(.enabled(if: !Browser.installed.isEmpty), arguments: Browser.installed)
+        func aBrowserFollowsATileAFractionalScaleAndItsOutputGoing(_ browser: Browser)
+            async throws
+        {
             try await Self.withScratch { scratch in
                 try await TestSession.run(connectors: 2, configuration: Self.fractionalFirst) {
                     session in
-                    _ = try session.launch(
-                        chrome,
-                        arguments: Self.chromeArguments(profile: scratch) + [
-                            "--app=data:text/html;base64,"
-                                + Data(Self.page.utf8).base64EncodedString()
-                        ])
+                    try browser.open(Self.page, bare: true, profile: scratch, in: session)
                     try await Self.expectFollowsTheDesktop(
-                        titled: "compat-chrome",
+                        titled: "compat-page",
                         shows: TestColor(red: 0x30, green: 0x30, blue: 0x30), in: session)
                 }
             }
@@ -897,7 +937,7 @@ extension SessionTests {
             try #require(fractional.scale == 1.5 && whole.id != fractional.id)
 
             let opened = try await session.awaitWindow(timeoutSeconds: 60) {
-                $0.title == title && $0.focused && !$0.animating
+                $0.title.hasPrefix(title) && $0.focused && !$0.animating
                     && $0.preferredScale == fractional.scale
             }
             #expect(opened.output == fractional.id)

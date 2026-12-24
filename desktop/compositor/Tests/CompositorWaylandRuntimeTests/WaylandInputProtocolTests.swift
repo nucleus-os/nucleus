@@ -403,5 +403,34 @@ extension WaylandProtocolConformanceTests {
         #expect(runtime.dataDevice.currentSelection?.selectionMimeTypes == ["text/focused"])
         try setSelection(background)
         #expect(runtime.dataDevice.currentSelection?.selectionMimeTypes == ["text/focused"])
+
+        // GTK 3 offers one more type once its source is the selection, and
+        // sets it again: the types are announced anew.
+        _ = focused.drainEvents()
+        var more = WireBuilder()
+        more.message(object: 7, opcode: 0) { $0.string("SAVE_TARGETS") }
+        try #require(focused.send(more))
+        try setSelection(focused)
+        runtime.router.flushClients()
+        let events = focused.drainEvents()
+        #expect(WireMessage.first(events, object: 1, opcode: 0) == nil, "disconnected")
+        #expect(WireMessage.first(events, object: 7, opcode: 2) == nil, "cancelled")
+        let offer = try #require(WireMessage.first(events, object: 8, opcode: 0)).u32(0)
+        #expect(
+            events.filter { $0.objectId == offer && $0.opcode == 0 }.map { $0.string(0) }
+                == ["text/focused", "SAVE_TARGETS"])
+
+        // Once another client's copy replaced it, its source stays replaced.
+        let backgroundSurface = try #require(
+            runtime.compositor.liveSurfaceIDs.lazy
+                .compactMap { runtime.compositor.surface(id: $0) }
+                .first { $0 !== focusedSurface })
+        runtime.seatDriver.setKeyboardFocus(toSurfaceId: backgroundSurface.objectId)
+        try setSelection(background)
+        runtime.seatDriver.setKeyboardFocus(toSurfaceId: focusedSurface.objectId)
+        try setSelection(focused)
+        #expect(runtime.dataDevice.currentSelection?.selectionMimeTypes == ["text/background"])
+        runtime.router.flushClients()
+        #expect(WireMessage.first(focused.drainEvents(), object: 1, opcode: 0) == nil)
     }
 }

@@ -97,10 +97,12 @@ these observations.
 
 | Peer | Client | Observed | Test |
 | --- | --- | --- | --- |
-| Chromium | Chrome 159 | Maps, reads the keyboard, copies to an application focused afterwards | `chromeMapsReadsTheKeyboardAndCopiesToAnotherApplication` |
-| | | Opens at scale 1.5 on such an output, fills a tile, and fills its frame on the other output once its own is unplugged | `chromeFollowsATileAFractionalScaleAndItsOutputGoing` |
-| | | Goes fullscreen at its own request and comes back to its frame | `chromeGoesFullscreenAtItsOwnRequestAndBack` |
-| | | Text dragged from its page drops into a terminal, and the next click lands | `textDraggedFromChromeDropsIntoGhostty` |
+| Chromium and Gecko | Chrome 159 and Firefox 162, not as a snap | Each maps, reads the keyboard, copies to an application focused afterwards | `aBrowserReadsTheKeyboardAndCopiesToAnotherApplication` |
+| | | Has the pointer where the display shows it, at scales 1 to 2 | `aBrowserHasThePointerWhereItIs` |
+| | | Takes a click on an entry of a page's menu | `aBrowserTakesAClickInAMenu` |
+| | | Opens at scale 1.5 on such an output, fills a tile, and fills its frame on the other output once its own is unplugged | `aBrowserFollowsATileAFractionalScaleAndItsOutputGoing` |
+| | | Goes fullscreen at its own request and comes back to its frame | `aBrowserGoesFullscreenAtItsOwnRequestAndBack` |
+| Chromium | Chrome 159 | Text dragged from its page drops into a terminal, and the next click lands | `textDraggedFromChromeDropsIntoGhostty` |
 | GTK | Ghostty 1.4.1 | Shows its color and reads the keyboard; follows a tile, a fractional scale and its output going | `ghosttyDrawsThroughGTKAndReadsTheKeyboard`, `ghosttyFollowsATileAFractionalScaleAndItsOutputGoing` |
 | Qt | Qt 6.11 Widgets | Draws through shared memory, reads the keyboard, copies to another application | `aQtApplicationReadsTheKeyboardAndCopiesToAnotherApplication` |
 | Shared memory | foot 1.27 | Shows its color and reads the keyboard; scrolls 20,000 lines and survives three resizes | `footDrawsThroughSharedMemoryAndReadsTheKeyboard`, `footScrollsAndResizesThroughItsSparsePools` |
@@ -132,6 +134,8 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
 - A client learns the selection as it takes keyboard focus.
 - A focused client sets the selection without a serial the compositor
   recognizes; an unfocused one needs a button or touch serial.
+- A client sets the source that is the selection again to announce types it
+  has added. GTK 3 does so at every copy, and Firefox with it.
 - A lock surface is a window, takes the keyboard, and stays its client's
   object to destroy after its output leaves.
 - A toplevel that ignores its configured bounds is sized to its work area

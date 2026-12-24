@@ -452,6 +452,9 @@ extension WlDataDeviceManager: WlDataDeviceManagerRequests {
         _ = dataExchange?.sourceDestroyed(handle)
     }
 
+    /// Whether it is or once was the selection.
+    fileprivate var wasSelection: Bool { use == .selection }
+
     fileprivate func claimForSelection() -> Bool {
         guard use == .unused, !actionsSet else { return false }
         use = .selection
@@ -788,7 +791,12 @@ extension WlDataDevice: WlDataDeviceRequests {
                     kinds: [.pointerButton, .touchDown],
                     held: false) == true
         else { return }
-        if let source, !source.claimForSelection() {
+        if let source, source.wasSelection {
+            // GTK 3 sets a copy's source again once it has offered another
+            // type, so the selection's types are announced anew. A source
+            // replaced meanwhile stays replaced: its client is being told.
+            guard manager?.currentSelection === source else { return }
+        } else if let source, !source.claimForSelection() {
             request.postError(.usedSource, message: "data source was already used")
             return
         }
