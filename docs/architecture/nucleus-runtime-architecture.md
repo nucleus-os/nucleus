@@ -565,6 +565,50 @@ Destroying a window cancels its waiting transaction.
   resizing window shows its live content again, and a closing window fades
   out without content.
 
+### Owners and handoffs
+
+A ready operation waits only for work it depends on and a bounded share of
+its owner's time. Each mutable state machine has one owner, and no owner
+waits synchronously for another. Give work a thread of its own only when it
+blocks, needs one thread or misses a measured latency without one. The
+[routes and budgets](../desktop/desktop-handoff-qualification.md) record
+today's owners, their waits and their limits.
+
+- **Isolation.** Swift isolation expresses ownership. An owner that needs one
+  OS thread has a serial executor served by that thread. No blocking call,
+  driver wait or thread join runs on the cooperative pool or the main actor.
+  A native object dropped on another thread is released on its owner.
+- **Suspension.** A transition is synchronous within its owner. Commit the
+  reservation and its generation before suspending, and check on resuming
+  that they still name the same operation. Finish changing a queue or table
+  before calling handlers.
+- **Channels.** Each names its producers, consumer, ordering unit, item and
+  byte limits, rights, wake, refusal and close. Reserve room for the result
+  before starting the work, and count queued, running, cancelled and finished
+  work against one limit until its last use.
+- **Wakes.** Publish before waking and look again after draining. A wake
+  carries no authority to release storage. Drain a bounded amount and take
+  another turn while work remains. A wake that fails for good ends its route
+  with an outcome.
+- **Fairness.** Serve sources in rounds: one interrupted resumes at the tail
+  it did not serve, and new arrivals wait for the next round.
+
+| Traffic | Admission and delivery |
+| --- | --- |
+| Published scene | Keep the newest unclaimed snapshot, and take over its predecessor's damage and obligations. |
+| Cursor position | Keep the newest authorized position of each output. |
+| Input and protocol operations | Preserve order and transitions. Bound service, and stop admission at the source. |
+| Presentation, buffer uses and releases | Reserve completion records at admission. Retire each exactly once, cancelled or not. |
+| Lock, revocation, device loss and shutdown | Keep control state apart from data queues, with a generation and an answer, so a full queue never delays it. |
+| Diagnostics | Bound storage and count drops. Never hold up a frame or input. |
+
+Shutdown and revocation stop admission first and refuse stale work at every
+step that cannot be undone. Work the kernel or the GPU accepted runs to its
+end, and its resources stay reserved until then: a timeout never authorizes
+reuse. A receiver outlives its last producer, and a descriptor leaves the
+reactor before it closes. An owner that does not answer ends with the
+process, never the other way round.
+
 ## Rendering and presentation
 
 [Typography](../../frameworks/typography/Sources/NucleusTypography/TextSystem.swift)
@@ -1781,7 +1825,7 @@ Linux the connection reactor alone owns the display, proxies, callbacks,
 wire order and display descriptor. No owner waits synchronously for
 another. Native handles stay on their owner through destruction.
 
-Apply the [bounded handoff rules](../desktop/desktop-concurrency-plan.md#phase-2--establish-bounded-handoffs-and-executor-rules)
+Apply the [handoff rules](#owners-and-handoffs)
 to each route. Before enabling a route, declare its finite item, byte
 and descriptor limits, including work in flight. Size completion storage
 from the maximum admitted uses. Reserve the result before accepting the

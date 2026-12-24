@@ -25,9 +25,8 @@ resume with replaced DRM identities. Add diagnostics before changing behavior.
 
 Build an evidence table for the [hardware scenarios](../compositor/compositor-hardware-qualification.md).
 Reuse matching results from [presentation failure cases](../compositor/compositor-hardware-qualification.md#presentation-failure-cases),
-server, desktop concurrency, render and pixel qualification. Repeat the
-[contention matrix](../../graphics/render-benchmarking.md#desktop-responsiveness)
-for paths changed by pixel alignment. Attribute each miss to a specific
+server, [handoff](../desktop-handoff-qualification.md), render and pixel
+qualification. Attribute each miss to a specific
 owner and distinguish an unready buffer from delayed CPU service. Identify
 missing transitions and run the applicable fixtures with an outstanding
 commit, pending buffer release and active input. Record which assertions

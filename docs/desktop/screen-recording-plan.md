@@ -154,7 +154,7 @@ mediates applications and grants each one only the node it was given.
   shell does not implement fall to the GTK backend.
 - **Ownership.** Keep portal authorization on its policy owner and stream
   callbacks on one PipeWire owner. Apply the
-  [desktop channel limits](desktop-concurrency-plan.md#phase-2--establish-bounded-handoffs-and-executor-rules)
+  [handoff rules](../architecture/nucleus-runtime-architecture.md#owners-and-handoffs)
   to outstanding copies, bytes, rights and retained results. The GPU owner
   reports copy completion and the display owner reports presentation.
   Correlate by output generation and submission. Preserve the distinct

@@ -106,13 +106,13 @@ verification below.
    the [Swift Vulkan checks](graphics/swift-vulkan-qualification.md)
    and [GPU Phase 1](graphics/nucleus-gpu-plan.md). Compare changes with the
    [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline).
-4. Phases 1 and 2 of [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md)
-   are complete for the current handoffs. Preserve the [baseline and boundary checks](desktop/desktop-handoff-qualification.md)
+4. Desktop concurrency is complete. Preserve the [handoff rules](architecture/nucleus-runtime-architecture.md#owners-and-handoffs),
+   the [baseline and boundary checks](desktop/desktop-handoff-qualification.md)
    and the [memory safety rules](architecture/nucleus-runtime-architecture.md#memory-safety-at-external-boundaries)
    when introducing owners.
 5. [Compositor client isolation](graphics/render-benchmarking.md#client-isolation-and-frame-timing)
    is complete. Preserve [bounded file jobs and Xwayland delivery](desktop/wayland/swift-wayland-architecture.md#limits-and-scheduling).
-6. Desktop concurrency Phase 3 is complete. Preserve the
+6. Competing work is scheduled fairly. Preserve the
    [service budgets](desktop/desktop-handoff-qualification.md#service-budgets)
    and remeasure as render ownership changes.
 7. The renderer and each display run on their own threads, and applications
@@ -134,7 +134,7 @@ verification below.
    Preserve the [device rules](architecture/nucleus-runtime-architecture.md#devices-and-seats)
    and keep the [physical cases](desktop/compositor/compositor-hardware-qualification.md#gpu-placement)
    open until hardware runs them.
-9. Desktop concurrency Phase 5 is complete. The display arbitrates the
+9. The display arbitrates the
    cursor plane and commits frames once their fences signal, so the
    pointer moves while the renderer, the GPU or the desktop stands still.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
@@ -150,10 +150,8 @@ verification below.
     windows straight into the buffers they present. Phases 11 and 12 use
     hardware planes and meet deadlines, and Phase 13 keeps one input sample
     per frame.
-11. Desktop concurrency Phase 6 is complete. Preserve its
-    [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
-    Complete Phase 7, which qualifies [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness)
-    with planes, capture and recovery together.
+11. Shutdown, revocation, the lock and device loss hold in combination.
+    Preserve the [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
 12. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 5.
     Complete painted layers, Xwayland, cursors, capture and view alignment.
     Phase 9 also qualifies the shared controls.

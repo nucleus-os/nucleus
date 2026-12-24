@@ -8,7 +8,7 @@ The [engineering sequence](../../README.md#active-execution-plans) owns prioriti
 
 | Area | Trigger and comparison |
 | --- | --- |
-| CPU scheduling | Follow [desktop scheduling](../../desktop/desktop-concurrency-plan.md). Attribute missed deadlines to runnable delay before comparing ordinary scheduling with placement, PREEMPT_RT or sched_ext. Include unrelated application progress, power and recovery. |
+| CPU scheduling | Follow [service budgets](../../desktop/desktop-handoff-qualification.md#service-budgets). Attribute missed deadlines to runnable delay before comparing ordinary scheduling with placement, PREEMPT_RT or sched_ext. Include unrelated application progress, power and recovery. |
 | DRM plane color | The [output color contract](../../architecture/nucleus-runtime-architecture.md#output-color) already covers this path. Reopen for a newly supported pipeline shape or a measured parity failure. |
 | Async page flips | Require a workload that accepts tearing, explicit user policy, correct release and measured end-to-end improvement over the supported presentation paths. |
 | Wayland I/O | Keep the Swift server’s bounded nonblocking recvmsg loop. Compare multishot receives and registered buffers only if socket work dominates the [server workload](../../graphics/render-benchmarking.md#wayland-protocol-measurements). Verify stream and descriptor order, cancellation, resource bounds and fairness on equivalent traffic. |

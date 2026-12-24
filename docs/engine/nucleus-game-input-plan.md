@@ -74,7 +74,7 @@ user qualifies an Xbox controller and a DualSense on both hosts.
   Nucleus compositor already implements. On macOS the host detaches the
   cursor with `CGAssociateMouseAndMouseCursorPosition` and reads `NSEvent`'s
   deltas.
-- **Ordering.** Follow the [seat input rules](../desktop/desktop-concurrency-plan.md#phase-4--bound-input-acquisition-without-splitting-seat-policy).
+- **Ordering.** Follow the [seat input rules](../desktop/desktop-handoff-qualification.md#input-acquisition).
   Publish the accumulated movement with a lock generation and sample
   sequence as one consistent snapshot. Each reader keeps its own previous
   sample. Reset its baseline on a new generation, including after focus

@@ -2343,7 +2343,7 @@ a stall or incorrect capture. Profile-only loaded p99 was 0.290 and
 none idle. In the last loaded pair of the second replay the reactor
 reported 2.192 ms to resume the actor, an empty 0.36 µs completion drain,
 a 0.644 ms render turn and 2.768 ms lead. Retain this case for
-[desktop scheduling](../desktop/desktop-concurrency-plan.md#phase-3--schedule-competing-work).
+[desktop scheduling](../desktop/desktop-handoff-qualification.md#service-budgets).
 There is no zero-miss guarantee for the executor. These measurements
 cover virtual KMS and do not establish physical display latency.
 
@@ -2829,7 +2829,7 @@ reference, which ran without event recording.
 
 ## Desktop responsiveness
 
-Use this procedure for [desktop concurrency](../desktop/desktop-concurrency-plan.md)
+Use this procedure for changes to the desktop's [owners and handoffs](../architecture/nucleus-runtime-architecture.md#owners-and-handoffs)
 and the [rendering pipeline](rendering-pipeline-plan.md).
 It defines qualification work. The existing Wayland measurements above
 remain the protocol and session references. Their key-to-client interval

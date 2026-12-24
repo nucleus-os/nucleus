@@ -1110,7 +1110,7 @@ A cursor-only flip holds the display for a refresh, so while the pointer
 moves the client's frame intervals stray from the ones it drew at, by 2.7 ms
 p50 and 5.7 ms p95 at a steady 14 ms. Folding moves into frames the desktop
 expected changed none of this, which settled the
-[policy](../desktop-concurrency-plan.md#phase-5--keep-the-cursor-responsive-during-rendering).
+[policy](../../architecture/nucleus-runtime-architecture.md#cursor-topology-and-publication).
 The client's frames were composed, so motion over a directly scanned out
 game is unmeasured.
 

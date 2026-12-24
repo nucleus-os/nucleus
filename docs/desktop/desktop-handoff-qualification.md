@@ -346,6 +346,10 @@ Open evidence:
 - A virtual display asked for its own output while a locked compositor
   starts can stop answering such requests. The supervision test reads the
   composition until the replacement is up. The cause is not established.
+- Responsiveness of the whole desktop under combined CPU and GPU contention
+  is unmeasured, by decision. Run the [responsiveness procedure](../graphics/render-benchmarking.md#desktop-responsiveness)
+  if a trace or a report shows input, the cursor or a healthy client held up
+  by unrelated load.
 
 ## Virtual KMS measurements
 

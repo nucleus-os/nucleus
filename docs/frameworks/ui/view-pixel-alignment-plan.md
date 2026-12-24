@@ -1,6 +1,6 @@
 # View pixel alignment plan
 
-Status: active. Resume at Phase 5 after Phase 7 of [desktop concurrency](../../desktop/desktop-concurrency-plan.md).
+Status: active. Phases 1 through 4 are complete. Phase 5 is next.
 
 ## Invariant
 

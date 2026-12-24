@@ -34,7 +34,7 @@ clock, whatever the UI, another display or the GPU is doing.
 
 No owner waits synchronously for another. Every use of a resource has one
 completion authority and ends exactly once. Preserve the
-[handoff rules](../desktop/desktop-concurrency-plan.md#phase-2--establish-bounded-handoffs-and-executor-rules),
+[handoff rules](../architecture/nucleus-runtime-architecture.md#owners-and-handoffs),
 [presentation clocks](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
 and [structural lifetimes](../architecture/nucleus-runtime-architecture.md#resource-lifetime)
 throughout. More CPU concurrency never justifies extra GPU submissions
@@ -844,8 +844,8 @@ application is stopped. No path was added, so none was removed.
 Reopen it if a trace shows preparation starting later than a tenth of a
 refresh after the request, as many busy displays on one GPU could cause.
 
-[Desktop concurrency Phase 6](../desktop/desktop-concurrency-plan.md#phase-6--prove-cancellation-revocation-and-shutdown)
-follows, and qualifies the combined policy under failure and contention.
+The [combined lifecycle checks](../desktop/desktop-handoff-qualification.md#combined-lifecycle)
+qualify the combined policy under failure.
 
 ## Phase 14 — Carry the results into applications
 

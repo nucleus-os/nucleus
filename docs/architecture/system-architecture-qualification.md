@@ -1178,7 +1178,7 @@ Track the remaining shared state through its owning contract.
   cancellation, descriptor close and shutdown from the client. Queue
   limits for service subscriptions, resource caches, callbacks and pending
   native work still need pressure measurements in the
-  [concurrency inventory](../desktop/desktop-concurrency-plan.md#phase-1--map-ownership-and-establish-the-baseline).
+  [route inventory](../desktop/desktop-handoff-qualification.md#current-routes-and-waits).
   Preserve the current executors until those measurements exist.
 
 ### Native platforms and bindings

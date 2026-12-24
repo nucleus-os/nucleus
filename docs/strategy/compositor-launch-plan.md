@@ -41,7 +41,7 @@ behavior remain equivalent. Recheck every impacted result after a change.
 | Installable and recoverable | [Distribution qualification](../distribution/linux-package-distribution-and-update-plan.md) for the advertised package source, clean install, session selection, upgrade, failed update recovery, removal and return to a working session |
 | Suitable for daily work | Representative real applications, input and text entry, clipboard, accessibility, calls, sharing, fullscreen, suspend and resume on the advertised configurations |
 | Correct presentation | Physical display tests for advertised scaling, refresh, color, cursor and multi-output behavior, including hotplug and loss of an output |
-| Reliable under load | [Desktop concurrency](../desktop/desktop-concurrency-plan.md) and [memory safety](../desktop/desktop-handoff-qualification.md) records, client failure, bounded recovery, resource retirement and session teardown |
+| Reliable under load | [Handoff and memory safety](../desktop/desktop-handoff-qualification.md) records, client failure, bounded recovery, resource retirement and session teardown |
 | Preserves privacy | Lock and unlock, denied capture, permission revocation, stale completions, shell restart and review of diagnostic data |
 | Responsive and efficient | Matched workloads from [render benchmarking](../graphics/render-benchmarking.md) with frame timing, interaction latency, sustained load and power evidence for each claim |
 | Competitive advantage | [Comparison protocol](../desktop/desktop-competitive-benchmarking-plan.md) for each named configuration and workload, including regressions and uncertainty |
