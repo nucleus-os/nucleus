@@ -416,6 +416,8 @@ extension Desktop: OutputPresentationSink {
             Trace.plot("frame.views", UInt64(submission.contributions.count))
             if let timing = display?.clock.composing, timing.request == reply.request {
                 Trace.plot("frame.target", timing.targetNs)
+                Trace.plot("frame.armed_ns", timing.armedNs)
+                if let phase = timing.phaseNs { Trace.plot("frame.phase_ns", phase) }
                 Trace.plot("frame.scheduled", timing.scheduledNs)
                 Trace.plot("frame.latch", timing.latchNs)
                 if let scene = timing.sceneNs { Trace.plot("frame.scene", scene) }
@@ -471,16 +473,18 @@ extension Desktop: OutputPresentationSink {
             display.clock.setVariableRefresh(presentation.variableRefresh, nowNs: nowNs)
             timing = display.clock.presented(
                 request, atNs: presentation.presentationNs, readyNs: presentation.readyNs,
-                nowNs: nowNs)
+                nowNs: nowNs, receiptOnly: presentation.receiptOnly)
             frameDemand.didPresent(
-                display, presentationNs: presentation.presentationNs,
+                display,
+                presentationNs: presentation.receiptOnly ? nil : presentation.presentationNs,
                 timing: timing)
         }
         // Under variable refresh the mode's rate is the panel's fastest.
         let refreshNs = UInt32(truncatingIfNeeded: display?.clock.refreshNs ?? 16_666_666)
         wayland.notePresented(
             outputID, presentation.outputGeneration, presentation.submissionID,
-            presentation.presentationNs, refreshNs, presentation.sequence,
+            presentation.presentationNs, presentation.receiptOnly ? 0 : refreshNs,
+            presentation.sequence,
             refreshCount: presentation.refreshCount,
             variableRefresh: presentation.variableRefresh, hardwareFlip: presentation.hardwareFlip)
         if Trace.enabled {
@@ -489,6 +493,7 @@ extension Desktop: OutputPresentationSink {
             Trace.plot("frame.generation", presentation.outputGeneration)
             Trace.plot("frame.submission", presentation.submissionID)
             Trace.plot("frame.present", presentation.presentationNs)
+            Trace.plot("frame.receipt_only", UInt64(presentation.receiptOnly ? 1 : 0))
             if let ready = presentation.readyNs { Trace.plot("frame.ready", ready) }
             zone.end()
         }
@@ -508,8 +513,6 @@ extension Desktop: OutputPresentationSink {
         if let display = server.layout.display(id: outputID),
             display.clock.awaitsFlip(of: request)
         {
-            // The flip itself completed, but its timestamp was unusable: the
-            // grid keeps its phase and the frame composes again.
             display.clock.discarded(request, nowNs: backend.time.nowNs)
         }
         if Trace.enabled {

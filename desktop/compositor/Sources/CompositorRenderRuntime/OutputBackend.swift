@@ -130,6 +130,9 @@ package struct OutputPresentation: Sendable, Equatable {
     /// mode's fixed rate.
     package var variableRefresh: Bool
     package var hardwareFlip: Bool
+    /// Only the time of receipt is available. Retire the submission
+    /// without using this sample to phase the output.
+    package var receiptOnly: Bool
     /// When the frame was ready to flip: its commit, or the completion of
     /// its render if later. Nil when the backend cannot tell.
     package var readyNs: UInt64?
@@ -141,7 +144,7 @@ package struct OutputPresentation: Sendable, Equatable {
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
         presentationNs: UInt64, sequence: UInt64, refreshCount: UInt64?,
         variableRefresh: Bool, hardwareFlip: Bool,
-        readyNs: UInt64?, cursor: CursorPlace? = nil
+        readyNs: UInt64?, cursor: CursorPlace? = nil, receiptOnly: Bool = false
     ) {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
@@ -151,6 +154,7 @@ package struct OutputPresentation: Sendable, Equatable {
         self.refreshCount = refreshCount
         self.variableRefresh = variableRefresh
         self.hardwareFlip = hardwareFlip
+        self.receiptOnly = receiptOnly
         self.readyNs = readyNs
         self.cursor = cursor
     }

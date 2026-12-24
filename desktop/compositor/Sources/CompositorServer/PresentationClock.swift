@@ -38,6 +38,9 @@ package struct FrameTiming: Sendable, Equatable {
     package var requestedNs: UInt64?
     /// When the clock selected this target and the earliest permitted start.
     package var armedNs: UInt64
+    /// Anchor when the target was chosen. A later cursor event can change
+    /// the output phase before this frame reaches the display.
+    package var phaseNs: UInt64?
     package var earliestNs: UInt64
     /// Last eligible start for the preceding vblank, if the grid skipped it.
     package var previousCutoffNs: UInt64?
@@ -251,7 +254,7 @@ package struct PresentationClock: Sendable {
     package private(set) var armed:
         (
             targetNs: UInt64, tickNs: UInt64, armedNs: UInt64, earliestNs: UInt64,
-            previousCutoffNs: UInt64?
+            previousCutoffNs: UInt64?, phaseNs: UInt64?
         )?
     /// The frame being composed: its request, when it latched and what it
     /// aims at. Only a reply to that request settles it.
@@ -469,6 +472,7 @@ package struct PresentationClock: Sendable {
             earliestNs: frame.earliestNs,
             previousCutoffNs: frame.previousCutoffNs, targetNs: frame.targetNs,
             scheduledNs: frame.tickNs, latchNs: nowNs)
+        composing?.phaseNs = frame.phaseNs
         composingDemand = demand.isEmpty ? .timer : demand
         demand = []
         requestedNs = nil
@@ -608,7 +612,8 @@ package struct PresentationClock: Sendable {
     /// flip is not the one this clock awaits.
     @discardableResult
     package mutating func presented(
-        _ request: FrameRequestID, atNs presentationNs: UInt64, readyNs: UInt64?, nowNs: UInt64
+        _ request: FrameRequestID, atNs presentationNs: UInt64, readyNs: UInt64?, nowNs: UInt64,
+        receiptOnly: Bool = false
     ) -> FrameTiming? {
         guard let flying = flight, flying.timing.request == request else { return nil }
         let serial = flying.serial
@@ -625,8 +630,10 @@ package struct PresentationClock: Sendable {
         // frame), not a composition's.
         let phased = lastFlipNs != nil
         let startsBurst = followsIdle(timing.earliestNs)
-        if phased, presentationNs > targetNs &+ refreshNs / 2 { missedFrames &+= 1 }
-        lastFlipNs = presentationNs
+        if !receiptOnly {
+            if phased, presentationNs > targetNs &+ refreshNs / 2 { missedFrames &+= 1 }
+            lastFlipNs = presentationNs
+        }
         if phased, let readyNs, readyNs >= scheduledNs {
             // From the deadline, not the latch: a timer that wakes late
             // costs the frame as much as a slow render.
@@ -640,8 +647,8 @@ package struct PresentationClock: Sendable {
         return timing
     }
 
-    /// The frame committed for `request` flipped without a usable timestamp:
-    /// the grid keeps its phase, and the frame's content is composed again.
+    /// The backend abandoned the submission before it flipped. Preserve
+    /// the grid and compose its content again.
     package mutating func discarded(_ request: FrameRequestID, nowNs: UInt64) {
         guard flight?.timing.request == request else { return }
         flight = nil
@@ -723,6 +730,6 @@ package struct PresentationClock: Sendable {
         {
             cutoff = startForTarget(next.targetNs - refreshNs + 1) - 1
         }
-        armed = (next.targetNs, next.tickNs, nowNs, notBefore, cutoff)
+        armed = (next.targetNs, next.tickNs, nowNs, notBefore, cutoff, lastFlipNs)
     }
 }

@@ -73,7 +73,8 @@ extension RenderFrameTelemetry {
     /// Plot how the frame, offered to its display at `offeredNs`, reached the
     /// screen. A flip without a usable time plots nothing.
     func traceFlip(_ flip: ScanoutFlip, offeredNs: UInt64, cost: CompositionCost) {
-        guard Trace.enabled, let flippedNs = flip.time?.timestampNs else { return }
+        guard Trace.enabled, flip.time.isVblank else { return }
+        let flippedNs = flip.time.timestampNs
         let acceptedNs = flip.acceptedNs
         Trace.plot("swift.renderer.pageflip.output_id", outputID)
         Trace.plot("swift.renderer.pageflip.frame_serial", frameSerial)

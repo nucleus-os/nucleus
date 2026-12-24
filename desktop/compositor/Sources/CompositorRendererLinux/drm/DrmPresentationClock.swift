@@ -1,3 +1,4 @@
+import CompositorDrmC
 import Glibc
 
 /// Converts kernel DRM event timestamps to `CLOCK_MONOTONIC`, the one clock
@@ -58,32 +59,113 @@ struct DrmSequenceExtender: Sendable, Equatable {
     }
 }
 
+/// Only a matched commit reaches this state. A bad sample loses timing
+/// evidence, never the completion. Codes are consumed by frame-inspector.sql.
 struct DrmPresentationEventState: Sendable, Equatable {
+    enum Rejection: UInt64 {
+        case none, missing, conversion, beforeCommit, future, repeated, regressed
+    }
+
     private var retraces = DrmSequenceExtender()
     private var lastTimestampNs: UInt64?
     private var flips: UInt64 = 0
+    private(set) var rejection = Rejection.none
 
-    mutating func accept(
-        _ raw: DrmPageFlipEvent,
-        clock: DrmPresentationClock
-    ) -> ScanoutFlip.Time? {
-        guard let timestamp = clock.normalize(raw.timestampNs) else { return nil }
-        if let lastTimestampNs, timestamp < lastTimestampNs { return nil }
-        // A driver without a retrace counter sends zero on every flip.
-        // Leave the extender unseeded until a counter appears. After that
-        // a zero can be a genuine wrap through 2^32.
-        let refreshCount: UInt64?
-        if raw.sequence == 0 {
-            guard timestamp != lastTimestampNs else { return nil }
-            // A transient zero that cannot be a wrap leaves the last
-            // known counter intact. The flip still completed.
-            refreshCount = retraces.lastRaw == nil ? nil : retraces.extend(0)
+    mutating func complete(
+        _ raw: DrmPageFlipEvent, clock: DrmPresentationClock, acceptedNs: UInt64,
+        receivedNs: UInt64
+    ) -> ScanoutFlip.Time {
+        flips += 1
+        let normalized = clock.normalize(raw.timestampNs)
+        if raw.timestampNs == 0 {
+            rejection = .missing
+        } else if let timestamp = normalized {
+            if timestamp > receivedNs {
+                rejection = .future
+            } else if let lastTimestampNs, timestamp <= lastTimestampNs {
+                rejection = timestamp == lastTimestampNs ? .repeated : .regressed
+            } else if timestamp < acceptedNs {
+                rejection = .beforeCommit
+            } else {
+                rejection = .none
+            }
         } else {
-            guard let count = retraces.extend(raw.sequence) else { return nil }
-            refreshCount = count
+            rejection = .conversion
+        }
+        guard rejection == .none, let timestamp = normalized else {
+            lastTimestampNs = receivedNs
+            return .init(
+                timestampNs: receivedNs, sequence: flips, refreshCount: nil, isVblank: false)
         }
         lastTimestampNs = timestamp
-        flips += 1
-        return ScanoutFlip.Time(timestampNs: timestamp, sequence: flips, refreshCount: refreshCount)
+        // A repeated or backward count supplies no MSC. It cannot erase
+        // an independently usable event time. Zero can also be a real wrap.
+        let unknown = raw.sequence == 0 && retraces.lastRaw == nil
+        let count = unknown ? nil : retraces.extend(raw.sequence)
+        return .init(timestampNs: timestamp, sequence: flips, refreshCount: count)
+    }
+}
+
+/// Probe only on demand after the first modeset has taken effect. A query
+/// describes the CRTC now, never the identity of a completed flip.
+struct DrmRetraceProbe {
+    enum State: UInt64 {
+        case unknown, unsupported, inactive, stale, candidate, advancing, failed
+    }
+
+    struct Sample {
+        let active: Bool
+        let count: UInt64
+        let timestampNs: Int64
+    }
+
+    private(set) var state = State.unknown
+    private(set) var attempts = 0
+    private var previous: Sample?
+    private(set) var sample: Sample?
+    private(set) var error: Int32 = 0
+    private(set) var queriedNs: UInt64 = 0
+
+    var needsSample: Bool {
+        attempts < 3 && state != .unsupported && state != .advancing
+    }
+
+    mutating func probe(fd: Int32, crtc: UInt32) {
+        guard needsSample else { return }
+        var value = drm_crtc_get_sequence()
+        value.crtc_id = crtc
+        // The synchronous ioctl borrows the kernel ABI record for this call.
+        let result = unsafe nucleus_drm_get_sequence(fd, &value)
+        let code = result == 0 ? 0 : rendererErrno()
+        observe(
+            Sample(
+                active: value.active != 0, count: value.sequence, timestampNs: value.sequence_ns),
+            error: code, nowNs: rendererMonotonicNowNs())
+    }
+
+    mutating func observe(_ value: Sample, error: Int32, nowNs: UInt64) {
+        guard needsSample else { return }
+        attempts += 1
+        queriedNs = nowNs
+        self.error = error
+        sample = error == 0 ? value : nil
+        if error != 0 {
+            state = error == EOPNOTSUPP || error == ENOTTY ? .unsupported : .failed
+            previous = nil
+        } else if !value.active {
+            state = .inactive
+            previous = nil
+        } else if value.timestampNs <= 0 || UInt64(value.timestampNs) > nowNs {
+            state = .stale
+            previous = nil
+        } else {
+            if let previous {
+                let advanced = value.count > previous.count
+                state = advanced && value.timestampNs > previous.timestampNs ? .advancing : .stale
+            } else {
+                state = .candidate
+            }
+            previous = value
+        }
     }
 }

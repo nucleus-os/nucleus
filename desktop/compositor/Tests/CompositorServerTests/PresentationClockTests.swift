@@ -54,6 +54,37 @@ extension PresentationClock {
         return clock
     }
 
+    @Test func anArmedTargetKeepsItsOriginalAnchorAcrossACursorFlip() throws {
+        var clock = Self.clock()
+        clock.request(.surfaceDamage, nowNs: Self.flip + 2 * Self.refresh)
+        let target = try #require(clock.armed?.targetNs)
+        let tick = try #require(clock.nextTickNs)
+        clock.cursorPresented(atNs: Self.flip + Self.refresh)
+        let chosen = clock.tick(nowNs: tick)
+        #expect(chosen == target)
+        #expect(clock.composing?.phaseNs == Self.flip)
+        #expect(clock.lastFlipNs == Self.flip + Self.refresh)
+    }
+
+    @Test func receiptRetiresFlightWithoutPhasingOrCountingAMiss() throws {
+        var clock = Self.clock()
+        clock.request(.surfaceDamage, nowNs: Self.flip)
+        let tick = try #require(clock.nextTickNs)
+        _ = clock.tick(nowNs: tick)
+        _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+        let request = try #require(clock.flight?.timing.request)
+        #expect(clock.flight?.timing.phaseNs == Self.flip)
+        let receipt = tick + 4 * Self.refresh
+        clock.presented(
+            request, atNs: receipt, readyNs: tick + 100, nowNs: receipt, receiptOnly: true)
+        #expect(clock.flight == nil)
+        #expect(clock.lastFlipNs == Self.flip)
+        #expect(clock.missedFrames == 0)
+        #expect(clock.lastPresented?.request == request)
+        clock.request(.surfaceDamage, nowNs: receipt)
+        #expect(clock.nextTickNs != nil)
+    }
+
     @Test func postIdleDamageUsesOnlyTheSelectedRefreshInterval() throws {
         let period: UInt64 = 8_333_333
         var clock = PresentationClock(refreshNs: period)
