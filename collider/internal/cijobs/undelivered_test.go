@@ -11,8 +11,16 @@ import (
 // A ledger is the records of protected main: qualifications by release and
 // revision, and by run how each attempt left the releases.
 type ledger struct {
+	tested    map[string]*Candidate
 	qualified map[string]*Qualification
 	standings map[int64][]map[string]string
+}
+
+func (l ledger) Tested(revision string) (*Candidate, string, error) {
+	if c := l.tested[revision]; c != nil {
+		return c, "candidate-" + revision, nil
+	}
+	return nil, "", nil
 }
 
 func (l ledger) Qualified(release, revision string) (*Qualification, string, error) {

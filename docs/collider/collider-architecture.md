@@ -1019,7 +1019,10 @@ including the hits a run reused from earlier runs: the inventory records
 do so for every protected attempt and successful sweep. Follow each root to
 its products, layers, qualification results and attestation referrers.
 Protect publications in flight: an attempt's opened inventory names the
-keys it may still publish under. A missing or incomplete root inventory
+keys it may still publish under. Retain a protected push candidate and
+its closed inventory with all referenced products until qualification
+or the candidate's 14-day expiry. The longer 90-day retention of protected
+products still applies. A missing or incomplete root inventory
 stops deletion. The scheduled collector reports what it would delete
 before its first destructive run. Read the
 [inventory](collider-build-qualification.md#product-store-inventory)

@@ -24,7 +24,7 @@ import (
 // jobsCommand plans a hosted run: which jobs have work, and the key of every
 // task, which each job must derive alike.
 func jobsCommand() *cobra.Command {
-	var trustedRoot, stage string
+	var trustedRoot, stage, candidate string
 	var githubOutput bool
 	command := &cobra.Command{
 		Use:   "jobs",
@@ -122,8 +122,20 @@ func jobsCommand() *cobra.Command {
 			for name, record := range records {
 				proven[name] = record != ""
 			}
-			if decided.Reproduce, err = selection.Reproduce(catalog.Releases, proven); err != nil {
-				return err
+			releases := catalog.Releases
+			if candidate != "" {
+				selected, err := hosted.candidate(cmd.Context(), candidate, decided.Releases, records)
+				if err != nil {
+					return err
+				}
+				releases = slices.Sorted(maps.Keys(selected))
+				// Comparisons consume only the already tested products.
+				decided.Jobs = nil
+			}
+			if !githubOutput || candidate != "" || stage == product.Swept {
+				if decided.Reproduce, err = selection.Reproduce(releases, proven); err != nil {
+					return err
+				}
 			}
 			if decided.Sweep, err = selection.Sweep(); err != nil {
 				return err
@@ -133,9 +145,11 @@ func jobsCommand() *cobra.Command {
 					decided.Keys[result.Task] = result.Key
 				}
 			}
-			decided.Executions, err = selection.Executions(decided.Jobs, decided.Keys, stage == product.Opened)
-			if err != nil {
-				return err
+			if candidate == "" {
+				decided.Executions, err = selection.Executions(decided.Jobs, decided.Keys, stage == product.Opened)
+				if err != nil {
+					return err
+				}
 			}
 			decided.Jobs, decided.Reproduce, decided.Sweep = listed(decided.Jobs), listed(decided.Reproduce), listed(decided.Sweep)
 			decided.Fetches = selection.Fetches(decided.Releases)
@@ -178,7 +192,9 @@ func jobsCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&githubOutput, "github-output", false, "Also write the plan as this step's outputs")
+	flags.StringVar(&candidate, "qualify", "", "Select only missing comparisons for this signed candidate digest on protected main")
 	flags.StringVar(&stage, "inventory", "", "Record the plan in the product store as the attempt's inventory at this stage, opened or swept, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN")
+	command.MarkFlagsMutuallyExclusive("qualify", "inventory")
 	return command
 }
 

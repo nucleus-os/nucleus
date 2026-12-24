@@ -5,7 +5,7 @@ description: Release a version of the Nucleus SDK, publish a preview of a pull r
 
 # Release the SDK
 
-A push to `main` qualifies the SDK and publishes nothing. A release is
+A push to `main` tests the SDK and publishes no version. A release is
 public and permanent: a version never moves and is never deleted. Start one
 only when the user asks for it. When they ask what is unreleased, stop after
 the first section.
@@ -28,9 +28,17 @@ temporary path.
    `failed` first. For one that is `untested`, no machine was there: rerun the
    run's failed jobs, or offer to leave that platform out. A
    Markdown-only push has no run, so the revision before it is right.
-3. At a checkout of that revision, `collider ci assemble FILE` joins its
+3. A `tested` platform awaits qualification. Report the waiting revision
+   and outstanding comparisons for a read-only inquiry. For a requested
+   release, verify the waiting revision is current main and select its
+   exact `waiting.candidate` digest with
+   `gh workflow run ci.yml --ref main -f candidate=DIGEST`. Watch that
+   run, retry missing runners and investigate any mismatches. An expired
+   or replaced candidate requires fresh push evidence. Check
+   `collider ci undelivered` again and require the requested revision.
+4. At a checkout of that revision, `collider ci assemble FILE` joins its
    packages.
-4. `collider ci changes FILE` lists what the release breaks and its commits
+5. `collider ci changes FILE` lists what the release breaks and its commits
    since the last version. Before 0.1 the next version is `0.0.P+1`,
    whatever it breaks. From 0.1 on any break makes it `0.N+1.0`, and none
    makes it `0.N.P+1`. Nobody chooses the number.
@@ -50,7 +58,7 @@ gh run watch RUN --exit-status
 The run joins the qualified packages, resolves the result, then publishes
 one version, reads it back and tags the revision `sdk-VERSION`. It needs
 only Linux machines: CI already built and ran an application against each
-platform's package on the push that qualified it.
+platform's package on the tested push.
 
 Leaving a platform out is the user's decision. It is only for one that no
 machine was there to test, never for one that failed:

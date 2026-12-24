@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 )
 
 // Records reads what protected main recorded about releases.
 type Records interface {
+	// Tested reads the signed push evidence. It cannot supply a package.
+	Tested(revision string) (*Candidate, string, error)
 	// Qualified returns a release's qualification at a revision with the
 	// digest of the manifest that holds it, and none when the store holds
 	// no such record.
@@ -54,7 +57,9 @@ type Undelivered struct {
 
 // Waiting is a revision that lacks some platforms' qualifications.
 type Waiting struct {
-	Revision string `json:"revision"`
+	Revision    string              `json:"revision"`
+	Candidate   string              `json:"candidate,omitempty"`
+	Outstanding map[string][]string `json:"outstanding,omitempty"`
 	// Lacks says how each platform stands there: untested, failed, held, or
 	// unrecorded.
 	Lacks map[string]string `json:"lacks"`
@@ -80,6 +85,7 @@ func NextDelivery(records Records, revisions []string, carried, left []Member, l
 	for _, revision := range revisions {
 		var packages []Package
 		var lacking []Member
+		var candidate string
 		attempts := map[int64]int{}
 		for _, member := range carried {
 			qualification, record, err := records.Qualified(member.Release, revision)
@@ -90,6 +96,13 @@ func NextDelivery(records Records, revisions []string, carried, left []Member, l
 				lacking = append(lacking, member)
 				continue
 			}
+			if len(packages) != 0 && qualification.Candidate != candidate {
+				return nil, fmt.Errorf("mixed candidate evidence at %s", revision)
+			}
+			candidate = qualification.Candidate
+			if candidate != "" && len(qualification.Outstanding()) != 0 {
+				return nil, fmt.Errorf("incomplete reproduction of %s", member.Release)
+			}
 			found := Package{Platform: member.Title, Release: member.Release, Digest: qualification.Package(), Key: qualification.PackageKey(), Qualification: record}
 			if found.Digest == "" {
 				return nil, fmt.Errorf("the qualification of %s names no package", member.Release)
@@ -98,13 +111,31 @@ func NextDelivery(records Records, revisions []string, carried, left []Member, l
 			gates := qualification.Attempt
 			attempts[gates.Run] = max(attempts[gates.Run], gates.Attempt)
 		}
-		if len(packages) == 0 {
-			continue
-		}
 		if len(lacking) > 0 {
 			if next.Waiting == nil {
-				next.Waiting = &Waiting{Revision: revision, Lacks: map[string]string{}}
+				tested, digest, err := records.Tested(revision)
+				if err != nil {
+					return nil, err
+				}
+				if len(packages) == 0 && tested == nil {
+					continue
+				}
+				next.Waiting = &Waiting{Revision: revision, Lacks: map[string]string{}, Candidate: digest, Outstanding: map[string][]string{}}
 				for _, member := range lacking {
+					if tested != nil {
+						for _, v := range tested.Verdicts {
+							if v.Release == member.Release {
+								next.Waiting.Lacks[member.Title] = v.Standing
+								if v.Standing == StandingTested && v.Qualification != nil {
+									if !time.Now().Before(tested.Expires) {
+										next.Waiting.Lacks[member.Title] = "expired"
+									}
+									next.Waiting.Outstanding[member.Title] = v.Qualification.Outstanding()
+								}
+							}
+						}
+						continue
+					}
 					standing, err := standingOf(records, member.Release, attempts)
 					if err != nil {
 						return nil, err

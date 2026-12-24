@@ -179,6 +179,7 @@ Flags:
 
 - `--github-output`: Also write the plan as this step's outputs
 - `--inventory` `<string>`: Record the plan in the product store as the attempt's inventory at this stage, opened or swept, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
+- `--qualify` `<string>`: Select only missing comparisons for this signed candidate digest on protected main
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci preview`
@@ -235,9 +236,7 @@ Flags:
 
 ## `collider ci verdict`
 
-Read how the attempt's jobs ended, plan every hosted task again, and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives, and every input must have its reproduction record. Print each verdict with its evidence or each requirement that lacks it. A release that lacks only what jobs without a machine would have shown is untested, and any other that does not qualify has failed.
-
-With --record, protected main records each qualification in the product store by release and revision, where the first record of a release at a revision stands, and the attempt's closed inventory.
+Read how the attempt's jobs ended, plan every hosted task again, and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives. With --record, a protected push signs the tested candidate and its closed inventory. With --qualify, a protected dispatch requires the original gates, exact products and every independent reproduction before recording qualification. A missing machine leaves its work untested.
 
 With --results, the attempt publishes nothing, as a pull request's: the results its jobs kept stand for products the store lacks, nothing is repeated, and a release that meets the rest has passed, which qualifies nothing.
 
@@ -247,7 +246,8 @@ Usage: `collider ci verdict [flags]`
 
 Flags:
 
-- `--record`: Record each qualification and the attempt's closed inventory in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
+- `--qualify` `<string>`: Close qualification for this signed candidate digest on protected main
+- `--record`: Record the protected push's tested candidate and closed inventory
 - `--results` `<string>`: Judge an attempt that publishes nothing by the results its jobs kept in this directory
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 

@@ -112,6 +112,9 @@ func undeliveredCommand() *cobra.Command {
 				return err
 			}
 			due := next.Revision != "" && next.Version == nil
+			if due && next.Waiting != nil && next.Waiting.Candidate != "" {
+				return fmt.Errorf("qualify the newer candidate %s at %s before delivery", next.Waiting.Candidate, next.Waiting.Revision)
+			}
 			return stepOutputs(map[string]string{"revision": next.Revision, "due": strconv.FormatBool(due)})
 		},
 	}

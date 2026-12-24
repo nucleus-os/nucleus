@@ -25,6 +25,20 @@ func TestAQualificationCoversExactlyItsReleaseAndRevision(t *testing.T) {
 	revision, later := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	evidence := []byte(`{"release":"sdk.package.linux"}`)
 
+	tested, err := MarkCandidate(ctx, store, revision, evidence, n.tagged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, got, ok, err := candidate(ctx, store, revision, n.accepts); err != nil || !ok || got.Digest != tested.Digest || string(data) != string(evidence) {
+		t.Fatalf("candidate %s: %v, %v", got.Digest, ok, err)
+	}
+	if _, _, ok, err := candidate(ctx, store, later, n.accepts); err != nil || ok {
+		t.Fatalf("candidate followed another revision: %v, %v", ok, err)
+	}
+	if err := store.Tag(ctx, tested, "qualified-sdk.package.linux-"+revision); err != nil {
+		t.Fatal(err)
+	}
+
 	if _, _, found, err := Qualified(ctx, store, "sdk.package.linux", revision, n.accepts); err != nil || found {
 		t.Fatalf("an empty store qualifies a release: %t, %v", found, err)
 	}

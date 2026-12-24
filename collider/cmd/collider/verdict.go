@@ -27,6 +27,7 @@ import (
 type judged struct {
 	cijobs.Outcome
 	Verdicts  []cijobs.Verdict `json:"verdicts"`
+	Candidate string           `json:"candidate,omitempty"`
 	Inventory string           `json:"inventory,omitempty"`
 	Measure   *cijobs.Measure  `json:"measure,omitempty"`
 }
@@ -49,7 +50,7 @@ func (decided judged) failure() error {
 // verdictCommand judges an attempt: its jobs, and each release against what
 // they showed.
 func verdictCommand() *cobra.Command {
-	var trustedRoot, results string
+	var trustedRoot, results, candidate string
 	var record bool
 	command := &cobra.Command{
 		Use:   "verdict",
@@ -58,13 +59,10 @@ func verdictCommand() *cobra.Command {
 			"judge each release against the closed list of what it requires: the gates " +
 			"that check the revision must have succeeded in this attempt, every " +
 			"required task must have a product in the protected store under the key " +
-			"this revision derives, and every input must have its reproduction record. " +
-			"Print each verdict with its evidence or each requirement that lacks it. A " +
-			"release that lacks only what jobs without a machine would have shown is " +
-			"untested, and any other that does not qualify has failed.\n\n" +
-			"With --record, protected main records each qualification in the product " +
-			"store by release and revision, where the first record of a release at a " +
-			"revision stands, and the attempt's closed inventory.\n\n" +
+			"this revision derives. With --record, a protected push signs the tested " +
+			"candidate and its closed inventory. With --qualify, a protected dispatch " +
+			"requires the original gates, exact products and every independent reproduction " +
+			"before recording qualification. A missing machine leaves its work untested.\n\n" +
 			"With --results, the attempt publishes nothing, as a pull request's: the " +
 			"results its jobs kept stand for products the store lacks, nothing is " +
 			"repeated, and a release that meets the rest has passed, which qualifies " +
@@ -77,13 +75,18 @@ func verdictCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if record {
+				if err := verificationIdentity("push"); err != nil {
+					return err
+				}
+			}
 			var built map[string]cijobs.Evidence
 			if results != "" {
 				if built, err = readResults(results); err != nil {
 					return err
 				}
 			}
-			judged, err := judge(cmd.Context(), cmd.ErrOrStderr(), trustedRoot, attempt, built)
+			judged, err := judge(cmd.Context(), cmd.ErrOrStderr(), trustedRoot, attempt, built, candidate)
 			if err != nil {
 				return err
 			}
@@ -100,7 +103,7 @@ func verdictCommand() *cobra.Command {
 				return errors.Join(printJSON(cmd, decided), decided.failure())
 			}
 			var recorder *recorder
-			if record {
+			if record || candidate != "" {
 				if recorder, err = newRecorder(hosted.options.Verifier, product.NewSigner); err != nil {
 					return err
 				}
@@ -108,7 +111,7 @@ func verdictCommand() *cobra.Command {
 			recorded := map[string]string{}
 			for index := range decided.Verdicts {
 				verdict := &decided.Verdicts[index]
-				if verdict.Qualification == nil || recorder == nil {
+				if verdict.Standing != cijobs.StandingQualified || candidate == "" || recorder == nil {
 					continue
 				}
 				// A rerun judges every release again, and what a publication
@@ -143,11 +146,20 @@ func verdictCommand() *cobra.Command {
 					return err
 				}
 				decided.Inventory = descriptor.Digest.String()
+				if record {
+					decided.Candidate, err = recorder.candidate(cmd.Context(), decided)
+					if err != nil {
+						return err
+					}
+				}
 			}
 			if err := summarize(cmd.ErrOrStderr(), func(w io.Writer) {
 				cijobs.ReportVerdicts(w, attempt.revision, decided.Verdicts)
 				decided.Report(w)
 				inventory.Report(w)
+				if decided.Candidate != "" {
+					fmt.Fprintf(w, "\nTested candidate `%s` at `%s`.\n", decided.Candidate, attempt.revision)
+				}
 			}); err != nil {
 				return err
 			}
@@ -156,9 +168,10 @@ func verdictCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	flags.BoolVar(&record, "record", false, "Record each qualification and the attempt's closed inventory in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN")
+	flags.BoolVar(&record, "record", false, "Record the protected push's tested candidate and closed inventory")
+	flags.StringVar(&candidate, "qualify", "", "Close qualification for this signed candidate digest on protected main")
 	flags.StringVar(&results, "results", "", "Judge an attempt that publishes nothing by the results its jobs kept in this directory")
-	command.MarkFlagsMutuallyExclusive("record", "results")
+	command.MarkFlagsMutuallyExclusive("record", "results", "qualify")
 	return command
 }
 
@@ -200,7 +213,7 @@ type judgement struct {
 
 // judge reads the attempt's jobs and then plans against the store, so every
 // job read as ended had published its products before the plan looked.
-func judge(ctx context.Context, log io.Writer, trustedRoot string, attempt hostedAttempt, built map[string]cijobs.Evidence) (*judgement, error) {
+func judge(ctx context.Context, log io.Writer, trustedRoot string, attempt hostedAttempt, built map[string]cijobs.Evidence, candidate string) (*judgement, error) {
 	jobs, err := cirun.Conclusions(ctx, cirun.ReadClient(secrets.coverage), attempt.run, attempt.attempt)
 	if err != nil {
 		return nil, err
@@ -212,13 +225,13 @@ func judge(ctx context.Context, log io.Writer, trustedRoot string, attempt hoste
 	judged := &judgement{hosted: hosted, jobs: jobs, built: built}
 	judged.decided.Outcome = cijobs.Conclude(jobs)
 	judged.decided.Revision, judged.decided.Run, judged.decided.Attempt = attempt.revision, attempt.run, attempt.attempt
-	if err := judged.decide(ctx, attempt); err != nil {
+	if err := judged.decide(ctx, attempt, candidate); err != nil {
 		return nil, errors.Join(err, hosted.session.Close())
 	}
 	return judged, nil
 }
 
-func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt) error {
+func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt, candidate string) error {
 	hosted := judged.hosted
 	releases, err := hosted.selection.Releases(catalog.Releases)
 	if err != nil {
@@ -240,27 +253,20 @@ func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt) erro
 	if judged.records, err = hosted.reproductions(ctx, inputs); err != nil {
 		return err
 	}
-	keys := map[string]string{}
-	for _, result := range hosted.results {
-		if !result.Local {
-			keys[result.Task] = result.Key
-		}
-	}
+	stored := hosted.evidence(judged.records)
 	evidence := func(name string) (cijobs.Evidence, bool) {
-		verified, found := hosted.session.Stored(name)
-		if !found || keys[name] == "" {
-			built, found := judged.built[name]
-			return built, found
+		if item, ok := stored(name); ok {
+			return item, true
 		}
-		found = verified.TaskKey == keys[name]
-		outputs := make(map[string]string, len(verified.Outputs))
-		for slot, output := range verified.Outputs {
-			outputs[slot] = output.Digest.String()
+		item, ok := judged.built[name]
+		return item, ok
+	}
+	var tested map[string]cijobs.Qualification
+	if candidate != "" {
+		tested, err = hosted.candidate(ctx, candidate, releases, judged.records)
+		if err != nil {
+			return err
 		}
-		return cijobs.Evidence{
-			Task: name, Key: keys[name], Product: verified.Manifest.Digest.String(),
-			Outputs: outputs, Reproduction: judged.records[name],
-		}, found
 	}
 	proven := make(map[string]bool, len(judged.records))
 	for name, record := range judged.records {
@@ -271,11 +277,24 @@ func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt) erro
 		return err
 	}
 	work.Unpublished = judged.built != nil
+	work.Testing = !work.Unpublished && candidate == ""
 	for _, release := range releases {
-		verdict := cijobs.Qualify(release, evidence, judged.jobs, work)
+		jobs := judged.jobs
+		if tested != nil {
+			original, selected := tested[release.Name]
+			if !selected {
+				continue
+			}
+			jobs = slices.Concat(original.Attempt.Jobs, jobs)
+		}
+		verdict := cijobs.Qualify(release, evidence, jobs, work)
 		if verdict.Qualification != nil {
 			verdict.Qualification.Revision = attempt.revision
 			verdict.Qualification.Attempt.Run, verdict.Qualification.Attempt.Attempt = attempt.run, attempt.attempt
+			if tested != nil {
+				verdict.Qualification.Attempt = tested[release.Name].Attempt
+				verdict.Qualification.Candidate = candidate
+			}
 		}
 		judged.decided.Verdicts = append(judged.decided.Verdicts, verdict)
 	}

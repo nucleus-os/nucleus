@@ -252,6 +252,11 @@ naming it as left out.
   recorded the first: delete `nucleus-sdk-*.json` from its
   `security/fingerprints` directory and resolve again. This is no
   procedure: a version still never moves.
+- Protected pushes sign tested candidates. Explicit
+  [qualification](../collider/ci-architecture.md#release-qualification)
+  verifies the selected digest against the original gates and stored
+  products and obtains missing independent comparisons. A tested
+  candidate permits assembly rehearsal and cannot authorize delivery.
 - Only a delivery publishes, and only the newest revision of `main` that
   qualified every platform the version carries. Deliveries take turns and no push cancels one, so a version
   never goes back to an earlier tree. Dispatch the delivery workflow again

@@ -32,9 +32,12 @@ type Evidence struct {
 // digest. Attempt is what only this revision can show: the jobs that
 // checked the revision itself, in the attempt that recorded them.
 type Qualification struct {
-	Release  string   `json:"release"`
-	Targets  []string `json:"targets"`
-	Revision string   `json:"revision"`
+	// Candidate pins the tested push completed by explicit qualification.
+	// Historical qualifications carry their original evidence directly.
+	Candidate string   `json:"candidate,omitempty"`
+	Release   string   `json:"release"`
+	Targets   []string `json:"targets"`
+	Revision  string   `json:"revision"`
 	// Inputs are the release and what it reads, each reproduced, in catalog
 	// order, and Checks the other tasks it requires.
 	Inputs  []Evidence `json:"inputs"`
@@ -53,6 +56,8 @@ type Gates struct {
 const (
 	// StandingQualified: it met every requirement.
 	StandingQualified = "qualified"
+	// StandingTested records a protected build pending explicit qualification.
+	StandingTested = "tested"
 	// StandingFailed: a job that ran left a requirement without evidence.
 	StandingFailed = "failed"
 	// StandingUntested: everything it lacks was the work of jobs no machine
@@ -139,7 +144,7 @@ func Qualify(release Release, stored func(task string) (Evidence, bool), jobs []
 		switch {
 		case !found || evidence.Key == "" || evidence.Product == "" && !work.Unpublished:
 			lacks(untried(name), "%s has no product under the key this revision derives", name)
-		case input && evidence.Reproduction == "" && !work.Unpublished:
+		case input && evidence.Reproduction == "" && !work.Unpublished && !work.Testing:
 			lacks(unstarted(work.repeats[name]), "%s has no record of its reproduction", name)
 		case input:
 			qualification.Inputs = append(qualification.Inputs, evidence)
@@ -152,6 +157,8 @@ func Qualify(release Release, stored func(task string) (Evidence, bool), jobs []
 		verdict.Qualification = &qualification
 		if work.Unpublished {
 			verdict.Standing = StandingPassed
+		} else if work.Testing {
+			verdict.Standing = StandingTested
 		}
 	}
 	return verdict
@@ -181,6 +188,11 @@ func ReportVerdicts(w io.Writer, revision string, verdicts []Verdict) {
 	const shown = 8
 	for _, verdict := range verdicts {
 		targets := strings.Join(verdict.Targets, ", ")
+		if verdict.Standing == StandingTested {
+			fmt.Fprintf(w, "- **%s** (%s) tested, awaiting qualification. %d comparisons outstanding.\n",
+				verdict.Release, targets, len(verdict.Qualification.Outstanding()))
+			continue
+		}
 		if verdict.Standing == StandingPassed {
 			fmt.Fprintf(w, "- **%s** (%s): passed. %d checks, %d gates.\n", verdict.Release, targets,
 				len(verdict.Qualification.Inputs)+len(verdict.Qualification.Checks), len(verdict.Qualification.Attempt.Jobs))

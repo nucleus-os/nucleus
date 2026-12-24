@@ -117,7 +117,7 @@ publishes CLI releases.
 A Markdown-only change starts no run. Each branch or pull request has one
 concurrency group, and a new push cancels the run in flight.
 
-A run is protected when it is a push to `refs/heads/main` of
+Protected verification is a push or qualification dispatch on `refs/heads/main` of
 `nucleus-os/nucleus` running `ci.yml` from that ref. `plan` decides that
 once and every job that publishes or records asks it. Only a protected
 run's `plan`, product, reproduction and `verdict` jobs get a token that
@@ -194,12 +194,9 @@ the attempt number across failure records and the verdict. Keep each
 task's key, result, log and blocked dependents available if another task
 on the same runner fails.
 
-Move missing release comparisons to an explicit protected qualification
-of the tested revision once the
-[reproduction gate](ci-role-execution-plan.md#phase-2--decide-where-reproduction-belongs)
-passes. This trades a possible later mismatch and runner wait for fewer
-allocations on revisions that never ship. Until then every protected push
-still requests the independent comparisons.
+Request fresh comparisons only on explicit protected qualification.
+This trades a possible later mismatch and runner wait for fewer
+allocations on revisions that never ship. A sweep cannot qualify a build.
 
 Each role's work is a chain of jobs of its own: its Collider check, its
 product jobs and its reproduction. A job waits only for jobs of its own
@@ -250,37 +247,12 @@ the release for every platform once.
   a pull request. Each must derive the keys `plan` derived, so roles that
   disagree on a task's inputs fail at that task with both keys. A protected
   job publishes what it executes.
-- `reproduce-linux-x86_64` and `reproduce-macos-arm64` gate what protected
-  main releases. The catalog declares what is released: each platform's
-  package. `plan` names the roles
-  with something to repeat: what the run builds of what those
-  read, and what it reuses while the store holds no
-  [reproduction record](collider-architecture.md#product-store) of that
-  product. The plan names each role's share as the job's tasks, and the job
-  starts beside the role's product jobs, not after them: on the macOS role
-  the build and its repetition are the longest two steps of a release, and
-  in sequence they set the run's length. A fresh runner checks the revision
-  out a second time in another directory and executes those tasks there. A
-  task whose product the store already holds is compared at once. A task
-  whose product a job of the run is still building executes as soon as its
-  own inputs have been compared, waits for that job to publish the product,
-  and then requires every output digest to match it. The job therefore
-  trails each product by the time it takes to publish, not by the build.
-  It takes every other product from the store, publishes no product, and
-  records each match in the store, signed with the job's identity. It must
-  derive the keys `plan` derived, as a product job must. When the job that
-  builds a task fails, the repetition of that task stops with its reason;
-  when none publishes it within the job's wait, it stops saying so. A
-  product that carries the clock, the checkout's location or the order of
-  its build fails here, before a release contains it. A run that publishes
-  a product and stops before repeating it leaves no record, so a later run
-  repeats it even when every task is a hit. The job repeats the role's
-  whole share whatever becomes of the role's tests: a release whose check
-  fails is not published, and what was repeated of it stays recorded for
-  the run that passes. A role whose releases read only recorded products
-  has no reproduction job. A release that reads a task needing hardware,
-  a measurement among them, fails the plan: what ships follows its key
-  all the way down.
+- During qualification the Linux, macOS and Windows reproduction jobs
+  receive only the selected packages' inputs without a verified match.
+  On a fresh runner, each compares all outputs at a separate checkout
+  path, signs only matches and preserves differences. An interrupted
+  run leaves matches reusable by product digest and key. A warm selection
+  requests no reproduction runner. Hardware tasks cannot enter the graph.
 - `verdict` runs `collider ci verdict` once every job above has ended,
   however it ended, on protected main and on a pull request alike. It says
   how each job ended, a failure apart from a job no machine ever took, and
@@ -288,8 +260,8 @@ the release for every platform once.
   [closed requirements](#release-qualification). It fails when a job or a
   release failed, and a missing machine fails nothing. Its record is the
   `verdict` artifact and the job's summary. On protected main it also
-  records each release that qualified and has no record yet at this
-  revision, and the attempt's closed inventory. A pull request publishes
+  signs the push candidate or the dispatch's completed qualifications
+  and records the attempt's closed inventory. A pull request publishes
   nothing, so its product jobs keep their results as artifacts, and
   `verdict` reads those beside what the store already held.
 - `join` joins the packages of the platforms that passed and resolves the
@@ -310,8 +282,7 @@ about two minutes. Separate runners keep their compiler resource use independent
 The [build role placement plan](ci-build-role-placement-plan.md) tracks
 portable work and measures how Mac provisioning affects independent jobs.
 The [role execution plan](ci-role-execution-plan.md) evaluates one build
-runner per OS and a separate candidate qualification step. The current
-push still requires independent reproduction for release qualification.
+runner per OS. Candidate qualification runs separately.
 
 Assemble the development runtime in the job building its framework
 trees. The runtime inherits the configuration's group. A runtime-only
@@ -336,8 +307,13 @@ modules that do the work.
 
 ### Delivery
 
-A push to `main` qualifies the SDK and releases nothing. Someone decides
-when what qualified becomes a version, and starts
+A push to `main` tests the SDK. Before delivery, take the candidate digest
+from `collider ci undelivered` and run
+`gh workflow run ci.yml --ref main -f candidate=DIGEST`. The dispatch
+requires the signed candidate at the main SHA resolved when it starts.
+A new push cannot cancel or retarget this run. A replacement candidate
+at the same revision requires a new selection. Wait for qualification,
+then review the qualified revision and changes before starting
 `.github/workflows/deliver.yml`:
 
 ```sh
@@ -561,14 +537,20 @@ which follows from its targets:
 - **Inputs** are the release and what it reads. Each needs a
   [reproduction record](collider-architecture.md#product-store).
 
-A release qualifies when every gate succeeded in this attempt, the store
+A release qualifies when every gate succeeded in the tested push, the store
 holds a product under this revision's key for every check, and it holds a
 reproduction record for every input. A failed or cancelled job
 leaves its tasks without products and blocks only the releases that require
 them. The verdict names every requirement that lacks evidence, and how the
 attempt leaves the release:
 
-- **qualified**: nothing is missing.
+- **tested** means the protected push passed the gates and all required
+  products verified. Its signed candidate identifies the closed inventory,
+  push attempt, targets, checks and input digests. Qualification expires
+  for an unqualified candidate after 14 days. Verify the revision again
+  to obtain fresh evidence.
+- **qualified** means the selected candidate also has a verified independent
+  comparison for every input. Historical qualifications remain valid.
 - **untested**: everything missing was the work of jobs no machine ever
   took, as when GitHub has none to give. GitHub calls such a job cancelled
   or failed. It has no runner and no steps, and it shows nothing against
@@ -580,8 +562,9 @@ attempt leaves the release:
   pull request's. Its products need no reproduction record there, and
   nothing records it, so it qualifies nothing.
 
-`verdict` judges every release once the attempt's checks, products and
-reproductions have ended. The first qualification of a release at a
+The qualification plan and final verdict both verify the selected digest,
+closed inventory, original gates and current signed products. Only
+reproduction records may advance between them. The first qualification of a release at a
 revision stands: a rerun's judgement records nothing over it, so what a
 publication names never moves under it.
 

@@ -1,8 +1,7 @@
 # CI role execution
 
-Status: active. Phase 1 has a baseline and role replay. Phase 2 moves
-fresh reproduction to explicit protected qualification. Keep the push
-gate until the replacement passes the failure and retention checks.
+Status: active. Phase 1 has a baseline and role replay. Phase 2 has
+separate tested and qualified records. Hosted validation is open.
 
 ## Goal
 
