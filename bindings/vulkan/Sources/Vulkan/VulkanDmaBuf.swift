@@ -165,9 +165,13 @@ package import VulkanC
             planes: planes, fd: fd)
     }
 
-    /// A memory type among `allowed` for the selected memory class: device-local, or
-    /// host-cached system memory, then any system memory. Falls back to the
-    /// first allowed.
+    /// A memory type among `allowed`: device-local unless `hostCached` asks for
+    /// system memory, then host-cached system memory, then any system memory.
+    /// Falls back to the first allowed.
+    ///
+    /// NVIDIA allows a buffer in system memory a type without properties too.
+    /// Through that one the GPU does not look into the CPU's caches, and reads
+    /// what the memory held before the CPU's last writes.
     package static func memoryTypeIndex(
         device: VulkanDeviceLifetime, allowed: UInt32, hostCached preferHost: Bool
     ) -> UInt32? {
@@ -185,14 +189,10 @@ package import VulkanC
         }
         let hostCached = VK_MEMORY_PROPERTY_HOST_CACHED_BIT.rawValue
         let preferred: [(VkMemoryPropertyFlags) -> Bool] =
-            switch preferHost {
-            case false: [{ $0 & deviceLocal != 0 }]
-            case true:
-                [
-                    { $0 & deviceLocal == 0 && $0 & hostCached != 0 },
-                    { $0 & deviceLocal == 0 },
-                ]
-            }
+            (preferHost ? [] : [{ $0 & deviceLocal != 0 }]) + [
+                { $0 & deviceLocal == 0 && $0 & hostCached != 0 },
+                { $0 & deviceLocal == 0 },
+            ]
         let index =
             preferred.lazy.compactMap { matches in
                 allowedIndices.first { matches(types[$0].propertyFlags) }

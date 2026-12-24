@@ -414,15 +414,13 @@ func importDmaBufImage(
             logDmaBufImportFailure(descriptor, "no-compatible-memory-type")
             return nil
         }
-        // A frame copied for another device lands in system memory that device
-        // reads. Import it as host-cached system memory, as it was allocated:
-        // in the first type allowed, a copy's writes were not yet visible to
-        // the CPU when its fence signaled.
+        // As the buffer was allocated: a frame copied for another device lies
+        // in the system memory that device reads, and a client's buffer lies
+        // in either kind.
         let memoryTypeIndex =
-            descriptor.use == .copyDestination
-            ? VulkanDmaBuf.memoryTypeIndex(device: owner, allowed: typeBits, hostCached: true)
-                ?? UInt32(typeBits.trailingZeroBitCount)
-            : UInt32(typeBits.trailingZeroBitCount)
+            VulkanDmaBuf.memoryTypeIndex(
+                device: owner, allowed: typeBits, hostCached: descriptor.use == .copyDestination)
+            ?? UInt32(typeBits.trailingZeroBitCount)
 
         var dedicated = unsafe VkMemoryDedicatedAllocateInfo()
         // Memory of one plane among several is dedicated to no image.
