@@ -7,11 +7,14 @@ import UITestSupport
     init() { installTestTextBackend() }
 
     private final class Probe: View {
+        var updates = 0
         var measurements = 0
         var placements = 0
         var onMeasure: (() -> Void)?
         var onArrange: (() -> Void)?
         var desired = Size(width: 16, height: 12)
+
+        override func updateProperties() { updates += 1 }
 
         override func measure(_ constraints: LayoutConstraints) -> Size {
             measurements += 1
@@ -522,6 +525,7 @@ import UITestSupport
         #expect(row.arrangedSubviews.map(\.id) == [a.id, b.id, c.id])
         #expect(b.frame.origin.x == 22 && c.frame.origin.x == 38)
         #expect(a.placements == 2 && b.placements == 1 && c.placements == 1)
+        #expect(a.updates == 1 && b.updates == 1 && c.updates == 1)
         #expect(!row.needsLayout && !a.needsIntrinsicContentSizeUpdate)
         #expect(!LayoutScheduler.hasPendingWork(roots: [row]))
     }

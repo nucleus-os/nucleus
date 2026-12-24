@@ -26,8 +26,15 @@ public enum LayoutScheduler {
         for root in roots {
             root.updateSubtreeProperties()
         }
-        for root in roots {
-            root.layoutIfNeeded()
+        for root in roots where !root.uiContext.deferringLayoutChanges {
+            repeat {
+                root.layoutIfNeeded()
+                // Measurement and delivery can insert views after the first
+                // pass. Apply their content before paint and settle any
+                // resulting intrinsic size changes in this same frame.
+                guard root.hasPropertyWork else { break }
+                root.updateSubtreeProperties()
+            } while root.hasLayoutWork
         }
         // Display strictly after layout: `draw(in:)` reads `bounds`, which
         // layout may have just changed. Running them per-view interleaved is

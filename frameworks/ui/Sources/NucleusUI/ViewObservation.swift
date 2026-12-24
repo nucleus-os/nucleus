@@ -16,7 +16,10 @@ final class ViewObservation: Observable, Sendable {
     var needsUpdate: Bool { changed.load(ordering: .relaxed) }
 
     @MainActor
-    func track(_ body: () -> Void, invalidate: @escaping @MainActor @Sendable () -> Void) {
+    func track(
+        _ body: () -> Void,
+        invalidate: @escaping @MainActor @Sendable (ViewObservation) -> Void
+    ) {
         withObservationTracking(options: .didSet) {
             registrar.access(self, keyPath: \.retired)
             body()
@@ -26,8 +29,7 @@ final class ViewObservation: Observable, Sendable {
             // A writer can be off actor. Replacement or detach also revokes
             // an invalidation already waiting for its turn on the main actor.
             Task { @MainActor [weak self] in
-                guard self != nil else { return }
-                invalidate()
+                if let self { invalidate(self) }
             }
         }
     }
@@ -63,7 +65,8 @@ extension View {
         propertyObservation = observation
         observation.track {
             uiContext.construct { updateProperties() }
-        } invalidate: { [weak self] in
+        } invalidate: { [weak self] pass in
+            guard self?.propertyObservation === pass else { return }
             self?.setNeedsUpdateProperties()
         }
     }
@@ -90,7 +93,8 @@ extension View {
         layoutObservation = observation
         observation.track {
             layout()
-        } invalidate: { [weak self] in
+        } invalidate: { [weak self] pass in
+            guard self?.layoutObservation === pass else { return }
             self?.setNeedsLayout()
         }
     }
@@ -101,7 +105,8 @@ extension View {
         displayObservation = observation
         observation.track {
             draw(in: context)
-        } invalidate: { [weak self] in
+        } invalidate: { [weak self] pass in
+            guard self?.displayObservation === pass else { return }
             self?.setNeedsDisplay()
         }
     }
@@ -114,11 +119,14 @@ extension View {
         }
         if layoutObservation != nil {
             layoutObservation = nil
-            setNeedsLayout()
+            if !hasLayoutWork { parentView?.scheduleLayoutChild(self) }
+            layoutNeedsUpdate = true
         }
         if displayObservation != nil {
             displayObservation = nil
-            setNeedsDisplay()
+            invalidateAllPaint()
+            displayNeedsUpdate = true
+            parentView?.markSubtreeNeedsDisplay()
         }
     }
 }
