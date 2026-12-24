@@ -78,12 +78,10 @@ async function start() {
             return {}
         },
     }
-    // Arbitrary clients may draw backdrops spanning the full canvas.
-    const drawing = {}
-    app = await Promise.race([startGraphite(create, device, fail, options, drawing), failed.promise])
+    app = await Promise.race([startGraphite(create, device, fail, options), failed.promise])
     signal.throwIfAborted()
     const region = document.querySelector("main")
-    renderer = graphiteSession(app, device, drawing, 2)
+    renderer = graphiteSession(app, device, 2)
     const frames = frameRequests(signal, () => surface.active && renderer.available, async time => {
         // Leave the previous image visible while reclaiming old revisions.
         if (!app._prepareUIFrame()) {

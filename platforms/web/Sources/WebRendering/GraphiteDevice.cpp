@@ -20,7 +20,6 @@ using namespace skgpu::graphite;
 static std::unique_ptr<Context> context;
 static std::unique_ptr<Recorder> recorder;
 static wgpu::Device device;
-static int tileWidth;
 
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned recorderBytes(unsigned limit) {
     if (!recorder)
@@ -42,14 +41,15 @@ EM_JS(WGPUTexture, acquireTexture, (), { return WebGPU.importJsTexture(Module['t
 // lifetime. Import a reference per context so the Swift scene can survive loss.
 EM_JS(WGPUDevice, acquireDevice, (), { return WebGPU.importJsDevice(Module['preinitializedWebGPUDevice']); });
 
-bool openDevice(bool analytic, int width) {
-    if (context || width < 0)
+bool openDevice() {
+    if (context)
         return false;
     DawnBackendContext backend;
     backend.fDevice = wgpu::Device::Acquire(acquireDevice());
     backend.fQueue = backend.fDevice.GetQueue();
+    // Graphite needs depth and MSAA for tessellation. Forcing analytic
+    // coverage rasterizes animated paths into CPU masks on every frame.
     ContextOptions options;
-    options.fAvoidDepthMode = analytic;
     context = ContextFactory::MakeDawn(backend, options);
     if (!context)
         return false;
@@ -59,15 +59,12 @@ bool openDevice(bool analytic, int width) {
         return false;
     }
     device = backend.fDevice;
-    tileWidth = width;
     return true;
 }
 
 Recorder *currentRecorder() { return recorder.get(); }
 
 WGPUDevice currentDevice() { return device.Get(); }
-
-bool tilingEnabled() { return tileWidth > 0; }
 
 sk_sp<SkSurface> wrapTarget() {
     auto texture = wgpu::Texture::Acquire(acquireTexture());
@@ -91,8 +88,7 @@ bool insert() {
 // Replay a single pointwise recording under disjoint device clips. Snap
 // between regions so Graphite can reuse smaller multisample attachments.
 bool playRegions(SkSurface *surface, SkPictureRecorder &group, int tileHeight) {
-    if (!tileWidth || tileHeight <= 0)
-        return false;
+    constexpr int tileWidth = 1920;
     auto c = surface->getCanvas();
     auto matrix = c->getLocalToDevice();
     auto picture = group.finishRecordingAsPicture();

@@ -62,7 +62,9 @@ func Consumer(name, pkg string) task.Task {
 				return nil, err
 			}
 			capture := filepath.Join(directory, "frame.png")
-			if err := nucleusrun.CheckWebInSoftware(ctx, site, capture); err != nil {
+			// Exercise region replay in the capture and the ordinary canvas in the cursor probe.
+			const wide = `document.querySelector("canvas").style.width = "2200px";`
+			if err := nucleusrun.CheckWebInSoftware(ctx, site, capture, wide); err != nil {
 				return nil, err
 			}
 			if err := drew(capture); err != nil {
@@ -141,7 +143,8 @@ func drew(path string) error {
 	if r, g, b, _ := frame.At(48, 16).RGBA(); r|g|b != 0 {
 		return fmt.Errorf("Counter opacity probe needs a black background, got RGB (%d,%d,%d)", r>>8, g>>8, b>>8)
 	}
-	for _, x := range []int{16, 32} {
+	// The second overlapping fill crosses the clip between adjacent regions.
+	for _, x := range []int{16, 32, 1900, 1919, 1920, 1927} {
 		r, g, b, _ := frame.At(x, 16).RGBA()
 		if r < 126*257 || r > 130*257 || g != r || b != r {
 			return fmt.Errorf("Counter opacity at (%d,16): got RGB (%d,%d,%d), want half white over black", x, r>>8, g>>8, b>>8)

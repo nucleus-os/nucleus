@@ -1,13 +1,13 @@
 // Device and queue operations have no knowledge of the document or canvas.
-function beginDrawing(app, { analytic = true, tileWidth = 0 }) {
-    if (!app._startDrawing(Number(analytic), tileWidth))
+function beginDrawing(app) {
+    if (!app._startDrawing())
         throw Error("Graphite initialization failed")
 }
 
-export async function startGraphite(module, device, fail, options = {}, drawing = {}) {
+export async function startGraphite(module, device, fail, options = {}) {
     const create = typeof module === "function" ? module : (await import(module)).default
     const app = await create({ ...options, preinitializedWebGPUDevice: device, onAbort: fail })
-    beginDrawing(app, drawing)
+    beginDrawing(app)
     return app
 }
 
@@ -33,7 +33,7 @@ export async function complete(device, app, stopped, hasLaterWork = () => false)
 
 // A fence belongs to one submission on one device. Never poll a replacement
 // context from a previous generation or let an older completion publish.
-export function graphiteSession(app, initial, drawing, limit) {
+export function graphiteSession(app, initial, limit) {
     if (!Number.isSafeInteger(limit) || limit < 1) throw RangeError("Invalid submission limit")
     let device = initial
     let generation = 1, submittedFrames = 0, publishedFrame = 0, inFlight = 0
@@ -79,7 +79,7 @@ export function graphiteSession(app, initial, drawing, limit) {
             }
             device = next
             app.preinitializedWebGPUDevice = next
-            beginDrawing(app, drawing)
+            beginDrawing(app)
             ++generation
             return true
         },

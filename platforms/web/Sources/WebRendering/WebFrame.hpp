@@ -30,7 +30,7 @@ int drawFrame(double width, double height, Paint paint) {
     targetCanvas->clear(0xff101014);
     targetCanvas->scale(surface->width() / width, surface->height() / height);
     // Only independent regions may tile. Backdrops require their source neighborhood.
-    const bool tiled = tilingEnabled() && std::max(surface->width(), surface->height()) > 2048;
+    const bool tiled = std::max(surface->width(), surface->height()) > 2048;
     SkPictureRecorder group;
     auto canvas = tiled ? group.beginRecording(width, height) : targetCanvas;
     bool backdrop = false;

@@ -47,6 +47,42 @@ Stop GPU work on a new Xid.
 
 ## Rendering decisions
 
+Keep Graphite's depth and multisample support available for GPU path
+tessellation on every device generation. Forcing analytic coverage
+rasterized Pelagia's changing paths in Wasm and uploaded their masks
+every frame. When either canvas dimension exceeds 2048 device pixels,
+record the drawing once and replay it under disjoint clips up to
+1920 by 1080. Snap between regions to reuse attachments. Replay a frame
+that reads its backdrop as a whole so filters can sample across clips.
+
+The staged Counter checks half opacity across the first vertical seam,
+including the two adjacent pixels. For a renderer change, compare the
+first frame of all six samples with and without region replay at
+2304 by 1296. Exercise the moving lens across the seam. Resize through
+1080p, 1440p and 4K, return to 960 by 540 and repeat the last pair.
+Read the context and recorder budgets independently. They count
+Graphite resources and exclude browser allocations and Wasm memory.
+
+At samples revision `9a7eeed`, a diagnostic selected both modes at device
+creation in the same 0.0.11 binaries. The 2304 by 1296 first frames
+matched exactly with and without region replay except in UI Basics,
+whose mean absolute RGB difference was 0.001 on a 0–255 scale.
+At 4K, replay reduced Pelagia's context from 384 to 192 MiB and
+UI Basics' recorder from over 3 GiB to 245 MiB. Landscape retained
+the full backdrop and used 643 MiB in its context, dropping to 240 MiB
+at 960 by 540. Recheck these allocations on memory-constrained devices.
+
+On the physical Wayland display at 3840 by 2160 and 119.98 Hz, Chrome
+159.0.8154.58 used Vulkan ANGLE and WebGPU with an 1884 by 1734 canvas.
+An RTX 4090 drove rendering and scanout on driver 620.73.04 with dynamic
+clocks (P2 observed), CPU powersave and other browser windows open.
+On Pelagia, median synchronous frame work fell from 35.8 to 2.0 ms,
+and submissions rose from 25 to 120 per second. Landscape and Cape Solis
+held 120 submissions per second. UI Basics went from 91 to 98. Orbit
+Studio and Field Notes settled after initial drawing. These are queue
+submissions in one diagnostic run. Presentation cadence needs separate
+measurement.
+
 Draw directly into the current canvas texture when it holds the final
 ordered output. For later sampling, retained output or composition use
 an owned texture on the same device and queue. A matched 4K scene took

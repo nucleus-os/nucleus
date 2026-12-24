@@ -233,8 +233,9 @@ policy. Qualify context cache pressure separately from recorder
 pressure. Require bounded intermediate allocations at full output size
 and measure reuse during resize before setting budgets. Qualify bounded
 multisample attachments with one preparation per group. Preserve filter
-neighborhoods and test text reuse across scale changes. Compare analytic
-coverage with moving masks before selecting it for a workload.
+neighborhoods and test text reuse across scale changes. The
+[moving path comparison](browser-graphite-qualification.md#rendering-decisions)
+selected GPU tessellation and region replay for large independent draws.
 
 Use the [resolved graphics build inputs](../../collider/collider-architecture.md#skia-build-configurations)
 for any Skia trial. Separate browser Wasm and native Dawn artifacts.

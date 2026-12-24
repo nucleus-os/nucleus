@@ -8,15 +8,14 @@ class Recorder;
 }
 
 namespace web {
-bool openDevice(bool analytic, int width);
+bool openDevice();
 // Borrowed until retirement. A recording-only host has no device.
 skgpu::graphite::Recorder *currentRecorder();
 // The WGPUDevice the recorder draws on, borrowed, or null between devices.
 WGPUDevice currentDevice();
-bool tilingEnabled();
 sk_sp<SkSurface> wrapTarget();
 bool insert();
-bool playRegions(SkSurface *, SkPictureRecorder &, int tileHeight = 1024);
+bool playRegions(SkSurface *, SkPictureRecorder &, int tileHeight);
 bool submit();
 // Release caller-owned GPU resources after completion and before device teardown.
 int pollDevice(bool close, void (*release)() = nullptr);
