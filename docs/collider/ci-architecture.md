@@ -282,6 +282,9 @@ more than eleven minutes, while a previous release compile finished in
 about two minutes. Separate runners keep their compiler resource use independent.
 The [build role placement plan](ci-build-role-placement-plan.md) tracks
 portable work and measures how Mac provisioning affects independent jobs.
+The [role execution plan](ci-role-execution-plan.md) evaluates one build
+runner per OS and a separate candidate qualification step. The current
+push still requires independent reproduction for release qualification.
 
 Assemble the development runtime in the job building its framework
 trees. The runtime inherits the configuration's group. A runtime-only
@@ -425,6 +428,10 @@ GitHub runs a pull request's jobs on its merge with `main`, so a preview
 holds the branch as it would be once merged. It carries the platforms that
 passed there. A run's archive is kept for 14 days; rerun the run for a later
 preview.
+
+The [SDK candidate plan](../distribution/sdk-candidate-consumption-plan.md)
+defines the proposed application access to retained main and PR builds.
+It keeps temporary consumption independent of preview publication.
 
 ### Missing machines
 

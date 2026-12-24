@@ -45,7 +45,9 @@ nucleus new MyApp && cd MyApp && nucleus run
   requested target and writes `exact:`, or `.upToNextMinor(from:)` from 0.1
   on. For an existing package, resolve Android artifacts against the exact
   SwiftPM selection. If that version has no Android artifacts, report
-  compatible versions without changing the project.
+  compatible versions without changing the project. The
+  [SDK candidate plan](sdk-candidate-consumption-plan.md) owns temporary
+  overrides for existing applications, independently of project generation.
 - **One Swift version.** An SDK version [supports one](prebuilt-swift-sdk-plan.md#decisions),
   currently 6.4.4. `doctor` reads it from the SDK package and compares it
   with the compiler in use.

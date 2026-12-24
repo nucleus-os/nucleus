@@ -224,6 +224,10 @@ record holds the matrix and the rows no protected run has shown yet.
    for the desktop and Collider's own builds, independently of the SDK.
    Qualify the compiler and isolate desktop installations before changing
    Collider's framework defaults and reuse rules.
+6. Follow [SDK candidate consumption](distribution/sdk-candidate-consumption-plan.md)
+   for temporary application builds against retained main and PR results.
+   Establish verified candidate discovery before CLI overrides, then
+   qualify desktop, Android, Web and the independent samples matrix.
 
 ### Android SDK and external applications
 
@@ -516,9 +520,13 @@ and the following work independent of each other.
 3. Follow [CI build role placement](collider/ci-build-role-placement-plan.md)
    to reduce dependence on hosted Mac capacity, starting with Vulkan
    generation. Keep selective check execution under contributor CI.
-4. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
+4. Follow [CI role execution](collider/ci-role-execution-plan.md) to
+   consolidate ordinary builds on one hosted runner per OS where qualified.
+   Decide when to reproduce release inputs before the macOS trial, then
+   verify Windows and Linux resource limits.
+5. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
    Phase 2 brings the `nitro-ui/` workspace.
-5. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
+6. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
 

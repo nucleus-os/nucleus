@@ -1339,9 +1339,27 @@ Every hosted task runs in exactly one job. Read a run's traces for a task
 and key that two jobs executed, and revisit the assignment if one appears.
 The plan derives keys from the declared toolchains, so `collider ci jobs`
 on a host that lacks them selects what the hosted plan selects, and a warm
-revision selects no job. Compare a Mac job's creation and start times
-before changing workflow dependencies: an `xcode-27` job usually starts
-within seconds, and some have waited five to ten minutes for a runner.
+revision selects no product job. Compare runner assignment and the first
+executed step with job creation before changing workflow dependencies.
+GitHub can give a job a start timestamp even when no runner acquired it.
+
+For the [role execution baseline](ci-role-execution-plan.md), sample
+the [protected push runs](../../.github/workflows/ci.yml) with all job
+attempts. Count assigned `xcode-27` runners and annotation-confirmed
+acquisition failures. Report other unassigned jobs separately. Group by
+revision and attempt before evaluating how often every required job
+acquired a runner.
+
+The 18 pushes from [51475632854](https://github.com/nucleus-os/nucleus/actions/runs/51475632854)
+through [51670164605](https://github.com/nucleus-os/nucleus/actions/runs/51670164605)
+on 2026-12-24 UTC, sampled through the latter's first attempt, showed
+30 assignments, 10 acquisition failures and six other unassigned jobs on
+first attempts. Retries added five assignments, three acquisition failures
+and three other unassigned jobs. The last three pushes obtained one,
+zero and two of three Mac runners respectively. In the last case both
+native jobs ran while the Collider check lacked a runner. This sample
+measures allocation pressure. Repeat the comparison on matched workloads
+before attributing a change in completion rate to consolidation.
 
 [Run 50276882736](https://github.com/nucleus-os/nucleus/actions/runs/50276882736)
 at `752d4c74` changed the lane recipe and the benchmark programs, so it

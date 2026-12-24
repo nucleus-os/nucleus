@@ -124,8 +124,10 @@ from one revision. Protected main
 [qualifies](../collider/ci-architecture.md#release-qualification) each
 platform's package on its own. Someone decides when a revision becomes a
 version and [starts its delivery](../collider/ci-architecture.md#delivery).
-Unmerged work is shared only as a [preview](#previews), which is no version
-in this contract's sense.
+Permanent publication of unmerged work uses a [preview](#previews), which
+is no version in this contract's sense. The
+[SDK candidate plan](sdk-candidate-consumption-plan.md) covers temporary
+consumption of CI results outside publication.
 
 A version covers every platform unless its delivery is told to leave one
 out, which is for a platform no machine was there to test. Its release
