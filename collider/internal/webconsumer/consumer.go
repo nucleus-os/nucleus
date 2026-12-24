@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"image"
 	"image/png"
 	"os"
 	"os/exec"
@@ -92,7 +91,8 @@ func selectStaged(ctx context.Context, project string, staged sdkrepo.Staged) er
 	return sdkfixture.Lock(project, staged.Version, string(bytes.TrimSpace(commit)))
 }
 
-// drew requires a frame that is not one flat color.
+// Counter paints two overlapping white fills at half opacity over black.
+// Both regions must receive opacity once, after the draws are combined.
 func drew(path string) error {
 	file, err := os.Open(path)
 	if err != nil {
@@ -103,21 +103,14 @@ func drew(path string) error {
 	if err != nil {
 		return err
 	}
-	if flat(frame) {
-		return fmt.Errorf("the application presented a frame of one color")
+	if r, g, b, _ := frame.At(48, 16).RGBA(); r|g|b != 0 {
+		return fmt.Errorf("Counter opacity probe needs a black background, got RGB (%d,%d,%d)", r>>8, g>>8, b>>8)
 	}
-	return nil
-}
-
-func flat(frame image.Image) bool {
-	bounds := frame.Bounds()
-	first := frame.At(bounds.Min.X, bounds.Min.Y)
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			if frame.At(x, y) != first {
-				return false
-			}
+	for _, x := range []int{16, 32} {
+		r, g, b, _ := frame.At(x, 16).RGBA()
+		if r < 126*257 || r > 130*257 || g != r || b != r {
+			return fmt.Errorf("Counter opacity at (%d,16): got RGB (%d,%d,%d), want half white over black", x, r>>8, g>>8, b>>8)
 		}
 	}
-	return true
+	return nil
 }

@@ -821,6 +821,20 @@ serving. Use the Nucleus CLI for preview and headless inspection.
 
 ### Retained controls
 
+Apply fractional opacity to each completed paint quad. The browser draws
+its commands into one Skia layer inside the destination clip, then blends
+the layer once. Opaque quads draw directly and transparent quads skip drawing.
+The staged Counter draws overlapping white fills at half opacity over black.
+Require equal half-brightness pixels in the single and overlapping regions
+and an unchanged black pixel outside. This caught frame error `-7` before
+the fix and passed in headless Chromium after it.
+
+For a scroll interaction, use a viewport shorter than the document and
+send a line-mode wheel event over a scrollable view. Let its automatic
+indicator fade, then scroll again. Require continued presentation and
+input delivery. Pixel-mode events alone can leave the gesture active
+and miss the fade.
+
 The shared-lock candidate built Counter for Linux and Wasm from the
 same SwiftPM manifest and lock. A disposable SDK commit carrying
 `NucleusWeb.json` produced the same site through the development CLI.

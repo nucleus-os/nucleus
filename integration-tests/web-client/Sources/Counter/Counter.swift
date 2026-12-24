@@ -16,7 +16,18 @@ private final class CounterModel {
     var unrelated = false
 }
 
+// The overlapping fills must fade as one painted view, like a scroll thumb.
+private final class OpacityProbe: View {
+    isolated deinit {}
+
+    override func draw(in context: GraphicsContext) {
+        context.fill(bounds, with: .color(Color(1, 1, 1, 1)))
+        context.fill(Rect(x: 16, y: 0, width: 16, height: 16), with: .color(Color(1, 1, 1, 1)))
+    }
+}
+
 private final class CounterView: View {
+    private let probe = OpacityProbe()
     private let button = Button(title: "Count 0")
     private let field = TextField(string: "Public")
     private let model = CounterModel()
@@ -63,6 +74,9 @@ private final class CounterView: View {
 
     override init() {
         super.init()
+        backgroundColor = Color(0, 0, 0, 1)
+        probe.alphaValue = 0.5
+        addSubview(probe)
         addSubview(button)
         addSubview(field)
         button.onPress { [model] _ in model.count += 1 }
@@ -84,6 +98,7 @@ private final class CounterView: View {
     isolated deinit {}
 
     override func layout() {
+        probe.frame = Rect(x: 8, y: 8, width: 32, height: 16)
         button.frame = Rect(x: 40, y: 40, width: 180, height: 48)
         field.frame = Rect(x: 40, y: 100, width: 240, height: 48)
     }
