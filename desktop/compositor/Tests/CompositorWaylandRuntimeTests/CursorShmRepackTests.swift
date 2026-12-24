@@ -1,3 +1,4 @@
+import NucleusGraphics
 import Testing
 
 @testable import CompositorWaylandRuntime
@@ -9,6 +10,23 @@ import Testing
         var pixels: [UInt8] = [1, 2, 3, 0, 4, 5, 6, 73]
         PointerCursorSurface.forceOpaque(&pixels)
         #expect(pixels == [1, 2, 3, 255, 4, 5, 6, 255])
+    }
+
+    /// The same half-covered and opaque colors, stored in each way a client
+    /// can declare: 200, 100 and 0, whose light halves to 146, 72 and 0.
+    @Test func everyAlphaModeBecomesTheOneThePlaneBlends() {
+        let shown: [UInt8] = [100, 50, 0, 128, 200, 100, 0, 255, 0, 0, 0, 0]
+        for (alpha, stored) in [
+            (SurfaceAlpha.premultiplied, shown),
+            (.straight, [200, 100, 0, 128, 200, 100, 0, 255, 90, 90, 90, 0]),
+            (.premultipliedLight, [146, 72, 0, 128, 200, 100, 0, 255, 0, 0, 0, 0]),
+        ] {
+            var pixels = stored
+            PointerCursorSurface.premultiply(&pixels, from: alpha)
+            #expect(
+                zip(pixels, shown).allSatisfy { abs(Int($0) - Int($1)) <= 1 },
+                "\(alpha): \(pixels)")
+        }
     }
 
     @Test func stripsStridePadding() {

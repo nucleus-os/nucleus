@@ -1,7 +1,6 @@
 // wp_color_representation_v1 on the router. A YCbCr buffer decodes with the
-// coefficients, range and chroma location its client declares, and an RGB
-// buffer is read as it is: its color channels carry premultiplied electrical
-// alpha.
+// coefficients, range and chroma location its client declares, and a
+// translucent RGB buffer's colors are multiplied by alpha as it declares.
 
 import NucleusGraphics
 import WaylandProtocolTypes
@@ -10,7 +9,9 @@ import WaylandServerDispatch
 
 @MainActor
 final class WpColorRepresentationManager {
-    static let alphaModes: [WpColorRepresentationSurfaceV1AlphaMode] = [.premultipliedElectrical]
+    static let alphaModes: [WpColorRepresentationSurfaceV1AlphaMode] = [
+        .premultipliedElectrical, .premultipliedOptical, .straight,
+    ]
     static let coefficientsAndRanges:
         [(WpColorRepresentationSurfaceV1Coefficients, WpColorRepresentationSurfaceV1Range)] =
             [(.identity, .full)]
@@ -71,6 +72,7 @@ final class WpColorRepresentationSurface: WlSurfaceCommitObserver {
     private let resource: WaylandResourceHandle<WpColorRepresentationSurfaceV1Server>
     private weak var surface: WlSurface?
     // What the client last set, which the next commit latches.
+    private var alpha = SurfaceAlpha.premultiplied
     private var coefficients: WpColorRepresentationSurfaceV1Coefficients?
     private var range: YCbCrEncoding.Range?
     private var chromaLocation: WpColorRepresentationSurfaceV1ChromaLocation?
@@ -82,7 +84,7 @@ final class WpColorRepresentationSurface: WlSurfaceCommitObserver {
     }
 
     isolated deinit {
-        surface?.setPendingEncoding(nil)
+        surface?.setPendingRepresentation(SurfaceRepresentation())
         surface?.releaseAux(.colorRepresentation)
     }
 
@@ -126,7 +128,7 @@ final class WpColorRepresentationSurface: WlSurfaceCommitObserver {
         case .type3: (encoding.chromaX, encoding.chromaY) = (.midpoint, .cosited)
         default: break
         }
-        surface?.setPendingEncoding(encoding)
+        surface?.setPendingRepresentation(SurfaceRepresentation(encoding: encoding, alpha: alpha))
     }
 
     private func requireSurface(
@@ -146,12 +148,16 @@ extension WpColorRepresentationSurface: WpColorRepresentationSurfaceV1Requests {
         alpha_mode: WpColorRepresentationSurfaceV1AlphaMode
     ) {
         guard requireSurface(request) else { return }
-        guard WpColorRepresentationManager.alphaModes.contains(alpha_mode) else {
+        switch alpha_mode {
+        case .premultipliedElectrical: alpha = .premultiplied
+        case .premultipliedOptical: alpha = .premultipliedLight
+        case .straight: alpha = .straight
+        default:
             request.postError(
                 .alphaMode, message: "alpha mode \(alpha_mode.rawValue) is not supported")
             return
         }
-        // Premultiplied electrical alpha is how every buffer is read already.
+        declare()
     }
 
     func setCoefficientsAndRange(

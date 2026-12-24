@@ -769,6 +769,17 @@ asked again at the next attachment. Every attachment gets a fresh
 content revision, acquire state and release ownership. Device teardown
 drops the idle sets. Linux keeps its independent scanout reference
 until plane replacement.
+
+A device is chosen by what it can do, never by its vendor or driver
+version, which are logged as evidence and never steer a code path. A
+capability becomes required only once every supported device has it.
+Anything narrower is discovered when the program runs, and its absence is
+one named failure or a stated fallback. [One table](../../frameworks/rendering/Sources/DmaBufLayout/DrmFourcc.swift)
+lists the client formats, for what linux-dmabuf advertises and what buffer
+creation accepts. Every buffer names its layout: the compositor allocates
+from the layouts that all of a buffer's readers and writers take, and it
+refuses a client buffer whose layout is implicit.
+
 Only a device with a client upload queue accepts CPU staging. Metal
 composes imported textures without either optional operation.
 
@@ -1258,6 +1269,14 @@ sRGB carries wide-gamut and EDR values.
   through its own final pass to the preferred description, when that is an
   SDR space the pass encodes, and its buffers show unconverted. It reads
   its display's headroom into `WindowScene.displayHeadroom`.
+- **Alpha reads as its client declares.** The working space holds encoded
+  colors times alpha, which is what an undeclared buffer holds. A client can
+  declare straight colors, or light multiplied by alpha before encoding. The
+  image keeps its pixels, and each draw multiplies them as the working space
+  does, in the buffer's own color space. Scaling a straight image blends
+  neighboring pixels' colors before their alpha, so a transparent pixel's
+  color can show at an edge. A cursor read from shared memory converts on
+  the CPU as sRGB.
 - **Video decodes as its client declares.** An `NV12` or `P010` buffer is
   sampled through a Vulkan YCbCr conversion built from the coefficients,
   range and chroma location latched with the commit. The result is R'G'B',

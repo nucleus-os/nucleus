@@ -366,6 +366,16 @@ struct EncodedImageMetadata {
     }
 };
 
+/// What a translucent image's color channels hold.
+enum class ImageAlpha : uint8_t {
+    /// The encoded color times alpha.
+    premultiplied,
+    /// The encoding of linear light times alpha.
+    premultipliedLight,
+    /// The color alone.
+    straight,
+};
+
 /// A canvas-sampleable image. Graphite render paths only receive this type;
 /// decoded CPU pixels use `RasterImage` until a recorder uploads them. This
 /// remains lifetime-unsafe in Swift because it may wrap a Vulkan image whose
@@ -386,6 +396,10 @@ public:
     /// The same pixels read in `space`: no copy, a view whose draws convert
     /// from `space`. Invalid when either is.
     Image withColorSpace(const ColorSpace &space) const noexcept;
+    /// The same pixels with their colors read as `alpha` says: no copy, a
+    /// view whose draws multiply them as the rest of the picture is. An
+    /// opaque image reads the same in every mode.
+    Image withAlpha(ImageAlpha alpha) const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;

@@ -116,11 +116,9 @@ final class RouterSurfaceSceneDriver {
         guard let surface = compositor.surface(id: surfaceId) else { return }
         // A client cursor surface (wl_pointer.set_cursor): its committed buffer is the
         // cursor image, not window content — route it to the cursor model and stop.
+        // A commit without a buffer can still change how the last one shows.
         if surfaceId == model.pointerCursorSurface.surfaceId {
-            if commit.bufferAttached {
-                model.pointerCursorSurface.applyCommittedImage(
-                    surface)
-            }
+            model.pointerCursorSurface.applyCommittedImage(surface)
             server.updateCursor()
             return
         }
@@ -135,7 +133,7 @@ final class RouterSurfaceSceneDriver {
                     == true
                 {
                     server.renderService?.setSurfaceEncoding(
-                        surface.renderClientSurfaceID, commit.aux.encoding ?? .undeclared)
+                        surface.renderClientSurfaceID, commit.aux.representation.encoding)
                 }
                 publishContent(surface, commit: commit)
                 requestRedraw(for: surface)
@@ -235,7 +233,7 @@ final class RouterSurfaceSceneDriver {
             renderService.importDmabuf(
                 RenderDmabufImport(
                     clientSurfaceID: id, buffer: contents, content: content,
-                    encoding: commit.aux.encoding ?? .undeclared, acquireFence: acquireFence,
+                    encoding: commit.aux.representation.encoding, acquireFence: acquireFence,
                     traceUse: use.serial),
                 refused: { [weak self, weak surface] in
                     // A later commit has content of its own.
@@ -347,11 +345,11 @@ final class RouterSurfaceSceneDriver {
         return surface.renderClientSurfaceID
     }
 
-    /// Read the surface's buffers in the color space its client declared
-    /// with this commit, from the buffer it shows now on.
+    /// Read the surface's buffers as the colors its client declared with
+    /// this commit, from the buffer it shows now on.
     private func applyColor(_ surface: WlSurface, commit: SurfaceCommit) {
         server.renderService?.setSurfaceColor(
-            surface.renderClientSurfaceID, commit.aux.color)
+            surface.renderClientSurfaceID, commit.aux.declaredColor)
     }
 
     /// Show nothing for a committed buffer that could not become renderer

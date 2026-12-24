@@ -73,6 +73,9 @@ struct Image::Impl {
     sk_sp<SkImage> image;
     sk_sp<SkImage> gainmap;
     SkGainmapInfo gainmapInfo;
+    // What the pixels hold. `image` is tagged premultiplied or not to match;
+    // light times alpha takes `lightAlphaFilter` as well.
+    ImageAlpha alpha = ImageAlpha::premultiplied;
     // A borrowed image the foreign queue family lends for each submission
     // that samples it; invalid for every other image.
     skgpu::graphite::BackendTexture lentTexture;

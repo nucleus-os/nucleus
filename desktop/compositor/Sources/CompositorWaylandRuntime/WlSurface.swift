@@ -836,7 +836,7 @@ import WaylandServerDispatch
             && (!latch.auxViewportDestinationSet
                 || latch.auxViewportDestination == aux.viewportDestination)
             && (!latch.auxColorSet || latch.auxColor == aux.color)
-            && (!latch.auxEncodingSet || latch.auxEncoding == aux.encoding)
+            && (!latch.auxRepresentationSet || latch.auxRepresentation == aux.representation)
         if latch.bufferAttached {
             damageWasLost = false
         } else if !latch.surfaceDamage.isEmpty || !latch.bufferDamage.isEmpty {
@@ -868,7 +868,7 @@ import WaylandServerDispatch
             || !latch.bufferDamage.isEmpty || bufferScale != latch.bufferScale
             || bufferTransform != latch.bufferTransform || latch.auxViewportSourceSet
             || latch.auxViewportDestinationSet || latch.auxAlphaMultiplierSet
-            || latch.auxColorSet || latch.auxEncodingSet
+            || latch.auxColorSet || latch.auxRepresentationSet
         bufferScale = latch.bufferScale
         bufferTransform = latch.bufferTransform
         if case .set(let s) = latch.opaque { opaqueRegion = s }
@@ -901,8 +901,8 @@ import WaylandServerDispatch
         if latch.auxColorSet {
             aux.color = latch.auxColor
         }
-        if latch.auxEncodingSet {
-            aux.encoding = latch.auxEncoding
+        if latch.auxRepresentationSet {
+            aux.representation = latch.auxRepresentation
         }
         aux.syncAcquire = latch.syncAcquire
         aux.syncRelease = latch.syncRelease
@@ -1082,11 +1082,11 @@ import WaylandServerDispatch
         pending.colorSet = true
     }
 
-    /// Declare how the surface's Y'CbCr content encodes its colors from the
-    /// next commit on; nil declares nothing.
-    func setPendingEncoding(_ encoding: YCbCrEncoding?) {
-        pending.encoding = encoding
-        pending.encodingSet = true
+    /// Declare how the surface's buffers stand for colors from the next
+    /// commit on.
+    func setPendingRepresentation(_ representation: SurfaceRepresentation) {
+        pending.representation = representation
+        pending.representationSet = true
     }
 
     /// The scale the surface is asked to draw at: the largest among the

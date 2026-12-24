@@ -246,39 +246,40 @@ extension RenderCore {
             ).submissionSerial)
     }
 
-    /// Read `clientSurfaceID`'s buffers in `color`'s space; nil or sRGB reads them as
+    /// Read `clientSurfaceID`'s buffers as `color` says; nil reads them as
     /// the working space. Applies to the buffer it shows now and every later
-    /// one. Returns false, reading them as sRGB, when the renderer cannot
-    /// convert from it.
+    /// one. Returns false, reading them in sRGB, when the renderer cannot
+    /// convert from its space.
     @discardableResult
     package func setClientSurfaceColor(clientSurfaceID: UInt64, _ color: SurfaceColor?) -> Bool {
-        let wanted = color?.space.isSRGB == true ? nil : color?.space
-        guard clientColors[clientSurfaceID]?.color.space != wanted else {
-            if let color, wanted != nil { clientColors[clientSurfaceID]?.color = color }
+        var wanted = color ?? .sRGB
+        let shown = clientSurfaceColor(clientSurfaceID)
+        guard shown.space != wanted.space || shown.alpha != wanted.alpha else {
+            clientColors[clientSurfaceID]?.color = wanted
             return true
         }
-        var converted = true
-        if let color, let skia = wanted?.skiaColorSpace() {
-            clientColors[clientSurfaceID] = ClientSurfaceColor(color: color, skia: skia)
-        } else {
-            converted = wanted == nil
-            clientColors[clientSurfaceID] = nil
+        var skia = wanted.space.skiaColorSpace()
+        let converted = skia != nil
+        if !converted {
+            wanted = SurfaceColor(space: .sRGB, alpha: wanted.alpha)
+            skia = SurfaceColorSpace.sRGB.skiaColorSpace()
         }
+        guard let skia else { return false }
+        let read = ClientSurfaceColor(color: wanted, skia: skia)
+        clientColors[clientSurfaceID] =
+            wanted.space.isSRGB && wanted.alpha == .premultiplied ? nil : read
         let key = TextureRegistryKey.clientSurface(clientSurfaceID)
         guard let registry = frameDriver?.registry, let current = unsafe registry.resolve(key)
         else { return converted }
-        let skia =
-            clientColors[clientSurfaceID]?.skia ?? SurfaceColorSpace.sRGB.skiaColorSpace()
-        guard let skia else { return converted }
-        let image = unsafe current.withColorSpace(skia)
+        let image = unsafe read.reading(current)
         guard unsafe image.isValid() else { return converted }
         unsafe registry.replaceImage(
             key, with: image, contentRevision: nextGeneration(),
-            extendedRange: clientColors[clientSurfaceID] != nil)
+            extendedRange: !wanted.space.isSRGB || image.isExtendedRange())
         return converted
     }
 
-    /// `image` as `clientSurfaceID`'s declared color space reads it, and whether
+    /// `image` as `clientSurfaceID`'s client declared its colors, and whether
     /// sampling it yields colors beyond sRGB.
     func shownImage(_ image: nucleus.skia.Image, clientSurfaceID: UInt64)
         -> (image: nucleus.skia.Image, extendedRange: Bool)
@@ -286,8 +287,9 @@ extension RenderCore {
         guard let color = clientColors[clientSurfaceID] else {
             return unsafe (image, image.isExtendedRange())
         }
-        let tagged = unsafe image.withColorSpace(color.skia)
-        return unsafe tagged.isValid() ? (tagged, true) : (image, image.isExtendedRange())
+        let read = unsafe color.reading(image)
+        guard unsafe read.isValid() else { return unsafe (image, image.isExtendedRange()) }
+        return unsafe (read, !color.color.space.isSRGB || image.isExtendedRange())
     }
 }
 
@@ -295,4 +297,15 @@ extension RenderCore {
 @safe struct ClientSurfaceColor {
     var color: SurfaceColor
     var skia: nucleus.skia.ColorSpace
+
+    /// `image`'s pixels as these colors.
+    func reading(_ image: nucleus.skia.Image) -> nucleus.skia.Image {
+        let alpha: nucleus.skia.ImageAlpha =
+            switch color.alpha {
+            case .premultiplied: .premultiplied
+            case .premultipliedLight: .premultipliedLight
+            case .straight: .straight
+            }
+        return unsafe image.withColorSpace(skia).withAlpha(alpha)
+    }
 }

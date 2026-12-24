@@ -27,13 +27,27 @@ package struct SurfaceColor: Sendable, Hashable {
     /// The content's brightest component over the reference white, as its
     /// client declared it; nil when it declared none.
     package var peak: Float?
+    package var alpha: SurfaceAlpha
 
-    package init(space: SurfaceColorSpace, peak: Float? = nil) {
+    package init(
+        space: SurfaceColorSpace, peak: Float? = nil, alpha: SurfaceAlpha = .premultiplied
+    ) {
         self.space = space
         self.peak = peak
+        self.alpha = alpha
     }
 
     package static let sRGB = SurfaceColor(space: .sRGB)
+}
+
+/// What a translucent buffer's color channels hold.
+package enum SurfaceAlpha: Sendable, Hashable, CaseIterable {
+    /// The encoded color times alpha, as the working space holds it.
+    case premultiplied
+    /// The encoding of linear light times alpha.
+    case premultipliedLight
+    /// The color alone.
+    case straight
 }
 
 /// How a surface's encoded values decode to linear light, the reference

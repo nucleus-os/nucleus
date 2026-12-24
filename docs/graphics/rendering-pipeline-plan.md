@@ -1,7 +1,7 @@
 # Rendering pipeline
 
 Status: active. Phases 1 through 6, 8, 10 and 12 are complete, and
-Phases 7 and 9 are decided. YCbCr video follows Phase 12. The owners this
+Phases 7 and 9 are decided. Phase 13 is next. The owners this
 plan builds on are in place: scene publications are immutable, the
 compositor's renderer and each display device run on threads of their own,
 applications present off their UI thread, client buffers keep their imports and windows survive a
@@ -770,8 +770,6 @@ Attribute feedback to each surface's actual content. Keep refresh policy
 separate from planes, and test whether a brief overlay preserves a game's
 VRR cadence. Reconstruct captures from the same uses, charge them to
 capture and preserve cursor mode and exclusion through promotion.
-[YCbCr video](gpu-driver-capability-adoption-plan.md#phase-5--multiplanar-ycbcr-client-buffers)
-follows Phase 12, first drawn and then on planes.
 
 **Removes** the fullscreen-root scanout shortcut.
 

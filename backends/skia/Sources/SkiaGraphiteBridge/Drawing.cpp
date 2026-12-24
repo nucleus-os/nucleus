@@ -128,6 +128,32 @@ half4 main(float2 p) {
     return *effect;
 }
 
+/// What an image whose channels encode light times alpha needs once Skia has
+/// read it as unpremultiplied: alpha divided out of the light, where the
+/// division is the same in every gamut.
+const sk_sp<SkColorFilter> &lightAlphaFilter() {
+    static const sk_sp<SkColorFilter> filter = [] {
+        auto result = SkRuntimeEffect::MakeForColorFilter(SkString(R"(
+half4 main(half4 color) {
+    if (color.a <= 0) return half4(0);
+    float3 light = toLinearSrgb(color.rgb / color.a) / color.a;
+    return half4(fromLinearSrgb(half3(light)) * color.a, color.a);
+}
+)"));
+        SkASSERTF(result.effect, "light alpha effect: %s", result.errorText.c_str());
+        return result.effect->makeColorFilter(nullptr);
+    }();
+    return filter;
+}
+
+/// A shader of `image`, its colors premultiplied like the working space's.
+sk_sp<SkShader> imageShader(
+    const Image::Impl &image, SkTileMode tile, const SkSamplingOptions &sampling) {
+    sk_sp<SkShader> shader = image.image->makeShader(tile, tile, sampling);
+    if (!shader || image.alpha != ImageAlpha::premultipliedLight) return shader;
+    return shader->makeWithColorFilter(lightAlphaFilter());
+}
+
 /// Lower a façade `Paint` to an `SkPaint`, attaching the saturation color matrix
 /// and Gaussian blur image filter when requested.
 SkPaint toSkPaint(Paint paint) {
@@ -488,8 +514,8 @@ Shader RuntimeEffect::makeShaderWithImage(
         if (impl_->effect->children().size() != 1) return Shader(nullptr);
         sk_sp<SkData> data = uniformDataFor(*impl_->effect, uniforms);
         if (!data) return Shader(nullptr);
-        sk_sp<SkShader> childShader = childImpl->image->makeShader(
-            SkTileMode::kClamp, SkTileMode::kClamp, SkSamplingOptions(SkFilterMode::kLinear));
+        sk_sp<SkShader> childShader = imageShader(
+            *childImpl, SkTileMode::kClamp, SkSamplingOptions(SkFilterMode::kLinear));
         if (!childShader) return Shader(nullptr);
         SkRuntimeEffect::ChildPtr children[] = {SkRuntimeEffect::ChildPtr(childShader)};
         auto impl = std::make_shared<Shader::Impl>();
@@ -508,9 +534,8 @@ void RuntimeChildren::addImage(const Image &image, bool linear, bool repeat) noe
             impl_->valid = false;
             return 0;
         }
-        const SkTileMode tile = repeat ? SkTileMode::kRepeat : SkTileMode::kClamp;
-        sk_sp<SkShader> shader = source->image->makeShader(
-            tile, tile,
+        sk_sp<SkShader> shader = imageShader(
+            *source, repeat ? SkTileMode::kRepeat : SkTileMode::kClamp,
             SkSamplingOptions(linear ? SkFilterMode::kLinear : SkFilterMode::kNearest));
         if (!shader) {
             impl_->valid = false;
@@ -725,6 +750,11 @@ void Canvas::drawImageRect(
     // The fill color is irrelevant for an image draw; carry only alpha/blend/filters.
     sk.setColor(SkColors::kTransparent);
     sk.setAlphaf(SkTPin(paint.alpha, 0.0f, 1.0f));
+    if (im->alpha == ImageAlpha::premultipliedLight) {
+        const SkColorFilter *paintFilter = sk.getColorFilter();
+        sk.setColorFilter(
+            paintFilter ? paintFilter->makeComposed(lightAlphaFilter()) : lightAlphaFilter());
+    }
     const SkRect dstRect = SkRect::MakeXYWH(dst.x, dst.y, dst.width, dst.height);
     const SkSamplingOptions sampling(SkFilterMode::kLinear);
     if (im->gainmap && gainmapApplies(im->gainmapInfo, impl_->headroom)) {

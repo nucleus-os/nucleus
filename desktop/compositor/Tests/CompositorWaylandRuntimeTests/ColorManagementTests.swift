@@ -742,9 +742,11 @@ struct ColorManagementTests {
             $0.opcode == WpColorRepresentationManagerV1EventOpcode.supportedAlphaMode.rawValue
         }
         #expect(
-            alphaModes.map { $0.u32(0) } == [
-                WpColorRepresentationSurfaceV1AlphaMode.premultipliedElectrical.rawValue
-            ])
+            alphaModes.map { $0.u32(0) }
+                == [
+                    WpColorRepresentationSurfaceV1AlphaMode.premultipliedElectrical,
+                    .premultipliedOptical, .straight,
+                ].map(\.rawValue))
         let combinations = events.filter {
             $0.opcode
                 == WpColorRepresentationManagerV1EventOpcode.supportedCoefficientsAndRanges.rawValue
@@ -776,8 +778,8 @@ struct ColorManagementTests {
                 (manager, WpColorRepresentationManagerV1Error.surfaceExists.rawValue)
             ),
             (
-                "straight alpha", .setAlphaMode,
-                [WpColorRepresentationSurfaceV1AlphaMode.straight.rawValue], .nothing,
+                "an unknown alpha mode", .setAlphaMode,
+                [WpColorRepresentationSurfaceV1AlphaMode.straight.rawValue + 1], .nothing,
                 (representation, SurfaceError.alphaMode.rawValue)
             ),
             (

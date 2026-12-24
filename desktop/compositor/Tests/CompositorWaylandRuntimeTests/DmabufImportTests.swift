@@ -6,6 +6,7 @@ import CompositorServer
 import Glibc
 import NucleusGraphics
 import Testing
+import WaylandProtocolTypes
 import WaylandTestSupport
 
 @testable import CompositorWaylandRuntime
@@ -80,6 +81,36 @@ struct DmabufImportTests {
 
         try session.commit(video, acquire: 6, release: 11)
         #expect(session.renderer.dmabufImports.last?.request.encoding == declared)
+    }
+
+    /// How a surface's colors carry alpha changes with the commit after its
+    /// client says so, for the buffer it shows too, and is the usual way
+    /// again once the client's declaration is gone.
+    @Test func colorsCarryAlphaAsDeclared() throws {
+        let session = try ClientBufferSession()
+        let fence = try ClientBufferSession.fence()
+        _ = try session.timeline(holding: fence.rawValue)
+        try session.commit(ClientBufferSession.buffers[0], acquire: 5, release: 10)
+        func alpha() -> SurfaceAlpha {
+            (session.renderer.surfaceColors[session.shownContent] ?? nil)?.alpha ?? .premultiplied
+        }
+        var last = SurfaceAlpha.premultiplied
+        for (mode, declared) in [
+            (WpColorRepresentationSurfaceV1AlphaMode.straight, SurfaceAlpha.straight),
+            (.premultipliedOptical, .premultipliedLight),
+            (.premultipliedElectrical, .premultiplied), (.straight, .straight),
+        ] {
+            try session.declareAlpha(mode)
+            #expect(alpha() == last, "a declaration waits for its commit")
+            try session.commit(damage: [])
+            #expect(alpha() == declared)
+            last = declared
+        }
+        try session.destroyRepresentation()
+        #expect(alpha() == .straight)
+        try session.commit(damage: [])
+        #expect(alpha() == .premultiplied)
+        #expect(session.renderer.dmabufImports.count == 1)
     }
 
     /// A commit whose point turns out to hold no fence cannot be read in

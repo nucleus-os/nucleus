@@ -71,6 +71,8 @@
 #include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
 #include "src/gpu/GpuTypesPriv.h"
+#include "src/gpu/graphite/Image_Graphite.h"
+#include "src/image/SkImage_Base.h"
 #if defined(__linux__) && !defined(__ANDROID__)
 #include "src/gpu/graphite/Caps.h"
 #include "src/gpu/graphite/ContextPriv.h"
@@ -541,6 +543,29 @@ Image Image::withColorSpace(const ColorSpace &space) const noexcept {
         impl->image = impl_->image->reinterpretColorSpace(
             GraphiteInternalAccess::get(space)->space);
         if (!impl->image) return Image(nullptr);
+        impl->alpha = impl_->alpha;
+        return Image(std::move(impl));
+    });
+}
+
+Image Image::withAlpha(ImageAlpha alpha) const noexcept {
+    return interopOr(Image(nullptr), [&] {
+        if (!isValid()) return Image(nullptr);
+        if (alpha == impl_->alpha || impl_->image->isOpaque()
+            || as_IB(impl_->image)->type() != SkImage_Base::Type::kGraphite) {
+            return Image(impl_);
+        }
+        // Skia offers a view in another color space but none with another
+        // alpha type.
+        const auto *source =
+            static_cast<const skgpu::graphite::Image *>(impl_->image.get());
+        auto impl = std::make_shared<Impl>();
+        impl->owner = impl_->owner;
+        impl->image = sk_make_sp<skgpu::graphite::Image>(
+            source->textureProxyView(),
+            source->imageInfo().colorInfo().makeAlphaType(
+                alpha == ImageAlpha::premultiplied ? kPremul_SkAlphaType : kUnpremul_SkAlphaType));
+        impl->alpha = alpha;
         return Image(std::move(impl));
     });
 }

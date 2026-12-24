@@ -156,28 +156,7 @@ final class ClientBufferSession {
         chroma: WpColorRepresentationSurfaceV1ChromaLocation
     ) throws {
         var declare = WireBuilder()
-        let representation: UInt32
-        if let known = representationObject {
-            representation = known
-        } else {
-            let (interface, name, version) = representationGlobal
-            let manager = nextObject
-            representation = nextObject + 1
-            nextObject += 2
-            representationObject = representation
-            declare.request(object: 2, opcode: WlRegistryRequestOpcode.bind) {
-                $0.uint(name)
-                $0.string(interface)
-                $0.uint(version)
-                $0.newId(manager)
-            }
-            declare.request(
-                object: manager, opcode: WpColorRepresentationManagerV1RequestOpcode.getSurface
-            ) { [surfaceObject] in
-                $0.newId(representation)
-                $0.object(surfaceObject)
-            }
-        }
+        let representation = representation(&declare)
         declare.request(
             object: representation,
             opcode: WpColorRepresentationSurfaceV1RequestOpcode.setCoefficientsAndRange
@@ -190,6 +169,50 @@ final class ClientBufferSession {
             opcode: WpColorRepresentationSurfaceV1RequestOpcode.setChromaLocation
         ) { $0.uint(chroma.rawValue) }
         try settle(declare)
+    }
+
+    /// Declare how the surface's colors carry alpha from the next commit on.
+    func declareAlpha(_ mode: WpColorRepresentationSurfaceV1AlphaMode) throws {
+        var declare = WireBuilder()
+        declare.request(
+            object: representation(&declare),
+            opcode: WpColorRepresentationSurfaceV1RequestOpcode.setAlphaMode
+        ) { $0.uint(mode.rawValue) }
+        try settle(declare)
+    }
+
+    /// Have the surface declare nothing from the next commit on.
+    func destroyRepresentation() throws {
+        var destroy = WireBuilder()
+        destroy.request(
+            object: representation(&destroy),
+            opcode: WpColorRepresentationSurfaceV1RequestOpcode.destroy
+        ) { _ in }
+        representationObject = nil
+        try settle(destroy)
+    }
+
+    /// The surface's color representation, made with its first declaration.
+    private func representation(_ builder: inout WireBuilder) -> UInt32 {
+        if let representationObject { return representationObject }
+        let (interface, name, version) = representationGlobal
+        let manager = nextObject
+        let representation = nextObject + 1
+        nextObject += 2
+        representationObject = representation
+        builder.request(object: 2, opcode: WlRegistryRequestOpcode.bind) {
+            $0.uint(name)
+            $0.string(interface)
+            $0.uint(version)
+            $0.newId(manager)
+        }
+        builder.request(
+            object: manager, opcode: WpColorRepresentationManagerV1RequestOpcode.getSurface
+        ) { [surfaceObject] in
+            $0.newId(representation)
+            $0.object(surfaceObject)
+        }
+        return representation
     }
 
     /// Ask for another buffer; returns the params object that answers.

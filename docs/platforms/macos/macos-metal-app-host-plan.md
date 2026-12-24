@@ -162,9 +162,8 @@ verification of `6b3a6d4b` and `12f31781`. Re-audited against the code after Pha
 already selects its Metal or Vulkan seam per platform, and `RenderCore` itself
 owns the Vulkan instance, device, and per-client Vulkan state.
 
-The [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
-and [GPU driver capability adoption](../../graphics/gpu-driver-capability-adoption-plan.md)
-plans build on this split.
+The [rendering pipeline](../../graphics/rendering-pipeline-plan.md) builds
+on this split.
 
 This phase's native renderer groups the following operations. The later
 [rendering and presentation](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)

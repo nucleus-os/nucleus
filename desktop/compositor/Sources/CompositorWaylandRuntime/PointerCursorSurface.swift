@@ -14,6 +14,7 @@
 
 import Glibc
 import struct NucleusGraphics.BufferPixelSize
+import enum NucleusGraphics.SurfaceAlpha
 internal import CompositorServer
 import WaylandServer
 import WaylandServerDispatch
@@ -121,7 +122,9 @@ final class PointerCursorSurface {
         guard surface.objectId == surfaceId, surfaceId != 0 else { return }
         cancelPendingRead()
         if let shm = surface.committedCursorImage() {
-            show(shm.pixels, width: shm.width, height: shm.height, from: surface)
+            var pixels = shm.pixels
+            Self.premultiply(&pixels, from: surface.aux.representation.alpha)
+            show(pixels, width: shm.width, height: shm.height, from: surface)
             return
         }
         let clientSurfaceID = surface.renderClientSurfaceID
@@ -193,6 +196,27 @@ final class PointerCursorSurface {
     /// The cursor plane samples ARGB directly, including XRGB's unused byte.
     nonisolated static func forceOpaque(_ pixels: inout [UInt8]) {
         for index in stride(from: 3, to: pixels.count, by: 4) { pixels[index] = 255 }
+    }
+
+    /// Turn sRGB ARGB pixels whose color channels hold what `alpha` says into
+    /// encoded colors times alpha, which the cursor plane blends.
+    nonisolated static func premultiply(_ pixels: inout [UInt8], from alpha: SurfaceAlpha) {
+        guard alpha != .premultiplied else { return }
+        for pixel in stride(from: 0, to: pixels.count - 3, by: 4) where pixels[pixel + 3] < 255 {
+            let coverage = Float(pixels[pixel + 3]) / 255
+            for channel in pixel..<(pixel + 3) {
+                var color = Float(pixels[channel]) / 255
+                if alpha == .premultipliedLight, coverage > 0 {
+                    let light =
+                        color <= 0.04045 ? color / 12.92 : powf((color + 0.055) / 1.055, 2.4)
+                    let whole = min(light / coverage, 1)
+                    color =
+                        whole <= 0.0031308
+                        ? whole * 12.92 : 1.055 * powf(whole, 1 / 2.4) - 0.055
+                }
+                pixels[channel] = UInt8((color * coverage * 255).rounded())
+            }
+        }
     }
 
     /// Repack a `width`×`height` ARGB8888 source with `sourceStride` bytes per row into a

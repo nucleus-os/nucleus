@@ -541,14 +541,11 @@ and the following work independent of each other.
 4. Complete Phases 14 and 15 of the [rendering pipeline](graphics/rendering-pipeline-plan.md#phase-14--carry-the-results-into-applications):
    carry the qualified operations into applications, record in parallel
    only where that pays, then close the contract.
-5. Phase 5 of the
-   [GPU driver capability adoption plan](graphics/gpu-driver-capability-adoption-plan.md):
-   accept straight and premultiplied optical alpha.
-6. Complete the [distributed actors plan](desktop/session/distributed-actors-plan.md): the
+5. Complete the [distributed actors plan](desktop/session/distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and
    protocol version deleted, if the measurements in Phase 2 hold.
-7. [Glyph weight](frameworks/ui/text-glyph-weight-plan.md)
+6. [Glyph weight](frameworks/ui/text-glyph-weight-plan.md)
 
 ## Deferred infrastructure plans
 
