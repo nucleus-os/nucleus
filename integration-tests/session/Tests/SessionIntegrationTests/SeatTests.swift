@@ -331,7 +331,10 @@ extension SessionTests {
                 let bare = try await pictures()
                 let panel = try LayerPanel(session, color: 0xff_20_22_26)
                 let covered = try await pictures()
+                let path = try #require(try session.outputs().first { $0.id == id }?.path)
                 withExtendedLifetime(panel) {}
+                #expect(path.displayed?.overlayPlane == true, "\(path)")
+                #expect(path.presentedCovered > 100, "\(path)")
                 TestSession.report(
                     "A panel on \(output.name): bare \(bare), covered \(covered)")
                 #expect(bare.direct == [true])

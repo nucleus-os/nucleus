@@ -190,11 +190,13 @@ private func describe(_ output: ControlOutput) -> String {
     line += "\n\trequested HDR \(output.requestedHdr) VRR \(vrr)"
     if let path = output.path {
         line +=
-            "\n\tgeneration \(path.generation) accepted \(path.accepted) (direct \(path.acceptedDirect))"
-        line += " presented \(path.presented) (direct \(path.presentedDirect))"
+            "\n\tgeneration \(path.generation) accepted \(path.accepted) (direct \(path.acceptedDirect), covered \(path.acceptedCovered))"
+        line +=
+            " presented \(path.presented) (direct \(path.presentedDirect), covered \(path.presentedCovered))"
         line += " cursor presented \(path.cursorPresented)"
         if let plane = path.displayed {
             line += "\n\tprimary \(plane.direct ? "direct" : "composed") \(plane.reason)"
+            line += " overlay plane \(plane.overlayPlane)"
             line += " cursor plane \(plane.cursorPlane) plane conversion \(plane.planeConversion)"
             line += "\n\tHDR \(plane.hdr) VRR \(plane.variableRefresh)"
             if let limit = plane.linkLimit { line += " link max \(limit) bpc" }

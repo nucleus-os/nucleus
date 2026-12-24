@@ -228,6 +228,7 @@ package final class DesktopObservation: DesktopModelObserver {
         if let decision {
             plane.reason = decision.reason
             plane.cursorPlane = decision.cursorPlane
+            plane.overlayPlane = decision.overlayPlane
             plane.planeConversion = decision.planeConversion
             plane.linkLimit = decision.linkLimit
             plane.transfer = plane.direct ? "client" : (decision.copy ? "copy" : "shared")
@@ -235,6 +236,7 @@ package final class DesktopObservation: DesktopModelObserver {
         records[id]?.pending = (submission.submissionID, plane)
         records[id]?.path?.accepted &+= 1
         if plane.direct { records[id]?.path?.acceptedDirect &+= 1 }
+        if plane.overlayPlane { records[id]?.path?.acceptedCovered &+= 1 }
         records[id]?.path?.record(plane.reason)
         records[id]?.compiledPipelines &+= submission.compiledPipelines
     }
@@ -252,6 +254,7 @@ package final class DesktopObservation: DesktopModelObserver {
         record.path?.displayed = plane
         record.path?.presented &+= 1
         if plane.direct { record.path?.presentedDirect &+= 1 }
+        if plane.overlayPlane { record.path?.presentedCovered &+= 1 }
         var shown = ControlPresentation(
             output: OutputID(rawValue: id), sequence: presentation.sequence,
             presentationNanoseconds: presentation.presentationNs)

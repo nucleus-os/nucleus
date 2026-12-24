@@ -479,6 +479,7 @@ internal import VulkanC
         guard let swapchain = swapchains[outputID] else { return false }
         swapchain.covering = nil
         let refusal = arrangeCover(cover, on: swapchain)
+        if let refusal { scanoutReason = "cover:\(refusal.rawValue)" }
         if swapchain.loggedCover != .some(refusal) {
             swapchain.loggedCover = refusal
             logScanout(

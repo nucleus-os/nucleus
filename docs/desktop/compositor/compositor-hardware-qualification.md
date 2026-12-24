@@ -509,6 +509,11 @@ the primary plane by link checksum.
 | 60 flips of the overlay alone | 16.68 ms on average, none more than 17.22 ms apart |
 | 60 flips turning it on and off | 16.67 ms on average, one interval of 33.30 ms |
 
+The scaling refusal matches the open driver source for 620.73.04. NVKMS
+validates plane scaling against per-window limits, and
+`EvoParseCapabilityNotifierC5C6Common` leaves those limits at zero on a chip
+that can scale a whole head. The card's own capability flags were not read.
+
 The display returned to neutral. Hardware blending does not match the
 working space's: over grays, half-covering white differs by up to 26 of 255
 steps and half-covering black by 6.

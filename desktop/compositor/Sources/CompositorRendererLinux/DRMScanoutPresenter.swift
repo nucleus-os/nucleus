@@ -13,7 +13,11 @@ package struct ScanoutDecision: Sendable, Equatable {
     package var copy = false
     package var planeConversion = false
     package var cursorPlane = false
+    /// What covers a client's buffer is on the overlay plane.
+    package var overlayPlane = false
     package var linkLimit: Int?
+
+    package init(linkLimit: Int? = nil) { self.linkLimit = linkLimit }
 }
 
 /// A frame the display's atomic commit accepted.

@@ -195,21 +195,20 @@ table, the probed format list, the single-plane acceptance rule from Phase 2,
 and the missing conversion object. The required feature currently buys nothing
 and begins paying here.
 
-Entry condition: a named product consumer that actually exports YCbCr dmabufs.
-The candidate is Chromium accelerated video decode in an application embedding
-CEF, exercised by Phase 1 of the [CEF qualification
-plan](../engine/cef-qualification-plan.md), which is deferred until the Nucleus engine
-adopts CEF. What the pinned official distribution exports for video frames is
-unverified; verify it against that distribution before this phase starts. On Nvidia the enabling platform condition is driver support for
-multiplanar YCbCr DRM format modifiers, which the 610 branch supplies and
-earlier branches do not.
+Starts after Phase 12 of the
+[rendering pipeline](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks).
+Any Wayland video client may submit these buffers, so it waits for no named
+application. Nvidia supplies multiplanar YCbCr DRM format modifiers from the
+610 branch.
+
+### Draw YCbCr buffers
 
 Extend the fourcc table and probed format list to `NV12` and `P010`, validate
 each plane's offset and stride against that plane's subsampled dimensions and
 bytes per pixel, accept the plane counts the renderer already handles, create
 the `VkSamplerYcbcrConversion` matching the model and range the client declares,
 and give it to Graphite with that image's texture wrap. Any native
-transfer binds the matching sampler. Direct scanout stays RGB. The
+transfer binds the matching sampler. The
 `wp_color_representation_v1` advertisement grows by the coefficients, ranges,
 and chroma locations the conversion handles, and by the straight and
 premultiplied optical alpha modes applied during sampling.
@@ -217,6 +216,23 @@ premultiplied optical alpha modes applied during sampling.
 Gate: import, sample, and release a planar buffer end to end, and reject every
 malformed planar layout with a named error. The `NucleusCompositor*` lanes and
 `collider test gpu-drm`.
+
+### Show YCbCr buffers on a plane
+
+Lands after drawing, which captures, covers and every refused commit fall
+back to. The RTX 4090's primary and overlay planes and virtual KMS list `NV12`
+and `P010`. Apply the storage, crop and size rules of
+[direct scanout](../desktop/compositor/direct-scanout.md). NVIDIA's driver
+refuses scaling, so there only video at its displayed size qualifies.
+
+Set the client's model and range through `COLOR_ENCODING` and `COLOR_RANGE`
+where the driver honors them. NVIDIA's ignores both for a client that enables
+plane color pipelines, as Nucleus does, so the conversion has to come from its
+input color space or the pipeline. Prove it by link checksum with the display
+in SDR, and compose YCbCr there until it is proven.
+
+Gate: virtual KMS shows the same pixels direct and composed for every
+advertised model and range.
 
 ## Phase 6 — Output color management
 

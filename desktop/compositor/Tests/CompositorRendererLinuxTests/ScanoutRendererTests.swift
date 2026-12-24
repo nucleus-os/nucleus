@@ -1049,6 +1049,19 @@ import Testing
         #expect(composed[inside] > 100 && composed[inside + 1] > 10)
     }
 
+    /// A frame composed because of what covers its client says why.
+    @Test func gpuDRM_aRefusedCoverIsTheReasonForComposing() throws {
+        for (hasOverlay, reason) in [(true, "cover:size"), (false, "cover:no overlay plane")] {
+            let lane = try makeLane(hasOverlay: hasOverlay)
+            try attach(try lane.makeBuffer(), in: lane)
+            try lane.commit(isOpaque: true)
+            try addCover(to: lane, at: 2, side: 60)
+            let drawing = try lane.draw(nil)
+            #expect(drawing.scanoutReason == reason)
+            #expect(try accept(drawing, in: lane).isClientBuffer == false)
+        }
+    }
+
     /// The cover stays on its plane while nothing in it changes, whatever its
     /// client draws elsewhere.
     @Test func gpuDRM_aCoverIsDrawnAgainOnlyWhereItChanged() throws {

@@ -118,9 +118,12 @@ package struct ControlComposition: Codable, Equatable, Sendable {
     }
 }
 
-/// A submitted primary plane. The displayed value changes only at flip.
+/// A submitted frame's planes. The displayed value changes only at flip.
 package struct ControlPlane: Codable, Equatable, Sendable {
+    /// The primary plane shows a client's buffer.
     package var direct = false
+    /// What covers that buffer was composed onto the overlay plane.
+    package var overlayPlane = false
     package var reason = "virtual"
     package var transfer = "virtual"
     package var cursorPlane = false
@@ -138,8 +141,12 @@ package struct ControlDisplayPath: Codable, Equatable, Sendable {
     package var generation: UInt64
     package var accepted: UInt64 = 0
     package var acceptedDirect: UInt64 = 0
+    /// The direct ones that also show the overlay plane.
+    package var acceptedCovered: UInt64 = 0
     package var presented: UInt64 = 0
     package var presentedDirect: UInt64 = 0
+    /// The direct ones that also show the overlay plane.
+    package var presentedCovered: UInt64 = 0
     /// Flips of the cursor plane alone, which the display commits by itself.
     package var cursorPresented: UInt64 = 0
     package var displayed: ControlPlane?

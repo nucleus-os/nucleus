@@ -663,14 +663,19 @@ floating video on a static desktop.
 
 ### Explain the active display path
 
-Give `nucomp msg outputs` and [Settings](../desktop/shell/shell-settings-application-plan.md#phase-4--desktop-pages)
-one snapshot per output generation: requested and active HDR, VRR and
-link depth, render and display devices, transfer path, color conversion,
-plane assignment and the reason for composition. Distinguish
-ineligibility, test failure, rejection and a successful fallback. Count
-accepted, presented, direct and cursor-only frames separately. Keep a
-bounded record of recent decisions without client titles or pixels.
-Coalesce notifications and never wake an idle display to answer a query.
+**Command: done.** `nucomp msg outputs` gives one snapshot per output
+generation: requested and active HDR and VRR, the link's depth limit where the
+driver tells it, render and display devices, transfer path, color conversion,
+the primary, overlay and cursor planes, and the reason for composition,
+including why what covers a client could not go on the overlay. It counts
+accepted, presented, direct, covered and cursor-only frames separately and
+keeps the last eight distinct decisions, without client titles or pixels.
+Notifications coalesce, and a query wakes no display.
+
+[Settings](../desktop/shell/shell-settings-application-plan.md#phase-4--desktop-pages)
+shows the same snapshot when its desktop pages are built. The active link
+depth is open: the kernel reports only the limit, and NVIDIA's driver not even
+that.
 
 ### Convert client colors on the display
 
@@ -728,7 +733,13 @@ together. A capture, a lock, an animation of the client's window or a refused
 commit composes the whole output. A buffer that holds only a rectangle counts
 as damaged everywhere else.
 
-Next, replace the fullscreen-root shortcut with the display's ordered visible
+**Windowed content: deferred.** Rounded corners and anything overlapping
+exclude most windows, and most video needs scaling, which NVIDIA's driver
+[refuses](../desktop/compositor/compositor-hardware-qualification.md#overlay-plane).
+Reopen it when a supported display driver scales planes. YCbCr support alone
+does not reopen it. The rest of this section then applies.
+
+Replace the fullscreen-root shortcut with the display's ordered visible
 contributors. Start with one opaque image covering the display, then one
 primary with one overlay, then several planes with mixed GPU groups.
 NVIDIA has one overlay per display, so give it the content that changes most,
@@ -757,9 +768,9 @@ damage and report the miss. Never leave an old overlay visible on lock.
 Attribute feedback to each surface's actual content. Keep refresh policy
 separate from planes, and test whether a brief overlay preserves a game's
 VRR cadence. Reconstruct captures from the same uses, charge them to
-capture and preserve cursor mode and exclusion through promotion. Direct
-client planes stay RGB; [YCbCr](gpu-driver-capability-adoption-plan.md#phase-5--multiplanar-ycbcr-client-buffers)
-has its own entry condition.
+capture and preserve cursor mode and exclusion through promotion.
+[YCbCr video](gpu-driver-capability-adoption-plan.md#phase-5--multiplanar-ycbcr-client-buffers)
+follows Phase 12, first drawn and then on planes.
 
 **Removes** the fullscreen-root scanout shortcut.
 

@@ -1,4 +1,5 @@
 import CompositorRenderRuntime
+import CompositorRendererLinux
 import CompositorServer
 import CompositorServerTypes
 import CompositorWaylandRuntime
@@ -95,14 +96,14 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         observations.subscription = ControlWatch(framesPerSecond: 0)
         _ = observations.takeEvents()
         let initial = try #require(observations.path(for: 1))
-        func submit(_ id: UInt64, direct: Bool) {
+        func submit(_ id: UInt64, direct: Bool, decision: ScanoutDecision? = nil) {
             let submission = OutputSubmission(
                 outputID: 1, outputGeneration: initial.generation, submissionID: id,
                 acceptedNs: Clocks.start,
                 contributions: direct
                     ? [.direct(clientSurfaceID: 7, content: nil, width: 800, height: 600)] : [],
                 compiledPipelines: 0)
-            observations.noteSubmitted(submission, decision: nil, hdr: false)
+            observations.noteSubmitted(submission, decision: decision, hdr: false)
         }
         func show(_ id: UInt64) {
             observations.notePresented(
@@ -128,6 +129,16 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         #expect(path.presentedDirect == initial.presentedDirect + 2)
         #expect(path.presented == initial.presented + 3)
         #expect(observations.takeEvents().allSatisfy { $0.kind != .outputPathChanged })
+
+        var covered = ScanoutDecision()
+        covered.overlayPlane = true
+        submit(14, direct: true, decision: covered)
+        #expect(observations.path(for: 1)?.displayed?.overlayPlane == false)
+        show(14)
+        let overlaid = try #require(observations.path(for: 1))
+        #expect(overlaid.displayed?.direct == true && overlaid.displayed?.overlayPlane == true)
+        #expect(overlaid.acceptedCovered == 1 && overlaid.presentedCovered == 1)
+        #expect(overlaid.presentedDirect == path.presentedDirect + 1)
     }
 
     @Test func acceptedSceneDoesNotReplaceTheDisplayedPathBeforeFlip() throws {
