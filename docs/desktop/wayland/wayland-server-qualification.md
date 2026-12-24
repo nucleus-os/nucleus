@@ -92,9 +92,9 @@ connection's 64 rights.
 
 ## Client matrix
 
-`ClientCompatibilityTests` and `XwaylandTests` in the session lane hold
-these observations. The browsers' and GTK 4's hold both as Wayland and as
-X clients, except the drag from Chrome.
+`ClientCompatibilityTests`, `ToolkitTests` and `XwaylandTests` in the
+session lane hold these observations. The browsers', the toolkits' and
+GTK 4's hold both as Wayland and as X clients, except the drag from Chrome.
 
 | Peer | Client | Observed | Test |
 | --- | --- | --- | --- |
@@ -109,6 +109,9 @@ X clients, except the drag from Chrome.
 | Input method | IBus 1.5.34 with an engine of the test's, typing into GTK 4, Chrome and Firefox | Hands on the keys it has no use for; its candidates show at the text, follow it, and one is picked by key and by click | `anInputMethodOffersCandidatesAtTheText` |
 | GTK | Ghostty 1.4.1 | Shows its color and reads the keyboard; follows a tile, a fractional scale and its output going | `ghosttyDrawsThroughGTKAndReadsTheKeyboard`, `ghosttyFollowsATileAFractionalScaleAndItsOutputGoing` |
 | Qt | Qt 6.11 Widgets | Draws through shared memory, reads the keyboard, copies to another application | `aQtApplicationReadsTheKeyboardAndCopiesToAnotherApplication` |
+| Toolkits | GTK 4, Qt Quick 6.11, Chrome 159 and Firefox 162 | A dialog opens over its window, takes a word and gives the keyboard back, twice over | `aDialogAsksForAWord` |
+| | | A page goes down and back with the wheel, follows two fingers on a touchpad, stops with them and glides after a flick. Qt Quick glides on a touchpad only as an X client | `aPageScrolls` |
+| | | An image copied in any of them pastes in every other | `anImageCopiedInOneToolkitPastesInTheOthers` |
 | Shared memory | foot 1.27 | Shows its color and reads the keyboard; scrolls 20,000 lines and survives three resizes | `footDrawsThroughSharedMemoryAndReadsTheKeyboard`, `footScrollsAndResizesThroughItsSparsePools` |
 | Vulkan | vkcube 1.4.341 | Presents through its driver's swapchain at the output's refresh | `vkcubePresentsThroughAVulkanSwapchainAtItsOutputsRefresh` |
 | SDL | SDL 3.4.14 `testvulkan` | Presents at the refresh, fills the output at its own request, and is fullscreen and presenting after a minimize and restore | `anSDLProgramGoesFullscreenAndResumesAfterItIsMinimized` |
@@ -153,6 +156,8 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
   fullscreen otherwise.
 - An X window opens maximized or fullscreen when its client asked for that
   before mapping it, as Firefox does on a small display.
+- An X window's gravity says whether the position its client chose is its
+  frame's or its content's. Qt's dialogs opened a titlebar too low.
 - An X menu closes on a press the X server never sees, over the desktop or a
   Wayland window.
 - When the key window closes, the next one takes the keyboard.

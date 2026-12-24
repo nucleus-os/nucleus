@@ -29,6 +29,8 @@ final class RouterXwaylandDriver {
         /// Where the X server was last told its content is; nil before.
         var x: Int?
         var y: Int?
+        /// Where on the desktop its client put it, until it is placed.
+        var asked: (x: Double, y: Double)?
     }
     /// By model window id.
     private var peers: [UInt64: Peer] = [:]
@@ -105,6 +107,7 @@ final class RouterXwaylandDriver {
     private func takeGeometry(_ window: Window, x: Int32, y: Int32, w: UInt32, h: UInt32) {
         let asked = coordinates.points(
             XPixelRect(x: Int(x), y: Int(y), width: Int(max(1, w)), height: Int(max(1, h))))
+        peers[window.id]?.asked = (asked.x, asked.y)
         window.committedLogicalSize = RenderSize(w: asked.width, h: asked.height)
         let insets = window.chromeInsets
         window.setFrame(
@@ -220,13 +223,23 @@ final class RouterXwaylandDriver {
     /// Give a managed window that is about to map its first place on the
     /// desktop, as a native toplevel gets at its first map: centered over its
     /// mapped parent, or on its output's usable area. One its client
-    /// `positioned` opens there, within reach. The X window is told where its
-    /// content now is.
-    func placeForFirstMap(windowID: UInt64, positioned: Bool) {
+    /// `positioned` opens there, by that gravity and within reach. The X
+    /// window is told where its content now is.
+    func placeForFirstMap(windowID: UInt64, positioned: WindowGravity?) {
         guard let window = server.window(id: windowID), !window.mapped else { return }
         let content = window.committedLogicalSize
+        if let asked = peers[windowID]?.asked, let positioned {
+            let insets = window.chromeInsets
+            let offset = positioned.frameOffset(
+                top: insets.top, left: insets.left, bottom: insets.bottom, right: insets.right)
+            window.setFrame(
+                WindowRect(
+                    x: asked.x + offset.x, y: asked.y + offset.y, width: window.frame.width,
+                    height: window.frame.height))
+        }
+        peers[windowID]?.asked = nil
         guard
-            let rect = positioned
+            let rect = positioned != nil
                 ? windowManager.constrainedFirstMapRect(windowID: windowID)
                 : windowManager.centeredFirstMapRect(
                     windowID: windowID, contentWidth: content.w, contentHeight: content.h,

@@ -20,8 +20,8 @@ package protocol XwaylandWindowDriver: AnyObject {
     /// An X client moved or sized a window it places itself, as with a menu.
     func applyGeometry(windowID: UInt64, x: Int32, y: Int32, w: UInt32, h: UInt32)
     /// Place a window about to map: near where its client put it if
-    /// `positioned`, else where the desktop opens windows.
-    func placeForFirstMap(windowID: UInt64, positioned: Bool)
+    /// `positioned`, by that gravity, else where the desktop opens windows.
+    func placeForFirstMap(windowID: UInt64, positioned: WindowGravity?)
     /// Size a window that just mapped.
     func sizeForFirstMap(windowID: UInt64, hints: SizeHints)
     func setMapped(windowID: UInt64, mapped: Bool)

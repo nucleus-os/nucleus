@@ -22,11 +22,32 @@ struct WmProtocols: Equatable {
     var syncRequest = false
 }
 
+/// The point of a window and of its frame that lie together where the client
+/// put its window (`win_gravity`).
+package enum WindowGravity: UInt32 {
+    case northWest = 1
+    case north, northEast, west, center, east, southWest, south, southEast
+    /// The content lies where the client put it, whatever its frame.
+    case `static`
+
+    /// How far the frame's corner is from where the client put its window's,
+    /// with chrome of these insets around the content.
+    package func frameOffset(
+        top: Double, left: Double, bottom: Double, right: Double
+    ) -> (x: Double, y: Double) {
+        guard self != .static else { return (-left, -top) }
+        let place = Double((rawValue - 1) % 3) / 2
+        let row = Double((rawValue - 1) / 3) / 2
+        return (-(left + right) * place, -(top + bottom) * row)
+    }
+}
+
 /// WM_NORMAL_HINTS size constraints + resize steps (ICCCM §4.1.2.3). Zero = unset.
 package struct SizeHints: Equatable {
     /// The user chose the window's position (`USPosition`), as with a
-    /// `-geometry` argument: the desktop leaves it where it asked to be.
-    var userPosition = false
+    /// `-geometry` argument: the desktop leaves it where it asked to be, by
+    /// this gravity.
+    var userPosition: WindowGravity?
     /// The user chose the window's size (`USSize`), as with a `-geometry`
     /// argument: the desktop leaves it the size it asked to be.
     package var userSize = false

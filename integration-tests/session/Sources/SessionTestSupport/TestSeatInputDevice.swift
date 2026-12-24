@@ -269,6 +269,16 @@ import Glibc
         emit(type: Self.eventSync, code: 0, value: 0)
     }
 
+    /// Turn a mouse's wheel by `notches`, down a page or up when negative, as
+    /// fast as a finger does.
+    nonisolated(nonsending) package func turnWheel(notches: Int32) async throws {
+        for _ in 0..<abs(notches) {
+            emit(type: Self.eventRelative, code: Self.relativeWheel, value: -notches.signum())
+            emit(type: Self.eventSync, code: 0, value: 0)
+            try await Task.sleep(for: .milliseconds(40))
+        }
+    }
+
     /// Where the two fingers lie on the touchpad, from its top.
     private var fingers: Int32?
 

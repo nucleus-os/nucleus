@@ -236,8 +236,35 @@ import Testing
         unsafe withReply(type: XCB_ATOM_WM_SIZE_HINTS.rawValue, format: 32, value: u32le(hints)) {
             let chosen = unsafe parseNormalHints($0)
             #expect(chosen.userSize)
-            #expect(!chosen.userPosition)
+            #expect(chosen.userPosition == nil)
         }
+
+        // USPosition is the first flag. PWinGravity, the tenth, says that the
+        // last field names the gravity.
+        for (flags, gravity) in [(1, WindowGravity.northWest), (1 | 1 << 9, .static)] {
+            hints[0] = UInt32(flags)
+            hints[17] = WindowGravity.static.rawValue
+            unsafe withReply(
+                type: XCB_ATOM_WM_SIZE_HINTS.rawValue, format: 32, value: u32le(hints)
+            ) {
+                let chosen = unsafe parseNormalHints($0)
+                #expect(chosen.userPosition == gravity)
+            }
+        }
+    }
+
+    /// A frame has its titlebar above the content, which grows it from the
+    /// point the gravity names.
+    @Test func gravityKeepsAPointOfTheWindowWhereItsClientPutIt() {
+        func offset(_ gravity: WindowGravity) -> [Double] {
+            let offset = gravity.frameOffset(top: 28, left: 2, bottom: 4, right: 6)
+            return [offset.x, offset.y]
+        }
+        #expect(offset(.northWest) == [0, 0])
+        #expect(offset(.north) == [-4, 0])
+        #expect(offset(.center) == [-4, -16])
+        #expect(offset(.southEast) == [-8, -32])
+        #expect(offset(.static) == [-2, -28])
     }
 
     @Test func theLargestSizeWithinALimitKeepsTheWindowsStepsAndMinimum() {

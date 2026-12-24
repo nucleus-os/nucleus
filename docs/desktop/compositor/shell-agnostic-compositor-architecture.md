@@ -352,7 +352,9 @@ owns the per-window relay and its first consumer.
 - **An X window is a window.** The X server gives a window its surface once the window is
   mapped, so a window shows when both its map and its surface are known, in either order.
   The desktop owns a managed X window's position: it opens where a native window would,
-  unless its user chose a position. An X client learns no bounds before it sizes itself,
+  unless its client gives a position as its user's. The frame then meets that position by
+  the window's gravity: at the frame's corner, or at the content's for a static one, as Qt
+  asks for each dialog. An X client learns no bounds before it sizes itself,
   so one that maps larger than its work area is sized to it as a native window is, to the
   largest size its size hints allow there: a whole number of its resize steps, and never
   under its minimum. One whose user chose its size keeps it. Its content is the size its

@@ -6,7 +6,7 @@ import Testing
 
 /// Applications the role does not install. A test of one runs on a machine
 /// that has it.
-private enum Application {
+enum Application {
     static let chrome = find("google-chrome")
     static let foot = find("foot")
     static let ghostty = find("ghostty")
@@ -66,6 +66,13 @@ private enum Application {
     /// machine's Python can write an engine for it.
     static let ibusPanel = ["/usr/libexec/ibus-ui-gtk3"]
         .first { pythonModules.ibus && FileManager.default.isExecutableFile(atPath: $0) }
+    /// The machine's Python, where it has Qt Quick, which it uses through
+    /// Qt's own libraries.
+    static let qtQuickPython =
+        [
+            "/usr/lib/x86_64-linux-gnu/libQt6Quick.so.6",
+            "/usr/lib/x86_64-linux-gnu/qt6/qml/QtQuick/qmldir",
+        ].allSatisfy { FileManager.default.fileExists(atPath: $0) } ? python : nil
     /// A Qt Widgets example the distribution's `qt6-base-examples` installs.
     static let qtWidgets = ["/usr/lib/x86_64-linux-gnu/qt6/examples/widgets/tools"]
         .map { "\($0)/regularexpression/bin/regularexpression" }
@@ -136,9 +143,12 @@ struct Browser: CustomStringConvertible {
     ) throws -> TestClient {
         let executable = try #require(executable)
         let profile = scratch.appendingPathComponent("profile")
+        // A page from a file may use the clipboard, and one in its address not.
+        let file = scratch.appendingPathComponent("page.html")
+        try page.write(to: file, atomically: true, encoding: .utf8)
+        let address = file.absoluteString
         switch program {
         case .chrome:
-            let address = "data:text/html;base64," + Data(page.utf8).base64EncodedString()
             return try session.launch(
                 executable,
                 arguments: [
@@ -153,11 +163,9 @@ struct Browser: CustomStringConvertible {
                 at: profile, withIntermediateDirectories: true)
             try Self.firefoxPreferences.write(
                 to: profile.appendingPathComponent("user.js"), atomically: true, encoding: .utf8)
-            let file = scratch.appendingPathComponent("page.html")
-            try page.write(to: file, atomically: true, encoding: .utf8)
             return try session.launch(
                 executable,
-                arguments: ["--new-instance", "--profile", profile.path, file.absoluteString],
+                arguments: ["--new-instance", "--profile", profile.path, address],
                 environment: system.gtk.merging(
                     ["MOZ_ENABLE_WAYLAND": system == .wayland ? "1" : "0"]) { $1 })
         }
