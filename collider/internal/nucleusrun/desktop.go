@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"golang.org/x/mod/semver"
@@ -22,14 +23,18 @@ type DesktopResult struct {
 	Capture   string `json:"capture,omitempty"`
 }
 
+// Format 1 candidates include desktop receipts and graphics selection.
+var candidateSDK = regexp.MustCompile("^candidate-[0-9a-f]{64}$")
+
 // Desktop runs the built product, keeping its output separate from JSON.
 // A checked launch owns the child until it reports or fails.
 func Desktop(ctx context.Context, project string, app nucleusbuild.Desktop, check bool, capture string, machine bool, graphics string) (DesktopResult, error) {
 	result := DesktopResult{Desktop: app, Capture: capture}
-	if graphics != "" && semver.Compare("v"+app.SDK, "v0.0.4") <= 0 {
+	legacy := !candidateSDK.MatchString(app.SDK) && semver.Compare("v"+app.SDK, "v0.0.4") <= 0
+	if graphics != "" && legacy {
 		return result, fmt.Errorf("SDK %s predates Windows graphics selection by the CLI", app.SDK)
 	}
-	if check && semver.Compare("v"+app.SDK, "v0.0.4") <= 0 {
+	if check && legacy {
 		return result, fmt.Errorf("SDK %s predates desktop presentation reporting, update the project SDK or run without --check", app.SDK)
 	}
 	if app.Platform == "linux" && os.Getenv("WAYLAND_SOCKET") == "" && os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("XDG_RUNTIME_DIR") == "" {

@@ -15,6 +15,23 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
 )
 
+func TestDesktopCandidateSupportsLaunchReporting(t *testing.T) {
+	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("WAYLAND_SOCKET", "")
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	for _, tc := range []struct{ sdk, want string }{
+		{"candidate-" + strings.Repeat("a", 64), "no Wayland display"},
+		{"candidate-bad", "predates"},
+		{"0.0.4", "predates"},
+		{"0.0.13", "no Wayland display"},
+	} {
+		_, err := Desktop(t.Context(), t.TempDir(), nucleusbuild.Desktop{Platform: "linux", SDK: tc.sdk}, true, "", true, "")
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", tc.sdk, err)
+		}
+	}
+}
+
 func TestDesktopChild(t *testing.T) {
 	mode := os.Getenv("NUCLEUS_TEST_CHILD")
 	if mode == "" {
