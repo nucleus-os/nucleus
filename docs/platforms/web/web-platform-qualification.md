@@ -955,15 +955,16 @@ both distributions before changing the client. Then repeat with the
 atomic checks. Inspect the Wasm memory section as well as imports.
 All three applications defined one unshared memory and had the same
 138 imports with no pthread functions. The staged atomic client passed
-in headless Chromium over localhost without cross-origin isolation.
+in headless Chromium over localhost without cross-origin isolation
+in Collider run `20261224T020219.457Z-2259311734`.
 The same source built against the pinned native SwiftPM dependency on
 Linux. These checks cover single-threaded execution only.
 
 | SDK and Counter source | Wasm bytes | Gzip bytes |
 | --- | ---: | ---: |
 | Web distribution `fb141da11a58`, Counter at `350bc57e0` | 13,982,109 | 5,532,997 |
-| With Synchronization, same Counter | 13,994,096 | 5,538,636 |
-| With Synchronization and atomic checks | 13,994,334 | 5,538,055 |
+| Web distribution `4dafca58fff3` with Synchronization, same Counter | 13,994,096 | 5,538,630 |
+| Same distribution, Counter with atomic checks | 13,994,334 | 5,538,054 |
 
 ### Browser compiler version
 
