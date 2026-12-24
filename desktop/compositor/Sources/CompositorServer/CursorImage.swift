@@ -126,9 +126,9 @@ package final class CursorServer {
     /// Bumps on every picture a display has not shown before. Each picture has
     /// its own, so a cursor plane uploads one only once.
     package private(set) var generation: UInt64 = 0
-    /// The theme name of the current cursor, or nil when it is a client's or
-    /// hidden. The theme path skips a name already applied.
-    package private(set) var themeName: String?
+    /// The theme's shape that shows, or nil when the cursor is a client's or
+    /// hidden.
+    package private(set) var shapeName: String?
 
     package init() {}
 
@@ -139,8 +139,10 @@ package final class CursorServer {
     /// Replace the cursor with a client's picture.
     package func setImage(_ image: CursorImage) { replace([image], name: nil) }
 
-    /// Show the theme's cursor `name`, which it drew as `images`.
-    package func applyTheme(name: String, images: [CursorImage]) { replace(images, name: name) }
+    /// Show the theme's shape `name`, which it drew as `images`.
+    package func showShape(named name: String, images: [CursorImage]) {
+        replace(images, name: name)
+    }
 
     package func hide() { replace([], name: nil) }
     package func reset() { hide() }
@@ -148,7 +150,7 @@ package final class CursorServer {
     private func replace(_ images: [CursorImage], name: String?) {
         self.images = images
         drawn.removeAll(keepingCapacity: true)
-        themeName = name
+        shapeName = name
         generation &+= 1
     }
 

@@ -3,11 +3,15 @@ import ThemeAssetIO
 
 @MainActor
 package final class ServerCursorThemeService {
-    private struct Key: Hashable, Sendable {
+    /// A shape of a theme, at a size in pixels.
+    struct Key: Hashable, Sendable {
+        var theme: String
         var name: String
         var size: UInt32
     }
 
+    /// The theme every shape is read from.
+    private var theme = CursorImageLoader.defaultTheme
     private let server: NucleusCompositorServer
     private let fallback: XCursorImage
     private let io: BoundedThemeAssetIO<Key, XCursorImage>
@@ -24,18 +28,18 @@ package final class ServerCursorThemeService {
         self.server = server
         fallback = loader.defaultCursor()
         io = Self.makeIO { key in
-            loader.load(name: key.name, size: key.size)
+            loader.load(theme: key.theme, name: key.name, size: key.size)
         }
     }
 
     init(
         server: NucleusCompositorServer,
         fallback: XCursorImage,
-        resolver: @escaping @Sendable (String, UInt32) -> XCursorImage
+        resolver: @escaping @Sendable (Key) -> XCursorImage
     ) {
         self.server = server
         self.fallback = fallback
-        io = Self.makeIO { key in resolver(key.name, key.size) }
+        io = Self.makeIO(resolver: resolver)
     }
 
     private static func makeIO(
@@ -55,17 +59,26 @@ package final class ServerCursorThemeService {
         applyNamed("default")
     }
 
+    /// Show the theme's shape `name`.
     package func applyNamed(_ name: String) {
         let resolved = name.isEmpty ? "default" : name
-        guard resolved != server.cursor.themeName else { return }
+        guard resolved != server.cursor.shapeName else { return }
         apply([fallback], name: resolved)
         load(resolved)
+    }
+
+    /// Read shapes from `theme` from now on. The shape that shows stays until
+    /// its new pictures are read; a client's own cursor stays as it is.
+    package func setTheme(_ theme: String) {
+        guard theme != self.theme else { return }
+        self.theme = theme
+        if let name = server.cursor.shapeName { load(name) }
     }
 
     /// Draw the theme's cursor again for the displays there are now. The one
     /// that shows stays until its new pictures are read.
     package func displaysChanged() {
-        guard let name = server.cursor.themeName, sizes() != loadedSizes else { return }
+        guard let name = server.cursor.shapeName, sizes() != loadedSizes else { return }
         load(name)
     }
 
@@ -75,16 +88,16 @@ package final class ServerCursorThemeService {
         let generation = requestGeneration
         let sizes = sizes()
         loadedSizes = sizes
-        Task { [weak self, io] in
+        Task { [weak self, io, theme] in
             var images: [XCursorImage] = []
             for size in sizes {
-                if let image = await io.resolve(Key(name: name, size: size)) {
+                if let image = await io.resolve(Key(theme: theme, name: name, size: size)) {
                     images.append(image)
                 }
             }
             // Another name, or a client's cursor, may show by now.
             guard let self, !images.isEmpty, requestGeneration == generation,
-                server.cursor.themeName == name
+                server.cursor.shapeName == name
             else { return }
             apply(images, name: name)
             server.updateCursor()
@@ -98,8 +111,8 @@ package final class ServerCursorThemeService {
     }
 
     private func apply(_ images: [XCursorImage], name: String) {
-        server.cursor.applyTheme(
-            name: name,
+        server.cursor.showShape(
+            named: name,
             images: images.map {
                 CursorImage(
                     pixels: [UInt8]($0.pixels), width: $0.width, height: $0.height,

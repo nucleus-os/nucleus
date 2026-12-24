@@ -1,6 +1,6 @@
 # View pixel alignment plan
 
-Status: active. Phases 1 through 6 are complete. Phase 7 is next.
+Status: active. Phases 1 through 7 are complete. Phase 8 is next.
 
 ## Invariant
 
@@ -24,15 +24,13 @@ and scanout tests on native targets.
 
 ## State today
 
-Phases 1 through 6 aligned resting layers, propagated fractional scale to
+Phases 1 through 7 aligned resting layers, propagated fractional scale to
 applications and shell surfaces, quantized scale in 1/120 steps, unified
-whole-point output geometry, drew paintings at exactly the output's scale
-and gave X clients the display's own pixels. Keep their pixel, tiling and
-scanout tests running through the remaining work.
+whole-point output geometry, drew paintings at exactly the output's scale,
+gave X clients the display's own pixels and drew the cursor for each scale.
+Keep their pixel, tiling and scanout tests running through the remaining
+work.
 
-- **The cursor ignores scale.** Theme cursors load at 24 pixels on every
-  output. Client cursor surfaces ignore `buffer_scale` and the viewport, and
-  their hotspot is read as pixels.
 - **Smaller inconsistencies:**
   - a viewport source rectangle is read as buffer pixels, not surface
     coordinates;
@@ -231,6 +229,8 @@ own the behavior.
 
 ## Phase 7 — The cursor at every scale
 
+Status: complete.
+
 Theme cursors load at `24 × scale` pixels, rounded, for each output's
 scale, so the cursor is 24 points everywhere. Client cursor surfaces honor
 `buffer_scale` and the viewport, and their hotspot is surface-local logical
@@ -246,6 +246,18 @@ plane does. Cross a seam with an asymmetric hotspot, change the theme
 and force plane fallback. Verify identical position and size in software,
 on the plane and in captures with the cursor included. A capture excluding
 the cursor must contain only the underlying scene.
+
+Achieved: one `OutputCursor` for each display carries the picture, its place
+and its generation to the plane, to composed frames and to captures.
+`CursorScaleTests` checks every pixel on a virtual display's own plane at 1,
+1.25, 1.5, 1.75 and 2: a theme's cursor and a change of theme, a client's by
+buffer scale and by viewport, screenshots with and without the cursor, a
+seam between two scales, and a scale that changes under a moving pointer.
+`VirtualDisplayTests` checks a cursor no plane takes, drawn into the frame.
+Before, `shell.cursor_theme` had no effect, and a client that bound its
+pointer while the pointer was over it could not choose a cursor. The
+[cursor rules](../../desktop/compositor/direct-scanout.md#wl_pointerset_cursor-adjacent)
+own the behavior.
 
 ## Phase 8 — Remaining scale-dependent behavior
 

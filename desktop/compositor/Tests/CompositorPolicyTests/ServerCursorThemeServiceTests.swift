@@ -17,14 +17,14 @@ struct ServerCursorThemeServiceTests {
         let service = ServerCursorThemeService(
             server: server,
             fallback: cursorImage(byte: 1)
-        ) { _, _ in
+        ) { _ in
             started.signal()
             gate.wait()
             return cursorImage(byte: 2)
         }
 
         service.applyNamed("busy")
-        #expect(server.cursor.themeName == "busy")
+        #expect(server.cursor.shapeName == "busy")
         #expect(server.cursor.pixels.first == 1)
         await Task.detached { started.wait() }.value
         #expect(server.cursor.pixels.first == 1)
@@ -40,8 +40,8 @@ struct ServerCursorThemeServiceTests {
         let service = ServerCursorThemeService(
             server: server,
             fallback: cursorImage(byte: 1)
-        ) { name, _ in
-            if name == "slow" {
+        ) { key in
+            if key.name == "slow" {
                 slowStarted.signal()
                 slowGate.wait()
                 return cursorImage(byte: 2)
@@ -52,12 +52,39 @@ struct ServerCursorThemeServiceTests {
         await Task.detached { slowStarted.wait() }.value
         service.applyNamed("fast")
         await waitForCursorByte(3, on: server)
-        #expect(server.cursor.themeName == "fast")
+        #expect(server.cursor.shapeName == "fast")
         #expect(server.cursor.pixels.first == 3)
         slowGate.signal()
         try? await Task.sleep(for: .milliseconds(10))
-        #expect(server.cursor.themeName == "fast")
+        #expect(server.cursor.shapeName == "fast")
         #expect(server.cursor.pixels.first == 3)
+    }
+
+    /// A new theme redraws the shape that shows and every one after it, and
+    /// leaves a client's own cursor alone.
+    @Test func aThemeKeepsTheShape() async {
+        let server = NucleusCompositorServer()
+        let service = ServerCursorThemeService(
+            server: server, fallback: cursorImage(byte: 1)
+        ) { key in
+            cursorImage(byte: (key.theme == "other" ? 10 : 20) + (key.name == "text" ? 1 : 0))
+        }
+        service.applyNamed("text")
+        await waitForCursorByte(21, on: server)
+        service.setTheme("other")
+        await waitForCursorByte(11, on: server)
+        #expect(server.cursor.pixels.first == 11)
+        #expect(server.cursor.shapeName == "text")
+
+        server.cursor.setImage(
+            CursorImage(
+                pixels: [9, 9, 9, 9], width: 1, height: 1, hotPixelX: 0, hotPixelY: 0, scale: 1))
+        service.setTheme("default")
+        try? await Task.sleep(for: .milliseconds(10))
+        #expect(server.cursor.pixels.first == 9)
+        service.applyNamed("text")
+        await waitForCursorByte(21, on: server)
+        #expect(server.cursor.pixels.first == 21)
     }
 
     /// Each display's scale has its own picture, read when the display comes.
@@ -65,8 +92,9 @@ struct ServerCursorThemeServiceTests {
         let server = NucleusCompositorServer()
         let service = ServerCursorThemeService(
             server: server, fallback: cursorImage(byte: 1)
-        ) { _, size in
-            XCursorImage(
+        ) { key in
+            let size = key.size
+            return XCursorImage(
                 width: size, height: size, hotSpotX: size / 4, hotSpotY: 0, nominalSize: size,
                 pixels: Data(repeating: UInt8(size), count: Int(size * size) * 4))
         }

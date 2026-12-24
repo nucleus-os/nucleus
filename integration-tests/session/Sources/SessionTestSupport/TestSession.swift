@@ -246,14 +246,6 @@ package final class TestSession {
         deviceLossRequests = deviceLoss ? directory.appendingPathComponent("device-loss") : nil
         Self.copyPipelineCaches(
             from: Self.keptPipelineCaches, to: Self.pipelineCaches(in: directory), as: sessionID)
-        let configurationFile = directory.appendingPathComponent(
-            "state/config/nucleus/config.json")
-        func write(_ configuration: String) throws {
-            try FileManager.default.createDirectory(
-                at: configurationFile.deletingLastPathComponent(),
-                withIntermediateDirectories: true)
-            try Data(configuration.utf8).write(to: configurationFile)
-        }
         client = ControlClient(
             path: directory.appendingPathComponent("nucleus-\(sessionID)/control.sock").path)
 
@@ -306,12 +298,8 @@ package final class TestSession {
                 }
                 throw error
             }
-            if var configuration {
-                for (index, name) in connectorNames.enumerated() {
-                    configuration = configuration.replacingOccurrences(
-                        of: "@CONNECTOR-\(index + 1)@", with: name)
-                }
-                try write(configuration)
+            if let configuration {
+                try Self.write(configuration, naming: connectorNames, in: directory)
             }
             guard let keyboard = TestSeatInputDevice.keyboard(),
                 let pointer = TestSeatInputDevice.pointer(),
@@ -340,7 +328,7 @@ package final class TestSession {
                     environment: variables,
                     log: directory.appendingPathComponent("session.log")))
         case .seat:
-            if let configuration { try write(configuration) }
+            if let configuration { try Self.write(configuration, naming: [], in: directory) }
             arguments += [
                 "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
             ]
@@ -725,6 +713,30 @@ package final class TestSession {
     /// The session's runtime directory, where its Wayland socket is.
     package var runtimeDirectory: String {
         directory.appendingPathComponent("nucleus-\(sessionID)").path
+    }
+
+    /// Where the session looks for its user's icon and cursor themes.
+    package var iconsDirectory: URL { directory.appendingPathComponent("state/data/icons") }
+
+    /// Replace the running session's `config.json`, which it reads again.
+    package func configure(_ configuration: String) throws {
+        try Self.write(configuration, naming: connectorNames, in: directory)
+    }
+
+    /// Write the `config.json` of the session in `directory`, with each
+    /// `@CONNECTOR-1@` onward replaced by its connector's name.
+    private static func write(
+        _ configuration: String, naming connectors: [String], in directory: URL
+    ) throws {
+        var configuration = configuration
+        for (index, name) in connectors.enumerated() {
+            configuration = configuration.replacingOccurrences(
+                of: "@CONNECTOR-\(index + 1)@", with: name)
+        }
+        let file = directory.appendingPathComponent("state/config/nucleus/config.json")
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(configuration.utf8).write(to: file, options: .atomic)
     }
 
     /// Launch `executable` as an application of the session, which runs it

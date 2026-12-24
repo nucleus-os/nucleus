@@ -3,26 +3,35 @@ import Foundation
 /// Server-owned XCursor asset loader. Theme preference originates in ShellKit;
 /// parsing, validation, fallback pixels, and renderer publication stay here.
 package final class CursorImageLoader: Sendable {
-    private let theme: String
+    /// The name that stands for the machine's own choice of theme.
+    static let defaultTheme = "default"
+
+    /// What `defaultTheme` stands for: the environment's theme, or the
+    /// system's.
+    private let systemTheme: String
     private let paths: [URL]
 
     package init(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) {
-        theme =
+        systemTheme =
             environment["XCURSOR_THEME"].flatMap { $0.isEmpty ? nil : $0 }
-            ?? "default"
+            ?? Self.defaultTheme
         paths = Self.libraryPath(environment: environment)
     }
 
-    func load(name: String, size: UInt32) -> XCursorImage {
+    /// The shape `name` of `theme`, or its arrow where it draws none. A theme
+    /// that is not installed leaves the system's.
+    func load(theme: String, name: String, size: UInt32) -> XCursorImage {
         let names = ([name] + ["left_ptr", "arrow", "top_left_arrow"]).reduce(into: [String]()) {
             result, candidate in
             if !result.contains(candidate) { result.append(candidate) }
         }
-        for candidate in names {
-            if let image = load(theme: theme, name: candidate, size: size, depth: 0) {
-                return image
+        for theme in theme == Self.defaultTheme ? [systemTheme] : [theme, systemTheme] {
+            for candidate in names {
+                if let image = load(theme: theme, name: candidate, size: size, depth: 0) {
+                    return image
+                }
             }
         }
         return defaultCursor()

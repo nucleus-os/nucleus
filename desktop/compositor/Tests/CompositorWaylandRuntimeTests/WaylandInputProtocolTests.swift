@@ -104,6 +104,68 @@ extension WaylandProtocolConformanceTests {
         #expect(error.code == 0)
     }
 
+    /// A pointer bound while the pointer is over its client's surface enters
+    /// that surface where the pointer is now, and leaves the client's other
+    /// pointers' cursor requests valid. So does one bound after the seat lost
+    /// its pointer and has one again.
+    @Test func aPointerBoundUnderThePointerEntersItsSurface() throws {
+        let sink = InMemoryCommitSink()
+        let author = WindowSceneAuthor(commitSinkFactory: { sink })
+        let runtime = try #require(graph.routerRuntime(author: author))
+        let seat = runtime.seat
+        seat.updateCapabilities(pointer: true, keyboard: true, touch: false)
+        let client = try #require(WaylandTestClient(display: runtime.router.display))
+        defer { client.destroy() }
+        let globals = client.globals()
+        var setup = WireBuilder()
+        try bind(&setup, "wl_seat", 3, globals)
+        try bind(&setup, "wl_compositor", 4, globals)
+        setup.message(object: 4, opcode: 0) { $0.newId(5) }
+        try #require(client.send(setup))
+        client.pump()
+        _ = client.drainEvents()
+        let target = try #require(surface(in: runtime.compositor, withWireObjectID: 5))
+        let key = try #require(target.protocolResource?.clientID)
+
+        func bindPointer(_ id: UInt32) throws -> [WireMessage] {
+            var take = WireBuilder()
+            take.message(object: 3, opcode: 0) { $0.newId(id) }
+            try #require(client.send(take))
+            client.pump()
+            return client.drainEvents()
+        }
+        #expect(seat.pointerEnter(target, surfaceX: 1, surfaceY: 2) == 0)
+        seat.pointerMotionRaw(
+            target, clientKey: key, timeMsec: 1, surfaceX: 12, surfaceY: 34, dx: 11, dy: 32,
+            dxUnaccel: 11, dyUnaccel: 32)
+        let first = try bindPointer(6)
+        #expect(first.filter { $0.objectId == 6 }.map(\.opcode) == [0, 5])
+        let enter = try #require(WireMessage.first(first, object: 6, opcode: 0))
+        let serial = enter.u32(0)
+        #expect(enter.u32(4) == 5)
+        #expect(enter.i32(8) == 12 * 256 && enter.i32(12) == 34 * 256)
+        #expect(seat.acceptsCursorRequest(client: key, serial: serial))
+
+        let second = try bindPointer(7)
+        #expect(second.map(\.objectId) == [7, 7])
+        #expect(WireMessage.first(second, object: 7, opcode: 0)?.u32(0) == serial)
+        #expect(seat.acceptsCursorRequest(client: key, serial: serial))
+
+        seat.updateCapabilities(pointer: false, keyboard: true, touch: false)
+        #expect(!seat.acceptsCursorRequest(client: key, serial: serial))
+        seat.updateCapabilities(pointer: true, keyboard: true, touch: false)
+        _ = client.drainEvents()
+        let again = try bindPointer(8)
+        #expect(again.map(\.objectId) == [8, 8])
+        let renewed = try #require(WireMessage.first(again, object: 8, opcode: 0)).u32(0)
+        #expect(renewed != serial)
+        #expect(seat.acceptsCursorRequest(client: key, serial: renewed))
+
+        seat.pointerLeave(target)
+        _ = client.drainEvents()
+        #expect(try bindPointer(9).isEmpty)
+    }
+
     @Test func pointerConstraintsFollowFocusAndMotionPreservesFixedPointDeltas() throws {
         let sink = InMemoryCommitSink()
         let author = WindowSceneAuthor(commitSinkFactory: { sink })

@@ -80,6 +80,8 @@ import WaylandServerDispatch
     weak var dataDeviceManager: WlDataDeviceManager?
     weak var textInputSeat: TextInputSeat?
     private weak var pointerFocusSurface: WlSurface?
+    /// Where the pointer is on `pointerFocusSurface`.
+    private var pointerPlace = (x: 0.0, y: 0.0)
     private weak var keyboardFocusSurface: WlSurface?
     private let popupGrabs = PopupGrabState()
 
@@ -188,8 +190,11 @@ import WaylandServerDispatch
                 notifySource: true)
         }
         if removed & 1 != 0 {
-            if let pointerFocusSurface {
-                pointerLeave(pointerFocusSurface)
+            // As with the keyboard below, the surface under the pointer keeps
+            // focus, for the pointers its client binds later.
+            if let focused = pointerFocusSurface {
+                pointerLeave(focused)
+                pointerFocusSurface = focused
             }
             pointers.removeAll(keepingCapacity: true)
             serials.invalidate(kind: .pointerEnter)
@@ -375,34 +380,66 @@ import WaylandServerDispatch
         return (client, resource)
     }
 
+    /// `surface` takes pointer focus. The seat records it whether or not its
+    /// client holds a `wl_pointer` yet: a pointer the client binds later
+    /// enters it then. Returns the enter's serial, or 0 when none was sent.
     @discardableResult
     func pointerEnter(_ surface: WlSurface, surfaceX: Double, surfaceY: Double) -> UInt32 {
-        guard let (key, sres) = client(of: surface),
-            let resources = pointers[key], !resources.isEmpty
-        else { return 0 }
+        guard let (key, _) = client(of: surface) else { return 0 }
         if pointerFocusSurface !== surface {
             pointerGestures?.pointerFocusChanged()
         }
-        let serial = nextSerial()
+        let old = pointerFocusSurface
+        pointerFocusSurface = surface
+        pointerPlace = (surfaceX, surfaceY)
+        guard let resources = pointers[key], !resources.isEmpty else {
+            pointerFocusClientKey = nil
+            pointerConstraints?.notifyPointerFocus(old: old, new: nil)
+            return 0
+        }
+        grantPointerEnter(surface, to: key)
+        sendPointerEnter(surface, to: resources)
+        // The constrained surface gains pointer focus: drive its constraint active.
+        pointerConstraints?.notifyPointerFocus(old: old, new: surface)
+        return lastPointerEnterSerial
+    }
+
+    /// Record a new enter's serial and client, so a later set_cursor from this
+    /// client can be validated against the focus it was granted.
+    private func grantPointerEnter(_ surface: WlSurface, to key: WaylandClientID) {
+        lastPointerEnterSerial = nextSerial()
+        pointerFocusClientKey = key
         serials.invalidate(kind: .pointerEnter)
         serials.record(
-            serial: SeatInputSerial(rawValue: serial),
+            serial: SeatInputSerial(rawValue: lastPointerEnterSerial),
             kind: .pointerEnter, clientKey: key,
             surfaceID: surface.objectId)
+    }
+
+    /// Send the enter last granted for `surface` to `resources`, each complete
+    /// by itself.
+    private func sendPointerEnter(
+        _ surface: WlSurface, to resources: [WaylandResourceHandle<WlPointerServer>]
+    ) {
+        guard let (_, sres) = client(of: surface) else { return }
         for pointer in resources {
             pointer.sendEnter(
-                serial: serial, surface: sres,
-                surface_x: surfaceX, surface_y: surfaceY)
+                serial: lastPointerEnterSerial, surface: sres,
+                surface_x: pointerPlace.x, surface_y: pointerPlace.y)
+            if pointer.supportsFrame { pointer.sendFrame() }
         }
-        pointerFrame(clientKey: key)
-        // Record the (serial, client) so a later set_cursor from this client can be
-        // validated against the focus it was granted.
-        lastPointerEnterSerial = serial
-        pointerFocusClientKey = key
-        // The constrained surface gains pointer focus: drive its constraint active.
-        pointerConstraints?.notifyPointerFocus(old: pointerFocusSurface, new: surface)
-        pointerFocusSurface = surface
-        return serial
+    }
+
+    /// A client bound a `wl_pointer` while the pointer is over one of its
+    /// surfaces: the new pointer enters that surface. It shares the serial of
+    /// the client's other pointers, whose cursor requests stay valid.
+    fileprivate func pointerBound(
+        _ key: WaylandClientID, _ resource: WaylandResourceHandle<WlPointerServer>
+    ) {
+        guard let surface = pointerFocusSurface, client(of: surface)?.key == key else { return }
+        if pointerFocusClientKey != key { grantPointerEnter(surface, to: key) }
+        sendPointerEnter(surface, to: [resource])
+        pointerConstraints?.notifyPointerFocus(old: nil, new: surface)
     }
 
     func pointerLeave(_ surface: WlSurface) {
@@ -468,6 +505,7 @@ import WaylandServerDispatch
         surfaceX: Double, surfaceY: Double,
         dx: Double, dy: Double, dxUnaccel: Double, dyUnaccel: Double
     ) {
+        if surface === pointerFocusSurface { pointerPlace = (surfaceX, surfaceY) }
         guard let resources = pointers[key] else { return }
         // A window can move under a pointer that rests.
         if dx != 0 || dy != 0 || dxUnaccel != 0 || dyUnaccel != 0 {
@@ -814,6 +852,7 @@ extension SeatBinding: WlSeatRequests {
             installed: { owner in
                 guard me.currentlyAdvertises(1) else { return }
                 me.registerPointer(id.clientID, owner.resource)
+                me.pointerBound(id.clientID, owner.resource)
             })
     }
 

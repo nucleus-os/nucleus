@@ -65,8 +65,7 @@ extension CompositorRuntime {
                 else {
                     throw ShellPolicyChannelFailure.invalidAttachment
                 }
-                policyServices.cursorTheme.applyNamed(theme)
-                desktop.frameDemand.requestFrame()
+                policyServices.cursorTheme.setTheme(theme)
             case .selectWindowMenuItem:
                 guard let windowID = request.windowID,
                     windowID == offeredWindowMenuID,
