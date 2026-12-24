@@ -1,6 +1,6 @@
-// What the clipboard bridge decides without an X connection: how MIME types
+// What a selection's transfer decides without an X connection: how MIME types
 // and X targets name each other, and how content crosses a property in
-// pieces. `XwaylandClipboard` carries these decisions out.
+// pieces. `XwaylandSelectionTransfers` carries these decisions out.
 
 /// How a selection's MIME types appear to X clients as targets, and an X
 /// owner's targets to Wayland clients as MIME types.
@@ -8,12 +8,18 @@ enum XwaylandSelectionTargets {
     static let utf8Text = "text/plain;charset=utf-8"
     static let plainText = "text/plain"
 
-    /// The name of the target X clients ask for to receive `mimeType`.
-    static func targetName(forMIMEType mimeType: String) -> String {
+    /// The targets X clients may ask for to receive `mimeType`: its own name,
+    /// which is all that drag and drop knows, and the one X had for it before.
+    static func targetNames(forMIMEType mimeType: String) -> [String] {
         switch mimeType {
-        case utf8Text: "UTF8_STRING"
-        case plainText: "TEXT"
-        default: mimeType
+        case utf8Text: [mimeType, "UTF8_STRING"]
+        case plainText: [mimeType, "TEXT"]
+        // Asked for, these have the owner do something. A toolkit that also
+        // speaks X may list them to Wayland clients too.
+        case "DELETE", "INSERT_PROPERTY", "INSERT_SELECTION", "MULTIPLE", "SAVE_TARGETS",
+            "TARGETS", "TIMESTAMP":
+            []
+        default: [mimeType]
         }
     }
 

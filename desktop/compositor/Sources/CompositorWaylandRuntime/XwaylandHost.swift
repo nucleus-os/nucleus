@@ -36,7 +36,7 @@ final class XwaylandHost {
     private let routerDisplay: WaylandDisplay
     private let driver: any XwaylandWindowDriver
     private let coordinates: XwaylandCoordinates
-    private let selection: any ClipboardSelection
+    private let selection: any ClipboardSelection & DragExchange
     private let executablePath: String
     private let traceEnabled: Bool
     private let runtimeDirectory: XwaylandRuntimeDirectory
@@ -48,7 +48,7 @@ final class XwaylandHost {
     init(
         routerDisplay: WaylandDisplay, driver: any XwaylandWindowDriver,
         coordinates: XwaylandCoordinates,
-        selection: any ClipboardSelection,
+        selection: any ClipboardSelection & DragExchange,
         executablePath: String,
         traceEnabled: Bool,
         runtimeDirectory: XwaylandRuntimeDirectory
@@ -251,26 +251,26 @@ extension WaylandRuntime {
         host.xwaylandHost?.dispatch() ?? false
     }
 
-    /// The pipes of clipboard transfers between X and Wayland clients that
-    /// wait to be read or written, each with the poll events it waits for.
-    package var xwaylandClipboardPipes: [(fileDescriptor: Int32, events: Int16)] {
-        host.xwaylandHost?.xwm?.clipboard?.pipeInterests ?? []
+    /// The pipes of clipboard and drag transfers between X and Wayland clients
+    /// that wait to be read or written, each with the poll events it waits for.
+    package var xwaylandTransferPipes: [(fileDescriptor: Int32, events: Int16)] {
+        host.xwaylandHost?.xwm?.transfers?.pipeInterests ?? []
     }
 
-    /// A clipboard transfer's pipe can be read, written, or was closed.
-    package func xwaylandClipboardPipeReady(_ fileDescriptor: Int32) {
-        host.xwaylandHost?.xwm?.clipboard?.pipeReady(fileDescriptor)
+    /// A transfer's pipe can be read, written, or was closed.
+    package func xwaylandTransferPipeReady(_ fileDescriptor: Int32) {
+        host.xwaylandHost?.xwm?.transfers?.pipeReady(fileDescriptor)
     }
 
-    /// When the clipboard transfer that has waited longest ends for want of
+    /// When the transfer or drop that has waited longest ends for want of
     /// progress, or nil with none in flight.
-    package var xwaylandClipboardDeadlineNs: UInt64? {
-        host.xwaylandHost?.xwm?.clipboard?.nextDeadlineNs
+    package var xwaylandTransferDeadlineNs: UInt64? {
+        host.xwaylandHost?.xwm?.nextDeadlineNs
     }
 
-    /// End the clipboard transfers that have stalled past their limit.
-    package func expireXwaylandClipboardTransfers(nowNs: UInt64) {
-        host.xwaylandHost?.xwm?.clipboard?.expire(nowNs: nowNs)
+    /// End the transfers and drops that have stalled past their limit.
+    package func expireXwaylandTransfers(nowNs: UInt64) {
+        host.xwaylandHost?.xwm?.expire(nowNs: nowNs)
     }
 
     /// End X11 support: the window manager disconnects, the X server is

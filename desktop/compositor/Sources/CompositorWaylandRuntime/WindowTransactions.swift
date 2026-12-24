@@ -215,7 +215,13 @@ final class WindowTransactions {
     }
 
     func hasEntry(_ windowID: WindowID) -> Bool {
-        open.entries[windowID] != nil || sealed.contains { $0.entries[windowID] != nil }
+        target(of: windowID) != nil
+    }
+
+    /// The frame the window is headed for, until its transaction applies.
+    func target(of windowID: WindowID) -> WindowRect? {
+        open.entries[windowID]?.target
+            ?? sealed.lazy.compactMap { $0.entries[windowID]?.target }.first
     }
 
     /// Whether the window has content to bring in: an entry or a landed

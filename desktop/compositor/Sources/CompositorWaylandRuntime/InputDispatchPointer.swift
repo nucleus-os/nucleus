@@ -48,6 +48,9 @@ extension InputDispatch {
         let sy = cursorY
         let hit = graph.hitTester.hitTest(sx: sx, sy: sy)
         pointerHit = hit
+        xwaylandHost?.xwm?.drag?.pointerMoved(
+            overX11Window: hit.surfaceId != 0
+                && hit.windowSource == WindowSource.xwayland.rawValue)
         if deliverMotion,
             graph.dataDevice.dragMotion(
                 surfaceID: hit.surfaceId,
@@ -151,7 +154,12 @@ extension InputDispatch {
         let timeMsec = msec(event)
         // The last release ends the press's hold: the pointer belongs to what
         // it rests on.
-        defer { if !down { retargetPointer() } }
+        defer {
+            if !down {
+                if seatFocus.buttonCount == 0 { xwaylandHost?.xwm?.drag?.pressEnded() }
+                retargetPointer()
+            }
+        }
 
         // While the session is locked, deny every compositor-policy branch below —
         // shell-overlay routing, interactive grabs, window chrome (raise / move /

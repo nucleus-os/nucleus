@@ -95,7 +95,11 @@ connection's 64 rights.
 `ClientCompatibilityTests`, `ToolkitTests`, `DesktopApplicationTests` and
 `XwaylandTests` in the session lane hold these observations. Those of the
 browsers, the toolkits, GTK 4, the editors and the file manager hold both as
-Wayland and as X clients, except the drag from Chrome.
+Wayland and as X clients, except the drag from Chrome into Ghostty.
+
+Two drags between X clients fail between the clients themselves: Qt gives GTK 4
+nothing, since GTK asks without the time of the drop, and Chrome finds no X
+window that opened after its first drag.
 
 | Peer | Client | Observed | Test |
 | --- | --- | --- | --- |
@@ -113,6 +117,7 @@ Wayland and as X clients, except the drag from Chrome.
 | Toolkits | GTK 4, Qt Quick 6.11, Chrome 159 and Firefox 162 | A dialog opens over its window, takes a word and gives the keyboard back, twice over | `aDialogAsksForAWord` |
 | | | A page goes down and back with the wheel, follows two fingers on a touchpad, stops with them and glides after a flick. Qt Quick glides on a touchpad only as an X client | `aPageScrolls` |
 | | | An image copied in any of them pastes in every other | `anImageCopiedInOneToolkitPastesInTheOthers` |
+| | | A word dragged from each drops on every one of the other windowing system, and from an X client on other X clients, the one raised last. Scales 1 and 1.5 | `aWordDraggedDropsOnOtherToolkits` |
 | Editors | VS Code 1.117 and LibreOffice Writer 26.8 with its GTK 3 interface | Each saves typed text from its File menu by key, and opens a file named in its dialog | `anEditorSavesFromItsMenuAndOpensFromADialog` |
 | File manager | Nautilus 51 | Makes a folder named in its dialog, and opens it | `aFileManagerMakesAndOpensAFolder` |
 | Shared memory | foot 1.27 | Shows its color and reads the keyboard; scrolls 20,000 lines and survives three resizes | `footDrawsThroughSharedMemoryAndReadsTheKeyboard`, `footScrollsAndResizesThroughItsSparsePools` |

@@ -52,7 +52,7 @@ final class CompositorRuntime {
         case shellPolicyAttachment = 27
         case shellPolicy = 28
         case bufferReadiness = 31
-        case xwaylandClipboard = 32
+        case xwaylandTransfer = 32
     }
 
     private let scheduling = DesktopScheduling.detect()
@@ -432,11 +432,11 @@ final class CompositorRuntime {
                 .bufferReadiness, fileDescriptor: descriptor, instance: instOf(descriptor),
                 to: &interests)
         }
-        // A clipboard transfer between an X and a Wayland client waits on the
+        // A transfer between an X and a Wayland client waits on the
         // pipe its Wayland end reads or writes.
-        for pipe in desktop.wayland.xwaylandClipboardPipes {
+        for pipe in desktop.wayland.xwaylandTransferPipes {
             appendInterest(
-                .xwaylandClipboard, fileDescriptor: pipe.fileDescriptor,
+                .xwaylandTransfer, fileDescriptor: pipe.fileDescriptor,
                 instance: instOf(pipe.fileDescriptor), events: pipe.events, to: &interests)
         }
         appendInterest(
@@ -608,7 +608,7 @@ final class CompositorRuntime {
             recordIdleWakeupRate(batch)
 
             desktop.wayland.idleTick(nowNs: Self.monotonicNowNs())
-            desktop.wayland.expireXwaylandClipboardTransfers(nowNs: Self.monotonicNowNs())
+            desktop.wayland.expireXwaylandTransfers(nowNs: Self.monotonicNowNs())
             if let deadline = nightLightDeadlineNs, Self.monotonicNowNs() >= deadline {
                 refreshNightLight()
             }
@@ -683,8 +683,8 @@ final class CompositorRuntime {
         if let contentDeadline = desktop.wayland.nextContentDeadlineNs() {
             earliest = min(earliest, contentDeadline)
         }
-        if let clipboardDeadline = desktop.wayland.xwaylandClipboardDeadlineNs {
-            earliest = min(earliest, clipboardDeadline)
+        if let transferDeadline = desktop.wayland.xwaylandTransferDeadlineNs {
+            earliest = min(earliest, transferDeadline)
         }
         if let tick = desktop.nextTickNs() {
             earliest = min(earliest, tick)
@@ -724,8 +724,8 @@ final class CompositorRuntime {
         if kind == .bufferReadiness { return }
         // A transfer's pipe ends with the client at its other end, whose
         // closing it is the transfer's ordinary end and never the loop's.
-        if kind == .xwaylandClipboard {
-            desktop.wayland.xwaylandClipboardPipeReady(
+        if kind == .xwaylandTransfer {
+            desktop.wayland.xwaylandTransferPipeReady(
                 Int32(truncatingIfNeeded: token & Self.instMask))
             return
         }
@@ -756,7 +756,7 @@ final class CompositorRuntime {
                     kind: kind,
                     result: event.result)
             }
-        case .bufferReadiness, .xwaylandClipboard:
+        case .bufferReadiness, .xwaylandTransfer:
             break
         case .controlService:
             if result.isReadable {

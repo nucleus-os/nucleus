@@ -62,12 +62,10 @@ final class RouterWindowDriver {
 
     /// Per-toplevel record, keyed by nominal lifetime identity. `pendingPlan` is
     /// stashed between `configure(for:)` and the matching `toplevelConfigureSent`
-    /// (the router mints the serial between them); `replanReason` carries the reason
-    /// from a state request into the re-plan configure it triggers. All Sendable.
+    /// (the router mints the serial between them). All Sendable.
     private struct ToplevelEntry {
         let windowID: WindowID
         var pendingPlan: ConfigurePlan?
-        var replanReason: ConfigureReason = .focusState
     }
     private var toplevelState: [XdgToplevelID: ToplevelEntry] = [:]
 
@@ -189,9 +187,13 @@ final class RouterWindowDriver {
                 width: Int32(content.width), height: Int32(content.height), states: wireStates(mask)
             )
         }
-        let reason = toplevelState[toplevel.id]?.replanReason ?? .focusState
+        // A change of focus alone leaves the window where it is headed.
+        let keepsMode =
+            !window.requestedMaximized && !window.requestedFullscreen && !window.leavesSpecialMode
         let request = ConfigureRequest(
-            windowID: windowID, reason: reason, targetRect: nil, targetOutputID: nil,
+            windowID: windowID, reason: .stateChange,
+            targetRect: keepsMode ? model.transactions.target(of: windowID) : nil,
+            targetOutputID: nil,
             activated: isFocused(windowID), resizing: false, tileEdges: window.tileEdges)
         guard let plan = wm.planConfigure(request) else {
             return XdgToplevelConfigure(
@@ -425,8 +427,7 @@ final class RouterWindowDriver {
     private func setMaximized(_ on: Bool, for toplevel: XdgToplevel) {
         let wm = windowManager
         guard let windowID = toplevelState[toplevel.id]?.windowID else { return }
-        guard wm.requestMaximize(windowID: windowID, requested: on, from: .xdg) else { return }
-        toplevelState[toplevel.id]?.replanReason = on ? .maximize : .restore
+        _ = wm.requestMaximize(windowID: windowID, requested: on, from: .xdg)
     }
 
     private func setFullscreen(
@@ -441,7 +442,6 @@ final class RouterWindowDriver {
         } else {
             wm.unsetFullscreen(windowID: windowID)
         }
-        toplevelState[toplevel.id]?.replanReason = on ? .fullscreen : .restore
     }
 
     func toplevelWillDestroy(_ toplevel: XdgToplevel) {
@@ -633,7 +633,6 @@ final class RouterWindowDriver {
             }
             guard let plan = wm.planConfigure(request), plan.shouldConfigure else { return false }
             toplevelState[toplevel.id]?.pendingPlan = plan
-            toplevelState[toplevel.id]?.replanReason = .tile
             toplevel.xdgSurface?.configureToplevel(initial: false)
             return true
         }
@@ -678,6 +677,7 @@ final class RouterWindowDriver {
             seatDriver.setKeyboardFocus(toSurfaceId: nextFocusSurface())
         }
         input?.retargetPointer()
+        xwaylandHost?.xwm?.refreshClientLists()
         RenderBridge.requestFrame(server: server, forWindowID: id)
         return true
     }
@@ -689,6 +689,7 @@ final class RouterWindowDriver {
         guard let window = server.window(id: id), window.minimized
         else { return false }
         window.minimized = false
+        xwaylandHost?.xwm?.refreshClientLists()
         RenderBridge.requestFrame(server: server, forWindowID: id)
         return true
     }
@@ -708,6 +709,7 @@ final class RouterWindowDriver {
             }
         }
         input?.retargetPointer()
+        xwaylandHost?.xwm?.refreshClientLists()
     }
 
     /// The root surface of the frontmost application window that can take
@@ -780,7 +782,6 @@ final class RouterWindowDriver {
             tileEdges: TileEdges())
         guard let plan = wm.planConfigure(request), plan.shouldConfigure else { return }
         toplevelState[toplevel.id]?.pendingPlan = plan
-        toplevelState[toplevel.id]?.replanReason = resizing ? .resize : .move
         toplevel.xdgSurface?.configureToplevel(initial: false)
     }
 
@@ -821,7 +822,6 @@ final class RouterWindowDriver {
             guard toplevelState[toplevel.id]?.windowID == windowID,
                 windowManager.requestMaximize(windowID: windowID, requested: on, from: .desktop)
             else { return false }
-            toplevelState[toplevel.id]?.replanReason = on ? .maximize : .restore
             toplevel.xdgSurface?.configureToplevel(initial: false)
         } else {
             guard let xwm = xwaylandHost?.xwm,

@@ -142,6 +142,9 @@ input does not back closes the menu and leaves its client running.
 
 When the key window closes, the next window in front becomes key.
 
+A window told that its focus changed is told the frame it has, or the one it is headed for.
+It returns to its earlier frame only on leaving maximized or fullscreen.
+
 An X window follows the rules a native one does, and these cover where X differs:
 
 - The window manager publishes what it supports, its settings and the work area before it
@@ -158,18 +161,28 @@ An X window follows the rules a native one does, and these cover where X differs
 - A press off an open X menu that lands on no X window goes to the menu at its place outside
   the menu's edge, since the X server would not see it. The menu closes, and the press does
   nothing more. A menu that stays open through one such press takes no others.
+- The X server keeps the managed windows in the desktop's order, those that do not show
+  beneath those that do. X clients look for a window at a point by that order.
 
 A drag grabs the pointer from its start to its drop or cancellation, and no longer. The
 drop ends the grab while the receiver still reads what it accepted: the pointer belongs at
 once to what it rests on, so the next click lands there, and the source waits apart for
 the receiver to finish.
 
+A drag crosses between X and Wayland clients by XDND. Over an X window, the window manager
+is the source of a Wayland client's drag: it owns the X `XdndSelection` selection and sends
+the window XDND's messages. An X client's drag finds X windows by itself. Wherever none
+shows, an invisible window of the window manager's covers the X screen, and what the client
+tells it moves a drag of the seat's, which Wayland clients see. X clients start such a drag
+with a mouse button, not by touch.
+
 The desktop has one clipboard, which X clients share. While a Wayland client's source is the
 selection, the window manager owns the X `CLIPBOARD` selection and converts it for an X
 requestor from what the source writes. While an X client owns it, a source of the window
 manager's is the Wayland selection, and a paste converts the X selection into the
 receiver's pipe. An X client reads and sets the clipboard under the rule a Wayland client
-does: while one of its windows holds keyboard focus. Each transfer's pipe is non-blocking
+does: while one of its windows holds keyboard focus. What a drag carries crosses the same
+way. Each transfer's pipe is non-blocking
 and serviced from the compositor loop, holds 64 KiB at a time, with longer content crossing
 by ICCCM's incremental transfer, and ends after 10 s without progress; 16 run in each
 direction, and a request past that is refused.

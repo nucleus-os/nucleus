@@ -69,13 +69,6 @@ struct WindowManagerBehaviorTests {
     }
 
     @MainActor
-    private func nucleus_compositor_window_manager_report_configure_commit(
-        _ report: ConfigureCommitReport
-    ) -> UInt8 {
-        windowManager.reportConfigureCommit(report) ? 1 : 0
-    }
-
-    @MainActor
     private func nucleus_compositor_window_manager_normalize_output_state(
         _ windowID: UInt64,
         _ fallbackOutputID: UInt64,
@@ -557,17 +550,38 @@ struct WindowManagerBehaviorTests {
 
         #expect(nucleus_compositor_window_manager_report_configure_ack(windowID, 101) != nil)
         #expect(server.windowPendingConfigureCount(id: windowID) == 0)
+    }
 
-        let report = ConfigureCommitReport(
-            windowID: windowID,
-            ackedSerial: 101,
-            commitSequence: 1,
-            bufferAttached: true,
-            hasBuffer: true,
-            committedWidth: UInt32(plan.targetRect.width),
-            committedHeight: UInt32(plan.targetRect.height)
-        )
-        #expect(nucleus_compositor_window_manager_report_configure_commit(report) == 1)
+    /// Once back from maximized and moved, a window stays there when its
+    /// focus changes.
+    @MainActor
+    @Test func aFocusChangeDoesNotReturnAWindowToWhereItWasRestored() throws {
+        server.serverReset()
+        windowManager.reset()
+        try seedConfigurePolicyDisplay()
+        let windowID = try server.windowCreate(source: .xdg)
+        let window = try #require(server.window(id: windowID))
+        window.mapped = true
+        window.currentOutputID = 7
+        let before = WindowRect(x: 80, y: 90, width: 640, height: 480)
+        window.setFrame(before)
+        func change(serial: UInt32) throws -> WindowRect {
+            let plan = try #require(
+                windowManager.planConfigure(
+                    ConfigureRequest(windowID: windowID, reason: .stateChange)))
+            _ = windowManager.recordConfigureSent(windowID: windowID, serial: serial, plan: plan)
+            _ = window.consumeAckedConfigure(serial: serial)
+            window.setFrame(plan.targetRect)
+            return plan.targetRect
+        }
+        window.requestedMaximized = true
+        #expect(try change(serial: 1) != before)
+        window.requestedMaximized = false
+        #expect(try change(serial: 2) == before)
+
+        let moved = WindowRect(x: 300, y: 200, width: 700, height: 500)
+        window.setFrame(moved)
+        #expect(try change(serial: 3) == moved)
     }
 
     @MainActor
@@ -771,16 +785,18 @@ struct WindowManagerBehaviorTests {
 
         var plan = try #require(
             windowManager.planConfigure(
-                ConfigureRequest(windowID: windowID, reason: .fullscreen)
+                ConfigureRequest(windowID: windowID, reason: .stateChange)
             ))
         #expect(plan.stateMask.contains(.fullscreen))
 
         #expect(window.restoreRect?.x == 80)
+        #expect(
+            nucleus_compositor_window_manager_record_configure_sent(windowID, 501, plan) != nil)
 
         server.windowClearRequestedSpecial(id: windowID)
         plan = try #require(
             windowManager.planConfigure(
-                ConfigureRequest(windowID: windowID, reason: .restore)
+                ConfigureRequest(windowID: windowID, reason: .stateChange)
             ))
         #expect(!plan.stateMask.contains(.fullscreen))
         #expect(plan.targetRect.x == 80)
@@ -870,7 +886,7 @@ struct WindowManagerBehaviorTests {
 
         let plan = try #require(
             windowManager.planConfigure(
-                ConfigureRequest(windowID: windowID, reason: .maximize)
+                ConfigureRequest(windowID: windowID, reason: .stateChange)
             ))
         #expect(plan.stateMask.contains(.maximized))
 
@@ -1029,17 +1045,6 @@ struct WindowManagerBehaviorTests {
         #expect(server.window(id: windowID)?.protocolState.latest == nil)
         #expect(server.window(id: windowID)?.protocolState.configure(forAckSerial: 401) == nil)
         #expect(nucleus_compositor_window_manager_report_configure_ack(windowID, 401) == nil)
-
-        let report = ConfigureCommitReport(
-            windowID: windowID,
-            ackedSerial: 401,
-            commitSequence: 0,
-            bufferAttached: true,
-            hasBuffer: true,
-            committedWidth: UInt32(plan.targetRect.width),
-            committedHeight: UInt32(plan.targetRect.height)
-        )
-        #expect(nucleus_compositor_window_manager_report_configure_commit(report) == 0)
     }
 
     @MainActor
@@ -1739,7 +1744,18 @@ struct WindowManagerBehaviorTests {
         #expect(windowManager.xwaylandClientListIncludes(windowID: overrideRedirect) == false)
         #expect(windowManager.xwaylandClientXIDs() == [0x40001, 0x40002])
 
+        var reorders = 0
+        windowManager.server.windows.onReorder = { reorders += 1 }
         #expect(windowManager.server.windows.raise(id: managed))
         #expect(windowManager.xwaylandClientXIDs() == [0x40002, 0x40001])
+        #expect(windowManager.server.windows.raise(id: managed))
+        #expect(reorders == 1)
+
+        // One that does not show is beneath those that do.
+        for id in [managed, directDestroy] {
+            windowManager.server.window(id: id)?.mapped = true
+        }
+        windowManager.server.window(id: managed)?.minimized = true
+        #expect(windowManager.xwaylandClientXIDs() == [0x40001, 0x40002])
     }
 }

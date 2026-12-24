@@ -7,7 +7,8 @@ struct XSetup: Sendable {
     let wmWindow: UInt32
     let atoms: AtomTable
     let fixes: UInt8?
-    let clipboard: UInt32
+    /// The ids of the windows that stand for Wayland clients.
+    let clipboard, drag, dragCover: UInt32
 }
 
 package struct XCursor: Sendable {
@@ -44,10 +45,12 @@ package struct XCursor: Sendable {
     let xsettings: XSettingsManager
     var fixes: UInt8?
     private var clipboard: UInt32 = 0
+    private var drag: UInt32 = 0
+    private var dragCover: UInt32 = 0
     var setup: XSetup {
         XSetup(
             rootWindow: rootWindow, rootVisual: rootVisual, wmWindow: wmWindow,
-            atoms: atoms, fixes: fixes, clipboard: clipboard)
+            atoms: atoms, fixes: fixes, clipboard: clipboard, drag: drag, dragCover: dragCover)
     }
 
     init?(_ wmFd: Int32) {
@@ -85,7 +88,11 @@ package struct XCursor: Sendable {
         advertiseEwmh()
         enableCompositeRedirect()
         initXfixes()
-        if fixes != nil { clipboard = unsafe xcb_generate_id(c) }
+        if fixes != nil {
+            clipboard = unsafe xcb_generate_id(c)
+            drag = unsafe xcb_generate_id(c)
+            dragCover = unsafe xcb_generate_id(c)
+        }
         guard unsafe xcb_flush(c) > 0 else { return nil }
     }
 

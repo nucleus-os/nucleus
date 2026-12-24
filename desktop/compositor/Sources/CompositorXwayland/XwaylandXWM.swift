@@ -31,7 +31,7 @@ private func xwmLog(_ s: String) {
     private var rootWindow: UInt32 = 0
     private var wmWindow: UInt32 = 0
     private var atoms = AtomTable()
-    private let dataDevice: any ClipboardSelection
+    private let dataDevice: any ClipboardSelection & DragExchange
 
     // XFixes cursor bridge.
     var xfixesEventBase: UInt8 = 0
@@ -39,20 +39,25 @@ private func xwmLog(_ s: String) {
     /// The cursor the X server last showed.
     private var cursor: XCursor?
 
-    /// The clipboard shared with Wayland clients, while XFixes reports the X
-    /// selection's owner.
-    package private(set) var clipboard: XwaylandClipboard?
+    // What is shared with Wayland clients, while XFixes reports the owners of
+    // X selections.
+    package private(set) var transfers: XwaylandSelectionTransfers?
+    private var clipboard: XwaylandClipboard?
+    package private(set) var drag: XwaylandDrag?
 
     // X11 window map + pairing maps (xwayland_shell_v1 serial → router surface id).
     var windowMap: [xcb_window_t: XwaylandSurface] = [:]
     private var pairings = SurfacePairings()
+    /// The managed clients' windows in the order the X server was told.
+    private var stacked: [UInt32] = []
 
     package var connectedToServer: Bool { rootWindow != 0 }
 
     /// Take ownership of the WM socket. Only the worker connects to X.
     /// The actor sees setup or disconnection on the delivery descriptor.
     package init?(
-        wmFd: Int32, driver: any XwaylandWindowDriver, dataDevice: any ClipboardSelection,
+        wmFd: Int32, driver: any XwaylandWindowDriver,
+        dataDevice: any ClipboardSelection & DragExchange,
         observe: @escaping @Sendable (XwaylandObservation) -> Void
     ) {
         guard let io = XIO(wmFd, observe: observe) else { return nil }
@@ -70,14 +75,24 @@ private func xwmLog(_ s: String) {
         if let base = setup.fixes {
             xfixesEventBase = base
             xfixesOK = true
+            let transfers = XwaylandSelectionTransfers(
+                io: io, atoms: atoms, rootWindow: rootWindow, rootVisual: setup.rootVisual,
+                isManaged: { [weak self] in self?.windowMap[$0] != nil })
+            self.transfers = transfers
             clipboard = XwaylandClipboard(
-                io: io, window: setup.clipboard, atoms: atoms, rootWindow: rootWindow,
-                rootVisual: setup.rootVisual, dataDevice: dataDevice,
+                io: io, window: setup.clipboard, atoms: atoms, transfers: transfers,
+                dataDevice: dataDevice,
                 xWindowFocused: { [weak self] in
                     guard let self else { return false }
                     return self.driver.policy.activeXwaylandXID() != 0
-                },
-                isManaged: { [weak self] in self?.windowMap[$0] != nil })
+                })
+            drag = XwaylandDrag(
+                io: io, window: setup.drag, cover: setup.dragCover, atoms: atoms,
+                rootWindow: rootWindow, transfers: transfers, exchange: dataDevice,
+                driver: driver,
+                surface: { [weak self] id in
+                    self?.windowMap.values.first { $0.routerWindowID == id }
+                })
             fetchCursor(apply: false)
         }
         refreshDesktopState()
@@ -100,6 +115,8 @@ private func xwmLog(_ s: String) {
 
     isolated deinit {
         clipboard?.shutDown()
+        drag?.shutDown()
+        transfers?.shutDown()
         for surface in windowMap.values {
             destroyPairedWindow(surface)
             dissociate(surface)
@@ -141,12 +158,30 @@ private func xwmLog(_ s: String) {
         }
     }
 
-    /// Re-publish the EWMH managed-client lists in the window model's current
-    /// back-to-front stacking order, plus the active Xwayland window.
-    func refreshClientLists() {
+    /// Give the managed clients' windows the desktop's order, back to front,
+    /// and publish it and the active window. X clients look for the window at
+    /// a point by the X server's order, as when one drags something there.
+    package func refreshClientLists() {
         guard connectedToServer else { return }
         let clients = driver.policy
             .xwaylandClientXIDs()
+        if clients != stacked {
+            // From the first that moved on, each goes right above the one
+            // before it, and what clients place themselves stays on top.
+            let kept = zip(clients, stacked).prefix { $0 == $1 }.count
+            let moved = zip(clients, clients.dropFirst()).dropFirst(max(0, kept - 1))
+            stacked = clients
+            unsafe io.write { conn in
+                for (below, window) in moved {
+                    var order = [below, XCB_STACK_MODE_ABOVE.rawValue]
+                    _ = unsafe xcb_configure_window(
+                        conn, window,
+                        UInt16(
+                            XCB_CONFIG_WINDOW_SIBLING.rawValue
+                                | XCB_CONFIG_WINDOW_STACK_MODE.rawValue), &order)
+                }
+            }
+        }
         let windowType = xcb_atom_t(XCB_ATOM_WINDOW.rawValue)
         writeCardinals(rootWindow, atoms[._NET_CLIENT_LIST], windowType, clients)
         writeCardinals(rootWindow, atoms[._NET_CLIENT_LIST_STACKING], windowType, clients)
@@ -171,6 +206,18 @@ private func xwmLog(_ s: String) {
         return true
     }
 
+    /// When what has waited longest on another client ends for want of
+    /// progress, or nil with nothing waiting.
+    package var nextDeadlineNs: UInt64? {
+        [transfers?.nextDeadlineNs, drag?.nextDeadlineNs].compactMap { $0 }.min()
+    }
+
+    /// End what has waited past its limit.
+    package func expire(nowNs: UInt64) {
+        transfers?.expire(nowNs: nowNs)
+        drag?.expire(nowNs: nowNs)
+    }
+
     // ── event pump ──────────────────────────────────────────────────────────────
 
     /// Apply one bounded delivery and acknowledge it to the I/O owner.
@@ -189,8 +236,12 @@ private func xwmLog(_ s: String) {
             return
         }
         if xfixesOK && kind == Int32(xfixesEventBase) + XCB_XFIXES_SELECTION_NOTIFY {
-            unsafe clipboard?.ownerChanged(
-                bind(raw, xcb_xfixes_selection_notify_event_t.self).pointee)
+            let event = unsafe bind(raw, xcb_xfixes_selection_notify_event_t.self).pointee
+            if event.selection == atoms[.XdndSelection] {
+                drag?.ownerChanged(event)
+            } else {
+                clipboard?.ownerChanged(event)
+            }
             return
         }
         switch kind {
@@ -204,14 +255,18 @@ private func xwmLog(_ s: String) {
         case XCB_CONFIGURE_REQUEST:
             unsafe onConfigureRequest(bind(raw, xcb_configure_request_event_t.self))
         case XCB_PROPERTY_NOTIFY:
-            unsafe clipboard?.propertyNotify(bind(raw, xcb_property_notify_event_t.self).pointee)
+            unsafe transfers?.propertyNotify(bind(raw, xcb_property_notify_event_t.self).pointee)
             unsafe onPropertyNotify(bind(raw, xcb_property_notify_event_t.self))
         case XCB_SELECTION_REQUEST:
-            unsafe clipboard?.selectionRequest(
-                bind(raw, xcb_selection_request_event_t.self).pointee)
+            let request = unsafe bind(raw, xcb_selection_request_event_t.self).pointee
+            if request.selection == atoms[.XdndSelection] {
+                drag?.selectionRequest(request)
+            } else {
+                clipboard?.selectionRequest(request)
+            }
         case XCB_SELECTION_NOTIFY:
-            unsafe clipboard?.selectionNotify(
-                bind(raw, xcb_selection_notify_event_t.self).pointee)
+            let answer = unsafe bind(raw, xcb_selection_notify_event_t.self).pointee
+            if clipboard?.selectionNotify(answer) != true { transfers?.selectionNotify(answer) }
         case XCB_CLIENT_MESSAGE: unsafe onClientMessage(bind(raw, xcb_client_message_event_t.self))
         default: break
         }
@@ -221,7 +276,11 @@ private func xwmLog(_ s: String) {
 
     private func onCreateNotify(_ ev: UnsafeMutablePointer<xcb_create_notify_event_t>) {
         let e = unsafe ev.pointee
-        if e.window == wmWindow || clipboard?.owns(e.window) == true { return }
+        if e.window == wmWindow || clipboard?.owns(e.window) == true
+            || drag?.owns(e.window) == true || transfers?.owns(e.window) == true
+        {
+            return
+        }
         let surface = XwaylandSurface(
             windowID: e.window, overrideRedirect: e.override_redirect != 0)
         surface.x = e.x
@@ -243,6 +302,7 @@ private func xwmLog(_ s: String) {
     private func onDestroyNotify(_ ev: UnsafeMutablePointer<xcb_destroy_notify_event_t>) {
         let window = unsafe ev.pointee.window
         guard let surface = windowMap.removeValue(forKey: window) else { return }
+        drag?.windowDestroyed(window)
         if driver.policy.activeXwaylandXID() == UInt64(window) { clearFocus() }
         destroyPairedWindow(surface)
         dissociate(surface)
@@ -359,6 +419,7 @@ private func xwmLog(_ s: String) {
 
     private func onClientMessage(_ ev: UnsafeMutablePointer<xcb_client_message_event_t>) {
         let e = unsafe ev.pointee
+        if drag?.clientMessage(e) == true { return }
         if e.type == atoms[.WL_SURFACE_SERIAL], e.format == 32 {
             let d = unsafe e.data.data32
             let serial = (UInt64(d.1) << 32) | UInt64(d.0)

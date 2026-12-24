@@ -17,7 +17,7 @@ struct XSelectionPiece: Sendable {
         guard let reply = unsafe xcb_get_property_reply(conn, cookie, nil) else { return nil }
         defer { unsafe free(reply) }
         let count = Int(unsafe xcb_get_property_value_length(reply))
-        guard (0...XwaylandClipboard.pieceBytes).contains(count) else { return nil }
+        guard (0...XwaylandSelectionTransfers.pieceBytes).contains(count) else { return nil }
         let bytes = unsafe Array(
             UnsafeRawBufferPointer(
                 start: xcb_get_property_value(reply), count: count))
@@ -26,11 +26,28 @@ struct XSelectionPiece: Sendable {
 }
 
 enum XSelectionAtoms {
-    static func targets(_ conn: OpaquePointer, window: UInt32, atoms: AtomTable)
-        -> [(String, UInt32)]
-    {
+    /// The targets `property` of `window` lists, deleting it if it was written
+    /// for this connection.
+    static func targets(
+        _ conn: OpaquePointer, window: UInt32, property: UInt32, deletes: Bool, atoms: AtomTable
+    ) -> [(String, UInt32)] {
+        unsafe named(
+            conn, list(conn, window: window, property: property, deletes: deletes, atoms: atoms))
+    }
+
+    /// `targets`, each with its name.
+    static func named(_ conn: OpaquePointer, _ targets: [UInt32]) -> [(String, UInt32)] {
+        targets.prefix(XwaylandSelectionTransfers.maximumTargets).compactMap { target in
+            unsafe name(conn, of: target).map { ($0, target) }
+        }
+    }
+
+    /// The atoms `property` of `window` holds.
+    static func list(
+        _ conn: OpaquePointer, window: UInt32, property: UInt32, deletes: Bool, atoms: AtomTable
+    ) -> [UInt32] {
         let cookie = unsafe xcb_get_property(
-            conn, 1, window, atoms[._NUCLEUS_SELECTION],
+            conn, deletes ? 1 : 0, window, property,
             xcb_atom_t(XCB_ATOM_ANY.rawValue), 0, 1024)
         guard let reply = unsafe xcb_get_property_reply(conn, cookie, nil) else { return [] }
         defer { unsafe free(reply) }
@@ -40,17 +57,14 @@ enum XSelectionAtoms {
         let count = Int(unsafe xcb_get_property_value_length(reply)) / 4
         guard (0...1024).contains(count) else { return [] }
         let listed = unsafe UnsafeRawBufferPointer(start: value, count: count * 4)
-        var result: [(String, UInt32)] = []
-        for index in 0..<min(count, XwaylandClipboard.maximumTargets) {
-            let target = unsafe listed.loadUnaligned(fromByteOffset: index * 4, as: UInt32.self)
-            if let name = unsafe name(conn, of: target) { result.append((name, target)) }
+        return (0..<count).map {
+            unsafe listed.loadUnaligned(fromByteOffset: $0 * 4, as: UInt32.self)
         }
-        return result
     }
 
     static func atom(_ conn: OpaquePointer, named name: String) -> xcb_atom_t? {
         let length = name.utf8.count
-        guard length > 0, length <= XwaylandClipboard.maximumNameBytes else { return nil }
+        guard length > 0, length <= XwaylandSelectionTransfers.maximumNameBytes else { return nil }
         let cookie = name.withCString {
             unsafe xcb_intern_atom(conn, 0 /* create */, UInt16(length), $0)
         }
@@ -67,7 +81,7 @@ enum XSelectionAtoms {
         guard let reply = unsafe xcb_get_atom_name_reply(conn, cookie, nil) else { return nil }
         defer { unsafe free(reply) }
         let length = Int(unsafe xcb_get_atom_name_name_length(reply))
-        guard length > 0, length <= XwaylandClipboard.maximumNameBytes,
+        guard length > 0, length <= XwaylandSelectionTransfers.maximumNameBytes,
             let characters = unsafe xcb_get_atom_name_name(reply)
         else { return nil }
         let name = unsafe String(

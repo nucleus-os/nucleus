@@ -40,6 +40,7 @@ extension WindowManager {
                 XwaylandWindowType([.dock, .desktop, .notification, .tooltip])
             ).isEmpty
         window.wantsKeyboardFocus = role.wantsKeyboardFocus
+        window.isDragIcon = metadata.windowTypes.contains(.dragAndDrop)
         if !window.managedAppWindow || metadata.windowTypes.contains(.splash) {
             setStyle(.borderless, of: window)
         } else {
@@ -243,10 +244,12 @@ extension WindowManager {
     }
 
     /// EWMH client windows in the compositor's authoritative back-to-front
-    /// stacking order. Override-redirect and non-app utility surfaces are omitted
-    /// from the managed client list.
+    /// stacking order, those that do not show beneath those that do. Override-redirect
+    /// and non-app utility surfaces are omitted from the managed client list.
     package func xwaylandClientXIDs() -> [UInt32] {
-        server.windows.windows.compactMap { window in
+        let windows = server.windows.windows
+        let hidden = windows.filter { !$0.visibleInScene() }
+        return (hidden + windows.filter { $0.visibleInScene() }).compactMap { window in
             guard
                 xwaylandClientListIncludes(
                     windowID: window.id),

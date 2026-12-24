@@ -496,6 +496,10 @@ extension RouterXwaylandDriver: XwaylandWindowDriver {
             .source == .xwayland
     }
 
+    var pressIsOnX11Window: Bool {
+        server.seatFocus.buttonCount > 0 && pointerIsOverX11Window
+    }
+
     func updateCursor(_ cursor: XCursor) {
         // X clients are told to draw cursors at this scale (`Xcursor.size`).
         server.cursor.setImage(

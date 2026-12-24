@@ -29,13 +29,17 @@ private final class Incoming {
 
 /// What the clipboard bridge decides without an X connection.
 @Suite struct XwaylandSelectionContentTests {
-    /// UTF-8 text and plain text go by the targets X clients ask for; every
-    /// other type keeps its own name in both directions.
-    @Test func textTypesGoByTheirXTargets() {
+    /// UTF-8 text and plain text also go by X's older targets; every other
+    /// type has only its own name in both directions.
+    @Test func textTypesGoByTheirXTargetsToo() {
         typealias Targets = XwaylandSelectionTargets
-        #expect(Targets.targetName(forMIMEType: "text/plain;charset=utf-8") == "UTF8_STRING")
-        #expect(Targets.targetName(forMIMEType: "text/plain") == "TEXT")
-        #expect(Targets.targetName(forMIMEType: "image/png") == "image/png")
+        #expect(
+            Targets.targetNames(forMIMEType: "text/plain;charset=utf-8")
+                == ["text/plain;charset=utf-8", "UTF8_STRING"])
+        #expect(Targets.targetNames(forMIMEType: "text/plain") == ["text/plain", "TEXT"])
+        #expect(Targets.targetNames(forMIMEType: "image/png") == ["image/png"])
+        // A command to the owner is no content.
+        #expect(Targets.targetNames(forMIMEType: "DELETE").isEmpty)
 
         #expect(Targets.mimeType(offeredForTarget: "UTF8_STRING") == "text/plain;charset=utf-8")
         #expect(Targets.mimeType(offeredForTarget: "TEXT") == "text/plain")

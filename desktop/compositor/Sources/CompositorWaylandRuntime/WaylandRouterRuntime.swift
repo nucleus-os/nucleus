@@ -188,6 +188,9 @@ package final class WaylandRouterRuntime {
             sceneDriver: windowDriver.sceneDriver, windowDriver: windowDriver,
             model: model)
         windowDriver.xwaylandDriver = xwaylandDriver
+        server.windows.onReorder = { [weak xwaylandDriver] in
+            xwaylandDriver?.xwaylandHost?.xwm?.refreshClientLists()
+        }
         let frameCopies = FrameCopyScheduler(server: server)
         let renderDriver = RouterRenderDriver(server: server, frameCopies: frameCopies)
         renderDriver.compositor = compositor

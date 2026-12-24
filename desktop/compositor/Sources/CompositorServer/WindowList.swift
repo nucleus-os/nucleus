@@ -13,6 +13,8 @@ package final class WindowList {
     /// Records lifecycle/focus changes for the observation stream. Set by the
     /// owning `NucleusCompositorServer`; nil leaves the list silent.
     package var onChange: ((DesktopChange) -> Void)?
+    /// Hears that windows already listed changed their order.
+    package var onReorder: (() -> Void)?
 
     package init() {}
 
@@ -76,6 +78,8 @@ package final class WindowList {
     @discardableResult
     package func raise(id: WindowID) -> Bool {
         guard byID[id] != nil else { return false }
+        let before = orderedIDs()
+        defer { if orderedIDs() != before { onReorder?() } }
         // Raise the whole window family (the clicked window's root ancestor and
         // all of its descendants), not just the one window, so a parent and its
         // dialogs travel together and a child is never left below its parent.
@@ -138,6 +142,7 @@ package final class WindowList {
         while bandEnd < items.count && items[bandEnd].level == window.level { bandEnd += 1 }
         let target = min(max(adjustedSiblingIndex, bandStart), bandEnd)
         items.insert(window, at: target)
+        if target != windowIndex { onReorder?() }
         return true
     }
 

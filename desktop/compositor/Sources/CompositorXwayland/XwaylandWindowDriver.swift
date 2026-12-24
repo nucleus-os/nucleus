@@ -12,6 +12,8 @@ package protocol XwaylandWindowDriver: AnyObject {
     func desktopWorkarea() -> (x: Double, y: Double, w: Double, h: Double)
     /// Whether an X client decides the cursor that shows now.
     var pointerIsOverX11Window: Bool { get }
+    /// Whether a mouse button is held that was pressed on an X window.
+    var pressIsOnX11Window: Bool { get }
     func updateCursor(_ cursor: XCursor)
     func createWindow(
         ticket: SurfaceTicket, x11WindowID: UInt64, overrideRedirect: Bool,

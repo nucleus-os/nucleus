@@ -241,6 +241,9 @@ package final class Window {
     package var managedAppWindow: Bool = true {
         didSet { if managedAppWindow != oldValue { onPlacementChange?(self) } }
     }
+    /// What an X client's drag carries under the pointer, which is over the
+    /// window behind it.
+    package var isDragIcon = false
     // Window visibility. `minimized` is driven by an explicit minimize request;
     // `spaceHidden` by workspace (space) activation. Both default to visible.
     package var minimized: Bool = false {
@@ -265,8 +268,16 @@ package final class Window {
     /// for: a rectangle local to the shell surface that set it with
     /// `zwlr_foreign_toplevel_handle_v1.set_rectangle`.
     package var minimizeRectangle: WindowIconRectangle?
+    /// The frame the window returns to when it leaves maximized or fullscreen.
     package var restoreRect: WindowRect?
     package var restoreOutputID: DisplayID?
+    /// Whether the window is to leave maximized or fullscreen, which it is in
+    /// or was last configured to.
+    package var leavesSpecialMode: Bool {
+        guard !requestedMaximized, !requestedFullscreen else { return false }
+        return activeMaximized || activeFullscreen
+            || protocolState.latest.map { $0.activeMaximized || $0.activeFullscreen } ?? false
+    }
     /// Stacking band (0 normal, +1 above, -1 below). `WindowList.items` is kept
     /// level-sorted by `insertionIndex`, so a level change must re-position the
     /// window into its new band — the list wires `onLevelChange` to do that.
@@ -370,9 +381,9 @@ package final class Window {
         mapped && !minimized && !spaceHidden
     }
     /// Eligible to receive pointer/keyboard input: mapped, not minimized, not
-    /// space-hidden.
+    /// space-hidden, and no drag's icon.
     package func eligibleForInput() -> Bool {
-        mapped && !minimized && !spaceHidden
+        mapped && !minimized && !spaceHidden && !isDragIcon
     }
     package func isManagedAppWindow() -> Bool { managedAppWindow }
 

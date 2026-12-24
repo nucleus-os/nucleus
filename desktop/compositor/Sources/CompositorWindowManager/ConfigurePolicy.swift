@@ -8,12 +8,9 @@ package enum ConfigureReason: UInt32, Sendable {
     case resize = 2
     case move = 3
     case tile = 4
-    case restore = 5
-    case fullscreen = 6
-    case maximize = 7
-    case outputMigration = 8
     case xwaylandStateRequest = 9
-    case focusState = 10
+    /// The window's focus or mode may have changed.
+    case stateChange = 10
 }
 
 package struct ConfigureRequest: Sendable, Equatable {
@@ -58,16 +55,6 @@ package struct ConfigurePlan: Sendable, Equatable {
     /// Direct manipulation and redundant plans land without motion.
     package var animates: Bool
     package var clearRequestedSpecial: Bool
-}
-
-package struct ConfigureCommitReport: Sendable, Equatable {
-    package var windowID: UInt64
-    package var ackedSerial: UInt32
-    package var commitSequence: UInt64
-    package var bufferAttached: Bool
-    package var hasBuffer: Bool
-    package var committedWidth: UInt32
-    package var committedHeight: UInt32
 }
 
 @MainActor
@@ -176,15 +163,6 @@ extension WindowManager {
         -> WindowPendingConfigure?
     {
         server.window(id: windowID)?.consumeAckedConfigure(serial: ackedSerial)
-    }
-
-    package func reportConfigureCommit(_ report: ConfigureCommitReport) -> Bool {
-        guard let window = server.window(id: report.windowID) else { return false }
-        if !window.activeFullscreen && !window.activeMaximized {
-            window.restoreRect = window.frame
-            window.restoreOutputID = window.currentOutputID ?? window.preferredOutputID
-        }
-        return true
     }
 
     private func planTileConfigure(window: Window, request: ConfigureRequest) -> ConfigurePlan? {

@@ -51,6 +51,20 @@ enum AtomId: String, CaseIterable {
     case INCR
     case _NUCLEUS_SELECTION
 
+    // XDND: drag and drop.
+    case XdndActionAsk
+    case XdndActionCopy
+    case XdndActionMove
+    case XdndAware
+    case XdndDrop
+    case XdndEnter
+    case XdndFinished
+    case XdndLeave
+    case XdndPosition
+    case XdndSelection
+    case XdndStatus
+    case XdndTypeList
+
     // EWMH / NetWM root + per-window properties.
     case _NET_ACTIVE_WINDOW
     case _NET_CLIENT_LIST

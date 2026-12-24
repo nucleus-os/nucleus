@@ -421,7 +421,7 @@ package final class Spaces {
     package func desiredLayoutRect(for window: Window, rects: LayoutRects) -> WindowRect {
         if window.requestedFullscreen { return rects.fullscreen }
         if window.requestedMaximized { return rects.maximized }
-        if let restore = window.restoreRect { return restore }
+        if window.leavesSpecialMode, let restore = window.restoreRect { return restore }
         // An unmapped window has no committed size yet. The default rect provides
         // the provisional placement; for a self-sizing xdg window the compositor
         // sends 0x0 on the wire (it owns its size) and recenters the committed

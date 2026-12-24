@@ -1,13 +1,15 @@
 import ControlProtocol
 import Foundation
+import NucleusConfig
 import NucleusPresentation
 import SessionTestSupport
 import Testing
 
 /// One program in each toolkit applications are made with, as a client of one
 /// windowing system. Its window has a long page to scroll, copies an image of
-/// its own color and pastes one, and asks for a word on Return. The title says
-/// how far down the page is, the word and the image's color.
+/// its own color and pastes one, and asks for a word on Return. Its middle can
+/// be dragged, as the word that names the program, and a word can be dropped on
+/// it. The title says how far down the page is, the word and the image's color.
 struct Toolkit: CustomStringConvertible {
     enum Kind: String, CaseIterable {
         case gtk
@@ -117,6 +119,12 @@ struct Toolkit: CustomStringConvertible {
                 keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
                 keys.connect("key-pressed", self.press)
                 self.window.add_controller(keys)
+                drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
+                drag.connect("prepare", lambda *_: Gdk.ContentProvider.new_for_value(name))
+                page.add_controller(drag)
+                drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY)
+                drop.connect("drop", self.drop)
+                self.window.add_controller(drop)
                 self.window.set_child(scrolled)
                 self.say()
                 self.window.present()
@@ -128,6 +136,10 @@ struct Toolkit: CustomStringConvertible {
             def say(self, *_):
                 self.window.set_title("%s %d %s %s" % (
                     name, round(self.offset.get_value()), self.word, self.image))
+            def drop(self, _, word, x, y):
+                self.word = word
+                self.say()
+                return True
             def press(self, _, key, code, state):
                 clipboard = self.window.get_clipboard()
                 if key == Gdk.KEY_Return:
@@ -226,6 +238,17 @@ struct Toolkit: CustomStringConvertible {
                     else if (event.matches(StandardKey.Paste)) console.error("paste")
                 }
             }
+            Item {
+                anchors.centerIn: parent; width: 120; height: 120
+                Drag.active: pull.active; Drag.dragType: Drag.Automatic
+                Drag.supportedActions: Qt.CopyAction
+                Drag.mimeData: ({"text/plain": "NAME"})
+                DragHandler { id: pull; target: null }
+            }
+            DropArea {
+                anchors.fill: parent
+                onDropped: drop => { root.word = drop.text; drop.accept(Qt.CopyAction) }
+            }
             Window {
                 id: dialog
                 title: "NAME-dialog"
@@ -250,6 +273,8 @@ struct Toolkit: CustomStringConvertible {
         <body style="margin:0; height:20000px; background:
             repeating-linear-gradient(#303030 0 40px, #383838 40px 80px)">
         <textarea autofocus style="position:fixed; opacity:0; pointer-events:none"></textarea>
+        <div draggable="true" ondragstart="event.dataTransfer.setData('text/plain', 'NAME')"
+            style="position:fixed; inset:0; margin:auto; width:120px; height:120px"></div>
         <script>
         let word = "-", image = "-", copied;
         const say = () => {
@@ -272,6 +297,12 @@ struct Toolkit: CustomStringConvertible {
                 navigator.clipboard.write([new ClipboardItem({"image/png": copied})])
                     .catch(error => { word = error.name; say(); });
             }
+        };
+        document.ondragover = event => event.preventDefault();
+        document.ondrop = event => {
+            event.preventDefault();
+            word = event.dataTransfer.getData("text/plain") || "-";
+            say();
         };
         document.onpaste = async event => {
             const items = [...event.clipboardData.items];
@@ -460,6 +491,103 @@ extension SessionTests {
                                     "\(source.toolkit)'s image, \(source.color), did not paste in \(target.toolkit): \(title ?? "")"
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        /// A word dragged out of one toolkit's window drops on those of the
+        /// other windowing system, and from an X client's on other X clients'.
+        @Test(
+            .enabled(if: Toolkit.installed.count > 1),
+            arguments: Toolkit.installed.map { ($0, 1.0) }
+                // Browsers are too wide for half of a display this small.
+                + Toolkit.installed.filter { $0.dialogTitle != nil }.map { ($0, 1.5) })
+        func aWordDraggedDropsOnOtherToolkits(_ source: Toolkit, scale: Double) async throws {
+            let toolkits = Toolkit.installed.filter { scale == 1 || $0.dialogTitle != nil }
+            let across = toolkits.filter { $0.system != source.system }
+            // GTK asks for a drop's content without the drop's time, and Qt
+            // then has none for it.
+            let beside =
+                source.system == .wayland
+                ? []
+                : toolkits.filter {
+                    $0.system == .x11 && $0.kind != source.kind
+                        && (source.kind != .qt || $0.kind != .gtk)
+                }.prefix(2)
+            let configuration = """
+                {"config_version": 1,
+                 "outputs": [{"name": "@CONNECTOR-1@", "scale": \(scale)}],
+                 "input": {"mouse": {
+                    "accel_profile": "flat",
+                    "accel_speed": \(TestSession.pixelPointerSpeed(at: scale))}}}
+                """
+            try await Self.withScratch { scratch in
+                try await TestSession.run(configuration: configuration) { session in
+                    /// Opens a window on one half of the display.
+                    @MainActor func show(
+                        _ toolkit: Toolkit, _ edge: TileDirection
+                    ) async throws -> ControlWindow {
+                        let window = try await toolkit.open(scratch: scratch, in: session)
+                        try session.perform(.tile(edge))
+                        try await Task.sleep(for: .milliseconds(100))
+                        return try await session.awaitWindow {
+                            $0.id == window.id && !$0.animating && $0.frame != window.frame
+                        }
+                    }
+                    let from = try await show(source, .left).frame
+                    /// Drags from the middle of the source by that many points.
+                    @MainActor func drag(dx: Double, dy: Double) async throws {
+                        session.pointer.move(dx: -20_000, dy: -20_000)
+                        session.pointer.move(
+                            dx: Int32((from.x + from.width / 2) * scale),
+                            dy: Int32((from.y + from.height / 2) * scale))
+                        try await Task.sleep(for: .milliseconds(200))
+                        session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
+                        let steps = 40.0
+                        for _ in 0..<Int(steps) {
+                            session.pointer.move(
+                                dx: Int32(dx * scale / steps), dy: Int32(dy * scale / steps))
+                            try await Task.sleep(for: .milliseconds(12))
+                        }
+                        // A client that has not yet answered is dropped nothing on.
+                        try await Task.sleep(for: .milliseconds(600))
+                        session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
+                    }
+                    // These cover each other, so the drag finds the one raised
+                    // last. Chrome finds none that opens after its first drag.
+                    var open: [(toolkit: Toolkit, window: ControlWindow)] = []
+                    for target in beside { open.append((target, try await show(target, .right))) }
+                    // Let go off every window, or over the source's title,
+                    // it drops nowhere, and the next drag is as good as any.
+                    try await drag(dx: 0, dy: -from.height)
+                    for target in beside + across {
+                        let window: ControlWindow
+                        if let known = open.first(where: { $0.toolkit.description == "\(target)" })
+                        {
+                            window = known.window
+                            _ = try session.client.send(.activateWindow(window.id))
+                            _ = try await session.awaitWindow { $0.id == window.id && $0.focused }
+                        } else {
+                            window = try await show(target, .right)
+                        }
+                        // Losing the focus leaves the source tiled.
+                        let sources = try session.windows().filter { $0.frame == from }
+                        #expect(sources.count == 1)
+                        try await drag(
+                            dx: window.frame.x + window.frame.width / 2 - from.x - from.width / 2,
+                            dy: 0)
+                        do {
+                            _ = try await session.awaitWindow(timeoutSeconds: 4) {
+                                Toolkit.Report($0.title, of: target)?.word
+                                    == Substring(source.description)
+                            }
+                        } catch {
+                            let title = try session.windows().first { $0.id == window.id }?.title
+                            Issue.record(
+                                "\(source)'s word did not drop on \(target): \(title ?? "")")
+                            throw error
                         }
                     }
                 }

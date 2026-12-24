@@ -24,26 +24,24 @@ protocol DataDeviceDelegate: AnyObject {
 }
 
 private final class ActiveWaylandDrag {
-    weak var source: WlDataSource?
-    weak var origin: WlSurface?
-    weak var icon: WlSurface?
-    let initiatingClientKey: WaylandClientID
+    weak var source: (any DragSource)?
+    /// The source's identity, which outlasts the weak reference in its deinit.
+    let sourceIdentity: ObjectIdentifier?
+    /// The Wayland client it began in; nil for an X client, whose own grab has
+    /// the input.
+    let initiatingClientKey: WaylandClientID?
     var targetSurfaceID: UInt32 = 0
     var targetDevices: [WeakReference<WlDataDevice>] = []
     var targetOffers: [WeakReference<WlDataOffer>] = []
+    /// The target is an X window.
+    var overXWindow = false
     /// The drop was delivered: the receiver reads what it accepted, and the
     /// source waits to hear it finished. The drag no longer grabs input.
     var dropped = false
 
-    init(
-        source: WlDataSource?,
-        origin: WlSurface,
-        icon: WlSurface?,
-        initiatingClientKey: WaylandClientID
-    ) {
+    init(source: (any DragSource)?, initiatingClientKey: WaylandClientID?) {
         self.source = source
-        self.origin = origin
-        self.icon = icon
+        sourceIdentity = source.map(ObjectIdentifier.init)
         self.initiatingClientKey = initiatingClientKey
     }
 }
@@ -68,8 +66,11 @@ private final class WeakSelectionObserver {
     private var activeDrag: ActiveWaylandDrag?
     /// Whether a drag grabs the pointer and touch: from its start until its
     /// drop or cancellation. A dropped drag whose receiver still reads grabs
-    /// nothing.
-    var dragActive: Bool { activeDrag?.dropped == false }
+    /// nothing, and neither does an X client's.
+    var dragActive: Bool {
+        activeDrag.map { !$0.dropped && $0.initiatingClientKey != nil } ?? false
+    }
+    weak var xDropTarget: (any XDropTarget)?
     /// The current clipboard selection source (held weakly — owned by its resource).
     /// Abstracted so an ext-data-control source can become the wl clipboard too.
     private weak var selection: (any SelectionSource)?
@@ -159,11 +160,7 @@ private final class WeakSelectionObserver {
         )?
     ) {
         cancelActiveDrag(notifySource: true)
-        activeDrag = ActiveWaylandDrag(
-            source: source,
-            origin: origin,
-            icon: icon,
-            initiatingClientKey: initiatingClientKey)
+        activeDrag = ActiveWaylandDrag(source: source, initiatingClientKey: initiatingClientKey)
         if let initialTarget {
             _ = dragMotion(
                 surfaceID: initialTarget.surfaceID,
@@ -193,7 +190,14 @@ private final class WeakSelectionObserver {
         y: Double,
         timeMsec: UInt32
     ) -> Bool {
-        guard let drag = activeDrag, !drag.dropped else { return false }
+        guard let drag = activeDrag, dragActive else { return false }
+        move(drag, surfaceID: surfaceID, x: x, y: y, timeMsec: timeMsec)
+        return true
+    }
+
+    private func move(
+        _ drag: ActiveWaylandDrag, surfaceID: UInt64, x: Double, y: Double, timeMsec: UInt32
+    ) {
         let surface =
             surfaceID == 0
             ? nil
@@ -215,32 +219,46 @@ private final class WeakSelectionObserver {
                     drag, surface: permittedSurface, x: x, y: y)
             }
         }
+        if drag.overXWindow { xDropTarget?.dragMoved(x: x, y: y, timeMsec: timeMsec) }
         for box in drag.targetDevices {
             box.value?.protocolResource.sendMotion(
                 time: timeMsec, x: x, y: y)
         }
-        return true
     }
 
     /// End the active implicit DND grab when its final pointer/touch contact is
     /// released.
     @discardableResult
     func dropActiveDrag() -> Bool {
-        guard let drag = activeDrag, !drag.dropped else { return false }
+        guard let drag = activeDrag, dragActive else { return false }
+        drop(drag)
+        return true
+    }
+
+    private func drop(_ drag: ActiveWaylandDrag) {
+        if drag.overXWindow {
+            // The X client may yet have to say whether it takes the drop.
+            drag.dropped = true
+            if let source = drag.source as? WlDataSource {
+                _ = dataExchange.dropDrag(source: source.exchangeHandle, acceptedMimeType: nil)
+            }
+            xDropTarget?.dragDropped()
+            return
+        }
         let offers = drag.targetOffers.compactMap(\.value)
         let accepted = offers.contains { $0.canDrop }
         guard drag.targetSurfaceID != 0,
             drag.source == nil || accepted
         else {
             cancelActiveDrag(notifySource: true)
-            return true
+            return
         }
         for box in drag.targetDevices {
             box.value?.protocolResource.sendDrop()
         }
         for offer in offers { offer.noteDropped() }
-        drag.source?.sendDropPerformed()
-        if let source = drag.source {
+        drag.source?.dragDropped()
+        if let source = drag.source as? WlDataSource {
             let handle = source.exchangeHandle
             let mime = offers.compactMap(\.acceptedMimeType).first
             _ = dataExchange.dropDrag(
@@ -248,30 +266,35 @@ private final class WeakSelectionObserver {
                 acceptedMimeType: mime)
         }
         if offers.allSatisfy({ $0.version < 3 }) {
-            activeDrag = nil
+            endDrag()
         } else {
             drag.dropped = true
         }
-        return true
     }
 
     func cancelActiveDrag(notifySource: Bool) {
         guard let drag = activeDrag else { return }
         // A receiver that was sent the drop is never sent a leave after it.
         if !drag.dropped { leaveCurrentTarget(drag) }
+        endDrag()
         if notifySource {
-            drag.source?.sendDndCancelled()
-            if let source = drag.source {
+            drag.source?.dragCancelled()
+            if let source = drag.source as? WlDataSource {
                 let handle = source.exchangeHandle
                 dataExchange.cancelDrag(source: handle)
             }
         }
+    }
+
+    private func endDrag() {
+        guard let drag = activeDrag else { return }
         activeDrag = nil
+        if drag.initiatingClientKey != nil { xDropTarget?.dragEnded() }
     }
 
     fileprivate func sourceDestroyed(_ source: WlDataSource) {
         selectionSourceDestroyed(source)
-        if activeDrag?.source === source {
+        if activeDrag?.sourceIdentity == ObjectIdentifier(source) {
             cancelActiveDrag(notifySource: false)
         }
     }
@@ -280,8 +303,8 @@ private final class WeakSelectionObserver {
         guard let drag = activeDrag,
             drag.targetOffers.contains(where: { $0.value === offer })
         else { return }
-        drag.source?.sendDndFinished()
-        activeDrag = nil
+        endDrag()
+        drag.source?.dragFinished()
     }
 
     fileprivate func offerDestroyed(_ offer: WlDataOffer) {
@@ -300,6 +323,17 @@ private final class WeakSelectionObserver {
         guard let surfaceResource = surface.protocolResource,
             let clientKey = surfaceResource.clientID
         else { return }
+        if surface.xwaylandAssociation != nil {
+            // An X client learns of a drag as X clients do, never from the X
+            // server, which is the Wayland client here.
+            guard let source = drag.source,
+                let window = hitTester.server.windows.window(bySurfaceObjectId: surface.objectId)
+            else { return }
+            drag.targetSurfaceID = surface.objectId
+            drag.overXWindow = true
+            xDropTarget?.dragEntered(windowID: window.id, source: source)
+            return
+        }
         let targets = devices.liveValues().filter {
             $0.clientKey == clientKey
         }
@@ -327,13 +361,56 @@ private final class WeakSelectionObserver {
         for box in drag.targetDevices {
             box.value?.protocolResource.sendLeave()
         }
-        drag.source?.sendTarget(nil)
-        drag.source?.sendAction(0)
+        if drag.overXWindow { xDropTarget?.dragLeft() }
         drag.targetSurfaceID = 0
+        drag.overXWindow = false
         drag.targetDevices.removeAll()
         drag.targetOffers.removeAll()
+        drag.source?.dragAccepted(nil)
+        drag.source?.dragSelected([])
+    }
+}
+
+extension WlDataDeviceManager: DragExchange {
+    func dragSettled(_ source: any DragSource) {
+        if activeDrag?.source === source { endDrag() }
     }
 
+    func beginDrag(from source: any DragSource) {
+        cancelActiveDrag(notifySource: true)
+        activeDrag = ActiveWaylandDrag(source: source, initiatingClientKey: nil)
+    }
+
+    func moveDrag(_ source: any DragSource, x: Double, y: Double, timeMsec: UInt32) {
+        guard let drag = activeDrag, drag.source === source, !drag.dropped else { return }
+        let hit = hitTester.hitTest(sx: x, sy: y)
+        let surface = compositor.surface(id: UInt32(truncatingIfNeeded: hit.surfaceId))
+        // One X client drops on another without the desktop.
+        move(
+            drag, surfaceID: surface?.xwaylandAssociation == nil ? hit.surfaceId : 0,
+            x: hit.localX, y: hit.localY, timeMsec: timeMsec)
+    }
+
+    func dragActionsChanged(_ source: any DragSource) {
+        guard let drag = activeDrag, drag.source === source, !drag.dropped else { return }
+        for offer in drag.targetOffers { offer.value?.sourceActionsChanged() }
+    }
+
+    func takesDrop(of source: any DragSource) -> Bool {
+        guard let drag = activeDrag, drag.source === source else { return false }
+        return drag.targetOffers.contains {
+            $0.value.map { $0.canDrop && $0.acceptedMimeType != nil } ?? false
+        }
+    }
+
+    func dropDrag(_ source: any DragSource) {
+        guard let drag = activeDrag, drag.source === source, !drag.dropped else { return }
+        drop(drag)
+    }
+
+    func cancelDrag(_ source: any DragSource) {
+        if activeDrag?.source === source { cancelActiveDrag(notifySource: true) }
+    }
 }
 
 extension WlDataDeviceManager: WlDataDeviceManagerRequests {
@@ -467,31 +544,34 @@ extension WlDataDeviceManager: WlDataDeviceManagerRequests {
         return true
     }
 
-    fileprivate var effectiveDragActions: UInt32 {
-        actionsSet ? actions : 1
+}
+
+extension WlDataSource: DragSource {
+    var dragActions: DragActions {
+        actionsSet ? DragActions(rawValue: actions) : .copy
     }
 
-    fileprivate func sendTarget(_ mime: String?) {
-        resourceHandle.sendTarget(mime_type: mime)
+    func dragAccepted(_ mimeType: String?) {
+        resourceHandle.sendTarget(mime_type: mimeType)
     }
 
-    fileprivate func sendAction(_ action: UInt32) {
+    func dragSelected(_ action: DragActions) {
         guard resourceHandle.supportsAction else { return }
         resourceHandle.sendAction(
-            dnd_action: WlDataDeviceManagerDndAction(rawValue: action))
+            dnd_action: WlDataDeviceManagerDndAction(rawValue: action.rawValue))
     }
 
-    fileprivate func sendDropPerformed() {
+    func dragDropped() {
         guard resourceHandle.supportsDndDropPerformed else { return }
         resourceHandle.sendDndDropPerformed()
     }
 
-    fileprivate func sendDndFinished() {
+    func dragFinished() {
         guard resourceHandle.supportsDndFinished else { return }
         resourceHandle.sendDndFinished()
     }
 
-    fileprivate func sendDndCancelled() {
+    func dragCancelled() {
         resourceHandle.sendCancelled()
     }
 }
@@ -541,13 +621,15 @@ extension WlDataSource: SelectionSource {
 
     private weak var manager: WlDataDeviceManager?
     private weak var source: (any SelectionSource)?
-    private weak var dragSource: WlDataSource?
+    private weak var dragSource: (any DragSource)?
     private let kind: Kind
     private let resourceHandle: WaylandResourceHandle<WlDataOfferServer>
     fileprivate var protocolResource: WaylandResourceHandle<WlDataOfferServer> { resourceHandle }
     private(set) var version: Int32
     fileprivate var acceptedMimeType: String?
     private var selectedAction: UInt32 = 0
+    /// What the receiver does with a drop, once it has said.
+    private var destination: (actions: UInt32, preferred: UInt32)?
     private var dropped = false
     private var finished = false
 
@@ -563,7 +645,7 @@ extension WlDataSource: SelectionSource {
 
     init(
         resource: WaylandResourceHandle<WlDataOfferServer>,
-        source: WlDataSource,
+        source: any DragSource,
         manager: WlDataDeviceManager
     ) {
         resourceHandle = resource
@@ -585,6 +667,32 @@ extension WlDataSource: SelectionSource {
     }
 
     func noteDropped() { dropped = true }
+
+    /// Choose what a drop does from what both sides let it do.
+    private func negotiate(_ destination: (actions: UInt32, preferred: UInt32)) throws {
+        guard let dragSource else { return }
+        let result = try DndActionNegotiation.resolve(
+            sourceActions: dragSource.dragActions.rawValue,
+            destinationActions: destination.actions,
+            preferredAction: destination.preferred)
+        self.destination = destination
+        guard result.selectedAction != selectedAction else { return }
+        selectedAction = result.selectedAction
+        dragSource.dragSelected(DragActions(rawValue: selectedAction))
+        resourceHandle.sendAction(
+            dnd_action: WlDataDeviceManagerDndAction(rawValue: selectedAction))
+    }
+
+    fileprivate func sendSourceActions() {
+        guard let dragSource, resourceHandle.supportsSourceActions else { return }
+        resourceHandle.sendSourceActions(
+            source_actions: WlDataDeviceManagerDndAction(rawValue: dragSource.dragActions.rawValue))
+    }
+
+    fileprivate func sourceActionsChanged() {
+        sendSourceActions()
+        if let destination { try? negotiate(destination) }
+    }
 }
 
 extension WlDataOffer: WlDataOfferRequests {
@@ -598,9 +706,9 @@ extension WlDataOffer: WlDataOfferRequests {
         }
         guard kind == .drag, let dragSource else { return }
         acceptedMimeType = mime_type.flatMap {
-            dragSource.mimes.contains($0) ? $0 : nil
+            dragSource.selectionMimeTypes.contains($0) ? $0 : nil
         }
-        dragSource.sendTarget(acceptedMimeType)
+        dragSource.dragAccepted(acceptedMimeType)
     }
 
     // receive(mime, fd): relay to the source's send event (the data transfer).
@@ -634,21 +742,12 @@ extension WlDataOffer: WlDataOfferRequests {
         _ request: WaylandRequest<WlDataOfferServer>, dnd_actions: WlDataDeviceManagerDndAction,
         preferred_action: WlDataDeviceManagerDndAction
     ) {
-        guard kind == .drag, let dragSource, !finished else {
+        guard kind == .drag, dragSource != nil, !finished else {
             request.postError(.invalidOffer, message: "actions are valid only on a live drag offer")
             return
         }
         do {
-            let result = try DndActionNegotiation.resolve(
-                sourceActions: dragSource.effectiveDragActions,
-                destinationActions: dnd_actions.rawValue,
-                preferredAction: preferred_action.rawValue)
-            guard result.selectedAction != selectedAction else { return }
-            selectedAction = result.selectedAction
-            dragSource.sendAction(selectedAction)
-            resourceHandle.sendAction(
-                dnd_action: WlDataDeviceManagerDndAction(
-                    rawValue: selectedAction))
+            try negotiate((dnd_actions.rawValue, preferred_action.rawValue))
         } catch DndActionNegotiation.ValidationError.invalidMask {
             request.postError(
                 .invalidActionMask, message: "destination action mask contains unsupported bits")
@@ -700,7 +799,7 @@ extension WlDataOffer: WlDataOfferRequests {
     }
 
     fileprivate func makeDragOffer(
-        source: WlDataSource,
+        source: any DragSource,
         manager: WlDataDeviceManager
     ) -> WlDataOffer? {
         resourceHandle.createDataOffer(
@@ -709,14 +808,10 @@ extension WlDataOffer: WlDataOfferRequests {
                     resource: handle, source: source, manager: manager)
             },
             installed: { offer in
-                for mime in source.mimes {
+                for mime in source.selectionMimeTypes {
                     offer.protocolResource.sendOffer(mime_type: mime)
                 }
-                if offer.protocolResource.supportsSourceActions {
-                    offer.protocolResource.sendSourceActions(
-                        source_actions: WlDataDeviceManagerDndAction(
-                            rawValue: source.effectiveDragActions))
-                }
+                offer.sendSourceActions()
             })
     }
 
