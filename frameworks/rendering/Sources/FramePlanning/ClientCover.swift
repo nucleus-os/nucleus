@@ -29,7 +29,7 @@ extension FramePlan {
             quad.foregroundVibrancy == nil, quad.maskRRect == nil, quad.opaqueRect == quad.dst,
             quad.dst.x == 0, quad.dst.y == 0, quad.dst.w >= Float(output.width),
             quad.dst.h >= Float(output.height),
-            quad.src == quad.dst
+            quad.src == quad.dst, quad.transform == .none
         else { return nil }
         let above = ops.dropFirst()
         let area = above.reduce(nil as RegionRect?) { area, op in

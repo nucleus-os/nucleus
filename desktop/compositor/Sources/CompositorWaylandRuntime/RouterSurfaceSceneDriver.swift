@@ -186,10 +186,6 @@ final class RouterSurfaceSceneDriver {
                     "surface=\(surfaceId) shm=\(metadata.width)x\(metadata.height) texture=\(id) generation=\(surface.renderContentGeneration)"
                 )
             }
-            recordBufferSize(
-                surfaceId: surfaceId,
-                width: UInt32(metadata.width),
-                height: UInt32(metadata.height))
             publishContent(surface, commit: commit, partly: upload.rows != nil)
             return
         }
@@ -254,8 +250,6 @@ final class RouterSurfaceSceneDriver {
                     "surface=\(surfaceId) dmabuf=\(contents.width)x\(contents.height) format=\(contents.drmFormat) modifier=\(contents.modifier) texture=\(id) generation=\(surface.renderContentGeneration)"
                 )
             }
-            recordBufferSize(
-                surfaceId: surfaceId, width: contents.width, height: contents.height)
             publishContent(
                 surface, commit: commit,
                 partly: surface.carriage?.followsEverywhere(before) == true)
@@ -485,15 +479,6 @@ final class RouterSurfaceSceneDriver {
             server: server, forWindowID: window.id, includingPreviousRect: previous)
     }
 
-    /// Record the committed buffer's pixel extent onto the surface's model window
-    /// for texture sampling. No-ops for a surface with no window.
-    private func recordBufferSize(surfaceId: UInt32, width: UInt32, height: UInt32) {
-        guard let windowID = windowID(forSurfaceId: surfaceId),
-            let window = server.window(id: windowID)
-        else { return }
-        window.committedBufferSize = RenderSize(w: Double(width), h: Double(height))
-    }
-
     /// Create a root window scene with the surface content that was imported earlier
     /// in the same Wayland commit. `WlSurface.applyLatch` intentionally publishes
     /// scene state before invoking the role callback, so a first-map root has no
@@ -559,8 +544,6 @@ final class RouterSurfaceSceneDriver {
         _ surface: WlSurface, commit: SurfaceCommit, partly: Bool = false
     ) {
         defer { publishAlpha(surface) }
-        let bufferWidth = commit.bufferPixelSize.width
-        let bufferHeight = commit.bufferPixelSize.height
         // Stash the surface's own content extent (surface-local logical px) so the
         // router hit-test can bound a hit on this surface when it has no input region.
         let logicalSize = commit.logicalContentSize
@@ -571,9 +554,11 @@ final class RouterSurfaceSceneDriver {
             else { return nil }
             return surfaceContentDamage(
                 surface: commit.surfaceDamage, buffer: commit.bufferDamage,
-                pixels: commit.bufferPixelSize, logical: logicalSize,
-                bufferScale: commit.bufferScale, bufferTransform: commit.bufferTransform,
-                viewportSource: commit.aux.viewportSource)
+                mapping: SurfaceBufferMapping(
+                    pixels: commit.bufferPixelSize, scale: commit.bufferScale,
+                    transform: commit.bufferTransform,
+                    viewportSource: commit.aux.viewportSource),
+                logical: logicalSize)
         }
         surface.committedLogicalWidth = logicalSize.width
         surface.committedLogicalHeight = logicalSize.height
@@ -595,9 +580,8 @@ final class RouterSurfaceSceneDriver {
                 x: Double(surface.subsurfaceX), y: Double(surface.subsurfaceY),
                 width: logicalW, height: logicalH,
                 clientSurfaceID: surface.renderClientSurfaceID,
-                sample: subsurfaceContentSample(
-                    for: surface, bufferWidth: bufferWidth, bufferHeight: bufferHeight,
-                    logicalW: logicalW, logicalH: logicalH),
+                sample: contentSample(
+                    for: surface, logical: RenderSize(w: logicalW, h: logicalH)),
                 damage: damage(at: logicalW, logicalH))
             return
         }
@@ -615,9 +599,8 @@ final class RouterSurfaceSceneDriver {
                 x: Double(place.x), y: Double(place.y),
                 width: logicalW, height: logicalH,
                 clientSurfaceID: surface.renderClientSurfaceID,
-                sample: subsurfaceContentSample(
-                    for: surface, bufferWidth: bufferWidth, bufferHeight: bufferHeight,
-                    logicalW: logicalW, logicalH: logicalH),
+                sample: contentSample(
+                    for: surface, logical: RenderSize(w: logicalW, h: logicalH)),
                 damage: damage(at: logicalW, logicalH))
             return
         }
@@ -625,7 +608,7 @@ final class RouterSurfaceSceneDriver {
         // wallpaper / overlay) at its arranged geometry and layer z-band.
         if let layerSurface = surface.role as? ZwlrLayerSurface {
             publishLayerSurfaceContent(
-                surface, layerSurface, bufferWidth: bufferWidth, bufferHeight: bufferHeight,
+                surface, layerSurface,
                 damage: damage(
                     at: Double(layerSurface.configuredWidth),
                     Double(layerSurface.configuredHeight)))
@@ -633,8 +616,7 @@ final class RouterSurfaceSceneDriver {
         }
         // A session lock's surface is a window covering its output.
         if let lockSurface = surface.role as? ExtSessionLockSurface {
-            publishLockSurfaceContent(
-                surface, lockSurface, bufferWidth: bufferWidth, bufferHeight: bufferHeight)
+            publishLockSurfaceContent(surface, lockSurface)
             return
         }
         feeder?.surfaceContent(
@@ -659,7 +641,7 @@ final class RouterSurfaceSceneDriver {
     /// `applyLatch` publishes content before the role's `layerSurfaceMapped` fires).
     private func publishLayerSurfaceContent(
         _ surface: WlSurface, _ layerSurface: ZwlrLayerSurface,
-        bufferWidth: UInt32, bufferHeight: UInt32, damage: [GeometryRect]?
+        damage: [GeometryRect]?
     ) {
         let wm = windowManager
         let windowID = wm.layerShellCreated(
@@ -671,10 +653,9 @@ final class RouterSurfaceSceneDriver {
         let h = Double(layerSurface.configuredHeight)
         if reportedLayerMaps.insert(surface.objectId).inserted {
             diagnostic(
-                "layer-map surface=\(surface.objectId) output=\(layerSurface.outputID) layer=\(layerSurface.layer) frame=\(x),\(y) \(w)x\(h) buffer=\(bufferWidth)x\(bufferHeight) texture=\(surface.renderClientSurfaceID)"
+                "layer-map surface=\(surface.objectId) output=\(layerSurface.outputID) layer=\(layerSurface.layer) frame=\(x),\(y) \(w)x\(h) buffer=\(surface.bufferMapping.pixels.width)x\(surface.bufferMapping.pixels.height) texture=\(surface.renderClientSurfaceID)"
             )
         }
-        window.committedBufferSize = RenderSize(w: Double(bufferWidth), h: Double(bufferHeight))
         window.committedLogicalSize = RenderSize(w: max(1, w), h: max(1, h))
         window.currentOutputID = layerSurface.outputID
         window.setFrame(
@@ -694,7 +675,8 @@ final class RouterSurfaceSceneDriver {
             feeder?.surfaceContent(
                 surfaceID: surface.objectId,
                 clientSurfaceID: surface.renderClientSurfaceID,
-                sample: contentSample(for: surface))
+                sample: contentSample(for: surface),
+                damage: damage)
         }
     }
 
@@ -702,8 +684,7 @@ final class RouterSurfaceSceneDriver {
     /// above every other window, and is all a locked output shows. A surface
     /// whose output has left shows nowhere.
     private func publishLockSurfaceContent(
-        _ surface: WlSurface, _ lockSurface: ExtSessionLockSurface,
-        bufferWidth: UInt32, bufferHeight: UInt32
+        _ surface: WlSurface, _ lockSurface: ExtSessionLockSurface
     ) {
         guard let rect = lockSurface.outputRect else { return }
         let wm = windowManager
@@ -713,7 +694,6 @@ final class RouterSurfaceSceneDriver {
         let y = Double(rect.y)
         let w = Double(max(1, rect.width))
         let h = Double(max(1, rect.height))
-        window.committedBufferSize = RenderSize(w: Double(bufferWidth), h: Double(bufferHeight))
         window.committedLogicalSize = RenderSize(w: w, h: h)
         window.currentOutputID = lockSurface.outputID
         window.setFrame(WindowRect(x: x, y: y, width: UInt32(w), height: UInt32(h)))
@@ -765,51 +745,36 @@ final class RouterSurfaceSceneDriver {
         seatDriver?.layerSurfacesChanged()
     }
 
-    /// A content sample for a subsurface (no model window): the source rect is the
-    /// committed buffer (or its viewport crop) and the logical size is the buffer
-    /// scaled down, with the viewport destination override applied when present.
-    private func subsurfaceContentSample(
-        for surface: WlSurface, bufferWidth: UInt32, bufferHeight: UInt32,
-        logicalW: Double, logicalH: Double
+    /// The part of its buffer `surface` shows, at `logical` unless its
+    /// viewport sizes it.
+    private func contentSample(
+        for surface: WlSurface, logical: RenderSize
     ) -> Layers.ContentSample {
-        let src = surface.aux.viewportSource
-        let dst = surface.aux.viewportDestination
+        let shown = surface.bufferMapping.shown
+        let destination = surface.aux.viewportDestination
         return Layers.ContentSample(
             sourceSurfaceID: UInt64(surface.objectId),
-            srcX: Float(src?.x ?? 0),
-            srcY: Float(src?.y ?? 0),
-            srcWidth: Float(src?.width ?? Double(max(1, bufferWidth))),
-            srcHeight: Float(src?.height ?? Double(max(1, bufferHeight))),
-            logicalWidth: Float(dst.map { Double($0.width) } ?? max(1, logicalW)),
-            logicalHeight: Float(dst.map { Double($0.height) } ?? max(1, logicalH)),
+            srcX: Float(shown.x), srcY: Float(shown.y),
+            srcWidth: Float(max(1, shown.width)), srcHeight: Float(max(1, shown.height)),
+            transform: surface.bufferTransform,
+            logicalWidth: Float(destination.map { Double($0.width) } ?? max(1, logical.w)),
+            logicalHeight: Float(destination.map { Double($0.height) } ?? max(1, logical.h)),
             opaqueFullSurface: Self.opaqueRegionCoversSurface(
-                surface.opaqueRegion, width: logicalW, height: logicalH))
+                surface.opaqueRegion, width: logical.w, height: logical.h))
     }
 
     private func contentSample(for surface: WlSurface) -> Layers.ContentSample? {
         guard let windowID = windowID(forSurfaceId: surface.objectId),
             let window = server.window(id: windowID)
         else { return nil }
-        let buffer = window.committedBufferSize
         // Import runs before the xdg role callback updates the window.
         // Sample the current surface, including any client-side margins.
         // Layer and lock surfaces use their arranged window size.
-        let logical =
-            surface.role is XdgSurface
-            ? RenderSize(w: surface.committedLogicalWidth, h: surface.committedLogicalHeight)
-            : window.committedLogicalSize
-        let src = surface.aux.viewportSource
-        let dst = surface.aux.viewportDestination
-        return Layers.ContentSample(
-            sourceSurfaceID: UInt64(surface.objectId),
-            srcX: Float(src?.x ?? 0),
-            srcY: Float(src?.y ?? 0),
-            srcWidth: Float(src?.width ?? max(1, buffer.w)),
-            srcHeight: Float(src?.height ?? max(1, buffer.h)),
-            logicalWidth: Float(dst.map { Double($0.width) } ?? max(1, logical.w)),
-            logicalHeight: Float(dst.map { Double($0.height) } ?? max(1, logical.h)),
-            opaqueFullSurface: Self.opaqueRegionCoversSurface(
-                surface.opaqueRegion, width: logical.w, height: logical.h))
+        return contentSample(
+            for: surface,
+            logical: surface.role is XdgSurface
+                ? RenderSize(w: surface.committedLogicalWidth, h: surface.committedLogicalHeight)
+                : window.committedLogicalSize)
     }
 
     private static func opaqueRegionCoversSurface(

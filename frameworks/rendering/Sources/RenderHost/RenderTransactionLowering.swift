@@ -441,6 +441,7 @@ package enum RenderTransactionLowering {
             sourceSurfaceId: s.sourceSurfaceID,
             srcOrigin: (s.srcX, s.srcY),
             srcSize: (s.srcWidth, s.srcHeight),
+            transform: s.transform,
             logicalSize: RenderModel.Bounds(w: s.logicalWidth, h: s.logicalHeight),
             opaqueFullSurface: s.opaqueFullSurface
         )

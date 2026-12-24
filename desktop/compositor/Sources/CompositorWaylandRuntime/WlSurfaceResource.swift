@@ -1,3 +1,4 @@
+import NucleusGraphics
 import RenderModel
 import WaylandProtocolTypes
 import WaylandServer
@@ -108,11 +109,13 @@ extension WlSurface: WlSurfaceRequests {
         _ request: WaylandRequest<WlSurfaceServer>,
         transform: WlOutputTransform
     ) {
-        guard transform.rawValue <= 7 else {
+        guard let value = UInt8(exactly: transform.rawValue),
+            let transform = BufferTransform(rawValue: value)
+        else {
             request.postError(.invalidTransform, message: "invalid buffer transform")
             return
         }
-        setBufferTransform(Int32(bitPattern: transform.rawValue))
+        setBufferTransform(transform)
     }
 
     private static func regionSnapshot(

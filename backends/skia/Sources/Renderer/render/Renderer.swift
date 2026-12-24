@@ -6,6 +6,7 @@
 // runs during recording/submission (the façade submit path is pure C++).
 
 internal import FramePlanning
+internal import NucleusGraphics
 internal import RenderModel
 import SkiaGraphiteBridge
 
@@ -277,6 +278,34 @@ struct RenderResult {
         return true
     }
 
+    /// Where to draw a buffer that stores its picture under `transform`, and
+    /// the matrix that turns it upright over `destination`.
+    private static func upright(
+        _ transform: BufferTransform, onto destination: PlanRect
+    ) -> (stored: PlanRect, matrix: [Float]) {
+        let stored =
+            transform.swapsAxes
+            ? PlanRect(x: 0, y: 0, w: destination.h, h: destination.w)
+            : PlanRect(x: 0, y: 0, w: destination.w, h: destination.h)
+        func place(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
+            transform.inverse.apply(
+                x: x, y: y, width: Double(stored.w), height: Double(stored.h))
+        }
+        let origin = place(0, 0)
+        let right = place(1, 0)
+        let down = place(0, 1)
+        return (
+            stored,
+            [
+                Float(right.x - origin.x), Float(down.x - origin.x),
+                destination.x + Float(origin.x),
+                Float(right.y - origin.y), Float(down.y - origin.y),
+                destination.y + Float(origin.y),
+                0, 0, 1,
+            ]
+        )
+    }
+
     /// Composite one non-effect command; `.backdrop` composites through
     /// `composite(ops:…)`, which snapshots the accumulator at its z point.
     static func composite(
@@ -326,7 +355,9 @@ struct RenderResult {
             var paint = nucleus.skia.Paint()
             paint.alpha = quad.alpha
             paint.blend = blend(quad.blendMode)
-            let clipped = quad.unclippedPaintDestination != nil || quad.maskRRect != nil
+            let clipped =
+                quad.unclippedPaintDestination != nil || quad.maskRRect != nil
+                || quad.transform != .none
             if clipped { unsafe canvas.save() }
             if quad.unclippedPaintDestination != nil {
                 unsafe canvas.clipRect(rectF(quad.dst), false)
@@ -334,8 +365,14 @@ struct RenderResult {
             if let mask = quad.maskRRect {
                 unsafe canvas.clipRRect(rectF(mask.rect), radii(mask), true)
             }
-            unsafe canvas.drawImageRect(
-                image, rectF(quad.src), rectF(quad.unclippedPaintDestination ?? quad.dst), paint)
+            let destination = quad.unclippedPaintDestination ?? quad.dst
+            if quad.transform == .none {
+                unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(destination), paint)
+            } else {
+                let (stored, upright) = upright(quad.transform, onto: destination)
+                unsafe canvas.concat(upright.span)
+                unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(stored), paint)
+            }
             if clipped { unsafe canvas.restore() }
             return 1
 

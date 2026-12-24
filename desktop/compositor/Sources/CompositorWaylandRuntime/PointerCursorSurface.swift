@@ -146,15 +146,19 @@ final class PointerCursorSurface {
         }
     }
 
-    /// Show `pixels` at the size `surface` has, which with the hot spot is in
-    /// its own coordinates, whatever the scale of its buffer.
+    /// Show the buffer's `pixels` upright at the size `surface` has, which
+    /// with the hot spot is in its own coordinates, whatever the scale of its
+    /// buffer.
     private func show(
         _ pixels: [UInt8], width: UInt32, height: UInt32, from surface: WlSurface
     ) {
-        let size = surface.logicalSize(ofBuffer: BufferPixelSize(width: width, height: height))
+        let buffer = BufferPixelSize(width: width, height: height)
+        let size = surface.logicalSize(ofBuffer: buffer)
+        let shown = surface.mapping(ofBuffer: buffer).uprightPixels(pixels)
         server.cursor.setImage(
             CursorImage(
-                pixels: pixels, width: width, height: height, pointWidth: size.width,
+                pixels: shown.pixels, width: shown.width, height: shown.height,
+                pointWidth: size.width,
                 pointHeight: size.height, hotSpotX: Double(hotspotX), hotSpotY: Double(hotspotY)))
     }
 

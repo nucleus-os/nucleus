@@ -1,5 +1,7 @@
 // Retained-layer geometry and per-node model/presentation state.
 
+package import NucleusGraphics
+
 // MARK: - Geometry
 
 /// 4×4 transform, column-major as Skia's `SkM44`: column `c3` carries the
@@ -205,6 +207,7 @@ package struct ContentSample: Equatable, Sendable {
     package var sourceSurfaceId: UInt64 = 0
     package var srcOrigin: (Float, Float) = (0, 0)
     package var srcSize: (Float, Float) = (0, 0)
+    package var transform = BufferTransform.none
     package var logicalSize = Bounds()
     package var opaqueFullSurface: Bool = false
 
@@ -212,19 +215,22 @@ package struct ContentSample: Equatable, Sendable {
         sourceSurfaceId: UInt64 = 0,
         srcOrigin: (Float, Float) = (0, 0),
         srcSize: (Float, Float) = (0, 0),
+        transform: BufferTransform = .none,
         logicalSize: Bounds = Bounds(),
         opaqueFullSurface: Bool = false
     ) {
         self.sourceSurfaceId = sourceSurfaceId
         self.srcOrigin = srcOrigin
         self.srcSize = srcSize
+        self.transform = transform
         self.logicalSize = logicalSize
         self.opaqueFullSurface = opaqueFullSurface
     }
 
     package static func == (lhs: ContentSample, rhs: ContentSample) -> Bool {
         lhs.sourceSurfaceId == rhs.sourceSurfaceId && lhs.srcOrigin == rhs.srcOrigin
-            && lhs.srcSize == rhs.srcSize && lhs.logicalSize == rhs.logicalSize
+            && lhs.srcSize == rhs.srcSize && lhs.transform == rhs.transform
+            && lhs.logicalSize == rhs.logicalSize
             && lhs.opaqueFullSurface == rhs.opaqueFullSurface
     }
 }

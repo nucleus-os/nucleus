@@ -15,6 +15,9 @@ package struct WindowScene: Sendable, Equatable {
     package var surfaceLayer: LayerID
     package var popupLayer: LayerID
     package var backingLayer: LayerID?
+    /// The part of the client's buffer the backing layer shows, which a
+    /// snapshot of that buffer shows too.
+    package var contentSample: ContentSample?
     package var frame: GeometryRect
     /// While a resize waits for or dissolves into the client's new content:
     /// the snapshot of its old content, at the viewport size it was taken

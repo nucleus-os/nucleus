@@ -143,7 +143,6 @@ private final class TwoGPUDesktop {
         let window = server.createWindow(source: .xdg, id: id)
         window.surfaceObjectId = surface.objectId
         window.committedLogicalSize = RenderSize(w: 640, h: 480)
-        window.committedBufferSize = RenderSize(w: 640, h: 480)
         window.setFrame(WindowRect(x: x, y: 0, width: 640, height: 480))
         window.mapped = true
         runtime.feeder.windowMapped(

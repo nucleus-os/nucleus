@@ -1,3 +1,4 @@
+import NucleusGraphics
 import RenderModel
 import WaylandServer
 
@@ -28,7 +29,7 @@ enum SurfaceDamage {
 /// even when an older commit is still queued. Resolve damage before merging.
 struct SurfaceShmMapping: Equatable {
     let scale: Int32
-    let transform: Int32
+    let transform: BufferTransform
     let source: WlFRect?
     let destination: WlSize?
 
@@ -37,7 +38,7 @@ struct SurfaceShmMapping: Equatable {
     func rows(
         _ metadata: WaylandShmMetadata, surface: [WlRect], buffer: [WlRect]
     ) -> [Range<Int>] {
-        guard scale > 0, (0...7).contains(transform),
+        guard scale > 0,
             surface.count + buffer.count <= SurfaceDamage.limit,
             !surface.contains(SurfaceDamage.whole), !buffer.contains(SurfaceDamage.whole)
         else { return [] }
@@ -50,9 +51,9 @@ struct SurfaceShmMapping: Equatable {
             if start < end { result.append(start..<end) }
         }
         guard !surface.isEmpty else { return result }
-        let horizontal = transform % 2 == 1
-        // The client flips about the vertical axis before rotating CCW.
-        let reversed = transform == 1 || transform == 2 || transform == 6 || transform == 7
+        let horizontal = transform.swapsAxes
+        // Whether the picture's first rows or columns are the buffer's last rows.
+        let reversed = transform.apply(x: 0, y: 0, width: 1, height: 1).y == 1
         let origin = (horizontal ? source?.x : source?.y) ?? 0
         let length = (horizontal ? source?.width : source?.height) ?? Double(height) / Double(scale)
         let extent = horizontal ? destination?.width : destination?.height

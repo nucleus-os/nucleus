@@ -262,7 +262,7 @@ package enum PresentationWalk {
                     texture: content.handle, kind: kind, role: content.role,
                     srcOriginX: Double(sample.srcOrigin.0), srcOriginY: Double(sample.srcOrigin.1),
                     srcWidth: Double(sample.srcSize.0), srcHeight: Double(sample.srcSize.1),
-                    logicalSize: sample.logicalSize,
+                    transform: sample.transform, logicalSize: sample.logicalSize,
                     opaqueFullSurface: sample.opaqueFullSurface))
             if content.role == .paint {
                 quad?.localPaintDamage = PaintDamage(input.layer.damage)

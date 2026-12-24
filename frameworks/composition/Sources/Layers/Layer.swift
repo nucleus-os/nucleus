@@ -1,7 +1,7 @@
 internal import NucleusGeometry
 package import NucleusAnimation
 package import NucleusComposition
-internal import NucleusGraphics
+package import NucleusGraphics
 
 package struct LayerID: RawRepresentable, Hashable, Sendable, Equatable {
     package var rawValue: UInt64
@@ -76,12 +76,15 @@ package struct CornerRadii: Sendable, Equatable {
     }
 }
 
+/// The part of a buffer a layer shows, in the buffer's own pixels, and the
+/// size it shows it at.
 package struct ContentSample: Sendable, Equatable {
     package var sourceSurfaceID: UInt64
     package var srcX: Float
     package var srcY: Float
     package var srcWidth: Float
     package var srcHeight: Float
+    package var transform: BufferTransform
     package var logicalWidth: Float
     package var logicalHeight: Float
     package var opaqueFullSurface: Bool
@@ -92,6 +95,7 @@ package struct ContentSample: Sendable, Equatable {
         srcY: Float = 0,
         srcWidth: Float = 0,
         srcHeight: Float = 0,
+        transform: BufferTransform = .none,
         logicalWidth: Float = 0,
         logicalHeight: Float = 0,
         opaqueFullSurface: Bool = false
@@ -101,6 +105,7 @@ package struct ContentSample: Sendable, Equatable {
         self.srcY = srcY
         self.srcWidth = srcWidth
         self.srcHeight = srcHeight
+        self.transform = transform
         self.logicalWidth = logicalWidth
         self.logicalHeight = logicalHeight
         self.opaqueFullSurface = opaqueFullSurface

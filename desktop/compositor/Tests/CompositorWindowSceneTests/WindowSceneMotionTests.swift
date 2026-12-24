@@ -283,6 +283,26 @@ import Testing
         return (m.c0.x, m.c1.y)
     }
 
+    /// A snapshot copies the client's buffer as it stores it, so it needs the
+    /// same crop and turn to show the same picture.
+    @Test func aSnapshotShowsTheBufferAsTheWindowDid() throws {
+        let fixture = try fixture(frame: GeometryRect(x: 0, y: 0, width: 400, height: 300))
+        try fixture.author.setContent(
+            surfaceID: Self.surfaceID, content: .external(ClientSurfaceContent(handle: 42)),
+            contentSample: ContentSample(
+                srcX: 10, srcY: 20, srcWidth: 300, srcHeight: 400, transform: .quarter,
+                logicalWidth: 400, logicalHeight: 300))
+        try fixture.author.beginContentCrossfade(surfaceID: Self.surfaceID, snapshotHandle: 1)
+        let quads = plan(fixture.store).ops.compactMap { op -> TextureQuad? in
+            if case .textureQuad(let quad) = op { quad } else { nil }
+        }
+        #expect(quads.map(\.role) == [.content, .snapshot])
+        for quad in quads {
+            #expect(quad.src == PlanRect(x: 10, y: 20, w: 300, h: 400))
+            #expect(quad.transform == .quarter)
+        }
+    }
+
     @Test func aTileScalesTheNewBufferIntoTheFrameAndTheSnapshotFromItsCapture() throws {
         let fixture = try fixture(frame: GeometryRect(x: 0, y: 0, width: 400, height: 300))
         try fixture.author.beginContentCrossfade(surfaceID: Self.surfaceID, snapshotHandle: 1)

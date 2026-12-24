@@ -13,7 +13,7 @@ struct SurfaceCurrentState {
     var cursorImage: (pixels: [UInt8], width: UInt32, height: UInt32)?
 
     var bufferScale: Int32 = 1
-    var bufferTransform: Int32 = 0
+    var bufferTransform = BufferTransform.none
     var opaqueRegion: RegionSnapshot?
     var inputRegion: RegionSnapshot?
     var offsetX: Int32 = 0

@@ -9,6 +9,7 @@
 
 /// Opaque renderer texture handle. Mirrors `composition_plan.PlanTextureHandle`
 /// (`enum(u64)`, `invalid = 0`).
+package import NucleusGraphics
 package import RenderModel
 
 package struct PlanTextureHandle: Equatable, Hashable, Sendable {
@@ -113,7 +114,10 @@ package struct TextureQuad: Sendable {
     /// When a clip reveals only part of an unsampled paint backing, dst
     /// remains the visible footprint for occlusion and damage.
     package var unclippedPaintDestination: PlanRect?
+    /// In the texture's own pixels, whichever way up they are.
     package var src: PlanRect
+    /// What the client did to the picture `src` holds; drawing undoes it.
+    package var transform = BufferTransform.none
     package var alpha: Float
     package var blendMode: BlendMode = .srcOver
     package var maskRRect: RRectMask?
@@ -125,7 +129,8 @@ package struct TextureQuad: Sendable {
     package init(
         layerId: UInt64 = 0, zBand: Int32 = 0, role: TextureQuadRole = .unknown,
         texture: PlanTextureHandle? = nil, dst: PlanRect,
-        unclippedPaintDestination: PlanRect? = nil, src: PlanRect, alpha: Float,
+        unclippedPaintDestination: PlanRect? = nil, src: PlanRect,
+        transform: BufferTransform = .none, alpha: Float,
         blendMode: BlendMode = .srcOver, maskRRect: RRectMask? = nil, opaqueRect: PlanRect? = nil,
         foregroundVibrancy: ForegroundVibrancy? = nil, localPaintDamage: PaintDamage? = nil
     ) {
@@ -136,6 +141,7 @@ package struct TextureQuad: Sendable {
         self.dst = dst
         self.unclippedPaintDestination = unclippedPaintDestination
         self.src = src
+        self.transform = transform
         self.alpha = alpha
         self.blendMode = blendMode
         self.maskRRect = maskRRect

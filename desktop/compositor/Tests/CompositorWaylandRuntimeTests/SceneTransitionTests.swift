@@ -231,7 +231,6 @@ struct NucleusCompositorTransitionStressTests {
         let window = graph.server.createWindow(source: .xdg, id: id)
         window.surfaceObjectId = surfaceID
         window.committedLogicalSize = RenderSize(w: 640, h: 480)
-        window.committedBufferSize = RenderSize(w: 640, h: 480)
         window.setFrame(WindowRect(x: 20, y: 30, width: 640, height: 480))
         window.mapped = true
         feeder.windowMapped(surfaceID: surfaceID, x: 20, y: 30, width: 640, height: 480)

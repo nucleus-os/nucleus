@@ -1,3 +1,4 @@
+import NucleusGraphics
 import RenderModel
 import Testing
 import WaylandServer
@@ -11,11 +12,12 @@ import WaylandServer
     let expected = [4..<8, 12..<18, 12..<16, 2..<8, 4..<8, 2..<8, 12..<16, 12..<18]
     for (index, rows) in expected.enumerated() {
         let mapping = SurfaceShmMapping(
-            scale: 2, transform: Int32(index), source: nil, destination: nil)
+            scale: 2, transform: try #require(BufferTransform(rawValue: UInt8(index))),
+            source: nil, destination: nil)
         #expect(mapping.rows(metadata, surface: [rect], buffer: [buffer]) == [0..<1, rows])
     }
     let viewport = SurfaceShmMapping(
-        scale: 2, transform: 0, source: WlFRect(x: 0, y: 1.25, width: 5, height: 6.5),
+        scale: 2, transform: .none, source: WlFRect(x: 0, y: 1.25, width: 5, height: 6.5),
         destination: WlSize(width: 6, height: 8))
     #expect(viewport.rows(metadata, surface: [rect], buffer: []) == [5..<9])
     let clipped = WlRect(x: 0, y: 7, width: 2, height: 4)
@@ -31,7 +33,7 @@ import WaylandServer
     for y in 0...SurfaceDamage.limit {
         SurfaceDamage.append(WlRect(x: 0, y: Int32(y), width: 2, height: 1), to: &pending)
     }
-    let mapping = SurfaceShmMapping(scale: 1, transform: 0, source: nil, destination: nil)
+    let mapping = SurfaceShmMapping(scale: 1, transform: .none, source: nil, destination: nil)
     #expect(mapping.rows(metadata, surface: pending, buffer: []).isEmpty)
     let rect = WlRect(x: 0, y: 2, width: 3, height: 2)
     let merged = SurfaceDamage.merging(
@@ -40,6 +42,6 @@ import WaylandServer
     var large = [rect]
     SurfaceDamage.append(WlRect(x: 1, y: 1, width: .max, height: .max), to: &large)
     #expect(mapping.rows(metadata, surface: large, buffer: []).isEmpty)
-    let invalid = SurfaceShmMapping(scale: 1, transform: 9, source: nil, destination: nil)
+    let invalid = SurfaceShmMapping(scale: 0, transform: .none, source: nil, destination: nil)
     #expect(invalid.rows(metadata, surface: [rect], buffer: []).isEmpty)
 }

@@ -288,7 +288,6 @@ private final class FrameCallbackScene {
         window.surfaceObjectId = surface.objectId
         let size = RenderSize(w: Double(rect.width), h: Double(rect.height))
         window.committedLogicalSize = size
-        window.committedBufferSize = size
         window.setFrame(rect)
         window.mapped = true
         runtime.feeder.windowMapped(

@@ -249,9 +249,6 @@ package final class Window {
     }
     package var wantsKeyboardFocus: Bool = true
     package var committedLogicalSize: RenderSize = RenderSize(w: 1, h: 1)
-    /// The committed buffer's pixel extent (the full `wl_surface` buffer size,
-    /// including any CSD margins). Used for texture sampling, never layout.
-    package var committedBufferSize: RenderSize = RenderSize(w: 0, h: 0)
     /// The client content's offset within the slot (negated xdg geometry origin),
     /// set by the render driver from the committed window geometry.
     package var contentOffsetInSlot: WindowContentOffset = .init()

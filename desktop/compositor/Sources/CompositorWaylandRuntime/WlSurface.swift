@@ -70,7 +70,7 @@ import WaylandServerDispatch
         get { current.bufferScale }
         set { current.bufferScale = newValue }
     }
-    private(set) var bufferTransform: Int32 {
+    private(set) var bufferTransform: BufferTransform {
         get { current.bufferTransform }
         set { current.bufferTransform = newValue }
     }
@@ -214,11 +214,19 @@ import WaylandServerDispatch
         return image
     }
 
+    /// How the surface shows a buffer of `pixels`.
+    func mapping(ofBuffer pixels: BufferPixelSize) -> SurfaceBufferMapping {
+        SurfaceBufferMapping(
+            pixels: pixels, scale: bufferScale, transform: bufferTransform,
+            viewportSource: aux.viewportSource)
+    }
+
+    /// How the surface shows the buffer it last committed.
+    var bufferMapping: SurfaceBufferMapping { mapping(ofBuffer: committedBufferPixelSize()) }
+
     /// The surface's own size when it shows a buffer of `pixels`.
     func logicalSize(ofBuffer pixels: BufferPixelSize) -> SurfaceLogicalSize {
-        resolveSurfaceLogicalSize(
-            pixels: pixels, bufferScale: bufferScale, bufferTransform: bufferTransform,
-            viewportDestination: aux.viewportDestination)
+        mapping(ofBuffer: pixels).logicalSize(destination: aux.viewportDestination)
     }
 
     private func retireCurrentBuffer() {
@@ -456,7 +464,7 @@ import WaylandServerDispatch
     func setOpaqueRegion(_ snapshot: RegionSnapshot?) { pending.opaque = .set(snapshot) }
     func setInputRegion(_ snapshot: RegionSnapshot?) { pending.input = .set(snapshot) }
     func setBufferScale(_ scale: Int32) { pending.bufferScale = scale }
-    func setBufferTransform(_ transform: Int32) { pending.bufferTransform = transform }
+    func setBufferTransform(_ transform: BufferTransform) { pending.bufferTransform = transform }
     func setOffset(x: Int32, y: Int32) {
         pending.offsetX = x
         pending.offsetY = y
@@ -1028,11 +1036,9 @@ import WaylandServerDispatch
             ? bufferPixelSize(latch.buffer)
             : committedBufferPixelSize()
         guard pixels.width != 0, pixels.height != 0 else { return true }
-        let unviewported = resolveSurfaceLogicalSize(
-            pixels: pixels,
-            bufferScale: latch.bufferScale,
-            bufferTransform: latch.bufferTransform,
-            viewportDestination: nil)
+        let unviewported = SurfaceBufferMapping(
+            pixels: pixels, scale: latch.bufferScale, transform: latch.bufferTransform
+        ).logicalSize(destination: nil)
         let maxX = source.x + source.width
         let maxY = source.y + source.height
         guard maxX.isFinite, maxY.isFinite,
@@ -1067,7 +1073,7 @@ import WaylandServerDispatch
     /// The scale the client draws at: its committed buffer's pixels per
     /// logical pixel. Nil before the surface shows content.
     var drawnScale: Double? {
-        let width = Double(committedBufferPixelSize().width)
+        let width = bufferMapping.shownUpright.width
         guard width > 0, committedLogicalWidth > 0 else { return nil }
         return width / committedLogicalWidth
     }
@@ -1080,11 +1086,14 @@ import WaylandServerDispatch
     /// buffer's, or the current one where it attaches none, under its scale,
     /// transform, and viewport.
     func logicalSize(after update: SurfaceTransaction) -> SurfaceLogicalSize {
-        resolveSurfaceLogicalSize(
+        SurfaceBufferMapping(
             pixels: update.bufferAttached
                 ? bufferPixelSize(update.buffer) : committedBufferPixelSize(),
-            bufferScale: update.bufferScale, bufferTransform: update.bufferTransform,
-            viewportDestination: update.auxViewportDestinationSet
+            scale: update.bufferScale, transform: update.bufferTransform,
+            viewportSource: update.auxViewportSourceSet
+                ? update.auxViewportSource : aux.viewportSource
+        ).logicalSize(
+            destination: update.auxViewportDestinationSet
                 ? update.auxViewportDestination : aux.viewportDestination)
     }
 

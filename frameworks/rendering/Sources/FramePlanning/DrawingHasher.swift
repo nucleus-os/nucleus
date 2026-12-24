@@ -38,6 +38,7 @@ struct DrawingHasher {
             combine(quad.dst)
             combine(quad.unclippedPaintDestination ?? quad.dst)
             combine(quad.src)
+            combine(UInt64(quad.transform.rawValue))
             combine(quad.alpha)
             combine(UInt64(quad.blendMode == .src ? 1 : 0))
             combine(quad.maskRRect)

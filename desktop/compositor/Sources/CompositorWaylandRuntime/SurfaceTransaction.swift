@@ -21,7 +21,7 @@ struct SurfaceTransaction {
     let offsetX: Int32
     let offsetY: Int32
     let bufferScale: Int32
-    let bufferTransform: Int32
+    let bufferTransform: BufferTransform
     let opaque: SurfacePendingField<RegionSnapshot>
     let input: SurfacePendingField<RegionSnapshot>
     let surfaceDamage: [WlRect]

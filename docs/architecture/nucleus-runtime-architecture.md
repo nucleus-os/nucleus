@@ -1651,7 +1651,11 @@ everything in the frame is sampled at that presentation's time.
   frame: the content viewport and titlebar autoresize inside the chrome
   insets, and the client's surface tree and the resize snapshot scale to
   fill the viewport from the full logical surface extent, including any
-  client decoration margins. Buffer pixels describe the texture source.
+  client decoration margins. Buffer pixels describe the texture source: the
+  part of the buffer a viewport shows, in the buffer's own pixels, and how
+  the client turned it. Drawing a surface, a snapshot of it or a cursor
+  undoes the turn, and a turned or cropped buffer is composed rather than
+  given to a display plane.
   When decorations change, the new frame starts around the old content
   rectangle so the first frame keeps its size and position.
 - **A frame waits for its target.** A Wayland client commits its buffer

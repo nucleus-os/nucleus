@@ -919,6 +919,7 @@ package final class WindowSceneAuthor {
                 try transaction.setProperties(containerStyle, for: container)
                 var snapshotStyle = LayerPropertyUpdate.decomposedFrame(buffer)
                 snapshotStyle.anchorPoint = GeometryPoint(x: 0, y: 0)
+                snapshotStyle.contentSample = scene.contentSample
                 try transaction.setProperties(snapshotStyle, for: snapshot)
             }
         } catch {
@@ -1004,6 +1005,7 @@ package final class WindowSceneAuthor {
                     content: content, contentDamage: contentDamage, contentSample: contentSample),
                 for: target)
         }
+        if let contentSample { scenes[surfaceID]?.contentSample = contentSample }
     }
 
     package func setBackgroundEffect(

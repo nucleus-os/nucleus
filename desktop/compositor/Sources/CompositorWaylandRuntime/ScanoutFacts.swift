@@ -106,11 +106,10 @@ extension RouterHost {
             layoutX: layout.x, layoutY: layout.y,
             layoutWidth: layout.width, layoutHeight: layout.height,
             animatedX: presented.x, animatedY: presented.y,
-            remapsBuffer: surfaceRemapsBuffer(
-                pixels: BufferPixelSize(
-                    width: dmabuf?.width ?? 0, height: dmabuf?.height ?? 0),
-                bufferScale: surface.bufferScale, bufferTransform: surface.bufferTransform,
-                viewportSource: surface.aux.viewportSource),
+            remapsBuffer: surface.mapping(
+                ofBuffer: BufferPixelSize(
+                    width: dmabuf?.width ?? 0, height: dmabuf?.height ?? 0)
+            ).remapsBuffer,
             declaredOpaque: surface.opaqueRegion?.region.contains(
                 WlRect(
                     x: 0, y: 0, width: Int32(surface.committedLogicalWidth.rounded(.up)),

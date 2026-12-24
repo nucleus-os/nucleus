@@ -10,14 +10,16 @@ import WaylandServer
 struct SurfaceContentDamageTests {
     private func damage(
         surface: [WlRect] = [], buffer: [WlRect] = [], pixels: (Int32, Int32) = (200, 100),
-        logical: (Double, Double) = (200, 100), scale: Int32 = 1, transform: Int32 = 0,
+        logical: (Double, Double) = (200, 100), scale: Int32 = 1,
+        transform: BufferTransform = .none,
         source: WlFRect? = nil
     ) -> [GeometryRect]? {
         surfaceContentDamage(
             surface: surface, buffer: buffer,
-            pixels: BufferPixelSize(width: UInt32(pixels.0), height: UInt32(pixels.1)),
-            logical: SurfaceLogicalSize(width: logical.0, height: logical.1), bufferScale: scale,
-            bufferTransform: transform, viewportSource: source)
+            mapping: SurfaceBufferMapping(
+                pixels: BufferPixelSize(width: UInt32(pixels.0), height: UInt32(pixels.1)),
+                scale: scale, transform: transform, viewportSource: source),
+            logical: SurfaceLogicalSize(width: logical.0, height: logical.1))
     }
 
     @Test func separateRectanglesStaySeparate() {
@@ -46,11 +48,25 @@ struct SurfaceContentDamageTests {
                 == [GeometryRect(x: 0, y: 0, width: 48, height: 44)])
     }
 
+    /// The buffer's damage turns with its picture; the surface's is upright.
+    @Test func damageFollowsATurnedBuffer() {
+        let rect = WlRect(x: 10, y: 20, width: 30, height: 40)
+        #expect(
+            damage(buffer: [rect], logical: (100, 200), transform: .quarter)
+                == [GeometryRect(x: 39, y: 9, width: 42, height: 32)])
+        #expect(
+            damage(surface: [rect], logical: (100, 200), transform: .quarter)
+                == [GeometryRect(x: 9, y: 19, width: 32, height: 42)])
+        #expect(
+            damage(
+                buffer: [rect], logical: (100, 50), scale: 2, transform: .half,
+                source: WlFRect(x: 0, y: 0, width: 100, height: 50))
+                == [GeometryRect(x: 79, y: 19, width: 17, height: 22)])
+    }
+
     @Test func damageThatCannotBePlacedCoversTheSurface() {
-        let rect = WlRect(x: 1, y: 1, width: 2, height: 2)
         #expect(damage() == nil)
         #expect(damage(surface: [SurfaceDamage.whole]) == nil)
-        #expect(damage(surface: [rect], transform: 1) == nil)
         #expect(damage(surface: [WlRect(x: 500, y: 0, width: 5, height: 5)]) == nil)
     }
 }

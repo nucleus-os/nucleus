@@ -93,10 +93,10 @@ struct KittyWindowMotionTests {
         var window: Window?
         try serve(fixture, kitty, forNs: 20_000_000_000) {
             window = fixture.desktop.server.windows.windows.first { $0.title == Self.title }
-            return window.map { $0.committedBufferSize.w > 0 } ?? false
+            return window.map { $0.committedLogicalSize.w > 1 } ?? false
         }
         let shown = try #require(window, "kitty showed no window:\n\(kitty.finish())")
-        try #require(shown.committedBufferSize.w > 0, "kitty drew nothing:\n\(kitty.finish())")
+        try #require(shown.committedLogicalSize.w > 1, "kitty drew nothing:\n\(kitty.finish())")
         let scene = Scene(
             fixture: fixture, kitty: kitty, window: shown,
             surfaceID: UInt64(shown.surfaceObjectId))

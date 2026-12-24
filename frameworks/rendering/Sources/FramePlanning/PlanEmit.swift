@@ -8,6 +8,7 @@
 internal import RenderModel
 
 internal import struct NucleusGeometry.Rect
+internal import NucleusGraphics
 
 enum TextureContentKind {
     case compositorExternal
@@ -25,6 +26,7 @@ struct TextureContent {
     var srcOriginY: Double = 0
     var srcWidth: Double
     var srcHeight: Double
+    var transform = BufferTransform.none
     var logicalSize: Bounds
     var opaqueFullSurface: Bool = false
 }
@@ -62,8 +64,12 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
     // native logical size.
     let srcBasisW: Double = layerIsScaled ? renderedW : Double(contentW)
     let srcBasisH: Double = layerIsScaled ? renderedH : Double(contentH)
-    let srcPxPerLogicalX = srcBasisW > 0 ? content.srcWidth / srcBasisW : frac
-    let srcPxPerLogicalY = srcBasisH > 0 ? content.srcHeight / srcBasisH : frac
+    // The shown part of the buffer, turned upright.
+    let transform = content.transform
+    let uprightW = transform.swapsAxes ? content.srcHeight : content.srcWidth
+    let uprightH = transform.swapsAxes ? content.srcWidth : content.srcHeight
+    let srcPxPerLogicalX = srcBasisW > 0 ? uprightW / srcBasisW : frac
+    let srcPxPerLogicalY = srcBasisH > 0 ? uprightH / srcBasisH : frac
     let srcOffsetX = visible.x - rendered.x
     let srcOffsetY = visible.y - rendered.y
 
@@ -88,16 +94,21 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
         (contentMask == nil && content.opaqueFullSurface && input.combinedOpacity >= 0.999)
         ? dst : nil
 
+    let src = transform.apply(
+        to: BufferPixelRect(
+            x: srcOffsetX * srcPxPerLogicalX, y: srcOffsetY * srcPxPerLogicalY,
+            width: visible.width * srcPxPerLogicalX, height: visible.height * srcPxPerLogicalY),
+        width: uprightW, height: uprightH)
+
     return TextureQuad(
         layerId: input.layerId,
         role: content.role,
         texture: content.texture,
         dst: dst,
         src: PlanRect(
-            x: Float(content.srcOriginX + srcOffsetX * srcPxPerLogicalX),
-            y: Float(content.srcOriginY + srcOffsetY * srcPxPerLogicalY),
-            w: Float(visible.width * srcPxPerLogicalX),
-            h: Float(visible.height * srcPxPerLogicalY)),
+            x: Float(content.srcOriginX + src.x), y: Float(content.srcOriginY + src.y),
+            w: Float(src.width), h: Float(src.height)),
+        transform: transform,
         alpha: input.combinedOpacity,
         maskRRect: contentMask,
         opaqueRect: opaqueRect)

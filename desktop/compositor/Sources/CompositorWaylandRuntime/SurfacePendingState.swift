@@ -20,43 +20,6 @@ extension WlSize {
     }
 }
 
-/// Whether a surface shows its buffer other than whole and upright: a buffer
-/// transform, or a viewport source that crops it. The source is in surface
-/// coordinates after buffer scale, so one covering the whole buffer is an
-/// identity however the destination sizes the surface.
-func surfaceRemapsBuffer(
-    pixels: BufferPixelSize, bufferScale: Int32, bufferTransform: Int32,
-    viewportSource: WlFRect?
-) -> Bool {
-    if bufferTransform != 0 { return true }
-    guard let viewportSource else { return false }
-    let scale = Double(max(1, bufferScale))
-    return viewportSource
-        != WlFRect(
-            x: 0, y: 0, width: Double(pixels.width) / scale,
-            height: Double(pixels.height) / scale)
-}
-
-func resolveSurfaceLogicalSize(
-    pixels: BufferPixelSize,
-    bufferScale: Int32,
-    bufferTransform: Int32,
-    viewportDestination: WlSize?
-) -> SurfaceLogicalSize {
-    if let viewportDestination {
-        return viewportDestination.surfaceLogicalSize
-    }
-    let swapsAxes =
-        bufferTransform == 1 || bufferTransform == 3
-        || bufferTransform == 5 || bufferTransform == 7
-    let width = swapsAxes ? pixels.height : pixels.width
-    let height = swapsAxes ? pixels.width : pixels.height
-    let scale = Double(max(1, bufferScale))
-    return SurfaceLogicalSize(
-        width: Double(width) / scale,
-        height: Double(height) / scale)
-}
-
 /// Surface-adjacent protocol state resolved as part of one content transaction.
 struct SurfaceAuxState: Equatable, Sendable {
     var viewportSource: WlFRect?
@@ -109,7 +72,7 @@ struct SurfaceCommit {
     let bufferPixelSize: BufferPixelSize
     let logicalContentSize: SurfaceLogicalSize
     let bufferScale: Int32
-    let bufferTransform: Int32
+    let bufferTransform: BufferTransform
     let surfaceDamage: [WlRect]
     let bufferDamage: [WlRect]
     let opaqueRegion: RegionSnapshot?
@@ -145,7 +108,7 @@ struct SurfacePendingState {
     var frameCallbacks: [WaylandResourceReference<WlCallbackServer>] = []
     var presentationFeedbacks: [WaylandResourceReference<WpPresentationFeedbackServer>] = []
     var bufferScale: Int32 = 1
-    var bufferTransform: Int32 = 0
+    var bufferTransform = BufferTransform.none
     var opaque: SurfacePendingField<RegionSnapshot> = .unchanged
     var input: SurfacePendingField<RegionSnapshot> = .unchanged
     var viewportSource: WlFRect?
