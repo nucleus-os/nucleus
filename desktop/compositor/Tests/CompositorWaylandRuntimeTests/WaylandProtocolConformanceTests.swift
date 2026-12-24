@@ -3643,6 +3643,18 @@ struct WaylandProtocolConformanceTests {
         #expect(timing.u32(12) == 16_666_666)
         if !reverseFlip { secondary() }
     }
+    @MainActor @Test func flipCompletionDoesNotEstablishAHardwareClock() {
+        for variable in [false, true] {
+            let base: WpPresentationFeedbackKind = variable ? [.vsync] : [.vsync, .fixedRate]
+            let physical = WaylandRuntime.presentationFlags(
+                variableRefresh: variable, hardwareFlip: true)
+            let virtual = WaylandRuntime.presentationFlags(
+                variableRefresh: variable, hardwareFlip: false)
+            #expect(physical == base.union(.hwCompletion))
+            #expect(virtual == base)
+        }
+    }
+
     /// Feedback reports the rate the frame was timed by to version 3 clients
     /// only, and zero copy for a frame that scanned the client buffer out
     /// directly.

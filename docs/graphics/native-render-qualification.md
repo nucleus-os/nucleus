@@ -531,6 +531,60 @@ and intermediate images from 10 to 8. All 16 readbacks remained
 byte-identical. Recheck the bindings on Skia updates. Measure physical
 frame cost separately.
 
+#### Physical resize after sharing the backdrop prefix
+
+The December 24 2026 21:43 UTC [resize and turnover run](render-benchmarking.md#resize-and-turnover)
+used the RTX 4090 for rendering and HDMI-A-1 scanout at fixed
+3840 × 2160, 120 Hz on driver 620.73.04. Automatic clocks stayed at
+2535/10251 MHz during the actions and the preceding two seconds at
+20 ms sampling. GPU use in those lead windows ranged from 0 to 17%.
+The desktop had 16% decoder use before switching sessions. The trace
+skipped 11 perf samples and reported no data loss.
+
+All 136 composed frames matched the watch by flip and ready margin.
+All 22 client feedback timestamps matched. Render fences signalled at
+least 52 µs before atomic acceptance. No frame used color conversion.
+
+| Backdrop regions | Frames | Median GPU (µs) | Max GPU (µs) | Min ready margin (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 22 | 61.5 | 122.4 | 1.724 |
+| 2 | 114 | 55.0 | 70.6 | 1.478 |
+
+GPU time covers the whole measured submission. The two-region frames
+all came from replacement animations. The groups differ in work and
+cannot isolate blur cost. Repeat at observed idle clocks before tuning
+shaders or attributing a gain to the removed copies.
+
+The first sweep opened with 4.722 and 5.235 ms between reported flips
+on an 8.333 ms mode. Each of the 136 flips matched one DRM delivery
+within 1.81 µs and every sequence was zero. The driver's vblank
+parameter was off. Treat these times as completion evidence. Check
+against an independent refresh reference before inferring visible
+latency or changing the scheduler.
+
+Load [the frame inspector](../../tools/frame-inspector.sql). Form
+`watched_run` with `UNION ALL` over one
+`SELECT * FROM nucleus_transition(first_ns, last_ns, count)` per action,
+using its first and last watched flip and frame count. Check for exactly
+one delivery per flip in the same trace clock domain. Times below are ns.
+
+```sql
+SELECT s.backdrop_blur_regions, count(*) AS frames,
+       percentile(r.gpu_ns, 50), max(r.gpu_ns),
+       min(r.ready_margin_ns), max(g.fence_after_submit_ns)
+FROM watched_run r
+JOIN nucleus_stages s USING (upid, output, generation, submission)
+JOIN nucleus_gpu g USING (upid, output, generation, submission)
+GROUP BY 1;
+
+SELECT r.submission, r.interval_ns, e.ts - r.flip_ns AS delivery_ns,
+       extract_arg(e.arg_set_id, 'seq') AS sequence
+FROM watched_run r LEFT JOIN ftrace_event e
+  ON e.name = 'drm_vblank_event_delivered'
+ AND e.ts BETWEEN r.flip_ns - 10000 AND r.flip_ns + 10000
+ORDER BY r.flip_ns;
+```
+
 ### Backdrop scratch storage
 
 Run `gpuHeadless_fractionalBackdropScratchPreservesPixels` in

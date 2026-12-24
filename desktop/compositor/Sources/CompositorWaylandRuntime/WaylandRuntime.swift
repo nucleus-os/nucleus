@@ -393,6 +393,18 @@ package final class WaylandRuntime {
         host.runtime.frameCopies.cancel(id)
     }
 
+    static func presentationFlags(
+        variableRefresh: Bool, hardwareFlip: Bool
+    ) -> WpPresentationFeedbackKind {
+        var flags: WpPresentationFeedbackKind = [.vsync]
+        // A DRM flip signals completion. Its timestamp can come from a
+        // software clock at event delivery, so the flip alone cannot
+        // establish the hardware measurement required by hw_clock.
+        if hardwareFlip { flags.insert(.hwCompletion) }
+        if !variableRefresh { flags.insert(.fixedRate) }
+        return flags
+    }
+
     /// Complete the immutable record matching this binding generation and
     /// submission. A stale flip has no record and therefore completes nothing.
     package func notePresented(
@@ -408,12 +420,8 @@ package final class WaylandRuntime {
             outputID: outputId, binding: outputGeneration, submission: submissionID, presented: true
         )
         host.runtime.sessionLockDriver.acknowledgeIfCovered()
-        // The kernel timestamps each flip at its vblank. Under variable
-        // refresh the reported refresh is the panel's fastest, and the frame
-        // showed as soon as it was ready after it.
-        var flags: WpPresentationFeedbackKind = [.vsync]
-        if hardwareFlip { flags.formUnion([.hwClock, .hwCompletion]) }
-        if !variableRefresh { flags.insert(.fixedRate) }
+        let flags = Self.presentationFlags(
+            variableRefresh: variableRefresh, hardwareFlip: hardwareFlip)
         host.runtime.compositor.presentSubmittedFrame(
             outputID: outputId,
             outputGeneration: outputGeneration,

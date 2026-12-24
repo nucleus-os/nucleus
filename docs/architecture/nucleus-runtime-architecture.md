@@ -1916,7 +1916,11 @@ The compositor's contracts to clients:
 - Presentation feedback belongs to the commit shown. A frame can reuse
   a composed image without another client read. Only sampled resources
   with pending acquires supply GPU waits and fence diagnostics. A direct
-  contribution qualifies for zero-copy feedback.
+  contribution qualifies for zero-copy feedback. A DRM flip qualifies
+  for Wayland hardware completion. Advertise a hardware clock only
+  when the backend establishes that hardware measured the timestamp.
+  The [physical resize trace](../graphics/native-render-qualification.md#physical-resize-after-sharing-the-backdrop-prefix)
+  shows why event delivery alone cannot establish that.
   Superseded content no frame showed receives a discard.
 
 [Callback visibility](../../desktop/compositor/Sources/CompositorWaylandRuntime/SceneFeeder.swift)
