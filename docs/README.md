@@ -148,8 +148,10 @@ verification below.
     Phase 7 keeps Graphite as the encoder. Phase 8 moved motion off the UI, and
     Phase 9 keeps each owner's own memory limits. Phase 10 draws
     windows straight into the buffers they present. Phases 11 and 12 use
-    hardware planes and meet deadlines, and Phase 13 keeps one input sample
-    per frame.
+    hardware planes and meet deadlines. Phase 12 measures
+    [refresh prediction](graphics/rendering-pipeline-plan.md#refresh-prediction)
+    on stock settings and with optional timing sources before
+    changing scheduling. Phase 13 keeps one input sample per frame.
 11. Shutdown, revocation, the lock and device loss hold in combination.
     Preserve the [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
 12. Views, borders, rules and text lie on whole pixels at every scale.
@@ -159,6 +161,7 @@ verification below.
     switching away, sleep and loss. Repeat the
     [physical scenarios](desktop/compositor/compositor-hardware-qualification.md#coverage-by-scenario)
     after changes to presentation, input, capture and session ownership.
+
 ### Web applications
 
 The [Web platform plan](platforms/web/nucleus-web-platform-plan.md)

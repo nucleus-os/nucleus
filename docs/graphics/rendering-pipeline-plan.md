@@ -803,6 +803,12 @@ The [first flips after idle](native-render-qualification.md#physical-resize-afte
 currently move both the cursor and desktop clocks, and the client
 anchors a third grid to the feedback.
 
+The [presentation contract](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+already separates flip order from retrace count and hardware completion
+from hardware timestamps. The scheduler still takes phase from flips.
+Complete the following steps in order. Stock driver settings must support
+correct presentation even when the output supplies no retrace counter.
+
 1. **Keep completion independent.** Match the kernel token, generation
    and pending commit before using timing. Preserve atomic acceptance,
    render fence, raw event timestamp, monotonic receipt time, optional
@@ -822,8 +828,22 @@ anchors a third grid to the feedback.
    bounded one-shot sequence event when work needs a fresh reference.
    Keep idle outputs asleep. No polling, synthetic commits or driver
    name checks. Timestamp provenance remains independent of count support.
-3. **Predict from observations.** For fixed refresh, project from the
-   anchor using the mode's rational period and whole elapsed periods.
+3. **Trace the existing decisions.** Join each observation to its binding,
+   commit and previously issued target. Record the source, counter
+   validity, phase age, confidence and reason for rejecting a sample.
+   Distinguish a missing reference from a missed refresh. Check the
+   joins with a stepped clock and verify that enabling diagnostics
+   leaves targets and cursor arbitration unchanged.
+4. **Measure before changing scheduling.** Run the
+   [physical refresh comparison](native-render-qualification.md#physical-refresh-comparison)
+   with stock settings first. Then isolate the effect of enabling DRM
+   vblank notifications for one boot on hardware that supports the
+   option. Determine which observations survive idle and which can
+   support a prediction. Keep unsupported cases open. Neither a module
+   setting nor a nonzero counter establishes timestamp provenance.
+5. **Evaluate predictions without driving deadlines.** For fixed refresh,
+   project from the anchor using the mode's rational period and whole
+   elapsed periods.
    Track error against the prediction made before each observation.
    Without a counter, keep recent frame completions as candidates.
    Require agreement over consecutive intervals allowing skipped periods,
@@ -838,7 +858,12 @@ anchors a third grid to the feedback.
    carries an earliest feasible time and minimum spacing, without a
    periodic grid. Reset on generation, mode, refresh policy, suspend or
    clock discontinuity. Preserve compatible render cost history separately.
-4. **Consume one prediction.** Publish an immutable snapshot with the
+   Replay the available traces and validate on fresh observations
+   before changing a deadline. Compare against the existing scheduler
+   at the same decision instant. Report how often each can predict,
+   including the first frame after idle. Reject apparent gains from
+   excluding difficult samples or deferring eligible work.
+6. **Consume one prediction.** Publish an immutable snapshot with the
    binding generation, observation order, timing source, anchor, period,
    error bound and expiry. Replace the separate phase updates in
    `VblankPhase` and `PresentationClock`. Cursor arbitration and desktop
@@ -847,7 +872,7 @@ anchors a third grid to the feedback.
    immutable. Split idle detection, cost learning and miss accounting
    from the current shared `lastFlipNs` test. Record readiness against
    the chosen target even when visible cadence remains unknown.
-5. **Publish only supported claims.** Preserve the best presentation
+7. **Publish only supported claims.** Preserve the best presentation
    estimate through [Wayland feedback](../../bindings/wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml).
    Send zero refresh and clear rate flags when the timestamp cannot
    predict the next refresh usefully, including for legacy clients.
@@ -857,6 +882,10 @@ anchors a third grid to the feedback.
    unknown phase must allow progress without fabricating missed slots.
    Separate input-to-completion estimates from measured presentation
    latency throughout diagnostics.
+8. **Qualify the resulting scheduler.** Repeat the physical comparison
+   against each configuration's own baseline. Check the Phase 12 latency,
+   readiness and energy limits on stock settings independently. Record
+   any benefit or regression from additional timing evidence separately.
 
 Replay the recorded early intervals with a stepped clock, plus stable
 fractional modes, skipped refreshes, cursor interleaving, duplicate
