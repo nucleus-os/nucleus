@@ -68,7 +68,7 @@ Linux. Renderer math uses the platform math library. Android shader
 directory enumeration uses FoundationEssentials.
 
 With Swift 6.4.4 and the same arm64 Beacon source, the initial signed
-debug APK fell from 40,094,702 bytes to 20,669,434 bytes. The three
+debug APK fell from 40,094,702 bytes to 20,669,442 bytes. The three
 removed libraries occupied 19,425,392 compressed bytes and 47,870,880
 uncompressed bytes. After first paint the emulator's Beacon process mapped
 only FoundationEssentials from this family. The isolated consumer still
