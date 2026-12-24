@@ -45,8 +45,10 @@ final class SpyStaging: ClientStaging {
 final class TestScenePublisher: CurrentScenePublisher {
     let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
     var hasRoom = true
+    var lockGeneration: UInt64 = 0
 
     func publishCurrentScene() -> ScenePublication? { hasRoom ? store.publishScene() : nil }
+    func currentLockGeneration() -> UInt64 { lockGeneration }
 }
 
 @MainActor

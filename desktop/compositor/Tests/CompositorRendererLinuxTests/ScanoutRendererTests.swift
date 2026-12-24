@@ -511,6 +511,75 @@ import Testing
         #expect(try show(prepared, in: lane) == [])
     }
 
+    enum Restart: CaseIterable { case newerContent, refusedClientBuffer }
+
+    /// The session locks while an unlocked frame is on its way, and a copy is
+    /// asked for after that. The frame then starts again, still from the
+    /// unlocked scene. The copy waits for a frame of the locked one.
+    @Test(arguments: Restart.allCases)
+    func gpuDRM_aCopyAskedForUnderALockNeverHoldsAnEarlierScene(_ restart: Restart) throws {
+        let lane = try makeLane()
+        let buffer = try lane.makeBuffer()
+        try attach(buffer, in: lane)
+        try lane.commit()
+        let candidate = restart == .refusedClientBuffer ? Self.candidate(laidOutAs: buffer) : nil
+        let request = Lane.request(candidate)
+        let unlocked = try requireValue(lane.scene.publish(), "no room for the scene")
+        let step = lane.frames.start(request, of: unlocked, colorAdjustment: .init())
+
+        var pixel: [UInt8]?
+        try requireTrue(
+            lane.renderer.core.requestFrameCopy(
+                1,
+                FrameCopyRequest(
+                    outputID: Self.outputID, width: Int32(Self.side), height: Int32(Self.side),
+                    destination: .pixels, lockGeneration: 1),
+                completion: { outcome in
+                    MainActor.assumeIsolated {
+                        guard case .copied(let copied?) = outcome else { return pixel = [] }
+                        pixel = copied.bytes().map { Array($0.prefix(4)) } ?? []
+                    }
+                }),
+            "the copy was refused")
+
+        let restarted: ScanoutDrawing
+        switch (restart, step) {
+        case (.newerContent, .preparing(let frame)):
+            let draft = frame.claim.draft()
+            try attach(try lane.makeBuffer(), in: lane, content: 6)
+            try requireTrue(
+                lane.renderer.beginReadSurfaceTextureBGRA(
+                    7, clientSurfaceID: UInt32(Self.surfaceID)
+                ) { _ in },
+                "the surface was not read")
+            restarted = lane.frames.complete(request, of: unlocked, frame, draft: draft)
+        case (.refusedClientBuffer, .drawn(let direct)):
+            let offer = try requireValue(direct.offer, "nothing was offered")
+            #expect(offer.isClientBuffer)
+            lane.frames.settle(offer, accepted: false)
+            restarted = lane.frames.composed(request, of: unlocked)
+        default: throw VulkanLaneTestFailure.requirement("the frame started another way")
+        }
+        let offer = try requireValue(restarted.offer, "no frame was offered")
+        #expect(!offer.contributions.isEmpty)
+        #expect(restarted.copies?.ids ?? [] == [])
+        lane.frames.settle(offer, accepted: true)
+
+        let locked = try requireValue(
+            lane.scene.store.publishScene(lockComposition: [:], lockGeneration: 1),
+            "no room for the locked scene")
+        let blank = lane.frames.draw(Lane.request(nil), of: locked, colorAdjustment: .init())
+        #expect(blank.copies?.ids == [1])
+        lane.frames.settle(try requireValue(blank.offer, "no locked frame"), accepted: true)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while pixel == nil, ContinuousClock.now < deadline {
+            lane.renderer.core.pollCaptureWork()
+            sched_yield()
+        }
+        #expect(pixel == [0, 0, 0, 255])
+        lane.renderer.waitForGpuIdle()
+    }
+
     /// The device is lost while both outputs' frames are prepared. Neither is
     /// drawn from what the lost device held, and both show the window on the
     /// device that replaces it.

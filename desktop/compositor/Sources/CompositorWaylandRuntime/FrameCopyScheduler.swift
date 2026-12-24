@@ -135,6 +135,9 @@ package final class FrameCopyScheduler {
         copy.image = request.cursor
         copy.writeTo = writeTo
         copies[copy.id] = copy
+        // The output's frame on its way may show a scene from before a lock.
+        var request = request
+        request.lockGeneration = server.scenePublisher?.currentLockGeneration() ?? 0
         service.requestFrameCopy(copy.id, request) { [weak self, weak copy] outcome in
             if let copy { self?.finish(copy, outcome) }
         }

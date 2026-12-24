@@ -78,6 +78,9 @@ package struct RenderFrameCopy: Equatable, Sendable {
     package let waitsForChange: Bool
     /// What a DMA-BUF destination holds already; nil when that is unknown.
     package let contents: RenderCopyContents?
+    /// The lock generation in force when the copy was asked for: it holds no
+    /// frame of a scene published under an earlier one.
+    package var lockGeneration: UInt64 = 0
 
     package init(
         outputID: UInt64, sourceRegion: RenderCaptureRegion? = nil, width: UInt32,
@@ -209,6 +212,8 @@ package protocol CurrentScenePublisher: AnyObject {
     /// moment, for the caller to hand to the render service. Nil when the
     /// scene has no room for another publication yet.
     func publishCurrentScene() -> ScenePublication?
+    /// The lock generation of a scene published at this moment.
+    func currentLockGeneration() -> UInt64
 }
 
 /// What one render device can do. It is fixed when its renderer comes up, so

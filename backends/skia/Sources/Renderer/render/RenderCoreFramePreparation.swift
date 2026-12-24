@@ -101,7 +101,8 @@ extension RenderCore {
             resourceGeneration: resourceGeneration, nextContentGeneration: nextContentGeneration,
             isForced: isForced || owed,
             scansOut: scansOut && scene.lockComposition == nil,
-            copies: pendingFrameCopies[outputID]?.map(\.id) ?? [])
+            copies: (pendingFrameCopies[outputID] ?? [])
+                .filter { $0.request.lockGeneration <= scene.lockGeneration }.map(\.id))
     }
 
     /// Finish `draft` with the content the renderer holds. `displayConverts`

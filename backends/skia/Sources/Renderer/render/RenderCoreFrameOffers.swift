@@ -189,7 +189,9 @@ extension RenderCore {
         offeredFrames[outputID] = OfferedFrame(
             offer: offer, binding: binding, composed: nil, direct: direct,
             neededInitialFrame: outputsNeedingInitialFrame.remove(outputID) != nil,
-            directCopies: takeFrameCopies(outputID, nil))
+            directCopies: takeFrameCopies(outputID, nil) {
+                $0.lockGeneration <= publication.scene.lockGeneration
+            })
         outputPresentationLedger.offer(
             binding, treeRevision: offer.revision,
             lockGeneration: publication.scene.lockGeneration,

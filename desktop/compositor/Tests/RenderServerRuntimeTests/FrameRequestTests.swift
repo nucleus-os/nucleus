@@ -325,7 +325,10 @@ private final class RequestScene {
         let commit = scene.commit(window)
         try scene.compose()
         if acceptedBeforeTheLock { scene.release(first: 1) }
+        // A copy asked for from here on outdates the frame on its way.
+        let unlocked = scene.desktop.currentLockGeneration()
         let lock = scene.lock()
+        #expect(scene.desktop.currentLockGeneration() > unlocked)
         try scene.flip()
         scene.release(first: acceptedBeforeTheLock ? 1 : 2)
         #expect(scene.locked(lock) == 0)

@@ -325,6 +325,11 @@ extension Desktop: CurrentScenePublisher {
         store.settleOnPreparedFrame()
         return publishScene()
     }
+
+    package func currentLockGeneration() -> UInt64 {
+        latchLock()
+        return lockGeneration
+    }
 }
 
 /// Each output's commits and flips drive its clock, the session-lock present

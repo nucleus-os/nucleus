@@ -71,12 +71,18 @@ package struct FrameCopyRequest<Target> {
     package var waitsForChange: Bool
     /// What a `.target` destination holds already; nil when that is unknown.
     package var contents: FrameCopyContents?
+    /// The lock generation in force when the copy was asked for. A frame of a
+    /// scene published under an earlier one leaves the copy waiting: a frame
+    /// asked for before the session locked can still be drawn after it.
+    package var lockGeneration: UInt64
 
     package init(
         outputID: UInt64, source: FrameCopyRegion? = nil, width: Int32, height: Int32,
         destination: FrameCopyDestination<Target>, cursor: OutputCursor? = nil,
-        waitsForChange: Bool = false, contents: FrameCopyContents? = nil
+        waitsForChange: Bool = false, contents: FrameCopyContents? = nil,
+        lockGeneration: UInt64 = 0
     ) {
+        self.lockGeneration = lockGeneration
         self.outputID = outputID
         self.source = source
         self.width = width

@@ -80,6 +80,18 @@ private final class CopyScene {
         scene.scheduler.cancel(first)
     }
 
+    /// Each copy tells the renderer which lock generation it was asked for
+    /// under, so no frame from before the session locked serves it.
+    @Test func aCopyNamesTheLockItWasAskedForUnder() {
+        let scene = CopyScene()
+        let publisher = TestScenePublisher()
+        scene.server.scenePublisher = publisher
+        _ = scene.copy()
+        publisher.lockGeneration = 1
+        _ = scene.copy()
+        #expect(scene.service.frameCopies.map(\.request.lockGeneration) == [0, 1])
+    }
+
     /// The last reply of an output that is gone names copies that failed with
     /// it. The next output's copies, whose frames count from one again, wait
     /// for their own.
