@@ -13,15 +13,27 @@ git -C "$base/source" submodule update --init -- third-party/tracy
 # /private/tmp lives outside the runner home, checkout and step directories.
 # Leave the disposable tree to the VM so the runner never walks test output.
 chmod 700 "$HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
-sudo -n chown -R nobody "$base"
+# A regular local uid can read Sandbox reports through log show. The
+# special negative uid of nobody cannot. No password or admin membership.
+account=/Users/nucleuscheck
+uid=$(dscl . -list /Users UniqueID | awk 'BEGIN { n=501 } $2 >= n && $2 < 60000 { n=$2+1 } END { print n }')
+! id nucleuscheck >/dev/null 2>&1 || exit 1
+sudo -n dscl . -create "$account"
+sudo -n dscl . -create "$account" UniqueID "$uid"
+sudo -n dscl . -create "$account" PrimaryGroupID 20
+sudo -n dscl . -create "$account" NFSHomeDirectory "$base"
+sudo -n dscl . -create "$account" UserShell /usr/bin/false
+sudo -n chown -R nucleuscheck "$base"
 marker=$(uuidgen)
 echo "::stop-commands::$marker"
 trap 'echo "::$marker::"' EXIT
 cd /
-sudo -n -u nobody /usr/bin/env -i HOME="$base" TMPDIR="$base/tmp" \
+sudo -n -u nucleuscheck /usr/bin/env -i HOME="$base" TMPDIR="$base/tmp" \
   PATH=/usr/bin:/bin:/usr/sbin:/sbin GOCACHE="$base/go-build" \
   /bin/bash -eu -o pipefail -c '
-    [[ "$(id -un)" == nobody ]]
+    [[ "$(id -un)" == nucleuscheck ]]
+    ! id -Gn | grep -qw admin || exit 1
+    /usr/bin/log show --last 1s --style ndjson --predicate "sender == \"Sandbox\"" >/dev/null
     for protected in "$@"; do
       [[ ! -r "$protected" && ! -w "$protected" ]] || exit 1
     done
