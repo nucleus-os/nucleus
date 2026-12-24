@@ -173,8 +173,10 @@ immediately on one view. Avoid writing a dependency from its own hook.
 
 Each registration observes completed writes and schedules at most one
 main-actor invalidation. Repeated writes coalesce until the pass reads
-the latest values. A replacement or subtree removal retires the old
-registration and any queued delivery. Reattaching runs fresh passes.
+the latest values. A replacement retires the old registration and queued
+delivery. Removing a subtree cancels property tracking and suspends layout
+and display delivery. Reattaching updates properties and reuses retained
+geometry and paint unless their inputs changed while detached.
 The view holds no strong reference to a model on Observation's behalf.
 
 ## Layout, scrolling, and collection identity

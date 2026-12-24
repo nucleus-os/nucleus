@@ -8,6 +8,7 @@ final class ViewObservation: Observable, Sendable {
     private let registrar = ObservationRegistrar()
     private let changed = Atomic<Bool>(false)
     private var retired: Bool { false }
+    @MainActor var suspended = false
 
     deinit {
         registrar.didSet(self, keyPath: \.retired)
@@ -29,7 +30,7 @@ final class ViewObservation: Observable, Sendable {
             // A writer can be off actor. Replacement or detach also revokes
             // an invalidation already waiting for its turn on the main actor.
             Task { @MainActor [weak self] in
-                if let self { invalidate(self) }
+                if let self, !self.suspended { invalidate(self) }
             }
         }
     }
@@ -61,6 +62,14 @@ extension View {
         guard propertiesNeedUpdate || propertyObservation?.needsUpdate == true else { return }
         propertiesNeedUpdate = false
         guard type(of: self) != View.self else { return }
+        if let pass = layoutObservation, pass.suspended {
+            pass.suspended = false
+            if pass.needsUpdate { setNeedsLayout() }
+        }
+        if let pass = displayObservation, pass.suspended {
+            pass.suspended = false
+            if pass.needsUpdate { setNeedsDisplay() }
+        }
         let observation = ViewObservation()
         propertyObservation = observation
         observation.track {
@@ -112,21 +121,15 @@ extension View {
     }
 
     final func resetViewObservations() {
-        if propertyObservation != nil {
-            propertyObservation = nil
-            propertiesNeedUpdate = true
-            parentView?.markSubtreeNeedsProperties()
-        }
-        if layoutObservation != nil {
-            layoutObservation = nil
-            if !hasLayoutWork { parentView?.scheduleLayoutChild(self) }
-            layoutNeedsUpdate = true
-        }
-        if displayObservation != nil {
-            displayObservation = nil
-            invalidateAllPaint()
-            displayNeedsUpdate = true
-            parentView?.markSubtreeNeedsDisplay()
-        }
+        guard propertyObservation != nil || layoutObservation != nil || displayObservation != nil
+        else { return }
+        propertyObservation = nil
+        propertiesNeedUpdate = true
+        parentView?.markSubtreeNeedsProperties()
+        // Preserve the dependency sets of retained geometry and paint.
+        // A detached write only marks its pass stale. Unchanged views can
+        // return without requesting a layout or another GPU image.
+        layoutObservation?.suspended = true
+        displayObservation?.suspended = true
     }
 }

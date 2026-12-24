@@ -230,6 +230,31 @@ struct NucleusFoundationLifecycleStressTests {
     }
 
     @Test
+    func onlyChangedPassesRunWhenAViewReturns() async {
+        let root = View()
+        let view = ObservedView()
+        view.frame = Rect(x: 0, y: 0, width: 64, height: 64)
+        root.addSubview(view)
+        LayoutScheduler.run(roots: [root])
+        view.removeFromSuperview()
+        root.addSubview(view)
+        LayoutScheduler.run(roots: [root])
+        #expect(view.layouts == 1 && view.paints == 1)
+        view.model.alpha = 0.5
+        view.removeFromSuperview()
+        view.model.secondary = 2
+        await drainPendingObservationUpdates()
+        #expect(!view.needsLayout && !view.needsDisplay)
+        root.addSubview(view)
+        LayoutScheduler.run(roots: [root])
+        #expect(view.layouts == 2 && view.paints == 2)
+        view.model.secondary = 3
+        await settleObservationBoundary { view.needsDisplay }
+        LayoutScheduler.run(roots: [root])
+        #expect(view.layouts == 2 && view.paints == 3)
+    }
+
+    @Test
     func propertyUpdateCanRemoveAPendingSibling() {
         let root = View()
         let first = ObservedView()
