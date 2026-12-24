@@ -403,7 +403,7 @@ display. Supply the directory Collider printed as `CAPTURES`.
 
 ```sh
 collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter 'DirectPaintingPixelTests|RepairPixelTests'
-python3 tools/renderdoc-report.py "$CAPTURES" --passes
+python3 tools/renderdoc-report.py "$CAPTURES" --passes --history
 ```
 
 The [report](../../tools/renderdoc-report.py) checks each replay against
@@ -421,7 +421,17 @@ the readback command buffers from the work counts.
   on each path. Compare against drawing whole, including the cursor-free
   copy when requested. Allow one level between paths. Check unchanged
   pixels outside the target's planned writes against its initial content.
-  Writing the same value again is invisible to that check.
+  Follow the cursor-free copy to the retained scene. Check every copied
+  pixel against that scene and check that the scene itself changed only
+  inside repair, even when the display image needed a full redraw.
+
+Use `--passes` for instance counts and scissors. Use `--history` to catch
+writes that leave the same bytes behind on reused display images. Require
+a passing event at each write rectangle's center. Partition the bounding
+box at every rectangle edge and probe the centers of the 16 largest
+uncovered cells, or all if fewer. A passing event there fails the check.
+This samples gaps and cannot rule out writes elsewhere or count shader
+invocations.
 
 `repair` counts scene repair pixels. `written` counts planned target
 coverage including image history and cursor damage. `area_px` sums
@@ -441,10 +451,17 @@ readbacks across 12 captures matched the preceding run byte for byte.
 
 Direct repair at step 9 planned 690 scene pixels and 978 target pixels.
 The render area covered 15,494 pixels. All 372 changed pixels lay inside
-the eight target rectangles. With backdrops and a copy, the same step
-used 17 passes for both partial and whole drawing. The summed render
-area fell from 131,957 to 94,754 pixels. Inspect the filter passes if
-physical traces identify this work as a bottleneck.
+the eight target rectangles. The clear used eight instances in one draw.
+Pixel history showed passing events at all eight centers and none in the
+16 sampled gaps. At (6, 97) the clear wrote opaque black over opaque
+black, invisible in the byte comparison.
+
+With backdrops and a copy, 239 retained scene pixels changed at step 3
+and 376 at step 9. At step 9 the display image changed at 664 pixels.
+All ten rectangle centers had passing events and none of the 16 gap
+probes did. Both partial and whole drawing used 17 passes. The summed
+render area fell from 131,957 to 94,754 pixels. Inspect the filter
+passes if physical traces identify this work as a bottleneck.
 
 ### Backdrop scratch storage
 
