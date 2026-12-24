@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +11,42 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
+
+func TestCandidateSDK(t *testing.T) {
+	joined := os.Getenv("NUCLEUS_SDK_RELEASE")
+	if joined == "" {
+		t.Skip("requires the archive collider ci assemble writes")
+	}
+	state := t.TempDir()
+	sdkPath, err := sdkrepo.Mount(joined, filepath.Join(state, "sdk"), swiftPMCache(state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(state, "consumer")
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("../../..", consumer))); err != nil {
+		t.Fatal(err)
+	}
+	if err := sdkfixture.Lock(dir, "1.2.3", sdkfixture.Revision); err != nil {
+		t.Fatal(err)
+	}
+	original := filepath.Join(dir, "Package.swift")
+	data, err := os.ReadFile(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Package@swift-6.4.swift"), sdkrepo.Override(data, sdkPath), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := isolatedSwift(t, state, dir, "build", "--product", "SDKConsumer")
+	cmd.Env = append(cmd.Environ(), "GIT_ALLOW_PROTOCOL=file", "https_proxy=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1")
+	output, err := cmd.CombinedOutput()
+	if err != nil || bytes.Contains(output, []byte("Fetching https://")) || bytes.Contains(output, []byte("Downloading https://")) {
+		t.Fatalf("building with local candidate: %v\n%s", err, output)
+	}
+	if got, err := os.ReadFile(original); err != nil || !bytes.Equal(got, data) {
+		t.Fatal("application manifest changed")
+	}
+}
 
 // TestJoinedSDK resolves a joined release as an application resolves a
 // public version, before any of it is public. The archive collider ci

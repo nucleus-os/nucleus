@@ -37,6 +37,23 @@ var outsideIdentifier = regexp.MustCompile(`[^A-Za-z0-9_]`)
 // is missed fails the resolution. cache is the --cache-path of the commands
 // that resolve it, which must not disable the dependency cache.
 func Stage(ctx context.Context, path, directory, cache string) (Staged, error) {
+	staged, err := prepare(path, directory, cache)
+	if err != nil {
+		return Staged{}, err
+	}
+	tree := filepath.Join(directory, "package.tar")
+	if err := archive.Write(filepath.Join(staged.Directory, release.PackageDirectory), tree); err != nil {
+		return Staged{}, err
+	}
+	repository := filepath.Join(directory, "repository")
+	if staged.Version, err = Materialize(ctx, tree, repository); err != nil {
+		return Staged{}, err
+	}
+	staged.Mirror, err = fileURL(filepath.Join(repository, "nucleus-sdk.git"))
+	return staged, err
+}
+
+func prepare(path, directory, cache string) (Staged, error) {
 	unpacked := filepath.Join(directory, "release")
 	if err := os.MkdirAll(directory, 0755); err != nil {
 		return Staged{}, err
@@ -60,16 +77,7 @@ func Stage(ctx context.Context, path, directory, cache string) (Staged, error) {
 			return Staged{}, err
 		}
 	}
-	tree := filepath.Join(directory, "package.tar")
-	if err := archive.Write(filepath.Join(unpacked, release.PackageDirectory), tree); err != nil {
-		return Staged{}, err
-	}
-	repository := filepath.Join(directory, "repository")
-	if staged.Version, err = Materialize(ctx, tree, repository); err != nil {
-		return Staged{}, err
-	}
-	staged.Mirror, err = fileURL(filepath.Join(repository, "nucleus-sdk.git"))
-	return staged, err
+	return staged, nil
 }
 
 // fileURL names a local path as a URL, whose path starts with a slash on

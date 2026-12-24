@@ -265,6 +265,11 @@ func rehearsal(ctx context.Context, cmd *cobra.Command, trustedRoot, revision, p
 	if err != nil {
 		return "", err
 	}
+	if enabled, _ := cmd.Flags().GetBool("github-output"); enabled {
+		if err := discovery(destination, digest, decided); err != nil {
+			return "", err
+		}
+	}
 	return digest, printJSON(cmd, joined{revision, digest, selected.Packages, selected.Without})
 }
 

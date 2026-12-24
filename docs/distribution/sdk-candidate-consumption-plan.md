@@ -1,6 +1,8 @@
 # SDK candidate consumption
 
-Status: active. Phase 1 is open. The commands below are proposed.
+Status: active. Phase 1 has a Linux substitution fixture and an
+attempt-scoped index. Hosted verification is open. The commands below
+are proposed.
 Applications currently consume published SDK pins. An open same-repository
 pull request can also receive a permanent [preview](swift-sdk-distribution.md#previews).
 
@@ -44,6 +46,20 @@ fall back to a published SDK or another revision. Plain SwiftPM and Xcode
 continue to see the project's original dependency.
 
 ## Phase 1 — Produce a discoverable candidate from existing CI results
+
+The Linux fixture built the retained 0.0.13 assembly against an exact
+1.2.3 requirement with Git limited to local files and the HTTPS proxy
+closed. A private Swift 6.4 manifest evaluates the original declaration
+and changes its direct SDK dependency to a local package before resolution.
+The private artifact cache supplies the Linux XCFramework and Slang tool.
+The original manifest remains unchanged. SwiftPM may rewrite the scratch
+lock, so keep both resolution and build state outside the application.
+
+The join publishes a small `sdk-candidate-ATTEMPT` index after SwiftPM
+resolution. A retry binds the same run's earlier verdict explicitly.
+Main references signed products. A PR can reuse a protected package or
+refer to its run's existing handoff by key. Neither path duplicates
+package uploads. The index expires after 14 days.
 
 Trace [platform packaging](../../collider/internal/release/task.go),
 the [verification workflow](../../.github/workflows/ci.yml) and the

@@ -558,6 +558,14 @@ jobs:
         env:
           NUCLEUS_SDK_RELEASE: ${{ runner.temp }}/release.tar
         run: tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestJoinedSDK$' ./internal/fixture
+      - name: Expose the verified SDK packages for application builds
+        if: steps.join.outputs.release != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sdk-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Keep what a preview publishes
         if: steps.join.outputs.release != '' && env.PROTECTED != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
