@@ -281,8 +281,10 @@ package struct ScanoutFlip: Sendable {
     package struct Time: Sendable {
         /// On `CLOCK_MONOTONIC`.
         package let timestampNs: UInt64
-        /// Which presentation of the output it is.
+        /// Accepted flip order on this binding, including cursor commits.
         package let sequence: UInt64
+        /// Extended CRTC retrace counter, absent when DRM supplies none.
+        package let refreshCount: UInt64?
         /// The kernel timed the vblank. Otherwise the time estimates it, for
         /// a commit of the cursor plane alone that completed before it.
         package var isVblank = true

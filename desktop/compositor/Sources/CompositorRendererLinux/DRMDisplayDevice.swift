@@ -696,9 +696,7 @@ private final class CoveredBuffer {
                 "output \(outputID) generation \(generation): ignored duplicate or late page flip")
             return
         }
-        let time = binding.presentationEvents.accept(event, clock: clock).map {
-            ScanoutFlip.Time(timestampNs: $0.timestampNs, sequence: $0.sequence)
-        }
+        let time = binding.presentationEvents.accept(event, clock: clock)
         // One flip is in flight per output, so what the last commit shows is
         // what this flip put on the screen.
         let cursor = binding.cursor.shown.map { CursorPlace(x: $0.x, y: $0.y) }
@@ -709,7 +707,8 @@ private final class CoveredBuffer {
                     atNs: time.timestampNs, committedNs: binding.cursorCommittedNs,
                     refreshNs: binding.refreshNs, variableRefresh: binding.drm.vrr.enabled)
                 return ScanoutFlip.Time(
-                    timestampNs: presentationNs, sequence: time.sequence, isVblank: isVblank)
+                    timestampNs: presentationNs, sequence: time.sequence,
+                    refreshCount: isVblank ? time.refreshCount : nil, isVblank: isVblank)
             }
             report(
                 .cursorFlipped(

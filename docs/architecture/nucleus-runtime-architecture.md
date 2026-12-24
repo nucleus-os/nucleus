@@ -1919,6 +1919,12 @@ The compositor's contracts to clients:
   contribution qualifies for zero-copy feedback. A DRM flip qualifies
   for Wayland hardware completion. Advertise a hardware clock only
   when the backend establishes that hardware measured the timestamp.
+  Order recordings and control observations by accepted flip within
+  the binding, including cursor commits. Carry the extended CRTC
+  retrace count separately. A refresh can pass without a commit and
+  a cursor can complete between refreshes. Send zero in both Wayland
+  sequence words when the count is unknown. A virtual output that
+  counts only submitted flips has no retrace count either.
   The [physical resize trace](../graphics/native-render-qualification.md#physical-resize-after-sharing-the-backdrop-prefix)
   shows why event delivery alone cannot establish that.
   Superseded content no frame showed receives a discard.

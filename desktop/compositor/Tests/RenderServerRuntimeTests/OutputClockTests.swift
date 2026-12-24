@@ -110,7 +110,8 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
                 OutputPresentation(
                     outputID: 1, outputGeneration: initial.generation,
                     submissionID: id, presentationNs: Clocks.start + id, sequence: id,
-                    variableRefresh: false, hardwareFlip: true, readyNs: nil), timing: nil)
+                    refreshCount: nil, variableRefresh: false, hardwareFlip: true, readyNs: nil),
+                timing: nil)
         }
         submit(10, direct: true)
         observations.noteDiscarded(outputID: 1, submissionID: 10)

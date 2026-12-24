@@ -227,6 +227,44 @@ struct WaylandRuntimeReleaseTests {
         withExtendedLifetime(readEnd) {}
     }
 
+    @Test(arguments: [nil, UInt64(0x1_0000_0007)])
+    func presentationFeedbackCarriesOnlyTheRetraceCounter(_ count: UInt64?) throws {
+        try Self.release { runtime in
+            let graph = runtime.routerRuntime
+            let client = try #require(WaylandTestClient(display: graph.router.display))
+            let globals = client.globals()
+            var setup = WireBuilder()
+            try Self.bind(&setup, "wl_compositor", 3, globals)
+            try Self.bind(&setup, "wp_presentation", 4, globals)
+            setup.message(object: 3, opcode: 0) { $0.newId(5) }
+            setup.message(object: 4, opcode: 1) {
+                $0.object(5)
+                $0.newId(6)
+            }
+            setup.message(object: 5, opcode: 6) { _ in }
+            #expect(client.send(setup))
+            client.pump()
+            _ = client.drainEvents()
+            let surface = try #require(Self.surface(in: graph.compositor, withWireObjectID: 5))
+            surface.renderClientSurfaceID = 300
+            graph.compositor.submitFrame(
+                outputID: 1, outputGeneration: 4, submissionID: 9,
+                contributions: [
+                    .direct(clientSurfaceID: 300, content: nil, width: 640, height: 480)
+                ],
+                shownRootSurfaceIDs: [])
+            runtime.notePresented(
+                1, 4, 9, 3_000_000_000, 16_666_666, 42, refreshCount: count,
+                variableRefresh: false, hardwareFlip: true)
+            client.pump()
+            let events = client.drainEvents()
+            let presented = try #require(WireMessage.first(events, object: 6, opcode: 1))
+            let sequence = UInt64(presented.u32(16)) << 32 | UInt64(presented.u32(20))
+            #expect(sequence == (count ?? 0))
+            return [client]
+        }
+    }
+
     @Test func theLockClientWaitsForTheSubmittedBlankOnEveryLiveOutput() throws {
         try Self.release { runtime in
             runtime.appliedOutputBindings([1: 4, 2: 5])
@@ -242,7 +280,8 @@ struct WaylandRuntimeReleaseTests {
                 runtime.latchFrame(outputID: 1), outputGeneration: 4, submissionID: 8,
                 contributions: [], clientDriven: false)
             runtime.notePresented(
-                1, 4, 8, 1_000, 16_666_667, 1, variableRefresh: false, hardwareFlip: false)
+                1, 4, 8, 1_000, 16_666_667, 1, refreshCount: nil,
+                variableRefresh: false, hardwareFlip: false)
             client.pump()
             #expect(client.drainEvents().allSatisfy { $0.objectId != 4 })
             // A rejected frame reported no submission. Disable the other
@@ -273,7 +312,7 @@ struct WaylandRuntimeReleaseTests {
                     contributions: [], clientDriven: false)
                 runtime.notePresented(
                     1, 4, submission, submission * 1_000, 16_666_667, submission,
-                    variableRefresh: false, hardwareFlip: false)
+                    refreshCount: nil, variableRefresh: false, hardwareFlip: false)
                 client.pump()
                 return client.drainEvents().filter { $0.objectId == 4 }
             }

@@ -59,43 +59,31 @@ struct DrmSequenceExtender: Sendable, Equatable {
 }
 
 struct DrmPresentationEventState: Sendable, Equatable {
-    private var sequence = DrmSequenceExtender()
-    private(set) var lastTimestampNs: UInt64?
-    private(set) var lastSequence: UInt64?
+    private var retraces = DrmSequenceExtender()
+    private var lastTimestampNs: UInt64?
+    private var flips: UInt64 = 0
 
     mutating func accept(
         _ raw: DrmPageFlipEvent,
         clock: DrmPresentationClock
-    ) -> (timestampNs: UInt64, sequence: UInt64)? {
+    ) -> ScanoutFlip.Time? {
         guard let timestamp = clock.normalize(raw.timestampNs) else { return nil }
         if let lastTimestampNs, timestamp < lastTimestampNs { return nil }
-        var proposedSequence = sequence
-        let extended: UInt64
-        if let kernelSequence = proposedSequence.extend(raw.sequence) {
-            if let lastSequence, kernelSequence <= lastSequence {
-                let next = lastSequence.addingReportingOverflow(1)
-                guard !next.overflow else { return nil }
-                extended = next.partialValue
-            } else {
-                extended = kernelSequence
-            }
-            sequence = proposedSequence
-        } else if raw.sequence == 0,
-            let lastTimestampNs,
-            timestamp > lastTimestampNs,
-            let lastSequence
-        {
-            // NVIDIA's proprietary KMS driver can report sequence zero for
-            // every page flip. In that case the increasing kernel timestamp is
-            // the ordering authority and we synthesize the missing sequence.
-            let next = lastSequence.addingReportingOverflow(1)
-            guard !next.overflow else { return nil }
-            extended = next.partialValue
+        // A driver without a retrace counter sends zero on every flip.
+        // Leave the extender unseeded until a counter appears. After that
+        // a zero can be a genuine wrap through 2^32.
+        let refreshCount: UInt64?
+        if raw.sequence == 0 {
+            guard timestamp != lastTimestampNs else { return nil }
+            // A transient zero that cannot be a wrap leaves the last
+            // known counter intact. The flip still completed.
+            refreshCount = retraces.lastRaw == nil ? nil : retraces.extend(0)
         } else {
-            return nil
+            guard let count = retraces.extend(raw.sequence) else { return nil }
+            refreshCount = count
         }
         lastTimestampNs = timestamp
-        lastSequence = extended
-        return (timestamp, extended)
+        flips += 1
+        return ScanoutFlip.Time(timestampNs: timestamp, sequence: flips, refreshCount: refreshCount)
     }
 }

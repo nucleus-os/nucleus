@@ -120,9 +120,12 @@ package struct OutputPresentation: Sendable, Equatable {
     package var outputID: UInt64
     package var outputGeneration: UInt64
     package var submissionID: UInt64
-    /// When the frame became visible, on `CLOCK_MONOTONIC`.
+    /// Presentation estimate on `CLOCK_MONOTONIC`.
     package var presentationNs: UInt64
+    /// Flip order for observers and recordings.
     package var sequence: UInt64
+    /// Vertical retrace counter for presentation feedback, when known.
+    package var refreshCount: UInt64?
     /// Whether the presentation was timed by variable refresh rather than the
     /// mode's fixed rate.
     package var variableRefresh: Bool
@@ -136,7 +139,8 @@ package struct OutputPresentation: Sendable, Equatable {
 
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
-        presentationNs: UInt64, sequence: UInt64, variableRefresh: Bool, hardwareFlip: Bool,
+        presentationNs: UInt64, sequence: UInt64, refreshCount: UInt64?,
+        variableRefresh: Bool, hardwareFlip: Bool,
         readyNs: UInt64?, cursor: CursorPlace? = nil
     ) {
         self.outputID = outputID
@@ -144,6 +148,7 @@ package struct OutputPresentation: Sendable, Equatable {
         self.submissionID = submissionID
         self.presentationNs = presentationNs
         self.sequence = sequence
+        self.refreshCount = refreshCount
         self.variableRefresh = variableRefresh
         self.hardwareFlip = hardwareFlip
         self.readyNs = readyNs
