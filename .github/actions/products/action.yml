@@ -42,7 +42,7 @@ runs:
   using: composite
   steps:
     - name: Select the declared Xcode
-      if: runner.os == 'macOS'
+      if: runner.os == 'macOS' && (inputs.mode == 'reproduce' || inputs.name != 'macos-arm64')
       uses: ./.github/actions/select-xcode
     - name: Restore the Go toolchain, modules, and build cache
       id: go-cache

@@ -8,6 +8,30 @@ import (
 	"time"
 )
 
+func TestCombinedRoleReportsBothOutcomes(t *testing.T) {
+	for _, result := range []string{"success", "failure", "skipped", Unstarted} {
+		t.Run(result, func(t *testing.T) {
+			combined := map[string]any{"name": "macos-arm64", "run_id": 42, "run_attempt": 2,
+				"status": "completed", "conclusion": "failure", "runner_id": 7,
+				"steps": []any{map[string]string{"name": "Test Collider and its launcher", "conclusion": result}}}
+			if result == Unstarted {
+				combined["runner_id"], combined["steps"] = 0, []any{}
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				json.NewEncoder(w).Encode(map[string]any{"total_count": 1, "jobs": []any{combined}})
+			}))
+			defer server.Close()
+			old := API
+			API = server.URL
+			defer func() { API = old }()
+			got, err := Conclusions(t.Context(), server.Client(), 42, 2)
+			if err != nil || len(got) != 2 || got[1] != (Conclusion{"collider (xcode-27)", result}) || got[0].Result == "success" {
+				t.Fatalf("outcomes %v: %v", got, err)
+			}
+		})
+	}
+}
+
 // Every job of the attempt is listed with how it ended, a job still running
 // with its status, and a list the service cut short is refused.
 func TestConclusionsListEveryJobOfTheAttempt(t *testing.T) {

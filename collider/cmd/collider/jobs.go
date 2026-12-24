@@ -294,6 +294,9 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 				own = append(own, job)
 			}
 		}
+		if host == role.MacOS && (len(own) > 1 || len(own) == 1 && own[0].Name != host) {
+			return fmt.Errorf("expected one combined %s assignment or none", host)
+		}
 		entries = append(entries, entry{"jobs-" + host, own})
 	}
 	for _, entry := range entries {

@@ -35,6 +35,22 @@ import (
 // A host that matches the declared roles keeps its unpublished results under
 // the declared key; a host that differs keys them by its own toolchains, can
 // never publish them, and still reuses them on the next run.
+func TestAssignment(t *testing.T) {
+	owners := map[string]string{"app": "mac", "package": "mac", "generator": "linux"}
+	if err := checkAssignment("mac", owners, map[string]bool{"app": true, "package": true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, roots := range []map[string]bool{
+		{"app": true},
+		{"app": true, "package": true, "generator": true},
+		{"app": true, "package": true, "extra": true},
+	} {
+		if checkAssignment("mac", owners, roots) == nil {
+			t.Errorf("accepted %v", roots)
+		}
+	}
+}
+
 func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 	root, baseline := planWorkspace(t)
 	executions := 0

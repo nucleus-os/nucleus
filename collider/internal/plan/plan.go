@@ -610,6 +610,11 @@ func (p *planner) selectTasks(catalog []task.Task, patterns []string) (map[strin
 			return nil, fmt.Errorf("no task matches %q", pattern)
 		}
 	}
+	if p.Producers != nil && (p.Publish || p.Run != nil) && !p.Reproduce {
+		if err := checkAssignment(p.Job, p.Producers, p.named); err != nil {
+			return nil, err
+		}
+	}
 	for _, t := range catalog {
 		if !selected[t.Name] || t.Interrupts == "" || p.DryRun {
 			continue
@@ -624,6 +629,22 @@ func (p *planner) selectTasks(catalog []task.Task, patterns []string) (map[strin
 		p.env.Attended = p.env.Attended || attended
 	}
 	return selected, nil
+}
+
+// checkAssignment compares explicit build roots after pattern expansion.
+// Dependencies owned by other jobs remain available as read-only inputs.
+func checkAssignment(job string, owners map[string]string, roots map[string]bool) error {
+	for name := range roots {
+		if job == "" || owners[name] != job {
+			return fmt.Errorf("job %q cannot produce %s assigned to %q", job, name, owners[name])
+		}
+	}
+	for name, owner := range owners {
+		if owner == job && !roots[name] {
+			return fmt.Errorf("job %q omitted assigned task %s", job, name)
+		}
+	}
+	return nil
 }
 
 // conclude ends a resolution that returned err: it records the run's

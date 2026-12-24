@@ -198,10 +198,20 @@ Request fresh comparisons only on explicit protected qualification.
 This trades a possible later mismatch and runner wait for fewer
 allocations on revisions that never ship. A sweep cannot qualify a build.
 
-Each role's work is a chain of jobs of its own: its Collider check, its
-product jobs and its reproduction. A job waits only for jobs of its own
-chain and for the shared gates. `verdict` follows every chain and judges
-the release for every platform once.
+On ordinary runs the Mac requests one Xcode machine after planning, even
+when the plan fails or has no product misses. Collider verifies that the
+expanded build roots agree with the planner's assignments. Only those
+roots may execute. The Mac produces its tasks first so downstream jobs
+can proceed. The Go race suite and launcher run even after a product
+failure. The verdict reads their step separately as the Mac check and
+recognizes an unassigned runner for both outcomes.
+
+The hosted Mac checks run as an unprivileged account with an empty
+environment, a disposable clone and private caches. The runner's home,
+command files and checkout are inaccessible. Workflow commands are
+disabled while the check runs. No product step follows the check.
+Linux and Windows still allocate independent check jobs. Explicit
+reproduction uses fresh machines.
 
 - Collider checks run the Go suite and check the launcher on each selected
   role. Linux and macOS enable the race detector. Windows gives the C

@@ -10,8 +10,6 @@ runs:
   steps:
     - uses: ./.github/actions/linux-role
       if: runner.os == 'Linux'
-    - uses: ./.github/actions/select-xcode
-      if: runner.os == 'macOS'
     # The check job keeps its own cache: its race-instrumented test builds
     # would otherwise lose the shared key to the faster chain jobs. The key
     # follows the module's dependencies only: Go's build cache reuses what

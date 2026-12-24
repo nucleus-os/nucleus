@@ -95,7 +95,7 @@ func TestCheckCoverage(t *testing.T) {
 							"steps": []map[string]string{{"name": step, "conclusion": result}},
 						}
 					}
-					mac := job("collider (xcode-27)", "Test Collider and its launcher", "success")
+					mac := job("macos-arm64", "Test Collider and its launcher", "success")
 					linux := job("collider (ubuntu-26.04)", "Test Collider and its launcher", "success")
 					windows := job("collider (windows-2025-vs2026)", "Test Collider and its launcher", "success")
 					hygiene := job("hygiene", "Check the tree's hygiene", "success")

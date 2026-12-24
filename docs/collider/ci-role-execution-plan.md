@@ -1,7 +1,8 @@
 # CI role execution
 
 Status: active. Phase 1 has a baseline and role replay. Phase 2 has
-separate tested and qualified records. Hosted validation is open.
+separate tested and qualified records. Phase 3 combines the Mac check
+and products on one runner. Hosted validation is open.
 
 ## Goal
 

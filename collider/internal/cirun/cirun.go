@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
 // Repository and Workflow name the protected run that publishes products.
@@ -151,6 +153,29 @@ func Conclusions(ctx context.Context, client *http.Client, run int64, attempt in
 			result = Unstarted
 		}
 		conclusions = append(conclusions, Conclusion{Name: job.Name, Result: result})
+		// A combined runner reports the mandatory check independently. A
+		// product failure must not replace the outcome of the check step.
+		if job.Name == role.MacOS && job.Status == "completed" {
+			check := Conclusion{Name: "collider (xcode-27)"}
+			if job.unstarted() {
+				check.Result = Unstarted
+			}
+			for _, raw := range job.Steps {
+				var step struct{ Name, Conclusion string }
+				if err := json.Unmarshal(raw, &step); err != nil {
+					return nil, err
+				}
+				if step.Name == "Test Collider and its launcher" {
+					if check.Result != "" {
+						return nil, fmt.Errorf("ambiguous check on %s", job.Name)
+					}
+					check.Result = step.Conclusion
+				}
+			}
+			if check.Result != "" {
+				conclusions = append(conclusions, check)
+			}
+		}
 	}
 	return conclusions, nil
 }
