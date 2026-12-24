@@ -57,6 +57,8 @@ func TestRunIdentity(t *testing.T) {
 			v = map[string]any{"artifacts": []artifact{a}}
 		case "/repos/" + Repository + "/actions/artifacts/77/zip":
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(b.Bytes()))}, nil
+		case "/repos/" + Repository + "/commits/" + i.Revision:
+			v = map[string]any{"sha": i.Revision, "parents": []map[string]string{{"sha": i.Base}, {"sha": i.Head}}}
 		case "/repos/" + Repository + "/pulls/8":
 			v = p
 		case "/repos/" + Repository + "/actions/workflows/ci.yml/runs":
@@ -77,6 +79,10 @@ func TestRunIdentity(t *testing.T) {
 	same, err := g.Select(t.Context(), "run:42/2", "run:42/2")
 	if err != nil || same.ID != first.ID {
 		t.Fatalf("unstable selection %v", err)
+	}
+	r.PRs = nil
+	if _, err := g.Resolve(t.Context(), "run:42/2"); err != nil {
+		t.Fatal(err)
 	}
 	p.Merge = p.Base.SHA
 	if _, err := g.Select(t.Context(), "pr:8", "run:42/2"); err == nil {

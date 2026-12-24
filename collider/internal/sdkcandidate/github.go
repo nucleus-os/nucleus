@@ -141,8 +141,33 @@ func (g GitHub) index(ctx context.Context, r run) (Index, bool, error) {
 	if err := i.Validate(time.Now()); err != nil {
 		return Index{}, false, err
 	}
+	// GitHub clears the run's pull_requests list after branch deletion.
+	// Recover the association from the retained PR and actual merge parents.
+	// Neither a PR number nor a checksum supplied by the PR grants trust.
+	if i.Event == "pull_request" && len(r.PRs) == 0 && r.Event == i.Event && r.SHA == i.Head {
+		var p pull
+		if err := g.read(ctx, fmt.Sprintf("pulls/%d", i.PR), &p); err != nil {
+			return Index{}, false, err
+		}
+		if p.Merge != i.Revision || p.Head.SHA != i.Head || p.Base.SHA != i.Base {
+			return Index{}, false, fmt.Errorf("cannot verify historical PR #%d", i.PR)
+		}
+		r.PRs = []pull{p}
+	}
 	if err := i.matches(r); err != nil {
 		return Index{}, false, err
+	}
+	if i.Event == "pull_request" {
+		var merged struct {
+			SHA     string
+			Parents []struct{ SHA string }
+		}
+		if err := g.read(ctx, "commits/"+i.Revision, &merged); err != nil {
+			return Index{}, false, err
+		}
+		if merged.SHA != i.Revision || len(merged.Parents) != 2 || merged.Parents[0].SHA != i.Base || merged.Parents[1].SHA != i.Head {
+			return Index{}, false, fmt.Errorf("invalid tested merge for PR #%d", i.PR)
+		}
 	}
 	return i, true, nil
 }
