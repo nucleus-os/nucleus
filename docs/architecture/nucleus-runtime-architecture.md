@@ -1559,6 +1559,13 @@ everything in the frame is sampled at that presentation's time.
   reads DRM page flips and the mode's timings, and latches client commits
   at its repaint deadline: the vblank less the slowest composition of the
   last 64 frames, from deadline to ready, and a 1 ms commit margin.
+  Ready follows the kernel's return from the atomic commit, so the time
+  the driver holds a commit is already in the cost. Count it nowhere else.
+  Composed, covered and directly shown frames each keep their own costs,
+  and the next frame is expected to take the path of the last one. A
+  replaced binding or a new mode drops the costs and the grid's phase.
+  When the last four frames each cost more than a refresh, aim at the
+  first vblank the longest of them can make.
   For a phased fixed grid, include the preceding 64 costs when waking for
   pending work, up to the preceding flip. This covers periodic backend
   stalls without moving the cutoff for new damage. Ready work arriving

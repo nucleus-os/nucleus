@@ -9,10 +9,13 @@ extension PresentationClock {
         tick(nowNs: nowNs, as: FrameRequestID(serial: nowNs))
     }
 
-    fileprivate mutating func submitted(nowNs: UInt64, compiledPipelines: UInt64) -> Bool {
+    fileprivate mutating func submitted(
+        nowNs: UInt64, path: FramePath = .composed, compiledPipelines: UInt64
+    ) -> Bool {
         guard let request = composing?.request else { return false }
         return submitted(
-            request, revision: 0, acceptedNs: nowNs, compiledPipelines: compiledPipelines)
+            request, revision: 0, path: path, acceptedNs: nowNs,
+            compiledPipelines: compiledPipelines)
     }
 
     fileprivate mutating func unchanged(nowNs: UInt64) {
@@ -298,6 +301,87 @@ extension PresentationClock {
             _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
             clock.presented(atNs: vblank, readyNs: tick + 1_000_000, nowNs: vblank)
         }
+        #expect(clock.leadNs == 1_000_000 + Self.margin)
+    }
+
+    @Test func eachPathKeepsItsOwnCosts() throws {
+        var clock = Self.clock()
+        var phase = Self.flip
+        func present(_ path: FramePath, cost: UInt64) throws {
+            clock.request(.surfaceDamage, nowNs: phase)
+            let tick = try #require(clock.nextTickNs)
+            _ = clock.tick(nowNs: tick)
+            _ = clock.submitted(nowNs: tick, path: path, compiledPipelines: 0)
+            phase += Self.refresh
+            clock.presented(atNs: phase, readyNs: tick + cost, nowNs: phase)
+        }
+        for _ in 0..<3 { try present(.composed, cost: 5_000_000) }
+        #expect(clock.leadNs == 5_000_000 + Self.margin)
+        // A client's own buffer starts from its own measurements, and long
+        // enough of it to turn the window over forgets no composition.
+        for _ in 0..<3 * PresentationClock.costWindow {
+            try present(.direct, cost: 200_000)
+        }
+        #expect(clock.leadNs == 200_000 + Self.margin)
+        try present(.composed, cost: 4_000_000)
+        #expect(clock.leadNs == 5_000_000 + Self.margin)
+        try present(.covered, cost: 700_000)
+        try present(.covered, cost: 700_000)
+        #expect(clock.leadNs == 700_000 + Self.margin)
+    }
+
+    @Test func framesThatAlwaysOverrunARefreshAimAtOneTheyCanMake() throws {
+        var clock = Self.clock()
+        var phase = Self.flip
+        /// Returns whether the frame presented at the vblank it aimed at.
+        func present(cost: UInt64) throws -> Bool {
+            clock.request(.surfaceDamage, nowNs: phase)
+            let tick = try #require(clock.nextTickNs)
+            let started = clock.tick(nowNs: tick)
+            let target = try #require(started)
+            _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+            while phase < tick + cost { phase += Self.refresh }
+            clock.presented(atNs: phase, readyNs: tick + cost, nowNs: phase)
+            return phase == target
+        }
+        for _ in 0..<4 { #expect(try !present(cost: 25_000_000)) }
+        // Two refreshes hold the work. It keeps the rate it had and starts
+        // as late as that allows.
+        for _ in 0..<4 { #expect(try present(cost: 25_000_000)) }
+        #expect(clock.missedFrames == 4)
+        clock.request(.surfaceDamage, nowNs: phase)
+        #expect(clock.armed?.targetNs == phase + 2 * Self.refresh)
+        #expect(clock.nextTickNs == phase + 2 * Self.refresh - 25_000_000 - Self.margin)
+        // The first frame that fits is ready a refresh before it aimed, and
+        // from then on every refresh is aimed at again.
+        #expect(try !present(cost: 2_000_000))
+        #expect(clock.missedFrames == 4)
+        #expect(try present(cost: 2_000_000))
+        clock.request(.surfaceDamage, nowNs: phase)
+        #expect(clock.armed?.targetNs == phase + Self.refresh)
+    }
+
+    @Test func aReplacedBindingMeasuresItsOwnFrames() throws {
+        var clock = Self.clock()
+        var phase = Self.flip
+        func present(cost: UInt64) throws {
+            clock.request(.surfaceDamage, nowNs: phase)
+            let tick = try #require(clock.nextTickNs)
+            _ = clock.tick(nowNs: tick)
+            _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+            phase = max(phase + Self.refresh, tick + cost)
+            clock.presented(atNs: phase, readyNs: tick + cost, nowNs: phase)
+        }
+        for _ in 0..<3 { try present(cost: 9_000_000) }
+        let missed = clock.missedFrames
+        clock.rebound(nowNs: phase)
+        #expect(clock.lastFlipNs == nil)
+        #expect(clock.compositionCostNs == 0)
+        // Setting its mode is no frame's cost, and misses nothing.
+        try present(cost: 110_000_000)
+        #expect(clock.compositionCostNs == 0)
+        #expect(clock.missedFrames == missed)
+        for _ in 0..<2 { try present(cost: 1_000_000) }
         #expect(clock.leadNs == 1_000_000 + Self.margin)
     }
 
@@ -635,7 +719,9 @@ extension PresentationClock {
         var clock = try Self.composing(request)
 
         #expect(
-            clock.submitted(stale, revision: 3, acceptedNs: now, compiledPipelines: 0) == false)
+            clock.submitted(
+                stale, revision: 3, path: .composed, acceptedNs: now, compiledPipelines: 0) == false
+        )
         #expect(clock.unchanged(stale, revision: 3, nowNs: now) == false)
         #expect(clock.blocked(stale) == false)
         #expect(clock.retry(stale, nowNs: now) == false)
@@ -646,12 +732,16 @@ extension PresentationClock {
         #expect(clock.awaiting == nil)
 
         #expect(
-            clock.submitted(request, revision: 4, acceptedNs: now, compiledPipelines: 0) == true)
+            clock.submitted(
+                request, revision: 4, path: .composed, acceptedNs: now, compiledPipelines: 0)
+                == true)
         #expect(clock.acknowledgedRevision == 4)
         #expect(clock.awaitsFlip(of: request))
         // The same reply again has nothing left to settle.
         #expect(
-            clock.submitted(request, revision: 5, acceptedNs: now, compiledPipelines: 0) == false)
+            clock.submitted(
+                request, revision: 5, path: .composed, acceptedNs: now, compiledPipelines: 0)
+                == false)
         #expect(clock.acknowledgedRevision == 4)
 
         #expect(clock.presented(stale, atNs: now, readyNs: now, nowNs: now) == nil)
@@ -703,19 +793,22 @@ extension PresentationClock {
         #expect(composing.demand.contains(.surfaceDamage))
         #expect(composing.nextTickNs != nil)
         #expect(
-            composing.submitted(request, revision: 9, acceptedNs: now, compiledPipelines: 0)
+            composing.submitted(
+                request, revision: 9, path: .composed, acceptedNs: now, compiledPipelines: 0)
                 == false)
         #expect(composing.flight == nil)
         #expect(composing.acknowledgedRevision == nil)
 
         var flying = try Self.composing(request)
         #expect(
-            flying.submitted(request, revision: 9, acceptedNs: now, compiledPipelines: 0) == true)
+            flying.submitted(
+                request, revision: 9, path: .composed, acceptedNs: now, compiledPipelines: 0)
+                == true)
         flying.rebound(nowNs: now)
         #expect(flying.flight == nil)
         #expect(flying.acknowledgedRevision == nil)
         #expect(flying.presented(request, atNs: now, readyNs: now, nowNs: now) == nil)
-        #expect(flying.lastFlipNs == Self.flip)
+        #expect(flying.lastFlipNs == nil)
 
         var blocked = try Self.composing(request)
         #expect(blocked.blocked(request) == true)
@@ -731,7 +824,9 @@ extension PresentationClock {
         clock.suspend()
         #expect(clock.demand.contains(.lockTransition))
         #expect(
-            clock.submitted(request, revision: 1, acceptedNs: now, compiledPipelines: 0) == false)
+            clock.submitted(
+                request, revision: 1, path: .composed, acceptedNs: now, compiledPipelines: 0)
+                == false)
         clock.resume(nowNs: now)
         #expect(clock.nextTickNs != nil)
     }

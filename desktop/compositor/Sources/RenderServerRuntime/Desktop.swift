@@ -420,7 +420,10 @@ extension Desktop: OutputPresentationSink {
         }
         if let display,
             display.clock.submitted(
-                reply.request, revision: frame.revision, acceptedNs: submission.acceptedNs,
+                reply.request, revision: frame.revision,
+                path: !submission.directScanout
+                    ? .composed : reply.decision?.overlayPlane == true ? .covered : .direct,
+                acceptedNs: submission.acceptedNs,
                 compiledPipelines: submission.compiledPipelines)
         {
             frameDemand.didSubmit(display)
@@ -466,7 +469,7 @@ extension Desktop: OutputPresentationSink {
                 nowNs: nowNs)
             frameDemand.didPresent(
                 display, presentationNs: presentation.presentationNs,
-                targetNs: timing?.targetNs)
+                timing: timing)
         }
         // Under variable refresh the mode's rate is the panel's fastest.
         let refreshNs = UInt32(truncatingIfNeeded: display?.clock.refreshNs ?? 16_666_666)

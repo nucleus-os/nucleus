@@ -29,23 +29,6 @@ package struct FrameRequestID: Hashable, Sendable {
     package init(serial: UInt64) { self.serial = serial }
 }
 
-/// One output's frame clock: when its next frame presents, and when the
-/// compositor must start composing it to make that presentation.
-///
-/// The clock keeps the output's vblank grid: the mode's period, phased by
-/// each flip's kernel timestamp. A timer wakes the compositor ahead of the
-/// vblank by the longest recent composition plus a margin. Ready work on
-/// an idle output can spend that wake-up margin to make the same vblank.
-/// A commit that misses the latch waits for the next frame.
-/// Under variable refresh the target is
-/// the earliest moment the panel accepts after the last flip, or the moment
-/// the frame can be ready, whichever is later.
-///
-/// A frame wanted only for a capture has no vblank to catch: it composes at
-/// once, and no sooner than a refresh after the last frame that presented
-/// nothing, so captures of a still output keep the output's pace. Demand to
-/// show something moves it to that demand's deadline.
-///
 /// When a frame was composed, against the presentation it aimed at, on
 /// `CLOCK_MONOTONIC`.
 package struct FrameTiming: Sendable, Equatable {
@@ -68,6 +51,8 @@ package struct FrameTiming: Sendable, Equatable {
     package var sceneNs: UInt64?
     /// When the frame was committed to the display.
     package var commitNs: UInt64?
+    /// How the display took the frame.
+    package var path = FramePath.composed
     /// GPU pipelines compiled while composing the frame.
     package var compiledPipelines: UInt64 = 0
     /// When the frame was ready to flip, once it presented, if the backend
@@ -91,6 +76,118 @@ package struct FrameTiming: Sendable, Equatable {
     }
 }
 
+/// How an output's image reached it, which decides what work a frame costs.
+package enum FramePath: CaseIterable, Sendable, Equatable {
+    /// Drawn whole.
+    case composed
+    /// A client's buffer, beneath a drawn picture of what covers it.
+    case covered
+    /// A client's buffer alone.
+    case direct
+}
+
+/// What the recent frames of one path cost, from the deadline to start each
+/// until it was ready to flip.
+struct FrameCosts: Sendable {
+    /// The recent costs, oldest overwritten.
+    private var recentNs: [UInt64] = []
+    /// Finalization spikes can recur 128 presentations apart. Keep the
+    /// preceding window for wake-up only. It cannot defer newly ready work
+    /// to another vblank, or delay a variable-refresh presentation.
+    private var previousNs: [UInt64] = []
+    /// Where the next cost is written in `recentNs`.
+    private var nextIndex = 0
+    /// A just-observed expensive frame needs its full allowance immediately.
+    /// Once cheaper work succeeds, require a second observation before one
+    /// outlier can keep rejecting ready damage. Wake-up still covers the max.
+    private(set) var historyNs: UInt64 = 0
+    /// After a quiet second, keep the old costs for waking and for the
+    /// first target. Cap admission at the peak since idle or recovery,
+    /// plus the margin. The historical estimate can still be cheaper.
+    private var burstPeakNs: UInt64?
+
+    var count: Int { recentNs.count }
+    var longestNs: UInt64 { recentNs.max() ?? 0 }
+    var longestToWakeForNs: UInt64 { max(longestNs, previousNs.max() ?? 0) }
+    var admissionNs: UInt64 {
+        guard let peak = burstPeakNs else { return historyNs }
+        let margin = PresentationClock.commitMarginNs
+        return min(historyNs, peak + min(margin, UInt64.max - peak))
+    }
+
+    /// The longest of the last four costs when each took longer than a
+    /// refresh, and nil otherwise. No start makes the next vblank then. One
+    /// slow frame alone says nothing about the frame after it.
+    func sustainedOverrunNs(refreshNs: UInt64) -> UInt64? {
+        let recent = latest(4)
+        guard let least = recent.min(), least > refreshNs else { return nil }
+        return recent.max()
+    }
+
+    /// The last `count` costs, or none while there are fewer.
+    private func latest(_ count: Int) -> [UInt64] {
+        guard recentNs.count >= count else { return [] }
+        let window = PresentationClock.costWindow
+        return (1...count).map { recentNs[(nextIndex + window - $0) % window] }
+    }
+
+    mutating func endBurst() { burstPeakNs = nil }
+
+    mutating func record(_ costNs: UInt64, startsBurst: Bool, refreshNs: UInt64) {
+        let window = PresentationClock.costWindow
+        if recentNs.count < window {
+            recentNs.append(costNs)
+        } else {
+            let retiring = recentNs[nextIndex]
+            if previousNs.count < window {
+                previousNs.append(retiring)
+            } else {
+                previousNs[nextIndex] = retiring
+            }
+            recentNs[nextIndex] = costNs
+        }
+        nextIndex = (nextIndex + 1) % window
+        var largest: UInt64 = 0
+        var second: UInt64 = 0
+        for sample in recentNs {
+            second = max(second, min(largest, sample))
+            largest = max(largest, sample)
+        }
+        historyNs = max(second, costNs)
+        if startsBurst {
+            burstPeakNs = costNs
+        } else if let peak = burstPeakNs {
+            burstPeakNs = recoveredPeak(after: peak, refreshNs: refreshNs) ?? max(peak, costNs)
+        }
+    }
+
+    /// Cold GPU work can take a whole refresh, then fall to a fraction
+    /// of one. Require four consecutive cheap samples before retiring
+    /// that peak for admission. Keep all samples for the wake deadline.
+    private func recoveredPeak(after peak: UInt64, refreshNs: UInt64) -> UInt64? {
+        guard peak >= refreshNs, let slowest = latest(4).max(), slowest <= refreshNs / 4
+        else { return nil }
+        return slowest
+    }
+}
+
+/// One output's frame clock: when its next frame presents, and when the
+/// compositor must start composing it to make that presentation.
+///
+/// The clock keeps the output's vblank grid: the mode's period, phased by
+/// each flip's kernel timestamp. A timer wakes the compositor ahead of the
+/// vblank by the longest recent composition plus a margin. Ready work on
+/// an idle output can spend that wake-up margin to make the same vblank.
+/// A commit that misses the latch waits for the next frame.
+/// Under variable refresh the target is
+/// the earliest moment the panel accepts after the last flip, or the moment
+/// the frame can be ready, whichever is later.
+///
+/// A frame wanted only for a capture has no vblank to catch: it composes at
+/// once, and no sooner than a refresh after the last frame that presented
+/// nothing, so captures of a still output keep the output's pace. Demand to
+/// show something moves it to that demand's deadline.
+///
 /// Every time is an argument, on `CLOCK_MONOTONIC`, so the clock behaves
 /// identically under a session's time and a test's stepped time.
 package struct PresentationClock: Sendable {
@@ -120,30 +217,19 @@ package struct PresentationClock: Sendable {
     /// second at 60 Hz, so one slow frame keeps the lead up through the
     /// motion it starts.
     package static let costWindow = 64
-    /// The recent frames' deadline-to-flip-ready times, oldest overwritten.
-    private var recentCostsNs: [UInt64] = []
-    /// Finalization spikes can recur 128 presentations apart. Keep the
-    /// preceding window for wake-up only. It cannot defer newly ready work
-    /// to another vblank, or delay a variable-refresh presentation.
-    private var previousCostsNs: [UInt64] = []
-    /// Where the next cost is written in `recentCostsNs`.
-    private var nextCostIndex = 0
-    /// The longest deadline-to-flip-ready time among the last `costWindow`
-    /// frames: what a frame must be composed ahead of its vblank for, the
-    /// timer's wake-up latency included.
-    package var compositionCostNs: UInt64 { recentCostsNs.max() ?? 0 }
-    /// A just-observed expensive frame needs its full allowance immediately.
-    /// Once cheaper work succeeds, require a second observation before one
-    /// outlier can keep rejecting ready damage. Wake-up still covers the max.
-    private var historyCostNs: UInt64 = 0
-    /// After a quiet second, keep the old costs for waking and for the
-    /// first target. Cap admission at the peak since idle or recovery,
-    /// plus the margin. The historical estimate can still be cheaper.
-    private var burstPeakNs: UInt64?
-    package var admissionCostNs: UInt64 {
-        guard let peak = burstPeakNs else { return historyCostNs }
-        return min(historyCostNs, peak + min(Self.commitMarginNs, UInt64.max - peak))
-    }
+    /// What each path's recent frames cost. A path keeps its costs while
+    /// another shows the output, so a cheap direct frame never shortens the
+    /// lead of the composition that follows it.
+    private var costs: [FramePath: FrameCosts] = [:]
+    /// The path the display last took, which the next frame is expected to
+    /// take too.
+    package private(set) var path = FramePath.composed
+    private var pathCosts: FrameCosts { costs[path] ?? FrameCosts() }
+    /// The longest deadline-to-flip-ready time among the path's last
+    /// `costWindow` frames: what a frame must be composed ahead of its vblank
+    /// for, the timer's wake-up latency and the display's commit included.
+    package var compositionCostNs: UInt64 { pathCosts.longestNs }
+    package var admissionCostNs: UInt64 { pathCosts.admissionNs }
 
     private static let idleNs: UInt64 = 1_000_000_000
 
@@ -228,7 +314,10 @@ package struct PresentationClock: Sendable {
     private func selectionLead(at start: UInt64) -> UInt64 {
         let most = refreshNs - min(Self.commitMarginNs, refreshNs / 2)
         if !variableRefresh, lastFlipNs != nil {
-            let cost = followsIdle(start) ? historyCostNs : admissionCostNs
+            // Aim where the frame can present, so it is drawn for the time it
+            // shows at, rather than at a vblank it always misses.
+            if let overrun = pathCosts.sustainedOverrunNs(refreshNs: refreshNs) { return overrun }
+            let cost = followsIdle(start) ? pathCosts.historyNs : admissionCostNs
             return min(max(Self.commitMarginNs, cost), most)
         }
         return min(desiredLeadNs, most)
@@ -244,13 +333,16 @@ package struct PresentationClock: Sendable {
     /// already needs that time. VRR and unphased outputs have no such grid.
     package var leadNs: UInt64 {
         if variableRefresh || lastFlipNs == nil { return targetLeadNs }
-        let cost = min(refreshNs, max(compositionCostNs, previousCostsNs.max() ?? 0))
+        if let overrun = pathCosts.sustainedOverrunNs(refreshNs: refreshNs) {
+            return overrun + min(Self.commitMarginNs, UInt64.max - overrun)
+        }
+        let cost = min(refreshNs, pathCosts.longestToWakeForNs)
         let measured = cost + min(Self.commitMarginNs, refreshNs - cost)
         // Bring-up is excluded and the next flip can be an empty repaint.
         // Split the interval between collecting damage and composing until
         // two samples exist. Never advance the cutoff for new damage or
         // keep waking early on a backend without readiness timestamps.
-        if recentCostsNs.count < 2, lastPresented?.readyNs != nil {
+        if pathCosts.count < 2, lastPresented?.readyNs != nil {
             return max(measured, refreshNs / 2)
         }
         return measured
@@ -313,13 +405,13 @@ package struct PresentationClock: Sendable {
 
     // MARK: Mode
 
-    /// A new mode: its period replaces the old one, and the grid waits for
-    /// the next flip to phase it.
+    /// A new mode: its period replaces the old one, the grid waits for the
+    /// next flip to phase it, and costs measured in the old mode are dropped.
     package mutating func setRefresh(_ refreshNs: UInt64, nowNs: UInt64) {
         let refreshNs = max(refreshNs, 1)
         guard refreshNs != self.refreshNs else { return }
         self.refreshNs = refreshNs
-        burstPeakNs = nil
+        costs = [:]
         lastFlipNs = nil
         rearm(nowNs: nowNs)
     }
@@ -327,7 +419,7 @@ package struct PresentationClock: Sendable {
     /// Present on the mode's fixed grid, or as soon as a frame is ready.
     package mutating func setVariableRefresh(_ enabled: Bool, nowNs: UInt64) {
         guard enabled != variableRefresh else { return }
-        burstPeakNs = nil
+        endBursts()
         variableRefresh = enabled
         rearm(nowNs: nowNs)
     }
@@ -396,17 +488,19 @@ package struct PresentationClock: Sendable {
     // changes nothing here.
 
     /// The display accepted `request` at `acceptedNs`, showing `revision`,
-    /// having compiled `compiledPipelines` GPU pipelines.
+    /// by `path`, having compiled `compiledPipelines` GPU pipelines.
     @discardableResult
     package mutating func submitted(
-        _ request: FrameRequestID, revision: UInt64, acceptedNs: UInt64,
+        _ request: FrameRequestID, revision: UInt64, path: FramePath, acceptedNs: UInt64,
         compiledPipelines: UInt64
     ) -> Bool {
         guard var timing = composing, timing.request == request else { return false }
+        timing.path = path
         timing.commitNs = acceptedNs
         timing.compiledPipelines = compiledPipelines
         resetRetry()
         composing = nil
+        self.path = path
         acknowledgedRevision = revision
         submittedSerial &+= 1
         flight = Flight(serial: submittedSerial, timing: timing)
@@ -471,12 +565,16 @@ package struct PresentationClock: Sendable {
     /// credit the old one still owes settle nothing here: the new one has
     /// shown no frame, and what the old one was composing is wanted again. A
     /// frame armed before the change aims at a presentation that may be long
-    /// past.
+    /// past. The new binding may drive another mode or device: its first flip
+    /// phases the grid, and its own frames say what a frame costs.
     package mutating func rebound(nowNs: UInt64) {
         restoreDemand()
         awaiting = nil
         flight = nil
         acknowledgedRevision = nil
+        lastFlipNs = nil
+        costs = [:]
+        path = .composed
         rearm(nowNs: nowNs)
     }
 
@@ -486,6 +584,10 @@ package struct PresentationClock: Sendable {
         composingDemand = []
         requestedNs = composing.requestedNs ?? requestedNs
         self.composing = nil
+    }
+
+    private mutating func endBursts() {
+        for path in FramePath.allCases { costs[path]?.endBurst() }
     }
 
     private mutating func resetRetry() {
@@ -529,51 +631,13 @@ package struct PresentationClock: Sendable {
             // From the deadline, not the latch: a timer that wakes late
             // costs the frame as much as a slow render.
             let costNs = readyNs - scheduledNs
-            if recentCostsNs.count < Self.costWindow {
-                recentCostsNs.append(costNs)
-            } else {
-                let retiring = recentCostsNs[nextCostIndex]
-                if previousCostsNs.count < Self.costWindow {
-                    previousCostsNs.append(retiring)
-                } else {
-                    previousCostsNs[nextCostIndex] = retiring
-                }
-                recentCostsNs[nextCostIndex] = costNs
-            }
-            nextCostIndex = (nextCostIndex + 1) % Self.costWindow
-            var largest: UInt64 = 0
-            var second: UInt64 = 0
-            for sample in recentCostsNs {
-                second = max(second, min(largest, sample))
-                largest = max(largest, sample)
-            }
-            historyCostNs = max(second, costNs)
-            if !variableRefresh, startsBurst {
-                burstPeakNs = costNs
-            } else if let peak = burstPeakNs {
-                burstPeakNs = recoveredPeak(after: peak) ?? max(peak, costNs)
-            }
+            costs[timing.path, default: FrameCosts()].record(
+                costNs, startsBurst: !variableRefresh && startsBurst, refreshNs: refreshNs)
         } else {
-            burstPeakNs = nil
+            endBursts()
         }
         arm(nowNs: nowNs)
         return timing
-    }
-
-    /// Cold GPU work can take a whole refresh, then fall to a fraction
-    /// of one. Require four consecutive cheap samples before retiring
-    /// that peak for admission. Keep all samples for the wake deadline.
-    private func recoveredPeak(after peak: UInt64) -> UInt64? {
-        let samples = 4
-        guard peak >= refreshNs, recentCostsNs.count >= samples else { return nil }
-        var maximum: UInt64 = 0
-        for offset in 1...samples {
-            let index = (nextCostIndex + Self.costWindow - offset) % Self.costWindow
-            let cost = recentCostsNs[index]
-            guard cost <= refreshNs / 4 else { return nil }
-            maximum = max(maximum, cost)
-        }
-        return maximum
     }
 
     /// The frame committed for `request` flipped without a usable timestamp:
@@ -609,7 +673,7 @@ package struct PresentationClock: Sendable {
     /// the output.
     package mutating func resume(nowNs: UInt64) {
         suspended = false
-        burstPeakNs = nil
+        endBursts()
         lastFlipNs = nil
         request(.recovery, nowNs: nowNs)
     }

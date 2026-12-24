@@ -19,7 +19,7 @@ extension PresentationClock {
         let frame = FrameRequestID(serial: serial)
         request(.surfaceDamage, nowNs: nowNs)
         guard let tickNs = nextTickNs, tick(nowNs: tickNs, as: frame) != nil else { return }
-        submitted(frame, revision: 0, acceptedNs: tickNs, compiledPipelines: 0)
+        submitted(frame, revision: 0, path: .composed, acceptedNs: tickNs, compiledPipelines: 0)
         presented(frame, atNs: presentationNs, readyNs: readyNs, nowNs: presentationNs)
     }
 }
