@@ -13,6 +13,7 @@
 // later commits to its cursor surface no longer touch the cursor.
 
 import Glibc
+import struct NucleusGraphics.BufferPixelSize
 internal import CompositorServer
 import WaylandServer
 import WaylandServerDispatch
@@ -120,12 +121,7 @@ final class PointerCursorSurface {
         guard surface.objectId == surfaceId, surfaceId != 0 else { return }
         cancelPendingRead()
         if let shm = surface.committedCursorImage() {
-            server.cursor.setImage(
-                pixels: shm.pixels,
-                width: shm.width,
-                height: shm.height,
-                hotSpotX: hotspotX,
-                hotSpotY: hotspotY)
+            show(shm.pixels, width: shm.width, height: shm.height, from: surface)
             return
         }
         let clientSurfaceID = surface.renderClientSurfaceID
@@ -145,14 +141,30 @@ final class PointerCursorSurface {
                 let width = UInt32(exactly: capture.width),
                 let height = UInt32(exactly: capture.height)
             else { return }
-            self.server.cursor.setImage(
-                pixels: capture.pixels,
-                width: width,
-                height: height,
-                hotSpotX: self.hotspotX,
-                hotSpotY: self.hotspotY)
+            self.show(capture.pixels, width: width, height: height, from: surface)
             self.server.updateCursor()
         }
+    }
+
+    /// Show `pixels` at the size `surface` has, which with the hot spot is in
+    /// its own coordinates, whatever the scale of its buffer.
+    private func show(
+        _ pixels: [UInt8], width: UInt32, height: UInt32, from surface: WlSurface
+    ) {
+        let size = surface.logicalSize(ofBuffer: BufferPixelSize(width: width, height: height))
+        server.cursor.setImage(
+            CursorImage(
+                pixels: pixels, width: width, height: height, pointWidth: size.width,
+                pointHeight: size.height, hotSpotX: Double(hotspotX), hotSpotY: Double(hotspotY)))
+    }
+
+    /// Tell the cursor's surface which display it is on, whose scale its
+    /// client draws it for.
+    func followPointer(in compositor: WlCompositor) {
+        guard surfaceId != 0, let surface = compositor.surface(id: surfaceId) else { return }
+        let output = server.displayOutputForPoint(
+            x: server.events.cursorX, y: server.events.cursorY)
+        if output != 0 { surface.updateEnteredOutputs([output]) }
     }
 
     private func cancelPendingRead() {

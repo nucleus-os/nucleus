@@ -48,7 +48,9 @@ enum InputTargeting {
         var decision = PointerTargetingDecision(target: candidate)
         let focusedIsXwayland = candidate.origin == .xwayland
 
-        decision.shouldApplyXwaylandCursor = focusedIsXwayland && !state.pointerWasXwayland
+        // The X server may not have told its cursor yet when the pointer came.
+        decision.shouldApplyXwaylandCursor =
+            focusedIsXwayland && (!state.pointerWasXwayland || !state.cursorFromXwayland)
         decision.shouldRestoreDefaultCursor =
             !focusedIsXwayland && state.pointerWasXwayland && state.cursorFromXwayland
         decision.rememberPointerXwayland = focusedIsXwayland

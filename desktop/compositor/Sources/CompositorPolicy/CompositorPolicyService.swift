@@ -120,6 +120,10 @@ package final class CompositorPolicyService: CompositorPolicy {
         cursorTheme.applyNamed(name)
     }
 
+    package func cursorDisplaysChanged() {
+        cursorTheme.displaysChanged()
+    }
+
     package func acceptedShellAction(
         action: UInt8,
         configurationIndex: UInt32,

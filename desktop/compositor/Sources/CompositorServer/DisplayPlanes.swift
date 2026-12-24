@@ -1,25 +1,25 @@
 package import NucleusRendering
 
 extension NucleusCompositorServer {
-    /// Project the hot spot once, in output pixels. Either edge can
-    /// intersect a display even when the pointer is on its neighbor.
+    /// The cursor's hot spot lies on the pixel the pointer is in, which is the
+    /// one a press reaches. Either edge can intersect a display even when the
+    /// pointer is on its neighbor.
     package func outputCursor(on outputID: UInt64) -> OutputCursor? {
         guard let display = layout.display(id: outputID),
-            let width = Int32(exactly: cursor.width), let height = Int32(exactly: cursor.height),
-            width > 0, height > 0,
-            Int(width) * Int(height) <= cursor.pixels.count / 4
+            let picture = cursor.picture(at: display.fractionalScale),
+            let width = Int32(exactly: picture.width), let height = Int32(exactly: picture.height)
         else { return nil }
         let rect = display.logicalRect
         let scale = display.fractionalScale
-        let x = ((events.cursorX - rect.x) * scale).rounded() - Double(cursor.hotSpotX)
-        let y = ((events.cursorY - rect.y) * scale).rounded() - Double(cursor.hotSpotY)
+        let x = CursorImage.pixel(at: (events.cursorX - rect.x) * scale) - picture.hotX
+        let y = CursorImage.pixel(at: (events.cursorY - rect.y) * scale) - picture.hotY
         guard x < Double(display.pixelSize.width), y < Double(display.pixelSize.height),
             x > -Double(width), y > -Double(height), let left = Int32(exactly: x),
             let top = Int32(exactly: y)
         else { return nil }
         return OutputCursor(
-            pixels: cursor.pixels, width: width, height: height,
-            x: left, y: top, generation: cursor.generation)
+            pixels: picture.pixels, width: width, height: height,
+            x: left, y: top, generation: picture.generation)
     }
 
     /// Show the cursor as it is now on every output where it looks different:

@@ -120,7 +120,8 @@ package final class CursorImageLoader: Sendable {
                 bytes[index + 3] = 0xFF
             }
         }
-        return XCursorImage(width: 24, height: 24, hotSpotX: 1, hotSpotY: 1, pixels: Data(bytes))
+        return XCursorImage(
+            width: 24, height: 24, hotSpotX: 1, hotSpotY: 1, nominalSize: 24, pixels: Data(bytes))
     }
 }
 

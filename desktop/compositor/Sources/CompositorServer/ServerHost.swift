@@ -11,8 +11,6 @@ package enum HostCallError: Error, Equatable {
 @MainActor
 package protocol ServerHost: AnyObject {
     func displayOutputForPoint(x: Double, y: Double) -> UInt64
-    func cursorServerSetImage(imageHandle: UInt64, width: UInt32, height: UInt32)
-    func cursorServerSetHotSpot(x: Int32, y: Int32)
     func seatFocusGetSnapshot() throws(HostCallError) -> WireSeatFocusSnapshot
     func serverReset()
     func displayLayoutUpdate() throws(HostCallError)
@@ -102,17 +100,6 @@ extension NucleusCompositorServer: ServerHost {
         return 0
     }
 
-    package func cursorServerSetImage(imageHandle: UInt64, width: UInt32, height: UInt32) {
-        cursor.imageHandle = imageHandle
-        cursor.width = width
-        cursor.height = height
-    }
-
-    package func cursorServerSetHotSpot(x: Int32, y: Int32) {
-        cursor.hotSpotX = x
-        cursor.hotSpotY = y
-    }
-
     package func seatFocusGetSnapshot() throws(HostCallError) -> WireSeatFocusSnapshot {
         seatFocus.snapshot
     }
@@ -131,6 +118,7 @@ extension NucleusCompositorServer: ServerHost {
             layout.addDisplay(state, primary: primary)
             spaces.ensureDisplay(state.id)
         }
+        policy?.cursorDisplaysChanged()
     }
 
     /// Take the display with `id` out of the layout and its spaces. Windows

@@ -108,7 +108,7 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
   transfers sole ownership of XCB allocations to one delivery. The actor
   checks the exact surface identity and applies the batch before another X
   event can run. The single acknowledged delivery serializes revisions and
-  XID reuse. Cursor replies transfer dimensions and hotspot only. Clipboard
+  XID reuse. Cursor replies transfer the picture with its hotspot. Clipboard
   conversion uses a new target window per owner and a new requestor per
   transfer. Reject superseded source revisions and expired transfers before
   applying a result. Limit the offer to 64 names of at most 255 bytes each.

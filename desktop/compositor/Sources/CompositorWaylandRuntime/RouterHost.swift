@@ -167,6 +167,9 @@ extension RouterModel {
         pointerCursorSurface.bind(
             surfaceId: surface.objectId, hotspotX: hotspotX, hotspotY: hotspotY,
             client: surface.protocolResource?.clientID)
+        if let compositor = surface.compositor {
+            pointerCursorSurface.followPointer(in: compositor)
+        }
         // A client can commit the buffer before it sets the cursor.
         pointerCursorSurface.applyCommittedImage(surface)
         server.updateCursor()

@@ -214,6 +214,13 @@ import WaylandServerDispatch
         return image
     }
 
+    /// The surface's own size when it shows a buffer of `pixels`.
+    func logicalSize(ofBuffer pixels: BufferPixelSize) -> SurfaceLogicalSize {
+        resolveSurfaceLogicalSize(
+            pixels: pixels, bufferScale: bufferScale, bufferTransform: bufferTransform,
+            viewportDestination: aux.viewportDestination)
+    }
+
     private func retireCurrentBuffer() {
         current.cursorImage = nil
         currentShmSnapshot = nil
@@ -881,10 +888,7 @@ import WaylandServerDispatch
         for effect in latch.effects { effect() }
 
         let pixels = committedBufferPixelSize()
-        let logical = resolveSurfaceLogicalSize(
-            pixels: pixels, bufferScale: bufferScale,
-            bufferTransform: bufferTransform,
-            viewportDestination: aux.viewportDestination)
+        let logical = logicalSize(ofBuffer: pixels)
         let opaqueChanged: Bool
         if case .set = latch.opaque { opaqueChanged = true } else { opaqueChanged = false }
         let info = SurfaceCommit(

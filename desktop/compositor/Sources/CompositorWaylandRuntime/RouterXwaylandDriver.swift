@@ -323,13 +323,19 @@ final class RouterXwaylandDriver {
 extension RouterXwaylandDriver: XwaylandWindowDriver {
     var policy: any XwaylandPolicy { windowManager }
 
-    func updateCursor(width: UInt32, height: UInt32, hotX: Int32, hotY: Int32) {
-        let cursor = server.cursor
-        cursor.imageHandle = 0
-        cursor.width = width
-        cursor.height = height
-        cursor.hotSpotX = hotX
-        cursor.hotSpotY = hotY
+    var pointerIsOverX11Window: Bool {
+        server.windows.window(
+            bySurfaceObjectId: UInt32(truncatingIfNeeded: server.seatFocus.pointerSurfaceID))?
+            .source == .xwayland
+    }
+
+    func updateCursor(_ cursor: XCursor) {
+        // X clients are told to draw cursors at this scale (`Xcursor.size`).
+        server.cursor.setImage(
+            CursorImage(
+                pixels: cursor.pixels, width: UInt32(cursor.width), height: UInt32(cursor.height),
+                hotPixelX: UInt32(cursor.hotX), hotPixelY: UInt32(cursor.hotY),
+                scale: shellFractionalScale()))
         server.updateCursor()
     }
 

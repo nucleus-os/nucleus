@@ -184,75 +184,6 @@ package final class EventServer {
 }
 
 @MainActor
-package final class CursorServer {
-    package var imageHandle: UInt64 = 0
-    package var hotSpotX: Int32 = 0
-    package var hotSpotY: Int32 = 0
-    package var width: UInt32 = 0
-    package var height: UInt32 = 0
-
-    /// The current cursor's ARGB8888 pixels (tightly packed, `width * height * 4`
-    /// bytes, row stride `width * 4`), retained so the hardware cursor-plane path can
-    /// upload them. Empty until a cursor image is applied.
-    package private(set) var pixels: [UInt8] = []
-    /// Bumps on every image change. The cursor-plane feed re-uploads the KMS cursor BO
-    /// only when this changes, so per-frame position updates cost no re-upload.
-    package private(set) var generation: UInt64 = 0
-
-    /// The theme name of the current cursor, or nil when it is a client-provided image
-    /// (`wl_pointer.set_cursor`) or hidden. The theme path (`cursorApplyNamed`) dedupes
-    /// against this to skip redundant reloads; a client image clears it so a following
-    /// theme apply is not skipped.
-    package private(set) var themeName: String?
-
-    package init() {}
-
-    /// Replace the current cursor with a client-provided image (`set_cursor`), retaining
-    /// its pixels + hotspot and clearing the theme-name marker. `pixels` is
-    /// tightly-packed ARGB8888 (`width * height * 4`).
-    package func setImage(
-        pixels: [UInt8], width: UInt32, height: UInt32, hotSpotX: Int32, hotSpotY: Int32
-    ) {
-        self.pixels = pixels
-        self.width = width
-        self.height = height
-        self.hotSpotX = hotSpotX
-        self.hotSpotY = hotSpotY
-        self.imageHandle = 0
-        self.themeName = nil
-        generation &+= 1
-    }
-
-    /// Apply a named theme cursor's image, tagging it with `name` so a repeat apply of
-    /// the same name is a no-op for the caller to skip.
-    package func applyTheme(
-        name: String, pixels: [UInt8], width: UInt32, height: UInt32, hotSpotX: Int32,
-        hotSpotY: Int32
-    ) {
-        setImage(
-            pixels: pixels, width: width, height: height, hotSpotX: hotSpotX, hotSpotY: hotSpotY)
-        self.themeName = name
-    }
-
-    /// Hide the cursor (client passed a nil surface to `set_cursor`): an empty image the
-    /// cursor plane renders as fully transparent.
-    package func hide() {
-        setImage(pixels: [], width: 0, height: 0, hotSpotX: 0, hotSpotY: 0)
-    }
-
-    package func reset() {
-        imageHandle = 0
-        hotSpotX = 0
-        hotSpotY = 0
-        width = 0
-        height = 0
-        pixels = []
-        themeName = nil
-        generation &+= 1
-    }
-}
-
-@MainActor
 package final class SeatFocus {
     package private(set) var pointerSurfaceID: UInt64 = 0
     package private(set) var keyboardSurfaceID: UInt64 = 0
@@ -419,6 +350,8 @@ package protocol CompositorPolicy: AnyObject {
     func gestureOutputWillRemove(_ outputID: DisplayID)
     func cursorApplyDefault()
     func cursorApplyNamed(_ name: String)
+    /// A display came, left or changed its scale: draw the cursor for it.
+    func cursorDisplaysChanged()
     func acceptedShellAction(
         action: UInt8,
         configurationIndex: UInt32,

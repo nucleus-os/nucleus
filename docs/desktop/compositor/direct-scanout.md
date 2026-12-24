@@ -241,21 +241,31 @@ replacement proves the old front buffer has left the display.
 
 ## `wl_pointer.set_cursor` (adjacent)
 
-Client cursor *surfaces* feed the same cursor model: `set_cursor` binds the surface + hotspot
-(`PointerCursorSurface`), and its committed SHM buffer is read (repacked to tight ARGB) into the
-cursor model on the initial call and on every later commit (animated cursors) via a hook in
-`importCommit`; a nil surface hides the cursor. The request is honored only from the client that
-holds pointer focus carrying the matching enter serial (`WlSeat.cursorRequestAuthorized`), and the
-binding is cleared when focus leaves. dmabuf cursor surfaces (needing a GPU readback) are left on the
-previous image. The theme/shape and client-image paths share a `CursorServer.themeName` marker so
-they don't dedup against each other.
+A cursor has a size and a hot spot in points, and shows at that size on every display, as on
+macOS. `CursorServer` holds its pictures, one for each scale its source drew it for, and gives each
+display the nearest one: as drawn when it is within an eighth of the size it should have, resampled
+otherwise. The hot spot lies on the display pixel the pointer is in, the one a press reaches.
+The theme is read at 24 points for every display's scale, again when a display comes or changes its
+scale. X clients draw theirs at `Xcursor.size`, 24 × the primary display's scale.
+
+`set_cursor` binds a surface and its hot spot (`PointerCursorSurface`), both in the surface's own
+coordinates whatever its buffer's scale. Its committed buffer becomes the picture on the initial
+call and on every later commit: SHM is copied, a DMA-BUF is read back through the renderer. The
+surface enters the display the pointer is on, so its client learns the scale to draw at. A nil
+surface hides the cursor, and `wp_cursor_shape_v1` names one of the theme's. A request is honored
+only from the client that holds pointer focus and quotes the matching enter serial.
+
+A client's choice lasts while the pointer is over that client. `PointerCursorSurface.shown` records
+the cursor that shows, whoever set it, and the cursor is resolved against that on every motion and
+when a window changes under a resting pointer. Nothing a client or an interactive move left behind
+stays.
 
 ## What is tested vs. hardware-only
 
 Headless unit tests cover the pure logic: `evaluateDirectScanout`/`scanoutBlockReason` and the
 candidate→eligibility mapping (`ScanoutCandidateTests`), front and pending
 ownership across outputs (`DrmOutputTests`), attachment lifetime and fd bookkeeping
-(`DrmClientScanoutTests`), cursor geometry/packing, the cursor SHM repack (`CursorShmRepackTests`),
+(`DrmClientScanoutTests`), cursor geometry at every scale (`CursorOutputTests`), the cursor SHM repack (`CursorShmRepackTests`),
 and `set_cursor` authorization (`CursorRequestSerialTests`). On a virtual display device,
 `DrmClientScanoutTests` checks that a buffer's attachments share one framebuffer and that only a
 refusal its layout caused is remembered. The GPU lane plays the display for

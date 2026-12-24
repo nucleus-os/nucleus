@@ -30,7 +30,7 @@ struct PointerCursorSurfaceTests {
         #expect(server.cursor.generation == before)
         reads[1].completion(RenderPixelCapture(pixels: [5, 6, 7, 8], width: 1, height: 1))
         #expect(server.cursor.pixels == [5, 6, 7, 8])
-        #expect(server.cursor.hotSpotX == 2 && server.cursor.hotSpotY == 3)
+        #expect(server.cursor.image?.hotSpotX == 2 && server.cursor.image?.hotSpotY == 3)
     }
 
     /// Focus left the client before the renderer answered.

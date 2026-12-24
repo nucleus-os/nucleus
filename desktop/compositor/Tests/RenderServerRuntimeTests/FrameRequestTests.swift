@@ -492,7 +492,9 @@ private final class RequestScene {
         let scene = try RequestScene()
         let window = try scene.window(on: 1)
         scene.desktop.server.cursor.setImage(
-            pixels: [1, 2, 3, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+            CursorImage(
+                pixels: [1, 2, 3, 255], width: 1, height: 1, hotPixelX: 0,
+                hotPixelY: 0, scale: 1))
         scene.movePointer(toX: 400, y: 300)
         scene.settle()
         let shown = scene.backend.cursorCommits.count
@@ -524,7 +526,9 @@ private final class RequestScene {
     @Test func theCursorOfABlockedFrameCommitsAlone() throws {
         let scene = try RequestScene()
         scene.desktop.server.cursor.setImage(
-            pixels: [1, 2, 3, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+            CursorImage(
+                pixels: [1, 2, 3, 255], width: 1, height: 1, hotPixelX: 0,
+                hotPixelY: 0, scale: 1))
         scene.movePointer(toX: 400, y: 300)
         scene.settle()
         let shown = scene.backend.cursorCommits.count
@@ -532,7 +536,9 @@ private final class RequestScene {
         scene.changeScene()
         // The frame's request is the first the display hears of the image.
         scene.desktop.server.cursor.setImage(
-            pixels: [4, 5, 6, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+            CursorImage(
+                pixels: [4, 5, 6, 255], width: 1, height: 1, hotPixelX: 0,
+                hotPixelY: 0, scale: 1))
         scene.desktop.armFrames()
         #expect(scene.backend.cursorCommits.count == shown)
         try scene.compose()
@@ -567,7 +573,9 @@ private final class RequestScene {
         let server = scene.desktop.server
         func replaceImage(_ value: UInt8) {
             server.cursor.setImage(
-                pixels: [value, value, value, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+                CursorImage(
+                    pixels: [value, value, value, 255], width: 1, height: 1, hotPixelX: 0,
+                    hotPixelY: 0, scale: 1))
             server.updateCursor()
         }
         replaceImage(1)
@@ -610,7 +618,9 @@ private final class RequestScene {
         let scene = try RequestScene()
         let server = scene.desktop.server
         server.cursor.setImage(
-            pixels: [1, 1, 1, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+            CursorImage(
+                pixels: [1, 1, 1, 255], width: 1, height: 1, hotPixelX: 0,
+                hotPixelY: 0, scale: 1))
         scene.movePointer(toX: 400, y: 300)
         scene.settle()
         scene.backend.holdReports(on: 1)
@@ -618,7 +628,9 @@ private final class RequestScene {
         try scene.compose()
         // The output hears of this image while its frame is on its way.
         server.cursor.setImage(
-            pixels: [2, 2, 2, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+            CursorImage(
+                pixels: [2, 2, 2, 255], width: 1, height: 1, hotPixelX: 0,
+                hotPixelY: 0, scale: 1))
         server.updateCursor()
         let revoked = server.cursor.generation
         let commits = scene.backend.cursorCommits.count

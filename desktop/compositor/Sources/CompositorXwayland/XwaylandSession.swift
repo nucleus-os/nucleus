@@ -10,8 +10,10 @@ struct XSetup: Sendable {
     let clipboard: UInt32
 }
 
-struct XCursor: Sendable {
-    let width, height, hotX, hotY: UInt16
+package struct XCursor: Sendable {
+    package let width, height, hotX, hotY: UInt16
+    /// Premultiplied ARGB8888, rows packed.
+    package let pixels: [UInt8]
 
     static func read(_ conn: OpaquePointer) -> Self? {
         let cookie = unsafe xcb_xfixes_get_cursor_image_and_name(conn)
@@ -20,7 +22,15 @@ struct XCursor: Sendable {
         defer { unsafe free(reply) }
         let info = unsafe reply.pointee
         guard info.width > 0, info.height > 0 else { return nil }
-        return Self(width: info.width, height: info.height, hotX: info.xhot, hotY: info.yhot)
+        let count = Int(info.width) * Int(info.height)
+        guard
+            let image = unsafe xcb_xfixes_get_cursor_image_and_name_cursor_image(reply),
+            unsafe Int(xcb_xfixes_get_cursor_image_and_name_cursor_image_length(reply)) == count
+        else { return nil }
+        let pixels = unsafe [UInt8](UnsafeRawBufferPointer(start: image, count: count * 4))
+        return Self(
+            width: info.width, height: info.height, hotX: info.xhot, hotY: info.yhot,
+            pixels: pixels)
     }
 }
 

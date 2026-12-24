@@ -6,6 +6,8 @@ struct XCursorImage: Sendable {
     var height: UInt32
     var hotSpotX: UInt32
     var hotSpotY: UInt32
+    /// The size its theme drew it for, which its picture may exceed.
+    var nominalSize: UInt32
     var pixels: Data
 }
 
@@ -74,6 +76,7 @@ enum XCursor {
         var pixelSpan = try input.extract(objectStride: 4, objectCount: pixelCount)
         let pixels = Data(parsingRemainingBytes: &pixelSpan)
         return XCursorImage(
-            width: width, height: height, hotSpotX: hotSpotX, hotSpotY: hotSpotY, pixels: pixels)
+            width: width, height: height, hotSpotX: hotSpotX, hotSpotY: hotSpotY,
+            nominalSize: best.subtype, pixels: pixels)
     }
 }

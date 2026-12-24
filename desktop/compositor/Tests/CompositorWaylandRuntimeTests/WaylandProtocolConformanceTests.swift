@@ -2892,7 +2892,7 @@ struct WaylandProtocolConformanceTests {
         cursor.bind(surfaceId: target.objectId, hotspotX: 0, hotspotY: 1)
         #expect(cursor.reapplyCurrent(from: compositor))
         #expect(graph.server.cursor.pixels == original)
-        #expect(graph.server.cursor.hotSpotY == 1)
+        #expect(graph.server.cursor.image?.hotSpotY == 1)
         #expect(client.send(attach))
         client.pump()
         cursor.applyCommittedImage(target)

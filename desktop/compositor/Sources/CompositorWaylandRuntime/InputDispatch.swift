@@ -198,7 +198,10 @@ final class InputDispatch {
 
         let decision = server.events.dispatch(submitted, bounds: pointerBounds())
         cacheState(decision.state)
-        if decision.change.cursorMoved { server.updateCursor() }
+        if decision.change.cursorMoved {
+            model.pointerCursorSurface.followPointer(in: graph.compositor)
+            server.updateCursor()
+        }
 
         switch decision.action {
         case .route: return route(decision.event)

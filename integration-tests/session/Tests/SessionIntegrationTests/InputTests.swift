@@ -123,6 +123,138 @@ extension SessionTests {
             }
         }
 
+        /// The arrow's tip is drawn where the application under it is told
+        /// the pointer is, and the arrow keeps its size in points.
+        @Test(arguments: [1, 1.25, 1.5, 1.75, 2, 3])
+        func theArrowPointsWhereTheApplicationIsTold(scale: Double) async throws {
+            // Only vkms gives the display's own writeback of what it scanned.
+            guard TestSession.tier == .kms else { return }
+            let configuration = """
+                {"config_version": 1,
+                 "outputs": [{"name": "@CONNECTOR-1@", "scale": \(scale)}],
+                 "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                """
+            try await TestSession.run(configuration: configuration) { session in
+                let kitty = try session.launch(
+                    Kitty.executable,
+                    arguments: Kitty.arguments(
+                        title: "input-scale",
+                        options: ["default_pointer_shape=arrow", "mouse_hide_wait=0"],
+                        startAs: "fullscreen"),
+                    environment: ["WAYLAND_DEBUG": "client"])
+                let window = try await session.awaitWindow {
+                    $0.title == "input-scale" && $0.focused && $0.fullscreen && !$0.animating
+                }
+                let output = try #require(window.output)
+                var pictures: [(place: (x: Double, y: Double), capture: TestCapture)] = []
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                for step: (Int32, Int32) in [(201, 153), (322, 207), (211, 188)] {
+                    session.pointer.move(dx: step.0, dy: step.1)
+                    try await Task.sleep(for: .milliseconds(300))
+                    let place = try #require(Self.lastPointerPlace(in: kitty.log))
+                    pictures.append((place, try session.capture(output)))
+                }
+                // Each place, against the picture with the pointer elsewhere.
+                for index in 0..<2 {
+                    let (place, shown) = pictures[index]
+                    let clear = pictures[index + 1].capture
+                    let tip = (x: Int(place.x * scale), y: Int(place.y * scale))
+                    let found = try #require(
+                        Self.arrow(in: shown, not: clear, near: tip, scale: scale),
+                        "no arrow near \(tip) at \(scale)")
+                    let slack = 2 * scale
+                    #expect(
+                        abs(Double(found.minX - tip.x)) <= slack
+                            && abs(Double(found.minY - tip.y)) <= slack,
+                        "at \(scale) the arrow is \(found) and the application is told \(tip)")
+                    let height = Double(found.maxY - found.minY + 1)
+                    #expect((10 * scale...24 * scale).contains(height), "\(height) at \(scale)")
+                }
+            }
+        }
+
+        /// An X11 application's cursor shows its own picture, its tip on the
+        /// pointer.
+        @Test(
+            .enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/xterm")),
+            arguments: [1, 1.5, 2])
+        func anX11ApplicationsArrowPointsAtThePointer(scale: Double) async throws {
+            guard TestSession.tier == .kms else { return }
+            let configuration = """
+                {"config_version": 1,
+                 "outputs": [{"name": "@CONNECTOR-1@", "scale": \(scale)}],
+                 "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                """
+            try await TestSession.run(configuration: configuration) { session in
+                _ = try session.launch(
+                    "/usr/bin/xterm",
+                    arguments: [
+                        "-title", "input-x11", "-bg", "#305070", "-fg", "#305070",
+                        "-xrm", "XTerm*pointerShape: left_ptr",
+                        "-xrm", "XTerm*pointerColor: #ff0000",
+                        "-xrm", "XTerm*pointerColorBackground: #ff0000",
+                        "-e", "sleep", "600",
+                    ])
+                let window = try await session.awaitWindow {
+                    $0.title == "input-x11" && $0.focused && !$0.animating
+                }
+                let output = try #require(window.output)
+                // A device unit moves the pointer one pixel of the display.
+                let place = (
+                    x: Int(((window.frame.x + window.frame.width / 2) * scale).rounded()),
+                    y: Int(((window.frame.y + window.frame.height / 2) * scale).rounded())
+                )
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                session.pointer.move(dx: Int32(place.x), dy: Int32(place.y))
+                session.pointer.move(dx: 1, dy: 1)
+                try await Task.sleep(for: .milliseconds(500))
+                let shown = try session.capture(output)
+                session.pointer.move(dx: Int32(90 * scale), dy: 0)
+                try await Task.sleep(for: .milliseconds(300))
+                let clear = try session.capture(output)
+                let tip = (x: place.x + 1, y: place.y + 1)
+                let found = try #require(
+                    Self.arrow(in: shown, not: clear, near: tip, scale: scale),
+                    "no arrow near \(tip) at \(scale)")
+                let slack = 2 * scale
+                #expect(
+                    abs(Double(found.minX - tip.x)) <= slack
+                        && abs(Double(found.minY - tip.y)) <= slack,
+                    "at \(scale) the arrow is \(found) and the pointer at \(tip)")
+            }
+        }
+
+        /// The cursor `shown` has near `tip` and `clear` does not.
+        private static func arrow(
+            in shown: TestCapture, not clear: TestCapture, near tip: (x: Int, y: Int),
+            scale: Double
+        ) -> PixelRect? {
+            let reach = Int(32 * scale)
+            var arrow: PixelRect?
+            for y in max(0, tip.y - reach)..<min(shown.height, tip.y + reach) {
+                for x in max(0, tip.x - reach)..<min(shown.width, tip.x + reach)
+                where !shown.color(x: x, y: y).isNear(clear.color(x: x, y: y), tolerance: 48) {
+                    let old = arrow ?? PixelRect(minX: x, minY: y, maxX: x, maxY: y)
+                    arrow = PixelRect(
+                        minX: min(old.minX, x), minY: min(old.minY, y),
+                        maxX: max(old.maxX, x), maxY: max(old.maxY, y))
+                }
+            }
+            return arrow
+        }
+
+        /// Where the last pointer event in a client's protocol log lies.
+        private static func lastPointerPlace(in log: String) -> (x: Double, y: Double)? {
+            let line = log.split(separator: "\n").last {
+                $0.contains("wl_pointer") && ($0.contains(".motion(") || $0.contains(".enter("))
+            }
+            guard let line, let open = line.lastIndex(of: "("), let close = line.lastIndex(of: ")")
+            else { return nil }
+            let numbers = line[line.index(after: open)..<close].split(separator: ",").suffix(2)
+                .compactMap { Double($0.filter { !$0.isWhitespace }) }
+            return numbers.count == 2 ? (numbers[0], numbers[1]) : nil
+        }
+
         /// A kitty window titled `title`, once it is open, focused, and at rest.
         private static func openKitty(
             in session: TestSession, title: String

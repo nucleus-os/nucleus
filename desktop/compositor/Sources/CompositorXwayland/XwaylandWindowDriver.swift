@@ -7,7 +7,9 @@ package protocol XwaylandWindowDriver: AnyObject {
     func shellFractionalScale() -> Double
     func desktopBounds() -> (x: Double, y: Double, w: Double, h: Double)
     func desktopWorkarea() -> (x: Double, y: Double, w: Double, h: Double)
-    func updateCursor(width: UInt32, height: UInt32, hotX: Int32, hotY: Int32)
+    /// Whether an X client decides the cursor that shows now.
+    var pointerIsOverX11Window: Bool { get }
+    func updateCursor(_ cursor: XCursor)
     func createWindow(
         ticket: SurfaceTicket, x11WindowID: UInt64, overrideRedirect: Bool,
         x: Int32, y: Int32, w: UInt32, h: UInt32

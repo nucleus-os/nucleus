@@ -36,11 +36,8 @@ private func xwmLog(_ s: String) {
     // XFixes cursor bridge.
     var xfixesEventBase: UInt8 = 0
     var xfixesOK = false
-    var cursorW: UInt32 = 0
-    var cursorH: UInt32 = 0
-    var cursorHX: UInt16 = 0
-    var cursorHY: UInt16 = 0
-    var cursorHas = false
+    /// The cursor the X server last showed.
+    private var cursor: XCursor?
 
     /// The clipboard shared with Wayland clients, while XFixes reports the X
     /// selection's owner.
@@ -151,21 +148,16 @@ private func xwmLog(_ s: String) {
     private func fetchCursor(apply: Bool) {
         unsafe io.request({ unsafe XCursor.read($0) }) { [weak self] value in
             guard let self, let value else { return }
-            self.cursorW = UInt32(value.width)
-            self.cursorH = UInt32(value.height)
-            self.cursorHX = value.hotX
-            self.cursorHY = value.hotY
-            self.cursorHas = true
-            if apply { self.applyCurrentCursor() }
+            self.cursor = value
+            if apply, self.driver.pointerIsOverX11Window { self.applyCurrentCursor() }
         }
     }
 
-    /// Publish the cached X cursor metadata to the Swift cursor server.
+    /// Show the cursor the X server last showed.
     @discardableResult
     package func applyCurrentCursor() -> Bool {
-        guard cursorHas else { return false }
-        driver.updateCursor(
-            width: cursorW, height: cursorH, hotX: Int32(cursorHX), hotY: Int32(cursorHY))
+        guard let cursor else { return false }
+        driver.updateCursor(cursor)
         return true
     }
 

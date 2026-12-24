@@ -20,7 +20,9 @@ private final class Clocks {
     init(_ outputs: [VirtualOutputBackend.Output]) throws {
         fixture = try #require(WaylandRouterTestFixture(outputs: outputs, startNs: Self.start))
         fixture.desktop.server.cursor.setImage(
-            pixels: [1, 2, 3, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+            CursorImage(
+                pixels: [1, 2, 3, 255], width: 1, height: 1, hotPixelX: 0,
+                hotPixelY: 0, scale: 1))
         // The bring-up frame phases every output's grid.
         while fixture.presentFrame() {}
     }

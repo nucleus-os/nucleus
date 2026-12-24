@@ -12,6 +12,10 @@ package final class ServerCursorThemeService {
     private let fallback: XCursorImage
     private let io: BoundedThemeAssetIO<Key, XCursorImage>
     private var requestGeneration: UInt64 = 0
+    /// The size of the desktop's cursors, in points.
+    private static let points = 24.0
+    /// The sizes the cursor that shows was read at.
+    private var loadedSizes: [UInt32] = []
 
     package init(
         server: NucleusCompositorServer,
@@ -54,26 +58,53 @@ package final class ServerCursorThemeService {
     package func applyNamed(_ name: String) {
         let resolved = name.isEmpty ? "default" : name
         guard resolved != server.cursor.themeName else { return }
+        apply([fallback], name: resolved)
+        load(resolved)
+    }
+
+    /// Draw the theme's cursor again for the displays there are now. The one
+    /// that shows stays until its new pictures are read.
+    package func displaysChanged() {
+        guard let name = server.cursor.themeName, sizes() != loadedSizes else { return }
+        load(name)
+    }
+
+    /// Read `name` at the size each display shows it at.
+    private func load(_ name: String) {
         requestGeneration &+= 1
         let generation = requestGeneration
-        apply(fallback, name: resolved)
-        Task { [weak self] in
-            guard let self,
-                let image = await io.resolve(
-                    Key(name: resolved, size: 24)),
-                requestGeneration == generation
+        let sizes = sizes()
+        loadedSizes = sizes
+        Task { [weak self, io] in
+            var images: [XCursorImage] = []
+            for size in sizes {
+                if let image = await io.resolve(Key(name: name, size: size)) {
+                    images.append(image)
+                }
+            }
+            // Another name, or a client's cursor, may show by now.
+            guard let self, !images.isEmpty, requestGeneration == generation,
+                server.cursor.themeName == name
             else { return }
-            apply(image, name: resolved)
+            apply(images, name: name)
+            server.updateCursor()
         }
     }
 
-    private func apply(_ image: XCursorImage, name: String) {
+    private func sizes() -> [UInt32] {
+        let scales = server.layout.displays.map(\.fractionalScale)
+        return Set((scales.isEmpty ? [1] : scales).map { UInt32((Self.points * $0).rounded()) })
+            .sorted()
+    }
+
+    private func apply(_ images: [XCursorImage], name: String) {
         server.cursor.applyTheme(
             name: name,
-            pixels: [UInt8](image.pixels),
-            width: image.width,
-            height: image.height,
-            hotSpotX: Int32(bitPattern: image.hotSpotX),
-            hotSpotY: Int32(bitPattern: image.hotSpotY))
+            images: images.map {
+                CursorImage(
+                    pixels: [UInt8]($0.pixels), width: $0.width, height: $0.height,
+                    hotPixelX: $0.hotSpotX, hotPixelY: $0.hotSpotY,
+                    scale: Double($0.nominalSize) / Self.points)
+            })
     }
 }

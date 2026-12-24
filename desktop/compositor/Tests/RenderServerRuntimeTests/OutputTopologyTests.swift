@@ -332,6 +332,7 @@ private final class RecordingPolicy: CompositorPolicy {
     func cancelActiveGesture() {}
     func cursorApplyDefault() {}
     func cursorApplyNamed(_: String) {}
+    func cursorDisplaysChanged() {}
     func acceptedShellAction(action _: UInt8, configurationIndex _: UInt32, value _: UInt32) {}
     func showWindowMenu(windowID _: UInt64, x _: Double, y _: Double, capabilities _: UInt32) {}
 }

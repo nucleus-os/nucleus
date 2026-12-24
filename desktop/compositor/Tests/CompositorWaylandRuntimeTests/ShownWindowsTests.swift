@@ -220,6 +220,7 @@ import WaylandTestSupport
 
         func cursorApplyDefault() { names.append("default") }
         func cursorApplyNamed(_ name: String) { names.append(name) }
+        func cursorDisplaysChanged() {}
         func gestureOutputWillRemove(_: DisplayID) {}
         func dispatchKeybind(keycode _: UInt32, modifiers _: UInt64, pressed _: Bool)
             -> KeybindOutcome
