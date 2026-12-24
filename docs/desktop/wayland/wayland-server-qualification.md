@@ -92,9 +92,10 @@ connection's 64 rights.
 
 ## Client matrix
 
-`ClientCompatibilityTests`, `ToolkitTests` and `XwaylandTests` in the
-session lane hold these observations. The browsers', the toolkits' and
-GTK 4's hold both as Wayland and as X clients, except the drag from Chrome.
+`ClientCompatibilityTests`, `ToolkitTests`, `DesktopApplicationTests` and
+`XwaylandTests` in the session lane hold these observations. Those of the
+browsers, the toolkits, GTK 4, the editors and the file manager hold both as
+Wayland and as X clients, except the drag from Chrome.
 
 | Peer | Client | Observed | Test |
 | --- | --- | --- | --- |
@@ -112,6 +113,8 @@ GTK 4's hold both as Wayland and as X clients, except the drag from Chrome.
 | Toolkits | GTK 4, Qt Quick 6.11, Chrome 159 and Firefox 162 | A dialog opens over its window, takes a word and gives the keyboard back, twice over | `aDialogAsksForAWord` |
 | | | A page goes down and back with the wheel, follows two fingers on a touchpad, stops with them and glides after a flick. Qt Quick glides on a touchpad only as an X client | `aPageScrolls` |
 | | | An image copied in any of them pastes in every other | `anImageCopiedInOneToolkitPastesInTheOthers` |
+| Editors | VS Code 1.117 and LibreOffice Writer 26.8 with its GTK 3 interface | Each saves typed text from its File menu by key, and opens a file named in its dialog | `anEditorSavesFromItsMenuAndOpensFromADialog` |
+| File manager | Nautilus 51 | Makes a folder named in its dialog, and opens it | `aFileManagerMakesAndOpensAFolder` |
 | Shared memory | foot 1.27 | Shows its color and reads the keyboard; scrolls 20,000 lines and survives three resizes | `footDrawsThroughSharedMemoryAndReadsTheKeyboard`, `footScrollsAndResizesThroughItsSparsePools` |
 | Vulkan | vkcube 1.4.341 | Presents through its driver's swapchain at the output's refresh | `vkcubePresentsThroughAVulkanSwapchainAtItsOutputsRefresh` |
 | SDL | SDL 3.4.14 `testvulkan` | Presents at the refresh, fills the output at its own request, and is fullscreen and presenting after a minimize and restore | `anSDLProgramGoesFullscreenAndResumesAfterItIsMinimized` |
@@ -182,7 +185,6 @@ benchmark and workloads missing from the hosted run.
 | Observation | Closes when |
 | --- | --- |
 | Suspend and resume with clients running | `SeatTests` switches the virtual terminal away and back with a key window. Run the seat tier with the matrix's clients on a physical display. |
-| An Electron application | One has a test. |
 | A game through Proton or gamescope | One is chosen. SDL's own Vulkan program stands for native games. |
 | Display-wide limits other than connections engaging in a session | A workload reaches one. The fixtures reach each with reduced budgets. |
 | Layer-shell acknowledgements withheld across unmap, destruction and disconnect, and fragmented or nested commits beside a presenting client | A defect reproduces there. The runtime suite covers serial wrap, layer remap and 256 fragments a region with one client. |

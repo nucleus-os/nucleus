@@ -15,6 +15,14 @@ enum Application {
     static let fuzzel = find("fuzzel")
     static let grim = find("grim")
     static let swaylock = find("swaylock")
+    static let nautilus = find("nautilus")
+    /// VS Code itself, not the script that hands its arguments on.
+    static let code = ["/usr/share/code/code"]
+        .first { FileManager.default.isExecutableFile(atPath: $0) }
+    /// LibreOffice, where it has its GTK interface.
+    static let libreOffice =
+        ["/usr/lib/libreoffice/program/libvclplug_gtk3lo.so"]
+            .contains { FileManager.default.fileExists(atPath: $0) } ? find("soffice") : nil
     /// SDL's own Vulkan test program, which the distribution's
     /// `libsdl3-tests` installs: the windowing layer most native games use.
     static let sdlVulkan = ["/usr/libexec/installed-tests/SDL3/testvulkan"]
