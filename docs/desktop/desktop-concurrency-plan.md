@@ -221,9 +221,7 @@ the Phase 3 service budget and isolated draining fixes it. Move device open,
 pause, resume and close with the context. Keep seat authorization on its
 owner. Select one production implementation.
 
-Preserve the ordered activity and authorized interaction signals needed to
-[measure GPU demand](../graphics/rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks)
-later. Input acquisition makes no display or power decisions.
+Input acquisition makes no display or power decisions.
 
 Preserve key, modifier, button, gesture, touch, tablet, device and pointer
 frame boundaries. Never merge motion across a focus, constraint, layout,

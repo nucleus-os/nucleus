@@ -369,6 +369,6 @@ relies on that.
 
 The first copies a recording takes after the GPU sat idle cost 30 to 50 ms
 of GPU time at 4K, against 0.7 ms once it is busy: a system trace shows the
-GPU still at its idle performance state then. Qualification measures a
-recording's copies once [rendering Phase 12](../graphics/rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks)
-schedules copies against their cold cost.
+GPU still at its idle performance state then. The driver owns that state
+under the [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks),
+and nothing schedules around it.

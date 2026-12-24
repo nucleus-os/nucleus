@@ -383,6 +383,59 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         #expect(target - tick == 10_000_000 + margin)
     }
 
+    /// Frames that each take 40 ms, under changes every 5 ms, beside an output
+    /// that keeps up. The slow output holds one frame at a time, drawn for the
+    /// vblank it shows at, and what arrives meanwhile becomes one frame.
+    @Test func anOverloadedOutputQueuesNothingAndHoldsUpNoOther() throws {
+        var slow = VirtualOutputBackend.Output(id: 1, pixelWidth: 1920, pixelHeight: 1080)
+        let clocks = try Clocks([
+            slow,
+            VirtualOutputBackend.Output(
+                id: 2, pixelWidth: 2560, pixelHeight: 1440, refreshMhz: 120_000),
+        ])
+        slow.compositionCostNs = 40_000_000
+        clocks.backend.connect(slow)
+        var presented: [FrameTiming] = []
+        func load(for steps: Int) throws {
+            for _ in 0..<steps {
+                try clocks.damage(1)
+                try clocks.display(2).requestRedraw(.surfaceDamage)
+                clocks.fixture.run(untilNanoseconds: clocks.backend.nowNs + 5_000_000)
+                let clock = try clocks.display(1).clock
+                #expect(clock.submittedSerial - clock.presentedSerial <= 1)
+                if let timing = clock.lastPresented, timing.request != presented.last?.request {
+                    presented.append(timing)
+                }
+            }
+        }
+        // The clock learns that no frame fits a refresh.
+        try load(for: 80)
+        let missed = try clocks.display(1).clock.missedFrames
+        presented.removeAll()
+        try load(for: 200)
+        #expect(try clocks.display(1).clock.missedFrames == missed)
+        #expect(try clocks.display(2).clock.missedFrames == 0)
+        let flips = presented.compactMap(\.presentationNs)
+        #expect(flips.count >= 18)
+        #expect(zip(flips, flips.dropFirst()).allSatisfy { $1 - $0 == 3 * refresh60 })
+        for timing in presented {
+            #expect(timing.presentationNs == timing.targetNs)
+            #expect(timing.targetNs - timing.latchNs <= 40_000_000 + margin)
+        }
+
+        // The load ends. The frame in flight and one more show everything.
+        slow.compositionCostNs = 0
+        clocks.backend.connect(slow)
+        try clocks.damage(1)
+        let submitted = try clocks.display(1).clock.submittedSerial
+        clocks.fixture.run(untilNanoseconds: clocks.backend.nowNs + 1_000_000_000)
+        let clock = try clocks.display(1).clock
+        #expect(clock.isIdle)
+        #expect(clock.submittedSerial <= submitted + 1)
+        #expect(clock.presentedSerial == clock.submittedSerial)
+        #expect(clock.acknowledgedRevision == clocks.fixture.desktop.store.revision)
+    }
+
     @Test func aTimerComposesAtItsDeadlineWithNoOtherDemand() throws {
         let clocks = try Clocks([
             VirtualOutputBackend.Output(id: 1, pixelWidth: 1920, pixelHeight: 1080)

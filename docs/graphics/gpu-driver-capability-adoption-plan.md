@@ -196,7 +196,7 @@ and the missing conversion object. The required feature currently buys nothing
 and begins paying here.
 
 Starts after Phase 12 of the
-[rendering pipeline](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks).
+[rendering pipeline](rendering-pipeline-plan.md#phase-12--meet-deadlines).
 Any Wayland video client may submit these buffers, so it waits for no named
 application. Nvidia supplies multiplanar YCbCr DRM format modifiers from the
 610 branch.

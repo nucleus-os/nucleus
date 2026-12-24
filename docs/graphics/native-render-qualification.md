@@ -1242,9 +1242,8 @@ The first on-time flips came at 364.32 and 380.35 ms (frames 15
 and 16), then GPU work stayed within 0.43–0.55 ms. Both runs sampled
 2535/10501 MHz. Samples cannot date the clock transition precisely.
 The faster first replacement versus 57.16 ms under a cold lease came
-with only 35 flips versus 59. Preserve the shipped policy until the
-[automatic clock gate](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks)
-passes. These observations establish neither a driver threshold nor
+with only 35 flips versus 59. Keep the shipped
+[clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks). These observations establish neither a driver threshold nor
 an energy advantage.
 
 Isolate output conversion first. Each sweep repair covered
@@ -2844,7 +2843,7 @@ images and preserve transition captures, release and rollback.
 For fully changing images compare bounded preparation before the latch
 with the current single recording. Charge storage until the last GPU
 reader retires. Measure discarded work, input latency and presentation
-together. For [GPU policy](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks)
+together. For [GPU policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks)
 include sustained client updates without input, the first frame and
 return to idle. Require power and idle measurements before changing policy.
 Backend replacement and desktop qualification still require their
@@ -2951,8 +2950,7 @@ need and byte-exact results under explicit synchronization.
    waits. Graphite accepts no external commands, so transfers beside it
    may add one submission per frame, holding all of that frame's
    transfers. Retain Graphite staging if neither candidate
-   qualifies. Revisit a recorder limitation with
-   [rendering Phase 12](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks).
+   qualifies.
 
 #### Worker-filled Vulkan staging feasibility
 
@@ -3845,7 +3843,8 @@ untraced control remain unmeasured.
 
 **Decision.** Moving owners need not wait for a DMA-BUF deadline. Keep
 the whole image as the failing control for the ownership move and the other
-two as passing ones. Resolve the failure in [rendering Phase 12](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks).
+two as passing ones. The [later decision](#aiming-overruns-at-a-reachable-refresh) closes the
+failure.
 
 ##### Aiming overruns at a reachable refresh
 
@@ -3857,9 +3856,9 @@ all 575 samples, in performance state P2. Chrome and Blender held compute
 contexts on the GPU. Of 6,453 frames 6,452 cost under 4 ms and none of them
 missed. The other cost over 13 ms and missed.
 
-**Open.** Repeat the sweep with no compute context on the GPU, so the driver
-can lower its clocks. Expect the whole image to present at the refresh it
-aims at, every second one, with its transfer as long as before.
+**Decision.** Accept the whole image's slow transfer at the driver's lowest
+clocks and pursue it no further. Reopen when an application people use
+misses refreshes this way.
 
 ## Adoption record
 

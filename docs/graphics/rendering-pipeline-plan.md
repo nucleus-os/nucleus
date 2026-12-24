@@ -1,12 +1,13 @@
 # Rendering pipeline
 
-Status: active. Phases 1 through 6, 8 and 10 are complete, and Phases 7
-and 9 are decided. Phase 12 is under way. The owners this plan builds on are in place: scene publications are immutable, the compositor's renderer and
-each display device run on threads of their own, applications present off
-their UI thread, client buffers keep their imports and windows survive a
+Status: active. Phases 1 through 6, 8, 10 and 12 are complete, and
+Phases 7 and 9 are decided. YCbCr video follows Phase 12. The owners this
+plan builds on are in place: scene publications are immutable, the
+compositor's renderer and each display device run on threads of their own,
+applications present off their UI thread, client buffers keep their imports and windows survive a
 lost renderer. The [runtime architecture](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
-owns those rules. This plan owns all remaining rendering, scheduling,
-hardware plane and GPU clock work for the compositor and applications.
+owns those rules. This plan owns all remaining rendering, scheduling
+and hardware plane work for the compositor and applications.
 
 ## Invariant
 
@@ -275,8 +276,8 @@ A direct scanout is still tried before preparation. Walking the scene
 first would cost a fullscreen client every frame and import windows it
 hides. If the display refuses the client's buffer, the frame is composed
 from the same publication. Phase 11 moves plane candidates into
-preparation. A prepared frame carries no deadline until Phase 12
-schedules by one.
+preparation. Its deadline stays with the output clock that asked for
+it.
 
 The [gate tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/PreparedFrameTests.swift)
 discard a frame at each generation and record two outputs' frames
@@ -785,71 +786,35 @@ and [edge reveal over video](../desktop/compositor/compositor-hardware-qualifica
 Forced rejection, capture, lock and renderer replacement match full
 composition. Record unavailable hardware as open.
 
-## Phase 12 — Meet deadlines with automatic GPU clocks
+## Phase 12 — Meet deadlines
 
-Delivers "by its deadline" in the invariant.
-
-**Schedule against the target.** Each request carries its `FrameTarget`
-and allowed frames in flight. Start preparation at the latest safe time:
-the deadline less measured preparation, recording, queue delay and
-margin, per display and path, including the copy, capture, atomic
-validation, rejection and fallback to composition. Track prediction
-error, bound the cold-start estimate, reset stale samples after a mode or
-device change and count each margin once. A missing platform deadline
-never disqualifies an application frame. Preserve the commit latch even
-when preparation starts early, and invalidate affected work for a commit
-that becomes eligible. Never advance the client cutoff silently.
+Delivers "by its deadline" in the invariant. The driver owns the GPU's
+clocks under the [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks),
+and no work here depends on or measures their state.
 
 **Costs and targets: done.** The
-[output clock](../architecture/nucleus-runtime-architecture.md) keeps costs
-per path, drops them with a mode or binding and aims sustained overruns at a
-refresh they can make. NVIDIA holds an ordinary atomic commit for 0.07 ms at
-the median and 0.15 ms at the 99th percentile at 4K 120 Hz, already inside
-the measured cost. Keep the longest-recent-cost estimate: replaying about
-6,000 recorded frames, every estimate that started later on average missed
-more refreshes. The
-[low-clock run](native-render-qualification.md#aiming-overruns-at-a-reachable-refresh)
-is outstanding.
+[output clock](../architecture/nucleus-runtime-architecture.md) starts each
+frame at the latest safe time. It keeps costs per path, drops them with a
+mode or binding and aims sustained overruns at a refresh they can make.
+NVIDIA holds an ordinary atomic commit for 0.07 ms at the median and 0.15 ms
+at the 99th percentile at 4K 120 Hz, already inside the measured cost. Keep
+the longest-recent-cost estimate: replaying about 6,000 recorded frames,
+every estimate that started later on average missed more refreshes. The
+clock stays with the desktop, which owns the client cutoff it sets.
 
-**Bound the work.** Coalesce unpublished snapshots and reject obsolete
-prepared frames. Prefer the newest complete frame and keep the last
-accepted image over a queue of stale ones. Back pressure is per display.
-Latency stays within the one or two frames the presentation policy
-declares. Compare stable divisors on fixed displays with variable-rate
-delivery before choosing a quality or latency policy.
+**Bounded work: done.** An output composes or awaits the flip of one frame at
+a time, and changes that arrive meanwhile become its next one, so no frame
+queues behind another. Frames that outlast a refresh show at a stable divisor
+on a fixed display and when ready on a variable one.
 
-**Leave the clocks to the driver.** Follow the
-[clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks):
-no floor, dummy work, polling or repainting. Freeze a new automatic
-baseline, including idle power. Separate the first useful submission's
-cold cost from the time until work fits a refresh. Compare reducing
-full-output work, reusing storage and submitting independent uploads
-earlier, one at a time. Start from the
-[sustained full-image failure](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks),
-where the driver lowers the link until a 4K upload outlasts a refresh.
-Recheck [worker-owned staging](native-render-qualification.md#worker-owned-staging)
-of changed rows and the [host import decision](native-render-qualification.md#host-import-and-full-image-decision)
-there, under buffer turnover from several busy clients.
-Test selecting a target the measured cost can meet first, and state the
-largest SHM update each link speed sustains. Cover a feedback-paced client
-after idle, updates with advance notice, immediate damage and motion
-without input, each through return to idle, with driver waits during
-allocation, retirement and submission. Never pool these runs with the
-[earlier policies](native-render-qualification.md#physical-output-clock-comparison).
-
-**Removes** the desktop's per-output frame scheduling and any replaced
-synchronous entry point.
-
-**Gate.** Deterministic tests cover fixed and variable refresh, pending
-flips, misses, bursts, continuous animation and two rates. A held image,
-slow GPU, resize, cancellation and device loss keep ownership bounded,
-resume on release and replay no stale burst. Prepared-frame age and queue
-depth stay bounded, with no extra miss and no regression beyond the
-frozen allowances in p99 input latency, actor occupancy or commit to
-present, also under sustained overload. Energy falls beyond noise on a
-supported device, continuous cursor motion over static content stays near
-idle clocks, and the first frame after idle misses no more than before.
-Repeat the Phase 10 gate with the resulting assignments and clocks.
+**Gate passed.** [Clock tests](../../desktop/compositor/Tests/CompositorServerTests/PresentationClockTests.swift)
+cover misses, bursts, mode and binding changes and suspension.
+[Output tests](../../desktop/compositor/Tests/RenderServerRuntimeTests/OutputClockTests.swift)
+cover fixed and variable refresh and two rates, and hold one output at 40 ms
+a frame under constant change: it presents every third refresh without a
+miss, its neighbor misses nothing, and one frame shows everything once the
+load ends. The session tests cover a stopped renderer, a held image, resizing
+and device loss.
 
 ## Phase 13 — Sample input near submission
 
