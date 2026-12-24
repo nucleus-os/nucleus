@@ -705,6 +705,26 @@ qualify it. Leave it open until such a display is connected.
 
 ### Choose and commit planes
 
+**Covered fullscreen client first.** Keep the client's buffer on the primary
+plane and put what covers it on the overlay, in one atomic state:
+
+1. The renderer finds the rectangle that bounds everything drawn above the
+   client, shadows included. A large one composes the whole output.
+2. It composes that rectangle alone, the client's own pixels under the rest,
+   through the ordinary passes into an ordinary scanout buffer.
+3. The overlay shows that part of the buffer opaque, at the same place and
+   through the same conversion.
+
+The picture is then a crop of the ordinary composition, so translucency,
+blur, rounded corners and alpha modifiers need no proof of their own.
+[Hardware blending](../desktop/compositor/compositor-hardware-qualification.md#overlay-plane)
+matches none of them once an output table is set, so never show a translucent
+overlay. Redraw the rectangle when the client's pixels show in it and change,
+or its cover does. Both images come from the same client buffer and flip
+together. A capture, a lock, an animation of the client's window or a refused
+commit composes the whole output. A buffer that holds only a rectangle counts
+as damaged everywhere else.
+
 Replace the fullscreen-root shortcut with the display's ordered visible
 contributors. Start with one opaque image covering the display, then one
 primary with one overlay, then several planes with mixed GPU groups.

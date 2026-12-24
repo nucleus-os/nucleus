@@ -490,6 +490,30 @@ Still open:
 - A session whose processes are all killed at once clears nothing. The next
   Nucleus session does. Another desktop shows through what was left.
 
+#### Overlay plane
+
+On December 23 a probe on the same RTX 4090 and driver, with the display at
+4K 60 Hz and left in SDR, compared overlay pictures with the same pictures on
+the primary plane by link checksum.
+
+| Property | Result |
+| --- | --- |
+| Order | Above the primary, below the cursor. The driver exposes no `zpos` |
+| Placement | Exact at odd offsets, from 64×64 down to 1×1, no modeset |
+| Premultiplied blending | Within a ten-bit step in all 14 cases |
+| Where it blends | Before the output table: in linear light while it is set |
+| Overlay and plane color | Each plane converts with its own chain |
+| 4K FP16 overlay, also with VRR | Accepted by a test commit |
+| Past the display's edge | Accepted by a test commit |
+| Any scaling | Refused with `EINVAL` |
+| 60 flips of the overlay alone | 16.68 ms on average, none more than 17.22 ms apart |
+| 60 flips turning it on and off | 16.67 ms on average, one interval of 33.30 ms |
+
+The display returned to neutral. Hardware blending does not match the
+working space's: over grays, half-covering white differs by up to 26 of 255
+steps and half-covering black by 6. Open: 4K 120 Hz, a real full-size overlay
+under contention, and VRR cadence while an overlay appears.
+
 ### Linux qualification on 2026-12-16
 
 On the same RTX 4090, the DRM lane at `f415a334` passed 17 renderer
