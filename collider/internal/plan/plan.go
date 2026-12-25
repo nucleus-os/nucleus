@@ -247,6 +247,7 @@ type planner struct {
 	// task directories, which are the command's until it vacates them.
 	admission  sync.Mutex
 	admitted   bool
+	staged     stagedFiles
 	tasks      map[string]task.Task
 	order      []string
 	priority   map[string]int
@@ -1743,10 +1744,9 @@ func (p *planner) admit(ctx context.Context) error {
 }
 
 // vacate removes the directories the command's tasks executed in. The
-// command does so before its execution closes, while it holds the checkout,
-// and no sooner: a compiler's shared module cache names the module maps an
-// earlier compile of the command read in its task's directory, and a later
-// compile that finds one named opens it.
+// command does so before its execution closes, while it holds the checkout.
+// Until then a finished task's directory holds its staged imports, and a
+// failed one's everything.
 func (p *planner) vacate() error {
 	p.admission.Lock()
 	defer p.admission.Unlock()
@@ -2046,10 +2046,7 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 		return result, err
 	}
 	// Nothing of an earlier execution stays to be read by this one: a
-	// rejected reload executes its task a second time in one command. The
-	// directory then stays until the command's execution ends, because a
-	// compiler's shared module cache names what an earlier compile of the
-	// command read there, and a later compile opens it.
+	// rejected reload executes its task a second time in one command.
 	directory := layout.Work(p.Workspace, t.Name)
 	if err := os.RemoveAll(directory); err != nil {
 		return result, err
@@ -2137,6 +2134,9 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	p.mu.Lock()
 	p.local[t.Name] = outputs
 	p.mu.Unlock()
+	// The task succeeded whether or not its directory empties. What stays
+	// goes with the command's execution, which reports what it cannot remove.
+	_ = p.staged.reclaim(directory)
 	if stored != nil {
 		result.Timing.StoreSeconds = storing.end(ctx, nil, trace.Event{Bytes: size})
 		if p.Prove {

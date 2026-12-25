@@ -165,6 +165,10 @@ external operation. Qualify executable and test compilation separately
 from libraries. Preserve batching, primary-file mapping, test access
 and source discovery. Compare editor arguments with what actually builds.
 
+Leave the ABI descriptor out of each library's module archive with the
+first row, which rekeys every framework. Every consumer extracts it and
+none reads it. The public ABI baselines come from their own extraction.
+
 | Order | Target | Additional evidence |
 | --- | --- | --- |
 | 1 | Linux native | Offline roots, release, debug, sanitizers, Tracy, C++ interop, DWARF, static runtime and cross-checkout reproduction |

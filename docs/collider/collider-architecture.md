@@ -1118,9 +1118,12 @@ therefore the task's own and the same for every execution, and the
 part of [every key](#tasks-and-keys). The
 directories belong to the command that holds the checkout. It empties
 them when it is admitted, so nothing a killed command left stays, and
-removes them when its execution ends. None goes sooner: a compiler's
-shared module cache names the module maps an earlier compile of the
-command read in its task's directory, and a later compile opens them.
+removes them when its execution ends. Once the resolution keeps a task's
+outputs, only the modules the task staged for import stay in its
+directory: a compiler's shared module cache names the module maps an
+earlier compile of the command read there, and a later compile opens
+them. A file several tasks staged from one archive is held once and linked
+at each of their paths. A failed task's directory stays whole.
 
 What a [resolution keeps](../../collider/internal/plan/work.go) until it
 closes lives apart, in `.nucleus/outputs`: the outputs it fetched, the

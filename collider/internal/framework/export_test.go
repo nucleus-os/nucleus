@@ -12,6 +12,9 @@ import (
 // Lower is the lowering, which the comparison applies to every role.
 var Lower = lower
 
+// Search stages a compile's imports.
+var Search = search
+
 // UseDriver has every library compile through the driver for the length of
 // a test, which gives a comparison the commands to lower and its reference.
 func UseDriver(t *testing.T) {

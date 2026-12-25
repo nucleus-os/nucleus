@@ -1072,7 +1072,7 @@ removed its directory as it ended, and two Mac test programs failed to
 build `Testing` from its interface: the compiler's shared module cache
 named a module map that an earlier compile had read in another task's
 directory, and it was gone when the later compile opened it. The
-directories now last until the command's execution ends.
+staged imports now last until the command's execution ends.
 
 The directory names are part of every key: `internal/layout` holds them,
 and every recipe's identity includes it. A change that moved a task's
@@ -1656,9 +1656,19 @@ preserved all 35 output digests with one 348 MiB SDK tree.
 reproduced 1,774 of 1,775 products. The reserve stopped the final
 Android CLI emulator task while extracting the system image with
 3,840 MiB free. The retained sample attributed 0.12 GiB to WASI
-work directories and 27.70 GiB to framework work directories. Inspect
-framework scratch lifetimes and the live emulator footprint before
-another single-runner trial. Keep the 5 GiB reserve.
+work directories and 27.70 GiB to framework work directories. Those
+1,565 tasks had stored 4.18 GiB of outputs. The rest was what the outputs
+were made from and each task's own copy of the modules it imported.
+
+A finished task now keeps only its staged imports, and tasks link the
+files they staged from one archive. A local replay of 62 release tasks of
+the compositor and render server reproduced every output. Its last sample
+held 61 of them in 140 MiB of work directories, against 1,575 MiB for the
+same tasks in the hosted trial, beside 369 MiB of kept outputs that the
+hosted figure includes. Removing the scratch alone left 1,002 MiB for the
+62. `.abi.json` files were 67 of the 110 MiB of imports in the largest
+task, and no import reads them. Repeat the single-runner trial and inspect the live emulator
+footprint. Keep the 5 GiB reserve.
 
 Check Linux cache entries by size as well as key. Listing the downloads
 directory in the cache manifest let tar include the Swift archive despite

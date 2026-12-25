@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -16,9 +17,9 @@ import (
 
 // Every execution of a task in a checkout runs in one directory, which
 // holds nothing of the execution before it, also while the resolution that
-// ran that one is still open. The directory stays while its command
-// executes, for a later compile to open what an earlier one read there, and
-// goes when the command's execution ends. What an open resolution keeps
+// ran that one is still open. Once the task ends only its staged imports
+// stay, for a later compile of the command to open what an earlier one read
+// there, and they go when the command's execution ends. What an open resolution keeps
 // outlives that and the next execution. Nothing a killed command left
 // stays: its task's directory, or that of a task no command executes again.
 func TestATaskExecutesInOneDirectoryOfItsCheckout(t *testing.T) {
@@ -41,8 +42,14 @@ func TestATaskExecutesInOneDirectoryOfItsCheckout(t *testing.T) {
 			if entries, err := os.ReadDir(directory); err != nil || len(entries) != 0 {
 				return nil, fmt.Errorf("the directory holds %v: %v", entries, err)
 			}
-			if err := os.WriteFile(filepath.Join(directory, "scratch"), nil, 0644); err != nil {
-				return nil, err
+			for _, name := range []string{"imports/provider/module.modulemap", "objects/provider/000-source.o", "scratch"} {
+				path := filepath.Join(directory, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(path, nil, 0644); err != nil {
+					return nil, err
+				}
 			}
 			output := filepath.Join(directory, "out")
 			return map[string]string{"out": output}, os.WriteFile(output, []byte(content), 0644)
@@ -55,8 +62,11 @@ func TestATaskExecutesInOneDirectoryOfItsCheckout(t *testing.T) {
 			return identity.Inputs{Task: "later", Consumed: map[string]string{"recipe": consumed}}, err
 		},
 		Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
-			if _, err := os.Stat(filepath.Join(work, "recipe", "scratch")); err != nil {
-				return nil, fmt.Errorf("the earlier task's directory went before the command ended: %w", err)
+			if _, err := os.Stat(filepath.Join(work, "recipe", "imports", "provider", "module.modulemap")); err != nil {
+				return nil, fmt.Errorf("the earlier task's imports went before the command ended: %w", err)
+			}
+			if entries, err := os.ReadDir(filepath.Join(work, "recipe")); err != nil || len(entries) != 1 {
+				return nil, fmt.Errorf("the earlier task's directory still holds %v: %v", entries, err)
 			}
 			if entries, err := os.ReadDir(work); err != nil || len(entries) != 2 {
 				return nil, fmt.Errorf("the checkout's task directories hold %v: %v", entries, err)
@@ -100,6 +110,76 @@ func TestATaskExecutesInOneDirectoryOfItsCheckout(t *testing.T) {
 	}
 	if got := read(second); got != "second" {
 		t.Fatalf("the second resolution reads %q", got)
+	}
+}
+
+// Tasks that staged the same file hold it once, under both paths and with
+// the size and time a compiler checks. A module built differently keeps its
+// own copy, and a copy whose first holder went is still shared.
+func TestTasksShareTheImportsTheyStaged(t *testing.T) {
+	root := t.TempDir()
+	built, rebuilt := time.Unix(1_000_000_000, 0), time.Unix(1_100_000_000, 0)
+	stage := func(task, content string, at time.Time) string {
+		t.Helper()
+		path := filepath.Join(root, task, StagedImports, "provider", "module.modulemap")
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	var staged stagedFiles
+	finish := func(task string) {
+		t.Helper()
+		if err := staged.reclaim(filepath.Join(root, task)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	same := func(a, b string) bool {
+		t.Helper()
+		first, err := os.Stat(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := os.Stat(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return os.SameFile(first, second)
+	}
+	first, second, other := stage("first", "one", built), stage("second", "one", built), stage("other", "two", rebuilt)
+	for _, task := range []string{"first", "second", "other"} {
+		finish(task)
+	}
+	if !same(first, second) || same(first, other) {
+		t.Fatalf("shared with the same build %v, with another %v", same(first, second), same(first, other))
+	}
+	if data, err := os.ReadFile(other); err != nil || string(data) != "two" {
+		t.Fatalf("the other build's file holds %q: %v", data, err)
+	}
+	if info, err := os.Stat(second); err != nil || !info.ModTime().Equal(built) {
+		t.Fatalf("the shared file's time is not its own: %v", err)
+	}
+	if entries, err := os.ReadDir(filepath.Dir(second)); err != nil || len(entries) != 1 {
+		t.Fatalf("sharing left %v: %v", entries, err)
+	}
+	if err := os.RemoveAll(filepath.Join(root, "first")); err != nil {
+		t.Fatal(err)
+	}
+	third := stage("third", "one", built)
+	finish("third")
+	fourth := stage("fourth", "one", built)
+	finish("fourth")
+	if !same(third, fourth) {
+		t.Fatal("no copy replaced the one that went")
+	}
+	if data, err := os.ReadFile(second); err != nil || string(data) != "one" {
+		t.Fatalf("a shared file went with its first holder: %q, %v", data, err)
 	}
 }
 
