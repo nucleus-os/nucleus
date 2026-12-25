@@ -1846,6 +1846,41 @@ warning recurred on the first switch and the noncontiguous allocation
 warning on both. Niri returned at the original mode without a flip
 timeout both times.
 
+##### Console interrupt baseline
+
+On December 25 2026 candidate thirteen drove the Dell S2725QC from
+the RTX 4090 kernel framebuffer over HDMI FRL, CRTC 200, API head 0,
+hardware head 3. Linux 7.3.0-15-generic booted to multi-user mode
+without GDM. The [console control](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/357ab1d/nucleus#console-only-idle-control)
+kept the existing 3840×2160 mode, 594 MHz pixel clock and 4400×2250
+totals (nominal 60 Hz). NVKMS reported Gaming. The capture did not
+establish actual VRR behavior. Clock policy remained automatic, with
+no renderer, clock sampling or RM count query in the fixture.
+
+| Window | Duration | RTX 4090 MSI interrupts | DRM callbacks |
+| --- | ---: | ---: | ---: |
+| Before notification | 5.000 s | 0 | 0 |
+| Callback service | 2.000 s | 122 | 122 |
+| After shutoff | 10.000 s | 0 | 0 |
+
+The first sequence request enabled raster notifications. At shutoff
+all three callback lists were empty and both configuration bits clear.
+The quiet window started 1.967 seconds later. Neither idle window
+contained a display event on this GPU. The second request restored
+callback delivery on the same head. Scanout can continue without
+periodic host interrupts on this configuration. This says nothing
+about board power or continuity of an autonomous counter.
+
+The two event stamps were 17.018054007 seconds apart, about 1,021.08
+nominal periods. Delivered sequences advanced from 2,242 to 3,268
+(1,026). The second relative +1 request targeted 2,549, consistent
+with 306 increments before the request and 720 more by delivery.
+The active window alone had 122 callbacks in 2.000158 seconds.
+Keep that discrepancy separate from the idle gap. Capture individual
+raster timer deltas, DRM timing constants, count changes and actual
+VRR state before attributing the difference to a specific mechanism.
+Use an independent retrace reference to qualify any count.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
