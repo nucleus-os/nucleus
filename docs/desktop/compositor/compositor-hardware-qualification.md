@@ -250,7 +250,10 @@ DRM callbacks and 155 count updates. This checks the recording path
 only. The [isolated console measurement](../../graphics/native-render-qualification.md#console-interrupt-baseline)
 recorded zero GPU interrupts before and after callback service at
 nominal 4K 60 Hz. Keep that result separate from the subscribed 120 Hz
-desktop. A matched-mode comparison and independent retrace count remain open.
+desktop. The [paired 119.8798 Hz console run](../../graphics/native-render-qualification.md#silent-raster-writes-and-resume-accounting)
+showed timestamp progress with zero GPU interrupts in the quiet window.
+Both passes gained extra DRM counts relative to fixed-mode GPU timing
+across idle. An independent retrace count remains open.
 
 Run the [paired console comparison](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/9bee33d/nucleus#candidate-fourteen-silent-raster-qualification)
 at the same mode on the same head. Require a quiet baseline before

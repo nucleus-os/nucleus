@@ -1881,6 +1881,39 @@ raster timer deltas, DRM timing constants, count changes and actual
 VRR state before attributing the difference to a specific mechanism.
 Use an independent retrace reference to qualify any count.
 
+##### Silent raster writes and resume accounting
+
+On December 25 2026 [candidate fourteen](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/9bee33d/nucleus#candidate-fourteen-silent-raster-qualification)
+repeated the isolated console setup above in two passes on the same
+framebuffer, with automatic clocks and no desktop or renderer. A 120 Hz
+request selected 3840×2160 at 119.8798 Hz (1186.81 MHz, 4400×2250).
+All 1,292 raster samples reported device VRR enabled and head VRR
+inactive. The desktop subsequently used a different 1188 MHz mode.
+
+| Pass | GPU MSI before (5 s) | Active (2 s) | Quiet (6 s) | Tail (4 s) | GPU periods across callback gap | DRM increment on resume |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Normal shutoff | 0 | 238 | 0 | 0 | 1,400 | 1,402 |
+| Continuous WRITE | 0 | 239 | 0 | 1 | 1,410 | 1,411 |
+
+The first WRITE sample matched the last active raster timestamp.
+The timed read advanced 9.209223328 s (1,104 periods) over 9.210476301 s
+of raw host time. Both reads were stable. The tail included the timed
+read and disable. The single MSI there has no established cause.
+This demonstrates timestamp progress with a quiet interior window.
+It leaves continuous per-frame updates, board power and an independent
+retrace count unverified.
+
+The 636 and 628 consecutive active GPU intervals before shutoff measured
+8,341,664 or 8,341,696 ns. Across the gap GPU timestamps advanced
+11.678362912 and 11.761779808 s. Dividing by the observed active period
+gives the estimates above. The monotonic minus raw host clock offset
+grew by 16.929 and 6.827 ms. The offered monotonic deltas spanned
+1,401.979 and 1,410.767 DRM periods. For every callback the stored time
+matched the offered time and the count increment matched the rounded
+monotonic delta divided by 8,341,689 ns. This explains the discrepancy
+without attributing it to WRITE. Keep the event timestamp monotonic
+and qualify sequence continuity separately against a hardware reference.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
