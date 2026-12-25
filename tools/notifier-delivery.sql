@@ -165,6 +165,44 @@ SELECT *, cast(round(gpu_ns/period_ns) AS INT) AS nominal_periods,
        gpu_ns-round(gpu_ns/period_ns)*period_ns AS residual_ns
 FROM periods WHERE gpu_ns IS NOT NULL;
 
+-- Phase 12 is emitted after DRM returns. Pair only with the immediately
+-- preceding slot on the same task and the matching core event. Retain
+-- incomplete and unhandled probes for coverage. Single active pipe zero.
+CREATE PERFETTO TABLE nucleus_drm_accounting AS
+WITH stream AS (
+  SELECT *, lag(id) OVER (PARTITION BY utid ORDER BY ts,id) AS previous_id
+  FROM nucleus_display_raw WHERE phase IN (11,12)
+), observations AS (
+  SELECT s.id,s.ts,s.gpu,s.head,s.crtc,s.drm_pipe,s.result AS handled,
+         s.drm_frame_ns,s.drm_line_ns,s.drm_counter_mask,s.drm_counter_hook,
+         s.drm_inmodeset,s.drm_offered_ns,s.drm_stored_ns,s.drm_before,s.drm_after,
+         s.drm_after-s.drm_before AS count_delta,
+         t.id AS tick_id,t.tick_sequence,t.tick_ns,i.gpu_ns,i.nominal_periods,
+         i.sequence_delta,i.residual_ns
+  FROM stream s
+  LEFT JOIN nucleus_raster_ticks t ON t.id=s.previous_id AND t.gpu=s.gpu
+    AND t.head=s.head AND t.active_raw_ns=s.active_raw_ns
+    AND s.drm_pipe=0 AND t.ts+t.delay<=s.ts
+  LEFT JOIN nucleus_raster_intervals i ON i.id=t.id
+  WHERE s.phase=12
+)
+SELECT *, CASE
+  WHEN handled=0 THEN 'unhandled'
+  WHEN tick_id IS NULL OR handled IS NULL OR drm_after IS NULL OR drm_before IS NULL
+    OR drm_offered_ns IS NULL OR drm_stored_ns IS NULL OR drm_inmodeset IS NULL
+    OR drm_frame_ns IS NULL OR drm_line_ns IS NULL OR drm_counter_mask IS NULL
+    OR drm_counter_hook IS NULL THEN 'incomplete'
+  WHEN (drm_after & 4294967295)!=tick_sequence OR drm_stored_ns!=tick_ns
+    OR count_delta<0 THEN 'inconsistent'
+  WHEN drm_inmodeset!=0 THEN 'modeset'
+  WHEN drm_counter_mask!=0 THEN 'counter_configured'
+  WHEN drm_offered_ns=0 THEN 'no_timestamp'
+  WHEN drm_offered_ns!=drm_stored_ns THEN 'timestamp_not_stored'
+  WHEN drm_frame_ns=0 THEN 'no_frame_duration'
+  ELSE 'duration_available'
+END AS evidence
+FROM observations;
+
 -- Diagnostic replay for pre-rate captures only. Estimate the
 -- raw clock rate from the last two observed RM samples only. Subtract the
 -- epoch-sized integers before using floating point. Preserve cold starts.

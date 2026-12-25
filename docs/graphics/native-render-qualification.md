@@ -1387,6 +1387,49 @@ retrace identity before converting and counting a repeated observation.
 Test missed intervals separately. Suppressing duplicates alone cannot
 recover gaps or validate the first active image.
 
+##### DRM vblank accounting probe
+
+[Candidate nine](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/5d52232/nucleus#drm-vblank-accounting-probe)
+observes the DRM callback without enabling another interrupt source.
+The candidate eight module imports the legacy modeset state update
+but neither timestamping constants helper. Check the live values
+before attributing the one-count increments to initialization.
+The [DRM update](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/drm_vblank.c#L329-L381)
+uses a counter mask, a timestamp with frame duration or an interrupt
+increment. The [standard commit path](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/drm_atomic_helper.c#L1577-L1578)
+updates legacy state and calculates timing constants separately.
+
+Run the resize and marker fixtures with system tracing on a single
+fixed progressive output. After loading the delivery analysis, compare
+phase 12 coverage against raster pairs and DRM events. Earlier captures
+have no phase 12 evidence. Report missing or inconsistent observations
+before interpreting matched callbacks.
+
+```sql
+SELECT evidence, drm_frame_ns, drm_line_ns, drm_counter_mask, drm_counter_hook,
+       count_delta, count(*) AS callbacks, sum(gpu_ns=0) AS repeats,
+       sum(nominal_periods>1) AS gaps, sum(nominal_periods IS NULL) AS unclassified
+FROM nucleus_drm_accounting
+GROUP BY 1,2,3,4,5,6;
+```
+
+The pre-call snapshot records the offered monotonic timestamp and the
+core's timing inputs. The post-call snapshot records the return value,
+count and stored time. Compare the low 32 bits of the stored count with
+the core trace sequence. The full count delta brackets the call and
+can include concurrent updates. Exclude modesets, mixed heads and
+transitions across callback registration. Check whether zero frame
+duration coincides with a valid stored timestamp, no counter and a
+unit delta on both repeats and gaps. If duration is present, investigate
+timestamp acceptance and lifecycle before changing initialization.
+Do not use nominal period rounding to qualify VRR or clock resets.
+
+On the local frame-pointer kernel the NVKMS build uses
+`-fomit-frame-pointer`. Candidate nine emits an additional objtool
+warning for `GetVblankTimestamp`, now compiled separately from
+`RgVBlankDeferredWork`. Treat sampled stacks crossing this code as
+potentially incomplete. Verify event coverage independently.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
