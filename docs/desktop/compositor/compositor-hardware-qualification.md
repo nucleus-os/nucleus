@@ -640,6 +640,24 @@ disable, cleanup while disabled, first reattach and gamma rewrite.
 Check whether [plane disable](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L1792-L1812)
 skips the invalidation needed before a cached surface is reused.
 
+The [second DRM candidate](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/089c289)
+addresses a specific stale-cache path. Detached property edits skip the
+layer update. [State duplication](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L2351-L2376)
+keeps the derived surfaces while clearing the transaction's change flags.
+Reattachment now rebuilds the input and tone-mapping tables from the
+current properties or explicitly disables them. Continuous bindings can
+retain unchanged tables. The focused decision tests and signed replacement
+rehearsal passed. The visual result remains open.
+
+Verify the new build ID and repeat the same fixed-rate resize fixture.
+Record the first return to the receiving desktop before adjusting gamma.
+Check the kernel log for `reattach check discarded stale ILUT` on the
+receiving plane. This records an atomic check, which can be test-only.
+Require a successful commit and correct appearance. Also check a retained
+non-neutral table, a changed table while detached and a move between
+controllers. A normal return without a diagnostic cannot establish which
+path caused the previous failure.
+
 Still open:
 
 - A switch to another session that something else starts, such as
