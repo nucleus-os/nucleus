@@ -28,10 +28,12 @@ const File = "trace.jsonl"
 
 // The kinds of event.
 const (
-	KindRun      = "run"
-	KindBegin    = "begin"
-	KindEnd      = "end"
-	KindReady    = "ready"
+	KindRun   = "run"
+	KindBegin = "begin"
+	KindEnd   = "end"
+	KindReady = "ready"
+	// KindOffer is when a task's early outputs became usable.
+	KindOffer    = "offer"
 	KindTask     = "task"
 	KindPressure = "pressure"
 	KindFinish   = "finish"
@@ -71,6 +73,9 @@ const (
 	// checkout's pins, acquiring what the account has not kept. Its task is
 	// the tree's name.
 	SpanAssemble = "assemble"
+	// SpanConfirm waits, before keeping anything, for the tasks whose early
+	// outputs the task started on to end.
+	SpanConfirm = "confirm"
 	// SpanStore digests the outputs and admits them to the account cache.
 	SpanStore = "store"
 	// SpanUpload stages content by digest. SpanCommitWait waits for
@@ -157,11 +162,13 @@ type Task struct {
 	Target        string `json:"target,omitempty"`
 	State         string `json:"state"`
 	// Miss is why the store had no product, and Cause why nothing was reused.
-	Miss    string            `json:"miss,omitempty"`
-	Cause   string            `json:"cause,omitempty"`
-	Local   bool              `json:"local,omitempty"`
-	Awaited bool              `json:"awaited,omitempty"`
-	Needs   []string          `json:"needs,omitempty"`
+	Miss    string   `json:"miss,omitempty"`
+	Cause   string   `json:"cause,omitempty"`
+	Local   bool     `json:"local,omitempty"`
+	Awaited bool     `json:"awaited,omitempty"`
+	Needs   []string `json:"needs,omitempty"`
+	// Early are the needs whose early outputs alone the task waited for.
+	Early   []string          `json:"early,omitempty"`
 	Reads   []Read            `json:"reads,omitempty"`
 	Outputs map[string]string `json:"outputs,omitempty"`
 	Error   string            `json:"error,omitempty"`

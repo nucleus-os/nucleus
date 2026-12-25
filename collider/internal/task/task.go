@@ -41,6 +41,13 @@ type Task struct {
 	// module import closure is the task's recipe identity.
 	Recipe  string
 	Outputs []string
+	// Early lists the outputs the run may hand on through Env.Offer before
+	// it ends, all of them together. Reads names, for a need, the only
+	// outputs the task reads of it: when those are all early, the task starts
+	// once they are handed on, and what it makes is kept only once the need
+	// has ended well. Both are scheduling, not identity, so they enter no key.
+	Early []string
+	Reads map[string][]string
 	// Tools are the role declarations the task reads: Linux package names,
 	// "swift" for the role's Swift toolchain, or "xcode". They enter the key
 	// and are checked on the host before a miss executes.
@@ -132,6 +139,9 @@ type Env struct {
 	// the action's own choosing, so where the host keeps it reaches no
 	// output.
 	Environment func(ctx context.Context, tree string) (string, error)
+	// Offer hands on the task's early outputs, each the path of a finished
+	// file that nothing writes again. The run must return the same bytes.
+	Offer func(outputs map[string]string) error
 	// Execute runs actions as one recorded run.
 	Execute func(ctx context.Context, actions []Action) error
 	// Test narrows what test tasks run. Only test tasks read it, so it

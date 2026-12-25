@@ -3,6 +3,7 @@ package framework
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,8 +20,9 @@ import (
 // search paths, SDK and feature settings. emit-imported-modules reports
 // explicit active imports, including scoped and attributed forms. Unlike a
 // loaded-module trace it excludes implicit and overlay imports. The
-// frontends of both start in the driver's place.
-func (c compilation) swiftActions(ctx context.Context, env *task.Env, cmd process.Command, args, files []string, work string) error {
+// frontends of both start in the driver's place. Where one of them writes
+// the module apart from the object, emitted runs once that one has ended.
+func (c compilation) swiftActions(ctx context.Context, env *task.Env, cmd process.Command, args, files []string, work string, emitted func(context.Context, io.Writer) error) error {
 	compile := cmd
 	compile.Args = append(slices.Clone(args), files...)
 	actions := []task.Action{{Name: c.task() + ".compile", Class: task.Compile, Command: compile}}
@@ -35,6 +37,10 @@ func (c compilation) swiftActions(ctx context.Context, env *task.Env, cmd proces
 			return err
 		}
 		frontends = append(frontends, started...)
+	}
+	module := c.task() + ".module"
+	if emitted != nil && slices.ContainsFunc(frontends, func(action task.Action) bool { return action.Name == module }) {
+		frontends = append(frontends, task.Action{Name: c.task() + ".offer", After: []string{module}, Class: task.Package, Func: emitted})
 	}
 	return env.Execute(ctx, frontends)
 }

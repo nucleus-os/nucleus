@@ -253,8 +253,14 @@ type planner struct {
 	priority   map[string]int
 	testable   map[string]bool
 	interfaces []cache.Lease
-	named      map[string]bool
-	report     *execution.Report
+	// ready closes when a task's outputs are usable, and early opens when
+	// those it hands on are. following are the needs a task starts on early.
+	// resolveAll fills all three before it starts a task.
+	ready     map[string]chan struct{}
+	early     map[string]*opening
+	following map[string][]string
+	named     map[string]bool
+	report    *execution.Report
 	// handoff holds what the run's other jobs shared, with Run.
 	handoff *product.Handoff
 
@@ -265,6 +271,8 @@ type planner struct {
 	cached  map[string]product.HeldResult
 	handed  map[string]product.HandedResult
 	local   map[string]map[string]string
+	// offered holds the digests of what each task handed on early.
+	offered map[string]map[string]string
 	// fetching serializes the fetches of one task's outputs.
 	fetching map[string]*sync.Mutex
 	trees    map[string]*sync.Mutex
@@ -939,6 +947,9 @@ func newPlanner(options Options, host string, baseline role.Baseline, kept strin
 		cached:       make(map[string]product.HeldResult),
 		handed:       make(map[string]product.HandedResult),
 		local:        make(map[string]map[string]string),
+		offered:      make(map[string]map[string]string),
+		early:        make(map[string]*opening),
+		following:    make(map[string][]string),
 		fetching:     make(map[string]*sync.Mutex),
 		trees:        make(map[string]*sync.Mutex),
 		environments: make(map[string]*environmentTree),
@@ -972,9 +983,22 @@ func newPlanner(options Options, host string, baseline role.Baseline, kept strin
 // are kept in reads, when given, as what its key consumed. The environment
 // of no task serves the command itself.
 func (p *planner) environment(consumer string, reads *[]trace.Read) *task.Env {
+	// A task that may start on a producer's early outputs can read no other,
+	// whether or not the producer happens to have ended.
+	declared := func(producer, slot string) error {
+		if reads := p.tasks[consumer].Reads[producer]; len(reads) > 0 && !slices.Contains(reads, slot) {
+			return fmt.Errorf("%s reads %s of %s, which it does not declare", consumer, slot, producer)
+		}
+		return nil
+	}
 	env := &task.Env{
 		Workspace: p.Workspace, Baseline: p.baseline, Log: p.Log, Test: p.Test,
+		// Only a run that keeps its outputs hands any on.
+		Offer: func(map[string]string) error { return nil },
 		Digest: func(producer, slot string) (string, error) {
+			if err := declared(producer, slot); err != nil {
+				return "", err
+			}
 			digest, err := p.digest(producer, slot)
 			if err == nil && reads != nil {
 				p.mu.Lock()
@@ -987,6 +1011,9 @@ func (p *planner) environment(consumer string, reads *[]trace.Read) *task.Env {
 			return digest, err
 		},
 		Fetch: func(ctx context.Context, producer, slot string) (string, error) {
+			if err := declared(producer, slot); err != nil {
+				return "", err
+			}
 			return p.fetchFor(ctx, consumer, producer, slot)
 		},
 		Tree: func(ctx context.Context, producer string) (string, error) {
@@ -1073,9 +1100,15 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 	ready := make(map[string]chan struct{})
 	done := make(map[string]chan struct{})
 	var order []task.Task
+	producers := make(map[string]task.Task)
+	p.ready = ready
 	for _, t := range catalog {
 		if !selected[t.Name] {
 			continue
+		}
+		producers[t.Name] = t
+		if len(t.Early) > 0 {
+			p.early[t.Name] = &opening{opened: make(chan struct{})}
 		}
 		for _, need := range t.Needs {
 			if done[need] == nil {
@@ -1087,6 +1120,7 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 		if p.Publish && !p.awaited(t) {
 			ready[t.Name] = make(chan struct{})
 		}
+		p.pipeline(t, producers)
 		p.order = append(p.order, t.Name)
 		order = append(order, t)
 	}
@@ -1144,6 +1178,13 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 			}
 			waiting := p.begin(t.Name, trace.SpanPrerequisites, trace.Event{})
 			for _, need := range t.Needs {
+				if slices.Contains(p.following[t.Name], need) {
+					select {
+					case <-p.early[need].opened:
+					case <-inputs[need]:
+					}
+					continue
+				}
 				<-inputs[need]
 			}
 			waited := waiting.end(ctx, nil, trace.Event{})
@@ -1255,7 +1296,7 @@ func (p *planner) settle(ctx context.Context, t task.Task, waited float64) {
 	p.trace().Emit(trace.Event{Kind: trace.KindTask, Task: t.Name, Result: &trace.Task{
 		Key: settled.Key, Role: t.Role, Group: t.Group, Configuration: t.Configuration, Target: t.Target,
 		State: state, Miss: settled.Miss, Cause: settled.Cause, Local: settled.Local, Awaited: settled.Awaited,
-		Needs: t.Needs, Reads: settled.Reads, Outputs: settled.Outputs, Error: settled.Error,
+		Needs: t.Needs, Early: p.following[t.Name], Reads: settled.Reads, Outputs: settled.Outputs, Error: settled.Error,
 	}})
 	if err := results.add(settled); err != nil {
 		fmt.Fprintf(p.Log, "%s: record the result: %v\n", t.Name, err)
@@ -1322,6 +1363,10 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 	var blocked, waiting []string
 	p.mu.Lock()
 	for _, need := range t.Needs {
+		if slices.Contains(p.following[t.Name], need) && !p.hasEnded(need) {
+			// Its state is its own until it ends; confirm reads it then.
+			continue
+		}
 		switch p.results[need].State {
 		case StateFailed, StateBlocked:
 			// A task that only failed to reproduce still has its product.
@@ -1351,7 +1396,23 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 			err = t.Verify(result.Outputs, func(slot string) (string, error) {
 				return p.fetch(ctx, t.Name, slot)
 			})
+			if err == nil {
+				// A reused product is whole at once.
+				p.release(t.Name)
+			}
 		}
+	}
+	if failed := p.confirm(ctx, t); len(failed) > 0 {
+		// Whatever the task made or met of a failed task's early outputs, it
+		// is blocked, as it is when that task fails before handing any on.
+		p.mu.Lock()
+		if result == nil {
+			result = &Result{Task: t.Name, Role: t.Role}
+			p.results[t.Name] = result
+		}
+		result.State, result.Blocked = StateBlocked, failed
+		p.mu.Unlock()
+		return nil
 	}
 	if err != nil {
 		return p.fail(ctx, t, result, err)
@@ -2065,9 +2126,10 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	if err != nil {
 		return result, err
 	}
-	running, stop := context.WithCancel(ctx)
+	running, stop := p.watch(ctx, t)
 	defer stop()
 	defer context.AfterFunc(session.Context(), stop)()
+	env.Offer = p.offer(t, directory, stored)
 	p.activity.change(1, 0)
 	executing := p.begin(t.Name, trace.SpanExecute, trace.Event{Executing: p.activity.running()})
 	outputs, err := t.Run(running, env, directory)
@@ -2086,6 +2148,10 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	if !slices.Equal(declared, inputs.Outputs) {
 		return result, fmt.Errorf("produced outputs %v, declared %v", declared, inputs.Outputs)
 	}
+	// Nothing made of an early output is kept before its producer ends well.
+	if len(p.confirm(ctx, t)) > 0 {
+		return result, errUnconfirmed
+	}
 	if repeating && stored == nil {
 		published, err := p.wait(running, t, key, p.Await, false, &result.Timing)
 		if err != nil {
@@ -2096,8 +2162,14 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	}
 	storing := p.begin(t.Name, trace.SpanStore, trace.Event{})
 	var size int64
+	p.mu.Lock()
+	offered := p.offered[t.Name]
+	p.mu.Unlock()
 	for slot, path := range outputs {
 		sum, err := fileDigest(path)
+		if err == nil && offered[slot] != "" && offered[slot] != sum.String() {
+			err = fmt.Errorf("handed on %s as %s and then returned %s", slot, offered[slot], sum)
+		}
 		if err != nil {
 			storing.end(ctx, err, trace.Event{})
 			return result, err
@@ -2125,6 +2197,11 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	// can stay open past that, so what it keeps of the task lives apart.
 	for slot, path := range outputs {
 		kept := filepath.Join(p.kept, t.Name, slot)
+		if offered[slot] != "" {
+			// Kept when it was handed on, and a consumer may be reading it.
+			outputs[slot] = kept
+			continue
+		}
 		if err := take(directory, path, kept); err != nil {
 			err = fmt.Errorf("keep output %s: %w", slot, err)
 			storing.end(ctx, err, trace.Event{Bytes: size})
@@ -2189,6 +2266,10 @@ func (p *planner) log(result *Result) {
 func (p *planner) digest(task, slot string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if sum, ok := p.offered[task][slot]; ok {
+		// The producer may still be filling its result.
+		return sum, nil
+	}
 	result, ok := p.results[task]
 	if !ok {
 		return "", fmt.Errorf("%s is not resolved", task)

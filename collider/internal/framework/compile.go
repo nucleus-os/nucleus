@@ -3,7 +3,9 @@ package framework
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -213,6 +215,21 @@ func (c compilation) keyed() map[string]string {
 	return slots
 }
 
+// reads are the slots the compile loads or keys on, by the task that writes
+// them. No compile reads another's objects.
+func (c compilation) reads() map[string][]string {
+	reads := map[string][]string{}
+	for producer, slot := range c.loaded() {
+		reads[producer] = []string{slot}
+	}
+	for producer, slot := range c.keyed() {
+		if !slices.Contains(reads[producer], slot) {
+			reads[producer] = append(reads[producer], slot)
+		}
+	}
+	return reads
+}
+
 // inputs are the compile's key inputs: its description, its sources, and
 // the digests of the dependency slots it keys on.
 func (build Build) compileInputs(ctx context.Context, env *task.Env, module Module, c compilation) (identity.Inputs, error) {
@@ -258,9 +275,13 @@ func (build Build) compile(module Module) task.Task {
 	outputs := map[Kind][]string{
 		Library: {"interface", "module", "objects"}, CLibrary: {"interface", "objects"}, SystemLibrary: {"interface"},
 	}[module.Kind]
+	var early []string
+	if module.Kind == Library {
+		early = []string{"interface", "module"}
+	}
 	return build.checked(module, c, build.built(task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: c.needs(), Recipe: recipe, Outputs: outputs,
+		Needs: c.needs(), Reads: c.reads(), Recipe: recipe, Outputs: outputs, Early: early,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return build.compileInputs(ctx, env, module, c)
 		},
@@ -276,7 +297,7 @@ func (build Build) objects(module Module) task.Task {
 	c := build.compilation(module)
 	return build.checked(module, c, build.built(task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: c.needs(), Recipe: recipe, Outputs: []string{"objects"},
+		Needs: c.needs(), Reads: c.reads(), Recipe: recipe, Outputs: []string{"objects"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return build.compileInputs(ctx, env, module, c)
 		},
@@ -586,21 +607,6 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	if err := relativeSources(env.Workspace, files); err != nil {
 		return nil, err
 	}
-	if err := c.swiftActions(ctx, env, command, args, files, directory); err != nil {
-		return nil, err
-	}
-	if err := (linking{Swift: true, Testing: testing}).write(objects); err != nil {
-		return nil, err
-	}
-	// On Linux the driver also wraps the binary module into an object
-	// beside it for a debugger, which no client reads and no library links.
-	// The compiler describes a resilient module's ABI, which no client reads
-	// either: the public baselines come from an extraction of their own.
-	for _, unread := range []string{".o", ".abi.json"} {
-		if err := os.Remove(filepath.Join(modules, c.Module+unread)); err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-	}
 	if c.Package != "" || c.Bundled {
 		// A third-party or bundled module has no interface: clients
 		// compile against its binary module.
@@ -609,14 +615,42 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	result := map[string]string{
 		"interface": filepath.Join(directory, "interface.tar"),
 		"module":    filepath.Join(directory, "module.tar"),
-		"objects":   filepath.Join(directory, "objects.tar"),
 	}
-	for slot, tree := range map[string]string{"interface": interfaces, "module": modules, "objects": objects} {
-		if err := archive.Write(tree, result[slot]); err != nil {
+	written := false
+	write := func() error {
+		// The driver on Linux also wraps the binary module into an object
+		// beside it for a debugger, which no client reads and no library
+		// links. The compiler describes a resilient module's ABI, which no
+		// client reads either: the public baselines come from an extraction
+		// of their own.
+		for _, unread := range []string{".o", ".abi.json"} {
+			if err := os.Remove(filepath.Join(modules, c.Module+unread)); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+		written = true
+		return errors.Join(archive.Write(interfaces, result["interface"]), archive.Write(modules, result["module"]))
+	}
+	// Clients compile against the module while its object still compiles.
+	offer := func(context.Context, io.Writer) error {
+		if err := write(); err != nil {
+			return err
+		}
+		return env.Offer(maps.Clone(result))
+	}
+	if err := c.swiftActions(ctx, env, command, args, files, directory, offer); err != nil {
+		return nil, err
+	}
+	if !written {
+		if err := write(); err != nil {
 			return nil, err
 		}
 	}
-	return result, nil
+	if err := (linking{Swift: true, Testing: testing}).write(objects); err != nil {
+		return nil, err
+	}
+	result["objects"] = filepath.Join(directory, "objects.tar")
+	return result, archive.Write(objects, result["objects"])
 }
 
 // compileC compiles a C or C++ module's sources and publishes its headers

@@ -727,7 +727,7 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	args = append(args, "-output-file-map", mapping, "-emit-module-path", filepath.Join(directory, "objects", name+".swiftmodule"),
 		"-avoid-emit-module-source-info",
 		"-Xfrontend", "-no-serialize-debugging-options")
-	if err := c.swiftActions(ctx, env, command, args, files, directory); err != nil {
+	if err := c.swiftActions(ctx, env, command, args, files, directory, nil); err != nil {
 		return err
 	}
 	return (linking{Swift: true, Testing: testing}).write(objects)

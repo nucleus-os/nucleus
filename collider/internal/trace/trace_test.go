@@ -124,6 +124,40 @@ func TestCriticalPathFollowsTheLaterOfLocalWorkAndCommit(t *testing.T) {
 	}
 }
 
+// B compiles against the module A handed on at 1s, for 2s or 8s, while A
+// compiles until 5s. B keeps nothing before A ends, so the later of the two
+// decides the end, and the steps add up to the run either way.
+func TestCriticalPathRunsThroughAnEarlyOutput(t *testing.T) {
+	for _, finish := range []int64{3e9, 9e9} {
+		confirmed := max(finish, 5e9)
+		run := Run{Header: Header{ID: "local"}, Finished: true, End: confirmed + 1e9, Events: []Event{
+			{Kind: KindOffer, Task: "a", At: 1e9},
+			{Kind: KindEnd, Task: "a", Span: SpanExecute, At: 5e9},
+			{Kind: KindTask, Task: "a", At: 5e9, Result: &Task{Key: "a", State: "executed"}},
+			{Kind: KindEnd, Task: "b", Span: SpanPrerequisites, At: 1e9},
+			{Kind: KindEnd, Task: "b", Span: SpanExecute, Start: 1e9, At: finish},
+			{Kind: KindEnd, Task: "b", Span: SpanConfirm, Start: finish, At: confirmed},
+			{Kind: KindEnd, Task: "b", Span: SpanStore, Start: confirmed, At: confirmed + 1e9},
+			{Kind: KindTask, Task: "b", At: confirmed + 1e9, Result: &Task{Key: "b", State: "executed", Needs: []string{"a"}, Early: []string{"a"}}},
+		}}
+		got := Summarize([]Run{run})
+		var a float64
+		for _, step := range got.Critical {
+			if step.Task == "a" {
+				a += step.Seconds
+			}
+		}
+		want := 5.0
+		if finish > 5e9 {
+			want = 1
+		}
+		if got.CriticalSeconds != got.WallSeconds || a != want {
+			t.Fatalf("finish %d: wall %v critical %v, %v of it the producer's, want %v: %+v",
+				finish, got.WallSeconds, got.CriticalSeconds, a, want, got.Critical)
+		}
+	}
+}
+
 func TestRegistryTimingsSurviveTheTrace(t *testing.T) {
 	directory := t.TempDir()
 	recorder, err := Create(directory, Header{ID: "publisher"}, nil)

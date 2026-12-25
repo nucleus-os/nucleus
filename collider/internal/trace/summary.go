@@ -133,7 +133,7 @@ type Summary struct {
 // other span runs inside one of them.
 var topLevel = []string{
 	SpanPrerequisites, SpanIdentity, SpanHost, SpanRemoteLookup, SpanVerify, SpanAwait,
-	SpanLocalLookup, SpanHold, SpanExecute, SpanStore, SpanUpload, SpanCommitWait, SpanPublish, SpanShare,
+	SpanLocalLookup, SpanHold, SpanExecute, SpanConfirm, SpanStore, SpanUpload, SpanCommitWait, SpanPublish, SpanShare,
 }
 
 func seconds(nanoseconds int64) float64 { return float64(nanoseconds) / float64(time.Second) }
@@ -142,16 +142,19 @@ func seconds(nanoseconds int64) float64 { return float64(nanoseconds) / float64(
 type indexed struct {
 	run     Run
 	ready   map[string]int64
+	offered map[string]int64
 	settled map[string]Event
 	spans   map[string][]Event
 }
 
 func index(run Run) indexed {
-	result := indexed{run: run, ready: map[string]int64{}, settled: map[string]Event{}, spans: map[string][]Event{}}
+	result := indexed{run: run, ready: map[string]int64{}, offered: map[string]int64{}, settled: map[string]Event{}, spans: map[string][]Event{}}
 	for _, event := range run.Events {
 		switch {
 		case event.Kind == KindReady:
 			result.ready[event.Task] = event.At
+		case event.Kind == KindOffer:
+			result.offered[event.Task] = event.At
 		case event.Kind == KindTask && event.Result != nil:
 			result.settled[event.Task] = event
 		case event.Kind == KindEnd && event.For == "" && slices.Contains(topLevel, event.Span):
@@ -381,19 +384,25 @@ func (summary *Summary) critical(runs []indexed) {
 		// that run, through the handoff.
 		var before []Step
 		joined := false
-		// If a prerequisite finished during the commit wait, its path
-		// determined the commit. Earlier local work overlapped that path.
-		for i, span := range own {
-			if span.Span != SpanCommitWait {
+		// If a prerequisite finished during the commit wait, or while the
+		// task waited to keep what it made of early outputs, its path
+		// determined the rest. Earlier local work overlapped that path.
+		for i, span := range slices.Backward(own) {
+			needs := settled.Result.Needs
+			switch span.Span {
+			case SpanCommitWait:
+			case SpanConfirm:
+				needs = settled.Result.Early
+			default:
 				continue
 			}
-			release, released := run.lastNeed(settled.Result.Needs, false)
+			release, released := run.lastNeed(needs, nil, span.Span == SpanConfirm)
 			if released > span.Start && released <= span.At {
 				before = walk(run, release, released)
 				add("schedule", span.At-released)
 				began, own, joined = span.At, own[i+1:], true
+				break
 			}
-			break
 		}
 		for i, span := range own {
 			if span.Span != SpanAwait || span.Outcome != "" || settled.Result.Key == "" {
@@ -422,7 +431,7 @@ func (summary *Summary) critical(runs []indexed) {
 			}
 		}
 		if !joined {
-			release, released := run.lastNeed(settled.Result.Needs, !settled.Result.Awaited)
+			release, released := run.lastNeed(settled.Result.Needs, settled.Result.Early, !settled.Result.Awaited)
 			if release != "" {
 				before = walk(run, release, released)
 				add("schedule", began-released)
@@ -433,8 +442,10 @@ func (summary *Summary) critical(runs []indexed) {
 		cursor := began
 		for _, span := range own {
 			add("schedule", span.Start-cursor)
-			add(span.Span, span.At-max(span.Start, cursor))
-			cursor = max(cursor, span.At)
+			// A consumer of early outputs starts inside the producer's run.
+			ended := min(span.At, until)
+			add(span.Span, ended-max(span.Start, cursor))
+			cursor = max(cursor, ended)
 		}
 		add("schedule", until-cursor)
 		return append(before, steps...)
@@ -450,7 +461,9 @@ func (summary *Summary) critical(runs []indexed) {
 	}
 }
 
-func (run *indexed) lastNeed(needs []string, local bool) (string, int64) {
+// lastNeed is the need that was usable last, and when. Those in early were
+// usable once handed on.
+func (run *indexed) lastNeed(needs, early []string, local bool) (string, int64) {
 	var last string
 	released := int64(-1)
 	for _, need := range needs {
@@ -461,6 +474,9 @@ func (run *indexed) lastNeed(needs []string, local bool) (string, int64) {
 		at := producer.At
 		if ready, ok := run.ready[need]; ok && local {
 			at = ready
+		}
+		if offered, ok := run.offered[need]; ok && slices.Contains(early, need) {
+			at = offered
 		}
 		if at > released {
 			last, released = need, at
