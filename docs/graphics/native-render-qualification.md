@@ -1616,6 +1616,26 @@ The next callback advanced by two across stop. Independently identify
 the first or last captured raster before assigning an absolute sequence
 to every entry. Do not apply a fixed one-refresh correction.
 
+##### Raster position across idle
+
+The December 25 2026 candidate eleven raster-position fixture completed
+on the same fixed 4K 120 Hz RTX 4090 setup with the static shell.
+Automatic graphics clocks sampled 210–2805 MHz at 0–3% use.
+Perfetto skipped six perf samples and reported no data loss. All 894
+callback records matched DRM events. Niri returned without a timeout.
+
+Both frame, line and pixel queries on hardware head 3 returned
+`NV_ERR_NOT_SUPPORTED` (0x56), 9.438 seconds apart. The zero fields
+are invalid. The first query preceded a traced apply and acceptance
+without a plane arm. The second came 4.604 seconds after callback
+unregistration. No usable counter pair was produced. Revisit this
+control if the RM implementation or platform changes.
+
+All 784 compositor callbacks tracked. After re-registration DRM
+advanced by 622, matching the nominal GPU periods. This checks
+elapsed-time accounting only. The failed query supplied no independent
+retrace reference.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
