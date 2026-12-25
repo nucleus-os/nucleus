@@ -816,8 +816,38 @@ the exact active imports independently of the output comparisons.
 An external package must fail to reach the package method. Count a
 negative test only when the compiler exits with status 1 and the expected
 diagnostic. The process supervisor bounds silence and owns cancellation.
-The per-command usage log includes the supervision boundary. On Windows
-the launcher's CPU alone cannot measure contained compiler work.
+
+Compare the real frameworks from `collider/` on the host that builds them:
+
+```sh
+collider --go-tool test ./internal/framework -run TestFrontendProducts -count=1 -v -timeout 20m \
+  -frontend "framework.NucleusUI.sdk.linux-x86_64 framework.NucleusUI.release.linux-x86_64"
+```
+
+The [product comparison](../../collider/internal/framework/frontend_test.go)
+builds the named tasks and everything they import twice through the
+planner, with the driver and then with the
+[lowered frontend commands](../../collider/internal/framework/lowering_test.go).
+Each side has its own account and module cache, and runs as a reproduction:
+every output must match the other side's and the attested product. The
+lowering rejects an option it does not know. Its commands must equal the
+jobs the pinned driver prints, argument for argument, on the host that runs
+them. `-frontend-trials` repeats the pair in alternating order.
+`-frontend-control` runs the driver on both sides, which measures noise.
+`-frontend-untrusted` compares the two compilers alone, for a target the
+store holds no products of. An output of a task without a Swift compile
+that differs is reported and fails neither compiler. For native Windows
+dispatch `reproduce.yml` with `trial=windows-frontend`.
+
+| Host and target | Selection | Result on 2026-12-25 |
+| --- | --- | --- |
+| Linux | NucleusUI SDK and release with their imports | All 122 outputs agree with each other and the trusted products. Every lowered command equals the driver's job |
+| Linux to Windows | NucleusUI SDK with its imports | All outputs of the Swift tasks agree. The objects of ObjectLivenessC and SecureMemoryC carry the time of their compile, so they differ between any two builds |
+
+A command's recorded usage covers everything it ran. On Linux the
+supervisor adopts and reaps the processes a root leaves, and on Windows
+it reads the job object's account. Records made before 2026-12-25 hold
+the launcher's usage alone for a contained command.
 
 | Operation | Production inputs and outputs to preserve | Current evidence |
 | --- | --- | --- |
@@ -1551,9 +1581,9 @@ Use `trial=windows-ui` for a read-only comparison of just the two
 NucleusUI variants against their stored products. Other prerequisites
 must come from the store. In Windows reproductions, align the trace
 with `compiler-progress.jsonl` by UTC. Compare child CPU, I/O, thread
-states and output sizes across samples. The launcher's CPU time excludes
-its contained compiler. The watchdog measures command output silence.
-Neither establishes whether the compiler was making progress.
+states and output sizes across samples. The trace gives a command's CPU
+time only once it ends, and the watchdog measures its output silence.
+Neither establishes whether a running compiler is making progress.
 
 For Linux, compare `trial=linux-x86_64` against `trial=linux-pair`
 on a populated graph. The single allocation in

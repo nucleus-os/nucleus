@@ -28,7 +28,7 @@ on:
         description: Full sweep or read-only replay of one role
         type: choice
         default: all
-        options: [all, windows-x86_64, windows-ui, linux-x86_64, linux-pair, macos-arm64]
+        options: [all, windows-x86_64, windows-ui, windows-frontend, linux-x86_64, linux-pair, macos-arm64]
 
 permissions:
   contents: read
@@ -62,6 +62,8 @@ jobs:
         run: |
           matrix=$(jq -ce --arg role "$TRIAL" '
             if $role == "all" then (.sweep // [])
+            # The frontend job selects its own frameworks.
+            elif $role == "windows-frontend" then []
             elif $role == "windows-ui" then
               [.sweep[] | select(.role == "windows-x86_64")] as $jobs |
               [$jobs[].tasks | split(" ")[] |
@@ -147,6 +149,48 @@ jobs:
           name: ${{ matrix.name }}
           path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
+          retention-days: 14
+
+  # The Windows NucleusUI libraries and everything they import, compiled as
+  # production does and through direct frontends, each beside the stored
+  # product. Both sides run on one machine, one after the other.
+  frontend:
+    if: ${{ inputs.trial == 'windows-frontend' }}
+    name: windows-frontend
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-cache
+      # A container reads no file's name on some hosted work drives, so the
+      # compilers run on the system drive, as they do in a build. The catalog
+      # reads the submodules a product job checks out.
+      - name: Check out the revision on the system drive
+        shell: bash
+        run: |
+          git worktree add --quiet --detach C:/nucleus-frontend HEAD
+          git -C C:/nucleus-frontend submodule update --init -- third-party/tracy \
+            third-party/swift-java third-party/swift-java-jni-core
+      - uses: ./.github/actions/windows-role
+      - name: Compare the driver with direct frontends
+        shell: bash
+        working-directory: C:/nucleus-frontend
+        run: |
+          pwsh -NoProfile -File .github/actions/windows-role/compiler-progress.ps1 &
+          observer=$!
+          trap 'touch .nucleus/compiler-finished; wait "$observer" || true' EXIT
+          tools/collider --go-tool test ./internal/framework -run TestFrontendProducts -count=1 -v -timeout 80m \
+            -frontend 'framework.NucleusUI.sdk.windows-x86_64 framework.NucleusUI.release.windows-x86_64'
+      - name: Keep the run records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: windows-frontend
+          path: C:/nucleus-frontend/.nucleus/runs
+          if-no-files-found: error
           retention-days: 14
 
   # A fresh runner of each role that hosts a release's target holds no

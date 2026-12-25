@@ -2,9 +2,11 @@
 
 Status: active. Phase 1 has a Windows failure trace and a
 [differential library fixture](collider-build-qualification.md#swift-frontend-comparison)
-passing on native Windows and Linux and from Linux to Windows.
-Full-product comparisons and matched workload baselines remain open.
-Production builds still invoke the driver.
+passing on native Windows and Linux and from Linux to Windows. NucleusUI
+and its imports compile to the same outputs through direct frontends on
+Linux, where they also match the trusted products, and from Linux to
+Windows. The same comparison on native Windows and the matched workload
+baselines remain open. Production builds still invoke the driver.
 
 ## Invariant
 
@@ -139,6 +141,11 @@ interface check with its original policy and retain the separate
 Keep the original compile diagnostic first. Give failures stable names
 and record blocked dependents. Keep the current task completion boundary
 until Phase 4.
+
+Compile C for Windows from Linux with `-mno-incremental-linker-compatible`
+as part of this phase, as the native role does. Its objects carry the time
+of their compile today, and the change rekeys every framework, as this
+phase does.
 
 Version the recipe through declared semantic inputs. Compare equivalent
 outputs across distinct candidate and reference keys. Preserve unrelated
