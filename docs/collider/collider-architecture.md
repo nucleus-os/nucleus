@@ -740,8 +740,11 @@ object, separately emitted module, interface checks and import report are
 each an action that starts the compiler's frontend itself.
 `internal/framework` lowers the library's options to the frontends the
 pinned driver would start, in its order, and refuses an option it has not
-qualified. It never falls back to the driver.
-Every other library and every program compiles through `swiftc`.
+qualified. It never falls back to the driver. Linux's own programs and
+test suites compile this way too: a frontend for each of a suite's four
+batches or each of a program's sources, one that emits the module the
+debugger reads, and one that wraps that module into an object to link.
+Everything else compiles through `swiftc`.
 
 A public framework must load in an external consumer with only supported
 public interfaces and system modules. Check its printed imports and load

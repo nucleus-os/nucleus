@@ -5,11 +5,11 @@ the trusted products through
 [direct frontends](collider-build-qualification.md#swift-frontend-comparison)
 on native Windows and on Linux, and the Linux baselines of every edit
 class, SDK packaging and contention are recorded with the adoption
-thresholds and one exception to them. Phase 2 is complete: every native
-Windows library compiles through direct frontends.
-Phase 3 has moved every library Linux builds for itself. macOS, the
-libraries built on Linux for another platform, and every program still
-compile through the driver.
+thresholds. Phase 2 is complete: every native Windows library compiles
+through direct frontends. Phase 3 has closed its first row: Linux compiles
+its own libraries, programs and test suites this way. macOS, Windows
+programs, and everything Linux builds for another platform still compile
+through the driver.
 
 ## Invariant
 
@@ -168,9 +168,11 @@ external operation. Qualify executable and test compilation separately
 from libraries. Preserve batching, primary-file mapping, test access
 and source discovery. Compare editor arguments with what actually builds.
 
-The first row's libraries [match the driver](collider-build-qualification.md#swift-frontend-comparison)
-in every production configuration and from a checkout below `/tmp`. Its
-programs and test objects remain on the driver, and close the row.
+The first row is closed. Its libraries, programs and test suites
+[match the driver](collider-build-qualification.md#swift-frontend-comparison)
+in the release, deployed, sanitizer, debug and Tracy configurations, and
+its SDK libraries do too. Link-time optimization is a local experiment
+whose products were not compared. Compare them before it serves a product.
 
 | Order | Target | Additional evidence |
 | --- | --- | --- |

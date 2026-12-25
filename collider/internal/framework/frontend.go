@@ -1,10 +1,14 @@
 package framework
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/process"
@@ -14,9 +18,10 @@ import (
 
 // frontendRoles are the roles whose own libraries compile through the
 // compiler's frontends, each a named action of the task, with no driver
-// between them and the scheduler. On Windows the driver can stop making
-// progress once its frontends have ended. macOS, the libraries a role builds
-// for another platform, and every program compile through the driver.
+// between them and the scheduler. Linux's own programs and test suites do
+// too. On Windows the driver can stop making progress once its frontends
+// have ended. macOS, Windows programs, and everything a role builds for
+// another platform compile through the driver.
 var frontendRoles = []string{role.Linux, role.Windows}
 
 // place is where the driver puts an option among its frontend's arguments.
@@ -55,7 +60,7 @@ const (
 	places
 )
 
-// driverOptions are the options a library's compile gives the driver, with
+// driverOptions are the options a compile gives the driver, with
 // how many values each takes. One that is not here has no qualified
 // lowering, and lower rejects the command that carries it.
 var driverOptions = map[string]struct {
@@ -71,6 +76,9 @@ var driverOptions = map[string]struct {
 	"-no-emit-module-separately-wmo":      {driverOnly, 0},
 	"-emit-imported-modules":              {driverOnly, 0},
 	"-cross-module-optimization":          {driverOnly, 0},
+	"-enable-batch-mode":                  {driverOnly, 0},
+	"-driver-batch-count":                 {driverOnly, 1},
+	"-output-file-map":                    {driverOnly, 1},
 	"-emit-module-path":                   {driverOnly, 1},
 	"-emit-module-interface-path":         {driverOnly, 1},
 	"-emit-private-module-interface-path": {driverOnly, 1},
@@ -174,13 +182,16 @@ func readInvocation(args []string) (invocation, error) {
 	if len(in.sources) == 0 {
 		return in, fmt.Errorf("the command names no source")
 	}
-	if !in.has("-parse-as-library") {
-		return in, fmt.Errorf("only a library's compile has a qualified lowering")
-	}
 	return in, nil
 }
 
 func (in invocation) windows() bool { return strings.Contains(in.given["-target"], "windows") }
+
+// target is the triple the command compiles for. The driver on Linux names
+// its host's where the command names none.
+func (in invocation) target() string {
+	return cmp.Or(in.given["-target"], "x86_64-unknown-linux-gnu")
+}
 
 // resilient reports whether the library's clients survive its changes. Only
 // such a library has an ABI to describe.
@@ -205,7 +216,7 @@ func (in invocation) common(command process.Command, verification bool) []string
 		switch at {
 		case targetPlace:
 			if len(in.placed[at]) == 0 {
-				args = append(args, "-target", "x86_64-unknown-linux-gnu")
+				args = append(args, "-target", in.target())
 			}
 			args = append(args, "-disable-objc-interop")
 		case cachePlace:
@@ -251,11 +262,105 @@ func (in invocation) runtimeLibrary() []string {
 	return []string{"-autolink-library", "oldnames", "-autolink-library", "msvcrt", "-Xcc", "-D_MT", "-Xcc", "-D_DLL"}
 }
 
-// lower turns one of a library's driver actions into the frontend actions
+// output are the arguments that end a frontend which writes objects or scans
+// imports, with a path for each output.
+func (in invocation) output(paths ...string) []string {
+	var args []string
+	if in.has("-O") && !in.resilient() && !in.has("-cross-module-optimization") {
+		args = append(args, "-enable-default-cmo")
+	}
+	if in.has("-parse-as-library") {
+		args = append(args, "-parse-as-library")
+	}
+	for _, path := range paths {
+		args = append(args, "-o", path)
+	}
+	if in.has("-cross-module-optimization") {
+		args = append(args, "-cross-module-optimization")
+	}
+	return args
+}
+
+// objectMode is the frontend mode that writes an object, which is bitcode
+// under link-time optimization.
+func (in invocation) objectMode() string {
+	if in.has("-lto=llvm-thin") || in.has("-lto=llvm-full") {
+		return "-emit-bc"
+	}
+	return "-c"
+}
+
+// lowerProgram lowers the compile of a program's or a test suite's sources,
+// each into an object of its own. Batch mode shares the sources out among a
+// fixed count of frontends, in order, the first ones taking the remainder.
+// Without it each source has its own frontend. The module serves the
+// debugger alone, and links as an object that holds it.
+func (in invocation) lowerProgram(action task.Action, frontend func(string, []string, ...[]string) task.Action) ([]task.Action, error) {
+	data, err := os.ReadFile(in.given["-output-file-map"])
+	if err != nil {
+		return nil, fmt.Errorf("%s: read the outputs to write: %w", action.Name, err)
+	}
+	var written map[string]map[string]string
+	if err := json.Unmarshal(data, &written); err != nil {
+		return nil, fmt.Errorf("%s: read the outputs to write: %w", action.Name, err)
+	}
+	mode, kind := in.objectMode(), "object"
+	if mode == "-emit-bc" {
+		kind = "llvm-bc"
+	}
+	count := len(in.sources)
+	if in.has("-enable-batch-mode") {
+		batches, err := strconv.Atoi(in.given["-driver-batch-count"])
+		if err != nil || batches < 1 {
+			return nil, fmt.Errorf("%s: only a fixed count of batches has a qualified lowering", action.Name)
+		}
+		count = min(count, batches)
+	}
+	common := in.common(action.Command, false)
+	var actions []task.Action
+	for part, first := 0, 0; part < count; part++ {
+		last := first + len(in.sources)/count
+		if part < len(in.sources)%count {
+			last++
+		}
+		var inputs, objects []string
+		for i, source := range in.sources {
+			if first <= i && i < last {
+				object := written[source][kind]
+				if object == "" {
+					return nil, fmt.Errorf("%s: no %s is named for %s", action.Name, kind, source)
+				}
+				inputs, objects = append(inputs, "-primary-file"), append(objects, object)
+			}
+			inputs = append(inputs, source)
+		}
+		name := action.Name
+		if part > 0 {
+			name += "." + strconv.Itoa(part)
+		}
+		actions = append(actions, frontend(name, action.After, []string{mode}, inputs, common, in.runtimeLibrary(), in.output(objects...)))
+		first = last
+	}
+	module := in.given["-emit-module-path"]
+	stem := strings.TrimSuffix(module, filepath.Ext(module))
+	base := strings.TrimSuffix(action.Name, ".compile")
+	emitted := []string{"-emit-module-doc-path", stem + ".swiftdoc"}
+	if in.has("-parse-as-library") {
+		emitted = append(emitted, "-parse-as-library")
+	}
+	emit := frontend(base+".module", action.After,
+		[]string{"-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types"}, in.sources, common,
+		emitted, []string{"-o", module})
+	wrap := frontend(base+".modulewrap", []string{emit.Name})
+	wrap.Command.Args = []string{"-modulewrap", module, "-target", in.target(), "-o", stem + ".o"}
+	return append(actions, emit, wrap), nil
+}
+
+// lower turns one of a compile's driver actions into the frontend actions
 // that write the same products. The object's compile keeps the driver
 // action's name, which later actions wait for. The driver on Linux also
-// wraps a separately emitted module into an object, which the build discards
-// and no action here writes.
+// wraps a library's separately emitted module into an object, which the
+// build discards and no action here writes.
 func lower(action task.Action) ([]task.Action, error) {
 	in, err := readInvocation(action.Command.Args)
 	if err != nil {
@@ -268,19 +373,19 @@ func lower(action task.Action) ([]task.Action, error) {
 		lowered.Command.Args = slices.Concat(append([][]string{{"-frontend"}}, args...)...)
 		return lowered
 	}
-	output := []string{"-parse-as-library", "-o", in.given["-o"]}
-	switch {
-	case in.has("-cross-module-optimization"):
-		output = append(output, "-cross-module-optimization")
-	case in.has("-O") && !in.resilient():
-		output = append([]string{"-enable-default-cmo"}, output...)
-	}
+	output := in.output(in.given["-o"])
 	if in.has("-emit-imported-modules") {
 		return []task.Action{frontend(action.Name, action.After,
 			[]string{"-emit-imported-modules"}, in.sources, in.common(action.Command, false), in.runtimeLibrary(), output)}, nil
 	}
-	if !in.has("-c") || !in.has("-wmo") || !in.has("-emit-module-path") || !in.has("-avoid-emit-module-source-info") {
-		return nil, fmt.Errorf("%s: only a whole module compile that emits its module has a qualified lowering", action.Name)
+	if !in.has("-c") || !in.has("-emit-module-path") || !in.has("-avoid-emit-module-source-info") {
+		return nil, fmt.Errorf("%s: only a compile that emits its module has a qualified lowering", action.Name)
+	}
+	if in.has("-output-file-map") && !in.has("-wmo") {
+		return in.lowerProgram(action, frontend)
+	}
+	if !in.has("-wmo") || !in.has("-parse-as-library") {
+		return nil, fmt.Errorf("%s: only a library's whole module or a program's separate objects have a qualified lowering", action.Name)
 	}
 	module := in.given["-emit-module-path"]
 	stem := strings.TrimSuffix(module, filepath.Ext(module))
@@ -303,10 +408,7 @@ func lower(action task.Action) ([]task.Action, error) {
 	common := in.common(action.Command, true)
 	base := strings.TrimSuffix(action.Name, ".compile")
 	emitter := action.Name
-	object := []string{"-c"}
-	if in.has("-lto=llvm-thin") || in.has("-lto=llvm-full") {
-		object = []string{"-emit-bc"}
-	}
+	object := []string{in.objectMode()}
 	var actions []task.Action
 	if in.combined() {
 		actions = append(actions, frontend(action.Name, action.After,

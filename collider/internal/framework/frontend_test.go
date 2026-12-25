@@ -40,6 +40,7 @@ var (
 	frontendTrials    = flag.Int("frontend-trials", 1, "repeat the pair this many times, alternating which compiler goes first")
 	frontendControl   = flag.Bool("frontend-control", false, "run the driver on both sides, which measures the noise of a pair")
 	frontendAlone     = flag.Bool("frontend-alone", false, "build only the direct frontends' side, which the attested products judge, where the driver may not finish")
+	frontendTested    = flag.String("frontend-configuration", framework.Release.Name, "build the test configuration of this name: release, debug, or either with -tracy")
 	frontendUntrusted = flag.Bool("frontend-untrusted", false, "compare the compilers with each other alone, for a target whose products the store does not hold")
 )
 
@@ -100,6 +101,14 @@ func newComparison(t *testing.T) *comparison {
 	// Both sides start from the driver's commands, whatever a build runs.
 	framework.UseDriver(t)
 	c := &comparison{T: t, names: names, audits: true, audited: map[string]int{}}
+	for _, configuration := range []framework.Configuration{framework.Release, framework.Debug, framework.Release.Traced(), framework.Debug.Traced()} {
+		if configuration.Name == *frontendTested {
+			c.tested = configuration
+		}
+	}
+	if c.tested.Name == "" {
+		t.Fatalf("%s is no test configuration", *frontendTested)
+	}
 	// A hosted Windows job's name has its compiles admitted as a build's are.
 	c.options = plan.Options{Workspace: workspace, Reproduce: !*frontendUntrusted, Job: os.Getenv("COLLIDER_JOB")}
 	if c.options.Repository, err = product.OpenRepository("ghcr.io/nucleus-os/products", nil, nil); err != nil {
@@ -114,14 +123,15 @@ func newComparison(t *testing.T) *comparison {
 type comparison struct {
 	*testing.T
 	names   []string
+	tested  framework.Configuration
 	options plan.Options
 	// warm keeps each account's results between builds, so that a build
 	// executes only what an edit reaches.
 	warm bool
 	// audits has each lowered command checked against the driver's jobs.
 	audits bool
-	// swift are the tasks that compile a Swift library, whose compiler the
-	// sides differ in. Every other task runs one command on both.
+	// swift are the tasks that compile Swift, whose compiler the sides
+	// differ in. Every other task runs one command on both.
 	swift map[string]bool
 
 	mu sync.Mutex
@@ -181,8 +191,11 @@ func (c *comparison) account() string {
 	return account
 }
 
-// compiles reports whether t compiles a Swift library.
-func compiles(t task.Task) bool { return slices.Contains(t.Outputs, "module") }
+// compiles reports whether t compiles a Swift library, or a program's or a
+// test suite's sources.
+func compiles(t task.Task) bool {
+	return slices.Contains(t.Outputs, "module") || strings.Contains(t.Name, ".objects.")
+}
 
 // build compiles the selection once through side's compiler.
 func (c *comparison) build(side *side) {
@@ -202,7 +215,7 @@ func (c *comparison) build(side *side) {
 			}
 		}
 	}
-	tasks := catalog.Local(framework.Release, c.names)
+	tasks := catalog.Local(c.tested, c.names)
 	if side.direct {
 		for i, t := range tasks {
 			if compiles(t) {
@@ -268,6 +281,11 @@ func (c *comparison) direct(run func(context.Context, *task.Env, string) (map[st
 		direct.Execute = func(ctx context.Context, actions []task.Action) error {
 			var lowered []task.Action
 			for _, action := range actions {
+				// A program may also compile C.
+				if program := filepath.Base(action.Command.Path); strings.TrimSuffix(program, ".exe") != "swiftc" {
+					lowered = append(lowered, action)
+					continue
+				}
 				replacements, err := framework.Lower(action)
 				if err != nil {
 					return err

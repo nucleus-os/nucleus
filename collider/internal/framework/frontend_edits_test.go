@@ -28,6 +28,7 @@ type edit struct {
 const (
 	viewSource     = "frameworks/ui/Sources/NucleusUI/View.swift"
 	geometrySource = "frameworks/foundation/Sources/NucleusGeometry/Geometry.swift"
+	testSource     = "frameworks/ui/Tests/UITests/LayoutSolverTests.swift"
 	// Generated from a protocol description and committed.
 	headerSource = "bindings/wayland/Sources/WaylandClientC/alpha_modifier_v1-client-protocol.h"
 )
@@ -52,6 +53,7 @@ var edits = []edit{
 		return strings.Replace(source, "        self.x = x\n", fmt.Sprintf("        self.x = x + %d - %[1]d\n", trial), 1)
 	}},
 	{name: "public interface, NucleusGeometry", source: geometrySource, apply: appended("public func editTrial%d() -> Int { 0 }")},
+	{name: "test, UITests", source: testSource, apply: appended("private func editTrial() -> Int { %d }")},
 	{name: "generated header, WaylandClientC", source: headerSource, apply: appended("static inline int edit_trial_%d(void) { return 0; }")},
 }
 

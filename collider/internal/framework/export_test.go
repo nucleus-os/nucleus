@@ -15,7 +15,7 @@ var Lower = lower
 // Search stages a compile's imports.
 var Search = search
 
-// UseDriver has every library compile through the driver for the length of
+// UseDriver has everything compile through the driver for the length of
 // a test, which gives a comparison the commands to lower and its reference.
 func UseDriver(t *testing.T) {
 	roles := frontendRoles
@@ -23,19 +23,25 @@ func UseDriver(t *testing.T) {
 	t.Cleanup(func() { frontendRoles = roles })
 }
 
-// LowerLibrary lowers a compile of module with every flag its declaration,
-// the configuration and the role give it, without a toolchain.
-func (build Build) LowerLibrary(module Module) error {
+// LowerCompile lowers a compile of module with every flag its declaration,
+// the configuration and the role give it, without a toolchain. A program's
+// writes the outputs that mapping, a file, names for Probe.swift.
+func (build Build) LowerCompile(module Module, mapping string) error {
 	c := build.compilation(module)
-	args := []string{"-c", "-wmo", "-parse-as-library", "-module-name", c.Module, "-emit-module-path", c.Module + ".swiftmodule",
-		"-avoid-emit-module-source-info", "-module-cache-path", "cache", "-o", c.Module + ".o", "-static",
+	args := []string{"-c", "-module-name", c.Module, "-emit-module-path", c.Module + ".swiftmodule",
+		"-avoid-emit-module-source-info", "-module-cache-path", "cache",
 		"-file-compilation-dir", ".", "-load-plugin-library", "TestingMacros.dll", "-Xcc", "-Iinclude", "-I", "imports"}
+	if c.program() {
+		args = append(args, "-output-file-map", mapping, "-plugin-path", "testing", "-Xfrontend", "-no-serialize-debugging-options")
+	} else {
+		args = append(args, "-wmo", "-parse-as-library", "-o", c.Module+".o", "-static")
+	}
 	if build.Platform() == Windows {
 		args = append(args, winlayout.Layout{SDK: "sdk", Toolset: "toolset", ToolsetVersion: "1", Kit: "kit", KitVersion: "1"}.SwiftFlags()...)
 	}
 	args = append(args, c.swiftFlags("workspace", toolchain{platform: build.Platform()})...)
 	_, err := lower(task.Action{Name: c.task() + ".compile", Command: process.Command{
-		Path: filepath.Join("usr", "bin", "swiftc"), Args: append(args, c.Module+".swift"),
+		Path: filepath.Join("usr", "bin", "swiftc"), Args: append(args, "Probe.swift"),
 	}})
 	return err
 }

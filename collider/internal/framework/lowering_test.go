@@ -1,7 +1,9 @@
 package framework_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -93,6 +95,17 @@ func jobDifferences(printed string, lowered []task.Action) (started int, differe
 		if len(job) > 2 && job[1] == "-typecheck-module-from-interface" {
 			return job[1] + " " + filepath.Base(job[2])
 		}
+		if slices.Contains(job, "-primary-file") {
+			// The objects tell a program's frontends apart, and which
+			// sources each compiles.
+			label := strings.Join(job[:2], " ")
+			for i, arg := range job[:len(job)-1] {
+				if arg == "-o" {
+					label += " " + filepath.Base(job[i+1])
+				}
+			}
+			return label
+		}
 		return strings.Join(job[:min(2, len(job))], " ")
 	}
 	reduce := func(job []string, mapped bool) []string {
@@ -121,12 +134,15 @@ func jobDifferences(printed string, lowered []task.Action) (started int, differe
 			differences = append(differences, "the driver also runs "+program)
 			continue
 		}
-		if len(args) > 0 && args[0] == "-modulewrap" {
-			continue
-		}
 		label := name(args)
 		mine, found := remaining[label]
 		if !found {
+			// The build discards a library's wrapped module.
+			if len(args) > 0 && args[0] == "-modulewrap" && !slices.ContainsFunc(lowered, func(action task.Action) bool {
+				return slices.Contains(action.Command.Args, "-primary-file")
+			}) {
+				continue
+			}
 			differences = append(differences, "the driver also runs "+label)
 			continue
 		}
@@ -148,9 +164,13 @@ func jobDifferences(printed string, lowered []task.Action) (started int, differe
 	return started, differences
 }
 
-// A library that takes an option without a qualified lowering fails here, on
+// A module that takes an option without a qualified lowering fails here, on
 // any host, before a role compiles it.
-func TestEveryLibraryHasALowering(t *testing.T) {
+func TestEveryModuleHasALowering(t *testing.T) {
+	mapping := filepath.Join(t.TempDir(), "outputs.json")
+	if err := os.WriteFile(mapping, []byte(`{"Probe.swift": {"object": "Probe.o", "llvm-bc": "Probe.bc"}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
 	graph := catalog.Graph()
 	sdk := framework.Release
 	sdk.Name, sdk.DisableTesting, sdk.PrivateNames, sdk.PackageOptimization = "sdk", true, true, framework.PackageOptimization
@@ -159,30 +179,31 @@ func TestEveryLibraryHasALowering(t *testing.T) {
 	for _, built := range []struct {
 		platform       framework.Platform
 		role           string
+		kinds          []framework.Kind
 		configurations []framework.Configuration
 	}{
-		{framework.Windows, role.Windows, []framework.Configuration{sdk, framework.Release}},
-		{framework.Linux, role.Linux, append([]framework.Configuration{
+		{framework.Windows, role.Windows, []framework.Kind{framework.Library}, []framework.Configuration{sdk, framework.Release}},
+		{framework.Linux, role.Linux, []framework.Kind{framework.Library, framework.Executable, framework.TestSuite}, append([]framework.Configuration{
 			sdk, framework.Release, framework.Debug, framework.Release.Traced(),
 			framework.Deployed, framework.DeployedTests("testing"), thin, full,
 		}, framework.Sanitized...)},
 	} {
-		libraries := 0
+		found := map[framework.Kind]bool{}
 		for name := range graph.Present(built.platform) {
 			module := graph.Module(name)
-			if module.Kind != framework.Library {
+			if !slices.Contains(built.kinds, module.Kind) {
 				continue
 			}
-			libraries++
+			found[module.Kind] = true
 			for _, configuration := range built.configurations {
 				build := framework.Build{Graph: graph, Role: built.role, Configuration: configuration}
-				if err := build.LowerLibrary(module); err != nil {
+				if err := build.LowerCompile(module, mapping); err != nil {
 					t.Errorf("%s: %v", configuration.Name, err)
 				}
 			}
 		}
-		if libraries == 0 {
-			t.Errorf("the catalog declares no library for %s", built.role)
+		if len(found) != len(built.kinds) {
+			t.Errorf("the catalog declares only %v for %s, of %v", found, built.role, built.kinds)
 		}
 	}
 }
@@ -239,6 +260,80 @@ func TestLoweringRejectsWhatItDoesNotKnow(t *testing.T) {
 	} {
 		if actions, err := compile(args...); err == nil {
 			t.Errorf("%v lowers to %v", args, names(actions))
+		}
+	}
+}
+
+// A program's sources each compile into an object of their own, in frontends
+// that a batch count shares them out among.
+func TestProgramsShareTheirSourcesOut(t *testing.T) {
+	sources := []string{"A.swift", "B.swift", "C.swift", "D.swift", "E.swift", "main.swift"}
+	written := map[string]map[string]string{}
+	for _, source := range sources {
+		stem := strings.TrimSuffix(source, ".swift")
+		written[source] = map[string]string{"object": stem + ".o", "llvm-bc": stem + ".bc"}
+	}
+	encoded, err := json.Marshal(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mapping := filepath.Join(t.TempDir(), "outputs.json")
+	if err := os.WriteFile(mapping, encoded, 0644); err != nil {
+		t.Fatal(err)
+	}
+	compile := func(sources []string, args ...string) ([]task.Action, error) {
+		return framework.Lower(task.Action{Name: "framework.Probe.compile", Command: process.Command{
+			Path: filepath.Join("usr", "bin", "swiftc"),
+			Args: slices.Concat([]string{"-c", "-module-name", "Probe", "-output-file-map", mapping, "-emit-module-path", "Probe.swiftmodule",
+				"-avoid-emit-module-source-info"}, args, sources),
+		}})
+	}
+	for _, test := range []struct {
+		sources, args []string
+		want          []string
+	}{
+		{sources[:2], []string{"-O"}, []string{"A.o", "B.o"}},
+		{sources[:2], []string{"-O", "-lto=llvm-thin"}, []string{"A.bc", "B.bc"}},
+		{sources, []string{"-enable-batch-mode", "-driver-batch-count", "4"}, []string{"A.o B.o", "C.o D.o", "E.o", "main.o"}},
+		{sources[:2], []string{"-enable-batch-mode", "-driver-batch-count", "4"}, []string{"A.o", "B.o"}},
+	} {
+		actions, err := compile(test.sources, test.args...)
+		if err != nil {
+			t.Errorf("%v: %v", test.args, err)
+			continue
+		}
+		var got []string
+		for _, action := range actions[:len(actions)-2] {
+			var primaries, objects []string
+			for i, arg := range action.Command.Args {
+				switch arg {
+				case "-primary-file":
+					primaries = append(primaries, strings.TrimSuffix(action.Command.Args[i+1], ".swift"))
+				case "-o":
+					object := action.Command.Args[i+1]
+					objects = append(objects, object)
+					if stem := strings.TrimSuffix(object, filepath.Ext(object)); len(objects) > len(primaries) || primaries[len(objects)-1] != stem {
+						t.Errorf("%v writes %s for the primary sources %v", test.args, object, primaries)
+					}
+				}
+			}
+			got = append(got, strings.Join(objects, " "))
+		}
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%v writes %q, want %q", test.args, got, test.want)
+		}
+		emit, wrap := actions[len(actions)-2], actions[len(actions)-1]
+		if !slices.Equal(wrap.After, []string{emit.Name}) {
+			t.Errorf("the wrapped module waits for %v, not %s", wrap.After, emit.Name)
+		}
+	}
+	for _, test := range []struct{ sources, args []string }{
+		{[]string{"Unmapped.swift"}, nil},
+		{sources, []string{"-enable-batch-mode"}},
+		{sources, []string{"-enable-batch-mode", "-driver-batch-count", "0"}},
+	} {
+		if _, err := compile(test.sources, test.args...); err == nil {
+			t.Errorf("%v %v has a lowering", test.args, test.sources)
 		}
 	}
 }

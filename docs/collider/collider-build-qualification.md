@@ -869,13 +869,17 @@ whole.
 | Linux | NucleusUI SDK and release with their imports | All 122 outputs agree with each other and the trusted products. Every lowered command equals the driver's job |
 | Linux to Windows | NucleusGPUView, WindowsHost and NucleusFoundation SDK with their imports, 43 Swift libraries | All 203 outputs agree with each other. Every lowered command equals the driver's job. The store holds no products of this target |
 | Native Windows | NucleusUI SDK and release with their imports | All 108 outputs of the frontends match the trusted products, and every command equals the driver's job, in [run 51751647504](https://github.com/nucleus-os/nucleus/actions/runs/51751647504). The formerly stalled SDK compile took 154 s |
-| Linux | Every task of the release, SDK, deployed and three sanitizer configurations | All 3,494 outputs agree with each other and with the products CI stored before the change. Every lowered command equals the driver's job |
+| Linux | Every task of the release, SDK, deployed and three sanitizer configurations, with the libraries on frontends | All 3,494 outputs agree with each other and with the products CI stored before the change. Every lowered command equals the driver's job |
+| Linux | All 127 program and test suite compiles of the release, deployed and three sanitizer configurations, with their imports | All 2,475 outputs agree with each other and with the production build, and again from a checkout below `/tmp`. Every lowered command equals the driver's job |
+| Linux | Every framework task of the debug and the release Tracy configurations, 93 programs and suites in each | All 1,030 outputs of each configuration agree with each other. Every lowered command equals the driver's job. CI stores neither configuration |
 
 The libraries Windows and Linux build for themselves
 [compile through these frontends](../../collider/internal/framework/frontend.go)
-in production. `TestEveryLibraryHasALowering` finds a declared option
-without a lowering on any host, in the local debug, Tracy and link-time
-optimization configurations too, whose products were not compared.
+in production, and so do Linux's own programs and test suites.
+`TestEveryModuleHasALowering` finds a declared option
+without a lowering on any host, in the link-time optimization
+configurations too, whose products were not compared.
+`-frontend-configuration` selects the debug or a Tracy configuration.
 
 A library without library evolution takes a different path through the
 driver: an optimized one writes its object and module in one job, with
@@ -972,12 +976,32 @@ optimizer drops it and the library stays as it was:
 | SDK packaging | 18 | Swift processor time | 64.84 | 64.63 | 0.24 | 0.15 to 0.32 |
 
 Six pairs of the header edit with the driver on both sides differed by a
-median 0.07 s elapsed and 0.15 s of processor time. The frontends
-therefore cost that build 0.7% more processor time, which the rule below
-counts as a regression. Linux keeps them as a recorded exception: the same
-build finishes 5% sooner, and no other workload measured here uses more.
-The cause was not traced. Look first at the sandbox each action starts,
-since this build runs many short ones.
+median 0.07 s elapsed and 0.15 s of processor time, so the 0.7% more
+processor time the frontends take there is not noise.
+
+The driver compiles a suite's batches one after another, and the frontends
+overlap them. An edit to one UITests source shows the effect at its
+largest. Each row is six pairs that agreed on every output, pinned with
+`taskset` to one thread of each of the workstation's eight performance
+cores, or to a single thread, where Collider runs one action at a time:
+
+| Edit | Processors | Measure | Driver (s) | Frontends (s) | Median saving | Interval |
+| --- | --- | --- | --- | --- | --- | --- |
+| UITests source | Eight | Elapsed | 54.31 | 17.86 | 36.43 | 36.31 to 36.91 |
+| UITests source | Eight | Swift processor time | 53.27 | 57.89 | -4.61 | -4.83 to -4.45 |
+| UITests source | One | Elapsed | 57.27 | 57.19 | 0.07 | -0.04 to 0.21 |
+| UITests source | One | Swift processor time | 56.19 | 56.14 | 0.01 | -0.05 to 0.16 |
+| Generated header | Eight | Elapsed | 38.06 | 36.02 | 2.06 | 1.74 to 2.24 |
+| Generated header | Eight | Swift processor time | 76.90 | 77.52 | -0.74 | -0.98 to -0.23 |
+| Generated header | One | Elapsed | 78.52 | 77.83 | 0.77 | 0.61 to 1.08 |
+| Generated header | One | Swift processor time | 75.68 | 75.14 | 0.55 | 0.52 to 0.56 |
+
+Alone on a processor the frontends take no more time than the driver, so
+they do no more work. The increase appears only while compiles overlap and
+share the processor's caches, memory and clock. Across all 127 programs
+and suites, built with their imports on every core of this workstation,
+their compiles took 1,508 s of processor time instead of 1,195 s, because
+overlap also moves work onto its slower cores.
 
 The contended baseline adds `framework.Vulkan.release.linux-x86_64` and
 `framework.CompositorServer.release.linux-x86_64` to that selection of
@@ -1006,8 +1030,11 @@ the whole build, because its own wall time includes that wait.
 A direct frontend may replace the driver for a target when every output
 matches, every command equals the driver's job on that host, and no
 median wall, CPU or peak figure regresses past its noise with the
-interval excluding zero. Claim a speedup only under the savings rule
-below. The [hosted limits](#hosted-job-selection) still apply.
+interval excluding zero. Where the frontends overlap work the driver runs
+in turn, judge processor time with one processor, which counts the work
+and not what sharing the hardware adds. The rule first counted any
+increase. It changed when the trials above separated the two. Claim a
+speedup only under the savings rule below. The [hosted limits](#hosted-job-selection) still apply.
 
 A command's recorded usage covers everything it ran. On Linux the
 supervisor adopts and reaps the processes a root leaves, and on Windows
@@ -1023,7 +1050,7 @@ floor.
 | Release library | Optimized object, separate module with test access, same interface set | Differential fixture, plus [Linux reproduction](#linux-compiler-reproduction) |
 | Generated and native imports | Active source list, target conditions, module maps, scoped imports, explicit names | Generated header in the fixture, `TestCompilerImportEvidence` and `TestDirectImportsOnCachedEvidence` |
 | Interface load | Shipped files and the public import closure in isolation | `TestPublicInterfaceRejectsImplementationImports` and the independently keyed public load task |
-| Programs and tests | Primary files, entry point, batch membership, output map, sanitizer, debugger module, object or bitcode per source | Driver control in `TestReproduceFrameworkObjects`. Direct execution remains open |
+| Programs and tests | Primary files, entry point, batch membership, output map, sanitizer, debugger module, object or bitcode per source | `TestProgramsShareTheirSourcesOut`, the [comparison](#swift-frontend-comparison) of every Linux program and suite, and the driver control in `TestReproduceFrameworkObjects` |
 | Debug and link | Discard the unused library module wrapper. Preserve program debug inputs, autolink, runtime choice, native libraries and executable layout | Existing link and consumer checks. Keep the linker invocation independent |
 | Store and interruption | Materialize only verified payloads, retain both sides on divergence, kill descendants on cancellation | `TestMaterializeCachedReusesVerifiedPayloadAndRejectsCorruption`, `TestAReproductionKeepsWhatDivergedAndJudgesEachTaskAlone`, `TestCancellationEscalatesForTermIgnoringGroup` and `TestSilentCommandStops` |
 
