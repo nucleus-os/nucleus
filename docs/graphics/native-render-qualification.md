@@ -1021,6 +1021,67 @@ not add a refresh to feedback or hard-code the offset. Verify the image
 with independent scanout evidence and measure clock conversion error.
 Keep completion, buffer retirement and first visible scanout distinct.
 
+##### Held image and callback delivery
+
+Run the [physical marker test](../../integration-tests/session/Tests/SessionIntegrationTests/SeatTests.swift)
+on one NVIDIA output with the raster probe enabled.
+
+```sh
+collider test session-seat.linux-x86_64 --trace --filter heldMarkersMatchDisplayChecksums
+```
+
+Load the frame and notifier inspectors, the slot comparison and the
+[delivery analysis](../../tools/notifier-delivery.sql) in order. Pass the
+seven integers from each `Held marker` log row in order to
+`nucleus_held_marker`. Require exactly one match for each row. Check
+that the first observation preceded the query and that the same timer
+survived through the following flip. Distinguish missing comparisons
+from disagreements.
+
+The [driver query](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo.c#L9185-L9310)
+starts and stops checksum collection with two core updates. The fixture
+reads the display engine's blended pixels before dithering. It checks a
+held picture independently of the notifier. It cannot identify the
+first retrace containing that picture or measure panel response.
+
+On December 25 2026 at 18:50 UTC the fixture passed with the same
+driver, mode, devices and scheduler as the [incoming notifier run](#incoming-notifier-run).
+Chrome also ran alongside the desktop applications. Automatic clocks
+started at P8, 210 MHz and 21% GPU use. A spot check showed P5 at
+630 MHz and zero GPU and decoder use. Perfetto skipped ten perf samples
+and reported no trace loss. Niri resumed at 4K 120 Hz after the plane
+64 stale table diagnostic.
+
+Submissions 74–82 showed positions 0, 1, 2, 0, 2, 1, 2, 1, 0 in a
+480 × 300 dark window. The three checksums were distinct and each
+repeated three times. Position zero crossed framebuffers 804 and 803
+and slots zero and one. All nine starts preceded the checksum read and
+matched their finishes. Query brackets spanned 8.6–17.0 ms. Each
+bracket plus the first millisecond after it contained two or three DRM
+ticks with a single GPU timer value. Eight of the nine reported ticks
+therefore failed the unique timer check. Never use this fixture for
+cadence or power comparisons.
+
+Across the whole capture, including startup and shutdown, 82 unique
+reported ticks had a unique consecutive successor while the same slot
+was live. At that successor 32 slots read `BEGUN` and 50 still held the
+old `FINISHED` value. All 82 later finish timers were 15,648 or 15,680 ns
+after the successor trigger. The earlier resize run saw 321 begun and
+one stale value in 322 such reads. A single read can miss the transition.
+Both captures contain stale reads, so checksum requests alone cannot
+explain them.
+
+Check the [trigger calculation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-modeset.c#L3053-L3147)
+against the actual programmed timings. With the current connector's
+1188 MHz pixel clock, 4400 horizontal total, 2250 vertical total and
+2160 active lines, `SELECT * FROM nucleus_raster_lead(4400,2250,2160,1188000000)`
+models 91 lines at 3703 ns each. The calculated first active line led
+the monotonic sample by more than this nominal 336,973 ns in 452 of
+465 unique marker-run ticks and 4,329 of 7,172 resize-run ticks. This
+is a diagnostic bound assuming the connector timings reached hardware
+unchanged. Record actual hardware totals, trigger line and clock
+correlation with error bounds before using this conversion for pacing.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even

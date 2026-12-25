@@ -13,6 +13,64 @@ extension SessionTests {
     @MainActor
     @Suite(.seatTier)
     struct SeatTests {
+        /// Hold three equal-area markers in a nonperiodic order. A checksum
+        /// request itself updates the head, so bracket it after the flip
+        /// and reject any intervening compositor presentation.
+        @Test func heldMarkersMatchDisplayChecksums() async throws {
+            try await TestSession.run { session in
+                try await session.awaitMilestone("shellReady")
+                let gray: UInt32 = 0xff_34_34_34
+                let client = try DeliveryClient(
+                    session, width: 480, height: 300, verifyPixels: false, fill: gray)
+                let window = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let id = try #require(window.output)
+                @MainActor func frames() throws -> ControlOutputFrames {
+                    try #require(try session.frames().first { $0.output == id })
+                }
+                try await session.awaitQuiet(id)
+                let name = try frames().name
+                let card = try Self.card(of: name)
+                let driver = try FileManager.default.destinationOfSymbolicLink(
+                    atPath: "/sys/class/drm/\(card)/device/driver")
+                guard driver.hasSuffix("/nvidia") else {
+                    try Test.cancel("the display checksum query requires NVIDIA")
+                }
+                var references: [Int: UInt32] = [:]
+                for marker in [0, 1, 2, 0, 2, 1, 2, 1, 0] {
+                    var chart = Array(repeating: Array(repeating: gray, count: 9), count: 5)
+                    chart[2][1 + marker * 3] = 0xff_40_40_40
+                    _ = try client.present(chart: chart)
+                    let feedback = client.lastPresentation
+                    try await session.awaitQuiet(id, quiet: 0.15)
+                    let held = try frames()
+                    try #require(held.latest?.presentationNanoseconds == feedback)
+                    let start = monotonicNS()
+                    var checksum: UInt32?
+                    for _ in 0..<3 {
+                        checksum = try Self.checksum(of: name)
+                        if checksum != nil { break }
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    let end = monotonicNS()
+                    let value = try #require(checksum)
+                    let after = try frames()
+                    TestSession.report(
+                        "Held marker=\(marker) output=\(id.rawValue) send=\(client.lastCommitStart) "
+                            + "feedback=\(feedback) start=\(start) end=\(end) crc=\(value)")
+                    try #require(held.presentedFrames == after.presentedFrames)
+                    try #require(held.latest == after.latest)
+                    if let reference = references[marker] {
+                        #expect(value == reference)
+                    } else {
+                        references[marker] = value
+                    }
+                }
+                #expect(Set(references.values).count == 3)
+            }
+        }
+
         /// Observe the physical display alongside the reported plane state.
         /// A composited capture can only check the chart before conversion.
         @Test func neutralRampAndPrimariesOnThePhysicalOutput() async throws {
