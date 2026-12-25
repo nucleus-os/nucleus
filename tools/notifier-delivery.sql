@@ -65,15 +65,22 @@ WITH readings AS (
          s.cal_after_ns-s.cal_before_ns AS window_ns,
          s.sample_raw_ns-s.cal_cpu_raw_ns AS age_ns,
          s.raster_timer-s.cal_gpu_ns+s.cal_cpu_raw_ns AS trigger_raw_ns,
+         s.cal_cpu_raw_ns + (s.raster_timer-s.cal_gpu_ns) -
+           ((s.raster_timer-s.cal_gpu_ns)*(s.gpu_span_ns-s.cpu_span_ns))/s.gpu_span_ns
+           AS fitted_raw_ns,
          (s.blank_end+1-s.trigger_line)*((s.htotal*1000000000)/s.pixel_hz) AS expected_ns
   FROM nucleus_raster_ticks t JOIN nucleus_notifier_samples s USING (id)
 )
 SELECT id, gpu, head, raster_timer, repetitions, htotal, vtotal, pixel_hz,
        blank_start, blank_end, trigger_line, expected_ns, to_active_ns,
        cal_gpu_ns, cal_cpu_raw_ns, window_ns, age_ns,
-       trigger_raw_ns-sample_raw_ns AS future_ns,
-       raster_timer-cal_gpu_ns+cal_before_ns-sample_raw_ns AS earliest_future_ns,
-       (tick_ns-mono_ns)-(active_raw_ns-sample_raw_ns) AS clock_delta_ns,
+       clock_state, gpu_span_ns, cpu_span_ns, clock_error_ns,
+       CASE WHEN cal_gpu_ns>0 THEN trigger_raw_ns-sample_raw_ns END AS future_ns,
+       CASE WHEN cal_gpu_ns>0 THEN raster_timer-cal_gpu_ns+cal_before_ns-sample_raw_ns
+         END AS earliest_future_ns,
+       CASE WHEN projected_raw_ns>0 THEN projected_raw_ns-sample_raw_ns END AS projection_lead_ns,
+       CASE WHEN active_raw_ns>0 THEN (tick_ns-mono_ns)-(active_raw_ns-sample_raw_ns)
+         END AS clock_delta_ns,
        CASE
          WHEN trigger_line IS NULL OR blank_start IS NULL OR blank_end IS NULL
            OR htotal IS NULL OR vtotal IS NULL OR pixel_hz IS NULL OR to_active_ns IS NULL
@@ -81,8 +88,23 @@ SELECT id, gpu, head, raster_timer, repetitions, htotal, vtotal, pixel_hz,
            OR cal_gpu_ns IS NULL OR sample_raw_ns IS NULL THEN 'missing'
          WHEN htotal<=0 OR pixel_hz<=0 OR blank_start>=vtotal OR blank_end>=blank_start
            OR trigger_line!=min(1,blank_end) OR expected_ns!=to_active_ns THEN 'timing'
+         WHEN clock_state IS NOT NULL AND (gpu_span_ns IS NULL OR cpu_span_ns IS NULL
+           OR clock_error_ns IS NULL OR projected_raw_ns IS NULL) THEN 'missing'
+         WHEN clock_state!=7 AND active_raw_ns!=0 THEN 'unexpected_hardware_time'
+         WHEN clock_state=1 THEN 'invalid'
          WHEN cal_cpu_raw_ns NOT BETWEEN cal_before_ns AND cal_after_ns
            OR cal_after_ns>sample_raw_ns OR cal_gpu_ns=0 THEN 'calibration'
+         WHEN clock_state=2 THEN 'warming'
+         WHEN clock_state=3 THEN 'expired'
+         WHEN clock_state=4 THEN 'uncertain'
+         WHEN clock_state=5 THEN 'discontinuity'
+         WHEN clock_state=6 THEN 'future_rejected'
+         WHEN clock_state=7 AND (gpu_span_ns<=0 OR cpu_span_ns<=0 OR clock_error_ns<=0
+           OR clock_error_ns>250000 OR fitted_raw_ns!=projected_raw_ns
+           OR projected_raw_ns>sample_raw_ns OR projected_raw_ns+to_active_ns!=active_raw_ns)
+           THEN 'conversion'
+         WHEN clock_state=7 THEN 'tracking'
+         WHEN clock_state IS NOT NULL THEN 'unknown'
          WHEN trigger_raw_ns+to_active_ns!=active_raw_ns THEN 'conversion'
          WHEN raster_timer-cal_gpu_ns+cal_before_ns>sample_raw_ns THEN 'outside_window'
          WHEN trigger_raw_ns>sample_raw_ns THEN 'future'
@@ -90,7 +112,7 @@ SELECT id, gpu, head, raster_timer, repetitions, htotal, vtotal, pixel_hz,
        END AS diagnosis
 FROM readings;
 
--- Diagnostic replay on one uninterrupted fixed-mode capture. Estimate the
+-- Diagnostic replay for pre-rate captures only. Estimate the
 -- raw clock rate from the last two observed RM samples only. Subtract the
 -- epoch-sized integers before using floating point. Preserve cold starts.
 CREATE PERFETTO TABLE nucleus_raster_rate AS

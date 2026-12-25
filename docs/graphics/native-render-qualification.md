@@ -1258,6 +1258,62 @@ inverse rate. Across all 509 deliveries the future count fell from
 replay tests transfer across the handoff. It supplies neither a
 production rate constant nor a guarantee of clock continuity.
 
+##### Rate-aware raster conversion
+
+[Candidate eight](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/53f94b9/nucleus#raster-clock-qualification)
+fits the GPU and raw CPU spans on the device. It projects a trigger
+before adding the offset to active scanout. A future trigger fails
+causality even when the first active line legitimately lies ahead.
+Only a tracking conversion can supply a nonzero NVKMS timestamp.
+DRM can still count and timestamp the interrupt in software. Keep
+those deliveries out of hardware accuracy claims.
+
+Replay one device and clock epoch at a time. After loading the
+notifier inspector, export these six integers without headers to
+the driver's `clock-test --replay` in observation order.
+
+```sql
+SELECT cal_before_ns, cal_cpu_raw_ns, cal_after_ns, cal_gpu_ns,
+       raster_timer, sample_raw_ns
+FROM nucleus_display_raw WHERE phase=11 AND slot=1
+ORDER BY ts,id;
+```
+
+The C replay of the [candidate seven captures](#candidate-seven-handoff)
+in sequence kept the first five observations in warmup. Of the remaining
+7,701 deliveries including repeats, 5,748 had a future trigger with
+offset alone. All 7,701 tracked with the new conversion. The closest
+trigger preceded the recorded sample by 9,919 ns. The maximum estimated
+error was 129,411 ns. Replaying the earlier normalized resize separately
+yielded 394 warmup and 6,746 tracking observations. Both replays agreed
+with integer division of the full precision product to within 1 ns.
+The captures omit intervening calibrations and the trace clock read
+follows the driver's decision point. These results qualify arithmetic
+only. They do not measure live acceptance or scanout accuracy.
+
+On the new driver use the [delivery analysis](../../tools/notifier-delivery.sql)
+after the frame, notifier and slot inspectors. Inspect raw slot counts
+as well as paired ticks. Keep repeated timer values separate.
+
+```sql
+SELECT diagnosis, repetitions, count(*) AS deliveries,
+       sum(future_ns>0) AS offset_only_future,
+       max(projection_lead_ns), max(clock_error_ns), max(age_ns),
+       min(clock_delta_ns), max(clock_delta_ns)
+FROM nucleus_raster_calibration
+GROUP BY diagnosis, repetitions;
+```
+
+Require both spans and the recomputed projection to agree with each
+tracking timestamp. Account for every rejection and every nonzero
+time supplied outside tracking. Inspect startup, short head changes,
+idle beyond the 30-second history limit, suspend and device recovery.
+Verify reacquisition without polling an inactive head. Measure the
+transition from software estimates to tracking for jumps or lost
+ticks. Check the error model against independent calibration samples
+before considering hardware scheduling. The 5 ppm residual allowance
+is a hypothesis. Repeat the callback and detach checks independently.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even

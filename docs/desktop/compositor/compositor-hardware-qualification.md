@@ -90,7 +90,8 @@ Three details of 620.85.02 constrain the next physical experiments.
   five seconds at every refresh rate.
 - The [GPU clock calibration](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo.c#L8847-L8923)
   takes one sample per update and stops rescheduling when raster
-  callbacks cease. Check calibration age and uncertainty after idle
+  callbacks cease. Qualify the [rate-aware conversion](../../graphics/native-render-qualification.md#rate-aware-raster-conversion)
+  across clock epochs. Check calibration age and uncertainty after idle
   before converting an earliest presentation time to a GPU threshold.
   [Channel validation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-hw-flip.c#L544-L558)
   checks bit width alone.
