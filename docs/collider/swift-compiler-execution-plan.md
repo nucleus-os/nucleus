@@ -1,13 +1,12 @@
 # Swift compiler execution
 
-Status: active. Phase 1 has established equivalence: NucleusUI and its
-imports compile to the trusted products through
+Status: active. Phase 1 is complete: NucleusUI and its imports compile to
+the trusted products through
 [direct frontends](collider-build-qualification.md#swift-frontend-comparison)
-on native Windows and on Linux. The Linux baselines of complete, edited,
-unchanged and contended builds are recorded with the adoption thresholds.
-A toolchain edit is a complete compile. A generated header edit and SDK
-packaging remain unmeasured, and land with Phase 3's first row. Phase 2 is
-complete: every native Windows library compiles through direct frontends.
+on native Windows and on Linux, and the Linux baselines of every edit
+class, SDK packaging and contention are recorded with the adoption
+thresholds and one exception to them. Phase 2 is complete: every native
+Windows library compiles through direct frontends.
 Phase 3 has moved every library Linux builds for itself. macOS, the
 libraries built on Linux for another platform, and every program still
 compile through the driver.
@@ -171,8 +170,7 @@ and source discovery. Compare editor arguments with what actually builds.
 
 The first row's libraries [match the driver](collider-build-qualification.md#swift-frontend-comparison)
 in every production configuration and from a checkout below `/tmp`. Its
-programs and test objects remain on the driver. Measure a generated header
-edit and SDK packaging before closing the row.
+programs and test objects remain on the driver, and close the row.
 
 | Order | Target | Additional evidence |
 | --- | --- | --- |

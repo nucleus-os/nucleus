@@ -956,6 +956,29 @@ NucleusGeometry reaches the SDK variant because package optimization reads
 the binary modules below it, and leaves the release variant, which reads
 their interfaces.
 
+`-frontend-edits` takes an expression that names the edits to make. Two
+more trials of six pairs, on Linux's production recipe, agreed on every
+output. The generated header is a Wayland protocol's in WaylandClientC,
+with `sdk.slice.linux` and the release NucleusWindowClientHost selected.
+Packaging selects `sdk.package.linux` after a new public function in
+NucleusUI. An unused private one does not reach the package, because the
+optimizer drops it and the library stays as it was:
+
+| Edit | Executed tasks | Measure | Driver (s) | Frontends (s) | Median saving | Interval |
+| --- | --- | --- | --- | --- | --- | --- |
+| Generated header | 18 | Elapsed | 38.58 | 36.50 | 2.08 | 1.83 to 2.27 |
+| Generated header | 18 | Swift processor time | 77.51 | 78.06 | -0.57 | -0.82 to -0.39 |
+| SDK packaging | 18 | Elapsed | 61.64 | 59.17 | 2.48 | 2.43 to 2.51 |
+| SDK packaging | 18 | Swift processor time | 64.84 | 64.63 | 0.24 | 0.15 to 0.32 |
+
+Six pairs of the header edit with the driver on both sides differed by a
+median 0.07 s elapsed and 0.15 s of processor time. The frontends
+therefore cost that build 0.7% more processor time, which the rule below
+counts as a regression. Linux keeps them as a recorded exception: the same
+build finishes 5% sooner, and no other workload measured here uses more.
+The cause was not traced. Look first at the sandbox each action starts,
+since this build runs many short ones.
+
 The contended baseline adds `framework.Vulkan.release.linux-x86_64` and
 `framework.CompositorServer.release.linux-x86_64` to that selection of
 `TestFrontendProducts` and runs it under `taskset -c 0-3`, so Collider
