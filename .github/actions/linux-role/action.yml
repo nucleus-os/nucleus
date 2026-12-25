@@ -34,7 +34,7 @@ runs:
         esac
         echo "host=linux-host-$RUNNER_ARCH-${ImageVersion:?}-${HOST:?}" >> "$GITHUB_OUTPUT"
         swift=$(jq -er '.linuxToolchain.sha256 | select(test("^[0-9a-f]{64}$"))' collider/toolchain/toolchain-inputs.json)
-        echo "acquired=linux-dependencies-${PINS:?}" >> "$GITHUB_OUTPUT"
+        echo "acquired=linux-inputs-${PINS:?}" >> "$GITHUB_OUTPUT"
         echo "swift=linux-swift-$swift" >> "$GITHUB_OUTPUT"
         echo "downloads=$HOME/.cache/nucleus/collider/downloads" >> "$GITHUB_OUTPUT"
         echo "archive=$HOME/.cache/nucleus/collider/downloads/$swift" >> "$GITHUB_OUTPUT"
@@ -48,8 +48,10 @@ runs:
       id: acquired
       if: inputs.trees == 'all'
       with:
+        # Select files. Passing the directory to tar recursively includes
+        # even the files that the cache action excluded from its manifest.
         path: |
-          ${{ steps.role.outputs.downloads }}
+          ${{ steps.role.outputs.downloads }}/*
           !${{ steps.role.outputs.archive }}
           !${{ steps.role.outputs.downloads }}/*.lock
         key: ${{ steps.role.outputs.acquired }}
@@ -99,7 +101,7 @@ runs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: |
-          ${{ steps.role.outputs.downloads }}
+          ${{ steps.role.outputs.downloads }}/*
           !${{ steps.role.outputs.archive }}
           !${{ steps.role.outputs.downloads }}/*.lock
         key: ${{ steps.role.outputs.acquired }}
