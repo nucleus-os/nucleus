@@ -836,6 +836,32 @@ Of the second and third completions, three of four each passed timing
 checks. From the fourth onward 142 of 146 passed. The 14 rejected or
 uncounted watched frames settled by receipt without target error.
 
+##### Default-on handoff run
+
+On December 25 2026 at 07:01 UTC the traced resize and turnover fixture
+passed with the [plane table correction](../desktop/compositor/compositor-hardware-qualification.md#gamma-rewrite-after-handoff)
+and default vblank support. The same kernel, driver base, GSP, userspace
+and scheduler as the first patched run used the RTX 4090 at 01:00.0,
+renderD128 to card2, HDMI-A-1, CRTC 200 at fixed 3840 × 2160, 120 Hz.
+Automatic clocks were in P8 with 7% GPU use before takeover. Two spot
+checks showed P5 and P8 with 0% GPU and decoder use. Perfetto skipped
+11 perf samples and reported no data loss.
+
+The [same kernel join](#first-patched-clock-run) found 331 distinct
+completed desktop submissions. Of these, 229 passed timestamp checks,
+94 referenced a retrace before acceptance and eight reported uncounted
+estimates. Two accepted events had a kernel tick before acceptance.
+Keep the tick and the adjusted first-active-line time distinct. Eight
+gaps of 0.900–3.191 seconds each advanced the count by one.
+
+Submissions 84–153 accounted for 70 consecutive rejections before the
+first watched resize. Within the 162 watched compositions, 147 passed
+timing checks, seven first completions were uncounted and all eight
+advance-input sweep timestamps preceded readiness and acceptance.
+All 22 client feedback times matched the watch. The sweep and the
+pre-watch burst need image attribution. The aggregate rejection counts
+alone cannot establish a change in visible cadence.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
