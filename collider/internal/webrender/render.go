@@ -62,7 +62,8 @@ func HeaderView(dir, sdk string) error {
 	for _, sub := range []string{"", "/emscripten", "/emscripten/wasm32", "/headers"} {
 		src, dest, target := sdk+sub, dir+"/resources"+sub, "/sdk"+sub
 		if sub == "/headers" {
-			src, dest, target = dir+strings.TrimPrefix(sys, "/work"), dir+"/headers", sys
+			// Enumerate the private host cache. Symlinks resolve in the sandbox.
+			src, dest, target = dir+"/em-cache/sysroot/include/c++/v1", dir+"/headers", sys
 		}
 		if err := os.MkdirAll(dest, 0755); err != nil {
 			return err
