@@ -1793,6 +1793,22 @@ dispatches in that gap, 551 queued inside it. The same list-zero client
 path remained active throughout. This agreement tests the count with
 ongoing interrupt service. It cannot qualify continuity in its absence.
 
+##### Semaphore control ownership
+
+With [candidate thirteen](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/fc2f1dd/nucleus#candidate-thirteen-semaphore-activity)
+repeat the stationary control unarmed. In the worker analysis inspect
+`nucleus_sem_activity` within the hold and after phase 14 shutoff.
+Match each refresh, wait and normal release to an ordinary dispatch on
+the same thread, GPU and head. Require one observation per live control
+per active callback. Investigate missing, repeated and unmatched rows.
+Earlier drivers emit no phase 26 and cannot qualify ownership.
+
+Report the opener PID, client type and control serial. Check the process
+lifetime before assigning a name. Registration can predate the trace.
+Distinguish count refreshes from new requests, interval waits, normal
+releases and acceleration during explicit calls or teardown. A quiet
+request stream cannot establish that a client ignores the shared count.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
