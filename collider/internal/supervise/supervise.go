@@ -33,7 +33,8 @@ type Runner struct {
 type Usage struct {
 	User, System time.Duration
 	// MaxResidentKB is the largest resident set of any one process, and on
-	// Windows the most memory any one committed.
+	// Windows the most memory any one committed. Linux starts a child with
+	// its parent's peak, so there it is never below this process's own.
 	MaxResidentKB int64
 }
 

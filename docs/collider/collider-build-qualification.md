@@ -844,7 +844,16 @@ driver may not finish. For native Windows dispatch `reproduce.yml` with
 | Host and target | Selection | Result on 2026-12-25 |
 | --- | --- | --- |
 | Linux | NucleusUI SDK and release with their imports | All 122 outputs agree with each other and the trusted products. Every lowered command equals the driver's job |
-| Linux to Windows | NucleusUI SDK with its imports | All outputs of the Swift tasks agree. The objects of ObjectLivenessC and SecureMemoryC carry the time of their compile, so they differ between any two builds |
+| Linux to Windows | NucleusGPUView, WindowsHost and NucleusFoundation SDK with their imports, 43 Swift libraries | All 203 outputs agree with each other. Every lowered command equals the driver's job. The store holds no products of this target |
+| Native Windows | NucleusUI SDK and release with their imports | All 108 outputs of the frontends match the trusted products, and every command equals the driver's job, in [run 51751647504](https://github.com/nucleus-os/nucleus/actions/runs/51751647504). The formerly stalled SDK compile took 154 s |
+
+Native Windows libraries [compile through these frontends](../../collider/internal/framework/frontend.go)
+in production. `TestEveryWindowsLibraryHasALowering` finds a declared
+option without a lowering on any host. The driver side of the
+[first native trial](https://github.com/nucleus-os/nucleus/actions/runs/51747077098)
+compiled NucleusUI's release variant in 168 s and was cancelled with the
+SDK variant still running after 1,173 s. Both ran at once there, because
+the trial named no job, and no process samples survive.
 
 The Linux baseline builds both NucleusUI variants side by side, with
 their imports, six times per side in alternating order. Noise is the
@@ -875,7 +884,10 @@ below. The [hosted limits](#hosted-job-selection) still apply.
 A command's recorded usage covers everything it ran. On Linux the
 supervisor adopts and reaps the processes a root leaves, and on Windows
 it reads the job object's account. Records made before 2026-12-25 hold
-the launcher's usage alone for a contained command.
+the launcher's usage alone for a contained command. Linux starts a child
+with its parent's peak, so a Linux peak is never below Collider's own
+resident size at the time: tasks that all report one figure show that
+floor.
 
 | Operation | Production inputs and outputs to preserve | Current evidence |
 | --- | --- | --- |

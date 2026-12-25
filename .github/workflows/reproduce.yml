@@ -151,10 +151,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The Windows NucleusUI libraries and everything they import, compiled
-  # through direct frontends and compared with the stored products, which the
-  # driver built. The driver is asked only which jobs it would start: here it
-  # can stop making progress once its compilers end.
+  # Every Windows framework, compiled through direct frontends and compared
+  # with the stored products, each command beside the job the driver would
+  # start. The driver only prints its jobs: here it can stop making progress
+  # once its compilers end.
   frontend:
     if: ${{ inputs.trial == 'windows-frontend' }}
     name: windows-frontend
@@ -188,7 +188,7 @@ jobs:
           observer=$!
           trap 'touch .nucleus/compiler-finished; wait "$observer" || true' EXIT
           tools/collider --go-tool test ./internal/framework -run TestFrontendProducts -count=1 -v -timeout 40m \
-            -frontend-alone -frontend 'framework.NucleusUI.sdk.windows-x86_64 framework.NucleusUI.release.windows-x86_64'
+            -frontend-alone -frontend 'framework.*.sdk.windows-x86_64 framework.*.release.windows-x86_64'
       - name: Keep the run records
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

@@ -59,6 +59,8 @@ func TestFrontendProducts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Both sides start from the driver's commands, whatever a build runs.
+	framework.UseDriver(t)
 	c := &comparison{T: t, names: names, audited: map[string]int{}}
 	// A hosted Windows job's name has its compiles admitted as a build's are.
 	c.options = plan.Options{Workspace: workspace, Reproduce: !*frontendUntrusted, Job: os.Getenv("COLLIDER_JOB")}
@@ -73,6 +75,8 @@ func TestFrontendProducts(t *testing.T) {
 		if *frontendUntrusted || *frontendControl {
 			t.Fatal("the frontends alone have only the attested products to match")
 		}
+		// What the selection reads and does not name comes from the store.
+		c.options.Await = 5 * time.Minute
 		for range *frontendTrials {
 			c.build(candidate)
 		}
@@ -250,7 +254,7 @@ func (c *comparison) direct(run func(context.Context, *task.Env, string) (map[st
 		direct.Execute = func(ctx context.Context, actions []task.Action) error {
 			var lowered []task.Action
 			for _, action := range actions {
-				replacements, err := lower(action)
+				replacements, err := framework.Lower(action)
 				if err != nil {
 					return err
 				}

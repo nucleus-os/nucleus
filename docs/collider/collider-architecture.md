@@ -725,7 +725,7 @@ A first-party Swift source import requires an active direct declaration
 on that target. A re-export permits clients to use the vocabulary. An
 explicit import of its defining module still needs its own edge. For
 debug, release and each sanitizer configuration, compile with the
-module's search closure. After compilation the Swift driver reports
+module's search closure. After compilation the Swift compiler reports
 active imports from the same files, including generated sources.
 Compare first-party and pinned package names against source edges.
 System modules and implicit overlays stay separate. Clang dependency
@@ -734,6 +734,13 @@ compiler search path. An executable dependency supplies a runtime helper.
 The Android host reads the destination Swift Build source lists after
 JNI generation and checks them with the cross-compiler and target SDK.
 Preserve the original compiler error when a source fails.
+
+On the Windows role a library's object, separately emitted module,
+interface checks and import report are each an action that starts the
+compiler's frontend itself. `internal/framework` lowers the library's
+options to the frontends the pinned driver would start, in its order, and
+refuses an option it has not qualified. It never falls back to the driver.
+Every other library and every program compiles through `swiftc`.
 
 A public framework must load in an external consumer with only supported
 public interfaces and system modules. Check its printed imports and load

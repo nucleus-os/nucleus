@@ -148,8 +148,9 @@ func windowsToolchain(ctx context.Context, env *task.Env, dynamicRuntime bool, w
 			"INCLUDE=" + strings.Join(layout.Headers(), ";"),
 			"LIB=" + strings.Join(layout.Libraries(), ";"),
 		},
-		swiftTarget:  target,
-		clangTarget:  append(layout.ClangFlags(), "-gcodeview"),
+		swiftTarget: target,
+		// Without the second flag a COFF object holds the time of its compile.
+		clangTarget:  append(layout.ClangFlags(), "-gcodeview", "-mno-incremental-linker-compatible"),
 		swiftLibrary: []string{"-static"},
 		link:         append(link, "-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"),
 		include:      linuxroot.SwiftRoot + "/usr/include",
