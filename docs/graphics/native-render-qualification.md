@@ -1743,6 +1743,56 @@ wakeups. Compare a separate probe 5 run only after the passive baseline.
 Neither a callback count nor the last subscriber leaving proves expiry
 inside the core RM module.
 
+##### Candidate twelve idle callback attribution
+
+On December 25 2026 both loaded build IDs matched candidate twelve
+on Linux 7.3.0-15-generic with vblank enabled and the probe disarmed.
+The RTX 4090 rendered and scanned out the static shell on HDMI-A-1
+at fixed 3840×2160 120 Hz. Niri, Noctalia, kitty, 1Password and
+Xwayland stayed open. During the ten-second stationary hold the GPU
+remained at automatic P8, 210 MHz graphics and 405 MHz memory, with
+0% sampled GPU utilization. No presentation changed. Perfetto skipped
+eight perf samples and reported no data loss. All 77 comparable
+successor reads matched. The stack unwind and noncontiguous allocation
+warnings recurred. Niri returned without a flip timeout.
+
+Removing the last raster client cleared the configured semaphore bit.
+For the remaining 5.103 seconds of the hold there were no traced applies,
+raster dispatches or DRM callbacks. All 612 ordinary vblank dispatches
+paired with interrupt-context queue attempts on GPU 256, API head 0,
+hardware head 3. Each reported one list-zero callback, no list-one
+or raster clients and an active RM callback handle. In the last 4.5
+seconds, 539 of 540 worker wakeups fell between queue and dispatch of
+ordinary vblank work. The remaining wakeup paired with a cancelled
+timer. All timer cookies paired across the trace.
+
+Only [vblank semaphore control](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-vblank-sem-control.c#L71-L145)
+registers on ordinary list zero. It shares one callback across clients,
+checks for GPU-written requests and refreshes the shared count even
+without new requests. A list length of one cannot identify or count
+the owners. Trace each control's lifetime, owner and request activity
+before changing idle behavior. Preserve pending semaphore waits and
+count visibility. Qualify retrace continuity separately with no such
+client because a live subscriber can sustain RM interrupt processing.
+
+The separate probe 5 run on the same setup disarmed and returned to
+Niri without a timeout. Perfetto skipped five perf samples and reported
+no data loss. All 74 comparable successor reads matched. Between reads
+automatic clocks sampled 210–2535 MHz graphics and 405–10501 MHz memory
+at 0% sampled GPU use. Both RM reads succeeded on hardware head 3.
+The count advanced from 20640 to 21758 over 9.323379–9.323408 seconds
+of raw CPU time. One apply and acceptance without a plane arm followed
+the first sample.
+
+The delta of 1,118 matched exactly 1,118 ordinary vblank queue events
+from interrupt context between samples. The worker dispatched 1,120
+because two items queued before the first read ran just after it. All
+2,576 timer cookies paired across the trace. The second sample followed
+DRM callback unregistration by 4.600 seconds. Of the 552 ordinary
+dispatches in that gap, 551 queued inside it. The same list-zero client
+path remained active throughout. This agreement tests the count with
+ongoing interrupt service. It cannot qualify continuity in its absence.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
