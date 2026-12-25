@@ -40,8 +40,10 @@ live rollback remain open. Verify the running build ID before measuring.
 The first two candidates required `nvidia-drm.vblank=1`. The
 [default-on build](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/2a0044f)
 includes the plane table fix and enables vblank without a boot argument.
-Verify a normal boot with no override and confirm the live parameter
-is `Y`. Keep the stock recovery kernel's defaults intact. Use a one-boot
+On December 25 the signed module matched the running build ID under
+Secure Boot. The live parameter was `Y` without a boot or modprobe
+override. All four CRTCs reported the immutable clock property.
+Keep the stock recovery kernel's defaults intact. Use a one-boot
 `nvidia-drm.vblank=0` override for the disabled-path refusal check.
 
 With vblank enabled, successful worker and vblank initialization
@@ -54,7 +56,7 @@ monotonic timestamps enabled. The [first physical run](../../graphics/native-ren
 completed on CRTC 200. Image attribution and count continuity remain open.
 
 Niri returned at fixed 4K 120 Hz with [visibly dark output](#gamma-rewrite-after-handoff).
-The patched build fails visual handoff qualification. The kernel
+The first clock build failed visual handoff qualification. The kernel
 logged a frame pointer unwind warning in Niri and a noncontiguous
 video memory mapping warning during entry. Both warning classes also
 appeared on an earlier stock 620.73.04 boot. Their impact is unknown.
@@ -654,7 +656,17 @@ keeps the derived surfaces while clearing the transaction's change flags.
 Reattachment now rebuilds the input and tone-mapping tables from the
 current properties or explicitly disables them. Continuous bindings can
 retain unchanged tables. The focused decision tests and signed replacement
-rehearsal passed. The visual result remains open.
+rehearsal passed.
+
+The [default-on repeat](../../graphics/native-render-qualification.md#default-on-handoff-run)
+passed the normal shutdown handoff. During the fixture primary plane 64
+selected pipeline 125 and CRTC 200 used the NVIDIA output table. On
+return to Niri three atomic checks discarded a stale input table on
+that plane and CRTC. These checks can include test-only requests.
+The active plane returned to bypass, the NVIDIA output table cleared
+and Niri's gamma table matched its pre-run contents. The observer
+confirmed normal brightness without a gamma rewrite or mode change.
+The mapping and stack unwind warnings recurred at session entry.
 
 Verify the new build ID and repeat the same fixed-rate resize fixture.
 Record the first return to the receiving desktop before adjusting gamma.
