@@ -587,7 +587,9 @@ Load [the frame inspector](../../tools/frame-inspector.sql). Form
 `SELECT i AS step, * FROM nucleus_transition(first_ns, last_ns, count)`
 per action, substituting its index for `i` and
 using its first and last watched flip and frame count. Check for exactly
-one delivery per flip in the same trace clock domain. Times below are ns.
+one delivery per flip. Convert trace time to the monotonic clock used by
+the compositor before matching deliveries or bounding GPU samples.
+Times below are ns.
 
 ```sql
 SELECT s.backdrop_blur_regions, count(*) AS frames,
@@ -598,11 +600,14 @@ JOIN nucleus_stages s USING (upid, output, generation, submission)
 JOIN nucleus_gpu g USING (upid, output, generation, submission)
 GROUP BY 1;
 
-SELECT r.submission, r.interval_ns, e.ts - r.flip_ns AS delivery_ns,
-       extract_arg(e.arg_set_id, 'seq') AS sequence
-FROM watched_run r LEFT JOIN ftrace_event e
-  ON e.name = 'drm_vblank_event_delivered'
- AND e.ts BETWEEN r.flip_ns - 10000 AND r.flip_ns + 10000
+WITH deliveries AS (
+  SELECT to_monotonic(ts) AS delivered_ns, extract_arg(arg_set_id, 'seq') AS sequence
+  FROM ftrace_event WHERE name = 'drm_vblank_event_delivered'
+)
+SELECT r.submission, r.interval_ns, d.delivered_ns - r.flip_ns AS delivery_ns,
+       d.sequence
+FROM watched_run r LEFT JOIN deliveries d
+  ON d.delivered_ns BETWEEN r.flip_ns - 10000 AND r.flip_ns + 10000
 ORDER BY r.flip_ns;
 
 WITH samples AS (
@@ -622,7 +627,7 @@ FROM samples GROUP BY 1;
 The [refresh prediction work](rendering-pipeline-plan.md#refresh-prediction)
 needs separate measurements of the timing source and the scheduler.
 The [December observation](#physical-resize-after-sharing-the-backdrop-prefix)
-identifies a wake-up case. Both instrumented baselines remain open.
+identifies a wake-up case. The stock run below covers fixed-rate composition.
 
 Check the plumbing on virtual KMS before using a physical output.
 Run the [replacement fixture](render-benchmarking.md#resize-and-turnover)
@@ -646,7 +651,7 @@ all 136 watched frames and produced no new refresh rows without markers.
 
 | Scheduler | Stock DRM settings | Temporary vblank notifications |
 | --- | --- | --- |
-| Existing decisions with timing diagnostics | Establish baseline first | Isolate the driver option on the same build |
+| Existing decisions with timing diagnostics | Resize and turnover measured | Isolate the driver option on the same build |
 | Shared refresh prediction | Compare with stock baseline | Compare with enabled baseline |
 
 1. On the physical display record kernel, driver, loaded vblank setting,
@@ -681,6 +686,46 @@ all 136 watched frames and produced no new refresh rows without markers.
    idle clocks. Compare matched background activity and record noise
    before attributing differences to notifications. A single resize
    run cannot establish a power or tail-latency improvement.
+
+##### Stock resize and turnover
+
+On December 25 2026 at 04:29 UTC, the traced fixture ran on Linux
+7.3.0-15-generic with NVIDIA 620.73.04 and `nvidia_drm.vblank=N`.
+The RTX 4090 at 01:00.0 rendered on renderD128 and scanned out natively
+on card2, HDMI-A-1, CRTC 200 at fixed 3840 × 2160, 120 Hz. Before the
+switch, GPU use was 8% and decoder use 17%. During each action and its
+preceding two seconds, automatic clocks sampled at 20 ms stayed at
+2535/10251 MHz in P2 with 0–9% GPU use. The trace skipped 18 perf
+samples and reported no data loss.
+
+The single CRTC sequence query returned errno 95 (operation unsupported).
+All 333 desktop flips reported sequence zero. All 161 watched submissions
+matched their targets, readiness and completion records, and all 22 client
+feedback timestamps matched. Each watched flip matched one kernel
+delivery within 2.13 µs after clock conversion. Userspace receipt followed
+the event timestamp by 3.2–984 µs. All targets used an uncounted frame
+as their phase source. No independent retrace reference was available.
+
+All watched frames used composition without color conversion. GPU work
+peaked at 79 µs. Every render fence signalled before atomic acceptance
+and the smallest ready margin was 1.194 ms. Group by position within
+each of eight actions. Signed error is event time minus issued target.
+
+| Completion | Frames | Interval within action (ms) | Signed error (ms) |
+| --- | ---: | ---: | ---: |
+| First | 8 | — | −6.731 to −2.344 |
+| Second | 4 | 5.673–7.941 | −2.660 to −0.392 |
+| Third | 4 | 6.389–8.332 | −1.944 to −0.001 |
+| Fourth onward | 145 | 8.306–8.362 | −0.027 to +0.029 |
+
+The first targets used anchors 2.44–8.25 seconds old. Seven first events
+followed atomic acceptance within 80 µs. The 250 ms input lead left the
+early completions present in all four actions. Only sweeps and replacements
+continued past one frame. The first sweep still had a short third interval.
+This reproduces the wake-up discrepancy with ample render margin. Visible
+timing and missed refreshes remain unknown. Repeat with a verified retrace
+reference before changing deadlines. Cursor-only updates, direct scanout,
+VRR and the temporary vblank setting remain unmeasured here.
 
 ### Backdrop scratch storage
 
