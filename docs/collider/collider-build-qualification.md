@@ -907,8 +907,62 @@ light background work throughout.
 Each variant's largest process peaked at 846 to 850 MiB on either side.
 Release finishes sooner because its actions overlap. The SDK gain is
 not established, and neither variant uses less processor time. These
-trials cover complete compiles alone, so they say nothing about edits,
-caches or contention, and nothing about Windows.
+trials cover complete compiles on an uncontended Linux host.
+
+`TestFrontendEdits` rebuilds the `-frontend` selection after each kind of
+edit, with every other result in place, and requires both compilers to
+write the same outputs for sources no store holds. It edits the checkout
+it runs in, so give it a worktree of its own:
+
+```sh
+collider --go-tool test ./internal/framework -run TestFrontendEdits -count=1 -v -timeout 120m \
+  -frontend-edits -frontend-trials 6 \
+  -frontend "framework.NucleusUI.sdk.linux-x86_64 framework.NucleusUI.release.linux-x86_64"
+```
+
+Six pairs on the same workstation, after one uncounted pair, agreed on all
+122 outputs after every edit. Elapsed time covers the whole build, from
+planning to its last output:
+
+| Edit | Executed tasks | Driver (s) | Frontends (s) | Median saving | Interval |
+| --- | --- | --- | --- | --- | --- |
+| None | 0 | 0.47 | 0.49 | -0.03 | -0.07 to 0.00 |
+| Private body, NucleusUI | 2 | 48.75 | 47.21 | 1.48 | 0.97 to 1.68 |
+| Private body, NucleusGeometry | 7 | 47.41 | 46.73 | 0.68 | 0.64 to 0.75 |
+| Serialized body, NucleusGeometry | 12 | 51.39 | 49.25 | 2.16 | 1.95 to 2.34 |
+| Public interface, NucleusGeometry | 12 | 51.18 | 49.34 | 1.91 | 1.21 to 2.00 |
+
+The frontends finish every edited build sooner, by more than the 0.1 s of
+noise in a complete compile. No median processor time differs by more than
+0.3 s. No compiler runs in the unedited build, so its difference belongs
+to neither. Every edit costs a whole NucleusUI compile. A private body in
+NucleusGeometry reaches the SDK variant because package optimization reads
+the binary modules below it, and leaves the release variant, which reads
+their interfaces.
+
+The contended baseline adds `framework.Vulkan.release.linux-x86_64` and
+`framework.CompositorServer.release.linux-x86_64` to that selection of
+`TestFrontendProducts` and runs it under `taskset -c 0-3`, so Collider
+sees four processors as on a hosted runner. Six pairs reproduced all 143
+outputs on both sides. The first pair fills the module caches and audits
+the frontends' commands, and is counted:
+
+| Contended build | Driver (s) | Frontends (s) | Median saving | Interval |
+| --- | --- | --- | --- | --- |
+| Whole build, elapsed | 69.85 | 70.06 | -0.29 | -1.33 to 0.85 |
+| NucleusUI release, wall | 58.38 | 55.58 | 2.39 | 0.70 to 3.34 |
+| NucleusUI SDK, wall | 57.43 | 54.38 | 3.02 | 0.71 to 4.26 |
+| Vulkan release, wall | 33.47 | 28.23 | 5.13 | 4.31 to 5.47 |
+
+Large compiles finish sooner and the whole build does not: with every
+processor busy, work that overlaps in one task displaces another's. Four
+small tasks took longer from their first action to their last in every
+pair: both variants of Layers, NucleusTextEditing for the SDK and
+CompositorServerTypes. Their actions ran no longer than the driver's at
+the median, and the difference went to waiting for a processor between
+separate actions. Judge
+a contended task by the time its actions run and by the elapsed time of
+the whole build, because its own wall time includes that wait.
 
 A direct frontend may replace the driver for a target when every output
 matches, every command equals the driver's job on that host, and no

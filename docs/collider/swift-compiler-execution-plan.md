@@ -3,10 +3,11 @@
 Status: active. Phase 1 has established equivalence: NucleusUI and its
 imports compile to the trusted products through
 [direct frontends](collider-build-qualification.md#swift-frontend-comparison)
-on native Windows and on Linux. A Linux baseline of complete compiles is
-recorded with its noise and the adoption thresholds. The baselines of
-edits, warm builds and contention remain open. Phase 2 is complete:
-every native Windows library compiles through direct frontends. Every
+on native Windows and on Linux. The Linux baselines of complete, edited,
+unchanged and contended builds are recorded with the adoption thresholds.
+A toolchain edit is a complete compile. A generated header edit and SDK
+packaging remain unmeasured, and land with Phase 3's first row. Phase 2 is
+complete: every native Windows library compiles through direct frontends. Every
 other role, and every program, still compiles through the driver.
 
 ## Invariant

@@ -152,7 +152,7 @@ func (s *side) last() sample {
 func (c *comparison) edited(reference, candidate *side, samples map[string][2][]sample) {
 	var text strings.Builder
 	table := tabwriter.NewWriter(&text, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(table, "edit\texecuted\tmeasure\t%s\t%s\tmedian saved\tnoise\trange\t95%% interval\n", reference.name, candidate.name)
+	fmt.Fprintf(table, "edit\texecuted\tmeasure\t%s\t%s\tmedian saved\tmedian apart\trange\t95%% interval\n", reference.name, candidate.name)
 	for _, edit := range edits {
 		taken := samples[edit.name]
 		for _, row := range []struct {
@@ -178,5 +178,5 @@ func (c *comparison) edited(reference, candidate *side, samples map[string][2][]
 		}
 	}
 	table.Flush()
-	c.Logf("%d pairs, seconds. Noise is the median absolute difference, which only -frontend-control isolates:\n%s", *frontendTrials, text.String())
+	c.Logf("%d pairs, seconds. With -frontend-control the median apart is the noise of a pair:\n%s", *frontendTrials, text.String())
 }
