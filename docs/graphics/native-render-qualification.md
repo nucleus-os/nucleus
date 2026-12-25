@@ -1082,6 +1082,40 @@ is a diagnostic bound assuming the connector timings reached hardware
 unchanged. Record actual hardware totals, trigger line and clock
 correlation with error bounds before using this conversion for pacing.
 
+The [line-one candidate](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/f2b3f0b)
+programs the same semaphore on line one, or zero when blanking ends
+there. The change affects all users of this path even outside tracing.
+At the connector timings above, blanking ends on line 81 inclusive.
+Expect 81 lines to active (299,943 ns), a trigger 37,030 ns later by
+the driver's arithmetic. Verify the NVKMS timing inputs in the trace.
+They describe the request sent to hardware, not a register readback.
+Repeat resize and held markers on the same mode. Compare stale reads,
+repeated timers and delivery after idle separately. A fresh slot read
+can establish timer availability without establishing first visibility.
+
+Inspect paired deliveries after loading the same four scripts.
+
+```sql
+SELECT gpu, head, htotal, vtotal, pixel_hz, blank_start, blank_end,
+       trigger_line, to_active_ns, diagnosis, repetitions, count(*) AS deliveries,
+       max(window_ns), max(age_ns), max(future_ns), max(earliest_future_ns),
+       min(clock_delta_ns), max(clock_delta_ns)
+FROM nucleus_raster_calibration
+GROUP BY gpu, head, htotal, vtotal, pixel_hz, blank_start, blank_end,
+         trigger_line, to_active_ns, diagnosis, repetitions;
+```
+
+Use `nucleus_raster_lead` only for the earlier blank-start captures
+(`missing` calibration). Check coverage against raster callbacks before
+interpreting counts. Resolve timing, calibration and conversion failures
+first. A positive `future_ns` places the converted GPU trigger after
+the CPU read. `outside_window` means even substituting the start of the
+RM call for its CPU sample leaves a positive residual. Compare residuals
+by calibration age and across refreshes. The call duration cannot bound
+subsequent drift. Inspect `clock_delta_ns` separately for disagreement
+between monotonic and raw leads, allowing for sequential clock reads.
+An ordered sample alone supplies no accuracy guarantee.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
