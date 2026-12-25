@@ -178,6 +178,26 @@ the observation at that arm missed 158 starts. Test the reported retrace
 and its successor against independent image evidence even when the
 reported timestamp passes the existing checks.
 
+The [held marker check](../../graphics/native-render-qualification.md#held-image-and-callback-delivery)
+distinguishes image content across buffer reuse. To establish the exact
+transition, collect consecutive image observations with an independent
+frame boundary. The existing single-checksum ioctl changes display state.
+Do not infer a transition from the order of its replies.
+
+For timely observation, first qualify the existing
+[timestamped raster semaphore](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo3.c#L3587-L3618)
+at a later valid line in blanking. Recompute the offset to active scanout
+from that line. Compare against the original trigger on the same mode,
+including the first frame after idle. A separate
+[RG line 1 callback](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-rm.c#L5134-L5235)
+requests a hardware interrupt through RM and defers work under the
+[NVKMS lock](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-modeset/nvidia-modeset-linux.c#L1055-L1101).
+It carries no hardware timestamp. Adding one alongside the semaphore
+would introduce another interrupt source and share the same work queue.
+Measure notification delay, stale reads, duplicate timer values and
+wakeups independently. Never count two observations of one raster timer
+as two proven retraces.
+
 1. Record ioctl entry and return separately. Join the binding, commit,
    layer, framebuffer, acquire fence, notifier slot and reuse generation
    to notifier writes, raster timestamps, kernel events and receipt.
