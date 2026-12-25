@@ -121,8 +121,9 @@ GPU content.
 Gate: full-screen terminal programs such as `vim` and `less` render and respond
 correctly on the macOS host and the Linux Wayland host, input method
 composition commits text, and while a command streams output, with ligatures
-on and off, the view's 99th percentile frame time stays within the window's
-display refresh interval in the foundations plan's frame-time report. In a
+on and off, the window's [frame-time report](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
+meets the [rendering budget](../graphics/rendering-pipeline-plan.md#window-frame-timing)
+on each host. Check each refresh policy separately. In a
 ligature font, `=>`, `!=`, and `->` draw as ligatures spanning exactly their
 cells, every other glyph sits at its cell's origin, and moving the cursor onto
 a ligature's cell shows that cell's own character.

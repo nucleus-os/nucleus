@@ -2,7 +2,7 @@
 
 Status: active. Phases 1 through 6, 8 and 10 are complete, and
 Phases 7, 9 and 13 are decided. Phase 12's scheduling gate passed.
-Complete its refresh qualification before Phase 14. The owners this
+Complete its window timing and refresh qualification before Phase 14. The owners this
 plan builds on are in place: scene publications are immutable, the
 compositor's renderer and each display device run on threads of their own,
 applications present off their UI thread, client buffers keep their imports and windows survive a
@@ -793,6 +793,54 @@ Delivers "by its deadline" in the invariant. The driver owns the GPU's
 clocks under the [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks),
 and no work here depends on or measures their state.
 
+### Window frame timing
+
+Phase 12 owns the meaning of a frame sample across hosts. Establish
+this contract before evaluating deadline changes. The
+[desktop foundations report](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
+exposes the samples through the SDK. Use host fixtures to qualify the
+contract independently of the public report.
+
+Follow the [presentation clocks](../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+Keep the window, surface generation, output, target, scene revision and
+submission together through feedback. Compare timestamps only in a
+common monotonic domain. Preserve their source and uncertainty. Split
+samples when the output, mode or refresh policy changes. Keep unmatched,
+discarded and pending records distinguishable from presented frames.
+
+- **Frame time** runs from the host display callback that starts the
+  work to completion of the renderer's submission call. Retain that
+  start across thread handoffs. Use `RenderFrameTimings` for the
+  renderer's share. Record GPU completion and presentation separately.
+  A stall before the callback can cost a refresh without adding to
+  this duration.
+- **Missed refreshes** count fixed-rate slots in which the visible
+  window had an eligible update due and showed none. Count each slot
+  once even when several updates coalesce. Require a known grid and
+  evidence of what presented across the gap. Exclude idle, hidden and
+  suspended spans. Report unknown coverage when evidence is missing.
+  At variable refresh report error against explicit targets where
+  available. The fastest interval supplies no periodic slot count.
+- **Input latency** runs from the event timestamp to the first
+  presentation containing its effect. Carry the association through
+  coalescing, replacement and reuse of a revision. A later unrelated
+  publication cannot settle it. Distinguish events with no visual
+  effect from effects whose presentation remains unknown. Use the
+  drawable's presented time on macOS and `wp_presentation` on Wayland.
+  Separate measured from estimated feedback. Receipt alone provides
+  only input-to-completion evidence.
+
+**Gate.** Replay identical event histories through both host adapters.
+Check a continuous animation, two missed eligible slots, a delayed
+callback, coalesced input, an unrelated frame, a discarded submission,
+receipt-only completion, output migration and variable refresh. Verify
+sample identities, durations, attribution and coverage with stepped
+clocks. Qualify actual frame budgets on each host's physical display.
+For a stable fixed-rate span compare p99 frame time with that display's
+period. Declare a target budget for variable refresh or leave the
+comparison unmeasured. Report sample counts and missing evidence with
+each result. An unmeasured budget cannot pass a gate.
+
 ### Refresh prediction
 
 Give each output binding one authority for refresh phase on its display
@@ -889,8 +937,8 @@ must support correct presentation even without a retrace counter.
    Separate input-to-completion estimates from measured presentation
    latency throughout diagnostics.
 8. **Qualify the resulting scheduler.** Repeat the physical comparison
-   against each configuration's own baseline. Check the Phase 12 latency,
-   readiness and energy limits on stock settings independently. Record
+   against each configuration's own baseline. Preserve the bounded-work
+   gate and compare latency, readiness and idle power on stock settings. Record
    any benefit or regression from additional timing evidence separately.
 
 Replay the recorded early intervals with a stepped clock, plus stable
@@ -904,7 +952,7 @@ updates, direct scanout and composition. Report prediction coverage,
 error, missed slots with a known reference and unknown samples separately.
 Do not score predictions against their own extrapolations.
 
-### Scheduling and power
+### Scheduling and bounded work
 
 **Costs and targets: done.** The
 [output clock](../architecture/nucleus-runtime-architecture.md) starts each
