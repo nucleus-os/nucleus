@@ -19,9 +19,8 @@ var Search = search
 // UseDriver has everything compile through the driver for the length of
 // a test, which gives a comparison the commands to lower and its reference.
 func UseDriver(t *testing.T) {
-	roles := frontendRoles
-	frontendRoles = nil
-	t.Cleanup(func() { frontendRoles = roles })
+	starts = func(action task.Action) ([]task.Action, error) { return []task.Action{action}, nil }
+	t.Cleanup(func() { starts = lower })
 }
 
 // LowerCompile lowers a compile of module with every flag its declaration,

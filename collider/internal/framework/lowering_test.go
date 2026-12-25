@@ -182,7 +182,8 @@ func TestEveryModuleHasALowering(t *testing.T) {
 		kinds          []framework.Kind
 		configurations []framework.Configuration
 	}{
-		{framework.Windows, role.Windows, []framework.Kind{framework.Library}, []framework.Configuration{sdk, framework.Release}},
+		{framework.Windows, role.Windows, []framework.Kind{framework.Library, framework.Executable, framework.TestSuite},
+			[]framework.Configuration{sdk, framework.Release}},
 		{framework.Windows, role.Linux, []framework.Kind{framework.Library, framework.Executable, framework.TestSuite},
 			[]framework.Configuration{sdk, framework.Deployed, framework.WindowsTests()}},
 		{framework.MacOS, role.MacOS, []framework.Kind{framework.Library, framework.Executable, framework.TestSuite},

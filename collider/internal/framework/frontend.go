@@ -12,17 +12,14 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// frontendRoles are the roles whose libraries compile through the
-// compiler's frontends, each a named action of the task, with no driver
-// between them and the scheduler. The programs and test suites Linux and
-// macOS build do too, those Linux builds for Windows among them. On Windows
-// the driver can stop making progress once its frontends have ended. The
-// programs a Windows host builds compile through it still.
-var frontendRoles = []string{role.Linux, role.MacOS, role.Windows}
+// starts is what a driver command runs as: the compiler's frontends, each a
+// named action of the task, with no driver between them and the scheduler.
+// On Windows the driver can stop making progress once its frontends have
+// ended. Only the comparison replaces it, to run the driver itself.
+var starts = lower
 
 // place is where the driver puts an option among its frontend's arguments.
 // An interface records the frontend's options in the order they arrive, so

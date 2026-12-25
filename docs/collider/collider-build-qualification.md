@@ -869,18 +869,18 @@ whole.
 | Linux | NucleusUI SDK and release with their imports | All 122 outputs agree with each other and the trusted products. Every lowered command equals the driver's job |
 | Linux to Windows | All 172 framework tasks that the SDK slice, the three fixture applications and the GPUView suite read, in the SDK and both deployed configurations | All 625 outputs agree with each other and with the production build, whose seven Proton lanes pass. Every lowered command equals the driver's job. The store holds no products of this target |
 | Native Windows | NucleusUI SDK and release with their imports | All 108 outputs of the frontends match the trusted products, and every command equals the driver's job, in [run 51751647504](https://github.com/nucleus-os/nucleus/actions/runs/51751647504). The formerly stalled SDK compile took 154 s |
+| Native Windows | All 102 framework tasks of the SDK and release configurations, the WindowsTranslationTests suite among them | All 295 outputs match the trusted products, and every command equals the driver's job, in [run 51835969115](https://github.com/nucleus-os/nucleus/actions/runs/51835969115) |
 | Linux | Every task of the release, SDK, deployed and three sanitizer configurations, with the libraries on frontends | All 3,494 outputs agree with each other and with the products CI stored before the change. Every lowered command equals the driver's job |
 | Linux | All 127 program and test suite compiles of the release, deployed and three sanitizer configurations, with their imports | All 2,475 outputs agree with each other and with the production build, and again from a checkout below `/tmp`. Every lowered command equals the driver's job |
 | Linux | Every framework task of the debug and the release Tracy configurations, 93 programs and suites in each | All 1,030 outputs of each configuration agree with each other. Every lowered command equals the driver's job. CI stores neither configuration |
 | macOS | Every framework task of the release and SDK configurations, 27 programs and suites among them | All 640 outputs agree with each other. Every lowered command equals the driver's job |
 | macOS | Every framework task of the debug configuration | All 396 outputs agree with each other. Every lowered command equals the driver's job. CI does not store this configuration |
 
-Every library built for Linux, macOS and Windows
+Every library, program and test suite built for Linux, macOS and Windows
 [compiles through these frontends](../../collider/internal/framework/frontend.go)
-in production, and so does every program and test suite but those a
-Windows host builds. `TestEveryModuleHasALowering` finds a declared option
-without a lowering on any host. It covers two kinds of configuration whose products
-were not compared: link-time optimization, a local experiment, and Tracy
+in production. `TestEveryModuleHasALowering` finds a declared option
+without a lowering on any host. It covers two kinds of configuration whose
+products were not compared: link-time optimization, a local experiment, and Tracy
 on macOS. Only `collider run --profile` builds with Tracy, on Linux. On
 macOS neither compiler gets that far, because the SDK deprecates the
 `sprintf` that Tracy's client calls and the bridge treats warnings as

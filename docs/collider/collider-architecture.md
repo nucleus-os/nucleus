@@ -743,8 +743,10 @@ its order, and refuses an option it has not qualified. It never falls back
 to the driver. Programs and test suites compile this way too: a frontend
 for each of a suite's four batches or each of a program's sources, one
 that emits the module the debugger reads, and off macOS one that wraps
-that module into an object to link. The programs a Windows host builds,
-and everything built for Android and the web, compile through `swiftc`.
+that module into an object to link. `swiftc` still links programs and
+checks that a public interface loads, and it compiles everything built for
+Android and the web, for the
+[reasons the plan records](swift-compiler-execution-plan.md#phase-3--qualify-the-same-model-across-targets).
 
 A public framework must load in an external consumer with only supported
 public interfaces and system modules. Check its printed imports and load

@@ -6,11 +6,9 @@ the trusted products through
 on native Windows and on Linux, and the Linux baselines of every edit
 class, SDK packaging and contention are recorded with the adoption
 thresholds. Phase 2 is complete: every native Windows library compiles
-through direct frontends. Phase 3 has closed its first three rows: Linux
-and macOS compile their own libraries, programs and test suites this way,
-and Linux those it builds for Windows. The programs a Windows host builds,
-and everything built for Android and the web, still compile through the
-driver.
+through direct frontends. Phase 3 is complete: every library, program and
+test suite for Linux, macOS and Windows compiles this way, and Android and
+the web keep the driver for recorded reasons. Phase 4 is next.
 
 ## Invariant
 
@@ -159,8 +157,9 @@ variants cold, edited, unchanged and warm, and the
 [whole role under contention](collider-build-qualification.md#role-trials),
 with the Windows tests, SDK surface and ABI checks and the SwiftPM
 consumer in debug and release. The formerly stalled compile ran without a
-driver parent. The driver's stall itself remains undiagnosed, and applies
-to the Windows programs it still compiles.
+driver parent. The driver's stall itself remains undiagnosed. The driver
+still links the Windows programs, checks that each public interface loads,
+and serves external consumers, where the stall has not been seen.
 
 ## Phase 3 — Qualify the same model across targets
 
@@ -182,7 +181,10 @@ covers its libraries, programs and test suites under the declared Xcode.
 
 The third row is closed. The same comparison covers the SDK's libraries,
 the fixture applications and the GPUView suite, and the SDK consumer and
-every Proton lane pass on what the frontends compiled.
+every Proton lane pass on what the frontends compiled. The one suite a
+Windows host builds, WindowsTranslationTests, matches its trusted products
+too, so every module and object `internal/framework` writes comes from a
+direct frontend. Links and the interface load checks keep the driver.
 
 The browser row keeps the driver. For each of its modules the driver
 starts one frontend, which writes the object and the module together, so a
