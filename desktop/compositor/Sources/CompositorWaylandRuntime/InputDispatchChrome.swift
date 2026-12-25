@@ -236,9 +236,11 @@ extension InputDispatch {
         let point = chromePoint
         guard hypot(point.x - hold.x, point.y - hold.y) >= Self.dragThreshold else { return }
         layoutHold = nil
-        guard let wd = windowDriver, let size = server.window(id: windowID)?.frameOffLayout,
-            wd.beginDirectManipulation(windowId: windowID) != nil
+        guard let wd = windowDriver, let window = server.window(id: windowID),
+            let size = window.frameOffLayout
         else { return }
+        let previousRect = window.frame
+        _ = wd.beginDirectManipulation(windowId: windowID)
         let along = (hold.x - hold.frame.x) / hold.frame.width
         let rect = WindowRect(
             x: (point.x - along * size.width).rounded(),
@@ -246,6 +248,9 @@ extension InputDispatch {
             width: size.width, height: size.height)
         beginMove(windowID: windowID, from: rect.wireValue)
         wd.takeOffLayout(windowId: windowID, to: rect)
+        wd.moveInteractively(windowId: windowID, x: rect.x, y: rect.y, pointerX: point.x)
+        RenderBridge.requestFrame(
+            server: server, forWindowID: windowID, includingPreviousRect: previousRect)
     }
 
     package func beginInteractiveResizeFromChrome(windowID: UInt64, edges: UInt32) {
@@ -290,7 +295,7 @@ extension InputDispatch {
         } else {
             // A move is compositor-owned: the frame follows the chrome point at once.
             windowDriver?.moveInteractively(
-                windowId: windowID, x: update.rect.x, y: update.rect.y)
+                windowId: windowID, x: update.rect.x, y: update.rect.y, pointerX: chromePoint.x)
         }
         RenderBridge.requestFrame(
             server: server,

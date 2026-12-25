@@ -367,8 +367,8 @@ struct WindowMotionTests {
         #expect(filled, "content left the window's content rect:\n\(described)")
     }
 
-    /// Pressing a window's titlebar while it moves stops the motion where the
-    /// window shows; the drag then moves its frame with the pointer at once.
+    /// Dragging a window's titlebar while a tile moves it stops the motion
+    /// where the window shows; its frame then moves with the pointer at once.
     @Test func gpuDRM_aDragStopsTheMotionWhereTheWindowShows() throws {
         let scene = try scene()
         defer { scene.client.close(fixture: scene.fixture) }
@@ -393,12 +393,16 @@ struct WindowMotionTests {
         let grabX = shown.x + shown.width / 2
         movePointer(scene, toX: grabX, y: titlebarY)
         button(scene, down: true)
-        #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
-        #expect(abs(scene.window.frame.x - shown.x) <= 1, "\(scene.window.frame.x) vs \(shown.x)")
         // Dragging a tiled window restores its floating size under the
-        // pointer; from there the frame follows the pointer exactly, at once.
+        // pointer, which holds it mid-titlebar; from there the frame follows
+        // the pointer exactly, at once.
         movePointer(scene, toX: grabX + 50, y: titlebarY + 30)
+        #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
         let start = scene.window.frame
+        #expect(
+            abs(start.x + start.width / 2 - (grabX + 50)) <= 1
+                && abs(start.y - (shown.y + 30)) <= 1,
+            "the pointer at \(grabX + 50) does not hold \(start) where it pressed")
         movePointer(scene, toX: grabX + 80, y: titlebarY + 70)
         #expect(
             scene.window.frame.x == start.x + 30 && scene.window.frame.y == start.y + 40,

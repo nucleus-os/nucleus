@@ -212,7 +212,9 @@ import WaylandTestSupport
         finger(.touchDown, x: 900, y: 14)
         finger(.touchMotion, x: 920, y: 54)
         #expect(!model.requestedMaximized && model.tileEdges == TileEdges())
-        // Three quarters along the titlebar, 14 below its top.
+        // Three quarters along the titlebar, 14 below its top, at the size it
+        // still has and at the one it gets.
+        #expect(model.frame == WindowRect(x: 20, y: 40, width: 1200, height: 900))
         #expect(
             transactions.target(of: model.id)
                 == WindowRect(x: 695, y: 40, width: 300, height: 200))
@@ -220,7 +222,7 @@ import WaylandTestSupport
             client.events().last { $0.objectId == window.mapped.object && $0.opcode == 0 })
         #expect(configure.i32(0) == 300)
         finger(.touchMotion, x: 930, y: 64)
-        #expect(model.frame == layout)
+        #expect(model.frame == WindowRect(x: 30, y: 50, width: 1200, height: 900))
         #expect(
             transactions.target(of: model.id)
                 == WindowRect(x: 705, y: 50, width: 300, height: 200))

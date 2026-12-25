@@ -765,13 +765,18 @@ final class RouterWindowDriver {
 
     /// Move `windowId` with the pointer: its frame follows at once, with no
     /// motion. One whose client still draws the size the drag gave it back
-    /// goes there with that content.
-    func moveInteractively(windowId id: UInt64, x: Double, y: Double) {
-        guard let window = server.window(id: id),
-            !model.transactions.moveTarget(of: id, toX: x, y: y)
-        else { return }
-        window.setFrame(
-            WindowRect(x: x, y: y, width: window.frame.width, height: window.frame.height))
+    /// follows too, with the pointer as far along its titlebar as it will be
+    /// at that size.
+    func moveInteractively(windowId id: UInt64, x: Double, y: Double, pointerX: Double) {
+        guard let window = server.window(id: id) else { return }
+        var frame = WindowRect(
+            x: x, y: y, width: window.frame.width, height: window.frame.height)
+        if model.transactions.moveTarget(of: id, toX: x, y: y),
+            let target = model.transactions.target(of: id), target.width != frame.width
+        {
+            frame.x = (pointerX - (pointerX - x) / target.width * frame.width).rounded()
+        }
+        window.setFrame(frame)
     }
 
     /// A drag took `windowId` off its tile or out of maximized: it goes to
