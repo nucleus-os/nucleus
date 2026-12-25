@@ -156,6 +156,13 @@ runs:
         COLLIDER_REGISTRY_TOKEN: ${{ inputs.token }}
       run: |
         set -f
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          # The launcher waits for a contained compiler. Its own CPU time
+          # cannot distinguish a busy frontend from a blocked child.
+          pwsh -NoProfile -File .github/actions/windows-role/compiler-progress.ps1 &
+          observer=$!
+          trap 'touch .nucleus/compiler-finished; wait "$observer" || true' EXIT
+        fi
         # shellcheck disable=SC2086
         tools/collider build --reproduce ${COLLIDER_REGISTRY_TOKEN:+--prove} --await "$AWAIT" \
           ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS

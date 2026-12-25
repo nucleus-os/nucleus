@@ -1458,6 +1458,14 @@ pages. Compare within one OS. A missing sample cannot establish headroom.
 
 ### Role trials
 
+Use `trial=windows-ui` for a read-only comparison of just the two
+NucleusUI variants against their stored products. Other prerequisites
+must come from the store. In Windows reproductions, align the trace
+with `compiler-progress.jsonl` by UTC. Compare child CPU, I/O, thread
+states and output sizes across samples. The launcher's CPU time excludes
+its contained compiler. The watchdog measures command output silence.
+Neither establishes whether the compiler was making progress.
+
 For Linux, compare `trial=linux-x86_64` against `trial=linux-pair`
 on a populated graph. The single allocation in
 [run 51699536990](https://github.com/nucleus-os/nucleus/actions/runs/51699536990)

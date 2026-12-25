@@ -28,7 +28,7 @@ on:
         description: Full sweep or read-only replay of one role
         type: choice
         default: all
-        options: [all, windows-x86_64, linux-x86_64, linux-pair, macos-arm64]
+        options: [all, windows-x86_64, windows-ui, linux-x86_64, linux-pair, macos-arm64]
 
 permissions:
   contents: read
@@ -62,6 +62,13 @@ jobs:
         run: |
           matrix=$(jq -ce --arg role "$TRIAL" '
             if $role == "all" then (.sweep // [])
+            elif $role == "windows-ui" then
+              [.sweep[] | select(.role == "windows-x86_64")] as $jobs |
+              [$jobs[].tasks | split(" ")[] |
+                select(. == "framework.NucleusUI.sdk.windows-x86_64" or
+                       . == "framework.NucleusUI.release.windows-x86_64")] as $ui |
+              if ($ui | unique | length) != 2 then error("need both stored Windows NucleusUI variants")
+              else [($jobs[0] | .tasks = ($ui | join(" ")))] end
             elif $role == "linux-pair" then
               [.sweep[] | select(.role == "linux-x86_64")] |
               group_by(.name | test("-(tests|tracy|applications|android)$")) |
