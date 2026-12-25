@@ -6,10 +6,13 @@ imports compile to the trusted products through
 on native Windows and on Linux. A Linux baseline of complete compiles is
 recorded with its noise and the adoption thresholds. The baselines of
 edits, warm builds and contention remain open. Phase 2 has moved every
-native Windows library to direct frontends. Its gate remains open: the
-contended and warm reproductions, the Windows tests and the native SDK
-consumers have yet to pass on the new products. Every other role, and
-every program, still compiles through the driver.
+native Windows library to direct frontends. Their products equal the
+driver's, and the Windows tests, SDK surface checks and native SDK
+consumer pass on them. [The contended replay](collider-build-qualification.md#role-trials)
+compiled every library without a stall and failed only in the SDK
+consumer, on a path too long for Windows. The gate remains open until
+that replay passes whole and a warm rebuild is recorded. Every other
+role, and every program, still compiles through the driver.
 
 ## Invariant
 

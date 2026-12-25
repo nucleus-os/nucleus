@@ -853,7 +853,12 @@ option without a lowering on any host. The Windows job of
 [run 51754308448](https://github.com/nucleus-os/nucleus/actions/runs/51754308448)
 built the first such products. Across the 104 tasks that build the Windows
 frameworks, all 295 outputs equal those the driver built at `91947bd88`,
-and 293 of them are held under new keys. To repeat the comparison after a
+and 293 of them are held under new keys.
+[Run 51758683296](https://github.com/nucleus-os/nucleus/actions/runs/51758683296)
+then repeated the frontend side of all of them on a fresh native runner
+and matched every output and driver command. macOS still compiles through
+the driver, and the recipe change left its products alone: all 640 outputs
+a Mac built under the new keys equal those CI stored at `91947bd88`. To repeat the comparison after a
 recipe change, write `collider plan --results` for
 `framework.*windows-x86_64` at both revisions and compare each output's
 digest by task and slot. The driver side of the
@@ -1687,6 +1692,18 @@ The Windows queue charges each of those compiles or a nested SwiftPM build
 4096 MiB of memory and 2048 MiB of scratch, other compiles and links
 1024 and 512 MiB and other actions 256 and 128 MiB. These are transient
 reservations. Check retained output growth separately in the trace.
+
+[Run 51758686332](https://github.com/nucleus-os/nucleus/actions/runs/51758686332)
+replayed the Windows role on one allocation after its libraries left the
+driver. It reproduced 111 of 112 tasks. NucleusUI's SDK variant compiled
+in 231 s and its release variant in 173 s, one after the other, and no
+compile stalled. Across 114 samples at least 11,164 MiB of memory and
+7,396 MiB of disk stayed free. The SDK consumer failed: SwiftPM names a
+download's lock file after the download's whole path, and in
+`C:\nucleus-reproduction` that made 264 characters, where Windows allows
+260. In `C:\nucleus-build`, where a build runs, it is 250. The consumer
+now keeps that state in a short directory of the account. Repeat the trial
+once CI has stored the consumer's new record.
 
 [Run 51685206370](https://github.com/nucleus-os/nucleus/actions/runs/51685206370)
 ran the Mac SDK consumer in both configurations and the sandbox denial

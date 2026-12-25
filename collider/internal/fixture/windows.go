@@ -55,10 +55,22 @@ func WindowsConsumer(name, pkg string) task.Task {
 			state := filepath.Join(directory, "swiftpm-state")
 			// SwiftPM locks a cached download with a file in the temporary
 			// directory named by the download's whole path, address and all.
-			// Windows refuses it past 260 characters, which a cache as deep
-			// as the other state here reaches. Exercise the CLI layout below.
-			cache := filepath.Join(directory, "c")
-			staged, err := sdkrepo.Stage(ctx, finished, filepath.Join(directory, "sdk"), cache)
+			// Windows refuses it past 260 characters. A checkout's path
+			// would count twice, so the cache and the profile that holds
+			// the temporary directory lie in a short one of the account.
+			// The staged SDK's downloads move into the cache, so it lies
+			// on the same volume.
+			base, err := os.UserCacheDir()
+			if err != nil {
+				return nil, err
+			}
+			private, err := os.MkdirTemp(base, "nw")
+			if err != nil {
+				return nil, err
+			}
+			defer os.RemoveAll(private)
+			cache := filepath.Join(private, "c")
+			staged, err := sdkrepo.Stage(ctx, finished, filepath.Join(private, "sdk"), cache)
 			if err != nil {
 				return nil, err
 			}
@@ -83,14 +95,14 @@ func WindowsConsumer(name, pkg string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			_, variables, err := installation.Action(directory)
+			_, variables, err := installation.Action(private)
 			if err != nil {
 				return nil, err
 			}
 			// Like the macOS consumer, exercise SwiftPM's own build service
 			// as a stock developer tool. Its compiler subprocesses have
 			// faulted with invalid handles inside the Windows AppContainer.
-			// The package and all SwiftPM state remain local to this check.
+			// The package and all SwiftPM state remain this check's own.
 			isolation := []string{
 				"--cache-path", cache,
 				"--config-path", filepath.Join(state, "configuration"),
@@ -128,16 +140,7 @@ func WindowsConsumer(name, pkg string) task.Task {
 			// Resolve the same bytes through the CLI's candidate layout too.
 			// Keep the disposable tree beside the user's store at its real
 			// depth, outside either the CLI cache or its eviction scope.
-			base, err := os.UserCacheDir()
-			if err != nil {
-				return nil, err
-			}
 			_, entry := sdkrepo.WindowsWorkspace(base, client, pkg)
-			private, err := os.MkdirTemp(base, "nw")
-			if err != nil {
-				return nil, err
-			}
-			defer os.RemoveAll(private)
 			root := filepath.Join(private, entry)
 			override := command
 			override.Dir = filepath.Join(root, "app")
