@@ -1573,7 +1573,7 @@ generator and output each had 121 distinct values. The full fixture
 failed after five held references. Submission 88 changed surface 43
 while reusing surface 10's marker commit from submission 87. The
 armed fixture now uses the static session shell to isolate the marker.
-Repeat before accepting the full check.
+The repeat below completed the full check.
 
 For submissions 75–81 the reported DRM sequence minus the CRC
 transition index was always 155775. The arm followed the reported
@@ -1590,6 +1590,31 @@ were invalid, 246 warming and 183 tracking. During software fallback
 the three-period gap at CRC setup and two repeats each advanced by
 one. The following 120 intervals each spanned one nominal GPU period.
 Count agreement over the whole capture can hide errors that cancel.
+
+The static-shell repeat passed on the same setup. Automatic clocks
+sampled 270–2805 MHz at 0–1% GPU use. All 681 callbacks paired with
+DRM events. Perfetto skipped seven perf samples and reported no data
+loss. All 579 compositor callbacks tracked, including 15 repeats and
+11 gaps. Every count delta matched nominal GPU periods. Niri returned
+without a flip timeout.
+
+All 126 consecutive entries matched the three compositor CRCs from
+the nine held references. Each held start preceded its query and
+matched its finish. All seven transitions repeated at the same indices
+as the first run. Only the final hold length changed, from 55 to 60.
+Raster generator and output each had 126 distinct values.
+
+For submissions 72–78 the reported DRM sequence minus the transition
+index was always 333551. The arm came 517,128–5,467,659 ns after
+the reported first active line, well outside the estimated clock
+errors of 22,972–26,858 ns. Every BEGUN timer matched its finish and
+preceded the successor's active line by 21,344–21,376 ns. This rules
+out the reported refresh for these images even with valid calibration.
+The successor alignment places entry zero at 333552. Between phases
+18 and 19 the trace saw 125 distinct sequences, 333552–333676.
+The next callback advanced by two across stop. Independently identify
+the first or last captured raster before assigning an absolute sequence
+to every entry. Do not apply a fixed one-refresh correction.
 
 ##### Vblank clock replay
 
