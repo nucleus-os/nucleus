@@ -157,7 +157,7 @@ Keep these through every parity change.
 | Confirmed lock-screen power actions | Absent | Lock, idle and session Phase 5 |
 | Fingerprint through fprintd, passwordless grace period | Absent | Lock, idle and session Phase 3 |
 | Ordered idle behaviors: fade, lock, screen off, suspend, command | Partial: one timeout that locks | Lock, idle and session Phase 4 |
-| `org.freedesktop.ScreenSaver` inhibition, caffeine | Absent | Lock, idle and session Phase 4 |
+| `org.freedesktop.ScreenSaver` inhibition, caffeine | Partial: inhibition, no caffeine | Lock, idle and session Phase 4 |
 | Session menu with countdown; lock, log out, suspend, reboot, firmware, shut down, custom | Absent | Lock, idle and session Phase 5 |
 | polkit authentication agent | Absent | Lock, idle and session Phase 5 |
 

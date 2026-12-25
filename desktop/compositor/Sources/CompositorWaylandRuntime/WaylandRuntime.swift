@@ -246,7 +246,11 @@ package final class WaylandRuntime {
         return result.overflow ? UInt64.max : result.partialValue
     }
 
-    package func idleTick(nowNs: UInt64) {
+    /// `isHeldByRequest` is whether an application asked outside Wayland for
+    /// the display to stay on. As with an inhibitor's window, nothing holds it
+    /// on from behind the lock.
+    package func idleTick(nowNs: UInt64, isHeldByRequest: Bool) {
+        host.runtime.idle.isHeldByRequest = isHeldByRequest && !isSessionLocked
         host.runtime.idle.idleTick(nowMs: nowNs / 1_000_000)
     }
 

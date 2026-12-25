@@ -122,6 +122,8 @@ window that opened after its first drag.
 | Touch and pen | GTK 4, Chrome 159 and Firefox 162 | A finger taps where the mouse clicks, once and twice, and two fingers zoom. An X client's touch lands up to two pixels short, rounded down by Xwayland and the browser | `fingersTapAndSpread` |
 | | | A pinch on a touchpad zooms. Chrome as an X client ignores one | `aTouchpadPinchZooms` |
 | | | A pen presses as hard as its tip. GTK as an X client takes it for a mouse | `aPenPressesAsHardAsItsTip` |
+| Video | Chrome 159 and Firefox 162, on Wayland and X | The display stays on while a video plays, and goes idle once it is paused. Firefox holds it on only for a video with a sound track | `aPlayingVideoKeepsTheSessionAwake` |
+| | | An application that dies without taking its request back holds the display on no longer | `aRequestEndsWithItsApplication` |
 | Editors | VS Code 1.117 and LibreOffice Writer 26.8 with its GTK 3 interface | Each saves typed text from its File menu by key, and opens a file named in its dialog | `anEditorSavesFromItsMenuAndOpensFromADialog` |
 | File manager | Nautilus 51 | Makes a folder named in its dialog, and opens it | `aFileManagerMakesAndOpensAFolder` |
 | Shared memory | foot 1.27 | Shows its color and reads the keyboard; scrolls 20,000 lines and survives three resizes | `footDrawsThroughSharedMemoryAndReadsTheKeyboard`, `footScrollsAndResizesThroughItsSparsePools` |
@@ -181,6 +183,9 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
   it. A switch reached none.
 - A pen's every event says where it is, also when it moves along one axis or
   only presses harder. One that did not looked like the pen leaving.
+- Someone answers `org.freedesktop.ScreenSaver` on the session bus. Firefox,
+  and Chrome as an X client, ask nowhere else that Nucleus hears, so the
+  session locked in the middle of a video.
 - No desktop shortcut takes a plain key. One bound to Escape kept it from
   every application.
 - A pointer lock asked for with the pointer already in the window begins at

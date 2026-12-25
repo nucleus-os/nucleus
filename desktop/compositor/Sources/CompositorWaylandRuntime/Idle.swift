@@ -21,13 +21,25 @@ import WaylandServerDispatch
     /// Last user-input time (ms, monotonic). Notification deadlines are relative.
     private var lastInputMs: UInt64 = 0
     private var notifications = WeakObjectList<ExtIdleNotification>()
+    /// Whether an application asked outside Wayland for the display to stay
+    /// on, which counts as an inhibitor whose window shows.
+    var isHeldByRequest = false
+    /// Whether an inhibitor held regular notifications back at the last tick.
+    private var wasInhibited = false
+    /// When one last did. Whoever watched a film gets the whole timeout after it.
+    private var lastInhibitedMs: UInt64 = 0
 
     // MARK: compositor / reactor seam
 
     /// Earliest deadline (ms) across notifications that can still fire, or nil if
     /// none are armed. Regular notifications are excluded while inhibited.
     var nextDeadlineMs: UInt64? {
-        armed().map { lastInputMs + UInt64($0.timeoutMs) }.min()
+        armed().map(deadlineMs(of:)).min()
+    }
+
+    private func deadlineMs(of notification: ExtIdleNotification) -> UInt64 {
+        let since = notification.inputOnly ? lastInputMs : max(lastInputMs, lastInhibitedMs)
+        return since + UInt64(notification.timeoutMs)
     }
 
     /// The notifications that may still fire. Asked every turn of the loop, so
@@ -35,7 +47,7 @@ import WaylandServerDispatch
     private func armed() -> [ExtIdleNotification] {
         let waiting = notifications.liveValues().filter { !$0.idled }
         guard waiting.contains(where: { !$0.inputOnly }),
-            inhibitors.liveValues().contains(where: \.isShown)
+            isHeldByRequest || inhibitors.liveValues().contains(where: \.isShown)
         else { return waiting }
         return waiting.filter(\.inputOnly)
     }
@@ -53,7 +65,13 @@ import WaylandServerDispatch
     /// Advance the idle clock to `nowMs`: fire `idled` for notifications whose
     /// deadline has elapsed and that are not suppressed by an inhibitor.
     func idleTick(nowMs: UInt64) {
-        for n in armed() where nowMs >= lastInputMs + UInt64(n.timeoutMs) { n.sendIdled() }
+        let armed = armed()
+        let isInhibited = notifications.liveValues().contains { waiting in
+            !waiting.idled && !waiting.inputOnly && !armed.contains { $0 === waiting }
+        }
+        if isInhibited || wasInhibited { lastInhibitedMs = nowMs }
+        wasInhibited = isInhibited
+        for n in armed where nowMs >= deadlineMs(of: n) { n.sendIdled() }
     }
 
     // MARK: inhibitor bookkeeping

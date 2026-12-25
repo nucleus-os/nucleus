@@ -1,6 +1,7 @@
 // The framework owns the complete render-server process lifecycle. The runtime remains
 // main-actor isolated, but its reactor wait suspends that actor so unrelated
 // UI, process, and service tasks can make progress between host events.
+import Glibc
 package import NucleusConfig
 package import ControlTransport
 package import NucleusSessionProtocol
@@ -63,7 +64,10 @@ package func runNucleusCompositor(
             controlChannel: controlChannel,
             shellPolicyAttachments: shellPolicyAttachments,
             readinessReporter: readinessReporter,
-            startsLocked: startsLocked)
+            startsLocked: startsLocked,
+            sessionBus: unsafe getenv("DBUS_SESSION_BUS_ADDRESS").map {
+                unsafe String(cString: $0)
+            })
     else { return .finished(status: 1) }
     guard await runtime.bringUp() else {
         return await runtime.teardown() ? .finished(status: 1) : .abandoned(status: 1)

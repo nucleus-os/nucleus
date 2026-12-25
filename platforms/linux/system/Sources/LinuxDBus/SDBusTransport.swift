@@ -94,6 +94,11 @@ private func dbusPendingCallHandler(
         unsafe Self.string(sd_bus_message_get_member(raw))
     }
 
+    /// The unique name of the bus client that sent it.
+    package var sender: String {
+        unsafe Self.string(sd_bus_message_get_sender(raw))
+    }
+
     package var signature: String {
         unsafe Self.string(sd_bus_message_get_signature(raw, 1))
     }

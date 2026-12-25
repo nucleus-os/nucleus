@@ -122,6 +122,11 @@ feedback or a lock acknowledgement. See
 for discard, multi-output feedback and variable refresh.
 A client's idle inhibitor counts while an output shows its window: not while the window is
 minimized, on a hidden workspace, behind a fullscreen window or behind the lock.
+An application with no Wayland surface asks through `org.freedesktop.ScreenSaver` on the
+session bus. The compositor owns that name, since it keeps the idle clock and lives as
+long as the applications, where a restarted shell would forget them. A request counts
+until its application takes it back or leaves the bus, except behind the lock. When the
+last inhibitor ends, the whole idle timeout starts anew.
 Tearing control is not registered, and the color management
 plan registers the color-management family. Output power management lands
 with [idle stages](../shell/shell-lock-idle-and-session-plan.md#phase-4--idle-stages-and-inhibitors).

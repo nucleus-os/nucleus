@@ -53,6 +53,7 @@ final class CompositorRuntime {
         case shellPolicy = 28
         case bufferReadiness = 31
         case xwaylandTransfer = 32
+        case wakeRequests = 33
     }
 
     private let scheduling = DesktopScheduling.detect()
@@ -80,6 +81,8 @@ final class CompositorRuntime {
     var offeredWindowMenuID: UInt64?
     /// The recordings `record` requests started, by the session's request id.
     var recordings: [UInt64: OutputRecording] = [:]
+    /// The session bus's requests to keep the display on, while it answers.
+    private var wakeRequests: WakeRequests?
     private var exitRequested = false
     /// The user quit the session, which the exit status tells the supervisor.
     private(set) var endsSession = false
@@ -127,7 +130,8 @@ final class CompositorRuntime {
         shellPolicyAttachments:
             ShellPolicyAttachmentChannel? = nil,
         readinessReporter: SessionReadinessReporter? = nil,
-        startsLocked: Bool = false
+        startsLocked: Bool = false,
+        sessionBus: String? = nil
     ) {
         let exitSignalFD = nucleus_compositor_create_exit_signal_fd()
         guard exitSignalFD >= 0 else { return nil }
@@ -182,6 +186,13 @@ final class CompositorRuntime {
         }
         desktop.backend.onRendererJoined = { [weak self] place in
             self?.desktop.wayland.rendererJoined(place)
+        }
+        if let sessionBus {
+            do {
+                wakeRequests = try WakeRequests(address: sessionBus)
+            } catch {
+                logRuntime("wake requests: connecting to the session bus failed: \(error)")
+            }
         }
     }
 
@@ -463,6 +474,11 @@ final class CompositorRuntime {
                 to: &interests)
         }
         appendInterest(
+            .wakeRequests,
+            fileDescriptor: wakeRequests?.fileDescriptor ?? -1,
+            events: wakeRequests?.pollEvents ?? 0,
+            to: &interests)
+        appendInterest(
             .udev,
             fileDescriptor: desktop.backend.hotplugFileDescriptor,
             mode: .multishot,
@@ -607,7 +623,11 @@ final class CompositorRuntime {
             }
             recordIdleWakeupRate(batch)
 
-            desktop.wayland.idleTick(nowNs: Self.monotonicNowNs())
+            // A call to the bus that went unanswered ends on its deadline.
+            if wakeRequests?.timeoutMicroseconds() == 0 { serveWakeRequests() }
+            desktop.wayland.idleTick(
+                nowNs: Self.monotonicNowNs(),
+                isHeldByRequest: wakeRequests?.isHoldingDisplayOn == true)
             desktop.wayland.expireXwaylandTransfers(nowNs: Self.monotonicNowNs())
             if let deadline = nightLightDeadlineNs, Self.monotonicNowNs() >= deadline {
                 refreshNightLight()
@@ -692,6 +712,9 @@ final class CompositorRuntime {
         if let nightLight = nightLightDeadlineNs {
             earliest = min(earliest, nightLight)
         }
+        if let microseconds = wakeRequests?.timeoutMicroseconds() {
+            earliest = min(earliest, now + microseconds * 1_000)
+        }
         guard earliest != .max else { return nil }
         if now >= earliest { return 0 }
         return earliest - now
@@ -729,6 +752,11 @@ final class CompositorRuntime {
                 Int32(truncatingIfNeeded: token & Self.instMask))
             return
         }
+        // A bus that closed says so when it is read.
+        if kind == .wakeRequests {
+            serveWakeRequests()
+            return
+        }
         if let failure = event.failureCode {
             descriptorFailure(kind: kind, result: failure)
             return
@@ -756,7 +784,7 @@ final class CompositorRuntime {
                     kind: kind,
                     result: event.result)
             }
-        case .bufferReadiness, .xwaylandTransfer:
+        case .bufferReadiness, .xwaylandTransfer, .wakeRequests:
             break
         case .controlService:
             if result.isReadable {
@@ -831,6 +859,16 @@ final class CompositorRuntime {
                 _ = nucleus_compositor_consume_exit_signal(exitSignalFD)
                 exitRequested = true
             }
+        }
+    }
+
+    /// The session ends with its bus, so a failed one is not opened again.
+    private func serveWakeRequests() {
+        do {
+            try wakeRequests?.process()
+        } catch {
+            wakeRequests = nil
+            logRuntime("wake requests: the session bus failed: \(error)")
         }
     }
 

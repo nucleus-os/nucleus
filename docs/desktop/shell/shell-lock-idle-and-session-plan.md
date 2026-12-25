@@ -119,10 +119,10 @@ Turning displays off needs the compositor. Register
 `zwlr_output_power_manager_v1` for the supervised shell connection, with
 its wire tests; input turns the displays on.
 
-Count four kinds of inhibitor in one place: the compositor's idle-inhibit
-surfaces, `org.freedesktop.ScreenSaver` inhibits on a name the shell owns,
-the Inhibit portal backend, and logind idle blocks. Add a `caffeine`
-command that holds a manual inhibitor, optionally for a stated time.
+The compositor's idle clock already counts
+[idle-inhibit surfaces and `org.freedesktop.ScreenSaver` requests](../compositor/shell-agnostic-compositor-architecture.md).
+Count two more kinds there: the Inhibit portal backend and logind idle
+blocks. Add a `caffeine` command that holds a manual inhibitor, optionally for a stated time.
 Publish its accepted state and expiry for the OSD, bar and control center.
 An idle inhibitor cannot suppress an explicit lock or sleep protection.
 
