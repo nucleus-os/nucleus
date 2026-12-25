@@ -41,7 +41,7 @@ func TestSumsMatchTheInstallersRecord(t *testing.T) {
 // A trace samples the stacks of the programs its lane runs, beside the
 // session's own.
 func TestConfigSamplesTheLanesPrograms(t *testing.T) {
-	config := Config([]string{"LinuxHostFixtureApp"})
+	config := Config([]string{"LinuxHostFixtureApp"}, t.TempDir())
 	for _, want := range []string{`target_cmdline: "*Nucleus*"`, `target_cmdline: "LinuxHostFixtureApp"`} {
 		if !strings.Contains(config, want) {
 			t.Errorf("the configuration lacks %s", want)
@@ -49,5 +49,21 @@ func TestConfigSamplesTheLanesPrograms(t *testing.T) {
 	}
 	if strings.Contains(config, "SAMPLED_PROGRAMS") {
 		t.Error("the configuration still holds its placeholder")
+	}
+}
+
+func TestDisplayTraceRequiresRegisteredProvider(t *testing.T) {
+	root := t.TempDir()
+	const event = "nucleus/nucleus_display"
+	without := Config(nil, root)
+	if strings.Contains(without, event) || strings.Contains(without, "DISPLAY_EVENT") {
+		t.Fatal("requested an unavailable event")
+	}
+	if err := os.MkdirAll(filepath.Join(root, "events", event), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	with := Config(nil, root)
+	if strings.Count(with, event) != 1 || strings.Replace(with, "      ftrace_events: \""+event+"\"\n", "", 1) != without {
+		t.Fatal("expected one additional display event and unchanged baseline capture")
 	}
 }

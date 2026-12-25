@@ -1,0 +1,90 @@
+-- Inspect observations from nucleus/nucleus_display. No callback is assigned
+-- to a framebuffer. ts is trace time, mono_ns is kernel monotonic time and
+-- the notifier timer stays in its own clock domain.
+CREATE PERFETTO TABLE nucleus_display_raw AS
+WITH decoded AS (
+SELECT id, ts, utid,
+       extract_arg(arg_set_id, 'mono_ns') AS mono_ns,
+       extract_arg(arg_set_id, 'phase') AS phase,
+       extract_arg(arg_set_id, 'gpu') AS gpu,
+       extract_arg(arg_set_id, 'head') AS head,
+       extract_arg(arg_set_id, 'layer') AS layer,
+       extract_arg(arg_set_id, 'crtc') AS crtc,
+       extract_arg(arg_set_id, 'plane') AS plane,
+       extract_arg(arg_set_id, 'fb') AS fb,
+       extract_arg(arg_set_id, 'slot') AS slot,
+       extract_arg(arg_set_id, 'result') AS result,
+       extract_arg(arg_set_id, 'fence_context') AS fence_context,
+       extract_arg(arg_set_id, 'fence_seqno') AS fence_seqno,
+       extract_arg(arg_set_id, 'state0') AS state0,
+       extract_arg(arg_set_id, 'low0') AS low0,
+       extract_arg(arg_set_id, 'high0') AS high0,
+       extract_arg(arg_set_id, 'state1') AS state1,
+       extract_arg(arg_set_id, 'low1') AS low1,
+       extract_arg(arg_set_id, 'high1') AS high1
+FROM ftrace_event WHERE name = 'nucleus_display'
+)
+SELECT *, CASE WHEN phase BETWEEN 1 AND 8 THEN sum(phase = 1) OVER (
+  PARTITION BY gpu, utid ORDER BY ts, id ROWS UNBOUNDED PRECEDING
+) END AS attempt
+FROM decoded;
+
+-- Only a synchronous apply inside a complete atomic ioctl has a call context.
+-- An apply can fail even when the ioctl later returns zero.
+CREATE PERFETTO TABLE nucleus_display_calls AS
+SELECT gpu, utid, attempt,
+       min(CASE WHEN phase = 1 THEN mono_ns END) AS enter_ns,
+       min(CASE WHEN phase = 3 THEN mono_ns END) AS apply_ns,
+       min(CASE WHEN phase IN (7, 8) THEN mono_ns END) AS decision_ns,
+       min(CASE WHEN phase = 2 THEN mono_ns END) AS exit_ns,
+       min(CASE WHEN phase = 2 THEN result END) AS ioctl_result,
+       sum(phase = 4) AS planes, sum(phase = 5) AS arms,
+       sum(phase = 6) AS disables,
+       CASE
+         WHEN sum(phase = 1) != 1 OR sum(phase = 2) != 1 THEN 'incomplete'
+         WHEN sum(phase = 8 OR (phase = 2 AND result != 0)) > 0 THEN 'rejected'
+         WHEN sum(phase = 3) = 0 AND sum(phase >= 4) = 0 THEN 'no_apply'
+         WHEN sum(phase = 3) = 1 AND sum(phase = 7) = 1
+           AND min(CASE WHEN phase = 2 THEN result END) = 0
+           AND min(CASE WHEN phase = 3 THEN id END)
+             < min(CASE WHEN phase = 7 THEN id END)
+           AND max(CASE WHEN phase != 2 THEN id END)
+             < min(CASE WHEN phase = 2 THEN id END) THEN 'applied'
+         ELSE 'ambiguous'
+       END AS disposition
+FROM nucleus_display_raw WHERE attempt IS NOT NULL GROUP BY gpu, utid, attempt;
+
+-- Count provisional arms, including rejected attempts. A callback snapshots
+-- BOTH slots. Its ordinal only counts prior attempts on that slot, even if
+-- a callback for an older attempt arrives after reuse.
+CREATE PERFETTO TABLE nucleus_notifier_samples AS
+WITH samples AS (
+  SELECT *,
+         sum(phase = 5) OVER (
+           PARTITION BY gpu, head, layer, slot ORDER BY ts, id ROWS UNBOUNDED PRECEDING
+         ) AS arms_seen,
+         (state0 >> 30) & 3 AS status, state0 & 255 AS present_count,
+         CASE
+           WHEN state0 IS NULL OR low0 IS NULL OR high0 IS NULL OR
+                state1 IS NULL OR low1 IS NULL OR high1 IS NULL THEN 'missing'
+           WHEN state0 != state1 OR low0 != low1 OR high0 != high1 THEN 'changing'
+           WHEN ((state0 >> 30) & 3) != 2 THEN 'not_finished'
+           WHEN low0 = 1 OR high0 = 0 THEN 'sentinel'
+           ELSE 'stable_finished'
+         END AS quality
+  FROM nucleus_display_raw WHERE phase IN (5, 9)
+), timers AS (
+  SELECT *, CASE WHEN quality = 'stable_finished' THEN (high0 << 32) | low0 END AS raw_timer
+  FROM samples
+)
+SELECT *, raw_timer - lag(raw_timer) OVER (
+  PARTITION BY gpu, head, layer, slot ORDER BY ts, id
+) AS timer_delta
+FROM timers;
+
+SELECT (SELECT count(*) FROM nucleus_display_raw) AS events,
+       (SELECT count(*) FROM nucleus_display_calls WHERE disposition = 'applied') AS applied,
+       count(*) AS callback_slots,
+       count(raw_timer) AS stable_finished_slots,
+       count(CASE WHEN arms_seen > 1 THEN 1 END) AS slots_after_reuse
+FROM nucleus_notifier_samples WHERE phase = 9;

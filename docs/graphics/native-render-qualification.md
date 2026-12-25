@@ -862,6 +862,32 @@ All 22 client feedback times matched the watch. The sweep and the
 pre-watch burst need image attribution. The aggregate rejection counts
 alone cannot establish a change in visible cadence.
 
+##### Notifier capture
+
+The [paired display driver](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/ecde807/nucleus)
+adds `nucleus/nucleus_display`. Verify both loaded modules and stock
+recovery before a physical run. Collider includes the event in system
+traces when tracefs exposes it. Check the recorded configuration,
+trace loss and decoded fields before interpreting a capture. The
+default-on handoff trace predates the pair and yields zero events.
+
+Run the [notifier inspector](../../tools/notifier-inspector.sql) in the
+same Perfetto session as the frame inspection. Join `nucleus_display_calls`
+to `nucleus_display_raw` on GPU, thread and attempt. Match the ioctl
+bracket to the compositor submission on that thread. Check each plane's
+head, layer, framebuffer and acquire fence before considering its arm.
+Keep absent, repeated and rejected applies out of image attribution.
+
+Inspect `nucleus_notifier_samples` in trace order for each GPU, head,
+layer and slot. Each callback samples both slots. A stable finished
+sample can still describe an old image. Check the timer change against
+the pre-submit contents, including across failed arms and disable events.
+Never infer the image from the number of arms seen. Synthetic replay
+kept a delayed callback unassigned after slot reuse, distinguished
+unchanged and regressing timers and excluded missing, changing and
+sentinel words from timer comparisons. Physical mapping to a particular
+image and calibration against monotonic time remain open.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
