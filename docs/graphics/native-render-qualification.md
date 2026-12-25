@@ -1521,6 +1521,23 @@ independent retrace identity remain open. All 326 comparable successor
 reads were fresh and the 325 available finishes agreed. Niri resumed
 without a flip timeout or another HDMI training warning.
 
+The unarmed held marker run passed on the same setup with automatic
+clocks at 2535–2805 MHz and 0–2% GPU utilization. All 495 phase 12
+records matched raster pairs and DRM events. Perfetto skipped 11 perf
+samples and reported no data loss. All 391 callbacks in the compositor
+interval tracked. DRM retained both count and timestamp on ten repeated
+timers even when the offered time changed by 1 ns. Eight two-period
+gaps advanced by two and one three-period gap advanced by three.
+All count and sequence deltas matched nominal GPU periods. This run
+did not reproduce candidate nine's calibration loss.
+
+Each of the nine held images matched its position across both buffers.
+All nine starts preceded the checksum query and agreed with the later
+finish. Only one marker had a comparable successor. Across the run
+all 79 comparable successor reads were fresh and matched the finish.
+Niri resumed without a flip timeout. No probe events appeared in
+either unarmed run.
+
 For each separate experiment follow the driver's arming procedure
 and run only `armedDisplayObservation` on the traced seat lane.
 Check the selected GPU and clear any unconsumed arm. Require one
