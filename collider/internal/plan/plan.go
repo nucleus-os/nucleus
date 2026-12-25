@@ -482,7 +482,13 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 			return session, err
 		}
 	}
-	err = p.conclude(ctx, catalog, selected, p.resolveAll(ctx, catalog, selected))
+	stopDisk := func() {}
+	if reserve != nil {
+		stopDisk = p.monitorDisk()
+	}
+	err = p.resolveAll(ctx, catalog, selected)
+	stopDisk()
+	err = p.conclude(ctx, catalog, selected, err)
 	if reserve != nil && errors.Is(context.Cause(reserve), errDiskReserve) {
 		err = errors.Join(context.Cause(reserve), err)
 	}

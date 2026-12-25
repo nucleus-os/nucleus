@@ -1458,6 +1458,19 @@ pages. Compare within one OS. A missing sample cannot establish headroom.
 
 ### Role trials
 
+For Linux, compare `trial=linux-x86_64` against `trial=linux-pair`
+on a populated graph. The single allocation in
+[run 51699536990](https://github.com/nucleus-os/nucleus/actions/runs/51699536990)
+filled the disk after 1,352 comparisons. Its log records two full Swift
+snapshot extractions and six Emscripten installations. Check for one
+compiler extraction and at most one Emscripten installation per cold
+runner. Inspect `disk.jsonl` beside the trace. Take the maximum allocated
+bytes for each owner across complete samples and compare with the
+`retained` sample before checkout cleanup. Each root includes its
+children. Hard links count at their first owner. Keep samples marked
+incomplete separate. The pressure trace also covers untracked files and
+determines whether the 5 GiB free-space reserve held.
+
 Use `gh workflow run reproduce.yml --ref main -f trial=windows-x86_64`
 or select another role. This compares every stored product of the role
 in one allocation without updating inventory. Check the plan for absent
