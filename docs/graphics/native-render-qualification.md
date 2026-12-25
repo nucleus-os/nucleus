@@ -927,6 +927,49 @@ hold. Check whether a fresh begun state and timestamp become visible.
 Validate image identity and clock conversion independently before
 changing feedback, release or scheduling.
 
+##### Incoming notifier inspection
+
+NVIDIA's [HeadSurface path](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-headsurface.c#L1147-L1183)
+clears the notifier before reuse. The [KAPI allocator](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/kapi/src/nvkms-kapi-notifiers.c#L199-L235)
+initializes the slots at allocation. HeadSurface checks swap groups on
+[RG line 1](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-headsurface.c#L2294-L2328)
+because vblank can precede the hardware transition to `BEGUN`. Its
+[client notifier can also be written in software](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-headsurface.c#L1974-L2009).
+Check the active path before claiming hardware provenance.
+
+The [raster probe](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/0f88ccf/nucleus#notifier-experiment)
+samples both primary slots during existing deferred raster callbacks
+and the peer before each layer arm or disable. It never resets a slot.
+After the [notifier inspector](../../tools/notifier-inspector.sql), run
+the [hold comparison](../../tools/notifier-holds.sql). The table covers
+all clients. Restrict it to the compositor by matching GPU, thread and
+attempt to an arm inside its `display.commit` slice. Inspect long holds
+separately. The last arm without another attempt has no closed interval.
+Count samples and distinct arms separately. A missing raster pair, a
+repeated raster timer or a stale slot cannot establish a fresh start.
+
+Compare the raw notifier timer with `raster_timer` in the GPU domain.
+Keep `active_raw_ns`, NVKMS's adjusted first-active-line time in the
+CPU raw domain, separate from the monotonic observation time. Look for
+a stable advanced `BEGUN` timestamp that survives until the peer sample
+and agrees with the later `FINISHED` timestamp. A failed replacement,
+disable, repeated callback or missing reuse boundary leaves that later
+comparison unresolved. Check each slot even when the first vblank
+sample still reads finished. If later samples alone show a transition,
+investigate the RG line 1 callback and its wakeup cost.
+
+With the frame inspector also loaded, use the
+[coverage query](../../tools/notifier-coverage.sql) for a single active
+CRTC at DRM index zero. The interval table retains missing samples.
+In the [first paired run](#first-paired-notifier-run), 320 of 326
+consecutive compositor intervals contained a DRM vblank tracepoint
+between applying ioctl return and the next arm. Only 169 had one after
+event receipt. All 19 intervals longer than 100 ms had one after receipt.
+In the eight intervals longer than seven seconds the last tick arrived
+5.058–5.464 seconds after return. The peer sample covers the end of
+these gaps. These are observation opportunities. That capture lacks
+both new sample types. Physical evidence of `BEGUN` remains open.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even

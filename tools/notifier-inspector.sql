@@ -16,6 +16,8 @@ SELECT id, ts, utid,
        extract_arg(arg_set_id, 'result') AS result,
        extract_arg(arg_set_id, 'fence_context') AS fence_context,
        extract_arg(arg_set_id, 'fence_seqno') AS fence_seqno,
+       extract_arg(arg_set_id, 'raster_timer') AS raster_timer,
+       extract_arg(arg_set_id, 'active_raw_ns') AS active_raw_ns,
        extract_arg(arg_set_id, 'state0') AS state0,
        extract_arg(arg_set_id, 'low0') AS low0,
        extract_arg(arg_set_id, 'high0') AS high0,
@@ -24,7 +26,7 @@ SELECT id, ts, utid,
        extract_arg(arg_set_id, 'high1') AS high1
 FROM ftrace_event WHERE name = 'nucleus_display'
 )
-SELECT *, CASE WHEN phase BETWEEN 1 AND 8 THEN sum(phase = 1) OVER (
+SELECT *, CASE WHEN phase BETWEEN 1 AND 8 OR phase = 10 THEN sum(phase = 1) OVER (
   PARTITION BY gpu, utid ORDER BY ts, id ROWS UNBOUNDED PRECEDING
 ) END AS attempt
 FROM decoded;
@@ -68,23 +70,28 @@ WITH samples AS (
            WHEN state0 IS NULL OR low0 IS NULL OR high0 IS NULL OR
                 state1 IS NULL OR low1 IS NULL OR high1 IS NULL THEN 'missing'
            WHEN state0 != state1 OR low0 != low1 OR high0 != high1 THEN 'changing'
-           WHEN ((state0 >> 30) & 3) != 2 THEN 'not_finished'
+           WHEN ((state0 >> 30) & 3) = 0 THEN 'not_begun'
+           WHEN ((state0 >> 30) & 3) = 3 THEN 'reserved'
            WHEN low0 = 1 OR high0 = 0 THEN 'sentinel'
+           WHEN ((state0 >> 30) & 3) = 1 THEN 'stable_begun'
            ELSE 'stable_finished'
          END AS quality
-  FROM nucleus_display_raw WHERE phase IN (5, 9)
+  FROM nucleus_display_raw WHERE phase IN (5, 9, 10, 11)
 ), timers AS (
-  SELECT *, CASE WHEN quality = 'stable_finished' THEN (high0 << 32) | low0 END AS raw_timer
+  SELECT *, CASE WHEN quality IN ('stable_begun', 'stable_finished')
+                 THEN (high0 << 32) | low0 END AS raw_timer
   FROM samples
 )
-SELECT *, raw_timer - lag(raw_timer) OVER (
-  PARTITION BY gpu, head, layer, slot ORDER BY ts, id
-) AS timer_delta
+-- Preserve arm-to-callback comparisons even when an intervening raster
+-- sample has already observed the write.
+SELECT *, CASE WHEN phase IN (5, 9) THEN raw_timer - lag(raw_timer) OVER (
+  PARTITION BY gpu, head, layer, slot, phase IN (5, 9) ORDER BY ts, id
+) END AS timer_delta
 FROM timers;
 
 SELECT (SELECT count(*) FROM nucleus_display_raw) AS events,
        (SELECT count(*) FROM nucleus_display_calls WHERE disposition = 'applied') AS applied,
        count(*) AS callback_slots,
-       count(raw_timer) AS stable_finished_slots,
+       count(CASE WHEN quality = 'stable_finished' THEN 1 END) AS stable_finished_slots,
        count(CASE WHEN arms_seen > 1 THEN 1 END) AS slots_after_reuse
 FROM nucleus_notifier_samples WHERE phase = 9;
