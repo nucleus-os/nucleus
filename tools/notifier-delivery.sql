@@ -67,6 +67,25 @@ SELECT id, gpu, head, raster_timer, repetitions, htotal, vtotal, pixel_hz,
        END AS diagnosis
 FROM readings;
 
+-- Diagnostic replay on one uninterrupted fixed-mode capture. Estimate the
+-- raw clock rate from the last two observed RM samples only. Subtract the
+-- epoch-sized integers before using floating point. Preserve cold starts.
+CREATE PERFETTO TABLE nucleus_raster_rate AS
+WITH points AS (
+  SELECT DISTINCT gpu, head, cal_cpu_raw_ns AS cpu, cal_gpu_ns AS timer
+  FROM nucleus_raster_calibration
+  WHERE diagnosis IN ('ordered','future','outside_window')
+), intervals AS (
+  SELECT *, cpu-lag(cpu) OVER w AS dc, timer-lag(timer) OVER w AS dg
+  FROM points WINDOW w AS (PARTITION BY gpu,head ORDER BY cpu)
+)
+SELECT c.*, (dg-dc)*1e6/dc AS ppm,
+       future_ns-(raster_timer-timer)*1.0*(dg-dc)/dg AS corrected_future_ns
+FROM nucleus_raster_calibration c
+LEFT JOIN intervals i ON c.gpu=i.gpu AND c.head=i.head
+  AND c.cal_cpu_raw_ns=i.cpu AND c.cal_gpu_ns=i.timer AND dc>0 AND dg>0
+  AND c.diagnosis IN ('ordered','future','outside_window');
+
 -- Insert one "Held marker" row's seven values in log
 -- order. The test validates the CRC independently of this trace join.
 CREATE PERFETTO FUNCTION nucleus_held_marker(

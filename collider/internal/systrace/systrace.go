@@ -102,7 +102,9 @@ func Config(programs []string, tracefs string) string {
 	const event = "nucleus/nucleus_display"
 	var display string
 	if info, err := os.Stat(filepath.Join(tracefs, "events", event)); err == nil && info.IsDir() {
-		display = fmt.Sprintf("      ftrace_events: %q\n", event)
+		// Perfetto v60 rejects the 32-field display descriptor from v56's
+		// dense encoding. Keep the field names inline for these captures.
+		display = fmt.Sprintf("      ftrace_events: %q\n      denser_generic_event_encoding: false\n", event)
 	}
 	return strings.Replace(result, "      DISPLAY_EVENT\n", display, 1)
 }

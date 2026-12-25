@@ -1116,6 +1116,62 @@ subsequent drift. Inspect `clock_delta_ns` separately for disagreement
 between monotonic and raw leads, allowing for sequential clock reads.
 An ordered sample alone supplies no accuracy guarantee.
 
+##### Line-one resize and shutdown
+
+On December 25 2026 at 19:16 UTC the resize fixture passed on signed
+620.85.02 candidate six, Linux 7.3.0-15-generic. The RTX 4090 at
+01:00.0 rendered and scanned out via renderD128 and card2, CRTC 200,
+HDMI-A-1 at 3840 × 2160, fixed 120 Hz. Niri, Noctalia, kitty, Chrome,
+1Password and Xwayland remained open. Automatic clocks started at P8,
+210 MHz, 20% GPU use. Spot checks showed P2 at 2535 MHz and P8 at
+210 MHz, both at zero GPU use. Decoder activity was zero throughout
+those checks. The display probe repeated the video memory and unwind
+warnings. Brightness was normal before and after the plane 64 ILUT
+correction. The shutdown timeout below blocks qualification.
+
+Perfetto v60 rejected v56's dense 32-field display descriptor. Decoding
+the embedded schema and re-encoding all 17,449 events with inline field
+names preserved all 32 values per event. The normalized trace reported
+91 skipped perf samples and no data loss. Collider now requests inline
+fields when the provider is present. A separate Niri capture decoded
+the final field in all 2,134 events directly.
+
+The trace confirmed line one, totals 4400 × 2250, 1188 MHz, blanking
+2241 through 81 and 299,943 ns to active. All 7,140 paired DRM ticks
+had distinct raster timers. All 330 submissions had distinct fresh
+`BEGUN` timers at the consecutive successor read, 21,344–21,376 ns
+before its trigger. All 329 comparable later finishes agreed. The
+first fresh read still followed event receipt in every case. DRM time
+preceded commit on 167 submissions. Repeat held markers before drawing
+conclusions about stale reads under checksum load.
+
+The raw and monotonic leads differed by only 7–236 ns. The raw trigger
+appeared up to 346,873 ns in the future, with 5,115 outside the RM
+window and 354 positive within it. All ten CPU samples fell inside
+their call windows. In `nucleus_raster_rate`, compute each interval's
+GPU-to-raw rate using only the current and preceding calibration,
+then project the trigger from the current sample. Observed rates were
+35.126–35.660 ppm above unity. Of 6,746 eligible readings, 5,088
+appeared in the future with offset alone and zero after rate correction.
+The smallest corrected callback delay was 10,674 ns. The first 394
+readings lacked a preceding point. This single continuous replay
+supports rate calibration in the driver. Establish uncertainty and
+invalidate history across clock resets, suspend and device changes
+before relying on it for presentation.
+
+The final primary detach was accepted, then the display thread waited
+3.010 seconds. The NVKMS event thread and a kernel worker also slept
+uninterruptibly. The display thread woke the worker, which woke the
+event thread. The traced callback followed ioctl exit by 44 µs.
+The [blocking commit](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/03ac4b6/kernel-open/nvidia-drm/nvidia-drm-modeset.c#L963-L973)
+timed out and drained the queue. The late callback hit the
+[empty dequeue warning](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/03ac4b6/kernel-open/nvidia-drm/nvidia-drm-crtc.h#L350-L375).
+Earlier boots recorded the same pair before the line change. Trace
+worker identity, lock contention and callback enqueue through detach
+to identify the dependency. Require prompt shutdown with one terminal
+outcome per flip and no late dequeue. Wake order alone cannot identify
+the blocking lock.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
