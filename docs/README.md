@@ -523,9 +523,13 @@ and the following work independent of each other.
    consolidate ordinary builds on one hosted runner per OS where qualified.
    Decide when to reproduce release inputs before the macOS trial, then
    verify Windows and Linux resource limits.
-5. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
+5. Follow [Swift compiler execution](collider/swift-compiler-execution-plan.md)
+   to qualify direct frontend actions on Windows, then across targets.
+   Measure earlier module availability, reuse and incremental builds
+   separately. Keep generator placement independent.
+6. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
    Phase 2 brings the `nitro-ui/` workspace.
-6. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
+7. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
 
