@@ -1172,6 +1172,49 @@ to identify the dependency. Require prompt shutdown with one terminal
 outcome per flip and no late dequeue. Wake order alone cannot identify
 the blocking lock.
 
+##### Protection worker and detach
+
+The December 25 2026 19:26 UTC held-marker run used the same candidate
+six, kernel, display, GPU placement and background apps as the
+[line-one resize run](#line-one-resize-and-shutdown). Automatic clocks
+started at P2, 2535 MHz, 1% use and sampled P5, 2205 MHz, 9% on return.
+Decoder use was zero at both checks. The video memory warning recurred.
+Brightness remained normal after the plane 64 ILUT correction. Perfetto
+skipped 12 perf samples and reported no data loss.
+
+All nine held checksums matched across both buffers. In each case the
+first observed start preceded the query and agreed with the later finish.
+All 80 comparable successor reads were fresh, up from 32 of 82 at
+blank start. Only one of the nine marker submissions had a comparable
+successor. Of 506 paired deliveries, 479 had a unique timer and 27
+shared 11 timers. Line selection alone cannot establish retrace count.
+The final submission lacked a start and finish before detach.
+
+For a focused capture add `lock/contention_begin`, `lock/contention_end`,
+`workqueue/workqueue_execute_start` and `workqueue/workqueue_execute_end`
+to the ftrace configuration with `symbolize_ksyms: true`. Inspect
+`nucleus_primary_detach` from the delivery analysis alongside worker
+slices, thread states and the kernel journal. Check call disposition.
+An ambiguous attempt still provides chronology, never ownership.
+The stalled resize attempt was ambiguous, with 3,010,356,653 ns from
+the first decision to exit and a callback 44,022 ns after exit.
+The marker detach was applied, with 41,956 ns from decision to exit
+and a callback 9,062 ns before exit. The named protection worker
+contended first on one lock and then another. The callback ran during
+the second wait. There was no timeout or empty dequeue.
+
+The [original worker](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/03ac4b6/kernel-open/nvidia-drm/nvidia-drm-drv.c#L808-L835)
+held the encoder lookup mutex while waiting for the connection lock.
+A connector event queued before a flip on the shared NVKMS thread
+can then block the callback needed by a commit holding that lock.
+The successful run identifies the worker and the overlap. The stalled
+run lacks worker symbols, so the exact cause remains unconfirmed.
+[Candidate seven](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/ee0b293)
+removes this dependency with per-connector atomic notification state.
+Repeat both workloads. Check callback progress through overlapping
+worker waits, shutdown, late events and color handoff. Exercise actual
+protection transitions separately. A display checksum does not test HDCP.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
