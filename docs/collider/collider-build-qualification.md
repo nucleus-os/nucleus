@@ -841,6 +841,14 @@ builds the frontends' side only, against the attested products, where the
 driver may not finish. For native Windows dispatch `reproduce.yml` with
 `trial=windows-frontend`, which runs that mode.
 
+`trial=windows-warm` runs
+[one script](../../.github/actions/windows-role/warm-rebuild.sh) that
+rebuilds both NucleusUI variants in one account. Cold and warm rebuilds
+must match the stored products, a private edit must execute the two
+variants and nothing else, and a repeated build must execute nothing. The
+script takes the target and a directory for its records, and runs on any
+host from a clean checkout whose products are stored.
+
 | Host and target | Selection | Result on 2026-12-25 |
 | --- | --- | --- |
 | Linux | NucleusUI SDK and release with their imports | All 122 outputs agree with each other and the trusted products. Every lowered command equals the driver's job |
@@ -1024,6 +1032,15 @@ equal outputs apart from the benchmark measurements. A C compile names the
 checkout's include directories relative to it, because Clang applies no
 prefix map to the location of an UndefinedBehaviorSanitizer check: three
 sanitized object sets once named their checkout that way.
+
+A checkout below `/tmp` is the exception, under equal keys. The compiler
+names a macro's expansion `/tmp/swift-generated-sources/NAME`, and debug
+information writes a file relative to the compile's directory when both
+share a first component. Both NucleusUI variants compiled there differed
+from their stored products in `NucleusUI.o` alone, and reproduce from any
+other directory tried. Keep trial checkouts out of `/tmp`. Give the
+expansions a name of their own when Linux libraries leave the driver, which
+rekeys them, and then repeat this from a checkout below `/tmp`.
 
 To repeat the frozen Wayland server selection, which compares two builds
 at one checkout path with separate account caches, pass these lane names

@@ -171,6 +171,8 @@ and source discovery. Compare editor arguments with what actually builds.
 Leave the ABI descriptor out of each library's module archive with the
 first row, which rekeys every framework. Every consumer extracts it and
 none reads it. The public ABI baselines come from their own extraction.
+In the same row make the names of macro expansions independent of a
+[checkout below `/tmp`](collider-build-qualification.md#linux-compiler-reproduction).
 
 | Order | Target | Additional evidence |
 | --- | --- | --- |
