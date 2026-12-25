@@ -790,7 +790,7 @@ the existing Windows check. On Linux, provision the compile trees first.
 The cross case uses a locally provisioned Windows toolchain and skips
 when absent. A cross result cannot qualify the Windows host.
 
-[Native Windows](https://github.com/nucleus-os/nucleus/actions/runs/51737650269/job/159940942963)
+[Native Windows](https://github.com/nucleus-os/nucleus/actions/runs/51738452624/job/159943700386)
 matched all seven library outputs in SDK and release mode inside the
 AppContainer. The same initial comparison passed on Linux for native
 and Windows targets. These small fixtures do not reproduce NucleusUI
@@ -1574,6 +1574,14 @@ reached the reserve after 1,633 of 1,769 comparisons. The WASI tasks
 held 11.33 GiB of work space. Check that all 35 tasks share a single
 read-only SDK extraction. A local comparison on matching sources
 preserved all 35 output digests with one 348 MiB SDK tree.
+
+[Run 51728696381](https://github.com/nucleus-os/nucleus/actions/runs/51728696381)
+reproduced 1,774 of 1,775 products. The reserve stopped the final
+Android CLI emulator task while extracting the system image with
+3,840 MiB free. The retained sample attributed 0.12 GiB to WASI
+work directories and 27.70 GiB to framework work directories. Inspect
+framework scratch lifetimes and the live emulator footprint before
+another single-runner trial. Keep the 5 GiB reserve.
 
 Check Linux cache entries by size as well as key. Listing the downloads
 directory in the cache manifest let tar include the Swift archive despite

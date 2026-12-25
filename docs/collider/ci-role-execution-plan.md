@@ -8,8 +8,9 @@ as recorded in the [role trials](collider-build-qualification.md#role-trials).
 Phase 4 has one Windows product runner and a separate launcher check.
 The full replay exposed a driver stall with bounded compiler admission.
 Phase 5 has a passing [two-runner Linux replay](https://github.com/nucleus-os/nucleus/actions/runs/51707351827).
-Repeat the single-runner trial with shared SDK extractions and the same
-5 GiB disk reserve before changing ordinary placement.
+The [single-runner replay](collider-build-qualification.md#role-trials)
+with shared SDK extractions reached the 5 GiB reserve during Android
+emulator image extraction. Keep ordinary placement unchanged.
 
 ## Goal
 
