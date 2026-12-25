@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
@@ -146,8 +147,7 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 			}
 			execute := func(class string, args []string) error {
 				return env.Execute(ctx, []task.Action{
-					{Name: name + ".sdk", Class: task.Acquire, Command: sdk.Unpack(sdk.Archive)},
-					{Name: name + "." + class, Class: class, After: []string{name + ".sdk"}, Command: swift(args...)},
+					{Name: name + "." + class, Class: class, Command: swift(args...)},
 				})
 			}
 			if module == "" {
@@ -216,13 +216,11 @@ const Clang = linuxroot.SwiftBin + "/clang"
 // supplies the target's headers and libraries.
 func Reads(t task.Task) task.Task { return linuxroot.Cross.Reads(t) }
 
-// SDK is the pinned Swift SDK for WebAssembly, unpacked under a task's
-// directory, and the root the task's commands run in.
+// SDK leases one immutable WASI bundle for the task's sandbox.
 type SDK struct {
-	// Root is where the target's SDK and resources unpack to, and Archive
-	// the pinned bundle Unpack extracts.
-	Root, Archive string
-	Release       func()
+	// Root is the target's path inside the sandbox.
+	Root    string
+	Release func()
 	// Tools is the root of every command: the checkout and the bundle
 	// read-only, the task's directory writable. A recipe adds what else
 	// its commands read.
@@ -245,8 +243,8 @@ func (sdk *SDK) Unpack(archive string, members ...string) process.Command {
 	return sdk.Run(sdk.directory, "/usr/bin/tar", append([]string{"-xzf", archive}, members...)...)
 }
 
-// OpenSDK acquires the pinned SDK and builds the root that compiles with
-// it in dir. The Swift toolchain's tree is the release the SDK names: one
+// OpenSDK mounts the pinned SDK read-only at the original task-local
+// path. Only the installation action writes the shared tree. The Swift toolchain's tree is the release the SDK names: one
 // file pins both.
 func OpenSDK(ctx context.Context, env *task.Env, dir, packageName string) (*SDK, error) {
 	p, err := ReadPins(env.Workspace)
@@ -257,15 +255,36 @@ func OpenSDK(ctx context.Context, env *task.Env, dir, packageName string) (*SDK,
 	if err != nil {
 		return nil, err
 	}
-	archive, err := acquire.Fetch(ctx, p.WasmSDK.URL, p.WasmSDK.SHA256)
+	store, err := cache.Open("environments")
 	if err != nil {
-		return nil, fmt.Errorf("acquire Swift Wasm SDK: %w", err)
+		return nil, err
 	}
-	tools.Read(env.Workspace, archive.Path).Write(dir)
-
 	bundle := p.Snapshot + "_wasm"
-	root := filepath.Join(dir, bundle+".artifactbundle", bundle, Target)
-	sdk := &SDK{Root: root, Archive: archive.Path, Release: archive.Release, Tools: tools, directory: dir}
+	artifact := bundle + ".artifactbundle"
+	target := filepath.Join(artifact, bundle, Target)
+	lease, err := store.Use(ctx, "wasi-"+p.WasmSDK.SHA256, func(path string) bool {
+		info, err := os.Stat(filepath.Join(path, target, "WASI.sdk"))
+		return err == nil && info.IsDir()
+	}, func(stage string) error {
+		archive, err := acquire.Fetch(ctx, p.WasmSDK.URL, p.WasmSDK.SHA256)
+		if err != nil {
+			return err
+		}
+		defer archive.Release()
+		if err := os.Mkdir(stage, 0700); err != nil {
+			return err
+		}
+		command := process.Command{Path: "/usr/bin/tar", Args: []string{"-xzf", "/archive"}, Dir: "/stage", Env: []string{"PATH=/usr/bin"}, Isolated: true,
+			Root: tools.With(process.Bind{Source: archive.Path, Target: "/archive"}, process.Bind{Source: stage, Target: "/stage", Writable: true})}
+		return env.Execute(ctx, []task.Action{{Name: filepath.Base(dir) + ".sdk", Class: task.Acquire, Command: command}})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("prepare Swift Wasm SDK: %w", err)
+	}
+	tools.Read(env.Workspace).Write(dir)
+	tools = tools.With(process.Bind{Source: filepath.Join(lease.Path, artifact), Target: filepath.Join(dir, artifact)})
+	root := filepath.Join(dir, target)
+	sdk := &SDK{Root: root, Release: lease.Release, Tools: tools, directory: dir}
 	sdk.Swift = func(args ...string) process.Command {
 		// Each build starts clean. The incremental LLVM hash embeds
 		// transient paths in the linked command's data section.

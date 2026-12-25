@@ -451,7 +451,9 @@ compile as external clients on both targets.
 Package identity enters the keys. Only the cross-builds read the Wasm
 SDK pin. The Swift release supplies
 the compiler and linker. Acquisition verifies the archive before
-isolated extraction, compilation and linking.
+isolated extraction. Lease one installation per archive digest in the
+environment cache and mount it read-only at the original sandbox path
+for each compile and link. Only the task's own outputs are writable.
 
 The separate [execution check](../../collider/internal/wasm/check/check.go)
 consumes the Wasm bytes, Linux modules and libraries, and consumer source.

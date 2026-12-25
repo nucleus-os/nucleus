@@ -2,6 +2,7 @@ package check
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -47,6 +48,14 @@ func TestDOMBindings(t *testing.T) {
 	tree := dir + "/kit"
 	must(archive.Extract(dir+"/kit.tar", tree))
 	env := &task.Env{Workspace: root, Environment: environmenttest.Trees(t, slices.Concat(linuxroot.Cross.Trees(), linuxroot.BrowserRun.Trees())...)}
+	env.Execute = func(ctx context.Context, actions []task.Action) error {
+		for _, a := range actions {
+			if err := capture(a.Command, &bytes.Buffer{})(ctx, io.Discard); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	sdk, err := wasm.OpenSDK(ctx, env, dir, "WebAPIKit")
 	must(err)
 	defer sdk.Release()
@@ -58,7 +67,6 @@ func TestDOMBindings(t *testing.T) {
 		}
 	}
 	unpack := func(path string, paths ...string) { run(sdk.Unpack(path, paths...)) }
-	unpack(sdk.Archive)
 	const revision = "2832a10fdfd8b4990591d2b72d35cfacf7c647f3"
 	api, err := acquire.Fetch(ctx, "https://codeload.github.com/swiftwasm/WebAPIKit/tar.gz/"+revision, "8e30e5a18a1e5fd3ba2721dd1b401aa12e5310f80370859df11d89333f27bef3")
 	must(err)

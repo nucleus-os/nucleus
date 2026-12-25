@@ -55,7 +55,6 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	const runtime = "Plugins/PackageToJS/Templates/runtime.mjs"
 	const prefix = "JavaScriptKit-" + KitRevision + "/"
 	if err := env.Execute(ctx, []task.Action{
-		unpack("sdk", sdk.Archive),
 		unpack("bindings", kit.Path, "--strip-components=1", prefix+"Sources", prefix+runtime),
 	}); err != nil {
 		return nil, err
