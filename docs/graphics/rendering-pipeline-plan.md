@@ -3,7 +3,8 @@
 Status: active. Phases 1 through 6, 8 and 10 are complete, and
 Phases 7, 9 and 13 are decided. Phase 12's scheduling gate passed.
 Phase 12 enforces NVIDIA display admission. Qualify the patched
-driver, refresh prediction and window timing before Phase 14. The owners this
+driver and the [display timeline](#one-display-timeline) from application
+input through scanout before Phase 14. The owners this
 plan builds on are in place: scene publications are immutable, the
 compositor's renderer and each display device run on threads of their own,
 applications present off their UI thread, client buffers keep their imports and windows survive a
@@ -794,6 +795,27 @@ Delivers "by its deadline" in the invariant. The driver owns the GPU's
 clocks under the [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks),
 and no work here depends on or measures their state.
 
+### One display timeline
+
+The driver reports what the display did. The desktop chooses the newest
+eligible content and when to start work. Each application evaluates its
+scene for the intended presentation. Carry that intent through to the
+first scanout containing its effect, even when several updates coalesce.
+Keep every output independent and let a static desktop sleep.
+
+| Owner | Target contract |
+| --- | --- |
+| Display driver | Report retrace observations, the image each flip latched when known, and breaks in continuity. Enforce readiness and qualified presentation constraints. Restore the display's color state on handoff. |
+| Linux display thread | Own one timeline per binding generation. Match submissions, normalize observations and publish immutable snapshots. Keep driver identity and capability checks here. |
+| Desktop scheduler and cursor | Use the same projection. Choose targets, render lead, client cutoff and the latest authorized input within the existing work bound. |
+| Application host | Supply [frame opportunities](../architecture/nucleus-runtime-architecture.md#frame-opportunities) to UI, animation and GPU work. Match actual outcomes to window revisions. Keep deadlines absent when unknown. |
+
+Prefer standard atomic KMS, fences and sequence events. Require a concrete
+missing guarantee and a physical comparison before adding a driver
+extension. Qualify each scanout driver against the same behavior. Keep
+Wayland clients independent of the driver and give ordinary clients the
+same scheduling policy. No application needs a private display connection.
+
 ### Window frame timing
 
 Phase 12 owns the meaning of a frame sample across hosts. Establish
@@ -911,22 +933,36 @@ retrace comparison remain open.
    builds outside the compositor. It maps raw hardware time to monotonic
    time and separates startup completion from retrace. The compositor
    enforces [display admission](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
-   on join and resume. Qualify the conversion on hardware. Verify which
-   image latched and how the count survives idle. Resolve the observed
+   on join and resume. Check conversion, startup, recovery and the
+   receiving desktop's color on hardware. Resolve the observed
    color handoff failure before qualifying the build. Verify refusal
    on stock, including with vblank enabled.
    Establish a physical baseline on the patched driver with the existing
    scheduling decisions before changing any deadlines.
-6. **Evaluate predictions without driving deadlines.** For fixed refresh,
+6. **Identify the image that latched.** Follow the
+   [hardware evidence checks](../desktop/compositor/compositor-hardware-qualification.md#hardware-presentation-evidence).
+   Bind each changed layer to its submission before programming the
+   display. Report a common retrace only when the hardware evidence
+   establishes it. Preserve completion without attribution for ambiguous
+   events. Qualify composition, promotion, overlays and cursor interleaving.
+7. **Recover phase on demand.** Establish which timestamps and counts
+   survive idle using the [continuity and power checks](../desktop/compositor/compositor-hardware-qualification.md#retrace-continuity-and-idle-power).
+   Require a fresh observation or an explicit
+   break in continuity. Verify the first interaction after idle and the
+   cost of maintaining that evidence. Finish [driver qualification](../desktop/compositor/compositor-hardware-qualification.md#driver-qualification)
+   and repeat the unchanged scheduler baseline on the resulting build.
+8. **Evaluate predictions without driving deadlines.** For fixed refresh,
    project from a validated retrace using the mode's rational period and
    whole elapsed periods. Track error against the prediction made before
    each observation. Check count deltas against elapsed time, bound
    residuals by the scheduling margin and expire the estimate when
    drift consumes that margin. Invalidate phase across a discontinuity.
-   Neither receipt nor an uncounted flip can establish phase. Reacquire
+   Only an independently established retrace can seed phase. A validated
+   timestamp can anchor fixed refresh while the absolute count is unknown.
+   Never infer a hardware count from elapsed time. Reacquire
    from the same retrace source. While acquiring phase, service eligible
-   work promptly and pace
-   continuous demand by the mode, respecting pending flips and requested
+   work promptly and pace continuous demand by the mode, respecting
+   pending flips and requested
    presentation times. Never wait for confidence to show the first frame.
    Keep estimates labelled even when stable. Cursor-only completions
    supply phase only with independent retrace evidence. Variable refresh
@@ -938,29 +974,49 @@ retrace comparison remain open.
    at the same decision instant. Report how often each can predict,
    including the first frame after idle. Reject apparent gains from
    excluding difficult samples or deferring eligible work.
-7. **Consume one prediction.** Publish an immutable snapshot with the
+9. **Consume one prediction.** Publish an immutable snapshot with the
    binding generation, observation order, timing source, anchor, period,
    error bound and expiry. Replace the separate phase updates in
-   `VblankPhase` and `PresentationClock`. Cursor arbitration and desktop
-   scheduling project from the same snapshot. The desktop owns demand,
+   `VblankPhase` and `PresentationClock`. Remove cursor timing heuristics
+   and redundant discovery once the adapter supplies their evidence.
+   Cursor arbitration and desktop scheduling project from the same
+   snapshot. The desktop owns demand,
    cost and latch policy. Reject stale snapshots and leave issued targets
    immutable. Split idle detection, cost learning and miss accounting
    from the current shared `lastFlipNs` test. Record readiness against
    the chosen target even when visible cadence remains unknown.
-8. **Publish only supported claims.** Preserve the best presentation
-   estimate through [Wayland feedback](../../bindings/wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml).
-   Send zero refresh and clear rate flags when the timestamp cannot
-   predict the next refresh usefully, including for legacy clients.
-   Keep direct-scanout, completion, hardware clock and per-surface VRR
-   evidence independent. Check `PresentationGrid` with unknown refresh,
-   re-acquisition, output migration and third-party compositors. An
-   unknown phase must allow progress without fabricating missed slots.
-   Separate input-to-completion estimates from measured presentation
-   latency throughout diagnostics.
-9. **Qualify the resulting scheduler.** Compare both schedulers on
-   the same qualified driver, mode and workload. Preserve the bounded-work
-   gate and compare latency, readiness and idle power. Keep driver effects
-   separate from scheduling effects.
+10. **Qualify timed presentation.** Test [hardware time thresholds](../desktop/compositor/compositor-hardware-qualification.md#timed-presentation)
+    for content with an explicit earliest presentation time. Keep future
+    work replaceable until submission. Adopt hardware enforcement only
+    where it preserves input freshness and reduces measured wakeups,
+    pacing error or missed eligible slots. Record unsupported cases and
+    their limiting evidence. Continue to target the earliest feasible
+    refresh for unconstrained interaction.
+11. **Publish only supported claims.** Preserve the best presentation
+    estimate through [Wayland feedback](../../bindings/wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml).
+    Send zero refresh and clear rate flags when the timestamp cannot
+    predict the next refresh usefully, including for legacy clients.
+    Keep direct-scanout, completion, hardware clock and per-surface VRR
+    evidence independent. Check `PresentationGrid` with unknown refresh,
+    re-acquisition, output migration and third-party compositors. An
+    unknown phase must allow progress without fabricating missed slots.
+    Separate input-to-completion estimates from measured presentation
+    latency throughout diagnostics.
+12. **Close the application feedback loop.** Exercise the
+    [window timing contract](#window-frame-timing) with animation, a
+    GPU producer and an ordinary Wayland client. Follow input sequence,
+    opportunity, scene revision, surface commit, output submission and
+    observed presentation through the frame inspector. Account for
+    replacement, reuse across outputs, discard and missing feedback.
+    Verify that a slow client leaves the pointer and other clients live.
+    Keep SDK reporting in desktop foundations Phase 3.
+13. **Qualify the resulting scheduler.** Compare both schedulers on
+    the same qualified driver, mode and workload. Preserve the bounded-work
+    gate and compare latency, readiness and idle power. Keep driver effects
+    separate from scheduling effects. Report first interaction after idle
+    and sustained motion separately, including tail latency under CPU and
+    GPU contention. Reject gains paid for by extra queued frames, stale
+    input or recurrent idle work.
 
 Replay the recorded early intervals with a stepped clock, plus stable
 fractional modes, skipped refreshes, cursor interleaving, duplicate
