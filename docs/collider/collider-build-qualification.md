@@ -836,8 +836,10 @@ them. `-frontend-trials` repeats the pair in alternating order.
 `-frontend-control` runs the driver on both sides, which measures noise.
 `-frontend-untrusted` compares the two compilers alone, for a target the
 store holds no products of. An output of a task without a Swift compile
-that differs is reported and fails neither compiler. For native Windows
-dispatch `reproduce.yml` with `trial=windows-frontend`.
+that differs is reported and fails neither compiler. `-frontend-alone`
+builds the frontends' side only, against the attested products, where the
+driver may not finish. For native Windows dispatch `reproduce.yml` with
+`trial=windows-frontend`, which runs that mode.
 
 | Host and target | Selection | Result on 2026-12-25 |
 | --- | --- | --- |

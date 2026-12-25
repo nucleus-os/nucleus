@@ -39,6 +39,7 @@ var (
 	frontendTasks     = flag.String("frontend", "", "compile these framework tasks and everything they import with the driver and with direct frontends")
 	frontendTrials    = flag.Int("frontend-trials", 1, "repeat the pair this many times, alternating which compiler goes first")
 	frontendControl   = flag.Bool("frontend-control", false, "run the driver on both sides, which measures the noise of a pair")
+	frontendAlone     = flag.Bool("frontend-alone", false, "build only the direct frontends' side, which the attested products judge, where the driver may not finish")
 	frontendUntrusted = flag.Bool("frontend-untrusted", false, "compare the compilers with each other alone, for a target whose products the store does not hold")
 )
 
@@ -59,15 +60,26 @@ func TestFrontendProducts(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &comparison{T: t, names: names, audited: map[string]int{}}
-	c.options = plan.Options{Workspace: workspace, Reproduce: !*frontendUntrusted}
+	// A hosted Windows job's name has its compiles admitted as a build's are.
+	c.options = plan.Options{Workspace: workspace, Reproduce: !*frontendUntrusted, Job: os.Getenv("COLLIDER_JOB")}
 	if c.options.Repository, err = product.OpenRepository("ghcr.io/nucleus-os/products", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if c.options.Verifier, err = product.NewVerifier(""); err != nil {
 		t.Fatal(err)
 	}
-	reference := &side{name: "driver", account: c.account()}
 	candidate := &side{name: "frontend", account: c.account(), direct: true}
+	if *frontendAlone {
+		if *frontendUntrusted || *frontendControl {
+			t.Fatal("the frontends alone have only the attested products to match")
+		}
+		for range *frontendTrials {
+			c.build(candidate)
+		}
+		c.measured(candidate)
+		return
+	}
+	reference := &side{name: "driver", account: c.account()}
 	if *frontendControl {
 		candidate.name, candidate.direct = "control", false
 	}
@@ -378,6 +390,22 @@ func (c *comparison) members(reference, candidate *side, owner, slot string) err
 		}
 		return nil
 	})
+}
+
+// measured logs what each library's compile used in each of one side's builds.
+func (c *comparison) measured(side *side) {
+	var text strings.Builder
+	table := tabwriter.NewWriter(&text, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(table, "task\tbuild\twall\tCPU\tpeak MiB\tdriver jobs\t%s actions\n", side.name)
+	for i, trial := range side.trials {
+		for _, name := range slices.Sorted(maps.Keys(trial)) {
+			m := trial[name]
+			fmt.Fprintf(table, "%s\t%d\t%.2f\t%.2f\t%d\t%d\t%d\n", name, i+1, m.wall.Seconds(), m.cpu.Seconds(), m.peakKB/1024,
+				c.audited[name+".compile"]+c.audited[name+".imports"], m.actions)
+		}
+	}
+	table.Flush()
+	c.Logf("%d outputs, seconds:\n%s", len(side.outputs), text.String())
 }
 
 // report logs each task's median measures on both sides and the paired
