@@ -3,13 +3,17 @@ package winroot
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/supervise"
 	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
 )
 
@@ -20,6 +24,7 @@ type compilerProbe struct {
 	tool    func(string) string
 	layout  winlayout.Layout
 	maps    []string
+	plugins []string
 }
 
 func (p compilerProbe) run(t *testing.T, tool string, args []string, failure bool, diagnostic string) {
@@ -27,10 +32,13 @@ func (p compilerProbe) run(t *testing.T, tool string, args []string, failure boo
 	cmd := p.command
 	cmd.Path, cmd.Args = p.tool(tool), args
 	start := time.Now()
-	output, err := cmd.Exec().CombinedOutput()
-	t.Logf("%s %s %s", tool, args[0], time.Since(start).Round(time.Millisecond))
-	if (err != nil) != failure || !bytes.Contains(output, []byte(diagnostic)) {
-		t.Fatalf("%s: expected failure=%t diagnostic=%q, got %v\n%s", tool, failure, diagnostic, err, output)
+	var output bytes.Buffer
+	usage, err := (supervise.Runner{Silence: 90 * time.Second}).Run(t.Context(), cmd, &output)
+	t.Logf("%s %s wall=%s cpu=%s peakKiB=%d", tool, args[0], time.Since(start).Round(time.Millisecond),
+		usage.User+usage.System, usage.MaxResidentKB)
+	var exit *exec.ExitError
+	if (err != nil) != failure || (failure && (!errors.As(err, &exit) || exit.ExitCode() != 1)) || !bytes.Contains(output.Bytes(), []byte(diagnostic)) {
+		t.Fatalf("%s: expected failure=%t diagnostic=%q, got %v\n%s", tool, failure, diagnostic, err, output.String())
 	}
 }
 
@@ -64,6 +72,7 @@ func (p compilerProbe) flags(sdk, direct bool) []string {
 	}
 	if direct {
 		flags = append(flags, "-no-auto-bridging-header-chaining", "-dwarf-version=4")
+		flags = append(flags, p.plugins...)
 		return append(flags, frontend...)
 	}
 	for _, flag := range frontend {
@@ -75,10 +84,22 @@ func (p compilerProbe) flags(sdk, direct bool) []string {
 func (p compilerProbe) compareBuild(t *testing.T, sdk, direct bool) map[string][32]byte {
 	t.Helper()
 	dir := p.command.Dir
+	// Exceed the Windows command-line limit without introducing more
+	// source files. Both compilers must expand the UTF-8 path and all
+	// the defines from this response file.
+	const response = "@inputs.rsp"
+	macro := ""
+	if len(p.plugins) != 0 {
+		macro = "import Observation\n@Observable final class Model { var count = 0 }\n"
+	}
 	for name, source := range map[string]string{
+		"inputs.rsp":               "\"Probe café.swift\"\n" + strings.Repeat("-D LONG_RESPONSE\n", 2100) + "-D LAST_ARGUMENT\n",
 		"Headers/module.modulemap": "module Native { header \"Generated.h\" export * }\n",
 		"Headers/Generated.h":      "static inline int answer(void) { return 42; }\n",
-		"Probe café.swift": `import Native
+		"Probe café.swift": macro + `import Native
+#if !LONG_RESPONSE || !LAST_ARGUMENT
+#error("truncated response file")
+#endif
 public struct Value {
     public init() {}
     public func read() -> Int32 { answer() }
@@ -101,7 +122,7 @@ public struct Value {
 		"-emit-package-module-interface-path", interfaces[2]}
 	flags := p.flags(sdk, direct)
 	if !direct {
-		args := []string{"-c", "-wmo", "-parse-as-library", "Probe café.swift", "-o", "Value.o",
+		args := []string{"-c", "-wmo", "-parse-as-library", response, "-o", "Value.o",
 			"-emit-module-path", "Probe.swiftmodule", "-avoid-emit-module-source-info"}
 		if sdk {
 			args = append(args, "-no-emit-module-separately-wmo")
@@ -109,7 +130,7 @@ public struct Value {
 		p.run(t, "swiftc", slices.Concat(args, flags, emit), false, "")
 	} else {
 		emit = append(emit, "-emit-module-doc-path", "Probe.swiftdoc", "-emit-abi-descriptor-path", "Probe.abi.json")
-		compile := []string{"-frontend", "-c", "Probe café.swift", "-parse-as-library", "-o", "Value.o"}
+		compile := []string{"-frontend", "-c", response, "-parse-as-library", "-o", "Value.o"}
 		if sdk {
 			compile = append(compile, "-emit-module-path", "Probe.swiftmodule")
 			compile = append(compile, emit...)
@@ -117,7 +138,7 @@ public struct Value {
 		p.run(t, "swift-frontend", slices.Concat(compile, flags), false, "")
 		if !sdk {
 			module := []string{"-frontend", "-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types",
-				"Probe café.swift", "-parse-as-library", "-o", "Probe.swiftmodule"}
+				response, "-parse-as-library", "-o", "Probe.swiftmodule"}
 			p.run(t, "swift-frontend", slices.Concat(module, flags, emit), false, "")
 		}
 		for _, name := range interfaces {
@@ -144,9 +165,29 @@ public struct Value {
 		client = append(client, p.layout.SwiftFlags()...)
 	}
 	p.run(t, "swiftc", client, false, "")
+	client[2] = "Outside"
+	p.run(t, "swiftc", client, true, "error: 'double' is inaccessible")
 	tool, check := "swiftc", []string{"-typecheck"}
 	if direct {
 		tool, check = "swift-frontend", []string{"-frontend", "-typecheck"}
+	}
+	imports := []string{"-emit-imported-modules", "-o", "imports", response}
+	if direct {
+		imports = append([]string{"-frontend"}, imports...)
+	}
+	p.run(t, tool, slices.Concat(imports, flags), false, "")
+	data, err := os.ReadFile(filepath.Join(dir, "imports"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Native"}
+	if macro != "" {
+		want = append(want, "Observation")
+	}
+	got := strings.Fields(string(data))
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("explicit imports %v, want %v", got, want)
 	}
 	for file, diagnostic := range map[string]string{"Invalid.swift": "error: cannot find type 'MissingType'", "Missing.swift": "Missing.swift"} {
 		p.run(t, tool, slices.Concat(check, flags, []string{file}), true, diagnostic)

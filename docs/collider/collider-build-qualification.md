@@ -790,6 +790,12 @@ the existing Windows check. On Linux, provision the compile trees first.
 The cross case uses a locally provisioned Windows toolchain and skips
 when absent. A cross result cannot qualify the Windows host.
 
+[Native Windows](https://github.com/nucleus-os/nucleus/actions/runs/51737650269/job/159940942963)
+matched all seven library outputs in SDK and release mode inside the
+AppContainer. The same initial comparison passed on Linux for native
+and Windows targets. These small fixtures do not reproduce NucleusUI
+under contention.
+
 The [comparison](../../collider/internal/winroot/frontend_test.go)
 gives the pinned driver and standalone frontend separate clean directories,
 module caches and a generated C header. Compare the object, binary module,
@@ -802,6 +808,47 @@ checks reject it and the package check warns. Preserve option order in
 serialized interface flags. A debug prefix map splits on the first
 equals sign. Check checkout paths before attributing differences to code
 generation.
+
+Expand a response file larger than 32 KiB with a quoted Unicode source
+name and require its first and last defines. The Linux host exercises
+Observation macro expansion for both targets with host plugins. Check
+the exact active imports independently of the output comparisons.
+An external package must fail to reach the package method. Count a
+negative test only when the compiler exits with status 1 and the expected
+diagnostic. The process supervisor bounds silence and owns cancellation.
+The per-command usage log includes the supervision boundary. On Windows
+the launcher's CPU alone cannot measure contained compiler work.
+
+| Operation | Production inputs and outputs to preserve | Current evidence |
+| --- | --- | --- |
+| SDK library | Package optimization, one object and module together, three visibility levels, docs and ABI | Differential fixture for both emission and verification |
+| Release library | Optimized object, separate module with test access, same interface set | Differential fixture, plus [Linux reproduction](#linux-compiler-reproduction) |
+| Generated and native imports | Active source list, target conditions, module maps, scoped imports, explicit names | Generated header in the fixture, `TestCompilerImportEvidence` and `TestDirectImportsOnCachedEvidence` |
+| Interface load | Shipped files and the public import closure in isolation | `TestPublicInterfaceRejectsImplementationImports` and the independently keyed public load task |
+| Programs and tests | Primary files, entry point, batch membership, output map, sanitizer, debugger module, object or bitcode per source | Driver control in `TestReproduceFrameworkObjects`. Direct execution remains open |
+| Debug and link | Discard the unused library module wrapper. Preserve program debug inputs, autolink, runtime choice, native libraries and executable layout | Existing link and consumer checks. Keep the linker invocation independent |
+| Store and interruption | Materialize only verified payloads, retain both sides on divergence, kill descendants on cancellation | `TestMaterializeCachedReusesVerifiedPayloadAndRejectsCorruption`, `TestAReproductionKeepsWhatDivergedAndJudgesEachTaskAlone`, `TestCancellationEscalatesForTermIgnoringGroup` and `TestSilentCommandStops` |
+
+For each compiler update inspect `swiftc -driver-print-jobs` on the
+actual host for every row. Check implicit target, SDK, deployment,
+runtime, plugin and response file choices. Keep printed arguments local.
+Match the fixture's effective jobs to the role's production recipe
+before promoting any option. Compare the [resolved keys](#invalidation-matrix)
+and [trusted reproduction](#reproduction-records) separately. The test
+has no credentials or product-store client and cannot prove a trusted hit.
+
+For matched performance trials use [build measurement](#measuring-a-build)
+and the [role baseline](#role-replay-baseline). Freeze the role allocation,
+selection, source and seed digests. Alternate driver first and candidate
+first. Start with repeated driver controls. For each workload report
+the median absolute paired difference as noise and the full range.
+Require a positive lower bound on median savings above that noise using
+a two-sided 95% sign interval over independent paired differences.
+With fewer than six pairs record the interval as unbounded. Preserve
+failures separately and reject any new stall or regression outside the
+[hosted limits](#hosted-job-selection). A fixture run includes deliberate
+errors and extra invocations. Its elapsed time cannot establish build
+speed. Keep native Windows, Linux, cross-target and Mac results separate.
 
 ### Linux compiler reproduction
 

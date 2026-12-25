@@ -23,6 +23,7 @@ func TestLinuxFrontend(t *testing.T) {
 		return compilerProbe{
 			command: process.Command{Root: root.Write(dir), Isolated: true, Env: linuxroot.SwiftVariables(), Dir: dir},
 			tool:    func(name string) string { return linuxroot.SwiftBin + "/" + name },
+			plugins: []string{"-plugin-path", linuxroot.SwiftRoot + "/usr/lib/swift/host/plugins"},
 		}
 	}
 	t.Run("native", func(t *testing.T) { compareFrontends(t, prepare) })

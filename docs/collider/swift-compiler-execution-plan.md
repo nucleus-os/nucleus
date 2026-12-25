@@ -2,8 +2,8 @@
 
 Status: active. Phase 1 has a Windows failure trace and a
 [differential library fixture](collider-build-qualification.md#swift-frontend-comparison)
-passing on Linux for native and Windows targets. Native Windows replay,
-the remaining action inventory and matched baselines remain open.
+passing on native Windows and Linux and from Linux to Windows.
+Full-product comparisons and matched workload baselines remain open.
 Production builds still invoke the driver.
 
 ## Invariant
