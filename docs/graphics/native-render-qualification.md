@@ -1656,9 +1656,39 @@ the nominal GPU periods. All 767 compositor callbacks tracked.
 Reject the unhinted count as a continuity source on this configuration.
 Two equal endpoints do not locate a stall or establish a sentinel.
 The [GSP client path](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/disp_common_kern_ctrl_minimal.c#L429-L439)
-reads shared memory without the hint. Test the separately maintained
-low-latency count in isolation and compare its delta with both elapsed
-periods and the callback budget.
+reads shared memory without the hint.
+
+##### Low-latency RM count across idle
+
+On December 25 2026 candidate eleven repeated the stationary marker
+test with only the low-latency hint changed on the same RTX 4090,
+hardware head 3, fixed 4K 120 Hz. Automatic clocks sampled 210–2805 MHz
+at 0–3% GPU use. Perfetto skipped eleven perf samples and reported no
+data loss. All 848 callbacks matched DRM events. Niri returned without
+a flip timeout.
+
+Both reads succeeded. The count advanced from 232845 to 233948
+(1,103) over 9.197875–9.197911 seconds of raw CPU time, about 1,103.75
+nominal periods. An apply and acceptance without a plane arm followed
+the first read. Between reads 552 DRM callbacks advanced the sequence
+by 552 in total. The second read came 4.606 seconds after callback
+unregistration. All 753 compositor callbacks tracked. On registration
+DRM advanced by 651, matching the nominal GPU periods.
+
+The delta exceeds the query's 300-callback budget. The
+[RM interrupt path](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/kern_disp.c#L1755-L1764)
+increments this software counter. In the final 4.5 seconds before the
+second read the modeset worker woke 542 times in interrupt context.
+Of 541 successive scheduling intervals, 538 fell between 8.0 and
+8.7 ms. The same window in the raster test without an RM counter query
+had 618 such wakeups and 496 of 617 intervals in that range.
+
+DRM callback shutoff therefore left periodic CPU work in both runs.
+The trace identifies neither the interrupt source nor budget expiry.
+Trace the per-head RM increments, expiry and raster semaphore wakeups
+together before changing the wake policy. Keep retrace continuity
+unknown until an independent reference confirms the count across
+idle with those wakeups suppressed.
 
 ##### Vblank clock replay
 
