@@ -1314,6 +1314,79 @@ ticks. Check the error model against independent calibration samples
 before considering hardware scheduling. The 5 ppm residual allowance
 is a hypothesis. Repeat the callback and detach checks independently.
 
+##### Live rate calibration and retrace gaps
+
+The December 25 2026 19:56 UTC resize and turnover test passed on
+signed 620.85.02 candidate eight, Linux 7.3.0-15-generic. Both loaded
+build IDs matched. The RTX 4090 at 01:00.0 rendered on renderD128
+and scanned out through card2, CRTC 200, HDMI-A-1 at 3840 × 2160,
+120 Hz with VRR off. Niri, Noctalia, kitty, 1Password and Xwayland
+remained open. Automatic graphics clocks ranged from 210 to 2805 MHz
+and GPU use peaked at 16%. Perfetto skipped 13 perf samples and
+reported no data loss. The video memory and unwind warnings recurred.
+The applied detach returned 46,513 ns after acceptance with one callback
+7,742 ns before return. No timeout or empty dequeue occurred. The
+driver discarded a stale plane 64 ILUT on return to Niri. The user
+confirmed normal colors.
+
+All 7,006 paired ticks tracked with nonzero hardware time. All matched
+the recomputed conversion. Offset alone would have placed 5,077
+triggers in the future by up to 349,532 ns. The fitted trigger preceded
+the trace read by at least 12,111 ns. Estimated clock error ranged from
+7,457 to 190,350 ns. Tracking was already active at capture start.
+Cold acquisition, expiry and reset remain open.
+
+Use `nucleus_clock_forecasts` for one uninterrupted device epoch.
+Apply each observed rate to the next RM GPU reading and compare with
+that call's CPU sample and outer window. Inspect missing comparisons
+and `next_fit_uses_pair` separately. The ten observations gave nine
+consecutive comparisons, all inside the next window. Residuals ranged
+from −261 to +850 ns versus +250,989 to +362,809 ns with offset alone.
+This checks extrapolation against a later sample of the same clocks.
+It cannot measure absolute scanout error or panel response.
+
+All 326 comparable successor reads were fresh, with all 325 available
+finish comparisons matching. Yet 168 reported times preceded commit,
+158 passed timing checks and one was an uncounted estimate. The
+calibration does not resolve which refresh contains the submission.
+
+Use `nucleus_raster_intervals` only on a verified fixed progressive
+mode. Inspect timing changes and regressions before interpreting the
+rounded period count. All 7,005 intervals advanced the DRM sequence
+by one. GPU deltas spanned one nominal period in 6,990, zero in two,
+two to eight in five and 129–378 across eight idle gaps. Both repeats
+also repeated the DRM timestamp. Every GPU delta was within 22 ns of
+an integer period multiple. The sampled monotonic minus raw offset
+changed by up to 5,120,333 ns across a gap. Compare an independent
+hardware retrace counter against GPU deltas before assigning sequences.
+Never infer continuity from the fixed-mode fit alone.
+
+The 20:00 UTC marker test passed on the same setup and background load.
+Automatic GPU clocks ranged from 210 to 2805 MHz at 0–11% utilization
+during capture. Perfetto skipped 12 perf samples with no reported data
+loss. The video memory warning recurred. Detach returned 43,316 ns
+after acceptance with one callback 9,577 ns before return. No timeout
+or empty dequeue occurred. Niri returned with normal colors after the
+plane 64 ILUT correction.
+
+All 491 paired ticks tracked from one observed calibration. Offset
+alone would have put 436 triggers in the future. The closest fitted
+trigger preceded the trace read by 11,803 ns. All nine held markers
+matched across buffers and agreed with their later finishes. Only one
+marker had a comparable successor. Across the whole run all 80
+comparable successor reads were fresh and matched the later finish.
+
+Of 490 intervals, 464 spanned one nominal period, 11 spanned two
+to eight and 15 repeated the identical GPU timer and raw active time.
+Each advanced DRM sequence by one. On the 15 repeats the DRM timestamp
+stayed equal once and regressed 14 times by up to 1,505 ns. The change
+agreed within 55 ns with the observed shift in monotonic minus raw time.
+The [DRM callback](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/53f94b9/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L3286-L3328)
+takes a fresh clock snapshot on each delivery. Establish per-head
+retrace identity before converting and counting a repeated observation.
+Test missed intervals separately. Suppressing duplicates alone cannot
+recover gaps or validate the first active image.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
