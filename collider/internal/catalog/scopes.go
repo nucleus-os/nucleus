@@ -50,6 +50,7 @@ var scopes = map[string]task.Scope{
 	// The Linux role cross-compiles Android and generates its bindings.
 	"skia.prebuilt.android-arm64":            forAndroid,
 	"android.generator":                      forAndroid,
+	"android.swift-java":                     forAndroid,
 	"android.bindings":                       forAndroid,
 	"android.aar":                            forAndroid,
 	"test.android-cli-device.linux-x86_64":   forAndroid,

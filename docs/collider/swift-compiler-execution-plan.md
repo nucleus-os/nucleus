@@ -192,7 +192,18 @@ qualifying at every update. `web.frameworks` instead starts each module
 once those it reads are built. On the Ubuntu workstation that took the
 compiles from 80.9 s to 52.9 s with the same tree, one run of each, and
 the NucleusUI compile is 47 s of what remains. Reopen the row when Phase 4
-needs a module before its object, or if the driver stalls there.
+needs a module before its object, or if the driver stalls there. The WASI
+modules keep the driver for the same reason: it starts one frontend for
+each, and each module is already a task of its own.
+
+The Android row keeps the driver. SwiftPM and Swift Build own the host,
+SDK and application compiles, and start it themselves. Collider starts it
+for the three pinned SwiftJava modules, in a chain where `SwiftJava` takes
+41.2 s of 46.7 s, so an earlier module could save no more than the rest.
+`android.swift-java` compiles them apart from the JNI bindings instead,
+which spares a JNI edit all of it. Reopen the row when Swift Build accepts
+planned frontends, when a second large module joins that chain, or if the
+driver stalls there.
 
 | Order | Target | Additional evidence |
 | --- | --- | --- |

@@ -320,7 +320,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		skia.Dawn(),
 		windowsPrebuilt,
 		swiftjava.Generator("android.generator"),
-		androidjni.Bindings(graph.Module(androidjni.Module).Path, "android.bindings", "android.generator"),
+		androidjni.Runtime("android.swift-java", "android.generator"),
+		androidjni.Bindings(graph.Module(androidjni.Module).Path, "android.bindings", "android.generator", "android.swift-java"),
 		android.SDK(graph, "android.sdk", androidPrebuilt.Name, "android.bindings"),
 		android.AAR(),
 		android.Candidate(),
@@ -509,7 +510,7 @@ func comparisonPackage(m framework.Module) string {
 // Group the standalone toolchains and the Wayland fixtures. Runtime
 // assembly follows its framework configuration, including in debug.
 var groups = map[string]string{
-	"skia.prebuilt.android-arm64": "android", "android.generator": "android", "android.bindings": "android", "android.host": "android", "android.sdk": "android", "android.candidate": "android", "android.distribution": "android", "android.bundle": "android", "android.aar": "android", "android.sdk-project": "android", "android.project": "android",
+	"skia.prebuilt.android-arm64": "android", "android.generator": "android", "android.swift-java": "android", "android.bindings": "android", "android.host": "android", "android.sdk": "android", "android.candidate": "android", "android.distribution": "android", "android.bundle": "android", "android.aar": "android", "android.sdk-project": "android", "android.project": "android",
 	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-baseline": "tests",
 	"wayland.libwayland-1.25":      "tests",
 	"tracy.receivers.linux-x86_64": "tracy",

@@ -1617,11 +1617,12 @@ For a fresh runner, build `android.project` with a verified Android
 Skia prebuilt. Compare the keys and run records after editing
 `AndroidRenderEngine.swift`. The host and project must rebuild while
 `android.bindings` and `android.generator` stay reusable. A JNI edit must
-reach bindings without rebuilding the generator. Swift Java pin changes
-reach the generator. Verify that host and framework recipe changes leave
-both JNI tasks reusable. Compare the output digest before attributing a downstream
+reach bindings without rebuilding the generator or `android.swift-java`,
+the runtime both compile against. Swift Java pin changes reach all three.
+Verify that host and framework recipe changes leave the JNI tasks
+reusable. Compare the output digest before attributing a downstream
 rebuild to a key change. On the declared Linux baseline reproduce the chain with
-`collider build android.generator android.bindings android.host android.project --reproduce --await 1m`.
+`collider build android.generator android.swift-java android.bindings android.host android.project --reproduce --await 1m`.
 Check that the bindings archive contains no Linux executables or local
 paths, and that Gradle packages the runtime and generated wrappers.
 Check the generator archive in another checkout for identical bytes and

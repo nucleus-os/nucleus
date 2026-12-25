@@ -23,9 +23,9 @@ const (
 // Bindings keeps the Linux generator and its SwiftSyntax dependencies out of
 // the application's build. Only destination modules, generated sources and
 // the Android runtime cross the product boundary.
-func Bindings(source, name, generator string) task.Task {
+func Bindings(source, name, generator, runtime string) task.Task {
 	return Environment.Reads(task.Task{
-		Name: name, Needs: []string{generator}, Role: role.Linux, Recipe: recipe,
+		Name: name, Needs: []string{generator, runtime}, Role: role.Linux, Recipe: recipe,
 		Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sdk, err := ReadSwiftSDK(env.Workspace)
@@ -36,8 +36,12 @@ func Bindings(source, name, generator string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
+			compiled, err := env.Digest(runtime, "tree")
+			if err != nil {
+				return identity.Inputs{}, err
+			}
 			sources, err := identity.GitSources(ctx, env.Workspace, append([]string{source}, javapackage.LocalPackages...))
-			return identity.Inputs{Consumed: map[string]string{"generator": tools}, Sources: sources, Arguments: []string{Triple, sdk.Archive.SHA256, Module}}, err
+			return identity.Inputs{Consumed: map[string]string{"generator": tools, "runtime": compiled}, Sources: sources, Arguments: []string{Triple, sdk.Archive.SHA256, Module}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			if err := javapackage.CheckLocalPackages(ctx, env.Workspace); err != nil {
@@ -58,10 +62,14 @@ func Bindings(source, name, generator string) task.Task {
 					return nil, err
 				}
 			}
-			if err := swiftpmstage.CopyTree(filepath.Join(env.Workspace, jniCore, "Sources", "CSwiftJavaJNI", "include"), filepath.Join(stage, "modules", "CSwiftJavaJNI")); err != nil {
+			compiled, err := env.Tree(ctx, runtime)
+			if err != nil {
 				return nil, err
 			}
-			if err := chain.buildRuntime(ctx, env, name, directory, stage, filepath.Join(products, "SwiftJavaMacros")); err != nil {
+			if err := swiftpmstage.CopyTree(filepath.Join(compiled, "modules"), filepath.Join(stage, "modules")); err != nil {
+				return nil, err
+			}
+			if err := swiftpmstage.CopyFile(filepath.Join(compiled, library), filepath.Join(stage, library), 0755); err != nil {
 				return nil, err
 			}
 			output := filepath.Join(directory, "tree.tar")

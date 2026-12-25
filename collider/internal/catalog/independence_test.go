@@ -182,7 +182,7 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 			[]string{"test.RendererTests" + linux, android, "sdk.slice.linux", "sdk.slice.macos"},
 			[]string{"framework.RenderModel.release" + linux, "skia.prebuilt.linux-x86_64"}, false},
 		{"collider/internal/android/host.go", []string{android, "android.project"}, []string{"android.generator", "android.bindings"}, true},
-		{"platforms/android/Sources/AndroidJNI/AndroidHost.swift", []string{"android.bindings", android, "android.project"}, []string{"android.generator", "skia.prebuilt.android-arm64", "runtime" + linux}, false},
+		{"platforms/android/Sources/AndroidJNI/AndroidHost.swift", []string{"android.bindings", android, "android.project"}, []string{"android.generator", "android.swift-java", "skia.prebuilt.android-arm64", "runtime" + linux}, false},
 		{"platforms/android/Package.resolved", []string{"android.generator", "android.bindings", android, "android.project"}, []string{"skia.prebuilt.android-arm64"}, false},
 		{"platforms/android/Sources/CapeSolis/CapeGuide.swift", []string{android, "android.project"}, []string{"android.sdk", "test.android-sdk" + linux, "android.bindings"}, false},
 		{"collider/cmd/nucleus/main.go", []string{"test.android-cli-emulator" + linux, "test.android-cli-device" + linux}, []string{"android.distribution", "android.bundle", "android.sdk", "android.aar", "android.sdk-project"}, false},

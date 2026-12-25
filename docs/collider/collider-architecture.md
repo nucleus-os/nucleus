@@ -853,10 +853,11 @@ reads that product by digest. The generator extracts JNI thunks and
 Java wrappers separately for the application and qualification assemblies.
 SwiftPM and jextract select the same source directories. The application
 omits the scenario selector, injected failures and diagnostic calls.
-Collider reuses its macro
-executable to cross-compile the SwiftJava modules and runtime with the
-Android Swift SDK. Only Android artifacts and generated sources enter
-the bindings tree.
+[`android.swift-java`](../../collider/internal/androidjni/runtime.go)
+reuses its macro executable to cross-compile the SwiftJava modules and
+runtime with the Android Swift SDK. It reads no source of ours, so a JNI
+edit reuses it. Only Android artifacts and generated sources enter the
+bindings tree.
 
 `android.sdk` builds a static SwiftPM product from Nucleus and AndroidJNI.
 It combines those objects with reachable Skia members in `libNucleus.a`

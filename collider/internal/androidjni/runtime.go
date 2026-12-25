@@ -9,9 +9,60 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidlink"
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
+
+// The runtime's shared library, beside the modules directory of its tree.
+const library = "libSwiftJava.so"
+
+// Runtime compiles the pinned SwiftJava packages for Android. It reads none
+// of the application's sources, so an edit to those never repeats it.
+func Runtime(name, generator string) task.Task {
+	return Environment.Reads(task.Task{
+		Name: name, Needs: []string{generator}, Role: role.Linux, Recipe: recipe,
+		Outputs: []string{"tree"},
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			sdk, err := ReadSwiftSDK(env.Workspace)
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			tools, err := env.Digest(generator, "tree")
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			sources, err := identity.GitSources(ctx, env.Workspace, javapackage.LocalPackages)
+			return identity.Inputs{Consumed: map[string]string{"generator": tools}, Sources: sources, Arguments: []string{Triple, sdk.Archive.SHA256}}, err
+		},
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			if err := javapackage.CheckLocalPackages(ctx, env.Workspace); err != nil {
+				return nil, err
+			}
+			chain, err := OpenToolchain(ctx, env, directory)
+			if err != nil {
+				return nil, err
+			}
+			defer chain.Installed.Release()
+			products, err := env.Tree(ctx, generator)
+			if err != nil {
+				return nil, err
+			}
+			stage := filepath.Join(directory, "stage")
+			if err := swiftpmstage.CopyTree(filepath.Join(env.Workspace, jniCore, "Sources", "CSwiftJavaJNI", "include"), filepath.Join(stage, "modules", "CSwiftJavaJNI")); err != nil {
+				return nil, err
+			}
+			if err := chain.buildRuntime(ctx, env, name, directory, stage, filepath.Join(products, "SwiftJavaMacros")); err != nil {
+				return nil, err
+			}
+			output := filepath.Join(directory, "tree.tar")
+			return map[string]string{"tree": output}, archive.Write(stage, output)
+		},
+	})
+}
 
 // Compile the destination side of the pinned SwiftJava product. Reuse the
 // macro built for jextract instead of asking a second SwiftPM destination
@@ -72,7 +123,7 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 		after = []string{action}
 	}
 	linkMap := filepath.Join(directory, "SwiftJava.map")
-	link, err := c.SharedLink(filepath.Join(stage, "libSwiftJava.so"), linkMap)
+	link, err := c.SharedLink(filepath.Join(stage, library), linkMap)
 	if err != nil {
 		return err
 	}
