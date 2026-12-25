@@ -1636,6 +1636,30 @@ advanced by 622, matching the nominal GPU periods. This checks
 elapsed-time accounting only. The failed query supplied no independent
 retrace reference.
 
+##### RM vblank count across idle
+
+On December 25 2026 candidate eleven queried the RTX 4090 without
+the low-latency hint on hardware head 3. GSP firmware was 620.85.02.
+The fixed 4K 120 Hz static-shell setup was unchanged. Automatic clocks
+sampled 210–2805 MHz at 0–2% GPU use. Perfetto skipped seven perf
+samples and reported no data loss. All 867 callback records matched
+DRM events. Niri returned without a flip timeout.
+
+Both RM calls succeeded but returned the same value, `0xABCDABDD`,
+over 9.287091–9.287339 seconds of raw CPU time, about 1,114 nominal
+refresh periods. An apply and acceptance without a plane arm followed
+the first sample. Between samples 563 DRM callbacks advanced the count
+by 563 in total. The second read followed callback unregistration by
+4.604 seconds. After re-registration DRM advanced by 640, matching
+the nominal GPU periods. All 767 compositor callbacks tracked.
+
+Reject the unhinted count as a continuity source on this configuration.
+Two equal endpoints do not locate a stall or establish a sentinel.
+The [GSP client path](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/disp_common_kern_ctrl_minimal.c#L429-L439)
+reads shared memory without the hint. Test the separately maintained
+low-latency count in isolation and compare its delta with both elapsed
+periods and the callback budget.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
