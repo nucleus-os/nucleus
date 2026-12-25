@@ -3,73 +3,39 @@ package websdk
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 )
 
 const (
 	Name        = "web.swift-sdk"
 	Threaded    = "web.threads.runtime"
-	Compiler    = "swift-DEVELOPMENT-SNAPSHOT-2026-12-11-a-ubuntu26.04"
 	Development = "85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f"
 	processing  = "86d0b57972ffe10fae19f82005181c90d3ff580d"
 )
 
-type Input struct{ URL, SHA256 string }
-
 var (
-	Swift         = Input{"https://download.swift.org/development/ubuntu2604/swift-DEVELOPMENT-SNAPSHOT-2026-12-11-a/" + Compiler + ".tar.gz", "39e49145c4fd648cfc31942fa7ae0e2d0fc80502256cf9e3163182fc1925f61b"}
-	Sources       = Input{"https://codeload.github.com/swiftlang/swift/tar.gz/" + Development, "4cef79b50bd44d07a81aa1af0ba04f17361bbf313c6d36c0c0f0ece71337ed71"}
-	Emscripten    = Input{"https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.tar.xz", "7f9040402eddaa48a673ba1d4268a83b3271222fe6534d7d579f8607e715ebd0"}
-	stringsSource = Input{"https://codeload.github.com/swiftlang/swift-experimental-string-processing/tar.gz/" + processing, "290887468586c8edc417a4242432e53b285012bc19a46d95bdb1d22d84250682"}
+	Sources       = webcompiler.Input{URL: "https://codeload.github.com/swiftlang/swift/tar.gz/" + Development, SHA256: "4cef79b50bd44d07a81aa1af0ba04f17361bbf313c6d36c0c0f0ece71337ed71"}
+	stringsSource = webcompiler.Input{URL: "https://codeload.github.com/swiftlang/swift-experimental-string-processing/tar.gz/" + processing, SHA256: "290887468586c8edc417a4242432e53b285012bc19a46d95bdb1d22d84250682"}
 )
-
-// The optional local compiler follows the same pin as the download.
-func (input Input) Open(ctx context.Context, root string) (string, func(), error) {
-	if input == Swift {
-		path := os.Getenv("NUCLEUS_WEB_SWIFT_ARCHIVE")
-		if path == "" {
-			path = filepath.Join(root, ".nucleus/snapshot.tar.gz")
-		}
-		file, err := os.Open(path)
-		if err == nil {
-			defer file.Close()
-			hash := sha256.New()
-			if _, err := io.Copy(hash, file); err != nil {
-				return "", nil, err
-			}
-			if hex.EncodeToString(hash.Sum(nil)) != input.SHA256 {
-				return "", nil, fmt.Errorf("compiler checksum failed: %s", path)
-			}
-			return path, func() {}, nil
-		}
-		if !os.IsNotExist(err) || os.Getenv("NUCLEUS_WEB_SWIFT_ARCHIVE") != "" {
-			return "", nil, err
-		}
-	}
-	lease, err := acquire.Fetch(ctx, input.URL, input.SHA256)
-	return lease.Path, lease.Release, err
-}
 
 func Task(name string) task.Task {
 	// LLVM 22 is the cross-build's own, a tree no native task reads.
 	return linuxroot.WebRuntime.Reads(task.Task{
 		Name: name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
-		Recipe: identity.Module + "/internal/websdk", Outputs: []string{"tree"},
+		Needs: []string{webcompiler.Name}, Recipe: identity.Module + "/internal/websdk", Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			return identity.Inputs{Arguments: []string{name, Swift.SHA256, Sources.SHA256, stringsSource.SHA256, Emscripten.SHA256}}, nil
+			digest, err := env.Digest(webcompiler.Name, "tree")
+			return identity.Inputs{Consumed: map[string]string{webcompiler.Name + ":tree": digest}, Arguments: []string{name, Sources.SHA256, stringsSource.SHA256, webcompiler.Emscripten.SHA256}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			return build(ctx, env, dir, name)
@@ -79,7 +45,7 @@ func Task(name string) task.Task {
 
 func build(ctx context.Context, env *task.Env, dir, name string) (map[string]string, error) {
 	const d = "/work"
-	bin := d + "/" + Compiler + "/usr/bin"
+	bin := webcompiler.Mount + "/usr/bin"
 	sys := d + "/install/emscripten/cache/sysroot"
 	// The directory is at one path on every host, so nothing CMake
 	// records names this one.
@@ -87,7 +53,20 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
 	if err != nil {
 		return nil, err
 	}
-	root = root.With(process.Bind{Source: dir, Target: d, Writable: true})
+	swift, err := env.Tree(ctx, webcompiler.Name)
+	if err != nil {
+		return nil, err
+	}
+	install, err := webcompiler.Install(ctx, env, root, name)
+	if err != nil {
+		return nil, err
+	}
+	defer install.Release()
+	root = root.With(process.Bind{Source: dir, Target: d, Writable: true}, process.Bind{Source: swift, Target: webcompiler.Mount}, process.Bind{Source: install.Path, Target: "/work/install"})
+	// Only the archived runtime escapes this private CMake build.
+	for _, scratch := range []string{"swift-" + Development, "swift-experimental-string-processing-" + processing, "stdlib", "sdk"} {
+		defer os.RemoveAll(filepath.Join(dir, scratch))
+	}
 	var actions []task.Action
 	step := func(label, class, tool string, args ...string) {
 		action := task.Action{Name: name + "." + label, Class: class, Command: process.Command{
@@ -99,7 +78,7 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
 		}
 		actions = append(actions, action)
 	}
-	for i, input := range []Input{Swift, Sources, stringsSource, Emscripten} {
+	for i, input := range []webcompiler.Input{Sources, stringsSource} {
 		file, release, err := input.Open(ctx, env.Workspace)
 		if err != nil {
 			return nil, err

@@ -465,6 +465,13 @@ The Linux catalog exposes [browser build products](../platforms/web/web-platform
 in protected CI. Select `web.distribution` to build the SDK's archive and
 `sdk.package.web` for the package `sdk.release` joins. Threaded probes
 require exact local selection.
+Share the Swift compiler product between the runtime, bindings and
+application builds. Mount the digest-pinned Emscripten installation
+read-only. Give each workspace invoking the driver a writable copy of
+the cache at its original path. Release private staging trees after
+archiving their outputs. Preserve files referenced by shared module
+caches until the entire command completes.
+
 Applications build and run outside this repository. Collider neither
 serves nor drives them.
 

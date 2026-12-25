@@ -152,7 +152,7 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 	}
 	// These texts travel with the exact Emscripten archive and port used
 	// in the link. No network access is needed to collect them.
-	em := w.Dir + "/install/emscripten"
+	em := w.Install + "/emscripten"
 	for name, file := range map[string]string{
 		"emscripten": em + "/LICENSE",
 		"musl":       em + "/system/lib/libc/musl/COPYRIGHT",
@@ -169,11 +169,11 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 		}
 	}
 	spec := struct {
-		Swift, Emscripten  websdk.Input
+		Swift, Emscripten  webcompiler.Input
 		Slang              slang.Release
 		Compiler, Linker   string
 		Compile, Link, GPU []string
-	}{websdk.Swift, websdk.Emscripten, slang.LinuxRelease, webframework.Compiler, webrender.Em, a.externalFlags(), link, a.gpuObjects()}
+	}{webcompiler.Swift, webcompiler.Emscripten, slang.LinuxRelease, webframework.Compiler, webrender.Em, a.externalFlags(), link, a.gpuObjects()}
 	data, err := json.MarshalIndent(spec, "", "  ")
 	if err != nil {
 		return err

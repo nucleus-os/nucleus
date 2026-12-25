@@ -4,6 +4,7 @@ package webcompiler
 
 import (
 	"context"
+	"os"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -12,22 +13,21 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 )
 
 const Name = "web.compiler"
-const Mount = "/work/" + websdk.Compiler
+const Mount = "/work/" + Compiler
 
 func Task() task.Task {
 	return linuxroot.Base.Reads(task.Task{Name: Name, Role: role.Linux, Target: "linux-x86_64", Configuration: "release",
 		Recipe: identity.Module + "/internal/webcompiler", Outputs: []string{"tree"},
 		Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
-			return identity.Inputs{Arguments: []string{websdk.Swift.SHA256}}, nil
+			return identity.Inputs{Arguments: []string{Swift.SHA256}}, nil
 		}, Run: build})
 }
 
 func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-	file, release, err := websdk.Swift.Open(ctx, env.Workspace)
+	file, release, err := Swift.Open(ctx, env.Workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -37,9 +37,10 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		return nil, err
 	}
 	root.Read(file).Write(dir)
-	prefix := websdk.Compiler + "/usr/"
+	defer os.RemoveAll(dir + "/" + Compiler)
+	prefix := Compiler + "/usr/"
 	args := []string{"-xf", file, "--exclude=" + prefix + "lib/swift/embedded"}
-	for _, path := range strings.Fields("bin/swift-driver bin/swiftc bin/swift-frontend bin/swift-autolink-extract bin/swift-plugin-server bin/clang bin/clang-23 lib/clang lib/swift") {
+	for _, path := range strings.Fields("bin/swift-driver bin/swiftc bin/swift-frontend bin/swift-autolink-extract bin/swift-plugin-server bin/clang bin/clang++ bin/llvm-ar bin/llvm-ranlib bin/clang-23 lib/clang lib/swift") {
 		args = append(args, prefix+path)
 	}
 	extract := process.Command{Path: "/usr/bin/tar", Args: args, Dir: dir, Env: []string{"PATH=/usr/bin"}, Isolated: true, Root: root}
@@ -47,5 +48,5 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		return nil, err
 	}
 	out := dir + "/compiler.tar"
-	return map[string]string{"tree": out}, archive.Write(dir+"/"+websdk.Compiler, out)
+	return map[string]string{"tree": out}, archive.Write(dir+"/"+Compiler, out)
 }

@@ -474,8 +474,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 			release.Package(packageOf(WindowsTarget), windowsSlice, windowsReport.Name, windowsSymbols.Name),
 			androidrelease.Package(packageOf(AndroidTarget)))
 		web := webframework.Resolve(modules.Declared())
-		tasks = append(tasks, websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
-			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
+		tasks = append(tasks, webcompiler.Task(), websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
+			webkitbindings.Task(), webskia.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
 			webrender.Task(web), webapp.Task(web), webgpuview.Task(), webapp.Package(packageOf(WebTarget)))
 		// On each platform, an application outside the workspace installs the

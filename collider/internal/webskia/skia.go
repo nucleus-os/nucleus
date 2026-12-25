@@ -12,8 +12,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
-	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 	"github.com/nucleus-os/nucleus/collider/internal/webtools"
 )
 
@@ -29,7 +29,7 @@ func Task() task.Task {
 				return identity.Inputs{}, err
 			}
 			files, err := identity.GitSources(ctx, env.Workspace, []string{patch})
-			return identity.Inputs{Arguments: []string{websdk.Emscripten.SHA256, revision, skia.LinuxGN.SHA256, skia.LinuxNinja.SHA256}, Sources: files, Consumed: map[string]string{webport.Name + ":tree": digest}}, err
+			return identity.Inputs{Arguments: []string{webcompiler.Emscripten.SHA256, revision, skia.LinuxGN.SHA256, skia.LinuxNinja.SHA256}, Sources: files, Consumed: map[string]string{webport.Name + ":tree": digest}}, err
 		}, Run: build})
 }
 
@@ -38,6 +38,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	if err != nil {
 		return nil, err
 	}
+	defer w.Close()
 	if err := w.Mount(webport.Name, "/port"); err != nil {
 		return nil, err
 	}
@@ -51,6 +52,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		return nil, err
 	}
 	sk := dir + "/skia"
+	defer os.RemoveAll(sk)
 	if err := skia.StageSource(ctx, revision, []string{"third_party/externals/freetype", "third_party/externals/icu", "third_party/externals/harfbuzz", "third_party/externals/zlib", "third_party/externals/libpng"}, sk); err != nil {
 		return nil, err
 	}
@@ -78,6 +80,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	// Preserve Skia-relative include paths. Object files and generated Ninja
 	// state are private to this action.
 	out := dir + "/product"
+	defer os.RemoveAll(out)
 	err = filepath.WalkDir(sk, func(path string, e os.DirEntry, err error) error {
 		if err != nil || e.IsDir() {
 			return err

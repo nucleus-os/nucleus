@@ -101,7 +101,7 @@ func SwiftFlags(renderer string) []string {
 func plugin(w *webtools.Workspace) error {
 	d, out := w.Dir, w.Dir
 	var edits adaptation
-	host := "/work/" + websdk.Compiler + "/usr/lib/swift/host"
+	host := "/work/" + webcompiler.Compiler + "/usr/lib/swift/host"
 	files, e := filepath.Glob(d + "/swift-" + websdk.Development + "/lib/Macros/Sources/SwiftMacros/*.swift")
 	if e != nil {
 		return e
@@ -135,6 +135,8 @@ func build(ctx context.Context, env *task.Env, dir string, m webframework.Module
 	if err != nil {
 		return nil, err
 	}
+	defer w.Close()
+	defer os.RemoveAll(filepath.Join(dir, "swift-"+websdk.Development))
 	for dep, path := range map[string]string{webcompiler.Name: webcompiler.Mount, websdk.Name: "/sdk", webskia.Name: "/skia", webframework.Frameworks: "/frameworks"} {
 		if err = w.Mount(dep, path); err != nil {
 			return nil, err

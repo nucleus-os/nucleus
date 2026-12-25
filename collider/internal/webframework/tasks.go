@@ -22,7 +22,7 @@ import (
 const (
 	Frameworks = "web.frameworks"
 	Host       = "web.host"
-	Compiler   = "/work/" + websdk.Compiler + "/usr/bin/swiftc"
+	Compiler   = "/work/" + webcompiler.Compiler + "/usr/bin/swiftc"
 	Sysroot    = "/work/install/emscripten/cache/sysroot"
 )
 
@@ -46,7 +46,7 @@ func KitImports() []string {
 
 func Inputs(ctx context.Context, env *task.Env, needs, paths []string) (identity.Inputs, error) {
 	var err error
-	in := identity.Inputs{Arguments: []string{websdk.Emscripten.SHA256}, Consumed: map[string]string{}}
+	in := identity.Inputs{Arguments: []string{webcompiler.Emscripten.SHA256}, Consumed: map[string]string{}}
 	for _, dep := range needs {
 		digest, err := env.Digest(dep, "tree")
 		if err != nil {
@@ -105,6 +105,7 @@ func (m Modules) Task(name string) task.Task {
 			if err != nil {
 				return nil, err
 			}
+			defer w.Close()
 			if err = w.Mount(webcompiler.Name, webcompiler.Mount); err != nil {
 				return nil, err
 			}

@@ -18,20 +18,23 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm/bindings"
+	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 )
 
 const Name = "web.javascriptkit"
 
 func Task() task.Task {
-	// Both compilers are the recipe's own pinned archives, which load the
-	// runtime's libraries alone.
 	return linuxroot.Base.Reads(task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
-		Recipe: identity.Module + "/internal/webkitbindings", Needs: []string{websdk.Name}, Outputs: []string{"tree"},
+		Recipe: identity.Module + "/internal/webkitbindings", Needs: []string{websdk.Name, webcompiler.Name}, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			compiler, err := env.Digest(webcompiler.Name, "tree")
+			if err != nil {
+				return identity.Inputs{}, err
+			}
 			digest, err := env.Digest(websdk.Name, "tree")
-			return identity.Inputs{Arguments: []string{websdk.Swift.SHA256, websdk.Emscripten.SHA256, bindings.KitRevision, bindings.KitDigest},
-				Consumed: map[string]string{websdk.Name + ":tree": digest}}, err
+			return identity.Inputs{Arguments: []string{webcompiler.Emscripten.SHA256, bindings.KitRevision, bindings.KitDigest},
+				Consumed: map[string]string{websdk.Name + ":tree": digest, webcompiler.Name + ":tree": compiler}}, err
 		}, Run: build})
 }
 
@@ -44,7 +47,16 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	if err != nil {
 		return nil, err
 	}
-	root = root.With(process.Bind{Source: dir, Target: "/work", Writable: true}, process.Bind{Source: sdk, Target: "/sdk"})
+	swift, err := env.Tree(ctx, webcompiler.Name)
+	if err != nil {
+		return nil, err
+	}
+	install, err := webcompiler.Install(ctx, env, root, Name)
+	if err != nil {
+		return nil, err
+	}
+	defer install.Release()
+	root = root.With(process.Bind{Source: dir, Target: "/work", Writable: true}, process.Bind{Source: swift, Target: webcompiler.Mount}, process.Bind{Source: install.Path, Target: "/work/install"}, process.Bind{Source: sdk, Target: "/sdk"})
 	kit, err := acquire.Fetch(ctx, "https://codeload.github.com/swiftwasm/JavaScriptKit/tar.gz/"+bindings.KitRevision, bindings.KitDigest)
 	if err != nil {
 		return nil, err
@@ -64,14 +76,6 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 			Root: root.With(process.Bind{Source: path, Target: archive})}})
 	}
 	unpack("sources", kit.Path, "--strip-components=1", prefix+"Sources", prefix+runtime)
-	for i, input := range []websdk.Input{websdk.Swift, websdk.Emscripten} {
-		file, release, err := input.Open(ctx, env.Workspace)
-		if err != nil {
-			return nil, err
-		}
-		defer release()
-		unpack(fmt.Sprintf("compiler%d", i), file)
-	}
 	if err := env.Execute(ctx, steps); err != nil {
 		return nil, err
 	}
@@ -138,7 +142,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		if err != nil {
 			return nil, err
 		}
-		if err := compile(ctx, env, root, name, "/work/"+websdk.Compiler+"/usr/bin/swiftc", args...); err != nil {
+		if err := compile(ctx, env, root, name, webcompiler.Mount+"/usr/bin/swiftc", args...); err != nil {
 			return nil, err
 		}
 	}

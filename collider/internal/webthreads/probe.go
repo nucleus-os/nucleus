@@ -65,6 +65,7 @@ func Probe(name string, web webframework.Modules) task.Task {
 			if err != nil {
 				return nil, err
 			}
+			defer w.Close()
 			link := []string{
 				"-std=c++20", "-O2", "-pthread", "-fwasm-exceptions", "-sPTHREAD_POOL_SIZE=3",
 				"-sALLOW_MEMORY_GROWTH", "-sMAXIMUM_MEMORY=2147483648", "-sALLOW_BLOCKING_ON_MAIN_THREAD=0",

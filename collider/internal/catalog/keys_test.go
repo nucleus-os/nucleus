@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
 	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
@@ -65,21 +66,21 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 		}
 	}
 	kit := selectWeb(webkitbindings.Name)
-	if len(kit) != 2 || kit[0].Name != websdk.Name || kit[1].Name != webkitbindings.Name {
-		t.Fatal("bindings need only the browser SDK")
+	if len(kit) != 3 || kit[0].Name != webcompiler.Name || kit[1].Name != websdk.Name || kit[2].Name != webkitbindings.Name {
+		t.Fatal("bindings must share the runtime compiler")
 	}
 	workspace, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
 	products := selectWeb(websdk.Name, webkitbindings.Name, webport.Name, webruntime.Name)
-	if len(products) != 4 {
+	if len(products) != 5 {
 		t.Fatal("expected one task per browser product")
 	}
 	// Exercise the actual consumer keys without installing LLVM 22 on
 	// every test host. Vary the producer input and its output separately.
 	resolve := func(version string, assume plan.Assume) explain.Set {
-		products[0].Inputs = func(context.Context, *task.Env) (identity.Inputs, error) {
+		products[1].Inputs = func(context.Context, *task.Env) (identity.Inputs, error) {
 			return identity.Inputs{Arguments: []string{version}}, nil
 		}
 		keys, err := plan.Keys(t.Context(), workspace, products, assume)

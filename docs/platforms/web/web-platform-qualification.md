@@ -703,14 +703,17 @@ standard library for Emscripten under fixed sandbox paths and packages
 the resolved Clang resources. Two local builds across a formatting
 change produced the same SDK tar digest beginning `2dfb58131d61`.
 The [bindings](../../../collider/internal/webkitbindings/kit.go) consume
-the SDK tree digest and provide the matched executor, objects, modules,
+the SDK and compiler tree digests and provide the matched executor, objects, modules,
 C headers, import declarations and JavaScriptKit runtime. Keep the
 WASI comparison independent. The [port](../../../collider/internal/webport/port.go)
 owns the Emdawn archive and device-loss patch.
 
 The [compiler](../../../collider/internal/webcompiler/compiler.go)
 stages the pinned host tools once. Mount the tree read-only in each
-browser compilation. Each link gets a private writable Emscripten
+browser compilation, including the runtime and JavaScriptKit. The runtime
+uses the same Clang, archiver and ranlib. Check that only the compiler
+producer extracts the Swift snapshot. The host leases one immutable
+Emscripten installation by archive digest. Each link gets a private writable Emscripten
 sysroot and the same fixed sandbox paths. The recipes key the Node
 executable by digest and check the SDK fallback font against
 its pinned digest. Acquisition precedes offline compilation.

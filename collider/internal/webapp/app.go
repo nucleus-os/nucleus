@@ -67,6 +67,7 @@ func (a application) build(ctx context.Context, env *task.Env, dir string) (map[
 	if err != nil {
 		return nil, err
 	}
+	defer w.Close()
 	mounts := map[string]string{webcompiler.Name: webcompiler.Mount, websdk.Name: "/sdk", webskia.Name: "/skia", webport.Name: "/port", webframework.Frameworks: "/frameworks", webrender.Name: "/render"}
 	mounts[webframework.Host] = "/host"
 	mounts[webkitbindings.Name] = "/kit"

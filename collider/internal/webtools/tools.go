@@ -4,13 +4,14 @@ package webtools
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/websdk"
+	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 )
 
 // Node is the JavaScript runtime Emscripten's tools run under, in the
@@ -27,24 +28,41 @@ func Reads(t task.Task) task.Task { return linuxroot.Web.Reads(t) }
 // product the task mounts at a path of its own. The paths are the same on
 // every host, so nothing a compiler records names this one.
 type Workspace struct {
-	Dir, Root, Name string
-	env             *task.Env
-	ctx             context.Context
-	root            *process.Root
-	step            int
+	Dir, Root, Name, Install string
+	release                  func()
+	env                      *task.Env
+	ctx                      context.Context
+	root                     *process.Root
+	step                     int
 }
 
-// Open builds the workspace's root and unpacks Emscripten and inputs into
-// the directory.
-func Open(ctx context.Context, env *task.Env, dir, name string, inputs ...websdk.Input) (*Workspace, error) {
+// Close releases the shared tools and discards this workspace's private cache.
+func (w *Workspace) Close() {
+	w.release()
+	os.RemoveAll(filepath.Join(w.Dir, "em-cache"))
+}
+
+// Open mounts the shared installation read-only. Only the cache is writable.
+func Open(ctx context.Context, env *task.Env, dir, name string, inputs ...webcompiler.Input) (*Workspace, error) {
 	root, err := linuxroot.Web.Root(ctx, env)
 	if err != nil {
 		return nil, err
 	}
-	root.Binds = append(root.Binds, process.Bind{Source: env.Workspace, Target: "/repo"}, process.Bind{Source: dir, Target: "/work", Writable: true})
-	w := &Workspace{Dir: dir, Root: env.Workspace, Name: name, env: env, ctx: ctx, root: root}
-	var actions []task.Action
-	for i, input := range append([]websdk.Input{websdk.Emscripten}, inputs...) {
+	install, err := webcompiler.Install(ctx, env, root, name)
+	if err != nil {
+		return nil, err
+	}
+	ready := false
+	defer func() {
+		if !ready {
+			install.Release()
+		}
+	}()
+	root.Binds = append(root.Binds, process.Bind{Source: env.Workspace, Target: "/repo"}, process.Bind{Source: dir, Target: "/work", Writable: true}, process.Bind{Source: install.Path, Target: "/work/install"})
+	w := &Workspace{Install: install.Path, release: install.Release, Dir: dir, Root: env.Workspace, Name: name, env: env, ctx: ctx, root: root}
+	const cachePath = "/work/install/emscripten/cache"
+	actions := []task.Action{{Name: name + ".cache", Class: task.Acquire, Command: process.Command{Path: "/usr/bin/cp", Args: []string{"-a", "--reflink=auto", cachePath, "/work/em-cache"}, Dir: "/work", Isolated: true, Root: root}}}
+	for i, input := range inputs {
 		file, release, err := input.Open(ctx, env.Workspace)
 		if err != nil {
 			return nil, err
@@ -59,6 +77,8 @@ func Open(ctx context.Context, env *task.Env, dir, name string, inputs ...websdk
 	if err := env.Execute(ctx, actions); err != nil {
 		return nil, err
 	}
+	w.root = root.With(process.Bind{Source: filepath.Join(dir, "em-cache"), Target: cachePath, Writable: true})
+	ready = true
 	return w, nil
 }
 
