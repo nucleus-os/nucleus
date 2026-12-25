@@ -813,6 +813,27 @@ validation. Changing cache roots also changed the
 recorded module paths. Changing checkout roots exposed a separate
 incremental LLVM hash even when the remaining sections agreed.
 
+On Linux with Swift 6.4.4 the framework test also passed with
+`-disable-incremental-llvm-codegen` removed. Test the output directory
+independently. Compile one Swift file importing a C module with
+`-O -wmo -g -parse-as-library -c`, a fixed module name, a debug prefix
+map for the checkout and `-Xfrontend -no-clang-module-breadcrumbs`.
+Keep the working directory, source, cache, module output and object
+basename fixed. Vary only the absolute parent directory of `-o`.
+Compare `cmp -l` offsets with `readelf -SW` (the former start at one).
+The two objects differed only in the 16 bytes of `.swift_modhash`.
+Adding `-Xfrontend -disable-incremental-llvm-codegen` made them identical.
+
+The Linux whole-module NucleusUI compile gave the same result across
+two output directories, including the 16 differing bytes with reuse
+enabled. In the same directory, retaining the object
+reduced an unchanged invocation from 47 to 28 seconds. Its modification
+time stayed fixed. Changing one expression in Separator took 48 seconds
+with either setting. These are individual compiler observations. Collider
+already skips an unchanged compile and starts a miss with an empty output
+directory. Revisit reuse if the build can retain independently reusable
+units across real edits while preserving byte identity.
+
 A hosted reproduction also catches a tool the key does not name. In
 [run 50030209639](https://github.com/nucleus-os/nucleus/actions/runs/50030209639)
 the Linux role repeated the 88 tasks its package reads and 87 matched.
@@ -1478,6 +1499,20 @@ bytes for each owner across complete samples and compare with the
 children. Hard links count at their first owner. Keep samples marked
 incomplete separate. The pressure trace also covers untracked files and
 determines whether the 5 GiB free-space reserve held.
+
+After sharing the Web tools,
+[run 51713881923](https://github.com/nucleus-os/nucleus/actions/runs/51713881923)
+reached the reserve after 1,633 of 1,769 comparisons. The WASI tasks
+held 11.33 GiB of work space. Check that all 35 tasks share a single
+read-only SDK extraction. A local comparison on matching sources
+preserved all 35 output digests with one 348 MiB SDK tree.
+
+Check Linux cache entries by size as well as key. Listing the downloads
+directory in the cache manifest let tar include the Swift archive despite
+the exclusion. Selecting the files individually in
+[run 51724058237](https://github.com/nucleus-os/nucleus/actions/runs/51724058237)
+reduced the remaining downloads from 2,874 to 1,807 MiB. The separate
+Swift entry restored 1,118,334,184 bytes.
 
 Use `gh workflow run reproduce.yml --ref main -f trial=windows-x86_64`
 or select another role. This compares every stored product of the role
