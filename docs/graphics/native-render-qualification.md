@@ -888,6 +888,45 @@ unchanged and regressing timers and excluded missing, changing and
 sentinel words from timer comparisons. Physical mapping to a particular
 image and calibration against monotonic time remain open.
 
+##### First paired notifier run
+
+On December 25 2026 at 07:54 UTC the traced resize and turnover fixture
+passed with both signed 620.85.02 display modules on 7.3.0-15-generic.
+The RTX 4090 at 01:00.0 rendered on renderD129 and scanned out on card3,
+HDMI-A-2, CRTC 200 at fixed 3840 × 2160, 120 Hz. Niri, Noctalia, kitty,
+1Password and Xwayland stayed open. Automatic clocks started at P8,
+210 MHz and 16% GPU use. Spot checks showed P5 at 480 MHz and P8 at
+210 MHz with zero GPU and decoder use. The display probe repeated the
+previous boot's noncontiguous video memory and stack unwind warnings.
+Niri returned at the original mode with normal brightness after the
+plane 64 stale ILUT diagnostic. Perfetto skipped nine perf samples and
+reported no trace loss.
+
+Load the [frame inspector](../../tools/frame-inspector.sql) and notifier
+inspector, then run the [fixed-rate comparison](../../tools/notifier-residency.sql).
+Of 2,791 driver events across the session, 327 primary arms matched
+327 display commits with acquire fences on plane 64. Each arm-to-receipt
+window contained one unique sample per slot. Both read finished. In
+all 327 windows the armed timer stayed unchanged and the other advanced.
+Of 327 DRM times, 158 passed timing checks, eight were uncounted estimates
+and 161 preceded even entry to the applying ioctl. Moving acceptance to
+ioctl entry cannot explain those 161.
+
+The count on the changed slot matched the interval from its timestamp
+to the next changed timestamp in all 326 adjacent pairs, allowing for
+saturation at 255. The reverse comparison matched 296. Nine intervals
+exceeded 255 refreshes. The largest residual from an integer multiple
+of the nominal period was 21.34 ns rounded up. This measures internal
+consistency only. Never derive a physical sequence from this rounding.
+
+The leading hypothesis is that a finished slot reports the outgoing
+image's start and residence. Its timestamp would arrive one replacement
+too late for immediate feedback. Test the incoming slot at successive
+independent raster observations before replacement, including a long
+hold. Check whether a fresh begun state and timestamp become visible.
+Validate image identity and clock conversion independently before
+changing feedback, release or scheduling.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
