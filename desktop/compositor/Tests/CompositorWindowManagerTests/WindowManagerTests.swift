@@ -1622,8 +1622,9 @@ struct WindowManagerBehaviorTests {
                     sourceIndication: 0
                 ))
             #expect(plan.requestedMaximized == maximized)
-            #expect(plan.netState.contains(.maximizedVert) == maximized)
-            #expect(plan.netState.contains(.maximizedHorz) == maximized)
+            let state = windowManager.xwaylandNetStateSnapshot(windowID: windowID)
+            #expect(state.contains(.maximizedVert) == maximized)
+            #expect(state.contains(.maximizedHorz) == maximized)
         }
     }
 

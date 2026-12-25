@@ -168,7 +168,6 @@ package struct XwaylandStatePlan: Sendable, Equatable {
     package var raise: Bool = false
     package var requestedFullscreen: Bool = false
     package var requestedMaximized: Bool = false
-    package var netState: XwaylandNetState = []
 
     package init(
         handled: Bool = false,
@@ -176,8 +175,7 @@ package struct XwaylandStatePlan: Sendable, Equatable {
         activate: Bool = false,
         raise: Bool = false,
         requestedFullscreen: Bool = false,
-        requestedMaximized: Bool = false,
-        netState: XwaylandNetState = []
+        requestedMaximized: Bool = false
     ) {
         self.handled = handled
         self.requestConfigure = requestConfigure
@@ -185,7 +183,6 @@ package struct XwaylandStatePlan: Sendable, Equatable {
         self.raise = raise
         self.requestedFullscreen = requestedFullscreen
         self.requestedMaximized = requestedMaximized
-        self.netState = netState
     }
 }
 

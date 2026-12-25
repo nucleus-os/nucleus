@@ -45,7 +45,7 @@ final class WindowTransactions {
     struct Entry {
         let windowID: WindowID
         /// The frame the window manager asked for.
-        let target: WindowRect
+        var target: WindowRect
         /// Whether the window eases to its new frame.
         let animated: Bool
         var wait: Wait
@@ -222,6 +222,29 @@ final class WindowTransactions {
     func target(of windowID: WindowID) -> WindowRect? {
         open.entries[windowID]?.target
             ?? sealed.lazy.compactMap { $0.entries[windowID]?.target }.first
+    }
+
+    /// Land the window's waiting entry at another place: a drag goes on while
+    /// the client draws the size it gave the window. False without an entry.
+    func moveTarget(of windowID: WindowID, toX x: Double, y: Double) -> Bool {
+        func move(_ entry: inout Entry) {
+            entry.target.x = x
+            entry.target.y = y
+            entry.anchorsMaxX = false
+            entry.anchorsMaxY = false
+        }
+        if var entry = open.entries[windowID] {
+            move(&entry)
+            open.entries[windowID] = entry
+            return true
+        }
+        for index in sealed.indices {
+            guard var entry = sealed[index].entries[windowID] else { continue }
+            move(&entry)
+            sealed[index].entries[windowID] = entry
+            return true
+        }
+        return false
     }
 
     /// Whether the window has content to bring in: an entry or a landed

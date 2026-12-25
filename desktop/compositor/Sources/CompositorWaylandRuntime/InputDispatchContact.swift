@@ -91,7 +91,6 @@ extension InputDispatch {
     /// is the client's no longer.
     func takeContact(fromWindow windowID: UInt64) {
         guard contact == nil, seatFocus.buttonCount == 0,
-            windowDriver?.canInteract(windowId: windowID) == true,
             let taken = contact(inWindow: windowID)
         else { return }
         contact = taken

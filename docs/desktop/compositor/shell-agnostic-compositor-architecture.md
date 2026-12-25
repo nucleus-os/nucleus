@@ -79,6 +79,12 @@ meanwhile. A client that draws its own titlebar hands over the contact that pres
 it asks for the drag, and hears it end. A cancelled touch presses no button. A pen's stroke
 belongs to the surface it began on, wherever it goes, as a press of the mouse does.
 
+A drag takes a maximized or tiled window off its place, as on macOS. A press alone leaves it
+there. Once the press has moved three points, the window gets back the size it had before,
+with the press as far along its titlebar as it was. The window goes there once its client drew
+that size, and follows the drag meanwhile. A fullscreen window is not dragged, and a maximized
+one is not resized by its edges.
+
 An application can lock the pointer in place or confine it to an area, as a game does:
 
 - One constraint is active: that of the surface with the pointer, in the window with the

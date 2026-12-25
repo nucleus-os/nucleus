@@ -199,30 +199,61 @@ extension InputDispatch {
     }
 
     package func beginInteractiveMoveFromChrome(windowID: UInt64) {
-        guard windowID != 0, let wd = windowDriver, wd.canInteract(windowId: windowID) else {
-            return
-        }
+        guard windowID != 0, let wd = windowDriver, wd.canMove(windowId: windowID),
+            let window = server.window(id: windowID)
+        else { return }
         raiseWindow(windowID)
-        let tile = server.window(id: windowID)?.tileEdges
-        let hadTile = tile.map { $0.left || $0.right || $0.top || $0.bottom } ?? false
-        guard let r = wd.beginDirectManipulation(windowId: windowID) else { return }
-        // Drag start un-tiles so the client redraws full decorations.
-        if hadTile { wd.configureInteractive(windowId: windowID, resizing: false) }
-        windowManager.seedInteractiveStartContext(
-            windowID: windowID, cursorX: chromePoint.x, cursorY: chromePoint.y,
-            startRect: startRect(from: r))
-        windowManager.beginInteractiveMove(windowID: windowID, serial: 0)
+        if window.frameOffLayout != nil {
+            let shown = wd.presentedFrame(of: window)
+            layoutHold = (chromePoint.x, chromePoint.y, shown)
+            beginMove(windowID: windowID, from: shown.wireValue)
+        } else {
+            guard let r = wd.beginDirectManipulation(windowId: windowID) else { return }
+            layoutHold = nil
+            beginMove(windowID: windowID, from: startRect(from: r))
+        }
         // The pointer keeps its place and its image while a finger or pen drags.
         guard contact == nil else { return }
         clearPointerFocusSurface()
         applyNamedCursor("grabbing")
     }
 
+    private func beginMove(windowID: UInt64, from frame: WireWindowRect) {
+        windowManager.seedInteractiveStartContext(
+            windowID: windowID, cursorX: chromePoint.x, cursorY: chromePoint.y, startRect: frame)
+        windowManager.beginInteractiveMove(windowID: windowID, serial: 0)
+    }
+
+    /// How far a press moves before it drags a window off its place: a click
+    /// is rarely still.
+    private static let dragThreshold = 3.0
+
+    /// The press that holds a maximized or tiled window moved: the window gets
+    /// back the size it had before, as on macOS, with the press as far along
+    /// its titlebar as it was.
+    private func dragOffLayout(windowID: UInt64) {
+        guard let hold = layoutHold else { return }
+        let point = chromePoint
+        guard hypot(point.x - hold.x, point.y - hold.y) >= Self.dragThreshold else { return }
+        layoutHold = nil
+        guard let wd = windowDriver, let size = server.window(id: windowID)?.frameOffLayout,
+            wd.beginDirectManipulation(windowId: windowID) != nil
+        else { return }
+        let along = (hold.x - hold.frame.x) / hold.frame.width
+        let rect = WindowRect(
+            x: (point.x - along * size.width).rounded(),
+            y: (point.y - min(hold.y - hold.frame.y, size.height)).rounded(),
+            width: size.width, height: size.height)
+        beginMove(windowID: windowID, from: rect.wireValue)
+        wd.takeOffLayout(windowId: windowID, to: rect)
+    }
+
     package func beginInteractiveResizeFromChrome(windowID: UInt64, edges: UInt32) {
-        guard edges != 0, windowID != 0, let wd = windowDriver, wd.canInteract(windowId: windowID)
+        guard edges != 0, windowID != 0, let wd = windowDriver, wd.canResize(windowId: windowID)
         else { return }
         raiseWindow(windowID)
         guard let r = wd.beginDirectManipulation(windowId: windowID) else { return }
+        layoutHold = nil
         var re = WireResizeEdges()
         re.left = edges & 1 != 0
         re.right = edges & 2 != 0
@@ -243,6 +274,10 @@ extension InputDispatch {
                 cursorY: chromePoint.y)
         else { return }
         let windowID = update.windowId
+        if layoutHold != nil {
+            dragOffLayout(windowID: windowID)
+            return
+        }
         let previousRect =
             server
             .window(id: windowID)?.frame
@@ -254,9 +289,8 @@ extension InputDispatch {
                 windowId: windowID, resizing: true, targetRect: update.rect)
         } else {
             // A move is compositor-owned: the frame follows the chrome point at once.
-            windowDriver?.previewInteractiveRect(
-                windowId: windowID, x: update.rect.x, y: update.rect.y,
-                w: update.rect.width, h: update.rect.height)
+            windowDriver?.moveInteractively(
+                windowId: windowID, x: update.rect.x, y: update.rect.y)
         }
         RenderBridge.requestFrame(
             server: server,
@@ -268,6 +302,7 @@ extension InputDispatch {
         let finalResize = windowManager.updateInteractiveGrab(
             cursorX: chromePoint.x, cursorY: chromePoint.y)
         windowManager.endInteractiveGrab()
+        layoutHold = nil
         if let finalResize, finalResize.needsResizeConfigure {
             // Clear xdg_toplevel.state.resizing and carry the final requested
             // geometry in the same configure cycle.

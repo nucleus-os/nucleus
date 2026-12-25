@@ -3,8 +3,9 @@ import Glibc
 
 /// A child process the harness starts with `posix_spawn` and reaps with
 /// `waitpid` itself, so its exit is known exactly and a wait never depends
-/// on another thread noticing it.
-@MainActor @safe final class TestProcess {
+/// on another thread noticing it. Foundation's `Process` can miss an exit, and
+/// then waits forever.
+@MainActor @safe package final class TestProcess {
     /// The process ID.
     let processID: pid_t
     private var exit: Int32?
@@ -12,6 +13,57 @@ import Glibc
     /// Start `executable` with `arguments` and `environment`, writing its
     /// standard output and error to `log`.
     init(executable: String, arguments: [String], environment: [String: String], log: URL) throws {
+        processID = try Self.spawn(
+            executable: executable, arguments: arguments, environment: environment, log: log)
+    }
+
+    /// Run a command and return its standard output and error, failing
+    /// unless it exits 0 within 45 seconds.
+    @discardableResult
+    package static func output(
+        _ executable: String, _ arguments: [String]
+    ) async throws -> String {
+        let log = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nucleus-test-command-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: log) }
+        let process = try TestProcess(
+            executable: executable, arguments: arguments,
+            environment: ProcessInfo.processInfo.environment, log: log)
+        guard await process.wait(seconds: 45) else {
+            await process.stop(grace: 1)
+            throw TestSessionFailure("\(executable) \(arguments) did not finish in 45 s")
+        }
+        let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        guard process.termination == "exited 0" else {
+            throw TestSessionFailure(
+                "\(executable) \(arguments.joined(separator: " ")) \(process.termination ?? "failed"): \(text)"
+            )
+        }
+        return text
+    }
+
+    /// Run a command that ends by itself, for a test's condition, which
+    /// cannot await. The status it exits with; nil if it did not start or a
+    /// signal ended it.
+    nonisolated package static func exitStatus(
+        _ executable: String, _ arguments: [String]
+    ) -> Int32? {
+        guard
+            let pid = try? spawn(
+                executable: executable, arguments: arguments,
+                environment: ProcessInfo.processInfo.environment,
+                log: URL(fileURLWithPath: "/dev/null"))
+        else { return nil }
+        var status: Int32 = 0
+        while unsafe waitpid(pid, &status, 0) != pid {
+            guard errno == EINTR else { return nil }
+        }
+        return status & 0x7f == 0 ? (status >> 8) & 0xff : nil
+    }
+
+    nonisolated private static func spawn(
+        executable: String, arguments: [String], environment: [String: String], log: URL
+    ) throws -> pid_t {
         let output = unsafe open(log.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)
         guard output >= 0 else {
             throw TestSessionFailure("opening \(log.path) failed: errno \(errno)")
@@ -34,7 +86,7 @@ import Glibc
         guard status == 0 else {
             throw TestSessionFailure("starting \(executable) failed: errno \(status)")
         }
-        processID = pid
+        return pid
     }
 
     /// Whether the process still runs; reaps it once it exited.

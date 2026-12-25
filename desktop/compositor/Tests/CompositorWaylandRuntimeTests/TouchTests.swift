@@ -182,6 +182,52 @@ import WaylandTestSupport
         #expect(heard().isEmpty)
     }
 
+    /// A click on the titlebar of a maximized or tiled window leaves it where it
+    /// is. A drag gives it back the size it had, held as far along its titlebar,
+    /// and it goes where the drag is by the time its client drew that size.
+    @Test(arguments: [false, true])
+    func aDragTakesAWindowOffItsLayout(tiled: Bool) throws {
+        let window = try window(atX: 100)
+        let model = window.model
+        if tiled {
+            model.tileEdges.left = true
+            model.untiledRect = model.frame
+        } else {
+            model.requestedMaximized = true
+            model.restoreRect = model.frame
+        }
+        let layout = WindowRect(x: 0, y: 0, width: 1200, height: 900)
+        model.setFrame(layout)
+        let transactions = runtime.model.transactions
+        _ = client.events()
+
+        finger(.touchDown, x: 900, y: 14)
+        finger(.touchMotion, x: 902, y: 14)
+        finger(.touchUp)
+        #expect(model.frame == layout && transactions.target(of: model.id) == nil)
+        #expect(model.requestedMaximized == !tiled)
+
+        // Too far from the first press to be one double click.
+        input.lastTitlebarPress = nil
+        finger(.touchDown, x: 900, y: 14)
+        finger(.touchMotion, x: 920, y: 54)
+        #expect(!model.requestedMaximized && model.tileEdges == TileEdges())
+        // Three quarters along the titlebar, 14 below its top.
+        #expect(
+            transactions.target(of: model.id)
+                == WindowRect(x: 695, y: 40, width: 300, height: 200))
+        let configure = try #require(
+            client.events().last { $0.objectId == window.mapped.object && $0.opcode == 0 })
+        #expect(configure.i32(0) == 300)
+        finger(.touchMotion, x: 930, y: 64)
+        #expect(model.frame == layout)
+        #expect(
+            transactions.target(of: model.id)
+                == WindowRect(x: 705, y: 50, width: 300, height: 200))
+        finger(.touchUp)
+        #expect(!input.windowManager.interactiveGrabActive())
+    }
+
     /// The window's client is asked for the size the finger drags its edge to.
     @Test func aFingerDragsAnEdge() throws {
         let window = try window(atX: 100)

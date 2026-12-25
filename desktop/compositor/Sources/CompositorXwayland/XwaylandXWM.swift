@@ -490,10 +490,8 @@ private func xwmLog(_ s: String) {
             XwaylandStateRequest(
                 windowID: surface.routerWindowID, action: d.0,
                 stateMask: stateMask.rawValue, sourceIndication: d.3))
-        if !plan.handled {
-            syncWindowNetState(surface)
-            return
-        }
+        // The client reads back the state the window is in once configured.
+        defer { syncWindowNetState(surface) }
         if plan.requestConfigure {
             driver.applyStateConfigure(windowID: surface.routerWindowID, request: nil)
         }
@@ -501,7 +499,6 @@ private func xwmLog(_ s: String) {
         if plan.activate {
             driver.activateWindow(windowID: surface.routerWindowID)
         }
-        writeNetWmStateMask(io, atoms, surface, plan.netState)
     }
 
     // ── focus / close / state writeback ──────────────────────────────────────────

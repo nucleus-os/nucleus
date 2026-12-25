@@ -256,6 +256,7 @@ extension SessionTests {
             try await TestSession.run(configuration: flatPointer) { session in
                 var window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
+                let floating = window.frame
                 window = try await tile(session, window: window, output: output, to: .topLeft) {}
                 let start = window.frame
                 // Input hits a sliding window where it shows. Its titlebar
@@ -283,12 +284,17 @@ extension SessionTests {
                     session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
                 }
                 let rested = try await session.awaitWindow { $0.id == window.id && !$0.animating }
-                // The slide stopped where the press found it, between the two
-                // halves, and the window followed the pointer from there.
+                // The drag gave the window back the size it had before its tile,
+                // and it followed the pointer, held where the press found its
+                // titlebar: short of the place the slide started from.
                 #expect(
-                    rested.frame.x > start.x + 4 && rested.frame.x < start.x + start.width - 4,
-                    "the window rests at \(rested.frame), not between x \(start.x) and \(start.x + start.width)"
-                )
+                    abs(rested.frame.width - floating.width) <= 1
+                        && abs(rested.frame.height - floating.height) <= 1,
+                    "the window rests at \(rested.frame), and was \(floating) before its tile")
+                let grip = (grab.x - rested.frame.x) / rested.frame.width
+                #expect(
+                    grip > 0 && grip < 0.74,
+                    "the pointer holds the window \(grip) along its titlebar, at \(rested.frame)")
                 #expect(
                     abs(rested.frame.y - (start.y + Double(dy))) <= 2,
                     "the drag by \(dy) moved the window from y \(start.y) to \(rested.frame.y)")

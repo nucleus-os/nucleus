@@ -271,6 +271,14 @@ package final class Window {
     /// The frame the window returns to when it leaves maximized or fullscreen.
     package var restoreRect: WindowRect?
     package var restoreOutputID: DisplayID?
+    /// The frame the window had before it was tiled, while it is.
+    package var untiledRect: WindowRect?
+    /// The frame whose size a drag gives back to a window that is maximized or
+    /// tiled; nil for one that has its own size.
+    package var frameOffLayout: WindowRect? {
+        if tileEdges != TileEdges() { return untiledRect }
+        return requestedMaximized || activeMaximized ? restoreRect : nil
+    }
     /// Whether the window is to leave maximized or fullscreen, which it is in
     /// or was last configured to.
     package var leavesSpecialMode: Bool {

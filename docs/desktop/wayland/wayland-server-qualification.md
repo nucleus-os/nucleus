@@ -123,6 +123,7 @@ window that opened after its first drag.
 | | | A pinch on a touchpad zooms. Chrome as an X client ignores one | `aTouchpadPinchZooms` |
 | | | A pen presses as hard as its tip. GTK as an X client takes it for a mouse | `aPenPressesAsHardAsItsTip` |
 | | | A finger drags the window by its titlebar, whichever side draws it, and taps in it afterwards. Firefox as an X client asks for no drag by touch | `aFingerDragsAWindow` |
+| | | The mouse drags the window off a tile and out of maximized: it gets back its size under the pointer. A click leaves it | `aDragTakesAWindowOffItsLayout` |
 | | | A pen drags the window by its titlebar | `aPenDragsAWindow` |
 | Video | Chrome 159 and Firefox 162, on Wayland and X | The display stays on while a video plays, and goes idle once it is paused. Firefox holds it on only for a video with a sound track | `aPlayingVideoKeepsTheSessionAwake` |
 | | | An application that dies without taking its request back holds the display on no longer | `aRequestEndsWithItsApplication` |
@@ -173,6 +174,9 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
 - A window opens maximized or fullscreen when its client asked for that
   before mapping it, as Firefox does on a small display. On Wayland it
   opened small in the corner first, and restoring put it under the menu bar.
+- An X client that asks to leave maximized reads the state it is in
+  afterwards. Firefox, told it was still maximized, asked to leave again at
+  every other double click on its titlebar.
 - An X window's gravity says whether the position its client chose is its
   frame's or its content's. Qt's dialogs opened a titlebar too low.
 - An X menu closes on a press the X server never sees, over the desktop or a

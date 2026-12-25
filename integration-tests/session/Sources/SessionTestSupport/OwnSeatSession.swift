@@ -53,7 +53,7 @@ struct OwnSeatSession {
             log: log)
         do {
             try await run("/usr/bin/systemctl", ["--no-ask-password", "start", unit(vt)])
-            let main = try await output(
+            let main = try await TestProcess.output(
                 "/usr/bin/systemctl", ["show", unit(vt), "--property=MainPID", "--value"]
             ).trimmingCharacters(in: .whitespacesAndNewlines)
             guard let mainProcess = pid_t(main), mainProcess > 0 else {
@@ -92,7 +92,7 @@ struct OwnSeatSession {
 
     /// The seat's active logind session.
     static func activeSession() async throws -> String {
-        try await output(
+        try await TestProcess.output(
             "/usr/bin/loginctl", ["show-seat", seat, "--property=ActiveSession", "--value"]
         ).trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -130,7 +130,8 @@ struct OwnSeatSession {
 
     /// Each logind session's ID and the VT its TTY is, if it has one.
     private static func sessions() async throws -> [(id: String, vt: Int?)] {
-        let text = try await output("/usr/bin/loginctl", ["list-sessions", "--json=short"])
+        let text = try await TestProcess.output(
+            "/usr/bin/loginctl", ["list-sessions", "--json=short"])
         guard
             let entries = try JSONSerialization.jsonObject(with: Data(text.utf8))
                 as? [[String: Any]]
@@ -207,29 +208,7 @@ struct OwnSeatSession {
 
     /// Run a command, failing with its output unless it exits 0.
     private static func run(_ executable: String, _ arguments: [String]) async throws {
-        _ = try await output(executable, arguments)
-    }
-
-    /// Run a command and return its standard output and error, failing
-    /// unless it exits 0.
-    private static func output(_ executable: String, _ arguments: [String]) async throws -> String {
-        let log = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-test-command-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: log) }
-        let process = try TestProcess(
-            executable: executable, arguments: arguments,
-            environment: ProcessInfo.processInfo.environment, log: log)
-        guard await process.wait(seconds: 45) else {
-            await process.stop(grace: 1)
-            throw TestSessionFailure("\(executable) \(arguments) did not finish in 45 s")
-        }
-        let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-        guard process.termination == "exited 0" else {
-            throw TestSessionFailure(
-                "\(executable) \(arguments.joined(separator: " ")) \(process.termination ?? "failed"): \(text)"
-            )
-        }
-        return text
+        try await TestProcess.output(executable, arguments)
     }
 }
 

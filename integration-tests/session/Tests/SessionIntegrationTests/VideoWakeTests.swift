@@ -21,7 +21,7 @@ extension SessionTests {
                 .appendingPathComponent("nucleus-video-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: scratch) }
-            try Self.encodeClip(at: scratch.appendingPathComponent("clip.webm"))
+            try await Self.encodeClip(at: scratch.appendingPathComponent("clip.webm"))
 
             try await TestSession.run(configuration: DeviceLossTests.locking) { session in
                 try browser.open(Self.page, bare: true, profile: scratch, in: session)
@@ -137,17 +137,14 @@ extension SessionTests {
         /// Four seconds of one color, the same in every frame. Its silent sound
         /// track is for Firefox, which takes a video without one for decoration
         /// and lets the display go off.
-        private static func encodeClip(at url: URL) throws {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: encoder)
-            process.arguments = [
-                "-loglevel", "error", "-f", "lavfi", "-i",
-                "color=c=0x305070:s=640x360:r=30:d=4", "-f", "lavfi", "-i",
-                "anullsrc=r=48000:d=4", "-c:v", "libvpx", "-c:a", "libopus", url.path,
-            ]
-            try process.run()
-            process.waitUntilExit()
-            try #require(process.terminationStatus == 0, "ffmpeg made no video")
+        private static func encodeClip(at url: URL) async throws {
+            try await TestProcess.output(
+                encoder,
+                [
+                    "-loglevel", "error", "-f", "lavfi", "-i",
+                    "color=c=0x305070:s=640x360:r=30:d=4", "-f", "lavfi", "-i",
+                    "anullsrc=r=48000:d=4", "-c:v", "libvpx", "-c:a", "libopus", url.path,
+                ])
         }
     }
 }

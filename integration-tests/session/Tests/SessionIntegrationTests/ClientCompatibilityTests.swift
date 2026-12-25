@@ -43,9 +43,7 @@ enum Application {
         return (flatpak, directory, "org.freedesktop.Platform//\(branch)")
     }()
     static let python = find("python3")
-    /// What the machine's Python has. One process answers for all of it:
-    /// Foundation hangs when the first two run at once, as the tests'
-    /// conditions do.
+    /// What the machine's Python has. One process answers for all of it.
     private static let pythonModules: (gtk: Bool, ibus: Bool) = {
         guard let python else { return (false, false) }
         let script = """
@@ -59,14 +57,10 @@ enum Application {
                     missing |= bit
             sys.exit(missing)
             """
-        let check = Process()
-        check.executableURL = URL(fileURLWithPath: python)
-        check.arguments = ["-c", script]
-        check.standardError = FileHandle.nullDevice
-        guard (try? check.run()) != nil else { return (false, false) }
-        check.waitUntilExit()
-        guard check.terminationReason == .exit else { return (false, false) }
-        return (check.terminationStatus & 1 == 0, check.terminationStatus & 2 == 0)
+        guard let missing = TestProcess.exitStatus(python, ["-c", script]) else {
+            return (false, false)
+        }
+        return (missing & 1 == 0, missing & 2 == 0)
     }()
     /// The machine's Python, where it has GTK 4.
     static let gtkPython = pythonModules.gtk ? python : nil

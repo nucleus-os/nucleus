@@ -31,11 +31,11 @@ extension InputDispatch {
     /// the window menu's Move/Resize verbs, reached from the overlay publication
     /// callback.
     func beginInteractiveMove(windowID: UInt64) {
-        takeContact(fromWindow: windowID)
+        if windowDriver?.canMove(windowId: windowID) == true { takeContact(fromWindow: windowID) }
         beginInteractiveMoveFromChrome(windowID: windowID)
     }
     func beginInteractiveResize(windowID: UInt64, edges: UInt32) {
-        takeContact(fromWindow: windowID)
+        if windowDriver?.canResize(windowId: windowID) == true { takeContact(fromWindow: windowID) }
         beginInteractiveResizeFromChrome(windowID: windowID, edges: edges)
     }
     func showWindowMenu(windowID: UInt64) {
@@ -69,6 +69,7 @@ extension InputDispatch {
         }
         seatFocus.resetPointerButtons()
         contact = nil
+        layoutHold = nil
         windowManager.endInteractiveGrab()
     }
 

@@ -208,6 +208,9 @@ extension WindowManager {
             )
         }
 
+        if window.tileEdges == TileEdges() {
+            window.untiledRect = noRequestedSpecial ? window.frame : window.restoreRect
+        }
         window.tileEdges = request.tileEdges
         window.requestedMaximized = false
         window.requestedFullscreen = false
@@ -242,6 +245,7 @@ extension WindowManager {
         guard let targetRect = request.targetRect else { return nil }
         if request.reason == .move || request.reason == .resize {
             window.tileEdges = TileEdges()
+            window.untiledRect = nil
         }
         if let outputID = request.targetOutputID {
             window.currentOutputID = outputID

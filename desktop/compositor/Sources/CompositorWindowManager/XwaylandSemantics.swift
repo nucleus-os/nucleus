@@ -170,8 +170,7 @@ extension WindowManager {
             activate: requestConfigure,
             raise: requestConfigure || state.contains(.above),
             requestedFullscreen: window.requestedFullscreen,
-            requestedMaximized: window.requestedMaximized,
-            netState: xwaylandNetStateSnapshot(windowID: request.windowID)
+            requestedMaximized: window.requestedMaximized
         )
     }
 

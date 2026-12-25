@@ -118,6 +118,9 @@ final class InputDispatch {
     /// The finger or pen that holds the armed button or the grab; nil while
     /// the pointer does, or nothing.
     var contact: WindowContact?
+    /// A press that holds the titlebar of a maximized or tiled window, and the
+    /// frame it pressed. The window leaves its place once the press has moved.
+    var layoutHold: (x: Double, y: Double, frame: WindowRect)?
     package var armedChromeButton: (windowID: UInt64, region: ChromeRegion)?
     package var lastTitlebarPress: (windowID: UInt64, timeMsec: UInt32)?
     package var chromeButtonVisual:

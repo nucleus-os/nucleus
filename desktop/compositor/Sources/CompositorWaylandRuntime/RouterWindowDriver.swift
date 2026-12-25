@@ -731,13 +731,22 @@ final class RouterWindowDriver {
         return 0
     }
 
-    /// Whether `windowId` can begin a compositor-driven interactive move/resize:
-    /// mapped and not in a requested/active maximized or fullscreen mode.
-    func canInteract(windowId id: UInt64) -> Bool {
+    /// Whether a drag can move the window: any but a fullscreen one.
+    func canMove(windowId id: UInt64) -> Bool {
         guard let window = server.window(id: id) else { return false }
-        return window.mapped
-            && !window.requestedFullscreen && !window.requestedMaximized
-            && !window.activeFullscreen && !window.activeMaximized
+        return window.mapped && !window.requestedFullscreen && !window.activeFullscreen
+    }
+
+    /// Whether a drag can resize the window: one it can move that is not
+    /// maximized.
+    func canResize(windowId id: UInt64) -> Bool {
+        guard let window = server.window(id: id), canMove(windowId: id) else { return false }
+        return !window.requestedMaximized && !window.activeMaximized
+    }
+
+    /// Where the window shows, which is on its way to its frame while it moves.
+    func presentedFrame(of window: Window) -> WindowRect {
+        feeder?.presentedFrame(of: window) ?? window.frame
     }
 
     /// Begin direct manipulation of `windowId`: its frame motion stops at the
@@ -747,7 +756,7 @@ final class RouterWindowDriver {
         x: Double, y: Double, w: Double, h: Double
     )? {
         guard let window = server.window(id: id) else { return nil }
-        let rect = feeder?.presentedFrame(of: window) ?? window.frame
+        let rect = presentedFrame(of: window)
         model.transactions.cancel(id)
         feeder?.endMotion(window, at: rect)
         window.setFrame(rect)
@@ -755,10 +764,32 @@ final class RouterWindowDriver {
     }
 
     /// Move `windowId` with the pointer: its frame follows at once, with no
-    /// motion.
-    func previewInteractiveRect(windowId id: UInt64, x: Double, y: Double, w: Double, h: Double) {
+    /// motion. One whose client still draws the size the drag gave it back
+    /// goes there with that content.
+    func moveInteractively(windowId id: UInt64, x: Double, y: Double) {
+        guard let window = server.window(id: id),
+            !model.transactions.moveTarget(of: id, toX: x, y: y)
+        else { return }
+        window.setFrame(
+            WindowRect(x: x, y: y, width: window.frame.width, height: window.frame.height))
+    }
+
+    /// A drag took `windowId` off its tile or out of maximized: it goes to
+    /// `rect` once its client drew that size.
+    func takeOffLayout(windowId id: UInt64, to rect: WindowRect) {
         guard let window = server.window(id: id) else { return }
-        window.setFrame(WindowRect(x: x, y: y, width: w, height: h))
+        window.requestedMaximized = false
+        window.restoreRect = rect
+        if toplevel(forWindowId: id) != nil {
+            configureInteractive(windowId: id, resizing: false, targetRect: rect.wireValue)
+        } else {
+            _ = xwaylandHost?.xwm?.configureState(
+                windowID: id,
+                request: ConfigureRequest(
+                    windowID: id, reason: .move, targetRect: rect,
+                    targetOutputID: window.currentOutputID, activated: isFocused(id),
+                    resizing: false, tileEdges: TileEdges()))
+        }
     }
 
     /// Drive an interactive-grab configure for `windowId`'s toplevel at its current
