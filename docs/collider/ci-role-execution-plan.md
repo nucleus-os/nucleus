@@ -2,7 +2,9 @@
 
 Status: active. Phase 1 has a baseline and role replay. Phase 2 has
 separate tested and qualified records. Phase 3 combines the Mac check
-and products on one runner. Hosted validation of check isolation is open.
+and products on one runner. The isolated race suite and launcher passed
+on the hosted Mac. The Mac memory reserve remains unverified under load
+as recorded in the [role trials](collider-build-qualification.md#role-trials).
 
 ## Goal
 

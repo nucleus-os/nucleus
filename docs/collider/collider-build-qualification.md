@@ -1456,6 +1456,28 @@ memory from total for sampled peak use. Linux uses MemAvailable, Windows
 uses available physical pages and macOS counts free and speculative
 pages. Compare within one OS. A missing sample cannot establish headroom.
 
+### Role trials
+
+[Run 51685206370](https://github.com/nucleus-os/nucleus/actions/runs/51685206370)
+ran the Mac SDK consumer in both configurations and the sandbox denial
+test on one Xcode allocation. The isolated Go suite and Linux suite
+both lacked a Windows-only dependency in their offline checks. After
+prefetching the pinned module graph,
+[run 51686652545](https://github.com/nucleus-os/nucleus/actions/runs/51686652545)
+passed all three role checks. The Mac requested one runner even with
+no product misses. The two observations cover separate parts of the
+schedule. Neither supplies a cold combined comparison.
+
+The Mac consumer trace recorded 82,720 KiB free plus speculative at
+its minimum across seven samples, with 39,655,980 KiB of disk free.
+Even its first sample recorded only 123,232 KiB available on the
+7 GiB VM. This fails the 2 GiB trial reserve before the check starts.
+Keep checks and products sequential. Measure reclaimable memory and
+swap on a matched cold run before concluding that the host has
+headroom. On the same revision the Windows SDK job recorded six samples
+with at least 12,519,080 KiB available and 15,597,392 KiB free disk.
+It ran both consumer configurations but neither NucleusUI compile.
+
 ### Hosted check selection
 
 The [Linguist and documentation push](https://github.com/nucleus-os/nucleus/actions/runs/49005857499)
