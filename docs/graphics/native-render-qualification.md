@@ -1215,6 +1215,49 @@ Repeat both workloads. Check callback progress through overlapping
 worker waits, shutdown, late events and color handoff. Exercise actual
 protection transitions separately. A display checksum does not test HDCP.
 
+##### Candidate seven handoff
+
+On December 25 2026 the 19:38 UTC resize and 19:40 UTC held-marker
+fixtures passed on signed 620.85.02 candidate seven, Linux 7.3.0-15-generic.
+The RTX 4090 at 01:00.0 rendered on renderD128 and scanned out on card2,
+HDMI-A-1, CRTC 200 at fixed 3840 × 2160, 120 Hz. Niri, Noctalia, kitty,
+1Password and Xwayland remained open. Automatic graphics clocks ranged
+from 210 to 2805 MHz during resize and 240 to 2805 MHz during markers.
+GPU utilization peaked at 51% and 15% respectively. Perfetto skipped
+13 and seven perf samples respectively with no reported trace loss.
+Both probes logged the video memory warning. Resize also logged the
+stack unwind warning. Both handoffs discarded a stale plane 64 ILUT.
+The user confirmed normal colors after each return.
+
+| Applied primary detach | Decision to exit | First callback relative to exit | Protection worker |
+| --- | ---: | ---: | --- |
+| Resize | 31,976 ns | −70,547 ns | Started 4,086 ns after callback |
+| Held markers | 43,311 ns | −8,030 ns | Callback during lock wait |
+
+Each detach had one observed callback and no timeout or empty dequeue.
+The marker worker began waiting 5,370 ns into its execution. The first
+callback sample arrived at 23,480 ns and contention ended at 32,759 ns.
+Each worker contended on one distinct lock. This demonstrates callback
+progress during the wait. It does not identify the earlier stalled
+worker or cover HDCP negotiation, failure and reconnect.
+
+All 329 comparable resize and 81 comparable marker-run successor reads
+were fresh. All nine held markers agreed with their checksum groups and
+later finishes. Only one marker had a comparable successor. Repeated
+timers accounted for 19 of 7,197 resize deliveries and 18 of 509 marker
+deliveries. Keep retrace identity separate from clock calibration.
+
+Resize supplied 11 calibration points. Of 7,173 unique deliveries with
+a preceding point, 5,265 projected the trigger into the future with
+offset alone and zero did so with rate correction. The marker trace
+contained one point. For an independent replay, retain only the rate
+from the final two resize points (35.709616 ppm above unity), anchor
+at the marker run's own calibration and scale the GPU delta by the
+inverse rate. Across all 509 deliveries the future count fell from
+483 to zero. The smallest corrected delay was 11.4 µs. This same-boot
+replay tests transfer across the handoff. It supplies neither a
+production rate constant nor a guarantee of clock continuity.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
