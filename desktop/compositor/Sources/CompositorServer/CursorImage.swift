@@ -37,14 +37,14 @@ package struct CursorImage: Sendable {
     /// Its pixels per point.
     var density: Double { pointWidth > 0 ? Double(width) / pointWidth : 1 }
 
-    /// The picture for a display of `scale`. One within an eighth of the size
+    /// The picture for a display of `scale`. One less than an eighth off the size
     /// it should show at stays as it was drawn: a sharp cursor a pixel or two
     /// off is better than a blurred one. The hot spot is the pixel its tip
     /// covers most.
     func drawn(at scale: Double) -> DrawnCursor {
         let columns = pointWidth > 0 ? pointWidth * scale / Double(width) : 1
         let rows = pointHeight > 0 ? pointHeight * scale / Double(height) : 1
-        let kept = abs(columns - 1) <= 0.125 && abs(rows - 1) <= 0.125
+        let kept = abs(columns - 1) < 0.125 && abs(rows - 1) < 0.125
         let across = kept ? Int(width) : max(1, Int((Double(width) * columns).rounded()))
         let down = kept ? Int(height) : max(1, Int((Double(height) * rows).rounded()))
         return DrawnCursor(

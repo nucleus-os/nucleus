@@ -95,7 +95,7 @@ struct TextInputServerEventBatch: Sendable {
     /// The text input the composer's sequence is typed in.
     private weak var composingInput: TextInputV3?
     /// What the enabled text input last said of its text.
-    private var snapshot: TextInputServerSnapshot?
+    private(set) var snapshot: TextInputServerSnapshot?
 
     init(seat: WlSeat) {
         self.seat = seat

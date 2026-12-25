@@ -319,7 +319,9 @@ struct NucleusDesktopTextInputWireTests {
         private(set) var activationCount = 0
         private(set) var deactivationCount = 0
         private(set) var doneCount: UInt32 = 0
-        private(set) var surroundingText: String?
+        /// Every text it was told of, oldest first.
+        private(set) var surroundingTexts: [String] = []
+        var surroundingText: String? { surroundingTexts.last }
         private(set) var cursor: UInt32?
         private(set) var anchor: UInt32?
         private(set) var contentHint: UInt32 = 0
@@ -410,7 +412,7 @@ struct NucleusDesktopTextInputWireTests {
             cursor: UInt32,
             anchor: UInt32
         ) {
-            surroundingText = text
+            surroundingTexts.append(text)
             self.cursor = cursor
             self.anchor = anchor
         }
@@ -486,7 +488,7 @@ struct NucleusDesktopTextInputWireTests {
             app: peer.client,
             connection: inputMethodPeer.connection)
         let initial = try #require(
-            runtime.textInputSeat.latestSnapshot)
+            runtime.textInputSeat.snapshot)
         let initialContext = try #require(
             field.textInputSurroundingContext())
         #expect(initial.enabled)
@@ -536,7 +538,7 @@ struct NucleusDesktopTextInputWireTests {
         try peer.surface.commit()
         Peer.pump(runtime, client: peer.client)
         let appliedGeometry = try #require(
-            runtime.textInputSeat.latestSnapshot?.cursorRectangle)
+            runtime.textInputSeat.snapshot?.cursorRectangle)
         let candidate = try #require(field.textInputCandidateGeometry)
         let expectedGeometry = try #require(
             NucleusDesktopTextInput.wireRectangle(candidate.rect))
@@ -560,7 +562,7 @@ struct NucleusDesktopTextInputWireTests {
             let expected = try #require(
                 NucleusDesktopTextInput.wireRectangle(candidate.rect))
             #expect(
-                runtime.textInputSeat.latestSnapshot?
+                runtime.textInputSeat.snapshot?
                     .cursorRectangle
                     == TextInputServerRectangle(
                         x: expected.x,
@@ -625,7 +627,7 @@ struct NucleusDesktopTextInputWireTests {
             app: peer.client,
             connection: inputMethodPeer.connection)
         let oldSessionSerial = try #require(
-            runtime.textInputSeat.latestSnapshot?.commitCount)
+            runtime.textInputSeat.snapshot?.commitCount)
         var submitCount = 0
         field.onSubmit { _ in submitCount += 1 }
         #expect(
@@ -658,15 +660,13 @@ struct NucleusDesktopTextInputWireTests {
         #expect(field.stringValue == "ab😀界日本")
         #expect(!field.hasMarkedText)
 
-        let secureHistoryStart =
-            runtime.textInputSeat.snapshots.count
         #expect(window.makeFirstResponder(secure))
         InputMethodPeer.pump(
             runtime,
             app: peer.client,
             connection: inputMethodPeer.connection)
         let secureState = try #require(
-            runtime.textInputSeat.latestSnapshot)
+            runtime.textInputSeat.snapshot)
         #expect(secureState.enabled)
         #expect(secureState.surroundingText == nil)
         #expect(secureState.cursorByteOffset == nil)
@@ -675,14 +675,8 @@ struct NucleusDesktopTextInputWireTests {
         #expect(secureState.contentHint & 0xc0 == 0xc0)
         #expect(inputMethodPeer.activationCount == 2)
         #expect(inputMethodPeer.deactivationCount == 1)
-        #expect(inputMethodPeer.surroundingText != "swordfish")
+        #expect(!inputMethodPeer.surroundingTexts.contains { $0.contains("swordfish") })
         #expect(inputMethodPeer.contentPurpose == 8)
-        #expect(
-            !runtime.textInputSeat.snapshots[
-                secureHistoryStart...
-            ].contains {
-                $0.surroundingText?.contains("swordfish") == true
-            })
 
         #expect(
             runtime.textInputSeat.send(
@@ -698,7 +692,7 @@ struct NucleusDesktopTextInputWireTests {
         Peer.pump(runtime, client: peer.client)
         #expect(secure.stringValue == "swordfish✓")
         #expect(
-            runtime.textInputSeat.latestSnapshot?
+            runtime.textInputSeat.snapshot?
                 .surroundingText == nil)
 
         window.installTextInputAdapter(nil)
@@ -706,13 +700,11 @@ struct NucleusDesktopTextInputWireTests {
             runtime,
             app: peer.client,
             connection: inputMethodPeer.connection)
-        #expect(runtime.textInputSeat.latestSnapshot?.enabled == false)
+        #expect(runtime.textInputSeat.snapshot == nil)
         #expect(inputMethodPeer.deactivationCount == 2)
         runtime.setFixtureKeyboardFocus(surfaceID: 0)
         Peer.pump(runtime, client: peer.client)
-        #expect(
-            runtime.textInputSeat.latestSnapshot?
-                .focusedSurfaceID == nil)
+        #expect(runtime.textInputSeat.focusedSurface == nil)
 
         inputMethodPeer.shutdown(runtime: runtime)
         #expect(runtime.textInputSeat.inputMethod == nil)
@@ -720,6 +712,6 @@ struct NucleusDesktopTextInputWireTests {
         try scene.disconnect()
         peer.textInput.close()
         Peer.pump(runtime, client: peer.client)
-        #expect(runtime.textInputSeat.liveResourceCount == 0)
+        #expect(!runtime.textInputSeat.send(TextInputServerEventBatch(commit: "late")))
     }
 }
