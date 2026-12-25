@@ -17,7 +17,12 @@ extension SessionTests {
         /// request itself updates the head, so bracket it after the flip
         /// and reject any intervening compositor presentation.
         @Test func heldMarkersMatchDisplayChecksums() async throws {
-            try await markers(probe: 0)
+            try await markers(.checksums)
+        }
+
+        /// Observe idle without a checksum update or an RM counter request.
+        @Test func stationaryDisplayWithoutQueries() async throws {
+            try await markers(.stationary)
         }
 
         /// One privileged arm per trace. The driver consumes it on the first
@@ -30,18 +35,22 @@ extension SessionTests {
             else {
                 try Test.cancel("no NVIDIA display observation armed")
             }
-            try await markers(probe: Int(word & 255))
+            try await markers(.armed(Int(word & 255)))
             let remaining = try String(contentsOfFile: path, encoding: .utf8)
             #expect(remaining.trimmingCharacters(in: .whitespacesAndNewlines) == "0")
         }
 
-        private func markers(probe: Int) async throws {
-            // Keep the desktop in the unarmed baseline. During a probe a
+        private enum MarkerRun: Equatable {
+            case checksums, stationary, armed(Int)
+        }
+
+        private func markers(_ run: MarkerRun) async throws {
+            // Keep the desktop in the checksum baseline. During a probe a
             // panel update can replace the marker's feedback and change the
             // full-output checksum even when the client holds its buffer.
             let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
                 .deletingLastPathComponent().appendingPathComponent("SessionFixture")
-            try await TestSession.run(shell: probe == 0 ? nil : fixture.path) { session in
+            try await TestSession.run(shell: run == .checksums ? nil : fixture.path) { session in
                 try await session.awaitMilestone("shellReady")
                 let gray: UInt32 = 0xff_34_34_34
                 let client = try DeliveryClient(
@@ -67,7 +76,21 @@ extension SessionTests {
                     pixels[2][1 + marker * 3] = 0xff_40_40_40
                     return pixels
                 }
-                if probe != 0 {
+                if run == .stationary {
+                    _ = try client.present(chart: chart(0))
+                    try await session.awaitQuiet(id)
+                    let held = try frames()
+                    try #require(held.latest?.presentationNanoseconds == client.lastPresentation)
+                    let start = monotonicNS()
+                    try await Task.sleep(for: .seconds(10))
+                    let end = monotonicNS()
+                    let after = try frames()
+                    TestSession.report("Stationary output=\(id.rawValue) start=\(start) end=\(end)")
+                    #expect(held.presentedFrames == after.presentedFrames)
+                    #expect(held.latest == after.latest)
+                    return
+                }
+                if case .armed(let probe) = run {
                     _ = try client.present(chart: chart(0))
                     try await session.awaitQuiet(id)
                     let initial = try #require(try Self.checksum(of: name))

@@ -1711,6 +1711,38 @@ intervals, 479 fell between 8.0 and 8.7 ms. This reproduces the
 periodic work without querying either RM vblank count. Identify the
 interrupt source before attributing a power cost to the counter.
 
+##### Stationary display without queries
+
+On December 25 2026 candidate eleven held one dark marker for ten
+seconds on the same RTX 4090 render and scanout device, HDMI-A-2 at
+3840×2160 fixed 120 Hz, with the static shell and desktop apps open.
+Automatic graphics clocks sampled 210–2805 MHz at 0–2% use.
+Perfetto skipped eight perf samples and reported no data loss. All
+866 callbacks paired with DRM events. All 763 compositor callbacks
+tracked. Niri returned without a flip timeout.
+
+The presentation and frame count stayed fixed. The fixture made no
+checksum or RM counter request. No display trace event followed DRM
+callback unregistration during the remaining 5.328 seconds of the
+hold. In the last 4.5 seconds the modeset worker woke 541 times in
+interrupt context. Of 540 intervals between wakeups, 538 were
+8.0–8.7 ms. The probes are unnecessary for the observed cadence.
+This traced control still includes GPU monitoring and system tracing.
+
+Repeat `stationaryDisplayWithoutQueries` on the traced physical seat
+with the [candidate twelve driver](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/b03ea80/nucleus#candidate-twelve-idle-work)
+and probe selector zero. Use the stationary log's monotonic bounds,
+check phase 14 and reject intervening applies. Run the
+[worker analysis](../../tools/notifier-work.sql) after the
+[notifier inspector](../../tools/notifier-inspector.sql). Filter
+`nucleus_worker_dispatch` by the corresponding trace interval.
+Compare each dispatch source with the same worker's runnable transitions
+and the head's phase 23–25 records. Check unmatched queue attempts,
+cancellations, trace loss and unclassified work before attributing
+wakeups. Compare a separate probe 5 run only after the passive baseline.
+Neither a callback count nor the last subscriber leaving proves expiry
+inside the core RM module.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
