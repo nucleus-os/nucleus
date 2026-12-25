@@ -247,8 +247,10 @@ callback service and after shutoff. Keep the actual console mode with
 the result. The desktop preflight on December 25 2026 delivered the
 requested sequence on the RTX 4090 at fixed 4K 120 Hz and observed 31
 DRM callbacks and 155 count updates. This checks the recording path
-only. The isolated measurement remains open. Compare with the subscribed
-desktop under automatic clocks.
+only. The [isolated console measurement](../../graphics/native-render-qualification.md#console-interrupt-baseline)
+recorded zero GPU interrupts before and after callback service at
+nominal 4K 60 Hz. Keep that result separate from the subscribed 120 Hz
+desktop. A matched-mode comparison and independent retrace count remain open.
 
 Compare intervals spanning callback expiry with no intervening queries,
 tracing that holds a vblank reference or synthetic commits. Use an
