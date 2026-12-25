@@ -210,7 +210,7 @@ WITH stream AS (
   SELECT s.id,s.ts,s.gpu,s.head,s.crtc,s.drm_pipe,s.result AS handled,
          s.drm_frame_ns,s.drm_line_ns,s.drm_counter_mask,s.drm_counter_hook,
          s.drm_inmodeset,s.drm_offered_ns,s.drm_stored_ns,s.drm_before,s.drm_after,
-         s.drm_after-s.drm_before AS count_delta,
+         s.drm_previous_ns,s.drm_first,s.drm_after-s.drm_before AS count_delta,
          t.id AS tick_id,t.tick_sequence,t.tick_ns,i.gpu_ns,i.nominal_periods,
          i.sequence_delta,i.residual_ns
   FROM stream s
@@ -236,6 +236,80 @@ SELECT *, CASE
   ELSE 'duration_available'
 END AS evidence
 FROM observations;
+
+-- Candidate eleven. CRC samples carry drain time, never scanout time.
+-- A missing begin/end, duplicate, gap or RM failure invalidates the run.
+CREATE PERFETTO TABLE nucleus_probe_events AS
+SELECT *, sum(phase=15) OVER (
+  PARTITION BY gpu ORDER BY ts,id ROWS UNBOUNDED PRECEDING
+) AS experiment
+FROM nucleus_display_raw WHERE phase BETWEEN 15 AND 19;
+
+CREATE PERFETTO TABLE nucleus_probe_results AS
+WITH ordered AS (
+  SELECT *, row_number() OVER (PARTITION BY gpu,experiment,phase ORDER BY ts,id)-1 AS ordinal,
+         lag(phase) OVER (PARTITION BY gpu,experiment ORDER BY ts,id) AS previous
+  FROM nucleus_probe_events
+), summary AS (
+  SELECT gpu,experiment,head,probe,min(ts) AS start_ts,max(ts) AS end_ts,
+         sum(phase=16) AS samples,
+         max(CASE WHEN phase=17 THEN sample_index END) AS reported,
+         sum(phase=15) AS starts,sum(phase=17) AS ends,
+         sum(phase=18) AS armed,sum(phase=19) AS stopping,
+         sum(CASE WHEN result IS NULL OR result!=0 THEN 1 ELSE 0 END) AS errors,
+         sum(CASE
+           WHEN phase=15 AND previous IS NULL THEN 0
+           WHEN phase=18 AND previous=15 THEN 0
+           WHEN phase=19 AND previous=18 THEN 0
+           WHEN phase=16 AND sample_index=ordinal AND value_a IS NOT NULL
+             AND value_b IS NOT NULL AND value_c IS NOT NULL
+             AND previous=CASE WHEN ordinal>0 THEN 16 WHEN probe=1 THEN 19 ELSE 15 END
+             AND (probe=1 OR (cal_before_ns>0 AND cal_after_ns>=cal_before_ns))
+             AND (probe!=3 OR value_c=3) THEN 0
+           WHEN phase=17 AND previous=16 THEN 0
+           ELSE 1 END) AS invalid
+  FROM ordered GROUP BY gpu,experiment,head,probe
+)
+SELECT *, CASE
+  WHEN errors>0 THEN 'failed'
+  WHEN starts!=1 OR ends!=1 OR invalid!=0 OR reported IS NULL OR reported!=samples
+    THEN 'incomplete'
+  WHEN probe=1 AND armed=1 AND stopping=1 AND samples BETWEEN 1 AND 255 THEN 'crc'
+  WHEN probe BETWEEN 2 AND 5 AND armed=0 AND stopping=0 AND samples=2 THEN 'counter'
+  ELSE 'incomplete' END AS evidence
+FROM summary;
+
+-- Preserve unknown images and every run length. The index is relative
+-- to the notifier start, with no implied mapping to a DRM sequence.
+CREATE PERFETTO TABLE nucleus_crc_runs AS
+WITH entries AS (
+  SELECT e.gpu,e.experiment,e.head,e.sample_index,e.value_a AS crc,
+         lag(e.value_a) OVER (
+           PARTITION BY e.gpu,e.experiment ORDER BY e.sample_index
+         ) AS prior
+  FROM nucleus_probe_events e JOIN nucleus_probe_results r USING(gpu,experiment,head,probe)
+  WHERE e.phase=16 AND r.evidence='crc'
+), segments AS (
+  SELECT *, sum(crc IS NOT prior) OVER (
+    PARTITION BY gpu,experiment ORDER BY sample_index ROWS UNBOUNDED PRECEDING
+  ) AS segment
+  FROM entries
+)
+SELECT gpu,experiment,head,segment,crc,min(sample_index) AS first_entry,count(*) AS entries
+FROM segments GROUP BY gpu,experiment,head,segment,crc;
+
+-- Use raw CPU brackets for elapsed time. Keep the counter values unsigned
+-- and unextended until the source's width and reset behavior are known.
+CREATE PERFETTO TABLE nucleus_counter_pairs AS
+SELECT r.gpu,r.experiment,r.head,r.probe,a.value_a AS first_value,b.value_a AS last_value,
+       a.value_b AS first_b,b.value_b AS last_b,a.value_c AS first_c,b.value_c AS last_c,
+       b.cal_before_ns-a.cal_after_ns AS min_elapsed_ns,
+       b.cal_after_ns-a.cal_before_ns AS max_elapsed_ns
+FROM nucleus_probe_results r
+JOIN nucleus_probe_events a USING(gpu,experiment,head,probe)
+JOIN nucleus_probe_events b USING(gpu,experiment,head,probe)
+WHERE r.evidence='counter' AND a.phase=16 AND b.phase=16
+  AND a.sample_index=0 AND b.sample_index=1 AND b.cal_before_ns>a.cal_after_ns;
 
 -- Diagnostic replay for pre-rate captures only. Estimate the
 -- raw clock rate from the last two observed RM samples only. Subtract the

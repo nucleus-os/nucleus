@@ -17,6 +17,25 @@ extension SessionTests {
         /// request itself updates the head, so bracket it after the flip
         /// and reject any intervening compositor presentation.
         @Test func heldMarkersMatchDisplayChecksums() async throws {
+            try await markers(probe: 0)
+        }
+
+        /// One privileged arm per trace. The driver consumes it on the first
+        /// successful checksum, before any subsequent marker is submitted.
+        @Test func armedDisplayObservation() async throws {
+            let path = "/sys/module/nvidia_modeset/parameters/nucleus_probe"
+            guard let request = try? String(contentsOfFile: path, encoding: .utf8),
+                let word = UInt64(request.trimmingCharacters(in: .whitespacesAndNewlines)),
+                (1...5).contains(word & 255)
+            else {
+                try Test.cancel("no NVIDIA display observation armed")
+            }
+            try await markers(probe: Int(word & 255))
+            let remaining = try String(contentsOfFile: path, encoding: .utf8)
+            #expect(remaining.trimmingCharacters(in: .whitespacesAndNewlines) == "0")
+        }
+
+        private func markers(probe: Int) async throws {
             try await TestSession.run { session in
                 try await session.awaitMilestone("shellReady")
                 let gray: UInt32 = 0xff_34_34_34
@@ -38,10 +57,36 @@ extension SessionTests {
                     try Test.cancel("the display checksum query requires NVIDIA")
                 }
                 var references: [Int: UInt32] = [:]
+                func chart(_ marker: Int) -> [[UInt32]] {
+                    var pixels = Array(repeating: Array(repeating: gray, count: 9), count: 5)
+                    pixels[2][1 + marker * 3] = 0xff_40_40_40
+                    return pixels
+                }
+                if probe != 0 {
+                    _ = try client.present(chart: chart(0))
+                    try await session.awaitQuiet(id)
+                    let initial = try #require(try Self.checksum(of: name))
+                    TestSession.report("Display probe=\(probe) initial=\(initial)")
+                    if probe != 1 {
+                        // No queries or additional client commits between the
+                        // two independent RM reads. Verify idle in the trace.
+                        try await Task.sleep(for: .seconds(10))
+                        return
+                    }
+                    references[0] = initial
+                    for (index, marker) in [1, 2, 0, 2, 1, 2, 1].enumerated() {
+                        try await Task.sleep(for: .milliseconds(45 + index * 9))
+                        _ = try client.present(chart: chart(marker))
+                        TestSession.report(
+                            "Burst marker=\(marker) send=\(client.lastCommitStart) "
+                                + "feedback=\(client.lastPresentation)")
+                    }
+                    // Collect reference checksums only after the bounded DMA
+                    // capture. Any overlap invalidates the capture in NVKMS.
+                    try await Task.sleep(for: .seconds(1))
+                }
                 for marker in [0, 1, 2, 0, 2, 1, 2, 1, 0] {
-                    var chart = Array(repeating: Array(repeating: gray, count: 9), count: 5)
-                    chart[2][1 + marker * 3] = 0xff_40_40_40
-                    _ = try client.present(chart: chart)
+                    _ = try client.present(chart: chart(marker))
                     let feedback = client.lastPresentation
                     try await session.awaitQuiet(id, quiet: 0.15)
                     let held = try frames()
