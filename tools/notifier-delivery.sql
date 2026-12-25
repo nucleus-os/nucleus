@@ -112,6 +112,59 @@ SELECT id, gpu, head, raster_timer, repetitions, htotal, vtotal, pixel_hz,
        END AS diagnosis
 FROM readings;
 
+-- Test the rate against the next observed RM pair, before fitting it.
+-- One continuous device epoch only. A missing intermediate refresh or
+-- short re-anchor must not be mistaken for an adjacent two-point fit.
+CREATE PERFETTO TABLE nucleus_clock_forecasts AS
+WITH points AS (
+  SELECT gpu, head, cal_cpu_raw_ns AS cpu, cal_gpu_ns AS timer,
+         cal_before_ns, cal_after_ns, gpu_span_ns, cpu_span_ns,
+         min(ts) AS first_ts, min(clock_state=7) AS tracking
+  FROM nucleus_display_raw
+  WHERE phase=11 AND slot=1 AND clock_state IS NOT NULL
+  GROUP BY gpu,head,cal_cpu_raw_ns,cal_gpu_ns,cal_before_ns,cal_after_ns,gpu_span_ns,cpu_span_ns
+), intervals AS (
+  SELECT *, lead(cpu) OVER w - cpu AS dc, lead(timer) OVER w - timer AS dg,
+         lead(cpu_span_ns) OVER w AS next_cpu_span,
+         lead(gpu_span_ns) OVER w AS next_gpu_span,
+         lead(cal_before_ns) OVER w - cpu AS lo, lead(cal_after_ns) OVER w - cpu AS hi
+  FROM points WINDOW w AS (PARTITION BY gpu,head ORDER BY first_ts)
+), estimates AS (
+  SELECT *, CASE WHEN tracking AND gpu_span_ns>0 AND cpu_span_ns>0
+                    AND dc BETWEEN 1 AND 12000000000 AND dg BETWEEN 1 AND 13000000000
+                    AND lo<=dc AND hi>=dc
+                 THEN dg - dg*(gpu_span_ns-cpu_span_ns)/gpu_span_ns END AS predicted_ns
+  FROM intervals
+)
+SELECT gpu,head,first_ts,cpu,timer,dc AS elapsed_ns,dg-dc AS offset_only_residual_ns,
+       next_cpu_span=dc AND next_gpu_span=dg AS next_fit_uses_pair,
+       predicted_ns-dc AS residual_ns, predicted_ns BETWEEN lo AND hi AS inside_window
+FROM estimates;
+
+-- Single fixed progressive mode only. Verify VRR is off independently.
+-- A period fit across a gap is a diagnostic, not a hardware counter.
+CREATE PERFETTO TABLE nucleus_raster_intervals AS
+WITH pairs AS (
+  SELECT t.id,t.gpu,t.head,t.ts,c.htotal,c.vtotal,c.pixel_hz,c.trigger_line,
+         t.raster_timer-lag(t.raster_timer) OVER w AS gpu_ns,
+         t.tick_ns-lag(t.tick_ns) OVER w AS drm_ns,
+         t.tick_sequence-lag(t.tick_sequence) OVER w AS sequence_delta,
+         s.mono_ns-s.sample_raw_ns-lag(s.mono_ns-s.sample_raw_ns) OVER w AS clock_shift_ns,
+         lag(c.htotal) OVER w=c.htotal AND lag(c.vtotal) OVER w=c.vtotal
+           AND lag(c.pixel_hz) OVER w=c.pixel_hz
+           AND lag(c.trigger_line) OVER w=c.trigger_line AS same_timing
+  FROM nucleus_raster_ticks t JOIN nucleus_raster_calibration c USING(id)
+  JOIN nucleus_display_raw s USING(id)
+  WINDOW w AS (PARTITION BY t.gpu,t.head ORDER BY t.ts,t.id)
+), periods AS (
+  SELECT *, CASE WHEN same_timing AND gpu_ns>=0 AND htotal>0 AND vtotal>0 AND pixel_hz>0
+                 THEN htotal*1e9*vtotal/pixel_hz END AS period_ns
+  FROM pairs
+)
+SELECT *, cast(round(gpu_ns/period_ns) AS INT) AS nominal_periods,
+       gpu_ns-round(gpu_ns/period_ns)*period_ns AS residual_ns
+FROM periods WHERE gpu_ns IS NOT NULL;
+
 -- Diagnostic replay for pre-rate captures only. Estimate the
 -- raw clock rate from the last two observed RM samples only. Subtract the
 -- epoch-sized integers before using floating point. Preserve cold starts.
