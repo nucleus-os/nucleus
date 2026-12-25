@@ -2,7 +2,8 @@
 
 Status: active. Phases 1 through 6, 8 and 10 are complete, and
 Phases 7, 9 and 13 are decided. Phase 12's scheduling gate passed.
-Complete its window timing and refresh qualification before Phase 14. The owners this
+Phase 12 now requires a patched NVIDIA display driver. Qualify the
+driver, refresh prediction and window timing before Phase 14. The owners this
 plan builds on are in place: scene publications are immutable, the
 compositor's renderer and each display device run on threads of their own,
 applications present off their UI thread, client buffers keep their imports and windows survive a
@@ -843,6 +844,12 @@ each result. An unmeasured budget cannot pass a gate.
 
 ### Refresh prediction
 
+Physical NVIDIA scanout requires the [patched NVIDIA driver](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission).
+The first patched build introduces the admission check. The current
+build remains the comparison baseline. Keep driver selection at the
+Linux display boundary. Every admitted display supplies the same
+timing semantics to the scheduler.
+
 Give each output binding one authority for refresh phase on its display
 thread. A completed submission settles ownership exactly once. A
 timestamp estimates when the image appeared. A refresh observation
@@ -862,10 +869,9 @@ With [notifications enabled](native-render-qualification.md#resize-and-turnover-
 the counter advanced but every timestamp preceded acceptance. Neither
 run provides an independent phase reference. The [clock replay](native-render-qualification.md#vblank-clock-replay)
 also found vblanks that preceded the frame's latch and counts that advanced
-only once across idle. In step 5 replay both uncounted and receipt-only
-cases. Require separate evidence to associate a retrace with a frame.
-Cursor-only, direct scanout, VRR and an independent retrace comparison
-remain open.
+only once across idle. These traces exercise rejection and recovery.
+Step 5 is next. Cursor-only, direct scanout, VRR and an independent
+retrace comparison remain open.
 
 1. **Keep completion independent.** Match the kernel token, generation
    and pending commit before using timing. Preserve atomic acceptance,
@@ -879,12 +885,13 @@ remain open.
 2. **Establish the source per CRTC.** After binding or reactivation the
    display thread checks `DRM_IOCTL_CRTC_GET_SEQUENCE` on up to three
    completions. Stop on unsupported queries or advancing counts and
-   times. An active CRTC with coherent samples supplies a reference.
+   times. Coherent samples establish that the query advances. Establish
+   clock provenance and count continuity separately.
    Correlate by retrace number, accounting for wrap and skipped counts.
    A later query can describe a different refresh. Never assign its
    count to the intervening flip. Treat unsupported queries, stale
    startup samples and temporarily inactive outputs separately. If
-   step 5 needs a fresh reference beyond discovery, use a bounded
+   prediction needs a fresh reference beyond discovery, use a bounded
    one-shot sequence event.
    Keep idle outputs asleep. No polling, synthetic commits or driver
    name checks. Timestamp provenance remains independent of count support.
@@ -896,23 +903,31 @@ remain open.
    Distinguish a missing reference from a missed refresh. Check the
    joins with a stepped clock and verify that enabling diagnostics
    leaves targets and cursor arbitration unchanged.
-4. **Measure before changing scheduling.** Run the
+4. **Measure before changing scheduling.** The
    [physical refresh comparison](native-render-qualification.md#physical-refresh-comparison)
-   with stock settings first. Then isolate the effect of enabling DRM
-   vblank notifications for one boot on hardware that supports the
-   option. Determine which observations survive idle and which can
-   support a prediction. Keep unsupported cases open. Neither a module
-   setting nor a nonzero counter establishes timestamp provenance.
-5. **Evaluate predictions without driving deadlines.** For fixed refresh,
-   project from the anchor using the mode's rational period and whole
-   elapsed periods.
-   Track error against the prediction made before each observation.
-   Without a counter, keep recent frame completions as candidates.
-   Require agreement over consecutive intervals allowing skipped periods,
-   bound residuals by the scheduling margin and expire the estimate
-   when drift consumes that margin. Reject sub-period pairs inconsistent
-   with the mode. A lone completion after idle cannot move an established
-   grid. While acquiring phase, service eligible work promptly and pace
+   recorded stock settings and a single boot with DRM vblank enabled.
+   Replay both captures as negative cases. Neither a module setting
+   nor a nonzero counter establishes timestamp provenance.
+5. **Require the patched NVIDIA driver.** Maintain the kernel changes
+   against NVIDIA's open module sources outside the compositor. Start
+   with 620.73.04. Correct the hardware clock conversion and the separate
+   startup path at their sources. Preserve the distinction between a
+   software completion estimate and a measured retrace. Verify which
+   image latched and how the count survives idle. Resolve the observed
+   color handoff failure before qualifying the build. Ship the first
+   patched build and the [display admission check](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
+   together. Verify refusal on stock, including with vblank enabled.
+   Establish a physical baseline on the patched driver with the existing
+   scheduling decisions before changing any deadlines.
+6. **Evaluate predictions without driving deadlines.** For fixed refresh,
+   project from a validated retrace using the mode's rational period and
+   whole elapsed periods. Track error against the prediction made before
+   each observation. Check count deltas against elapsed time, bound
+   residuals by the scheduling margin and expire the estimate when
+   drift consumes that margin. Invalidate phase across a discontinuity.
+   Neither receipt nor an uncounted flip can establish phase. Reacquire
+   from the same retrace source. While acquiring phase, service eligible
+   work promptly and pace
    continuous demand by the mode, respecting pending flips and requested
    presentation times. Never wait for confidence to show the first frame.
    Keep estimates labelled even when stable. Cursor-only completions
@@ -925,7 +940,7 @@ remain open.
    at the same decision instant. Report how often each can predict,
    including the first frame after idle. Reject apparent gains from
    excluding difficult samples or deferring eligible work.
-6. **Consume one prediction.** Publish an immutable snapshot with the
+7. **Consume one prediction.** Publish an immutable snapshot with the
    binding generation, observation order, timing source, anchor, period,
    error bound and expiry. Replace the separate phase updates in
    `VblankPhase` and `PresentationClock`. Cursor arbitration and desktop
@@ -934,7 +949,7 @@ remain open.
    immutable. Split idle detection, cost learning and miss accounting
    from the current shared `lastFlipNs` test. Record readiness against
    the chosen target even when visible cadence remains unknown.
-7. **Publish only supported claims.** Preserve the best presentation
+8. **Publish only supported claims.** Preserve the best presentation
    estimate through [Wayland feedback](../../bindings/wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml).
    Send zero refresh and clear rate flags when the timestamp cannot
    predict the next refresh usefully, including for legacy clients.
@@ -944,10 +959,10 @@ remain open.
    unknown phase must allow progress without fabricating missed slots.
    Separate input-to-completion estimates from measured presentation
    latency throughout diagnostics.
-8. **Qualify the resulting scheduler.** Repeat the physical comparison
-   against each configuration's own baseline. Preserve the bounded-work
-   gate and compare latency, readiness and idle power on stock settings. Record
-   any benefit or regression from additional timing evidence separately.
+9. **Qualify the resulting scheduler.** Compare both schedulers on
+   the same qualified driver, mode and workload. Preserve the bounded-work
+   gate and compare latency, readiness and idle power. Keep driver effects
+   separate from scheduling effects.
 
 Replay the recorded early intervals with a stepped clock, plus stable
 fractional modes, skipped refreshes, cursor interleaving, duplicate
