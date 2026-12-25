@@ -185,6 +185,33 @@ import UITestSupport
         #expect(cell.measurements > count)
     }
 
+    /// A view that places an automatic layout by hand, from its measured
+    /// size, places it again when something deep inside it grows.
+    @Test func aGrownItemReachesTheViewThatPlacesItsLayout() {
+        final class Placer: View {
+            let content = View(flow: .row)
+            override func layout() {
+                content.arrange(
+                    in: Rect(origin: .zero, size: content.measure(.upTo(bounds.size))))
+            }
+        }
+        let placer = Placer()
+        let group = View(flow: .row)
+        let item = Probe()
+        group.addArrangedSubview(item)
+        placer.content.addArrangedSubview(group)
+        placer.addSubview(placer.content)
+        placer.frame = Rect(width: 200, height: 40)
+        LayoutScheduler.run(roots: [placer])
+        #expect(placer.content.frame.width == 16)
+        item.desired.width = 90
+        item.invalidateIntrinsicContentSize()
+        LayoutScheduler.run(roots: [placer])
+        #expect(placer.content.frame.width == 90)
+        #expect(item.frame.width == 90)
+        #expect(!LayoutScheduler.hasPendingWork(roots: [placer]))
+    }
+
     @Test func intrinsicBatchKeepsNativeOrderAndPropagatesChangedHeight() {
         let root = View(flow: .column)
         let left = View(flow: .column)

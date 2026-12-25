@@ -1344,7 +1344,8 @@ open class View: Responder, Accessible, ~Sendable {
         if !uiContext.deferringLayoutChanges { layoutIfNeeded() }
     }
 
-    /// Invalidates measurement and the ancestor path that depends on it.
+    /// Invalidates measurement and the ancestor path that depends on it: the
+    /// automatic layout the view is in, and the view that places that layout.
     open func invalidateIntrinsicContentSize() {
         if uiContext.deferringLayoutChanges {
             uiContext.layoutEdits.append { self.invalidateIntrinsicContentSize() }
@@ -1354,6 +1355,7 @@ open class View: Responder, Accessible, ~Sendable {
         intrinsicContentSizeNeedsUpdate = true
         setNeedsLayout()
         parentView?.setNeedsLayout()
+        if childSlot.participates { layoutRoot.parentView?.setNeedsLayout() }
     }
 
     /// Updates content before layout. Reads of observable properties schedule

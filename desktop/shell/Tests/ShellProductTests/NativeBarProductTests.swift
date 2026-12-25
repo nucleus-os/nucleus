@@ -73,6 +73,36 @@ struct NativeBarProductTests {
         #expect(product.barsByOutput[2] === second)
     }
 
+    /// A window that opens while the bars are on screen has a button on each,
+    /// which follows it.
+    @Test func aWindowThatOpensLaterHasItsButtonOnEveryBar() throws {
+        let product = ShellProductController()
+        product.updateClock(displayText: "10:08 PM")
+        let bars = [1, 2].map { product.makeBar(forOutput: $0) }
+        for bar in bars { bar.barView.frame = Rect(x: 0, y: 0, width: 1024, height: 28) }
+        let roots = bars.map { $0.barView as View }
+        LayoutScheduler.run(roots: roots)
+
+        for title in ["", "kitty", "workspace-switch"] {
+            for isActive in [false, true] {
+                product.updateWindows([
+                    ShellWindowSnapshot(id: 7, title: title, isActive: isActive)
+                ])
+                LayoutScheduler.run(roots: roots)
+                for bar in bars {
+                    let row = try #require(bar.taskbarWidget.subviews.first)
+                    let button = try #require(row.subviews.first)
+                    let shown = bar.barView.convert(button.bounds, from: button)
+                    #expect(shown.size.width >= 64 && shown.size.height == 22, "\(shown)")
+                    #expect(shown.origin.x == bar.barView.edgeMargin, "\(shown)")
+                    #expect(
+                        bar.taskbarWidget.bounds.size.width >= shown.size.width,
+                        "\(bar.taskbarWidget.frame) in \(bar.barView.bounds)")
+                }
+            }
+        }
+    }
+
     @Test func productCompositionOwnsCoveringWallpapersPerOutput() {
         let product = ShellProductController()
         let first = product.makeWallpaper(

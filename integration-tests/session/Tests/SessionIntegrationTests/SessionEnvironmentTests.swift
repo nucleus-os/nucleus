@@ -152,9 +152,13 @@ extension SessionTests {
             }
         }
 
-        /// Switching one output's workspace redraws that output only: the
-        /// other presents nothing new. The window that goes gives up the
-        /// keyboard and takes it back with its workspace.
+        /// The menu bar's height in the pixels of an output at scale 1.
+        private static let barHeight = 28
+
+        /// Switching one output's workspace redraws that output only. The
+        /// window that goes gives up the keyboard, which the other output's
+        /// menu bar shows and nothing else there does, and takes it back with
+        /// its workspace.
         @Test func aWorkspaceSwitchOnOneOutputLeavesTheOther() async throws {
             try await TestSession.run(connectors: 2) { session in
                 let outputs = try session.outputs().filter(\.enabled)
@@ -166,6 +170,7 @@ extension SessionTests {
                 let switched = try #require(window.output)
                 let other = try #require(outputs.first { $0.id != switched }?.id)
                 try await session.awaitQuiet(other, quiet: 1)
+                let before = try session.capture(other, source: .composited)
 
                 let recorder = TestEventRecorder(session.client)
                 try await recorder.awaitWatching()
@@ -178,8 +183,18 @@ extension SessionTests {
                     $0.kind == .framePresented && $0.output == other
                         && $0.presentation?.composition != nil
                 }
+                let after = try session.capture(other, source: .composited)
+                let changedRows = (0..<before.height).filter { y in
+                    (0..<before.width).contains {
+                        before.color(x: $0, y: y) != after.color(x: $0, y: y)
+                    }
+                }
+                #expect(!changedRows.isEmpty, "the bar still shows the window as active")
                 #expect(
-                    composedOnOther.isEmpty,
+                    changedRows.allSatisfy { $0 < Self.barHeight },
+                    "\(before.keep(named: "switch-before")) \(after.keep(named: "switch-after"))")
+                #expect(
+                    composedOnOther.count <= 2,
                     "the other output composed \(composedOnOther.count) frames for the switch")
                 _ = try await session.awaitWindow { $0.id == window.id && !$0.focused }
                 try session.perform(.activateWorkspace(1))
