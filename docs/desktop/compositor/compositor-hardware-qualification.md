@@ -37,7 +37,14 @@ build ID and source version matched the staged artifact, vblank was active
 and 7.3.0-11-generic still selected stock. Booting recovery and exercising
 live rollback remain open. Verify the running build ID before measuring.
 
-With `nvidia-drm.vblank=1`, successful worker and vblank initialization
+The first two candidates required `nvidia-drm.vblank=1`. The
+[default-on build](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/2a0044f)
+includes the plane table fix and enables vblank without a boot argument.
+Verify a normal boot with no override and confirm the live parameter
+is `Y`. Keep the stock recovery kernel's defaults intact. Use a one-boot
+`nvidia-drm.vblank=0` override for the disabled-path refusal check.
+
+With vblank enabled, successful worker and vblank initialization
 expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
 kernel with the timestamp hook. Check every CRTC and the monotonic DRM
 capability. Missing, writable or incompatible properties fail admission.
