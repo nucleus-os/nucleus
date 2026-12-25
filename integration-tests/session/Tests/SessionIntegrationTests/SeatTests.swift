@@ -36,7 +36,12 @@ extension SessionTests {
         }
 
         private func markers(probe: Int) async throws {
-            try await TestSession.run { session in
+            // Keep the desktop in the unarmed baseline. During a probe a
+            // panel update can replace the marker's feedback and change the
+            // full-output checksum even when the client holds its buffer.
+            let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
+                .deletingLastPathComponent().appendingPathComponent("SessionFixture")
+            try await TestSession.run(shell: probe == 0 ? nil : fixture.path) { session in
                 try await session.awaitMilestone("shellReady")
                 let gray: UInt32 = 0xff_34_34_34
                 let client = try DeliveryClient(

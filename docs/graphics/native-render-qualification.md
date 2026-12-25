@@ -1556,6 +1556,41 @@ raw events for failures. An unsupported query supplies no evidence.
    hint requests a source but does not identify the source returned.
    These diagnostics do not establish idle power.
 
+##### First consecutive CRC capture
+
+On December 25 2026 candidate eleven captured 121 ordered entries
+on the same fixed 4K 120 Hz RTX 4090 setup. The desktop applications
+remained open. Automatic clocks sampled 255–2805 MHz at 0–1% GPU use.
+All 696 callback records paired with DRM events. Perfetto skipped 12
+perf samples and reported no data loss. Niri returned without a timeout.
+The CRC probe reported hardware head 3 while KAPI used API head 0.
+Do not join those indices directly.
+
+The compositor CRC changed at entries 7, 14, 22, 31, 42, 53 and 66
+in the expected order. Run lengths were 7, 7, 8, 9, 11, 11, 13 and
+55. All three images matched the available held references. Raster
+generator and output each had 121 distinct values. The full fixture
+failed after five held references. Submission 88 changed surface 43
+while reusing surface 10's marker commit from submission 87. The
+armed fixture now uses the static session shell to isolate the marker.
+Repeat before accepting the full check.
+
+For submissions 75–81 the reported DRM sequence minus the CRC
+transition index was always 155775. The arm followed the reported
+raster observation by 379,864–5,913,842 ns even after allowing the
+nominal 299,943 ns to active scanout. Each BEGUN timer agreed with
+its finish and preceded the successor's active time by 21,344–21,376 ns.
+The reported refresh was too early. Relative spacing alone cannot
+establish the first CRC entry's absolute sequence.
+
+Before the probe, an RM calibration window of 234,168 ns exceeded
+the 100,000 ns limit. The next anchor and fit followed roughly 2.05
+and 4.10 seconds after rejection. Of 595 compositor callbacks, 166
+were invalid, 246 warming and 183 tracking. During software fallback
+the three-period gap at CRC setup and two repeats each advanced by
+one. The following 120 intervals each spanned one nominal GPU period.
+Count agreement over the whole capture can hide errors that cancel.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
