@@ -102,6 +102,49 @@ extension SessionTests {
             }
         }
 
+        /// A session that locked, was switched away from and came back is still
+        /// locked, and shows none of its windows from its first frame.
+        @Test func aLockedSessionStaysLockedAcrossAVTSwitch() async throws {
+            try await TestSession.run(configuration: DeviceLossTests.locking) { session in
+                let client = try DeliveryClient(
+                    session, width: 560, height: 400, verifyPixels: false,
+                    fill: DeviceLossTests.idleColor)
+                defer { withExtendedLifetime(client) {} }
+                let output = try #require(try session.outputs().first(where: \.enabled)?.id)
+                try await session.awaitQuiet(output)
+                session.keyboard.strike(42)
+                try #require(
+                    DeviceLossTests.showsWindows(try session.capture(output, source: .composited)),
+                    "the window is not shown")
+                try await Task.sleep(for: .seconds(7))
+                let locked = try session.capture(output, source: .composited)
+                try #require(
+                    !DeviceLossTests.showsWindows(locked),
+                    "the session did not lock: \(locked.keep(named: "seat-lock"))")
+
+                try await session.switchAway()
+                try await Task.sleep(for: .seconds(1))
+                try await session.switchBack()
+                // The output takes no copy until it is back.
+                let returned = Date().addingTimeInterval(5)
+                var first: TestCapture?
+                while first == nil, Date() < returned {
+                    first = try? session.capture(output, source: .composited)
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+                var captures = [try #require(first, "the output did not come back")]
+                for _ in 0..<12 {
+                    captures.append(try session.capture(output, source: .composited))
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                for capture in captures {
+                    try #require(
+                        !DeviceLossTests.showsWindows(capture),
+                        "a window shows: \(capture.keep(named: "seat-lock-returned"))")
+                }
+            }
+        }
+
         /// Each output attaches with a scanout format and a modifier for each
         /// slot, rendered on the display's own GPU with no copy between them.
         /// A login on a VT starts the supervisor through the launcher in a
@@ -209,9 +252,10 @@ extension SessionTests {
                         "no color-conversion block: \(Self.scanoutLines(session.log))")
                     return
                 }
+                let path = try session.outputs().first { $0.id == output }?.path
                 #expect(
                     scanning,
-                    "\(output) composed kitty's frames instead of scanning them out at \(scale): \(String(describing: frames))\n\(Self.scanoutLines(session.log))\nkitty's graphics libraries: \(Self.graphicsLibraries(of: kitty.processID))\n\(kitty.report)"
+                    "\(output) composed kitty's frames instead of scanning them out at \(scale): \(String(describing: path))\n\(String(describing: frames))\n\(Self.scanoutLines(session.log))\nkitty's graphics libraries: \(Self.graphicsLibraries(of: kitty.processID))\n\(kitty.report)"
                 )
             }
             let left = try Self.colorLeftOnTheDisplays()
@@ -368,10 +412,12 @@ extension SessionTests {
                 @MainActor func picture() async throws -> UInt32 {
                     try window.answer()
                     try await Task.sleep(for: .milliseconds(150))
-                    for _ in 0..<5 {
+                    // The driver fails some queries.
+                    for _ in 0..<20 {
                         if let checksum = try Self.checksum(of: output.name) {
                             return checksum
                         }
+                        try await Task.sleep(for: .milliseconds(50))
                     }
                     throw TestSessionFailure("\(output.name) tells no checksum")
                 }
@@ -496,8 +542,10 @@ extension SessionTests {
         /// An output the configuration runs in HDR10 signals it to its
         /// display: read back from the kernel, its connector's colorimetry
         /// is BT.2020 and its HDR metadata carries ST 2084 and the display's
-        /// peak; SDR white sits at 203 cd/m².
-        @Test func anHDR10DisplaySignalsHDR10() async throws {
+        /// peak; SDR white sits at 203 cd/m². It switches the display into HDR,
+        /// so it runs only for someone who started it at the machine.
+        @Test(.enabled(if: TestSession.attended, "switches the display into HDR"))
+        func anHDR10DisplaySignalsHDR10() async throws {
             let connectors = Self.connectedConnectors()
             try #require(!connectors.isEmpty, "no connected connector in /sys/class/drm")
             let configuration =

@@ -57,8 +57,8 @@ runs the lanes today, and each declares its hardware. The qualification
 record lands with this phase. Linux
 product delivery and Windows delivery consume these records when they resume.
 
-Physical DRM and session qualification has a single owner: Phase 3 of the
-[Wayland compositor residual qualification plan](../desktop/wayland/wayland-compositor-residual-qualification-plan.md#phase-3--qualify-physical-drm-behavior)
+Physical DRM and session qualification has a single owner:
+[compositor hardware qualification](../desktop/compositor/compositor-hardware-qualification.md)
 holds the procedure and the scenarios other plans register. This phase
 supplies the mechanism its hand record uses.
 

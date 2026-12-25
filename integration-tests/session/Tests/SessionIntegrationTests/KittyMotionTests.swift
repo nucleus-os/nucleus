@@ -330,7 +330,7 @@ extension SessionTests {
             during: () throws -> Void
         ) async throws -> ControlWindow {
             let label = "tile \(direction.rawValue)"
-            let missedBefore = try session.missedDeadlines(output)
+            let before = try session.pacingRecord(output)
             let recorder = TestEventRecorder(session.client)
             try await recorder.awaitWatching()
             if let trigger {
@@ -363,7 +363,7 @@ extension SessionTests {
             }
             session.judge(
                 presentationsDuringMotion, refresh: refresh,
-                missed: try session.missedDeadlines(output) - missedBefore, label: label,
+                record: try session.pacingRecord(output).since(before), label: label,
                 timeline: SessionTests.timeline(events, from: startedAt), pacing: judgesPacing)
             return try await session.awaitWindow { $0.id == window.id && !$0.animating }
         }

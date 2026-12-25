@@ -24,6 +24,19 @@ import Testing
         #expect(image?.pixels == Data([10, 20, 30, 40, 50, 60, 70, 80]))
     }
 
+    /// A size halfway between two pictures takes the larger, whichever comes
+    /// first in the file.
+    @Test(arguments: [[36, 48], [48, 36]] as [[UInt32]])
+    func aSizeBetweenTwoPicturesTakesTheLarger(_ sizes: [UInt32]) {
+        let data = cursorFile(
+            sizes.map {
+                .init(
+                    size: $0, width: 1, height: 1, hotSpotX: 0, hotSpotY: 0,
+                    pixels: [1, 2, 3, 4])
+            })
+        #expect(XCursor.parse(data, targetSize: 42)?.nominalSize == 48)
+    }
+
     @Test func rejectsTruncatedHeadersTablesAndPayloads() {
         let valid = cursorFile([
             .init(

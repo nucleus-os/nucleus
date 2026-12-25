@@ -23,6 +23,7 @@ package final class DesktopObservation: DesktopModelObserver {
         var variableRefresh = false
         var directScanout = false
         var presentedFrames: UInt64 = 0
+        var unchangedFrames: UInt64 = 0
         var compiledPipelines: UInt64 = 0
         var path: ControlDisplayPath?
         var pending: (id: UInt64, plane: ControlPlane)?
@@ -95,6 +96,7 @@ package final class DesktopObservation: DesktopModelObserver {
                 variableRefresh: record.variableRefresh, directScanout: record.directScanout,
                 presentedFrames: record.presentedFrames,
                 missedDeadlines: display.clock.missedFrames,
+                unchangedFrames: record.unchangedFrames,
                 compiledPipelines: record.compiledPipelines)
         }
     }
@@ -325,6 +327,7 @@ package final class DesktopObservation: DesktopModelObserver {
     /// settled on it. A spring's last step can change nothing on screen, as
     /// at a high or variable refresh, and then no flip follows to report it.
     func noteUnchanged(outputID: UInt64) {
+        records[outputID]?.unchangedFrames &+= 1
         noteMotion(
             on: outputID, shownBy: subscription == nil ? nil : records[outputID]?.latest)
     }

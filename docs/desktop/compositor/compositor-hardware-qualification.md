@@ -1,8 +1,9 @@
 # Compositor hardware qualification
 
 A result applies to the tested runtime, device pair, topology and display
-mode. Keep the procedures here and the execution gate in
-[residual qualification](../wayland/wayland-compositor-residual-qualification-plan.md#phase-3--qualify-physical-drm-behavior).
+mode. This document owns the procedures, the evidence and what stays
+[unobserved](#coverage-by-scenario). A failed case needs a regression test, the
+correction and a repeat of the cases it affects.
 Use the [session tiers](../../architecture/nucleus-runtime-architecture.md#session-testing).
 A simulated transition verifies policy. A physical claim requires a seat
 observation on hardware offering the capability.
@@ -55,7 +56,8 @@ change, subtitle and floating video. The [resident drag](../../graphics/render-b
 measured the first composed flips after idle on one output. Match the
 first visible movement to input. Measure a same-device and forced split
 pair, active link depth and idle power.
-Preserve the NVIDIA client scanout restriction. A virtual flip, a
+NVIDIA scans out a client's buffer only where the
+[driver confirms its placement](direct-scanout.md). A virtual flip, a
 synthetic direct result and a single render node cannot establish
 those physical outcomes.
 
@@ -744,8 +746,7 @@ Keep physical pixel evidence open if only the compositor copy was checked.
    `display.client_framebuffer` span per buffer object while it lives.
    Compare time to useful scanout when the framebuffer is made at the
    buffer's first qualifying attachment and, as now, at its first offer.
-   `nvidia-drm` keeps client scanout off, so the RTX 4090 and RTX 4070 Ti
-   leave both open.
+   Both stay open on the RTX 4090.
 2. **Idle clients.** Stop commits after displaying distinct SHM and
    DMA-BUF images. Replace the rendering context with an independent
    animation and capture pending. Uncover a hidden window afterward.
@@ -866,6 +867,26 @@ capability. An unsupported feature's explicit rejection can pass its
 negative case. Its positive hardware case stays open. Repeat affected rows
 after changes to the renderer, protocol endpoint, shell, driver or package
 cohort. A prior run cannot qualify different binaries.
+
+### Coverage by scenario
+
+The fixtures run in the headless, GPU, virtual KMS and seat lanes and judge
+order, counts and pixels. The physical column names what one RTX 4090 with one
+4K 120 Hz HDMI display has shown. Repeat a row before a claim about a release
+with other binaries. The [seat lane](#seat-lane-on-2026-12-24) ran whole on
+December 24.
+
+| Scenario | Fixtures | Physical display | Unobserved, and what is missing |
+| --- | --- | --- | --- |
+| Topology | Passed: `OutputsTests` take away one of two displays and the only one, while a window draws and under a lock. The key window keeps the keyboard throughout. `OutputTopologyTests` retire a frame in flight | Mode changes on December 16. [The only display unplugged and back](#unplugging-and-sleep-on-2026-12-24) | Returning at another mode and scale: another display to plug in |
+| Mixed refresh | Passed: `OutputClockTests`, `SurfacePacingTests` and two vkms devices in `OutputsTests` | None | All of it: a second display |
+| Cursor | Passed: `DrmColorCursorTests`, `CursorOutputTests` and `FrameCopySchedulerTests` cover refusal, return to the plane, scales and copies | Motion on December 21 | A refusal by the real driver: none has occurred. Crossing scales: a second display |
+| DMA-BUF | Passed: `DmabufLayoutValidatorTests`, `DmabufImportTests`, `DrmClientScanoutTests` and `ScanoutRendererTests`. An implicitly synchronized buffer never reaches the plane | [Placement in memory](#linux-storage-investigation) and a window's own buffers on December 23 | Buffers from another vendor's GPU: such a GPU |
+| Promotion | Passed: `ScanoutRendererTests` play the display for offers, refusals, covers and copies | Fullscreen windows, a [covered window](#overlay-plane) and [video](#video-on-the-primary-plane) on December 23 | 4K 120 Hz with the overlay under contention |
+| Capture | Passed: `ExtImageCopyCaptureTests`, `ExternalImageDmaBufTests` and `ScanoutRendererTests`. A copy asked for under a lock never holds an earlier scene | None | A copy that outlasts the replacing flip of a directly shown buffer |
+| VRR | Passed: `DrmOutputPolicyTests` and `DrmOutputTests`, with refusal and the return to fixed refresh | Requested, applied and off-grid intervals on December 16 | A refusal by the real driver: none has occurred. Cadence while a cover appears |
+| Session | Passed: `OutputTopologyTests` and `SeatInputTests` pause and return. `TwoRendererTests` replace a display device during a pause, and return before the system reports that one went | Switching away and back, also [while locked](#seat-lane-on-2026-12-24). [Sleep and wake](#unplugging-and-sleep-on-2026-12-24) | Sleep while locked: nothing locks the session before it yet |
+| Pressure and loss | Passed: `DeviceLossTests`, `RendererRecoveryTests`, `RenderStallTests` and `CombinedLifecycleTests` inject each failure and compare descriptors | None | A real device loss: nothing may hang the GPU that drives the user's display |
 
 ### Presentation checks on 2026-12-13
 
@@ -1066,8 +1087,46 @@ owns the rules. Repeat these checks on each new presentation path.
 A process keeps one Vulkan instance for its life. NVIDIA's driver stops
 loading after about ten unload cycles.
 
-A real device loss, and useful scanout time on a driver that scans out
-client buffers, stay open under [display composition scenarios](#display-composition-scenarios).
+A real device loss, and the time to useful scanout of client buffers, stay
+open under [display composition scenarios](#display-composition-scenarios).
+
+### Seat lane on 2026-12-24
+
+At `e0895d492` the whole lane ran on the RTX 4090 with driver 620.73.04 and its
+3840 × 2160 display at 120 Hz over HDMI, in run
+`20261225T031256.476Z-3744337429`: 154 tests, of which four failed. Each passed
+once corrected, the last three in run `20261225T033349.678Z-2729299848`.
+
+| Test | Cause |
+| --- | --- |
+| Fullscreen kitty shown directly at 1.75 | In the first run the driver had scattered kitty's buffers and the compositor composed them, as it must. In the second the cursor was in the way. The theme has pictures at 36 and 48 pixels, and enlarging the smaller to 42 blurred it past what the cursor plane shows in linear light, so frames held the cursor. A size between two pictures now takes the larger. A buffer the driver scatters can still fail this test |
+| Minimizing | The last steps of the fade changed no pixel, so nothing was presented. `nucomp msg frames` counts such refreshes, and the pacing judgment no longer calls them skipped |
+| A locked session across a VT switch | The test asked for writeback, which this display does not offer, then for a copy before the output was back. No capture after the switch shows a window |
+| Video in its colors | The driver failed its checksum queries for a minute and a half. The test now asks for a second |
+
+`anHDR10DisplaySignalsHDR10` switched the display into HDR and back. The kernel
+logged a flip timeout during it, as on December 15 and 23. It now runs only in
+an attended run. Afterwards the connector carried no HDR signal, and no plane
+or output table was left set.
+
+### Unplugging and sleep on 2026-12-24
+
+At `e0895d492` the user ran one session with `collider run --scale 1.5` on the
+RTX 4090 with driver 620.73.04 and its only display, 3840 × 2160 at 120 Hz over
+HDMI. They used Chrome and kitty, unplugged the display and plugged it back in,
+then suspended the machine from the terminal and woke it. They reported that
+everything worked as expected. That covers where clicks land, menus, dragging a
+maximized window, typing while the display was unplugged, and the picture and
+input afterwards. No capture or checksum was taken.
+
+- The log shows no output while the display was away. The display came back at
+  60 Hz, and at 120 Hz once it offered that mode.
+- Around sleep the atomic disable returned `EACCES`, as on a VT switch. The
+  presenter kept the output and attached it again on wake, at 60 Hz and then
+  120 Hz. The kernel spent 30 seconds between entering `deep` sleep and leaving it.
+- The machine took 30 seconds to go to sleep. The desktop on the other VT held
+  logind's delay lock until its time ran out. Nucleus held none.
+- The session quit at the first request and released the display.
 
 ## Cursor and presentation independence
 

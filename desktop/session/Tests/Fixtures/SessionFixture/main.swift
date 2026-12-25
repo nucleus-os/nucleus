@@ -400,7 +400,7 @@ private func serveFixtureControl(
                                 ),
                                 refreshNanoseconds: 16_666_667, variableRefresh: false,
                                 directScanout: false, presentedFrames: 3, missedDeadlines: 0,
-                                compiledPipelines: 0)
+                                unchangedFrames: 0, compiledPipelines: 0)
                         ])))
             case .capture(let capture):
                 guard capture.output == output else {

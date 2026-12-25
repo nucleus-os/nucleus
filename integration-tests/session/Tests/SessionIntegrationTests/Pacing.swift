@@ -15,7 +15,7 @@ extension TestSession {
         // A frame still finishing an earlier motion would count as this
         // animation's first.
         try await awaitQuiet(output, quiet: Double(refresh) * 10 / 1e9)
-        let missedBefore = try missedDeadlines(output)
+        let before = try pacingRecord(output)
         let recorder = TestEventRecorder(client)
         try await recorder.awaitWatching()
         try await trigger()
@@ -43,7 +43,7 @@ extension TestSession {
         }
         let first = presentations.map(\.presentationNanoseconds).min()
         judge(
-            presentations, refresh: refresh, missed: try missedDeadlines(output) - missedBefore,
+            presentations, refresh: refresh, record: try pacingRecord(output).since(before),
             label: label,
             timeline: SessionTests.timeline(
                 events.filter { $0.output == nil || $0.output == output }, from: first ?? 0))
@@ -58,9 +58,11 @@ extension TestSession {
     /// second; a frame whose CPU and GPU time both spike past it misses one
     /// vblank, which no reactive schedule prevents on a GPU whose completion
     /// varies by milliseconds between frames. Stutter is what the motion
-    /// must not show: two refreshes skipped at once, or more than one skip.
+    /// must not show: more than one refresh skipped. A refresh whose frame
+    /// changed nothing, as at the end of a fade, presents nothing and is no
+    /// skip.
     func judge(
-        _ motion: [ControlPresentation], refresh: UInt64, missed: UInt64, label: String,
+        _ motion: [ControlPresentation], refresh: UInt64, record: PacingRecord, label: String,
         timeline: String, pacing: Bool = true
     ) {
         let presented = motion.map(\.presentationNanoseconds).sorted()
@@ -71,17 +73,30 @@ extension TestSession {
         guard pacing, Self.measures else { return }
         let gaps = zip(presented.dropFirst(), presented).map { $0 - $1 }
         let longest = gaps.max() ?? 0
-        let skips = gaps.filter { $0 > refresh * 3 / 2 }.count
+        // The refreshes each gap spans past the first, to the nearest one.
+        let skips = gaps.reduce(0) { $0 + max(1, ($1 + refresh / 2) / refresh) - 1 }
         #expect(
-            longest <= refresh * 5 / 2 && skips <= 1,
-            "\(label): the output skipped refreshes \(skips) times, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames; \(timeline)"
+            skips <= 1 + record.unchanged,
+            "\(label): the output skipped \(skips) refreshes, \(record.unchanged) of them unchanged, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames; \(timeline)"
         )
-        #expect(missed <= 1, "\(label): \(missed) missed deadlines; \(timeline)")
+        #expect(record.missed <= 1, "\(label): \(record.missed) missed deadlines; \(timeline)")
     }
 
-    /// Frames `output` has presented a refresh or more late.
-    func missedDeadlines(_ output: OutputID) throws -> UInt64 {
-        try #require(try frames().first { $0.output == output }?.missedDeadlines)
+    /// How `output`'s frames have kept to its refreshes so far.
+    func pacingRecord(_ output: OutputID) throws -> PacingRecord {
+        let frames = try #require(try frames().first { $0.output == output })
+        return PacingRecord(missed: frames.missedDeadlines, unchanged: frames.unchangedFrames)
+    }
+}
+
+struct PacingRecord {
+    /// Frames presented a refresh or more late.
+    var missed: UInt64
+    /// Refreshes whose frame changed nothing, so nothing was presented.
+    var unchanged: UInt64
+
+    func since(_ earlier: PacingRecord) -> PacingRecord {
+        PacingRecord(missed: missed - earlier.missed, unchanged: unchanged - earlier.unchanged)
     }
 }
 

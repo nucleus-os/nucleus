@@ -155,9 +155,11 @@ verification below.
 12. Views, borders, rules and text lie on whole pixels at every scale.
     Preserve the [pixel rules](frameworks/ui/nucleus-ui-graphics-contract.md#backing-pixels)
     and the [scale rules](desktop/compositor/shell-agnostic-compositor-architecture.md#the-same-desktop-at-every-scale).
-13. Complete [Wayland compositor residual qualification](desktop/wayland/wayland-compositor-residual-qualification-plan.md).
-    Retain the physical scenarios as repeatable acceptance tests for later
-    changes to presentation, input, capture and session ownership.
+13. Displays, applications and the session keep working through unplugging,
+    switching away, sleep and loss. Repeat the
+    [physical scenarios](desktop/compositor/compositor-hardware-qualification.md#coverage-by-scenario)
+    after changes to presentation, input, capture and session ownership. The
+    [plan](desktop/wayland/wayland-compositor-residual-qualification-plan.md) is complete.
 
 ### Web applications
 

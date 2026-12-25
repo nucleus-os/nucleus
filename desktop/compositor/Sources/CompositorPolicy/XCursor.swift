@@ -50,7 +50,8 @@ enum XCursor {
             let position = try UInt32(parsingLittleEndian: &toc)
             guard chunkType == imageType else { continue }
             let diff = subtype >= targetSize ? subtype - targetSize : targetSize - subtype
-            if diff < bestDiff {
+            // Of two as near, the larger: shrinking keeps a picture sharp.
+            if diff < bestDiff || diff == bestDiff && subtype > best?.subtype ?? 0 {
                 bestDiff = diff
                 best = (subtype, position)
             }

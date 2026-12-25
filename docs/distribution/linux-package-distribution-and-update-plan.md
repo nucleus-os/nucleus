@@ -519,7 +519,7 @@ participates, and the publication surface contains no beta or stable channel.
 Status: deferred until Nucleus is distributed to Linux users, after Phase 7.
 
 Run the artifact installed from its signed cohort on physical Linux hardware.
-Follow Phase 3 of the [Wayland compositor residual qualification plan](../desktop/wayland/wayland-compositor-residual-qualification-plan.md#phase-3--qualify-physical-drm-behavior).
+Follow the [hardware procedure](../desktop/compositor/compositor-hardware-qualification.md#procedure).
 Bind the [hardware record](../desktop/compositor/compositor-hardware-qualification.md#evidence-record)
 to the exact package cohort and distribution, including the actual render
 and display devices. Keep artifact selection independent of these details.

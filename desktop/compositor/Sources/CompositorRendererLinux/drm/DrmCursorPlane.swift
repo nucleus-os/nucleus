@@ -130,7 +130,12 @@ final class DrmCursorPlane {
             let placement = cursorPlanePlacement(
                 x: image.x, y: image.y,
                 imageWidth: image.width, imageHeight: image.height, width: width, height: height)
-        else { return nil }
+        else {
+            rendererDrmLog.info(
+                "cursor plane \(planeId): a \(image.width)x\(image.height) cursor exceeds \(width)x\(height)"
+            )
+            return nil
+        }
         let reservation = images.image(
             of: .init(generation: image.generation, color: color)
         ) { buffer in
@@ -139,7 +144,12 @@ final class DrmCursorPlane {
                 guard
                     let converted = LinearCursor.pixels(
                         pixels, width: Int(image.width), height: Int(image.height), with: color)
-                else { return false }
+                else {
+                    rendererDrmLog.info(
+                        "cursor plane \(planeId): a \(image.width)x\(image.height) cursor would show wrongly in linear light"
+                    )
+                    return false
+                }
                 pixels = converted
             }
             let packed = packCursorPixels(

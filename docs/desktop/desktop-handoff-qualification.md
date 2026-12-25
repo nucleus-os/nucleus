@@ -332,6 +332,8 @@ the lock or the copy path changes.
 The types enforce that an answer names the binding, lock and request it
 belongs to. That each owner drops a stale one is tested, not enforced. The
 sanitizers cover no session of several processes, no driver and no codec.
+A run can end up to two descriptors higher: spare images of a client's buffers
+that the display keeps, which the lifecycle test allows.
 The descriptor count cannot show growth in memory, which the lifecycle test
 does not compare. On the RTX 4090, run `20261224T060746.059Z-1730844968`
 passed these suites with the whole GPU, headless and virtual session lanes.

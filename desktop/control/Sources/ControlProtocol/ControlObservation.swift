@@ -213,6 +213,9 @@ package struct ControlOutputFrames: Codable, Equatable, Sendable {
     package var presentedFrames: UInt64
     /// Frames that presented a refresh or more after the one they aimed at.
     package var missedDeadlines: UInt64
+    /// Refreshes a frame was composed for that showed nothing new, so the
+    /// output presented nothing.
+    package var unchangedFrames: UInt64
     /// GPU pipelines compiled while composing the output's frames: each one a
     /// compile a frame waited on.
     package var compiledPipelines: UInt64
@@ -220,7 +223,8 @@ package struct ControlOutputFrames: Codable, Equatable, Sendable {
     package init(
         output: OutputID, name: String, latest: ControlPresentation?,
         refreshNanoseconds: UInt64, variableRefresh: Bool, directScanout: Bool,
-        presentedFrames: UInt64, missedDeadlines: UInt64, compiledPipelines: UInt64
+        presentedFrames: UInt64, missedDeadlines: UInt64, unchangedFrames: UInt64,
+        compiledPipelines: UInt64
     ) {
         self.output = output
         self.name = name
@@ -230,6 +234,7 @@ package struct ControlOutputFrames: Codable, Equatable, Sendable {
         self.directScanout = directScanout
         self.presentedFrames = presentedFrames
         self.missedDeadlines = missedDeadlines
+        self.unchangedFrames = unchangedFrames
         self.compiledPipelines = compiledPipelines
     }
 }

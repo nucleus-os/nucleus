@@ -219,6 +219,5 @@ benchmark and workloads missing from the hosted run.
 | Layer-shell acknowledgements withheld across unmap, destruction and disconnect, and fragmented or nested commits beside a presenting client | A defect reproduces there. The runtime suite covers serial wrap, layer remap and 256 fragments a region with one client. |
 | Wait reasons for acquire, storage and CPU service in desktop measurements | [Presentation qualification](../compositor/compositor-hardware-qualification.md#presentation-failure-cases) attributes a missed frame to one of them. |
 
-DRM, device loss and physical display behavior belong to the
-[residual compositor qualification](wayland-compositor-residual-qualification-plan.md)
-and its [hardware procedure](../compositor/compositor-hardware-qualification.md).
+DRM, device loss and physical display behavior belong to
+[compositor hardware qualification](../compositor/compositor-hardware-qualification.md).

@@ -273,7 +273,8 @@ macOS. `CursorServer` holds its pictures, one for each scale its source drew it 
 display the nearest one: as drawn when it is within an eighth of the size it should have, resampled
 otherwise. The hot spot lies on the display pixel the pointer is in, the one a press reaches.
 The theme is read at 24 points for every display's scale, again when a display comes or changes its
-scale. `shell.cursor_theme` names it; `default` is the machine's own, which also stands in for one
+scale. Of two sizes as near it takes the larger, since an enlarged picture is too soft for a plane
+that blends in linear light, and a cursor in the frame keeps a window off the plane. `shell.cursor_theme` names it; `default` is the machine's own, which also stands in for one
 that is not installed. X clients draw theirs at `Xcursor.size`, 24 × the largest display scale.
 
 `set_cursor` binds a surface and its hot spot (`PointerCursorSurface`), both in the surface's own
