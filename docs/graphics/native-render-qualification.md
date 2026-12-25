@@ -1923,6 +1923,13 @@ interrupts, callback intervals, GPU period estimates and DRM increments
 all numbered 1,439 over 12.003688736 s of GPU time. The control checks
 active delivery only.
 
+All six sequence events carried the timestamp offered by the driver
+and stored by DRM for that sequence. Both idle restart requests returned
+on the first callback after registration, in 7.203 and 2.668 ms.
+Two initial requests returned before the reported first active line,
+by 47 and 155 µs. Treat the timestamp as a scanout reference. Event
+receipt alone cannot prove that the first visible line has passed.
+
 | Idle pass | GPU periods between accepted callbacks | DRM increment | Monotonic minus raw offset change | GPU MSI in 6 s quiet window |
 | --- | ---: | ---: | ---: | ---: |
 | Normal shutoff | 1,395 | 1,388 | −54.628 ms | 0 |
