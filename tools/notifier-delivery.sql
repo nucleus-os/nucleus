@@ -14,7 +14,7 @@ JOIN nucleus_notifier_samples s ON s.gpu=a.gpu AND s.head=a.head
 WHERE s.phase=11 AND t.repetitions=1 AND a.reported_raster IS NOT NULL
   AND s.mono_ns>a.exit_ns AND s.mono_ns<a.end_ns;
 
--- Reproduce NVKMS's integer line calculation for the observed fixed mode.
+-- Blank-start captures only. Reproduce the original fixed-mode calculation.
 -- Reject unrelated modes or transformed timings before applying this bound.
 CREATE PERFETTO FUNCTION nucleus_raster_lead(
   htotal LONG, vtotal LONG, visible LONG, pixel_hz LONG
@@ -27,12 +27,45 @@ WITH leads AS (
   SELECT t.tick_ns-s.mono_ns AS lead_ns, t.raster_timer-t.active_raw_ns AS delta,
          ($vtotal-$visible+1) * (($htotal * 1000000000) / $pixel_hz) AS blank_ns
   FROM nucleus_raster_ticks t JOIN nucleus_notifier_samples s USING (id)
-  WHERE t.repetitions=1
+  WHERE t.repetitions=1 AND s.trigger_line IS NULL
 )
 SELECT count(*) AS samples, count(DISTINCT delta) AS offsets,
        min(lead_ns) AS min_lead_ns, max(lead_ns) AS max_lead_ns,
        max(blank_ns) AS nominal_ns, sum(lead_ns>blank_ns) AS beyond_nominal
 FROM leads;
+
+-- One row per paired DRM delivery, retaining repeat readings separately.
+-- Check the GPU trigger in raw time before considering the DRM clock.
+CREATE PERFETTO TABLE nucleus_raster_calibration AS
+WITH readings AS (
+  SELECT s.*, t.repetitions, t.tick_ns,
+         s.cal_after_ns-s.cal_before_ns AS window_ns,
+         s.sample_raw_ns-s.cal_cpu_raw_ns AS age_ns,
+         s.raster_timer-s.cal_gpu_ns+s.cal_cpu_raw_ns AS trigger_raw_ns,
+         (s.blank_end+1-s.trigger_line)*((s.htotal*1000000000)/s.pixel_hz) AS expected_ns
+  FROM nucleus_raster_ticks t JOIN nucleus_notifier_samples s USING (id)
+)
+SELECT id, gpu, head, raster_timer, repetitions, htotal, vtotal, pixel_hz,
+       blank_start, blank_end, trigger_line, expected_ns, to_active_ns,
+       cal_gpu_ns, cal_cpu_raw_ns, window_ns, age_ns,
+       trigger_raw_ns-sample_raw_ns AS future_ns,
+       raster_timer-cal_gpu_ns+cal_before_ns-sample_raw_ns AS earliest_future_ns,
+       (tick_ns-mono_ns)-(active_raw_ns-sample_raw_ns) AS clock_delta_ns,
+       CASE
+         WHEN trigger_line IS NULL OR blank_start IS NULL OR blank_end IS NULL
+           OR htotal IS NULL OR vtotal IS NULL OR pixel_hz IS NULL OR to_active_ns IS NULL
+           OR cal_before_ns IS NULL OR cal_after_ns IS NULL OR cal_cpu_raw_ns IS NULL
+           OR cal_gpu_ns IS NULL OR sample_raw_ns IS NULL THEN 'missing'
+         WHEN htotal<=0 OR pixel_hz<=0 OR blank_start>=vtotal OR blank_end>=blank_start
+           OR trigger_line!=min(1,blank_end) OR expected_ns!=to_active_ns THEN 'timing'
+         WHEN cal_cpu_raw_ns NOT BETWEEN cal_before_ns AND cal_after_ns
+           OR cal_after_ns>sample_raw_ns OR cal_gpu_ns=0 THEN 'calibration'
+         WHEN trigger_raw_ns+to_active_ns!=active_raw_ns THEN 'conversion'
+         WHEN raster_timer-cal_gpu_ns+cal_before_ns>sample_raw_ns THEN 'outside_window'
+         WHEN trigger_raw_ns>sample_raw_ns THEN 'future'
+         ELSE 'ordered'
+       END AS diagnosis
+FROM readings;
 
 -- Insert one "Held marker" row's seven values in log
 -- order. The test validates the CRC independently of this trace join.
