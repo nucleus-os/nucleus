@@ -30,3 +30,38 @@ WHERE d.phase=21;
 SELECT source, kind, count(*) AS dispatches, count(queued_ts) AS paired,
        sum(queued_in_interrupt) AS from_interrupt
 FROM nucleus_worker_dispatch GROUP BY source,kind ORDER BY dispatches DESC;
+
+-- One ordinary callback can service multiple controls. Only the refresh,
+-- wait and release paths execute inside it. Retain unmatched events so a
+-- partial trace cannot silently turn a missing observation into a zero.
+CREATE PERFETTO TABLE nucleus_sem_activity AS
+WITH events AS (
+  SELECT *, max(CASE WHEN phase=21 THEN id END) OVER (
+    PARTITION BY utid ORDER BY id ROWS UNBOUNDED PRECEDING
+  ) AS dispatch
+  FROM nucleus_display_raw WHERE phase IN (21,26)
+)
+SELECT e.id,e.ts,e.mono_ns,e.gpu,e.head,e.slot,e.value_a AS control_id,
+       e.value_b AS opener_pid,e.value_c AS client_type,d.id AS dispatch_id,
+       CASE e.result WHEN 1 THEN 'register' WHEN 2 THEN 'refresh'
+            WHEN 3 THEN 'wait' WHEN 4 THEN 'release' WHEN 5 THEN 'accelerate'
+            WHEN 6 THEN 'remove' ELSE 'unknown' END AS action
+FROM events e LEFT JOIN nucleus_worker_dispatch d
+  ON e.result IN (2,3,4) AND e.dispatch=d.id AND d.source='ordinary_vblank'
+  AND d.source_id<e.id AND d.gpu=e.gpu AND d.head=e.head AND d.slot=e.slot
+WHERE e.phase=26;
+
+SELECT gpu,head,slot,control_id,opener_pid,client_type,action,count(*) AS observations,
+       count(DISTINCT dispatch_id) AS callbacks
+FROM nucleus_sem_activity
+GROUP BY gpu,head,slot,control_id,opener_pid,client_type,action;
+
+SELECT count(*) AS subscribed_callbacks,
+       sum(controls=0) AS missing_activity,
+       sum(controls!=observations) AS repeated_controls
+FROM (
+  SELECT d.id,count(DISTINCT a.control_id) AS controls,count(a.id) AS observations
+  FROM nucleus_worker_dispatch d LEFT JOIN nucleus_sem_activity a ON a.dispatch_id=d.id
+  WHERE d.source='ordinary_vblank' AND d.value_a>0
+  GROUP BY d.id
+);
