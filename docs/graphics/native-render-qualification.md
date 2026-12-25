@@ -1430,6 +1430,47 @@ warning for `GetVblankTimestamp`, now compiled separately from
 `RgVBlankDeferredWork`. Treat sampled stacks crossing this code as
 potentially incomplete. Verify event coverage independently.
 
+On Linux 7.3.0-15 with candidate nine (620.85.02), the RTX 4090
+rendered and scanned out 3840×2160 at fixed 120 Hz over HDMI.
+Niri and its desktop clients stayed open. With automatic clocks the
+GPU sampled 210–2535 MHz and 0–20% utilization during resize.
+Use the first through last Nucleus compositor DRM ioctl to exclude
+the desktop and build wait. Across the entire resize trace all 12,192
+phase 12 records matched raster pairs and DRM events. Of these,
+6,512 fell inside the compositor interval. None reported a modeset.
+Every callback stored the offered nonzero timestamp, with zero frame
+and line durations, no counter mask or hook and a count delta of one.
+That includes eight gaps spanning 197–364 nominal GPU periods.
+The missing timing inputs explain the interrupt increments.
+
+All 329 comparable successor reads were fresh. All 328 available
+finishes agreed. After a 346-period gap, submission 242 had a BEGUN
+timestamp 21,376 ns before the reported tick's active time.
+Keep the reported tick distinct from the first later observation.
+
+The held marker test passed on the same output at 2535–2805 MHz
+and 0–4% GPU use. All nine checksums repeated by position across
+buffers and all nine BEGUN timestamps matched their later finishes.
+All 4,621 phase 12 records matched raster pairs and DRM events.
+Tracking stopped before the first Nucleus ioctl. During the compositor
+interval 172 callbacks had invalid calibration and 214 were warming
+up. All 386 offered zero, leaving DRM to supply software timestamps.
+Timing constants and counter inputs remained zero. Nine gaps of two
+or three nominal periods and ten repeated GPU timers each advanced
+the count by one. On repeats DRM time advanced 1,949–3,087 ns.
+Capture the calibration rejection reason and recovery through handoff
+before interpreting this as hardware timing. Neither test timed out
+on detach. Perfetto skipped 12 and 11 perf samples respectively.
+
+Check the adjusted mode and initialize DRM timing constants during
+the driver commit. Test the result against independent retrace evidence.
+Offline rounding of DRM elapsed time at 120 Hz recovered all eight
+resize gaps here, but candidate eight had a 3,008,333,344 ns GPU
+interval (361 nominal periods) with 3,013,347,261 ns between DRM
+timestamps (rounds to 362). Monotonic minus raw shifted by
+5,120,333 ns. A duration estimate alone cannot establish retrace
+identity across idle.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
