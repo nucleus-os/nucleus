@@ -8,6 +8,70 @@ Use the [session tiers](../../architecture/nucleus-runtime-architecture.md#sessi
 A simulated transition verifies policy. A physical claim requires a seat
 observation on hardware offering the capability.
 
+## Display driver admission
+
+The Nucleus desktop requires the Nucleus patch set on every NVIDIA
+device driving a physical display. Stock NVIDIA drivers are unsupported,
+including when vblank notifications are enabled. This applies to the
+scanout device in a cross-GPU path. An unused adapter, a render-only
+node, virtual KMS and applications running under another compositor
+do not own that display. Other physical drivers must meet the same
+behavioral contract. Qualify each independently.
+
+The [first patched build](../../graphics/rendering-pipeline-plan.md#refresh-prediction)
+introduces enforcement. No patched build has qualified yet. Preserve
+the existing unmodified build for comparison. Keep a single production
+path with no override for stock drivers.
+
+### Admission checks
+
+- At the common [display join](../../../desktop/compositor/Sources/CompositorRendererLinux/DisplayDevices.swift)
+  check the actual DRM device before allocating scanout buffers or
+  programming a plane. Identify the running patch set from a read-only
+  capability supplied by the patched module. Verify the required timing
+  support is active. A package on disk, driver version, boot argument or
+  advancing CRTC query alone cannot establish support. Keep the patch
+  identity inside the DRM adapter. The scheduler receives retrace
+  observations, completion records and discontinuities only.
+- Reject missing, unreadable or incompatible evidence. Report the device,
+  failed requirement and required driver. Fail startup cleanly for a
+  selected unsupported display. Refuse an unsupported arrival without
+  disturbing active displays. Recheck replacement devices. On resume
+  revalidate the binding before consuming new timing evidence.
+  Keep display cleanup available even when admission fails.
+- Exercise stock with notifications off and on, a patched module with
+  required support disabled, a mismatched patch set and the matching
+  build. Test startup, hotplug, device replacement, suspend and resume,
+  and a mixed seat with an unused NVIDIA device. Use deterministic
+  admission tests and a physical check. Verify refusal precedes the
+  first display change and leaves the previous session usable.
+
+### Driver qualification
+
+Record the upstream tag, patch revision, kernel, loaded modules, firmware
+and matching user-space driver. Build and sign the modules separately
+from Nucleus. Preserve a bootable stock recovery entry. Verify the booted
+artifacts and exercise rollback before relying on the patched system.
+Repeat affected checks after a kernel, driver or patch change.
+
+1. Verify the [clock and frame association](../../graphics/native-render-qualification.md#vblank-clock-replay)
+   against independent observations. Express display times in
+   `CLOCK_MONOTONIC`. Keep the first completion before interrupts usable
+   for ownership without fabricating a hardware sample. A retrace belongs
+   to the submitted image only with evidence of its latch. Use an optical
+   reference for claims about visible presentation.
+2. Check count continuity across skipped refreshes, wrap and idle. Require
+   an unambiguous discontinuity when continuity is lost. Reacquire a
+   fresh anchor without polling an idle display. Exercise fixed refresh
+   and variable refresh separately, including cursor-only commits.
+3. Preserve explicit fence ordering, direct scanout, composition and
+   buffer retirement. Check [color handoff](#nvidia-plane-color-qualification)
+   across normal shutdown, compositor death and session switches. Verify
+   the receiving desktop's appearance as well as DRM property readback.
+4. Run the [physical comparison](../../graphics/native-render-qualification.md#physical-refresh-comparison)
+   with the current scheduler. Record missing evidence per configuration.
+   A successful module load or startup check alone cannot qualify a driver.
+
 ## Procedure
 
 Run the applicable Collider fixture and GPU suites, then

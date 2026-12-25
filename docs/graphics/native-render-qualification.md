@@ -649,10 +649,11 @@ cursor motion and writeback without a desktop submission. This checks
 correctness only. The earlier physical trace retained
 all 136 watched frames and produced no new refresh rows without markers.
 
-| Scheduler | Stock DRM settings | Temporary vblank notifications |
+| Driver | Existing scheduling decisions | Shared refresh prediction |
 | --- | --- | --- |
-| Existing decisions with timing diagnostics | Resize and turnover measured | All timestamps rejected on 620.73.04 |
-| Shared refresh prediction | Compare with stock baseline | Compare with enabled baseline |
+| Stock NVIDIA 620.73.04 | Resize and turnover measured | Refuse scanout |
+| Stock NVIDIA 620.73.04 with vblank enabled | All timestamps rejected | Refuse scanout |
+| Patched NVIDIA | Establish baseline before changing deadlines | Compare on the same patched build |
 
 1. On the physical display record kernel, driver, loaded vblank setting,
    connector, mode, refresh policy, render and scanout devices, automatic
@@ -665,11 +666,11 @@ all 136 watched frames and produced no new refresh rows without markers.
    cursor-only movement over a static scene, direct scanout and composition
    separately. Confirm the path actually taken. Keep fixed refresh and
    VRR results separate.
-3. For the optional NVIDIA comparison use `nvidia-drm.vblank=1` for a
-   single boot. Verify the loaded value and the CRTC query result.
-   Restore and verify the stock state afterward. Leave profiling
-   permissions and application VSync unchanged. If the option or a
-   reference is unavailable, record that gap.
+3. For NVIDIA follow [display driver admission](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission).
+   Retain the two stock traces below for negative replay. Use the
+   pre-enforcement build for any stock comparison. Verify the loaded
+   patch set, timing support and CRTC query result on the candidate.
+   Leave profiling permissions and application VSync unchanged.
 4. Match frame and cursor events by output generation and commit identity.
    Compare the kernel timestamp with event delivery, userspace receipt,
    readiness and the target issued beforehand. Track the first valid
