@@ -860,9 +860,12 @@ Step 4 measured fixed-refresh composition. All eight first completions
 after idle preceded their [stock targets](native-render-qualification.md#stock-resize-and-turnover).
 With [notifications enabled](native-render-qualification.md#resize-and-turnover-with-vblank-enabled)
 the counter advanced but every timestamp preceded acceptance. Neither
-run provides an independent phase reference. Replay both the uncounted
-and receipt-only cases in step 5. Cursor-only, direct scanout, VRR and
-an independent retrace comparison remain open.
+run provides an independent phase reference. The [clock replay](native-render-qualification.md#vblank-clock-replay)
+also found vblanks that preceded the frame's latch and counts that advanced
+only once across idle. In step 5 replay both uncounted and receipt-only
+cases. Require separate evidence to associate a retrace with a frame.
+Cursor-only, direct scanout, VRR and an independent retrace comparison
+remain open.
 
 1. **Keep completion independent.** Match the kernel token, generation
    and pending commit before using timing. Preserve atomic acceptance,
