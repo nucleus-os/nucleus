@@ -287,11 +287,19 @@ the added setup and product transfers cost, and keep portable work off
 the Mac runner where its inputs and consumers allow. A test-only
 miss still selects just the outstanding work. The independent Collider
 check and published SDK consumer check retain their own environments.
-Windows builds and checks its SDK in a separate job from the release tests.
-Each performs a whole-module compile of NucleusUI. Concurrent SDK and
-release compiles on one hosted Windows runner were still running after
-more than eleven minutes, while a previous release compile finished in
-about two minutes. Separate runners keep their compiler resource use independent.
+Windows uses one product runner for the release tests, SDK and native
+SwiftPM consumer. Collider's action queue charges slots, estimated memory
+and transient disk together. It reserves 2 GiB of available memory and
+5 GiB of free disk at startup. NucleusUI whole-module compiles and nested
+SwiftPM builds share a single heavy slot. Two simultaneous variants once
+ran for over eleven minutes against about two minutes for one compile.
+Independent light actions can still proceed.
+
+The Windows launcher check owns a separate read-only runner. The toolchain
+installer and tests run with runner privileges. Combine them with the
+publisher only once a restricted account can run both without access to
+workflow commands, signing or package credentials. Linux checks provision
+their own isolated roots pending the combined disk trial.
 The [build role placement plan](ci-build-role-placement-plan.md) tracks
 portable work and measures how Mac provisioning affects independent jobs.
 The [role execution plan](ci-role-execution-plan.md) evaluates one build

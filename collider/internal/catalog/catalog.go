@@ -458,12 +458,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		tasks = append(tasks,
 			applesdk.Slice(apple, macOSSlice.Task, macOSPrebuilt.Name),
 			linuxsdk.Slice(linux, linuxSlice.Task, linuxPrebuilt.Name))
-		// Windows CI gives the two whole-module NucleusUI compiles their
-		// own runners. Sharing the tests group makes them contend for
-		// memory and CPU on a single hosted Windows machine.
-		windowsSDKConfiguration := sdkBuild
-		windowsSDKConfiguration.Group = "sdk"
-		windows := framework.Build{Graph: graph, Role: role.Windows, Configuration: windowsSDKConfiguration, Skia: windowsPrebuilt.Name}
+		windows := framework.Build{Graph: graph, Role: role.Windows, Configuration: sdkBuild, Skia: windowsPrebuilt.Name}
 		tasks = Merge(tasks, windows.Tasks(sdk.Products(graph, framework.Windows)))
 		tasks = append(tasks, windowssdk.Slice(windows, windowsSlice.Task, windowsPrebuilt.Name))
 		windowsReport := surface.Report(windows)

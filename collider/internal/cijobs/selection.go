@@ -55,9 +55,8 @@ func (s *Selection) Divide() ([]Job, error) {
 
 // Sweep names every product the store holds that claims to follow its key,
 // in the jobs that build its tree. Each job executes its tasks again from
-// stored inputs and compares what it wrote. A push repeats only what it
-// builds, so only a sweep rebuilds a product long after its inputs were
-// fixed and finds an input its key does not name. A task with no stored
+// stored inputs and compares what it wrote. Sweeps cover older products
+// too, exposing inputs their keys do not name. A task with no stored
 // product has nothing to compare.
 func (s *Selection) Sweep() ([]Job, error) {
 	return s.divide("reproduce-", func(t task.Task) bool { return s.planned[t.Name] == plan.StateHit })
@@ -104,9 +103,8 @@ func (s *Selection) divide(prefix string, include func(task.Task) bool) ([]Job, 
 // jobName names the job that runs owner's role and group, after prefix.
 func jobName(prefix string, owner task.Task) string {
 	name := prefix + owner.Role
-	// A release and its tests share one macOS toolchain. Keep them
-	// on one runner so neither waits in a second capacity queue.
-	if owner.Group != "" && !(owner.Role == role.MacOS && owner.Group == "tests") {
+	// Only Linux still splits product work across hosted machines.
+	if owner.Role == role.Linux && owner.Group != "" {
 		name += "-" + owner.Group
 	}
 	return name

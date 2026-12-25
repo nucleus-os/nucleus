@@ -67,14 +67,14 @@ type paced struct {
 // Every other turn goes to the oldest request so a chain of proof
 // requests cannot be overtaken indefinitely.
 func pace(base http.RoundTripper, interval func() time.Duration) *paced {
-	return &paced{base: base, turn: admission.New(1, 1), interval: interval}
+	return &paced{base: base, turn: admission.New(1, 1, admission.Resources{}), interval: interval}
 }
 
 func (p *paced) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
 	priority, _ := ctx.Value(priorityKey{}).(int)
 	queued := time.Now()
-	release, err := p.turn.Acquire(ctx, admission.Shared, priority)
+	release, err := p.turn.Acquire(ctx, admission.Shared, priority, admission.Resources{})
 	if err == nil {
 		if delay := time.Until(p.next); delay > 0 {
 			select {

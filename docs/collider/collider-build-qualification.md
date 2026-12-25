@@ -1458,6 +1458,17 @@ pages. Compare within one OS. A missing sample cannot establish headroom.
 
 ### Role trials
 
+Use `gh workflow run reproduce.yml --ref main -f trial=windows-x86_64`
+or select another role. This compares every stored product of the role
+in one allocation without updating inventory. Check the plan for absent
+tasks before claiming coverage. Compare the action intervals of the SDK
+and release NucleusUI compiles. They must never overlap. Record the lowest
+memory and disk samples and distinguish reproduction from a publishing run.
+The Windows queue charges each of those compiles or a nested SwiftPM build
+4096 MiB of memory and 2048 MiB of scratch, other compiles and links
+1024 and 512 MiB and other actions 256 and 128 MiB. These are transient
+reservations. Check retained output growth separately in the trace.
+
 [Run 51685206370](https://github.com/nucleus-os/nucleus/actions/runs/51685206370)
 ran the Mac SDK consumer in both configurations and the sandbox denial
 test on one Xcode allocation. The isolated Go suite and Linux suite

@@ -17,10 +17,12 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/admission"
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/filelock"
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
 	"github.com/nucleus-os/nucleus/collider/internal/hold"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/supervise"
 	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
@@ -65,6 +67,7 @@ type Session struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	slots     *admission.Queue
+	cost      func(string, string) (admission.Resources, bool)
 
 	// admission guards leave, which releases the checkout the first action
 	// took.
@@ -122,11 +125,23 @@ func Open(ctx context.Context, workspace string, report *Report, header trace.He
 	if err := writeJSON(filepath.Join(session.dir, "plan.json"), session.plan); err != nil {
 		return fail(err)
 	}
+	var budget admission.Resources
+	if header.Host == role.Windows && header.Job != "" {
+		account, err := cache.Root()
+		if err != nil {
+			return fail(err)
+		}
+		if err := os.MkdirAll(account, 0o755); err != nil {
+			return fail(err)
+		}
+		budget = capacity(trace.Sample(workspace, account))
+		session.cost = windowsCost
+	}
 	header.ID, header.CPUs = filepath.Base(session.dir), runtime.NumCPU()
 	if session.trace, err = trace.Create(session.dir, header, report.Redact); err != nil {
 		return fail(err)
 	}
-	session.slots = admission.New(runtime.GOMAXPROCS(0), 7)
+	session.slots = admission.New(runtime.GOMAXPROCS(0), 7, budget)
 
 	session.ctx, session.cancel = context.WithCancel(ctx)
 	session.escalate = make(chan struct{})
@@ -258,14 +273,19 @@ func (session *Session) Run(ctx context.Context, owner string, actions []Action)
 		action := byName[task.Name]
 		detail := trace.Event{Action: task.Name, Class: action.Class}
 		waiting := session.trace.Begin(owner, trace.SpanSlot, detail)
+		var cost admission.Resources
+		var heavy bool
+		if session.cost != nil {
+			cost, heavy = session.cost(task.Name, action.Class)
+		}
 		share := admission.Shared
 		switch {
 		case action.Alone:
 			share = admission.Alone
-		case task.Exclusive:
+		case task.Exclusive || heavy:
 			share = admission.Heavy
 		}
-		release, err := session.slots.Acquire(ctx, share, action.Priority)
+		release, err := session.slots.Acquire(ctx, share, action.Priority, cost)
 		if err == nil {
 			defer release()
 			// An application the user runs lasts as long as they use it, so

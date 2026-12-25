@@ -2,9 +2,8 @@ name: Reproduce products
 
 # A sweep: every hosted product the store holds at this revision is rebuilt
 # from stored inputs, in a checkout in another directory than any job built
-# it in, and each output must match the stored, verified product. A push
-# repeats only what it builds of what it releases, so a product a thousand
-# pushes reused is compared here, long after its inputs were fixed. Collider
+# it in, and each output must match the stored, verified product. Explicit qualification compares
+# selected release inputs. A sweep covers older products too. Collider
 # divides the sweep as it divides a build. Each task fails on its own: a job
 # keeps both copies of every output that differed with its run records, and
 # goes on to rebuild that task's consumers from the stored product.
@@ -24,6 +23,12 @@ on:
   schedule:
     - cron: '41 4 * * 1'
   workflow_dispatch:
+    inputs:
+      trial:
+        description: Full sweep or read-only replay of one role on one runner
+        type: choice
+        default: all
+        options: [all, windows-x86_64, linux-x86_64, macos-arm64]
 
 permissions:
   contents: read
@@ -37,7 +42,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
-      sweep: ${{ steps.plan.outputs.sweep }}
+      sweep: ${{ steps.scope.outputs.sweep }}
       fetches: ${{ steps.plan.outputs.fetches }}
       keys: ${{ steps.plan.outputs.keys }}
     steps:
@@ -50,6 +55,23 @@ jobs:
         id: plan
         run: |
           tools/collider ci jobs --github-output > "$RUNNER_TEMP/plan.json"
+      - name: Select the full sweep or a single allocation
+        id: scope
+        env:
+          TRIAL: ${{ inputs.trial || 'all' }}
+        run: |
+          matrix=$(jq -ce --arg role "$TRIAL" '
+            if $role == "all" then (.sweep // [])
+            else [.sweep[] | select(.role == $role)] as $jobs |
+              if ($jobs | length) == 0 then error("no stored products for " + $role)
+              else [($jobs[0] | .name = ("reproduce-" + $role) |
+                .tasks = ($jobs | map(.tasks) | join(" ")))] end
+            end' "$RUNNER_TEMP/plan.json")
+          printf 'sweep=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+          if [ "$TRIAL" != all ]; then
+            jq -r '.[0] | "Replaying \(.tasks | split(" ") | length) products on one \(.role) runner."' <<< "$matrix" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           # What each role fetches, and the tasks the store holds no product
           # for, which have nothing to compare with.
           jq -r '
@@ -103,6 +125,7 @@ jobs:
           name: ${{ matrix.name }}
           mode: reproduce
           tasks: ${{ matrix.tasks }}
+          keys: ${{ needs.plan.outputs.keys }}
           directory: reproduction
           await: 5m
       - name: Keep the reproduction results
@@ -122,7 +145,7 @@ jobs:
   fetch:
     needs: [plan, linux-role]
     if: >-
-      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.fetches != '[]' &&
+      !cancelled() && (!inputs.trial || inputs.trial == 'all') && needs.plan.result == 'success' && needs.plan.outputs.fetches != '[]' &&
       needs.linux-role.result == 'success'
     name: fetch (${{ matrix.runner }})
     strategy:
@@ -196,7 +219,7 @@ jobs:
   # succeeds whatever it finds.
   lanes:
     needs: [plan, reproduce]
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && (!inputs.trial || inputs.trial == 'all') && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -235,7 +258,7 @@ jobs:
   inventory:
     needs: [plan, reproduce, fetch]
     if: >-
-      !cancelled() && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
+      !cancelled() && (!inputs.trial || inputs.trial == 'all') && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
       github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/reproduce.yml@refs/heads/main' &&
       needs.plan.result == 'success' && needs.reproduce.result == 'success' &&
       (needs.fetch.result == 'success' || (needs.fetch.result == 'skipped' && needs.plan.outputs.fetches == '[]'))

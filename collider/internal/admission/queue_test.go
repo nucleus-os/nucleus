@@ -7,14 +7,54 @@ import (
 	"testing/synctest"
 )
 
+func TestMemoryAndScratch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		limit := Resources{Memory: 8, Scratch: 4}
+		q := New(3, 7, limit)
+		for _, cost := range []Resources{{Memory: 9}, {Scratch: 5}} {
+			if _, err := q.Acquire(t.Context(), Shared, 0, cost); err == nil {
+				t.Fatal("oversized action must fail without waiting")
+			}
+		}
+		for _, cost := range []Resources{{Memory: 6}, {Scratch: 3}} {
+			leave, err := q.Acquire(t.Context(), Shared, 0, cost)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := make(chan func(), 1)
+			go func() {
+				release, err := q.Acquire(t.Context(), Shared, 9, cost)
+				if err != nil {
+					t.Error(err)
+				}
+				start <- release
+			}()
+			synctest.Wait()
+			if len(start) != 0 {
+				t.Fatalf("overcommitted %+v", cost)
+			}
+			short, err := q.Acquire(t.Context(), Shared, 0, Resources{Memory: 1, Scratch: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			short()
+			leave()
+			(<-start)()
+			if q.free != limit || q.available != 3 {
+				t.Fatal("leaked capacity")
+			}
+		}
+	})
+}
+
 func TestAdmission(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a := New(2, 7)
-		release, err := a.Acquire(t.Context(), Heavy, 0)
+		a := New(2, 7, Resources{})
+		release, err := a.Acquire(t.Context(), Heavy, 0, Resources{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		second, err := a.Acquire(t.Context(), Shared, 0)
+		second, err := a.Acquire(t.Context(), Shared, 0, Resources{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -25,7 +65,7 @@ func TestAdmission(t *testing.T) {
 		started := make(chan grant, 20)
 		queue := func(ctx context.Context, name string, share Share, priority int) {
 			go func() {
-				release, err := a.Acquire(ctx, share, priority)
+				release, err := a.Acquire(ctx, share, priority, Resources{})
 				if err == nil {
 					started <- grant{name, release}
 				} else if !errors.Is(err, context.Canceled) {
@@ -69,7 +109,7 @@ func TestAdmission(t *testing.T) {
 // whole queue. One that stops waiting holds nothing back.
 func TestWorkThatRunsAloneSharesTheQueueWithNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a := New(3, 7)
+		a := New(3, 7, Resources{})
 		var running, alone int
 		type grant struct {
 			name    string
@@ -78,7 +118,7 @@ func TestWorkThatRunsAloneSharesTheQueueWithNothing(t *testing.T) {
 		started := make(chan grant, 8)
 		queue := func(ctx context.Context, name string, share Share, priority int) {
 			go func() {
-				release, err := a.Acquire(ctx, share, priority)
+				release, err := a.Acquire(ctx, share, priority, Resources{})
 				if errors.Is(err, context.Canceled) {
 					return
 				}

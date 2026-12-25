@@ -37,7 +37,7 @@ func WindowsConsumer(name, pkg string) task.Task {
 		app      = "Sources/WindowsAppConsumer/WindowsAppConsumer.swift"
 	)
 	return task.Task{
-		Name: name, Role: role.Windows, Group: "sdk", Configuration: "sdk", Needs: []string{pkg},
+		Name: name, Role: role.Windows, Configuration: "sdk", Needs: []string{pkg},
 		Recipe: recipe, Tools: winroot.Tools, Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			digest, err := env.Digest(pkg, "release")

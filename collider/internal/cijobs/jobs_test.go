@@ -205,7 +205,7 @@ func TestASweepRepeatsEveryStoredProductThatFollowsItsKey(t *testing.T) {
 	want := []Job{
 		{Name: "reproduce-linux-x86_64", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux"},
 		{Name: "reproduce-linux-x86_64-tests", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "library.linux lane.linux"},
-		{Name: "reproduce-macos-arm64-shipping", Role: role.MacOS, Runner: "xcode-27", Tasks: "library.macos"},
+		{Name: "reproduce-macos-arm64", Role: role.MacOS, Runner: "xcode-27", Tasks: "library.macos"},
 	}
 	if !slices.Equal(jobs, want) {
 		t.Fatalf("got %+v, want %+v", jobs, want)
@@ -295,12 +295,12 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"framework.NucleusUI.sdk.windows-x86_64", "sdk.slice.windows", "sdk.consumer.windows-x86_64", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64"} {
-		if owners[name] != "windows-x86_64-sdk" {
-			t.Errorf("%s belongs to %s, want the Windows SDK job", name, owners[name])
+		if owners[name] != role.Windows {
+			t.Errorf("%s belongs to %s, want the Windows role", name, owners[name])
 		}
 	}
-	if got := owners["framework.NucleusUI.release.windows-x86_64"]; got != "windows-x86_64-tests" {
-		t.Errorf("Windows release NucleusUI belongs to %s, want the Windows tests job", got)
+	if got := owners["framework.NucleusUI.release.windows-x86_64"]; got != role.Windows {
+		t.Errorf("Windows release NucleusUI belongs to %s, want the Windows role", got)
 	}
 }
 

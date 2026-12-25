@@ -248,11 +248,7 @@ jobs:
   build-windows:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.jobs-windows-x86_64 != '[]' }}
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.jobs-windows-x86_64) }}
+    name: windows-x86_64
     # A pull request from a fork receives a read-only token whatever this
     # requests; only protected main's mode publishes.
     permissions:
@@ -260,10 +256,10 @@ jobs:
       actions: read
       packages: write
       id-token: write
-    runs-on: ${{ matrix.runner }}
+    runs-on: windows-2025-vs2026
     timeout-minutes: 150
     env:
-      COLLIDER_SHARED_TASKS: ${{ matrix.shared }}
+      COLLIDER_SHARED_TASKS: ${{ fromJSON(needs.plan.outputs.jobs-windows-x86_64)[0].shared }}
       COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
       COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
     steps:
@@ -275,9 +271,9 @@ jobs:
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
-          name: ${{ matrix.name }}
+          name: windows-x86_64
           mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
-          tasks: ${{ matrix.tasks }}
+          tasks: ${{ fromJSON(needs.plan.outputs.jobs-windows-x86_64)[0].tasks }}
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
 
