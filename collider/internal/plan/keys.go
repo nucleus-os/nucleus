@@ -58,6 +58,9 @@ func Keys(ctx context.Context, workspace string, catalog []task.Task, assume Ass
 				if !slices.Contains(t.Needs, producer) {
 					return "", fmt.Errorf("%s reads %s without needing it", t.Name, producer)
 				}
+				if err := declares(t, producer, slot); err != nil {
+					return "", err
+				}
 				read := trace.Read{Producer: producer, Slot: slot, Digest: assume(producer, record.Key, slot)}
 				if !slices.Contains(reads, read) {
 					reads = append(reads, read)

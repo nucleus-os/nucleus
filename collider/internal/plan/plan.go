@@ -983,20 +983,12 @@ func newPlanner(options Options, host string, baseline role.Baseline, kept strin
 // are kept in reads, when given, as what its key consumed. The environment
 // of no task serves the command itself.
 func (p *planner) environment(consumer string, reads *[]trace.Read) *task.Env {
-	// A task that may start on a producer's early outputs can read no other,
-	// whether or not the producer happens to have ended.
-	declared := func(producer, slot string) error {
-		if reads := p.tasks[consumer].Reads[producer]; len(reads) > 0 && !slices.Contains(reads, slot) {
-			return fmt.Errorf("%s reads %s of %s, which it does not declare", consumer, slot, producer)
-		}
-		return nil
-	}
 	env := &task.Env{
 		Workspace: p.Workspace, Baseline: p.baseline, Log: p.Log, Test: p.Test,
 		// Only a run that keeps its outputs hands any on.
 		Offer: func(map[string]string) error { return nil },
 		Digest: func(producer, slot string) (string, error) {
-			if err := declared(producer, slot); err != nil {
+			if err := declares(p.tasks[consumer], producer, slot); err != nil {
 				return "", err
 			}
 			digest, err := p.digest(producer, slot)
@@ -1011,7 +1003,7 @@ func (p *planner) environment(consumer string, reads *[]trace.Read) *task.Env {
 			return digest, err
 		},
 		Fetch: func(ctx context.Context, producer, slot string) (string, error) {
-			if err := declared(producer, slot); err != nil {
+			if err := declares(p.tasks[consumer], producer, slot); err != nil {
 				return "", err
 			}
 			return p.fetchFor(ctx, consumer, producer, slot)

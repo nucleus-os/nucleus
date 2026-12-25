@@ -39,6 +39,16 @@ func (p *planner) pipeline(t task.Task, producers map[string]task.Task) {
 	}
 }
 
+// declares refuses a read t does not declare of a producer whose reads it
+// does. t may start on that producer's early outputs, so it can read no
+// other, whether or not the producer happens to have ended.
+func declares(t task.Task, producer, slot string) error {
+	if reads := t.Reads[producer]; len(reads) > 0 && !slices.Contains(reads, slot) {
+		return fmt.Errorf("%s reads %s of %s, which it does not declare", t.Name, slot, producer)
+	}
+	return nil
+}
+
 // release lets the consumers of a task's early outputs start.
 func (p *planner) release(name string) {
 	if early := p.early[name]; early != nil {

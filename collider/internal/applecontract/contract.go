@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
@@ -36,6 +37,12 @@ func Attach(tasks []task.Task, build framework.Build) {
 		inputs, run := t.Inputs, t.Run
 		t.Recipe = identity.Module + "/internal/applecontract"
 		t.Outputs = append(t.Outputs, "contract")
+		t.Early = append(t.Early, "contract")
+		for producer, slots := range t.Reads {
+			if at := slices.Index(slots, "interface"); at >= 0 && swift[producer] {
+				slots[at] = "contract"
+			}
+		}
 		t.Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			view := *env
 			view.Digest = func(producer, slot string) (string, error) {
@@ -47,13 +54,26 @@ func Attach(tasks []task.Task, build framework.Build) {
 			return inputs(ctx, &view)
 		}
 		t.Run = func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			outputs, err := run(ctx, env, directory)
+			path := filepath.Join(directory, "contract")
+			written := false
+			view := *env
+			view.Offer = func(outputs map[string]string) error {
+				if err := fingerprint(outputs["interface"], path); err != nil {
+					return err
+				}
+				written = true
+				outputs["contract"] = path
+				return env.Offer(outputs)
+			}
+			outputs, err := run(ctx, &view, directory)
 			if err != nil {
 				return nil, err
 			}
-			path := filepath.Join(directory, "contract")
-			if err := fingerprint(outputs["interface"], path); err != nil {
-				return nil, err
+			if !written {
+				// Once handed on, a consumer may be reading it.
+				if err := fingerprint(outputs["interface"], path); err != nil {
+					return nil, err
+				}
 			}
 			outputs["contract"] = path
 			return outputs, nil
