@@ -183,6 +183,8 @@ func TestEveryModuleHasALowering(t *testing.T) {
 		configurations []framework.Configuration
 	}{
 		{framework.Windows, role.Windows, []framework.Kind{framework.Library}, []framework.Configuration{sdk, framework.Release}},
+		{framework.Windows, role.Linux, []framework.Kind{framework.Library, framework.Executable, framework.TestSuite},
+			[]framework.Configuration{sdk, framework.Deployed, framework.WindowsTests()}},
 		{framework.MacOS, role.MacOS, []framework.Kind{framework.Library, framework.Executable, framework.TestSuite},
 			[]framework.Configuration{sdk, framework.Release, framework.Debug, framework.Release.Traced()}},
 		{framework.Linux, role.Linux, []framework.Kind{framework.Library, framework.Executable, framework.TestSuite}, append([]framework.Configuration{
@@ -198,7 +200,7 @@ func TestEveryModuleHasALowering(t *testing.T) {
 			}
 			found[module.Kind] = true
 			for _, configuration := range built.configurations {
-				build := framework.Build{Graph: graph, Role: built.role, Configuration: configuration}
+				build := framework.Build{Graph: graph, Role: built.role, Target: built.platform, Configuration: configuration}
 				if err := build.LowerCompile(module, mapping); err != nil {
 					t.Errorf("%s: %v", configuration.Name, err)
 				}

@@ -6,10 +6,11 @@ the trusted products through
 on native Windows and on Linux, and the Linux baselines of every edit
 class, SDK packaging and contention are recorded with the adoption
 thresholds. Phase 2 is complete: every native Windows library compiles
-through direct frontends. Phase 3 has closed its first two rows: Linux and
-macOS compile their own libraries, programs and test suites this way.
-Windows programs, and everything Linux builds for another platform, still
-compile through the driver.
+through direct frontends. Phase 3 has closed its first three rows: Linux
+and macOS compile their own libraries, programs and test suites this way,
+and Linux those it builds for Windows. The programs a Windows host builds,
+and everything built for Android and the web, still compile through the
+driver.
 
 ## Invariant
 
@@ -178,6 +179,10 @@ The second row is closed for the release, SDK and debug configurations,
 which are every configuration macOS builds. The
 [same comparison](collider-build-qualification.md#swift-frontend-comparison)
 covers its libraries, programs and test suites under the declared Xcode.
+
+The third row is closed. The same comparison covers the SDK's libraries,
+the fixture applications and the GPUView suite, and the SDK consumer and
+every Proton lane pass on what the frontends compiled.
 
 | Order | Target | Additional evidence |
 | --- | --- | --- |
