@@ -56,8 +56,7 @@ func WindowsConsumer(name, pkg string) task.Task {
 			// SwiftPM locks a cached download with a file in the temporary
 			// directory named by the download's whole path, address and all.
 			// Windows refuses it past 260 characters, which a cache as deep
-			// as the other state here reaches. An application's own cache,
-			// in the account's directory, does not.
+			// as the other state here reaches. Exercise the CLI layout below.
 			cache := filepath.Join(directory, "c")
 			staged, err := sdkrepo.Stage(ctx, finished, filepath.Join(directory, "sdk"), cache)
 			if err != nil {
@@ -126,6 +125,38 @@ func WindowsConsumer(name, pkg string) task.Task {
 						arguments([]string{"run"}, "--skip-build", "--configuration", configuration, "WindowsConsumer", "--layout-check")...),
 				)
 			}
+			// Resolve the same bytes through the CLI's candidate layout too.
+			// Keep the disposable tree beside the user's store at its real
+			// depth, outside either the CLI cache or its eviction scope.
+			base, err := os.UserCacheDir()
+			if err != nil {
+				return nil, err
+			}
+			_, entry := sdkrepo.WindowsWorkspace(base, client, pkg)
+			private, err := os.MkdirTemp(base, "nw")
+			if err != nil {
+				return nil, err
+			}
+			defer os.RemoveAll(private)
+			root := filepath.Join(private, entry)
+			override := command
+			override.Dir = filepath.Join(root, "app")
+			if err := os.CopyFS(override.Dir, os.DirFS(client)); err != nil {
+				return nil, err
+			}
+			local, err := sdkrepo.Mount(finished, filepath.Join(root, "distribution"), filepath.Join(root, "cache"))
+			if err != nil {
+				return nil, err
+			}
+			original, err := os.ReadFile(filepath.Join(override.Dir, manifest))
+			if err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(override.Dir, "Package@swift-6.4.swift"), sdkrepo.Override(original, local), 0644); err != nil {
+				return nil, err
+			}
+			args := append([]string{"package"}, sdkrepo.SwiftPMPaths(root)...)
+			actions = append(actions, consumerAction(name+".candidate", task.Compile, override, 2*time.Minute, append(args, "resolve")...))
 			for i := 1; i < len(actions); i++ {
 				actions[i].After = []string{actions[i-1].Name}
 			}

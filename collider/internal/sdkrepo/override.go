@@ -1,6 +1,8 @@
 package sdkrepo
 
 import (
+	"crypto/sha256"
+	"encoding/base32"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +10,25 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
+
+// WindowsWorkspace returns the private store and entry for native Windows.
+// SwiftPM puts the full cache path and download URL into a temporary lock
+// name subject to MAX_PATH. Hash both complete identities into a compact
+// case-insensitive name. The separate store also isolates Windows from Proton.
+func WindowsWorkspace(base, project, selection string) (string, string) {
+	key := sha256.Sum256([]byte(project + "\x00" + selection))
+	return filepath.Join(base, "nucleus", "w"), base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(key[:16])
+}
+
+// SwiftPMPaths isolates the build, downloaded artifacts and trust state
+// used by the candidate's manifest and build tools.
+func SwiftPMPaths(root string) []string {
+	var args []string
+	for _, flag := range []string{"scratch", "cache", "security", "config"} {
+		args = append(args, "--"+flag+"-path", filepath.Join(root, flag))
+	}
+	return args
+}
 
 // Mount installs verified downloads in a private SwiftPM cache and gives
 // the local dependency the same package identity as the public URL.

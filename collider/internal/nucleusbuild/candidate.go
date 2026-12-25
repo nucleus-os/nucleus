@@ -61,8 +61,12 @@ func WithCandidate(ctx context.Context, s sdkcandidate.Selection, project, platf
 		platform = "proton"
 	}
 	stores := filepath.Join(base, "nucleus", "candidates")
-	build := cache.At(filepath.Join(stores, "workspaces"))
-	lease, err := build.Use(ctx, key[:24]+"-"+s.ID[:32]+"-"+platform, func(path string) bool {
+	directory, entry := filepath.Join(stores, "workspaces"), key[:24]+"-"+s.ID[:32]+"-"+platform
+	if platform == "windows" {
+		directory, entry = sdkrepo.WindowsWorkspace(base, key, s.ID)
+	}
+	build := cache.At(directory)
+	lease, err := build.Use(ctx, entry, func(path string) bool {
 		info, err := os.Lstat(path)
 		return err == nil && info.IsDir()
 	}, func(path string) error { return os.MkdirAll(path, 0700) })
@@ -220,9 +224,7 @@ func (c *candidate) resolve(ctx context.Context, project string) error {
 func swiftPM(ctx context.Context, project, verb string, args ...string) ([]byte, error) {
 	opts := []string{verb}
 	if c := selected(ctx); c != nil {
-		for _, flag := range []string{"scratch", "cache", "security", "config"} {
-			opts = append(opts, "--"+flag+"-path", filepath.Join(c.root, flag))
-		}
+		opts = append(opts, sdkrepo.SwiftPMPaths(c.root)...)
 	} else {
 		opts = append(opts, "--disable-automatic-resolution")
 	}
