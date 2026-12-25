@@ -8,7 +8,8 @@ class, SDK packaging and contention are recorded with the adoption
 thresholds. Phase 2 is complete: every native Windows library compiles
 through direct frontends. Phase 3 is complete: every library, program and
 test suite for Linux, macOS and Windows compiles this way, and Android and
-the web keep the driver for recorded reasons. Phase 4 is next.
+the web keep the driver for recorded reasons. Phase 4 is in progress:
+consumers start on a module while its object compiles.
 
 ## Invariant
 
@@ -223,19 +224,20 @@ consumers on their supported public tools.
 
 ## Phase 4 — Pipeline consumers within a build
 
-Extend dependency readiness across task boundaries through named outputs.
-For separate emission, let independent object work and module emission
-compete under one budget. Admit downstream compilation after its module
-closure and required local checks succeed. Preserve combined emission
-where the compiler needs it. Measure duplicate type checking against
-the critical path saved. Keep a combined action when splitting loses.
+**Achieved.** A library whose module has a frontend of its own hands its
+interface and module on when that frontend ends, and compiles that read
+nothing else start then. They start before the module's interface checks
+and object compile succeed, and keep nothing until both have: waiting for
+the checks first would delay every consumer to protect work a failure
+discards anyway. A late failure cancels the consumers, discards their
+results, publishes nothing and leaves independent tasks alone. A rebuild
+after a NucleusUI interface edit took 59.9 s instead of 85.1 s with
+[identical outputs](collider-build-qualification.md#pipelined-compiles).
 
-Resolve keys only after their input digests exist. Lease immutable
-outputs until the last reader releases them. Keep early results local
-and provisional. Propagate a late producer failure through every
-dependent, discard provisional results, prevent publication and preserve
-independent successes. Bound speculative work and retained disk. Avoid
-holding execution slots while waiting for another action or a store hit.
+**Remaining.** Measure the split for combined emission, which most SDK
+modules use: duplicate type checking against the critical path saved.
+Keep a combined action when splitting loses. Bound speculative work and
+retained disk.
 
 Prioritize measured remaining critical work with deterministic defaults
 for unseen actions. Preserve cross-role priority, fairness, heavy action

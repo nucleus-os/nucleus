@@ -1224,6 +1224,17 @@ A verified hit can also release local consumers. Each task keeps its
 publication obligations until all its prerequisites succeed, including
 those reached through hits. The command waits for every task to settle.
 
+A task can [hand declared outputs on](../../collider/internal/plan/pipeline.go)
+before its run ends. A framework hands on its interface and binary module
+once the frontend that writes them ends, while its object still compiles
+and its interfaces are still checked. A consumer that declares it reads
+nothing else starts then, and can read nothing else. What it makes is
+provisional: it is kept, shared, published or given to a link only once
+each such task has ended well. A late failure stops the consumer,
+discards its work and blocks it, whatever it had met itself. A module
+whose frontend also writes its object is never early, nor is a product of
+another job or one a reproduction finds different.
+
 One mechanism, [holds](../../collider/internal/hold/hold.go), arbitrates
 between commands. A run holds a named resource shared or alone, through a
 kernel lock that a run which dies releases. Requests pass a gate in turn, and

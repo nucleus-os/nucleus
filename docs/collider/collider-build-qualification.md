@@ -1096,6 +1096,39 @@ failures separately and reject any new stall or regression outside the
 errors and extra invocations. Its elapsed time cannot establish build
 speed. Keep native Windows, Linux, cross-target and Mac results separate.
 
+### Pipelined compiles
+
+A consumer starts on a module while the module's object still compiles,
+as [the architecture](collider-architecture.md) describes. Qualify a
+change to it with three checks:
+
+- `TestAClientStartsOnAModuleWhileItsObjectsCompile`,
+  `TestALateFailureDiscardsWhatStartedOnTheModule`,
+  `TestAClientReadsOnlyWhatItDeclares` and
+  `TestALibraryReturnsWhatItHandedOn`, repeated under the race detector.
+- Output digests of a release build equal to those of a build without it.
+- A trace in which consumers' actions run during their import's compile.
+
+On 2026-12-25 a complete Linux release build gave the 1022 outputs it
+shared with the build before pipelining. The rebuild after a new public
+function in NucleusUI executes 114 tasks. On the i9-13900KF, limited to
+eight threads on separate performance cores:
+
+| Order | Without | With | Interference |
+| --- | --- | --- | --- |
+| With first | 96.5 s | 60.1 s | A session lane held the machine during the build without |
+| Without first | 85.1 s | 59.9 s | None |
+
+Every pair gave 1025 identical outputs. The undisturbed pair is 30%
+shorter at the same processor time, 317 s and 322 s: seven more actions
+run beside the NucleusUI compile, which alone occupied the first 46 s
+before. One undisturbed pair leaves the interval unbounded, so this shows
+the overlap and its size, and does not meet the savings rule above.
+
+A build that another checkout's exclusive lane interrupts measures that
+lane: requests to be alone stop new actions at once, while the compile
+already running continues. Discard such a run.
+
 ### Linux compiler reproduction
 
 Run `collider --go-tool test ./internal/framework -run TestReproduceFrameworkObjects -count=1`

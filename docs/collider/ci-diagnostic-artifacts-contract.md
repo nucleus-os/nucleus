@@ -66,6 +66,7 @@ task's spans are:
 | `action` | one action, with its class, outcome, and processor time |
 | `transfer` | downloading a consumed output, with bytes and retries |
 | `extract` | extracting a consumed tree |
+| `confirm` | waiting, before keeping anything, for the tasks whose early outputs it started on to end |
 | `store` | storing the outputs in the account cache, with bytes |
 | `upload` | staging output blobs and configuration by digest |
 | `commit.wait` | waiting for prerequisites to settle before final publication or acceptance of a hit |
@@ -151,7 +152,9 @@ occupy this interval. Inspect the critical path to attribute the delay.
 Follow the last input to release the consumer. Use `ready` for local
 work when present and settlement for another job's inputs. When a
 prerequisite settles during `commit.wait`, follow that prerequisite
-through publication and omit the consumer work that overlapped it.
+through publication and omit the consumer work that overlapped it. Do the
+same for one that ends during `confirm`. A consumer's `early` lists the
+needs it started on early: each released it at its `offer` event.
 Charge completed recipes blocked by a failed publication to failed work.
 Count execution without a final result in a killed run as abandoned.
 
