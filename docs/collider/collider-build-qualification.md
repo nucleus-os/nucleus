@@ -932,7 +932,7 @@ it runs in, so give it a worktree of its own:
 
 ```sh
 collider --go-tool test ./internal/framework -run TestFrontendEdits -count=1 -v -timeout 120m \
-  -frontend-edits -frontend-trials 6 \
+  -frontend-edits . -frontend-trials 6 \
   -frontend "framework.NucleusUI.sdk.linux-x86_64 framework.NucleusUI.release.linux-x86_64"
 ```
 

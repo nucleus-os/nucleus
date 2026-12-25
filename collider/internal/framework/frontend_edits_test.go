@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 )
 
-var frontendEdits = flag.Bool("frontend-edits", false, "rebuild the -frontend selection after each kind of edit. Edits sources of this checkout, so run it in a worktree of its own")
+var frontendEdits = flag.String("frontend-edits", "", "rebuild the -frontend selection after each edit whose name matches this expression. Edits sources of this checkout, so run it in a worktree of its own")
 
 // edit is one kind of change to a source. Its text names the trial, so that
 // no build can reuse another trial's results.
@@ -27,6 +28,8 @@ type edit struct {
 const (
 	viewSource     = "frameworks/ui/Sources/NucleusUI/View.swift"
 	geometrySource = "frameworks/foundation/Sources/NucleusGeometry/Geometry.swift"
+	// Generated from a protocol description and committed.
+	headerSource = "bindings/wayland/Sources/WaylandClientC/alpha_modifier_v1-client-protocol.h"
 )
 
 func appended(declaration string) func(string, int) string {
@@ -41,11 +44,15 @@ func appended(declaration string) func(string, int) string {
 var edits = []edit{
 	{name: "none"},
 	{name: "private body, NucleusUI", source: viewSource, apply: appended("private func editTrial() -> Int { %d }")},
+	// The optimizer drops an unused private function, so only a public one
+	// reaches what is made of the library: its links and the SDK's package.
+	{name: "public interface, NucleusUI", source: viewSource, apply: appended("public func editTrial%d() -> Int { 0 }")},
 	{name: "private body, NucleusGeometry", source: geometrySource, apply: appended("private func editTrial() -> Int { %d }")},
 	{name: "serialized body, NucleusGeometry", source: geometrySource, apply: func(source string, trial int) string {
 		return strings.Replace(source, "        self.x = x\n", fmt.Sprintf("        self.x = x + %d - %[1]d\n", trial), 1)
 	}},
 	{name: "public interface, NucleusGeometry", source: geometrySource, apply: appended("public func editTrial%d() -> Int { 0 }")},
+	{name: "generated header, WaylandClientC", source: headerSource, apply: appended("static inline int edit_trial_%d(void) { return 0; }")},
 }
 
 // sample is what one build after an edit took.
@@ -60,8 +67,16 @@ type sample struct {
 // sources, which no store holds. One uncounted trial fills each account's
 // module cache.
 func TestFrontendEdits(t *testing.T) {
-	if !*frontendEdits {
-		t.Skip("allow edits to this checkout with -frontend-edits")
+	if *frontendEdits == "" {
+		t.Skip("name edits to make to this checkout with -frontend-edits")
+	}
+	named, err := regexp.Compile(*frontendEdits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edits := slices.DeleteFunc(slices.Clone(edits), func(e edit) bool { return !named.MatchString(e.name) })
+	if len(edits) == 0 {
+		t.Fatalf("no edit's name matches %s", *frontendEdits)
 	}
 	c := newComparison(t)
 	c.options.Reproduce, c.warm, c.audits = false, true, false
