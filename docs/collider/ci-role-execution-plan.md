@@ -6,6 +6,9 @@ and products on one runner. The isolated race suite and launcher passed
 on the hosted Mac. The Mac memory reserve remains unverified under load
 as recorded in the [role trials](collider-build-qualification.md#role-trials).
 Phase 4 is testing one Windows product runner with bounded compiler admission.
+Phase 5 rejected one Linux allocation. [Run 51699536990](https://github.com/nucleus-os/nucleus/actions/runs/51699536990)
+exhausted the worker disk after 1,352 comparisons. Trial two allocations
+with a 5 GiB diagnostic reserve before changing ordinary placement.
 
 ## Goal
 

@@ -25,10 +25,10 @@ on:
   workflow_dispatch:
     inputs:
       trial:
-        description: Full sweep or read-only replay of one role on one runner
+        description: Full sweep or read-only replay of one role
         type: choice
         default: all
-        options: [all, windows-x86_64, linux-x86_64, macos-arm64]
+        options: [all, windows-x86_64, linux-x86_64, linux-pair, macos-arm64]
 
 permissions:
   contents: read
@@ -55,13 +55,18 @@ jobs:
         id: plan
         run: |
           tools/collider ci jobs --github-output > "$RUNNER_TEMP/plan.json"
-      - name: Select the full sweep or a single allocation
+      - name: Select the full sweep or a role trial
         id: scope
         env:
           TRIAL: ${{ inputs.trial || 'all' }}
         run: |
           matrix=$(jq -ce --arg role "$TRIAL" '
             if $role == "all" then (.sweep // [])
+            elif $role == "linux-pair" then
+              [.sweep[] | select(.role == "linux-x86_64")] |
+              group_by(.name | test("-(tests|tracy|applications|android)$")) |
+              if length != 2 then error("expected two Linux allocations")
+              else map(.[0] as $first | ($first + {tasks: (map(.tasks) | join(" "))})) end
             else [.sweep[] | select(.role == $role)] as $jobs |
               if ($jobs | length) == 0 then error("no stored products for " + $role)
               else [($jobs[0] | .name = ("reproduce-" + $role) |
@@ -69,7 +74,7 @@ jobs:
             end' "$RUNNER_TEMP/plan.json")
           printf 'sweep=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
           if [ "$TRIAL" != all ]; then
-            jq -r '.[0] | "Replaying \(.tasks | split(" ") | length) products on one \(.role) runner."' <<< "$matrix" >> "$GITHUB_STEP_SUMMARY"
+            jq -r '.[] | "Replaying \(.tasks | split(" ") | length) products on \(.name)."' <<< "$matrix" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           # What each role fetches, and the tasks the store holds no product

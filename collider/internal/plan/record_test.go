@@ -132,6 +132,17 @@ func writeSource(t *testing.T, root, body string) {
 // that source, in words and as JSON, and the run's trace accounts for its
 // time. An unchanged rerun and a reclaimed result are told apart from a
 // change.
+func TestReproductionReserve(t *testing.T) {
+	for _, p := range []trace.Pressure{{CheckoutFreeKB: 4 << 20}, {CacheFreeKB: 1}} {
+		if checkReserve(p) == nil {
+			t.Fatalf("accepted low disk: %+v", p)
+		}
+	}
+	if err := checkReserve(trace.Pressure{CheckoutFreeKB: 5 << 20}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestALocalEditIsExplainedDownToItsSource(t *testing.T) {
 	root, baseline := planWorkspace(t)
 	writeSource(t, root, "one")
@@ -513,7 +524,7 @@ func TestAnInterruptedAttemptKeepsCompletedWorkAndMarksTheRestUnknown(t *testing
 	time.Sleep(10 * time.Millisecond)
 	// A run samples the machine's pressure as it goes, which is also the
 	// last moment a killed run's trace knows about.
-	p.samplePressure()()
+	p.samplePressure(nil)()
 
 	// What a killed run leaves is what its directory holds now.
 	p.mu.Lock()

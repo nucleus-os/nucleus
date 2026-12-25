@@ -459,12 +459,19 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		// once, however many tasks select it.
 		ctx = identity.WithSnapshot(ctx)
 	}
+	var reserve context.Context
 	if !options.DryRun {
+		var stopRun context.CancelCauseFunc
+		if p.host == role.Linux && p.Job != "" && p.Reproduce {
+			reserve, stopRun = context.WithCancelCause(ctx)
+			defer stopRun(nil)
+			ctx = reserve
+		}
 		// A run that executes nothing still leaves its record.
 		if _, err := p.open(ctx); err != nil {
 			return session, err
 		}
-		stop := p.samplePressure()
+		stop := p.samplePressure(stopRun)
 		defer stop()
 		// The checkout remembers identities only for tasks that exist.
 		declared := make(map[string]bool, len(catalog))
@@ -476,16 +483,37 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		}
 	}
 	err = p.conclude(ctx, catalog, selected, p.resolveAll(ctx, catalog, selected))
+	if reserve != nil && errors.Is(context.Cause(reserve), errDiskReserve) {
+		err = errors.Join(context.Cause(reserve), err)
+	}
 	return session, err
+}
+
+var errDiskReserve = errors.New("reproduction reached the 5 GiB disk reserve")
+
+// Leave space for the final trace and the worker's own diagnostics. Zero
+// means the platform could not sample this path.
+func checkReserve(pressure trace.Pressure) error {
+	for _, free := range []int64{pressure.CheckoutFreeKB, pressure.CacheFreeKB} {
+		if free > 0 && free < 5<<20 {
+			return fmt.Errorf("%w (%d MiB free)", errDiskReserve, free/1024)
+		}
+	}
+	return nil
 }
 
 // samplePressure records the machine's pressure now and every half minute
 // until the returned function, which records it once more.
-func (p *planner) samplePressure() func() {
+func (p *planner) samplePressure(stopRun context.CancelCauseFunc) func() {
 	account, _ := cache.Root()
 	sample := func() {
 		pressure := trace.Sample(p.Workspace, account)
 		p.trace().Emit(trace.Event{Kind: trace.KindPressure, Pressure: &pressure, Executing: p.activity.running()})
+		if stopRun != nil {
+			if err := checkReserve(pressure); err != nil {
+				stopRun(err)
+			}
+		}
 	}
 	sample()
 	done := make(chan struct{})
