@@ -19,14 +19,7 @@ extension InputDispatch: InputRouting {
     }
     func addTablet(_ descriptor: TabletDeviceDescriptor) { graph.tablet.addTablet(descriptor) }
     func addPad(_ descriptor: TabletPadDescriptor) { graph.tablet.addPad(descriptor) }
-    func handle(_ event: NormalizedTabletEvent) {
-        if case .tip(_, _, _, down: true, let axes) = event, let x = axes.x, let y = axes.y,
-            !lockActive()
-        {
-            focusAndRaiseWindow(under: graph.hitTester.hitTest(sx: x, sy: y).surfaceId)
-        }
-        graph.tablet.handle(event)
-    }
+    func handle(_ event: NormalizedTabletEvent) { handleTablet(event) }
     func removeDevice(_ id: TabletDeviceID) { graph.tablet.removeDevice(id) }
     func cancelTablets() { graph.tablet.cancelAll() }
     func touchSpace(output: String?) -> TouchCoordinateSpace? {

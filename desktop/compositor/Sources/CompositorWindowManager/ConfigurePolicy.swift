@@ -83,10 +83,16 @@ extension WindowManager {
             )
 
             if requested.willSpecial && !wasSpecial {
-                window.restoreRect = window.frame
-                window.restoreOutputID =
-                    server.spaces.fallbackOutput(
-                        for: window, layout: server.layout)?.id
+                let output = server.spaces.fallbackOutput(for: window, layout: server.layout)
+                window.restoreOutputID = output?.id
+                // One that opens in the mode had no frame yet. It returns to
+                // where a window opens.
+                if let output, window.frame == WindowRect() {
+                    window.restoreRect = server.spaces.defaultWindowRect(
+                        for: output, usable: usableArea(for: output))
+                } else {
+                    window.restoreRect = window.frame
+                }
             } else if !requested.willSpecial, let restore = window.restoreRect {
                 guard
                     let fallback = server.spaces.fallbackOutput(

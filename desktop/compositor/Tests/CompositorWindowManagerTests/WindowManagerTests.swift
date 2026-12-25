@@ -761,6 +761,28 @@ struct WindowManagerBehaviorTests {
         #expect(!finished.stateMask.contains(.resizing))
     }
 
+    /// A window that opens maximized never had a place of its own, and returns
+    /// to where a window opens rather than to the desktop's corner.
+    @MainActor
+    @Test func aWindowThatOpensMaximizedReturnsToWhereWindowsOpen() throws {
+        server.serverReset()
+        windowManager.reset()
+        try seedConfigurePolicyDisplay()
+        let windowID = try server.windowCreate(source: .xdg)
+        let window = try #require(server.window(id: windowID))
+        window.requestedMaximized = true
+        let request = ConfigureRequest(windowID: windowID, reason: .stateChange)
+        let opening = try #require(windowManager.planConfigure(request))
+        #expect(opening.stateMask.contains(.maximized))
+        #expect(
+            nucleus_compositor_window_manager_record_configure_sent(windowID, 501, opening) != nil)
+
+        server.windowClearRequestedSpecial(id: windowID)
+        let restoring = try #require(windowManager.planConfigure(request))
+        #expect(!restoring.stateMask.contains(.maximized))
+        #expect(restoring.targetRect == WindowRect(x: 400, y: 150, width: 800, height: 600))
+    }
+
     @MainActor
     @Test func fullscreenExitPreservesSwiftRestoreRect() throws {
         server.serverReset()

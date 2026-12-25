@@ -56,7 +56,7 @@ final class RouterSeatDriver {
             serial: serial,
             clientKey: clientID,
             surfaceID: surfaceID,
-            kinds: [.pointerButton, .touchDown])
+            kinds: [.pointerButton, .touchDown, .penTip])
     }
 
     /// Whether the user's input backs a menu's grab. The press that opened it
@@ -69,7 +69,8 @@ final class RouterSeatDriver {
         if let holder = seat.popupGrab, holder === popup.parent?.popup { return true }
         return seat.authorize(
             serial: serial, clientKey: clientID,
-            kinds: [.pointerButton, .touchDown, .keyboardKey], held: false, consume: false)
+            kinds: [.pointerButton, .touchDown, .penTip, .keyboardKey], held: false,
+            consume: false)
     }
 
     /// Move keyboard focus to the surface with `newId` (0 clears it). While the

@@ -18,6 +18,7 @@ enum SeatSerialKind: Hashable, Sendable {
     case pointerEnter
     case pointerButton
     case touchDown
+    case penTip
     case keyboardKey
 }
 

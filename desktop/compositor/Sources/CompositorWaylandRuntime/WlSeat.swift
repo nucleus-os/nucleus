@@ -332,6 +332,21 @@ import WaylandServerDispatch
         nextSerial()
     }
 
+    /// The serial of a pen's tip pressing `surface` or lifting off it.
+    func tipSerial(down: Bool, on surface: WlSurface) -> UInt32 {
+        let serial = nextSerial()
+        guard let (key, _) = client(of: surface) else { return serial }
+        let input = SeatInputSerial(rawValue: serial)
+        if down {
+            serials.record(
+                serial: input, kind: .penTip, clientKey: key, surfaceID: surface.objectId)
+        } else {
+            serials.release(
+                kind: .penTip, clientKey: key, serial: input, surfaceID: surface.objectId)
+        }
+        return serial
+    }
+
     /// Start a new serial-validity epoch. Session loss invalidates every user-intent
     /// token, even if the display serial itself continues increasing.
     func invalidateSerialsForSessionTransition() {

@@ -13,6 +13,15 @@ import WaylandServerDispatch
     private var pads: [TabletDeviceID: TabletPadDescriptor] = [:]
     private var tools: [TabletToolID: (TabletDeviceID, TabletToolDescriptor)] = [:]
 
+    /// A tip that presses a surface, which has the whole stroke, wherever that
+    /// goes. The point is the pen's on the desktop.
+    struct Stroke {
+        weak var surface: WlSurface?
+        var x: Double
+        var y: Double
+    }
+    private(set) var strokes: [TabletToolID: Stroke] = [:]
+
     init(hitTester: RouterHitTester, seat: WlSeat) {
         self.inputState = seat.inputState
         self.hitTester = hitTester
@@ -65,6 +74,7 @@ import WaylandServerDispatch
         }.sorted()
         for toolID in removedToolIDs {
             tools.removeValue(forKey: toolID)
+            strokes.removeValue(forKey: toolID)
             bindings.forEach { $0.removeTool(toolID) }
         }
         if pads.removeValue(forKey: deviceID) != nil {
@@ -82,7 +92,42 @@ import WaylandServerDispatch
         {
             seat.cancelPopupGrabs()
         }
-        handle(event, resolveTarget: target(for:))
+        switch event {
+        case .tip(_, let toolID, _, down: true, let axes):
+            if let surface = target(for: axes)?.surface, let x = axes.x, let y = axes.y {
+                strokes[toolID] = Stroke(surface: surface, x: x, y: y)
+            }
+            handle(event, resolveTarget: target(for:))
+        case .axes(_, let toolID, _, let axes) where strokes[toolID] != nil:
+            if let x = axes.x, let y = axes.y {
+                strokes[toolID]?.x = x
+                strokes[toolID]?.y = y
+            }
+            handle(event) { strokeTarget(of: toolID, for: $0) }
+        case .toolButton(_, let toolID, _, _, _, _):
+            handle(event) { strokeTarget(of: toolID, for: $0) }
+        case .tip(_, let toolID, _, down: false, _), .proximityOut(_, let toolID, _):
+            handle(event) { strokeTarget(of: toolID, for: $0) }
+            strokes.removeValue(forKey: toolID)
+        default:
+            handle(event, resolveTarget: target(for:))
+        }
+    }
+
+    /// Where the pen is in the surface its stroke began on, else in the one it
+    /// is over.
+    private func strokeTarget(of toolID: TabletToolID, for axes: TabletAxes) -> Target? {
+        guard let stroke = strokes[toolID] else { return target(for: axes) }
+        guard let surface = stroke.surface, let x = axes.x, let y = axes.y,
+            let point = hitTester.position(sx: x, sy: y, in: UInt64(surface.objectId))
+        else { return nil }
+        return Target(surface: surface, localX: point.x, localY: point.y)
+    }
+
+    /// Take the pen `toolID` away from its client, which hears it leave.
+    func take(_ toolID: TabletToolID, timestampMs: UInt32) {
+        strokes.removeValue(forKey: toolID)
+        bindings.forEach { $0.proximityOut(toolID: toolID, timestampMs: timestampMs) }
     }
 
     func handle(
@@ -91,12 +136,13 @@ import WaylandServerDispatch
     ) {
         switch event {
         case .proximityIn(let deviceID, let tool, let timestampNs, let axes):
-            guard let tablet = tablets[deviceID],
-                let target = resolveTarget(axes)
-            else { return }
+            guard let tablet = tablets[deviceID] else { return }
+            // Every client learns of the pen, also when it comes near over the
+            // desktop and only then moves to a window.
             if tools.updateValue((deviceID, tool), forKey: tool.id) == nil {
                 bindings.forEach { $0.addTool(tool) }
             }
+            guard let target = resolveTarget(axes) else { return }
             bindings.forEach {
                 $0.proximityIn(
                     toolID: tool.id, tabletID: tablet.id,
@@ -172,11 +218,16 @@ import WaylandServerDispatch
     }
 
     func cancelAll(timestampMs: UInt32 = 0) {
+        strokes.removeAll(keepingCapacity: true)
         bindings.forEach { $0.cancelAll(timestampMs: timestampMs) }
     }
 
     func nextSerial() -> UInt32 {
         seat.nextTabletSerial()
+    }
+
+    func tipSerial(down: Bool, on surface: WlSurface) -> UInt32 {
+        seat.tipSerial(down: down, on: surface)
     }
 
     struct Target {
@@ -525,15 +576,20 @@ import WaylandServerDispatch
     }
 
     func tip(down: Bool, axes: TabletAxes, timestampMs: UInt32) {
-        guard isActive, self.down != down else { return }
+        guard let activeSurface, self.down != down else { return }
         sendAxes(axes)
         self.down = down
         if down, let manager {
-            _ = resource.sendDown(serial: manager.nextSerial())
+            _ = resource.sendDown(serial: manager.tipSerial(down: true, on: activeSurface))
         } else {
-            _ = resource.sendUp()
+            sendUp(from: activeSurface)
         }
         _ = resource.sendFrame(time: timestampMs)
+    }
+
+    private func sendUp(from surface: WlSurface) {
+        _ = manager?.tipSerial(down: false, on: surface)
+        _ = resource.sendUp()
     }
 
     func button(
@@ -548,10 +604,10 @@ import WaylandServerDispatch
     }
 
     func proximityOut(timestampMs: UInt32) {
-        guard activeSurface != nil else { return }
+        guard let leaving = activeSurface else { return }
         if down {
             down = false
-            _ = resource.sendUp()
+            sendUp(from: leaving)
         }
         _ = resource.sendProximityOut()
         _ = resource.sendFrame(time: timestampMs)

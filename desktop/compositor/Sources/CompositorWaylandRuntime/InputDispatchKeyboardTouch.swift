@@ -39,17 +39,28 @@ extension InputDispatch {
                 graph.seat.cancelPopupGrabs()
                 return
             }
+            if !lockActive(),
+                pressChrome(
+                    with: WindowContact(holder: .finger(id), x: event.x, y: event.y),
+                    timeMsec: msec(event))
+            {
+                return
+            }
             guard hit.surfaceId != 0, !lockBlocks(hit.surfaceId) else { return }
             if !lockActive() { focusAndRaiseWindow(under: hit.surfaceId) }
             touchedSurfaces.insert(hit.surfaceId)
             touchGrabs[id] = TouchGrab(
-                surfaceID: hit.surfaceId,
+                surfaceID: hit.surfaceId, x: event.x, y: event.y,
                 localOffsetX: hit.localX - event.x,
                 localOffsetY: hit.localY - event.y)
             seatDelivery.touchDown(
                 surfaceID: hit.surfaceId, timeMsec: msec(event), id: id,
                 x: hit.localX, y: hit.localY)
         case .touchMotion:
+            if contact?.holder == .finger(id) {
+                moveContact(toX: event.x, y: event.y)
+                return
+            }
             if graph.dataDevice.dragActive == true {
                 let hit = graph.hitTester.hitTest(sx: event.x, sy: event.y)
                 _ = graph.dataDevice.dragMotion(
@@ -59,12 +70,18 @@ extension InputDispatch {
                     timeMsec: msec(event))
                 return
             }
+            touchGrabs[id]?.x = event.x
+            touchGrabs[id]?.y = event.y
             guard let grab = touchGrabs[id], !lockBlocks(grab.surfaceID) else { return }
             touchedSurfaces.insert(grab.surfaceID)
             seatDelivery.touchMotion(
                 surfaceID: grab.surfaceID, timeMsec: msec(event), id: id,
                 x: event.x + grab.localOffsetX, y: event.y + grab.localOffsetY)
         case .touchUp:
+            if contact?.holder == .finger(id) {
+                endContact(timeMsec: msec(event))
+                return
+            }
             guard let grab = touchGrabs.removeValue(forKey: id), !lockBlocks(grab.surfaceID) else {
                 return
             }
@@ -77,6 +94,7 @@ extension InputDispatch {
             for surfaceID in touchedSurfaces { seatDelivery.touchFrame(surfaceID: surfaceID) }
             touchedSurfaces.removeAll(keepingCapacity: true)
         case .touchCancel:
+            if case .finger = contact?.holder { cancelContact(timeMsec: msec(event)) }
             for surfaceID in Set(touchGrabs.values.map(\.surfaceID)) {
                 seatDelivery.touchCancel(surfaceID: surfaceID)
             }

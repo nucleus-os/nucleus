@@ -73,6 +73,12 @@ A touch or a pen's tip brings the window under it forward with the keyboard, as 
 does. A touchscreen covers the display the configuration names in `touch.map_to_output`,
 or else the one its device names, or else the first.
 
+A finger or a pen's tip holds a titlebar, a window's edge or a control button as the mouse's
+button does. One contact holds one window at a time, and the pointer keeps its place
+meanwhile. A client that draws its own titlebar hands over the contact that pressed it when
+it asks for the drag, and hears it end. A cancelled touch presses no button. A pen's stroke
+belongs to the surface it began on, wherever it goes, as a press of the mouse does.
+
 An application can lock the pointer in place or confine it to an area, as a game does:
 
 - One constraint is active: that of the surface with the pointer, in the window with the
@@ -138,9 +144,10 @@ change updates it.
 A request that claims the user's intent quotes the serial of the input that caused it, and
 the seat's serial ledger checks it against what that client was sent. A move, resize, or
 drag needs the press still held. Opening a menu that grabs the seat, or asking for an
-activation token, needs only that the user acted: a key, button, or touch the client
-received, pressed or released, until its keyboard focus leaves. Setting the selection needs the seat's attention on the client: it holds
-keyboard focus, whatever serial it quotes, or it quotes a button or touch it received. A
+activation token, needs only that the user acted: a key, button, touch or pen's tip the
+client received, pressed or released, until its keyboard focus leaves. A pen starts no
+drag and drop. Setting the selection needs the seat's attention on the client: it holds
+keyboard focus, whatever serial it quotes, or it quotes a button, touch or tip it received. A
 terminal copies for a program it runs long after the last key, and some applications quote
 a serial that names no input, so a focused client's serial is not consulted.
 Applications copy and paste through the core data device's selection; `ext-data-control`
@@ -382,6 +389,9 @@ owns the per-window relay and its first consumer.
   client that honors them opens wholly on its output. One that opens larger all the same
   is sized to the work area as it maps, where it opened as far as the work area allows;
   a fullscreen or maximized window is not.
+- **A window opens in the mode it asks for.** The first configure carries the maximized or
+  fullscreen state a client requested before its first commit, so it shows at no other size.
+  Such a window has no earlier frame, and returns to where a window opens.
 - **An X window is a window.** The X server gives a window its surface once the window is
   mapped, so a window shows when both its map and its surface are known, in either order.
   The desktop owns a managed X window's position: it opens where a native window would,

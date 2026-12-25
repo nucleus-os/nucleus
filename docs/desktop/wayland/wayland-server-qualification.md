@@ -122,6 +122,8 @@ window that opened after its first drag.
 | Touch and pen | GTK 4, Chrome 159 and Firefox 162 | A finger taps where the mouse clicks, once and twice, and two fingers zoom. An X client's touch lands up to two pixels short, rounded down by Xwayland and the browser | `fingersTapAndSpread` |
 | | | A pinch on a touchpad zooms. Chrome as an X client ignores one | `aTouchpadPinchZooms` |
 | | | A pen presses as hard as its tip. GTK as an X client takes it for a mouse | `aPenPressesAsHardAsItsTip` |
+| | | A finger drags the window by its titlebar, whichever side draws it, and taps in it afterwards. Firefox as an X client asks for no drag by touch | `aFingerDragsAWindow` |
+| | | A pen drags the window by its titlebar | `aPenDragsAWindow` |
 | Video | Chrome 159 and Firefox 162, on Wayland and X | The display stays on while a video plays, and goes idle once it is paused. Firefox holds it on only for a video with a sound track | `aPlayingVideoKeepsTheSessionAwake` |
 | | | An application that dies without taking its request back holds the display on no longer | `aRequestEndsWithItsApplication` |
 | Editors | VS Code 1.117 and LibreOffice Writer 26.8 with its GTK 3 interface | Each saves typed text from its File menu by key, and opens a file named in its dialog | `anEditorSavesFromItsMenuAndOpensFromADialog` |
@@ -168,8 +170,9 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
 - An X client reads what the window manager supports once, as it starts, so
   the X server admits none before all of it is published. GTK 3 offers no
   fullscreen otherwise.
-- An X window opens maximized or fullscreen when its client asked for that
-  before mapping it, as Firefox does on a small display.
+- A window opens maximized or fullscreen when its client asked for that
+  before mapping it, as Firefox does on a small display. On Wayland it
+  opened small in the corner first, and restoring put it under the menu bar.
 - An X window's gravity says whether the position its client chose is its
   frame's or its content's. Qt's dialogs opened a titlebar too low.
 - An X menu closes on a press the X server never sees, over the desktop or a
@@ -183,6 +186,8 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
   it. A switch reached none.
 - A pen's every event says where it is, also when it moves along one axis or
   only presses harder. One that did not looked like the pen leaving.
+- A client learns of a pen that comes near over the desktop, before it moves
+  over the client's window.
 - Someone answers `org.freedesktop.ScreenSaver` on the session bus. Firefox,
   and Chrome as an X client, ask nowhere else that Nucleus hears, so the
   session locked in the middle of a video.

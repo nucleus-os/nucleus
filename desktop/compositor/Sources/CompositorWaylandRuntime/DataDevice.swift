@@ -875,7 +875,7 @@ extension WlDataDevice: WlDataDeviceRequests {
     ) {
         let source = sourceRes?.owner(as: WlDataSource.self)
         // The seat's attention is on the client: it holds keyboard focus, or
-        // it quotes a button or touch the user gave it. A focused client's
+        // it quotes a button, touch or pen the user gave it. A focused client's
         // serial is not consulted: applications copy long after the key that
         // asked for it, and some quote a serial that names no input at all.
         guard
@@ -883,7 +883,7 @@ extension WlDataDevice: WlDataDeviceRequests {
                 || seat?.authorize(
                     serial: serial,
                     clientKey: clientKey,
-                    kinds: [.pointerButton, .touchDown],
+                    kinds: [.pointerButton, .touchDown, .penTip],
                     held: false) == true
         else { return }
         if let source, source.wasSelection {

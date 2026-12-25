@@ -426,9 +426,11 @@ final class RouterXwaylandDriver {
     /// client's request quotes the press it answers.
     func beginMoveResize(windowID: UInt64, edges: ResizeEdges) {
         guard windowManager.allowsWindowRequest(windowID, from: .xwayland),
-            !model.sessionLockGate.isActive(), server.seatFocus.buttonCount > 0,
+            !model.sessionLockGate.isActive(),
             let window = server.window(id: windowID), window.surfaceObjectId != 0,
-            server.seatFocus.pointerSurfaceID == UInt64(window.surfaceObjectId)
+            server.seatFocus.buttonCount > 0
+                && server.seatFocus.pointerSurfaceID == UInt64(window.surfaceObjectId)
+                || windowDriver.input?.contact(inWindow: windowID) != nil
         else { return }
         if edges.isEmpty {
             windowDriver.input?.beginInteractiveMove(windowID: windowID)

@@ -13,8 +13,40 @@ import WaylandTestSupport
 @Suite(.serialized)
 @MainActor
 struct XdgToplevelBoundsTests {
+    private let graph = WaylandTestGraph()
+
     @Test func aNewToplevelLearnsItsBoundsBeforeItsFirstConfigure() throws {
-        let graph = WaylandTestGraph()
+        // xdg_toplevel: configure is event 0, configure_bounds event 2.
+        let events = try toldAtFirst()
+        #expect(events.map(\.opcode) == [2, 0])
+        let bounds = try #require(events.first { $0.opcode == 2 })
+        let window = try #require(graph.server.windows.windows.first)
+        let insets = window.chromeInsets
+        #expect(Double(bounds.i32(0)) == 1600 - insets.left - insets.right)
+        #expect(Double(bounds.i32(4)) == 900 - insets.top - insets.bottom)
+    }
+
+    /// A toplevel that asks to open maximized or fullscreen is told so once,
+    /// in the answer to its first commit, and never opens at another size.
+    @Test(arguments: [false, true])
+    func aToplevelOpensInTheModeItAsksFor(fullscreen: Bool) throws {
+        let state: UInt32 = fullscreen ? 2 : 1
+        let configures = try toldAtFirst(asking: fullscreen ? .setFullscreen : .setMaximized)
+            .filter { $0.opcode == 0 }
+        #expect(configures.count == 1)
+        let configure = try #require(configures.last)
+        let window = try #require(graph.server.windows.windows.first)
+        let top = fullscreen ? 0 : window.chromeInsets.top
+        #expect(configure.i32(0) == 1600 && Double(configure.i32(4)) == 900 - top)
+        let states = (0..<Int(configure.u32(8) / 4)).map { configure.u32(12 + $0 * 4) }
+        #expect(states.contains(state))
+    }
+
+    /// What a new toplevel is told by its first commit, having made `request`
+    /// before it.
+    private func toldAtFirst(
+        asking asked: XdgToplevelRequestOpcode? = nil
+    ) throws -> [WireMessage] {
         let sink = InMemoryCommitSink()
         let runtime = try #require(
             graph.routerRuntime(author: WindowSceneAuthor(commitSinkFactory: { sink })))
@@ -48,17 +80,14 @@ struct XdgToplevelBoundsTests {
             $0.object(surfaceID)
         }  // get_xdg_surface
         request.message(object: xdgSurfaceID, opcode: 1) { $0.newId(toplevelID) }  // get_toplevel
+        if let asked {
+            request.request(object: toplevelID, opcode: asked) {
+                if asked == .setFullscreen { $0.object(0) }
+            }
+        }
         request.message(object: surfaceID, opcode: 6) { _ in }  // commit
         client.send(request)
         client.pump()
-
-        // xdg_toplevel: configure is event 0, configure_bounds event 2.
-        let events = client.drainEvents().filter { $0.objectId == toplevelID }
-        #expect(events.map(\.opcode) == [2, 0])
-        let bounds = try #require(events.first { $0.opcode == 2 })
-        let window = try #require(graph.server.windows.windows.first)
-        let insets = window.chromeInsets
-        #expect(Double(bounds.i32(0)) == 1600 - insets.left - insets.right)
-        #expect(Double(bounds.i32(4)) == 900 - insets.top - insets.bottom)
+        return client.drainEvents().filter { $0.objectId == toplevelID }
     }
 }

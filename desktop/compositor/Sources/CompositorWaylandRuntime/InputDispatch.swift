@@ -101,6 +101,9 @@ final class InputDispatch {
 
     package struct TouchGrab {
         var surfaceID: UInt64
+        /// Where the finger is on the desktop.
+        var x: Double
+        var y: Double
         var localOffsetX: Double
         var localOffsetY: Double
     }
@@ -112,6 +115,9 @@ final class InputDispatch {
     var touchOutput = ""
 
     // Chrome interaction state.
+    /// The finger or pen that holds the armed button or the grab; nil while
+    /// the pointer does, or nothing.
+    var contact: WindowContact?
     package var armedChromeButton: (windowID: UInt64, region: ChromeRegion)?
     package var lastTitlebarPress: (windowID: UInt64, timeMsec: UInt32)?
     package var chromeButtonVisual:

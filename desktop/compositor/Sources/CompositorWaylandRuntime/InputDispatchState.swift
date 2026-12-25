@@ -27,12 +27,15 @@ extension InputDispatch {
         if target != 0 { seatDelivery.pointerFrame(surfaceID: target) }
     }
 
-    /// Begin a compositor-driven interactive move/resize grab (the window-menu
-    /// Move/Resize verbs, reached from the overlay publication callback).
+    /// Begin a compositor-driven interactive move/resize grab a client asked for, or
+    /// the window menu's Move/Resize verbs, reached from the overlay publication
+    /// callback.
     func beginInteractiveMove(windowID: UInt64) {
+        takeContact(fromWindow: windowID)
         beginInteractiveMoveFromChrome(windowID: windowID)
     }
     func beginInteractiveResize(windowID: UInt64, edges: UInt32) {
+        takeContact(fromWindow: windowID)
         beginInteractiveResizeFromChrome(windowID: windowID, edges: edges)
     }
     func showWindowMenu(windowID: UInt64) {
@@ -65,6 +68,7 @@ extension InputDispatch {
                 surfaceID: target, depressed: 0, latched: 0, locked: 0, group: 0)
         }
         seatFocus.resetPointerButtons()
+        contact = nil
         windowManager.endInteractiveGrab()
     }
 

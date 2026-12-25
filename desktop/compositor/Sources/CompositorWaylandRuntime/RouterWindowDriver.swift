@@ -169,10 +169,12 @@ final class RouterWindowDriver {
         guard let windowID = ensureWindow(for: toplevel),
             let window = wm.server.window(id: windowID)
         else { return XdgToplevelConfigure() }
-        if initial {
+        if initial, !window.requestedMaximized, !window.requestedFullscreen {
             // First configure: 0×0 (the client self-sizes) carrying the rectangular
             // states, and the bounds a self-sized window fits its output's work area
             // within. The empty pending configure is queued in toplevelConfigureSent.
+            // A window its client asked to open maximized or fullscreen is
+            // configured to that at once, and never shows at another size.
             let bounds = wm.contentBounds(windowID: windowID)
             return XdgToplevelConfigure(
                 width: 0, height: 0, states: wireStates(rectangularStateMask(window)),
@@ -220,12 +222,7 @@ final class RouterWindowDriver {
         guard let entry = toplevelState[toplevel.id],
             let window = wm.server.window(id: entry.windowID)
         else { return }
-        if initial {
-            window.protocolState.queueConfigure(
-                WindowPendingConfigure(
-                    serial: serial.rawValue, rect: WindowRect(), activeMaximized: false,
-                    activeFullscreen: false, resizing: false, specialOutputID: nil))
-        } else if let plan = entry.pendingPlan {
+        if let plan = entry.pendingPlan {
             wm.recordConfigureSent(windowID: entry.windowID, serial: serial.rawValue, plan: plan)
             if window.mapped {
                 recordTransaction(
@@ -234,6 +231,11 @@ final class RouterWindowDriver {
                     interactive: plan.stateMask.contains(.resizing))
             }
             toplevelState[toplevel.id]?.pendingPlan = nil
+        } else if initial {
+            window.protocolState.queueConfigure(
+                WindowPendingConfigure(
+                    serial: serial.rawValue, rect: WindowRect(), activeMaximized: false,
+                    activeFullscreen: false, resizing: false, specialOutputID: nil))
         }
     }
 
@@ -302,6 +304,10 @@ final class RouterWindowDriver {
                 // The scene departed when the null buffer's commit imported;
                 // without a departure it tears down here.
                 window.mapped = false
+                // Mapped again, it opens as its client asks then.
+                window.requestedMaximized = false
+                window.requestedFullscreen = false
+                toplevelState[toplevel.id]?.pendingPlan = nil
                 model.transactions.cancel(window.id)
                 seatDriver.surfaceUnmapped(surfaceId: surfaceID)
                 feeder?.windowUnmapped(surfaceID: surfaceID)
@@ -425,9 +431,8 @@ final class RouterWindowDriver {
     }
 
     private func setMaximized(_ on: Bool, for toplevel: XdgToplevel) {
-        let wm = windowManager
-        guard let windowID = toplevelState[toplevel.id]?.windowID else { return }
-        _ = wm.requestMaximize(windowID: windowID, requested: on, from: .xdg)
+        guard let windowID = ensureWindow(for: toplevel) else { return }
+        _ = windowManager.requestMaximize(windowID: windowID, requested: on, from: .xdg)
     }
 
     private func setFullscreen(
@@ -436,7 +441,7 @@ final class RouterWindowDriver {
         outputID: UInt64?
     ) {
         let wm = windowManager
-        guard let windowID = toplevelState[toplevel.id]?.windowID else { return }
+        guard let windowID = ensureWindow(for: toplevel) else { return }
         if on {
             wm.requestFullscreen(windowID: windowID, target: outputID)
         } else {

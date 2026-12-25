@@ -8,9 +8,10 @@ import LinuxPrimitives
 @MainActor
 extension InputDispatch {
     package func processCursorMotion(_ event: WireEventRecord) {
-        // An active interactive move/resize grab owns motion until release.
+        // An active interactive move/resize grab owns motion until release. One
+        // that a finger or pen holds does not follow the pointer.
         if windowManager.interactiveGrabActive() {
-            updateInteractiveGrab()
+            if contact == nil { updateInteractiveGrab() }
             return
         }
         targetPointer(event, deliverMotion: true)
@@ -182,7 +183,9 @@ extension InputDispatch {
         // An active interactive grab consumes the button; the last release finishes it.
         if windowManager.interactiveGrabActive() {
             deliverPointerButton(event, button: button, down: down)
-            if !down && seatFocus.buttonCount == 0 { finishInteractiveGrab(timeMsec: timeMsec) }
+            if !down, seatFocus.buttonCount == 0, contact == nil {
+                finishInteractiveGrab(timeMsec: timeMsec)
+            }
             return
         }
 
@@ -214,14 +217,14 @@ extension InputDispatch {
 
         // A release with an armed control button fires/cancels its verb, then delivers
         // only to balance the button bookkeeping (focus is null over chrome).
-        if !down && armedChromeButton != nil {
+        if !down, armedChromeButton != nil, contact == nil {
             handleChromeButtonRelease()
             deliverPointerButton(event, button: button, down: down)
             return
         }
 
         if down {
-            if handleChromePress(button: button, timeMsec: timeMsec) {
+            if contact == nil, handleChromePress(button: button, timeMsec: timeMsec) {
                 deliverPointerButton(event, button: button, down: down)
                 return
             }

@@ -5,22 +5,22 @@ internal import CompositorWindowManager
 
 @MainActor
 extension InputDispatch {
-    package func chromeHitUnderCursor() -> (
+    func chromeHit(x: Double, y: Double) -> (
         windowID: UInt64, surfaceID: UInt64, region: ChromeRegion, edges: UInt32
     )? {
-        let hit = graph.hitTester.hitTest(sx: cursorX, sy: cursorY)
+        let hit = graph.hitTester.hitTest(sx: x, sy: y)
         let region = ChromeRegion(rawValue: hit.chromeRegion) ?? .content
         if region == .content || hit.windowId == 0 { return nil }
         let surfaceID = windowDriver?.rootSurface(forWindowId: hit.windowId) ?? 0
         return (hit.windowId, surfaceID, region, hit.chromeEdges)
     }
 
-    /// Route a press on server-drawn chrome: focus + raise, then begin a move
+    /// Route a press at the chrome point on server-drawn chrome: focus + raise, then begin a move
     /// (titlebar) / resize (edge) grab, arm a control button, double-click-maximize,
     /// or open the window menu (right-click titlebar). Returns true when the press
     /// was chrome and must not reach the client.
     package func handleChromePress(button: UInt32, timeMsec: UInt32) -> Bool {
-        guard let chrome = chromeHitUnderCursor() else { return false }
+        guard let chrome = chromeHit(x: chromePoint.x, y: chromePoint.y) else { return false }
         armedChromeButton = nil
         raiseWindow(chrome.windowID)
         if chrome.surfaceID != 0,
@@ -61,12 +61,12 @@ extension InputDispatch {
         return true
     }
 
-    /// On release of an armed control button, fire its verb iff the cursor is still
-    /// over the same button; a drifted release cancels.
+    /// On release of an armed control button, fire its verb iff the chrome point is
+    /// still over the same button; a drifted release cancels.
     package func handleChromeButtonRelease() {
         guard let armed = armedChromeButton else { return }
         armedChromeButton = nil
-        let chrome = chromeHitUnderCursor()
+        let chrome = chromeHit(x: chromePoint.x, y: chromePoint.y)
         if let chrome, chrome.windowID == armed.windowID, chrome.region == armed.region {
             switch armed.region {
             case .closeButton:
@@ -130,13 +130,15 @@ extension InputDispatch {
         chromeButtonVisual = (targetID, targetRoot, hovered, pressed)
     }
 
-    /// Open the per-window menu at the cursor (right-click titlebar / menu keybind).
+    /// Open the per-window menu at the finger or pen that presses the window, else
+    /// at the cursor (right-click titlebar / menu keybind).
     package func showWindowMenuForWindow(_ windowID: UInt64) {
         guard windowID != 0 else { return }
+        let point = contact(inWindow: windowID).map { ($0.x, $0.y) } ?? (cursorX, cursorY)
         server.policy?.showWindowMenu(
             windowID: windowID,
-            x: cursorX,
-            y: cursorY,
+            x: point.0,
+            y: point.1,
             capabilities: server.windowCapabilities(id: windowID))
     }
 
@@ -207,8 +209,11 @@ extension InputDispatch {
         // Drag start un-tiles so the client redraws full decorations.
         if hadTile { wd.configureInteractive(windowId: windowID, resizing: false) }
         windowManager.seedInteractiveStartContext(
-            windowID: windowID, cursorX: cursorX, cursorY: cursorY, startRect: startRect(from: r))
+            windowID: windowID, cursorX: chromePoint.x, cursorY: chromePoint.y,
+            startRect: startRect(from: r))
         windowManager.beginInteractiveMove(windowID: windowID, serial: 0)
+        // The pointer keeps its place and its image while a finger or pen drags.
+        guard contact == nil else { return }
         clearPointerFocusSurface()
         applyNamedCursor("grabbing")
     }
@@ -224,17 +229,18 @@ extension InputDispatch {
         re.top = edges & 4 != 0
         re.bottom = edges & 8 != 0
         windowManager.seedInteractiveStartContext(
-            windowID: windowID, cursorX: cursorX, cursorY: cursorY, startRect: startRect(from: r))
+            windowID: windowID, cursorX: chromePoint.x, cursorY: chromePoint.y,
+            startRect: startRect(from: r))
         windowManager.beginInteractiveResize(windowID: windowID, serial: 0, edges: re)
         wd.configureInteractive(windowId: windowID, resizing: true)
-        clearPointerFocusSurface()
+        if contact == nil { clearPointerFocusSurface() }
     }
 
     package func updateInteractiveGrab() {
         guard
             let update = windowManager.updateInteractiveGrab(
-                cursorX: cursorX,
-                cursorY: cursorY)
+                cursorX: chromePoint.x,
+                cursorY: chromePoint.y)
         else { return }
         let windowID = update.windowId
         let previousRect =
@@ -247,7 +253,7 @@ extension InputDispatch {
             windowDriver?.configureInteractive(
                 windowId: windowID, resizing: true, targetRect: update.rect)
         } else {
-            // A move is compositor-owned: the frame follows the pointer at once.
+            // A move is compositor-owned: the frame follows the chrome point at once.
             windowDriver?.previewInteractiveRect(
                 windowId: windowID, x: update.rect.x, y: update.rect.y,
                 w: update.rect.width, h: update.rect.height)
@@ -260,7 +266,7 @@ extension InputDispatch {
 
     package func finishInteractiveGrab(timeMsec: UInt32) {
         let finalResize = windowManager.updateInteractiveGrab(
-            cursorX: cursorX, cursorY: cursorY)
+            cursorX: chromePoint.x, cursorY: chromePoint.y)
         windowManager.endInteractiveGrab()
         if let finalResize, finalResize.needsResizeConfigure {
             // Clear xdg_toplevel.state.resizing and carry the final requested
@@ -270,6 +276,7 @@ extension InputDispatch {
                 resizing: false,
                 targetRect: finalResize.rect)
         }
+        guard contact == nil else { return }
         // Re-run targeting at the current cursor so focus/cursor settle post-grab.
         var motion = WireEventRecord()
         motion.kind = .mouseMoved

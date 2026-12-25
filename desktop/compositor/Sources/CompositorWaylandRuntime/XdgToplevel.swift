@@ -59,7 +59,10 @@ import WaylandServerDispatch
 
     private func request(_ r: XdgToplevelRequest, replan: Bool) {
         shell?.delegate?.toplevelDidRequest(self, r)
-        if replan { xdgSurface?.configureToplevel(initial: false) }
+        // What is asked before the first commit, that commit's configure answers.
+        if replan, xdgSurface?.hasSentInitialConfigure == true {
+            xdgSurface?.configureToplevel(initial: false)
+        }
     }
 
     func applyProtocolParent(_ parent: XdgToplevel?) {
