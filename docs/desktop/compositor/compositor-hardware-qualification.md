@@ -240,10 +240,15 @@ leaving. The [control activity captures](../../graphics/native-render-qualificat
 show that both the compositor and background clients can keep
 [NVKMS semaphore control](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/interface/nvkms-api.h#L4312-L4397)
 active. Preserve shared counts and GPU-side requests even when a trace
-contains only count refreshes. Establish a separate KMS-only baseline
-without graphics clients, verify empty callback lists and measure
-interrupt activity before claiming autonomous counting. Compare with
-the subscribed desktop under automatic clocks.
+contains only count refreshes. Use the [console-only idle control](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/357ab1d/nucleus#console-only-idle-control)
+without graphics clients. Verify empty callback lists at shutoff and
+compare the GPU interrupt deltas before the first notification, during
+callback service and after shutoff. Keep the actual console mode with
+the result. The desktop preflight on December 25 2026 delivered the
+requested sequence on the RTX 4090 at fixed 4K 120 Hz and observed 31
+DRM callbacks and 155 count updates. This checks the recording path
+only. The isolated measurement remains open. Compare with the subscribed
+desktop under automatic clocks.
 
 Compare intervals spanning callback expiry with no intervening queries,
 tracing that holds a vblank reference or synthetic commits. Use an
