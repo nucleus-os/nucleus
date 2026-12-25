@@ -79,7 +79,8 @@ existing one. A user cannot remove an application's own protection.
 Add a first-run flow that chooses a wallpaper, appearance mode and palette,
 and an export of the configuration with credentials kept, blanked or
 omitted, with a support report of versions, diagnostics and redacted
-configuration.
+configuration. Ask here whether to send
+[performance summaries](../desktop-reporting-plan.md#phase-3--performance-summaries).
 
 Gate: the first-run flow writes a valid configuration and never runs twice;
 an export with credentials omitted contains none.

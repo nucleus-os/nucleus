@@ -212,7 +212,7 @@ Nucleus does not plan these. Each states what would reopen it.
 | Backends for Hyprland, niri, Sway, Mango, KDE, labwc and dwl | The shell speaks standard Wayland protocols and the Nucleus control protocol. | `nucleus-shell` becomes a supported shell on another compositor. |
 | TOML files merged from several directories, includes and profiles | One JSON document owned by the [configuration service](../compositor/compositor-configuration-system.md). | The configuration system changes its document model. |
 | wpa_supplicant and iwd network backends | NetworkManager is required for network control. | A supported distribution ships without it. |
-| IP geolocation, external-IP lookup, telemetry and catalogs served from Noctalia's API | Location comes from GeoClue or a stated position. The shell sends no telemetry. | Never for telemetry; a location source needs a privacy review. |
+| IP geolocation, external-IP lookup, telemetry and catalogs served from Noctalia's API | Location comes from GeoClue or a stated position. The shell sends no telemetry. Reports the user agrees to send belong to the separate [reporter](../desktop-reporting-plan.md). | Never for telemetry in the shell; a location source needs a privacy review. |
 | Night light and color temperature through `wlr-gamma-control` | The compositor owns night light. | Not reopened. |
 | Google Calendar through Noctalia's OAuth relay | Not planned until Nucleus registers its own OAuth client. | The client exists. |
 | Trusted in-process Luau plugins without a permission model | Extensions run outside the shell's trusted process; the runtime is chosen in the [extensions plan](shell-extensions-plan.md). | Decided there. |
