@@ -844,6 +844,32 @@ dispatch `reproduce.yml` with `trial=windows-frontend`.
 | Linux | NucleusUI SDK and release with their imports | All 122 outputs agree with each other and the trusted products. Every lowered command equals the driver's job |
 | Linux to Windows | NucleusUI SDK with its imports | All outputs of the Swift tasks agree. The objects of ObjectLivenessC and SecureMemoryC carry the time of their compile, so they differ between any two builds |
 
+The Linux baseline builds both NucleusUI variants side by side, with
+their imports, six times per side in alternating order. Noise is the
+median absolute paired difference of six pairs with the driver on both
+sides. Savings are the driver's figure less the frontends', with their
+95% sign interval. The Ubuntu workstation ran a desktop session and
+light background work throughout.
+
+| NucleusUI compile | Driver | Frontends | Noise | Median saving | Interval |
+| --- | --- | --- | --- | --- | --- |
+| Release, wall (s) | 48.93 | 46.99 | 0.10 | 2.20 | 1.03 to 2.74 |
+| Release, CPU (s) | 48.92 | 49.24 | 0.10 | -0.04 | -1.26 to 0.48 |
+| SDK, wall (s) | 47.74 | 47.58 | 0.09 | 0.52 | -0.77 to 1.15 |
+| SDK, CPU (s) | 47.73 | 48.05 | 0.09 | 0.06 | -1.24 to 0.65 |
+
+Each variant's largest process peaked at 846 to 850 MiB on either side.
+Release finishes sooner because its actions overlap. The SDK gain is
+not established, and neither variant uses less processor time. These
+trials cover complete compiles alone, so they say nothing about edits,
+caches or contention, and nothing about Windows.
+
+A direct frontend may replace the driver for a target when every output
+matches, every command equals the driver's job on that host, and no
+median wall, CPU or peak figure regresses past its noise with the
+interval excluding zero. Claim a speedup only under the savings rule
+below. The [hosted limits](#hosted-job-selection) still apply.
+
 A command's recorded usage covers everything it ran. On Linux the
 supervisor adopts and reaps the processes a root leaves, and on Windows
 it reads the job object's account. Records made before 2026-12-25 hold

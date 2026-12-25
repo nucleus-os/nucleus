@@ -5,8 +5,10 @@ Status: active. Phase 1 has a Windows failure trace and a
 passing on native Windows and Linux and from Linux to Windows. NucleusUI
 and its imports compile to the same outputs through direct frontends on
 Linux, where they also match the trusted products, and from Linux to
-Windows. The same comparison on native Windows and the matched workload
-baselines remain open. Production builds still invoke the driver.
+Windows. A Linux baseline of complete compiles is recorded with its
+noise and the adoption thresholds. The same comparison on native Windows
+and the baselines of edits, warm builds and contention remain open.
+Production builds still invoke the driver.
 
 ## Invariant
 
