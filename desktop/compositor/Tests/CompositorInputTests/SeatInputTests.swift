@@ -248,7 +248,7 @@ private final class RecordingRouting: InputRouting {
     func publishKeymap() {}
     func updateKeyboardRepeat(_ keyboard: KeyboardConfig) {}
     func currentSnapshot() -> InputStreamSnapshot { InputStreamSnapshot() }
-    func touchSpace() -> TouchCoordinateSpace? { nil }
+    func touchSpace(output: String?) -> TouchCoordinateSpace? { nil }
     func tabletCoordinateSpace() -> TabletCoordinateSpace? { nil }
     func dispatch(_ gesture: NormalizedGestureEvent) {}
     func dispatchHID(_ record: WireEventRecord) -> Bool {

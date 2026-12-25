@@ -51,8 +51,8 @@ extension SessionTests {
         }
 
         private func scroll(rows: Rows, load: Load) async throws {
-            try await TestSession.run(configuration: Self.config, touchpad: true) { session in
-                let touchpad = try #require(session.touchpad)
+            try await TestSession.run(configuration: Self.config, surface: .touchpad) { session in
+                let touchpad = try #require(session.surface)
                 let application = URL(fileURLWithPath: CommandLine.arguments[0])
                     .deletingLastPathComponent().appendingPathComponent("LinuxHostFixtureApp").path
                 if load == .besideAnimation {
@@ -167,8 +167,8 @@ extension SessionTests {
         /// fingers down and back up, flies past the top and comes to rest
         /// there, all before the application runs again.
         @Test func fingersScrollAStoppedApplication() async throws {
-            try await TestSession.run(configuration: Self.config, touchpad: true) { session in
-                let touchpad = try #require(session.touchpad)
+            try await TestSession.run(configuration: Self.config, surface: .touchpad) { session in
+                let touchpad = try #require(session.surface)
                 let resume = FileManager.default.temporaryDirectory
                     .appendingPathComponent("nucleus-resume-\(UUID().uuidString)")
                 defer { try? FileManager.default.removeItem(at: resume) }

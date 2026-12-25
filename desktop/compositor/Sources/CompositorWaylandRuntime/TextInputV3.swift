@@ -1,3 +1,4 @@
+internal import CompositorInput
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
@@ -89,6 +90,10 @@ struct TextInputServerEventBatch: Sendable {
     private var inputMethods = WeakObjectList<InputMethodV2>()
     /// Places the input method's candidates and has them drawn.
     weak var popupDelegate: (any InputPopupDelegate)?
+    /// Joins accents with their letters where no input method does.
+    private let composer = KeyComposer()
+    /// The text input the composer's sequence is typed in.
+    private weak var composingInput: TextInputV3?
     /// What the enabled text input last said of its text.
     private var snapshot: TextInputServerSnapshot?
 
@@ -161,6 +166,49 @@ struct TextInputServerEventBatch: Sendable {
         else { return false }
         input.send(batch)
         return true
+    }
+
+    /// Give a key to the accent or Compose sequence being typed, unless an
+    /// input method takes the seat's keys and composes them itself. A client
+    /// whose text field is enabled composes nothing: GTK drops accent keys.
+    /// `isShortcut` says a key types no text. Returns whether the key went into
+    /// the text, so the client gets none.
+    func composeKey(keycode: UInt32, keysym: UInt32, pressed: Bool, isShortcut: Bool) -> Bool {
+        guard let composer else { return false }
+        guard pressed else { return composer.release(keycode: keycode) }
+        guard keyboardGrab == nil, let input = enabledInput, input.focusedSurface === focusedSurface
+        else {
+            composer.reset()
+            return false
+        }
+        if composingInput !== input {
+            composer.reset()
+            composingInput = input
+        }
+        let shown = composer.shown
+        if isShortcut {
+            composer.reset()
+            if !shown.isEmpty { send(TextInputServerEventBatch()) }
+            return false
+        }
+        let outcome = composer.press(keycode: keycode, keysym: keysym)
+        if !outcome.commit.isEmpty || outcome.preedit != shown {
+            let end = Int32(outcome.preedit.utf8.count)
+            send(
+                TextInputServerEventBatch(
+                    preedit: outcome.preedit.isEmpty ? nil : (outcome.preedit, end, end),
+                    commit: outcome.commit.isEmpty ? nil : outcome.commit))
+        }
+        return outcome.taken
+    }
+
+    /// The keys held are let go unheard, as when the session leaves the seat.
+    func resetComposedKeys() { composer?.resetKeys() }
+
+    /// The text of `input` changed otherwise than by what is typed, as when a
+    /// click moves its insertion point, which ends what was being composed.
+    fileprivate func textChanged(in input: TextInputV3) {
+        if composingInput === input { composer?.reset() }
     }
 
     fileprivate func register(_ input: TextInputV3) {
@@ -399,6 +447,11 @@ private final class TextInputV3: ZwpTextInputV3Requests,
             return
         }
 
+        if pending.enableCommand != nil
+            || pending.changeCause == ZwpTextInputV3ChangeCause.other.rawValue
+        {
+            manager?.textChanged(in: self)
+        }
         if let enableCommand = pending.enableCommand {
             resetCurrentState()
             if enableCommand, manager?.enable(self) == true {

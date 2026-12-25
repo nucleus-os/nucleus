@@ -53,6 +53,7 @@ extension InputDispatch {
         xkb.updateMask(depressed: 0, latched: 0, locked: 0, group: 0)
         xkb.resetPressedKeys()
         clientPolicy.reset()
+        graph.textInputSeat.resetComposedKeys()
         server.events.resetInputState()
         streamFlags = 0
         leftButtonDown = false
@@ -74,6 +75,7 @@ extension InputDispatch {
         server.policy?.cancelActiveGesture()
         clearPointerFocus()
         touchGrabs.removeAll(keepingCapacity: true)
+        touchedSurfaces.removeAll(keepingCapacity: true)
         armedChromeButton = nil
         lastTitlebarPress = nil
         chromeButtonVisual = nil

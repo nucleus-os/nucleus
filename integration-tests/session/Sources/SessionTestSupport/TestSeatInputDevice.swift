@@ -82,19 +82,60 @@ import Glibc
             keys: [Code.buttonLeft, Code.buttonRight, Code.buttonMiddle], relative: true, vt: vt)
     }
 
-    /// A clickpad 100 by 70 mm that follows two fingers, which libinput
-    /// reads as a touchpad. ``scroll(millimeters:over:)`` drags them.
-    /// With `vt`, the touchpad is on the machine's own seat for the session
-    /// on that VT, as for `keyboard(keys:onVT:)`.
-    package static func touchpad(onVT vt: Int? = nil) -> TestSeatInputDevice? {
-        TestSeatInputDevice(
-            name: (vt == nil ? namePrefix : ownSeatNamePrefix) + "touchpad", product: 3,
-            keys: [
-                Code.buttonLeft, Touch.toolFinger, Touch.touch, Touch.toolDoubleTap,
-            ], relative: false, axes: Touch.axes, vt: vt)
+    /// What senses a finger or a pen, 100 by 70 mm.
+    package enum Surface: UInt16 {
+        /// A clickpad that follows two fingers.
+        /// ``scroll(millimeters:over:)`` drags them.
+        case touchpad = 3
+        /// A touchscreen that follows two fingers, which a session maps onto
+        /// a display. ``contact(_:)`` rests them on it.
+        case touchscreen
+        /// A pen display, whose pen has a tip that feels pressure.
+        /// ``pen(at:pressure:)`` holds the pen over it.
+        case pen
     }
 
-    /// The touchpad's evdev codes and geometry.
+    /// A device libinput reads as `surface`. With `vt`, it is on the
+    /// machine's own seat for the session on that VT, as for
+    /// `keyboard(keys:onVT:)`.
+    package static func surface(_ surface: Surface, onVT vt: Int? = nil) -> TestSeatInputDevice? {
+        let (keys, axes, properties): ([UInt16], [Axis], [Property]) =
+            switch surface {
+            case .touchpad:
+                (
+                    [Code.buttonLeft, Touch.toolFinger, Touch.touch, Touch.toolDoubleTap],
+                    Touch.axes, [.pointer, .buttonpad]
+                )
+            case .touchscreen: ([Touch.touch], Touch.axes, [.direct])
+            case .pen: ([Pen.tool, Touch.touch, Pen.button], Pen.axes, [.direct])
+            }
+        return TestSeatInputDevice(
+            name: (vt == nil ? namePrefix : ownSeatNamePrefix) + "\(surface)",
+            product: surface.rawValue, keys: keys, relative: false, axes: axes,
+            properties: properties, vt: vt)
+    }
+
+    /// The pen's evdev codes and axes.
+    private enum Pen {
+        static let tool: UInt16 = 0x140  // BTN_TOOL_PEN
+        static let button: UInt16 = 0x14b  // BTN_STYLUS
+        static let pressure: UInt16 = 0x18  // ABS_PRESSURE
+        static let maximumPressure: Int32 = 4096
+        static let axes = [
+            Axis(code: Touch.x, maximum: Touch.width, resolution: Touch.unitsPerMillimeter),
+            Axis(code: Touch.y, maximum: Touch.height, resolution: Touch.unitsPerMillimeter),
+            Axis(code: pressure, maximum: maximumPressure, resolution: 0),
+        ]
+    }
+
+    /// What the kernel says a device with absolute axes is.
+    private enum Property: Int32 {
+        case pointer = 0  // INPUT_PROP_POINTER
+        case direct = 1  // INPUT_PROP_DIRECT
+        case buttonpad = 2  // INPUT_PROP_BUTTONPAD
+    }
+
+    /// The evdev codes and geometry of what fingers touch.
     private enum Touch {
         static let toolFinger: UInt16 = 0x145  // BTN_TOOL_FINGER
         static let touch: UInt16 = 0x14a  // BTN_TOUCH
@@ -133,7 +174,8 @@ import Glibc
     package private(set) var refused = false
 
     private init?(
-        name: String, product: UInt16, keys: [UInt16], relative: Bool, axes: [Axis] = [], vt: Int?
+        name: String, product: UInt16, keys: [UInt16], relative: Bool, axes: [Axis] = [],
+        properties: [Property] = [], vt: Int?
     ) {
         let descriptor = unsafe open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
@@ -163,10 +205,9 @@ import Glibc
             created =
                 created
                 && ioctl(descriptor, Self.setEventBit, Int32(Self.eventAbsolute)) == 0
-                // INPUT_PROP_POINTER and INPUT_PROP_BUTTONPAD: a touchpad
-                // that is one button, not a touchscreen.
-                && ioctl(descriptor, Self.setPropertyBit, Int32(0)) == 0
-                && ioctl(descriptor, Self.setPropertyBit, Int32(2)) == 0
+                && properties.allSatisfy {
+                    ioctl(descriptor, Self.setPropertyBit, $0.rawValue) == 0
+                }
         }
         for axis in axes {
             // struct uinput_abs_setup: __u16 code, then struct input_absinfo
@@ -321,35 +362,92 @@ import Glibc
     /// Lift the fingers.
     package func lift() {
         fingers = nil
-        for finger in 0..<Int32(2) {
-            emit(type: Self.eventAbsolute, code: Touch.slot, value: finger)
-            emit(type: Self.eventAbsolute, code: Touch.trackingID, value: -1)
-        }
-        emit(type: Self.eventKey, code: Touch.touch, value: 0)
-        emit(type: Self.eventKey, code: Touch.toolDoubleTap, value: 0)
-        emit(type: Self.eventSync, code: 0, value: 0)
+        contact([])
     }
 
     private func report(fingersAt y: Int32) {
-        precondition((0...Touch.height).contains(y), "the fingers leave the touchpad")
-        let isFirst = fingers == nil
         fingers = y
-        for finger in 0..<Int32(2) {
-            emit(type: Self.eventAbsolute, code: Touch.slot, value: finger)
-            if isFirst {
-                emit(type: Self.eventAbsolute, code: Touch.trackingID, value: finger + 1)
+        let height = Double(y) / Double(Touch.height)
+        contact([SIMD2(0.4, height), SIMD2(0.6, height)])
+    }
+
+    /// How many fingers rest on the touchpad or touchscreen, in slots from
+    /// zero.
+    private var contacts = 0
+
+    /// Rest up to two fingers at `points`, each a fraction of the width and
+    /// height, and lift the others.
+    package func contact(_ points: [SIMD2<Double>]) {
+        precondition(
+            points.count <= 2
+                && points.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) },
+            "the fingers leave the device")
+        let places = points.map {
+            (
+                x: Int32(($0.x * Double(Touch.width)).rounded()),
+                y: Int32(($0.y * Double(Touch.height)).rounded())
+            )
+        }
+        for (finger, place) in places.enumerated() {
+            emit(type: Self.eventAbsolute, code: Touch.slot, value: Int32(finger))
+            if finger >= contacts {
+                emit(type: Self.eventAbsolute, code: Touch.trackingID, value: Int32(finger) + 1)
             }
+            emit(type: Self.eventAbsolute, code: Touch.slotX, value: place.x)
+            emit(type: Self.eventAbsolute, code: Touch.slotY, value: place.y)
+        }
+        for finger in places.count..<max(places.count, contacts) {
+            emit(type: Self.eventAbsolute, code: Touch.slot, value: Int32(finger))
+            emit(type: Self.eventAbsolute, code: Touch.trackingID, value: -1)
+        }
+        if let place = places.first {
+            emit(type: Self.eventAbsolute, code: Touch.x, value: place.x)
+            emit(type: Self.eventAbsolute, code: Touch.y, value: place.y)
+        }
+        // The kernel drops a key a device does not have, so a touchscreen
+        // reports only the touch.
+        emit(type: Self.eventKey, code: Touch.touch, value: places.isEmpty ? 0 : 1)
+        emit(type: Self.eventKey, code: Touch.toolFinger, value: places.count == 1 ? 1 : 0)
+        emit(type: Self.eventKey, code: Touch.toolDoubleTap, value: places.count == 2 ? 1 : 0)
+        emit(type: Self.eventSync, code: 0, value: 0)
+        contacts = places.count
+    }
+
+    /// Move two fingers across the middle of the touchpad or touchscreen, the
+    /// distance between them going from one fraction of the width to another,
+    /// then lift them.
+    nonisolated(nonsending) package func pinch(
+        from start: Double, to end: Double, over duration: Duration
+    ) async throws {
+        let interval = Duration.milliseconds(8)
+        let steps = max(1, Int((duration / interval).rounded()))
+        let began = ContinuousClock.now
+        for step in 0...steps {
+            try await Task.sleep(until: began + interval * step, clock: .continuous)
+            let half = (start + (end - start) * Double(step) / Double(steps)) / 2
+            contact([SIMD2(0.5 - half, 0.5), SIMD2(0.5 + half, 0.5)])
+        }
+        lift()
+    }
+
+    /// Hold the pen over the point `place`, a fraction of the width and
+    /// height, its tip pressed by a fraction of what it can feel, or not
+    /// touching with none. Without a place, take the pen away.
+    package func pen(at place: SIMD2<Double>?, pressure: Double = 0) {
+        if let place {
             emit(
-                type: Self.eventAbsolute, code: Touch.slotX,
-                value: Touch.width / 2 + (finger * 2 - 1) * 10 * Touch.unitsPerMillimeter)
-            emit(type: Self.eventAbsolute, code: Touch.slotY, value: y)
+                type: Self.eventAbsolute, code: Touch.x,
+                value: Int32((place.x * Double(Touch.width)).rounded()))
+            emit(
+                type: Self.eventAbsolute, code: Touch.y,
+                value: Int32((place.y * Double(Touch.height)).rounded()))
         }
-        emit(type: Self.eventAbsolute, code: Touch.x, value: Touch.width / 2)
-        emit(type: Self.eventAbsolute, code: Touch.y, value: y)
-        if isFirst {
-            emit(type: Self.eventKey, code: Touch.touch, value: 1)
-            emit(type: Self.eventKey, code: Touch.toolDoubleTap, value: 1)
-        }
+        let pressed = place == nil ? 0 : pressure
+        emit(
+            type: Self.eventAbsolute, code: Pen.pressure,
+            value: Int32((pressed * Double(Pen.maximumPressure)).rounded()))
+        emit(type: Self.eventKey, code: Pen.tool, value: place == nil ? 0 : 1)
+        emit(type: Self.eventKey, code: Touch.touch, value: pressed > 0 ? 1 : 0)
         emit(type: Self.eventSync, code: 0, value: 0)
     }
 

@@ -60,6 +60,19 @@ through a virtual keyboard:
 - Only a client that is the input method, or the shell's private connection, may have a
   virtual keyboard.
 
+Where no input method takes the keys, the compositor joins accents and Compose sequences
+itself, by the locale's rules, as macOS does for every application:
+
+- The accent shows in the text field until the next key, and the client hears neither key.
+  A client with a text field leaves this to the compositor, and GTK drops accent keys.
+- An accent that fits no letter stands before the key that followed it. Backspace and
+  Escape take it back, and a click that moves the insertion point ends it.
+- A client without a text field typed in, and every X client, gets the keys and composes.
+
+A touch or a pen's tip brings the window under it forward with the keyboard, as a click
+does. A touchscreen covers the display the configuration names in `touch.map_to_output`,
+or else the one its device names, or else the first.
+
 An application can lock the pointer in place or confine it to an area, as a game does:
 
 - One constraint is active: that of the surface with the pointer, in the window with the

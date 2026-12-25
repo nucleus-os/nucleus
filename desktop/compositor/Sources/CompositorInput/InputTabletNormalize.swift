@@ -635,23 +635,21 @@ enum InputTabletNormalize {
     @unsafe private static func axes(_ event: OpaquePointer) -> TabletAxes {
         var result = TabletAxes()
         // The transform is linear in the extent it maps to, so a unit extent
-        // gives the fraction any layout's extent scales.
-        if unsafe libinput_event_tablet_tool_x_has_changed(event) != 0 {
-            result.x = unsafe libinput_event_tablet_tool_get_x_transformed(event, 1)
-        }
-        if unsafe libinput_event_tablet_tool_y_has_changed(event) != 0 {
-            result.y = unsafe libinput_event_tablet_tool_get_y_transformed(event, 1)
-        }
+        // gives the fraction any layout's extent scales. A pen is somewhere
+        // whichever axis moved: it can go straight along one, or press harder.
+        result.x = unsafe libinput_event_tablet_tool_get_x_transformed(event, 1)
+        result.y = unsafe libinput_event_tablet_tool_get_y_transformed(event, 1)
         if unsafe libinput_event_tablet_tool_pressure_has_changed(event) != 0 {
             result.pressure = unsafe libinput_event_tablet_tool_get_pressure(event)
         }
         if unsafe libinput_event_tablet_tool_distance_has_changed(event) != 0 {
             result.distance = unsafe libinput_event_tablet_tool_get_distance(event)
         }
-        if unsafe libinput_event_tablet_tool_tilt_x_has_changed(event) != 0 {
+        // Clients hear of both at once.
+        if unsafe libinput_event_tablet_tool_tilt_x_has_changed(event) != 0
+            || libinput_event_tablet_tool_tilt_y_has_changed(event) != 0
+        {
             result.tiltX = unsafe libinput_event_tablet_tool_get_tilt_x(event)
-        }
-        if unsafe libinput_event_tablet_tool_tilt_y_has_changed(event) != 0 {
             result.tiltY = unsafe libinput_event_tablet_tool_get_tilt_y(event)
         }
         if unsafe libinput_event_tablet_tool_rotation_has_changed(event) != 0 {

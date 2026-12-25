@@ -286,7 +286,8 @@ private func withOptionalCString<R>(
             depressed: xkb_state_serialize_mods(state, XKB_STATE_MODS_DEPRESSED),
             latched: xkb_state_serialize_mods(state, XKB_STATE_MODS_LATCHED),
             locked: xkb_state_serialize_mods(state, XKB_STATE_MODS_LOCKED),
-            group: xkb_state_serialize_layout(state, XKB_STATE_LAYOUT_DEPRESSED))
+            // The layout in use: one a key switched to is locked, not held.
+            group: xkb_state_serialize_layout(state, XKB_STATE_LAYOUT_EFFECTIVE))
     }
 
     package struct ModifierMasks {

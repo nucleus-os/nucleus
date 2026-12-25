@@ -86,8 +86,8 @@ package final class TestSession {
     /// The session's keyboard and pointer.
     package private(set) var keyboard: TestSeatInputDevice
     package private(set) var pointer: TestSeatInputDevice
-    /// The session's touchpad, when the test asked for one.
-    package let touchpad: TestSeatInputDevice?
+    /// The session's touchpad, touchscreen or pen, when the test asked for one.
+    package let surface: TestSeatInputDevice?
     /// The session's control socket.
     package let client: ControlClient
     /// The vkms devices' primary nodes, which a KMS-tier session displays on,
@@ -167,8 +167,8 @@ package final class TestSession {
     /// - Parameter deviceLoss: whether the session's programs load the
     ///   device-loss layer, through which ``losingRenderDevice(_:)`` loses
     ///   the compositor's render device. KMS tier only.
-    /// - Parameter touchpad: whether the session has a touchpad beside its
-    ///   keyboard and pointer.
+    /// - Parameter surface: a touchpad, touchscreen or pen the session has
+    ///   beside its keyboard and pointer.
     /// - Parameter unplugged: the connectors, counted as ``connectorNames``
     ///   lists them, that are already unplugged when the session starts;
     ///   ``plug(connector:)`` connects one. KMS tier only.
@@ -180,13 +180,13 @@ package final class TestSession {
         shell: String? = nil,
         deviceLoss: Bool = false,
         unplugged: Set<Int> = [],
-        touchpad: Bool = false,
+        surface: TestSeatInputDevice.Surface? = nil,
         _ body: (TestSession) async throws -> Result
     ) async throws -> Result {
         let session = try await TestSession(
             devices: [connectors] + (secondDeviceConnectors.map { [$0] } ?? []),
             configuration: configuration, wallpaper: wallpaper, shell: shell,
-            deviceLoss: deviceLoss, unplugged: unplugged, touchpad: touchpad)
+            deviceLoss: deviceLoss, unplugged: unplugged, surface: surface)
         let result: Result
         do {
             result = try await body(session)
@@ -208,7 +208,7 @@ package final class TestSession {
 
     private init(
         devices: [Int], configuration: String?, wallpaper pattern: TestWallpaper, shell: String?,
-        deviceLoss: Bool, unplugged: Set<Int>, touchpad wantsTouchpad: Bool
+        deviceLoss: Bool, unplugged: Set<Int>, surface wanted: TestSeatInputDevice.Surface?
     ) async throws {
         guard devices.allSatisfy({ (1...4).contains($0) }) else {
             throw TestSessionFailure("a vkms device has 1 to 4 connectors, not \(devices)")
@@ -303,8 +303,8 @@ package final class TestSession {
             }
             guard let keyboard = TestSeatInputDevice.keyboard(),
                 let pointer = TestSeatInputDevice.pointer(),
-                case let touchpad = wantsTouchpad ? TestSeatInputDevice.touchpad() : nil,
-                !wantsTouchpad || touchpad != nil
+                case let surface = wanted.flatMap({ TestSeatInputDevice.surface($0) }),
+                wanted == nil || surface != nil
             else {
                 for connectors in devices {
                     try? await Self.stopVirtualDisplay(connectors: connectors)
@@ -314,7 +314,7 @@ package final class TestSession {
             self.displayNodes = displayNodes
             self.keyboard = keyboard
             self.pointer = pointer
-            self.touchpad = touchpad
+            self.surface = surface
             // vkms renders nothing: the lane's GPU renders for each device.
             for node in displayNodes { arguments += ["--display-device", node] }
             arguments += ["--render-device", renderNode, "--seat", Self.seat]
@@ -340,16 +340,17 @@ package final class TestSession {
             guard
                 let keyboard = TestSeatInputDevice.keyboard(onVT: own.vt),
                 let pointer = TestSeatInputDevice.pointer(onVT: own.vt),
-                case let touchpad = wantsTouchpad
-                    ? TestSeatInputDevice.touchpad(onVT: own.vt) : nil,
-                !wantsTouchpad || touchpad != nil
+                case let surface = wanted.flatMap({
+                    TestSeatInputDevice.surface($0, onVT: own.vt)
+                }),
+                wanted == nil || surface != nil
             else {
                 _ = await own.stop()
                 throw TestSessionFailure("uinput did not make the session's input devices")
             }
             self.keyboard = keyboard
             self.pointer = pointer
-            self.touchpad = touchpad
+            self.surface = surface
             supervisor = .unit(own)
         }
         do {
@@ -487,7 +488,7 @@ package final class TestSession {
     /// Wait until the compositor added the session's keyboard and pointer,
     /// which it hears of from udev in the seat tier.
     private func awaitInputDevices() async throws {
-        let devices = [keyboard, pointer] + [touchpad].compactMap { $0 }
+        let devices = [keyboard, pointer] + [surface].compactMap { $0 }
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
             let text =
@@ -547,7 +548,7 @@ package final class TestSession {
         var problems: [String] = []
         keyboard.remove()
         pointer.remove()
-        touchpad?.remove()
+        surface?.remove()
         switch supervisor {
         case .child(let process):
             process.send(SIGTERM)
@@ -1035,7 +1036,7 @@ package final class TestSession {
         try await OwnSeatSession.awaitActive(own.previousSession)
         keyboard.remove()
         pointer.remove()
-        touchpad?.remove()
+        surface?.remove()
     }
 
     /// Make the session the seat's active one again, as switching back to its

@@ -105,6 +105,11 @@ final class InputDispatch {
         var localOffsetY: Double
     }
     package var touchGrabs: [Int32: TouchGrab] = [:]
+    /// The surfaces touched since the last touch frame, which ends what they
+    /// heard. One whose last finger lifted is among them.
+    var touchedSurfaces: Set<UInt64> = []
+    /// The connector the configuration maps touches to, or empty.
+    var touchOutput = ""
 
     // Chrome interaction state.
     package var armedChromeButton: (windowID: UInt64, region: ChromeRegion)?

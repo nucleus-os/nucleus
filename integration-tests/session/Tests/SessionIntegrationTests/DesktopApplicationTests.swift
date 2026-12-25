@@ -103,6 +103,7 @@ extension SessionTests {
             static let f: UInt16 = 33
             static let n: UInt16 = 49
             static let o: UInt16 = 24
+            static let q: UInt16 = 16
             static let s: UInt16 = 31
         }
 
@@ -138,12 +139,23 @@ extension SessionTests {
                         abs(dialog.frame.x + dialog.frame.width / 2 - 512) <= 1,
                         "\(editor)'s dialog opens at \(dialog.frame)")
                     try await type(second.path, in: session)
-                    try await Task.sleep(for: .milliseconds(500))
-                    session.keyboard.strike(Key.enter)
+                    // GTK's dialog ignores Enter until it has looked the file up.
+                    try await Self.wait("\(editor)'s dialog stayed open") {
+                        // One more once it is gone would go into the text.
+                        if try !session.windows().contains(where: { $0.id == dialog.id }) {
+                            return true
+                        }
+                        session.keyboard.strike(Key.enter)
+                        try await Task.sleep(for: .milliseconds(800))
+                        return false
+                    }
                     _ = try await session.awaitWindow {
                         $0.title.contains("second.txt") && $0.focused
                     }
-                    #expect(try !session.windows().contains { $0.id == dialog.id })
+                    try await chord([Key.leftControl], Key.q, in: session)
+                    try await Self.wait("\(editor) did not quit") {
+                        try !session.windows().contains { $0.title.contains("second.txt") }
+                    }
                 }
             }
         }
@@ -180,10 +192,12 @@ extension SessionTests {
         }
 
         /// Wait for `condition`, which an application's own work brings about.
-        private static func wait(_ failure: String, _ condition: () throws -> Bool) async throws {
+        private static func wait(
+            _ failure: String, _ condition: () async throws -> Bool
+        ) async throws {
             let deadline = Date().addingTimeInterval(10)
             while Date() < deadline {
-                if try condition() { return }
+                if try await condition() { return }
                 try await Task.sleep(for: .milliseconds(20))
             }
             throw TestSessionFailure(failure)

@@ -24,6 +24,8 @@ final class SeatInput {
     private var gestureNormalizer = GestureSequenceNormalizer()
     private var tabletNormalizer = TabletSequenceNormalizer()
     private var advertised: InputDeviceCapabilities = []
+    /// The connectors of the displays touchscreens say they cover.
+    private var touchOutputs: [InputDeviceID: String] = [:]
     /// The lid switches that reported closed.
     private var closedLids: Set<InputDeviceID> = []
     /// Whether a lid of the seat is closed: one reported closed, and has
@@ -63,6 +65,7 @@ final class SeatInput {
         routing.cancelTablets()
         boundary.forgetSourceDevices()
         publishCapabilities()
+        touchOutputs.removeAll()
         // A lid closed now reports so again when its device is added anew.
         closedLids.removeAll()
         publishLid()
@@ -121,7 +124,8 @@ final class SeatInput {
     private func deliver(_ record: AcquiredInput) -> Bool {
         let snapshot = routing.currentSnapshot()
         let batch = InputEventNormalize.interpret(
-            record, snapshot: snapshot, touchSpace: routing.touchSpace())
+            record, snapshot: snapshot,
+            touchSpace: routing.touchSpace(output: touchOutputs[record.device]))
         for wire in batch.records {
             guard routing.dispatchHID(wire) else { return false }
         }
@@ -131,6 +135,7 @@ final class SeatInput {
 
     private func add(_ device: InputDeviceID, _ inventory: InputDeviceInventory) {
         boundary.add(device, capabilities: inventory.capabilities)
+        touchOutputs[device] = inventory.output
         NucleusLogger(subsystem: "input").info(
             "added \(inventory.name) keyboard=\(inventory.capabilities.contains(.keyboard)) "
                 + "pointer=\(inventory.capabilities.contains(.pointer)) "
@@ -147,6 +152,7 @@ final class SeatInput {
     /// Forget a removed device and release what it held. Returns false once
     /// the session exits.
     private func remove(_ device: InputDeviceID, at timestampNs: UInt64) -> Bool {
+        touchOutputs[device] = nil
         if closedLids.remove(device) != nil { publishLid() }
         guard let release = boundary.remove(device) else { return true }
         if let cancellation = gestureNormalizer.deviceRemoved(device.gestureDevice) {

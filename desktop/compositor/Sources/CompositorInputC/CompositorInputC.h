@@ -26,5 +26,6 @@ extern "C" {
 }
 #endif
 #include <xkbcommon/xkbcommon.h>
+#include <xkbcommon/xkbcommon-compose.h>
 
 #endif // COMPOSITOR_INPUT_C_H

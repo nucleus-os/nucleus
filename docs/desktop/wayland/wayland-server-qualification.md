@@ -118,6 +118,10 @@ window that opened after its first drag.
 | | | A page goes down and back with the wheel, follows two fingers on a touchpad, stops with them and glides after a flick. Qt Quick glides on a touchpad only as an X client | `aPageScrolls` |
 | | | An image copied in any of them pastes in every other | `anImageCopiedInOneToolkitPastesInTheOthers` |
 | | | A word dragged from each drops on every one of the other windowing system, and from an X client on other X clients, the one raised last. Scales 1 and 1.5 | `aWordDraggedDropsOnOtherToolkits` |
+| | | Types by a second layout after a switch, joins an accent with its letter, and repeats a held key until it is let go | `keysTypeAsTheirLayoutSays` |
+| Touch and pen | GTK 4, Chrome 159 and Firefox 162 | A finger taps where the mouse clicks, once and twice, and two fingers zoom. An X client's touch lands up to two pixels short, rounded down by Xwayland and the browser | `fingersTapAndSpread` |
+| | | A pinch on a touchpad zooms. Chrome as an X client ignores one | `aTouchpadPinchZooms` |
+| | | A pen presses as hard as its tip. GTK as an X client takes it for a mouse | `aPenPressesAsHardAsItsTip` |
 | Editors | VS Code 1.117 and LibreOffice Writer 26.8 with its GTK 3 interface | Each saves typed text from its File menu by key, and opens a file named in its dialog | `anEditorSavesFromItsMenuAndOpensFromADialog` |
 | File manager | Nautilus 51 | Makes a folder named in its dialog, and opens it | `aFileManagerMakesAndOpensAFolder` |
 | Shared memory | foot 1.27 | Shows its color and reads the keyboard; scrolls 20,000 lines and survives three resizes | `footDrawsThroughSharedMemoryAndReadsTheKeyboard`, `footScrollsAndResizesThroughItsSparsePools` |
@@ -171,6 +175,12 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
 - When the key window closes, the next one takes the keyboard.
 - An input method has a virtual keyboard to hand keys on with. Without one
   every key it has no use for is lost.
+- Accents are composed for a client whose text field is enabled. GTK 4 on
+  Wayland drops accent keys and leaves them to the compositor.
+- A client hears of the layout in use, whether a key holds it or switched to
+  it. A switch reached none.
+- A pen's every event says where it is, also when it moves along one axis or
+  only presses harder. One that did not looked like the pen leaving.
 - No desktop shortcut takes a plain key. One bound to Escape kept it from
   every application.
 - A pointer lock asked for with the pointer already in the window begins at

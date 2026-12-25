@@ -178,6 +178,11 @@ import NucleusDiagnostics
         var inventory = InputDeviceInventory(
             name: unsafe String(cString: libinput_device_get_name(native)),
             capabilities: capabilities)
+        if capabilities.contains(.touch) {
+            inventory.output = unsafe libinput_device_get_output_name(native).map {
+                unsafe String(cString: $0)
+            }
+        }
         if !capabilities.isDisjoint(with: [.tabletTool, .tabletPad]) {
             let tablet = unsafe InputTabletNormalize.deviceDescriptor(
                 native, id: id.tabletDevice, groupID: groupNumber)

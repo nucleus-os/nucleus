@@ -225,7 +225,7 @@ extension InputDispatch {
                 deliverPointerButton(event, button: button, down: down)
                 return
             }
-            focusAndRaiseWindowUnderPointer()
+            focusAndRaiseWindow(under: pointerFocusID())
         }
         deliverPointerButton(event, button: button, down: down)
     }
@@ -275,10 +275,11 @@ extension InputDispatch {
         seatFocus.recordPointerButton(state: down ? 1 : 0, serial: serial, focusedSurfaceID: target)
     }
 
-    /// Click-to-focus + raise-on-click: a press inside a window focuses it (unless it
-    /// already holds keyboard focus) before the press is delivered.
-    package func focusAndRaiseWindowUnderPointer() {
-        guard let pressed = surface(pointerFocusID()), let wd = windowDriver else { return }
+    /// Click-to-focus + raise-on-click: a press of a button, a finger or a pen inside a
+    /// window focuses it (unless it already holds keyboard focus) before the press is
+    /// delivered. `pressedID` is the surface it lands on.
+    func focusAndRaiseWindow(under pressedID: UInt64) {
+        guard let pressed = surface(pressedID), let wd = windowDriver else { return }
         // A subsurface or popup is part of its window.
         let surfaceID = UInt64(graph.compositor.rootSurface(of: pressed).objectId)
         if wd.focusSurfaceForPress(surfaceId: UInt32(truncatingIfNeeded: surfaceID)) {

@@ -48,11 +48,15 @@ package struct InputDeviceInventory: Equatable, Sendable {
     package var tablet: TabletDeviceDescriptor?
     /// The pad's controls, for a device with a tablet pad.
     package var pad: TabletPadDescriptor?
+    /// The connector of the display a touchscreen covers, where udev says.
+    package var output: String?
 
     package init(
         name: String, capabilities: InputDeviceCapabilities,
-        tablet: TabletDeviceDescriptor? = nil, pad: TabletPadDescriptor? = nil
+        tablet: TabletDeviceDescriptor? = nil, pad: TabletPadDescriptor? = nil,
+        output: String? = nil
     ) {
+        self.output = output
         self.name = name
         self.capabilities = capabilities
         self.tablet = tablet

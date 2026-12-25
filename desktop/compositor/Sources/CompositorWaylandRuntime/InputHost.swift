@@ -19,11 +19,22 @@ extension InputDispatch: InputRouting {
     }
     func addTablet(_ descriptor: TabletDeviceDescriptor) { graph.tablet.addTablet(descriptor) }
     func addPad(_ descriptor: TabletPadDescriptor) { graph.tablet.addPad(descriptor) }
-    func handle(_ event: NormalizedTabletEvent) { graph.tablet.handle(event) }
+    func handle(_ event: NormalizedTabletEvent) {
+        if case .tip(_, _, _, down: true, let axes) = event, let x = axes.x, let y = axes.y,
+            !lockActive()
+        {
+            focusAndRaiseWindow(under: graph.hitTester.hitTest(sx: x, sy: y).surfaceId)
+        }
+        graph.tablet.handle(event)
+    }
     func removeDevice(_ id: TabletDeviceID) { graph.tablet.removeDevice(id) }
     func cancelTablets() { graph.tablet.cancelAll() }
-    func touchSpace() -> TouchCoordinateSpace? {
-        server.layout.displays.first.map {
+    func touchSpace(output: String?) -> TouchCoordinateSpace? {
+        let displays = server.layout.displays
+        let named = [touchOutput, output ?? ""].lazy.compactMap { name in
+            displays.first { !name.isEmpty && $0.state.name == name }
+        }
+        return (named.first ?? displays.first).map {
             TouchCoordinateSpace(
                 x: $0.logicalRect.x, y: $0.logicalRect.y,
                 width: $0.state.wholePointSize.width,
@@ -88,6 +99,7 @@ extension WaylandRuntime {
         }
         let dispatch = InputDispatch(xkb: xkb, graph: host.runtime)
         dispatch.updateKeyboardRepeat(configuration.keyboard)
+        dispatch.touchOutput = configuration.touch.mapToOutput
         host.attach(input: dispatch)
         host.server.inputControl = dispatch
         dispatch.publishKeymap()
@@ -96,6 +108,7 @@ extension WaylandRuntime {
 
     /// Adopt a configuration after bring-up, applying it to connected devices.
     package func updateInputConfiguration(_ configuration: InputConfig) {
+        host.input?.touchOutput = configuration.touch.mapToOutput
         if let inputHost = host.inputHost {
             inputHost.updateInputConfiguration(configuration)
         } else {

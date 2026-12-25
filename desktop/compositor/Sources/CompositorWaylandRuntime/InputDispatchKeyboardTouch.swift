@@ -40,6 +40,8 @@ extension InputDispatch {
                 return
             }
             guard hit.surfaceId != 0, !lockBlocks(hit.surfaceId) else { return }
+            if !lockActive() { focusAndRaiseWindow(under: hit.surfaceId) }
+            touchedSurfaces.insert(hit.surfaceId)
             touchGrabs[id] = TouchGrab(
                 surfaceID: hit.surfaceId,
                 localOffsetX: hit.localX - event.x,
@@ -58,6 +60,7 @@ extension InputDispatch {
                 return
             }
             guard let grab = touchGrabs[id], !lockBlocks(grab.surfaceID) else { return }
+            touchedSurfaces.insert(grab.surfaceID)
             seatDelivery.touchMotion(
                 surfaceID: grab.surfaceID, timeMsec: msec(event), id: id,
                 x: event.x + grab.localOffsetX, y: event.y + grab.localOffsetY)
@@ -65,19 +68,20 @@ extension InputDispatch {
             guard let grab = touchGrabs.removeValue(forKey: id), !lockBlocks(grab.surfaceID) else {
                 return
             }
+            touchedSurfaces.insert(grab.surfaceID)
             seatDelivery.touchUp(surfaceID: grab.surfaceID, timeMsec: msec(event), id: id)
             if touchGrabs.isEmpty {
                 _ = graph.dataDevice.dropActiveDrag()
             }
         case .touchFrame:
-            for surfaceID in Set(touchGrabs.values.map(\.surfaceID)) {
-                seatDelivery.touchFrame(surfaceID: surfaceID)
-            }
+            for surfaceID in touchedSurfaces { seatDelivery.touchFrame(surfaceID: surfaceID) }
+            touchedSurfaces.removeAll(keepingCapacity: true)
         case .touchCancel:
             for surfaceID in Set(touchGrabs.values.map(\.surfaceID)) {
                 seatDelivery.touchCancel(surfaceID: surfaceID)
             }
             touchGrabs.removeAll(keepingCapacity: true)
+            touchedSurfaces.removeAll(keepingCapacity: true)
             graph.dataDevice.cancelActiveDrag(
                 notifySource: true)
         default:
@@ -211,6 +215,15 @@ extension InputDispatch {
             {
                 return .delivered
             }
+        }
+
+        let shortcut = EventFlagBit.command | EventFlagBit.control | EventFlagBit.alternate
+        if graph.textInputSeat.composeKey(
+            keycode: keycode,
+            keysym: xkb.keyGetOneSym(xkbKeycode: keycode + XkbKeyboard.evdevKeycodeOffset),
+            pressed: pressed, isShortcut: event.flags & shortcut != 0)
+        {
+            return .delivered
         }
 
         seatDelivery.keyboardKey(

@@ -33,7 +33,9 @@ package protocol InputRouting: AnyObject {
     func publishKeymap()
     func updateKeyboardRepeat(_ keyboard: KeyboardConfig)
     func currentSnapshot() -> InputStreamSnapshot
-    func touchSpace() -> TouchCoordinateSpace?
+    /// Where a touchscreen's touches land. `output` is the connector the
+    /// device says it covers.
+    func touchSpace(output: String?) -> TouchCoordinateSpace?
     func tabletCoordinateSpace() -> TabletCoordinateSpace?
     func dispatch(_ gesture: NormalizedGestureEvent)
     func dispatchHID(_ record: WireEventRecord) -> Bool

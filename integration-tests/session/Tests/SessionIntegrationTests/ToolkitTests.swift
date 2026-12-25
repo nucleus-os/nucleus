@@ -329,6 +329,13 @@ extension SessionTests {
             static let c: UInt16 = 46
             static let v: UInt16 = 47
             static let enter: UInt16 = 28
+            static let capsLock: UInt16 = 58
+            static let e: UInt16 = 18
+            static let x: UInt16 = 45
+            /// Z on a German layout.
+            static let y: UInt16 = 21
+            /// "=" on a US layout and an acute accent on a German one.
+            static let acute: UInt16 = 13
             /// "nucleus" on the keys of a US layout.
             static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
         }
@@ -379,6 +386,63 @@ extension SessionTests {
             }
         }
 
+        /// Caps Lock switches between a US and a German layout, and a held key
+        /// repeats twenty times a second.
+        private static let layouts = """
+            {"config_version": 1, "input": {"keyboard": {
+             "xkb": {"layout": "us,de", "options": "grp:caps_toggle"},
+             "repeat_rate": 20, "repeat_delay": 300}}}
+            """
+
+        /// A key types what its layout says, after a switch as before it, an
+        /// accent joins the letter after it, and a held key repeats until it
+        /// is let go.
+        @Test(.enabled(if: !Toolkit.installed.isEmpty), arguments: Toolkit.installed)
+        func keysTypeAsTheirLayoutSays(_ toolkit: Toolkit) async throws {
+            try await Self.withScratch { scratch in
+                try await TestSession.run(configuration: Self.layouts) { session in
+                    _ = try await toolkit.open(scratch: scratch, in: session)
+                    session.keyboard.strike(Key.enter)
+                    if let title = toolkit.dialogTitle {
+                        _ = try await session.awaitWindow {
+                            $0.title == title && $0.focused && !$0.animating
+                        }
+                    } else {
+                        try await Task.sleep(for: .seconds(1))
+                    }
+                    for key in [
+                        Key.y, Key.capsLock, Key.y, Key.acute, Key.e, Key.capsLock, Key.y,
+                    ] {
+                        session.keyboard.strike(key)
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+                    let pressed = ContinuousClock.now
+                    session.keyboard.press(Key.x)
+                    try await Task.sleep(for: .milliseconds(1300))
+                    session.keyboard.release(Key.x)
+                    let held = ContinuousClock.now - pressed
+                    // One that went on repeating would add to these.
+                    try await Task.sleep(for: .milliseconds(500))
+                    session.keyboard.strike(Key.enter)
+
+                    var word = ""
+                    _ = try await session.awaitWindow {
+                        guard let report = Toolkit.Report($0.title, of: toolkit),
+                            report.word != "-", $0.focused
+                        else { return false }
+                        word = String(report.word)
+                        return true
+                    }
+                    #expect(word.hasPrefix("yzéyx"), "the keys typed \(word)")
+                    let repeats = word.reversed().prefix { $0 == "x" }.count - 1
+                    let due = Int((held - .milliseconds(300)) / .milliseconds(50))
+                    #expect(
+                        (due / 2...due + 2).contains(repeats),
+                        "\(repeats) repeats where \(due) were due")
+                }
+            }
+        }
+
         /// Without tap-to-click a brief fling can only scroll.
         private static let scrolling = """
             {"config_version": 1, "input": {
@@ -391,9 +455,9 @@ extension SessionTests {
         @Test(.enabled(if: !Toolkit.installed.isEmpty), arguments: Toolkit.installed)
         func aPageScrolls(_ toolkit: Toolkit) async throws {
             try await Self.withScratch { scratch in
-                try await TestSession.run(configuration: Self.scrolling, touchpad: true) {
+                try await TestSession.run(configuration: Self.scrolling, surface: .touchpad) {
                     session in
-                    let touchpad = try #require(session.touchpad)
+                    let touchpad = try #require(session.surface)
                     let window = try await toolkit.open(scratch: scratch, in: session)
                     session.pointer.move(dx: -20_000, dy: -20_000)
                     session.pointer.move(
@@ -420,9 +484,14 @@ extension SessionTests {
                         throw TestSessionFailure("the page never came to rest")
                     }
 
+                    // An X client measures a wheel from the first notch it sees
+                    // once the pointer enters, which itself moves nothing.
+                    try await session.pointer.turnWheel(notches: 1)
+                    let start = try await rest()
                     try await session.pointer.turnWheel(notches: 3)
-                    let turned = try await rest()
-                    try await session.pointer.turnWheel(notches: -3)
+                    let turned = try await rest() - start
+                    // Past the top, since Qt's wheel moves by its timing too.
+                    try await session.pointer.turnWheel(notches: -8)
                     let back = try await rest()
 
                     touchpad.touch(at: 45)

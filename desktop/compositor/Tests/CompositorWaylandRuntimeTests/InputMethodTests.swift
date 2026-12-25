@@ -47,7 +47,9 @@ import WaylandTestSupport
         mode.pixelHeight = 960
         mode.refreshMhz = 60_000
         graph.server.applyDisplay(OutputState(id: 1, name: "Test", mode: mode), primary: true)
-        input = InputDispatch(xkb: try #require(XkbKeyboard()), graph: runtime)
+        // A layout whose apostrophe is an accent key.
+        let keymap = try #require(XkbKeyboard(rules: XkbRules(layout: "us", variant: "intl")))
+        input = InputDispatch(xkb: keymap, graph: runtime)
         graph.host.attach(input: input)
         runtime.seat.updateCapabilities(pointer: true, keyboard: true, touch: false)
 
@@ -173,6 +175,46 @@ import WaylandTestSupport
         press(keyA, false)
         #expect(keys(method.events(), of: grab, opcode: grabbedKey) == [[keyA, 0]])
         #expect(appKeys().isEmpty)
+    }
+
+    /// Text the application's text field was given, by the event that gave it.
+    private func texts(_ events: [WireMessage], opcode: UInt16) -> [String] {
+        events.filter { $0.objectId == text && $0.opcode == opcode }.compactMap { $0.string(0) }
+    }
+
+    /// Without an input method the accent shows in the field and joins its
+    /// letter there, and the application hears neither key.
+    @Test func anAccentIsComposedInTheTextField() throws {
+        let (preedit, commit): (UInt16, UInt16) = (2, 3)
+        let (accent, keyE): (UInt32, UInt32) = (40, 18)
+        type(at: 20, 30)
+        press(accent, true)
+        press(accent, false)
+        var events = app.events()
+        #expect(texts(events, opcode: preedit) == ["´"])
+        #expect(keys(events, of: app.keyboard, opcode: key).isEmpty)
+        press(keyE, true)
+        press(keyE, false)
+        events = app.events()
+        #expect(texts(events, opcode: commit) == ["é"])
+        #expect(texts(events, opcode: preedit).isEmpty)
+        #expect(keys(events, of: app.keyboard, opcode: key).isEmpty)
+        press(keyE, true)
+        press(keyE, false)
+        #expect(appKeys() == [[keyE, 1], [keyE, 0]])
+
+        // An input method composes for itself.
+        let grab = grab()
+        press(accent, true)
+        #expect(keys(method.events(), of: grab, opcode: grabbedKey) == [[accent, 1]])
+        #expect(texts(app.events(), opcode: preedit).isEmpty)
+    }
+
+    /// An application without a text field composes by itself.
+    @Test func anAccentReachesAnApplicationThatTakesNoText() throws {
+        press(40, true)
+        press(40, false)
+        #expect(appKeys() == [[40, 1], [40, 0]])
     }
 
     @Test func modifiersHandedOnReachTheApplicationAlone() throws {
