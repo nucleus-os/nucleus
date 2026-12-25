@@ -570,6 +570,7 @@ func (p *planner) trace() *trace.Recorder {
 func (p *planner) header(ctx context.Context) trace.Header {
 	header := trace.Header{Host: p.host, Attempt: p.Attempt, Job: p.Job, Image: p.Image, Seed: p.Test.Seed}
 	header.OS, header.Kernel = trace.Machine()
+	header.Processor = trace.Processor()
 	git := func(args ...string) (string, error) {
 		output, err := exec.CommandContext(ctx, "git", append([]string{"-C", p.Workspace}, args...)...).Output()
 		return strings.TrimSpace(string(output)), err

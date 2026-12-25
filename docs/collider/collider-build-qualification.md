@@ -1713,15 +1713,27 @@ included. Free disk never fell below 33.6 GiB in 230 samples, against
 work directories retained 0.74 GiB, beside 8.72 GiB of kept outputs. One
 runner therefore holds the Linux role.
 
-Its time is not yet comparable with the
-[two-runner replay](https://github.com/nucleus-os/nucleus/actions/runs/51707351827).
-The single job occupied its runner for 117 minutes, and the pair 84
-minutes between them for the same compiles. The hosted machines differ:
-NucleusUI's release compile, which runs on one thread, used 176 s of
-processor time on the single runner and finished in 111 s on the pair's.
-The pair's records predate the accounting of contained commands, so they
-cannot be corrected for it. Compare processor time for each action before
-wall time across allocations.
+[Run 51777836461](https://github.com/nucleus-os/nucleus/actions/runs/51777836461)
+replayed the same 1,775 products on two runners, with processor time
+recorded for each action:
+
+| | One runner | Two runners |
+|---|---|---|
+| Longest job | 117 min | 44 min |
+| Occupied runner time | 117 min | 79 min |
+| Processor time of all actions | 398 min | 254 min |
+| Lowest free disk | 33.6 GiB | 47.1 GiB |
+| Lowest available memory | 8.5 GiB | 9.2 GiB |
+
+The machines differed. Over 435 matched actions the single runner used a
+median 1.5 times the pair's processor time, from its first ten minutes
+to its last, while both allocations ran between three and four actions
+at once. Allowing for that, one runner would occupy about 78 minutes: the
+same cost as two, and close to twice the time to a verdict. That is one
+trial of each, and the allowance is an estimate. The traces of these runs
+name no processor. A run's header now does, and `collider report --lanes`
+shows it among the conditions that differ. Compare processor time for each
+action before wall time across allocations.
 
 Check Linux cache entries by size as well as key. Listing the downloads
 directory in the cache manifest let tar include the Swift archive despite

@@ -2,9 +2,11 @@ package trace
 
 import (
 	"fmt"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 var globalMemoryStatus = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx")
@@ -23,6 +25,21 @@ func memoryKB() (int64, int64) {
 		return 0, 0
 	}
 	return int64(status.total / 1024), int64(status.available / 1024)
+}
+
+// Processor names the machine's processor model, or nothing when the
+// machine reports none.
+func Processor() string {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `HARDWARE\DESCRIPTION\System\CentralProcessor\0`, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer key.Close()
+	name, _, err := key.GetStringValue("ProcessorNameString")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(name)
 }
 
 func kernelName() string {

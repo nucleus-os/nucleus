@@ -80,6 +80,8 @@ type Conditions struct {
 	Host string   `json:"host,omitempty"`
 	Mode []string `json:"mode,omitempty"`
 	CPUs int      `json:"cpus,omitempty"`
+	// Processor is the processor's model.
+	Processor string `json:"processor,omitempty"`
 	// OS, Kernel and Image describe the machine: Image is a hosted runner's
 	// image and its version.
 	OS     string `json:"os,omitempty"`
@@ -316,7 +318,7 @@ func observe(record Record) map[string]settlement {
 				Revision: run.Header.Revision, Run: run.Header.ID, Attempt: run.Header.Attempt, Job: run.Header.Job,
 				JobID: record.JobID, JobURL: record.JobURL, Source: record.Source, Logs: []LaneLog{},
 				Conditions: Conditions{
-					Host: run.Header.Host, Mode: run.Header.Mode, CPUs: run.Header.CPUs, OS: run.Header.OS,
+					Host: run.Header.Host, Mode: run.Header.Mode, CPUs: run.Header.CPUs, Processor: run.Header.Processor, OS: run.Header.OS,
 					Kernel: run.Header.Kernel, Image: run.Header.Image, Seed: run.Header.Seed,
 					Local: event.Result.Local, Executing: executing[name],
 				},
@@ -515,6 +517,7 @@ func differences(observations []Observation) []string {
 	compare("host", text(func(c Conditions) string { return c.Host }))
 	compare("mode", text(func(c Conditions) string { return strings.Join(c.Mode, "+") }))
 	compare("processors", func(c Conditions) string { return strconv.Itoa(c.CPUs) })
+	compare("processor model", text(func(c Conditions) string { return c.Processor }))
 	compare("system", text(func(c Conditions) string { return c.OS }))
 	compare("kernel", text(func(c Conditions) string { return c.Kernel }))
 	compare("image", text(func(c Conditions) string { return c.Image }))
@@ -572,7 +575,7 @@ func (conditions Conditions) describe() string {
 	case conditions.Executing > 1:
 		parts = append(parts, fmt.Sprintf("%d tasks executing", conditions.Executing))
 	}
-	for _, value := range []string{conditions.Image, conditions.OS, conditions.Kernel} {
+	for _, value := range []string{conditions.Processor, conditions.Image, conditions.OS, conditions.Kernel} {
 		if value != "" {
 			parts = append(parts, value)
 		}

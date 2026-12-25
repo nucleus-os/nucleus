@@ -10,6 +10,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Processor names the machine's processor model, or nothing when the
+// machine reports none.
+func Processor() string {
+	name, err := unix.Sysctl("machdep.cpu.brand_string")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(name)
+}
+
 func memoryKB() (int64, int64) {
 	total, err := unix.SysctlUint64("hw.memsize")
 	if err != nil {

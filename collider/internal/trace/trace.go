@@ -105,6 +105,9 @@ type Header struct {
 	// Mode says how the run resolves: publish, share, fetch-only, reproduce.
 	Mode []string `json:"mode,omitempty"`
 	CPUs int      `json:"cpus"`
+	// Processor is the processor's model. Time compares between machines
+	// only where it is the same.
+	Processor string `json:"processor,omitempty"`
 	// OS and Kernel are the machine's system and kernel releases, and Image
 	// a hosted runner's image with its version. No key reads them: they
 	// tell two executions of one key apart.

@@ -11,8 +11,10 @@ without the Swift driver, so the launcher check can join that runner.
 Phase 5 has a passing [two-runner Linux replay](https://github.com/nucleus-os/nucleus/actions/runs/51707351827).
 The [single-runner replay](collider-build-qualification.md#role-trials)
 now reproduces the whole role with 33.6 GiB of disk to spare, so capacity
-no longer requires a second runner. Keep ordinary placement unchanged
-until a matched comparison meets the time budgets.
+no longer requires a second runner. Time does: allowing for machine speed,
+one runner costs about what two do and takes close to twice as long. Keep
+two runners for the full replay. Ordinary pushes keep their placement
+until one runner is measured on their workloads.
 
 ## Goal
 
