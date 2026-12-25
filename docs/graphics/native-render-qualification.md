@@ -781,6 +781,66 @@ WHERE f.receipt_only = 1 GROUP BY 1, 2;
 The [desktop color handoff](../desktop/compositor/compositor-hardware-qualification.md#nvidia-plane-color-qualification)
 also needs investigation before repeating the physical run.
 
+##### Vblank clock replay
+
+On 620.73.04 the hardware callback uses a raw clock calibration even
+though [DRM advertises monotonic timestamps](https://docs.kernel.org/gpu/drm-uapi.html#c.DRM_CAP_TIMESTAMP_MONOTONIC).
+NVKMS [requests platform time](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/src/nvidia-modeset/src/nvkms-evo.c#L8859-L8879).
+The [timer sampler](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/src/nvidia/src/kernel/gpu/subdevice/subdevice_ctrl_timer_kernel.c#L374-L440)
+calls [osGetPerformanceCounter](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/src/nvidia/arch/nvalloc/unix/src/os.c#L125-L129),
+which [reads](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia/os-interface.c#L791-L794)
+[ktime_get_raw_ns](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/common/inc/nv-time.h#L59-L62).
+NVKMS [adjusts the GPU timestamp to the first active line](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/src/nvidia-modeset/src/nvkms-rm.c#L5390-L5406).
+The DRM callback [stores that value](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L3291-L3295)
+and [returns it unchanged](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L2685-L2689).
+The [pre-interrupt fallback](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nvidia-drm-modeset.c#L665-L701)
+uses a separate clock.
+
+Replay the enabled trace offline. Its 29 paired clock snapshots show
+monotonic minus raw increasing from 581.550 to 607.703 ms. Interpolate
+between adjacent snapshots without extrapolation. Match the kernel
+vblank by sequence and timestamp at the flip event's microsecond
+precision. Check a single CRTC and one row per submission first.
+
+```sql
+WITH clocks AS (
+  SELECT r.clock_value AS x, m.clock_value AS y
+  FROM clock_snapshot r JOIN clock_snapshot m USING (snapshot_id)
+  WHERE r.clock_name='MONOTONIC_RAW' AND m.clock_name='MONOTONIC'
+), spans AS (
+  SELECT x, y, lead(x) OVER (ORDER BY x) AS x1, lead(y) OVER (ORDER BY x) AS y1
+  FROM clocks
+), ticks AS MATERIALIZED (
+  SELECT extract_arg(arg_set_id,'seq') AS seq,
+         extract_arg(arg_set_id,'time') AS stamp, to_monotonic(ts) AS tick
+  FROM ftrace_event WHERE name='drm_vblank_event'
+), replay AS (
+  SELECT d.submission, d.accepted_ns, d.received_ns, f.latch, tick,
+         y + round((d.raw_ns-x)*1.0*(y1-y)/(x1-x)) AS mapped
+  FROM nucleus_refresh d JOIN nucleus_frames f USING (upid,output,generation,submission)
+  JOIN spans ON d.raw_ns >= x AND d.raw_ns < x1
+  LEFT JOIN ticks ON seq=d.raw_sequence AND stamp BETWEEN d.raw_ns AND d.raw_ns+999
+)
+SELECT tick IS NOT NULL AS matched, count(*) AS frames, count(DISTINCT submission) AS ids,
+       sum(mapped < latch) AS before_latch, sum(mapped < accepted_ns) AS before_accept,
+       sum(tick < accepted_ns) AS prior_ticks, sum(mapped > received_ns) AS future
+FROM replay GROUP BY 1;
+```
+
+Of 334 flips, 325 matched a kernel vblank. Conversion placed 301 inside
+the acceptance-to-receipt window. For the other 24, both the mapped
+timestamp and the independently traced vblank preceded acceptance.
+In ten cases both also preceded latch. On the last replacement's first frame
+the mapped time preceded latch by 5.040 ms and acceptance by 7.437 ms.
+All nine unmatched millisecond timestamps mapped into the future.
+Never promote a sample solely because conversion puts it in bounds.
+
+Across 7,328 kernel vblank events, eight gaps of 0.308–3.241 seconds
+advanced the sequence by only one. Restart count validation across idle.
+Keep the clock replay diagnostic until an independent observation ties
+the specific submitted image to a retrace. Recheck the calibration and
+the fallback separately when the driver changes.
+
 ### Backdrop scratch storage
 
 Run `gpuHeadless_fractionalBackdropScratchPreservesPixels` in
