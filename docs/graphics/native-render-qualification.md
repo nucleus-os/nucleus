@@ -1499,6 +1499,28 @@ WHERE drm_first=1 OR drm_previous_ns=0 OR nominal_periods!=1
 ORDER BY ts;
 ```
 
+On December 25 2026 the unarmed resize and turnover run passed on
+620.85.02 candidate eleven, Linux 7.3.0-15-generic. Both loaded build
+IDs matched. The RTX 4090 at 01:00.0 rendered on renderD129 and drove
+card3, CRTC 200, HDMI-A-2 at 3840 × 2160, fixed 120 Hz. Niri,
+Noctalia, kitty, 1Password and Xwayland remained open. Automatic
+graphics clocks sampled 210–2535 MHz and GPU utilization 0–45% during
+the compositor interval. Perfetto skipped 12 perf samples but reported
+no data loss. All 7,268 phase 12 records matched raster pairs and DRM
+events. Eight repeated timers before the first compositor ioctl kept
+both the prior count and stored time.
+
+Between the first and last compositor DRM ioctls, all 6,718 callbacks
+tracked with frame duration 8,333,333 ns and line duration 3,703 ns.
+Both count and sequence deltas agreed with nominal GPU periods on
+every interval. Seven registrations resumed after 331, 309, 346,
+335, 341, 347 and 361 periods. Two additional gaps advanced by two.
+No callback started with a zero stored timestamp. This exercises
+re-registration with a retained baseline. Cold initialization and
+independent retrace identity remain open. All 326 comparable successor
+reads were fresh and the 325 available finishes agreed. Niri resumed
+without a flip timeout or another HDMI training warning.
+
 For each separate experiment follow the driver's arming procedure
 and run only `armedDisplayObservation` on the traced seat lane.
 Check the selected GPU and clear any unconsumed arm. Require one
