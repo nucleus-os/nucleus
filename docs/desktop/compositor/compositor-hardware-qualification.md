@@ -235,6 +235,16 @@ uses continuous `WRITE_AWAKEN`. The [display class](https://github.com/NVIDIA/op
 also defines `WRITE`. Whether a counter advances unaided or a silent
 write supplies a fresh timestamp at acceptable power remains open.
 
+Separate DRM unregistration from the last ordinary vblank subscriber
+leaving. The [control activity captures](../../graphics/native-render-qualification.md#candidate-thirteen-control-activity)
+show that both the compositor and background clients can keep
+[NVKMS semaphore control](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/interface/nvkms-api.h#L4312-L4397)
+active. Preserve shared counts and GPU-side requests even when a trace
+contains only count refreshes. Establish a separate KMS-only baseline
+without graphics clients, verify empty callback lists and measure
+interrupt activity before claiming autonomous counting. Compare with
+the subscribed desktop under automatic clocks.
+
 Compare intervals spanning callback expiry with no intervening queries,
 tracing that holds a vblank reference or synthetic commits. Use an
 independent reference to check elapsed retraces. Compare the first

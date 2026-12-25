@@ -56,12 +56,15 @@ SELECT gpu,head,slot,control_id,opener_pid,client_type,action,count(*) AS observ
 FROM nucleus_sem_activity
 GROUP BY gpu,head,slot,control_id,opener_pid,client_type,action;
 
-SELECT count(*) AS subscribed_callbacks,
-       sum(controls=0) AS missing_activity,
-       sum(controls!=observations) AS repeated_controls
-FROM (
-  SELECT d.id,count(DISTINCT a.control_id) AS controls,count(a.id) AS observations
-  FROM nucleus_worker_dispatch d LEFT JOIN nucleus_sem_activity a ON a.dispatch_id=d.id
-  WHERE d.source='ordinary_vblank' AND d.value_a>0
-  GROUP BY d.id
-);
+-- Source 1 is emitted before the active-head check. Keep teardown
+-- dispatches with NV_INVALID_HEAD separate from mapped observations.
+WITH activity AS (
+  SELECT dispatch_id,count(DISTINCT control_id) AS controls,count(*) AS observations
+  FROM nucleus_sem_activity WHERE dispatch_id IS NOT NULL GROUP BY dispatch_id
+)
+SELECT d.gpu,d.head,d.slot,count(*) AS subscribed_callbacks,
+       sum(a.dispatch_id IS NULL) AS missing_activity,
+       sum(coalesce(a.controls!=a.observations,0)) AS repeated_controls
+FROM nucleus_worker_dispatch d LEFT JOIN activity a ON a.dispatch_id=d.id
+WHERE d.source='ordinary_vblank' AND d.value_a>0
+GROUP BY d.gpu,d.head,d.slot;

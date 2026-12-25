@@ -1809,6 +1809,43 @@ Distinguish count refreshes from new requests, interval waits, normal
 releases and acceleration during explicit calls or teardown. A quiet
 request stream cannot establish that a client ignores the shared count.
 
+##### Candidate thirteen control activity
+
+On December 25 2026 both loaded build IDs matched candidate thirteen
+on Linux 7.3.0-15-generic with vblank enabled and the selector zero.
+The RTX 4090 rendered and scanned out HDMI-A-2 at fixed 3840×2160
+120 Hz. Five user controls predated both traces. Their opener PIDs
+matched Niri, Noctalia, Xwayland, kitty and 1Password running before
+and after the fixture. NucleusCompositor registered another control on
+its render thread in both runs. NucleusShell registered one in the
+resize run. These identify openers, not exclusive descriptor users.
+
+The stationary marker held for ten seconds with no presentation change.
+Automatic clocks stayed in P8 at 210–225 MHz graphics and 405 MHz memory
+with 0–1% sampled GPU use. Each of 1,200 ordinary callbacks refreshed
+six counts. After DRM unregistered, 622 ordinary callbacks refreshed
+3,732 counts with no raster dispatch or apply. Of 584 modeset worker
+wakeups in the final 4.5 seconds, 540 overlapped ordinary vblank work
+and 44 overlapped nonstall work. Multiple controls shared each callback.
+
+Resize and turnover passed with automatic clocks at 210–2805 MHz
+graphics and 405–10501 MHz memory, 0–24% sampled GPU use. All 64,116
+count refreshes paired to 9,180 mapped callbacks. One additional
+dispatch at teardown reported an unmapped head and no control activity.
+The [source observation precedes the active-head check](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/fc2f1dd/src/nvidia-modeset/src/nvkms-modeset.c#L2040-L2044).
+Neither run had missing or duplicate activity on mapped callbacks
+within each control's observed lifetime. Neither recorded an interval
+wait, normal release or explicit acceleration. Teardown accelerated
+entries during removal. This leaves client reads and unobserved
+workloads open.
+
+Perfetto skipped five and thirteen perf samples respectively and
+reported no data loss. All 79 and 325 comparable successor reads
+matched. The boot logged one HDMI training warning. The stack unwind
+warning recurred on the first switch and the noncontiguous allocation
+warning on both. Niri returned at the original mode without a flip
+timeout both times.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
