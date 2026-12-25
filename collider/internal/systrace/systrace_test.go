@@ -63,7 +63,8 @@ func TestDisplayTraceRequiresRegisteredProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	with := Config(nil, root)
-	if strings.Count(with, event) != 1 || strings.Replace(with, "      ftrace_events: \""+event+"\"\n", "", 1) != without {
-		t.Fatal("expected one additional display event and unchanged baseline capture")
+	const display = "      ftrace_events: \"" + event + "\"\n      denser_generic_event_encoding: false\n"
+	if strings.Count(with, event) != 1 || strings.Replace(with, display, "", 1) != without {
+		t.Fatal("expected inline display fields and unchanged baseline capture")
 	}
 }
