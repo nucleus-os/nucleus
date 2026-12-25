@@ -1934,6 +1934,20 @@ The compositor's contracts to clients:
   missed-frame counts alone. Keep readiness and release evidence. An
   invalid counter alone leaves a valid event time usable.
   Superseded content no frame showed receives a discard.
+- On the admitted NVIDIA fixed-refresh path, the display thread requests
+  one relative CRTC sequence event on the first frame or cursor demand
+  and after a demand gap longer than one second. Service ready commits
+  first. The request adds no wait, timer or commit. Match an integer
+  cookie on the current binding. Drop obsolete replies and reset across
+  binding, suspension and variable-refresh changes. A failed request
+  waits for another burst.
+  A newer timestamp can estimate phase for subsequent frame targets,
+  fence deadlines and cursor placement for up to one second. Ignore a
+  reply two periods late or a sample a period old. A timestamp ahead of
+  receipt must lie within vertical blanking. Use it only for starts at
+  or after that timestamp. Preserve issued targets, flip order, idle
+  accounting and feedback. This event identifies neither a presented
+  image nor the number of retraces during idle.
 
 [Callback visibility](../../desktop/compositor/Sources/CompositorWaylandRuntime/SceneFeeder.swift)
 uses scene visibility, window overlap, lock state and fullscreen

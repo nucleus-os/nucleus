@@ -104,6 +104,9 @@ struct DisplayDriverPolicy {
     /// The patched driver reserves zero for completion without a retrace.
     var zeroSequenceIsEstimate: Bool { isNvidia }
 
+    /// Only the admitted NVIDIA clock has a measured idle sequence path.
+    var requestsIdleRefresh: Bool { isNvidia }
+
     static func admit(
         driver: String?, path: String, monotonic: Bool, crtcs: () -> [[DrmPropertyEntry]]
     ) throws(DisplayBringUpFailure) -> String {

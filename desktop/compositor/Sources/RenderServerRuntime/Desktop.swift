@@ -529,6 +529,10 @@ extension Desktop: OutputPresentationSink {
             submissionID: submissionID)
     }
 
+    package func outputRefreshEstimated(outputID: UInt64, timestampNs: UInt64) {
+        server.layout.display(id: outputID)?.clock.estimateRefresh(atNs: timestampNs)
+    }
+
     package func outputCursorPresented(_ presentation: OutputCursorPresentation) {
         // A retirement waits for every flip of the outputs it disables.
         outputs.retryDraining()

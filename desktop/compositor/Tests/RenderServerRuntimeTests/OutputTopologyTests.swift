@@ -812,6 +812,7 @@ private final class RecordingSink: OutputPresentationSink {
         discarded.append(submissionID)
     }
     func outputCursorPresented(_: OutputCursorPresentation) {}
+    func outputRefreshEstimated(outputID _: UInt64, timestampNs _: UInt64) {}
     func outputCursorRefused(outputID _: UInt64) {}
 }
 
