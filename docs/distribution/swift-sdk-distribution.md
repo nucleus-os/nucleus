@@ -126,7 +126,7 @@ platform's package on its own. Someone decides when a revision becomes a
 version and [starts its delivery](../collider/ci-architecture.md#delivery).
 Permanent publication of unmerged work uses a [preview](#previews), which
 is no version in this contract's sense. The
-[SDK candidate plan](sdk-candidate-consumption-plan.md) covers temporary
+[development build contract](#development-builds) covers temporary
 consumption of CI results outside publication.
 
 ### Development builds
@@ -153,6 +153,51 @@ on the public SDK and files inside the package root. Keep external local
 dependencies, symlinks and versioned manifests out of the staged package.
 Use the original lockfile on Android and Web. A Web override needs a
 builder that verifies candidate archives. Missing evidence fails the build.
+
+The private SwiftPM package evaluates the original dependency declarations
+and replaces only the direct SDK dependency. It mounts checked binary ZIPs
+by local path. SwiftPM's remote download lock includes the full cache
+path and URL and can exceed the Windows path limit. The regular joined
+consumer still exercises download URLs and checksums. A candidate cannot
+change unrelated pins. Keep scratch directories, archives and preferences
+separate from the published SDK. A saved selection can reuse a verified
+archive offline. A new download needs current evidence.
+
+Resolve a moving selector once. A PR selector must match the current
+head, base and tested merge. Check both merge parents when reopening a
+retained run, including after branch deletion. A later attempt supersedes
+the old one. An unavailable platform stays unavailable. The index carries
+no authority to publish, promote or deploy anything.
+
+#### Candidate qualification
+
+Run the joined fixture with the assembled archive as
+`NUCLEUS_SDK_RELEASE`. Exercise the original exact requirement and the
+offline range fixture, which switches between a tag and two candidates,
+uses a candidate-only API, and checks the linked result and unrelated
+pin. The Windows consumer also resolves the local ZIPs using the CLI's
+SwiftPM paths. Run the resolver's race tests for concurrent cache use,
+offline restart, corrupt archives, changed PRs and project isolation.
+
+In [samples](https://github.com/nucleus-os/samples/actions/workflows/candidates.yml)
+use the published CLI. Pass the same exact run and candidate ID to every
+build. Exercise the retained PR and a protected main separately. Check
+the manifest and lockfile before selection and after resetting and
+rebuilding the release. Report unavailable displays, interaction and
+capture separately. Keep this manual workflow independent of Pages.
+
+[PR 12](https://github.com/nucleus-os/nucleus/actions/runs/51681488200)
+proved partial availability. Linux built, Android was refused and the
+tested merge remained usable after branch deletion. CLI v0.0.6 built all
+six samples against [protected main](https://github.com/nucleus-os/nucleus/actions/runs/51691661622)
+in the [five-platform and Proton matrix](https://github.com/nucleus-os/samples/actions/runs/51694222167).
+Local checks captured all six on Vulkan and D3D12 through Proton and
+verified Web texture readback and a control transition per application.
+These checks establish neither physical presentation nor browser
+composition. Headless Chrome returned a transparent Counter screenshot
+with shared-image SkSurface errors despite a passing WebGPU readback.
+Compare the browser screenshot with the same known pixels when changing
+the headless browser configuration.
 
 ### Published versions
 

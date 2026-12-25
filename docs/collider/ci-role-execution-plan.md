@@ -27,7 +27,7 @@ when comparing schedules. Preserve full Collider checks, hygiene and
 [contributor coverage](contributor-ci-plan.md). The separate samples
 repository and hardware lanes are outside this change. Preserve the
 per-target results and artifact identities used by the
-[SDK candidate plan](../distribution/sdk-candidate-consumption-plan.md)
+[development build contract](../distribution/swift-sdk-distribution.md#development-builds)
 as job boundaries change.
 
 ## Phase 1 — Establish the baseline and define the role contract

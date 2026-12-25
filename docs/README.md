@@ -224,10 +224,9 @@ record holds the matrix and the rows no protected run has shown yet.
    for the desktop and Collider's own builds, independently of the SDK.
    Qualify the compiler and isolate desktop installations before changing
    Collider's framework defaults and reuse rules.
-6. Follow [SDK candidate consumption](distribution/sdk-candidate-consumption-plan.md)
+6. Use [development builds](distribution/swift-sdk-distribution.md#development-builds)
    for temporary application builds against retained main and PR results.
-   Establish verified candidate discovery before CLI overrides, then
-   qualify desktop, Android, Web and the independent samples matrix.
+   Keep the samples matrix independent of monorepo verification.
 
 ### Android SDK and external applications
 

@@ -46,7 +46,7 @@ nucleus new MyApp && cd MyApp && nucleus run
   on. For an existing package, resolve Android artifacts against the exact
   SwiftPM selection. If that version has no Android artifacts, report
   compatible versions without changing the project. The
-  [SDK candidate plan](sdk-candidate-consumption-plan.md) owns temporary
+  [development build contract](swift-sdk-distribution.md#development-builds) owns temporary
   overrides for existing applications, independently of project generation.
 - **One Swift version.** An SDK version [supports one](prebuilt-swift-sdk-plan.md#decisions),
   currently 6.4.4. `doctor` reads it from the SDK package and compares it

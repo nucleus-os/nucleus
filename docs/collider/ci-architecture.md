@@ -445,8 +445,8 @@ holds the branch as it would be once merged. It carries the platforms that
 passed there. A run's archive is kept for 14 days; rerun the run for a later
 preview.
 
-The [SDK candidate plan](../distribution/sdk-candidate-consumption-plan.md)
-defines the proposed application access to retained main and PR builds.
+The [development build contract](../distribution/swift-sdk-distribution.md#development-builds)
+defines application access to retained main and PR builds.
 It keeps temporary consumption independent of preview publication.
 
 ### Missing machines
