@@ -20,7 +20,7 @@ WITH commits AS MATERIALIZED (
   WHERE c.disposition = 'applied' AND c.planes = 1 AND c.arms = 1 AND c.disables = 0
     AND c.exit_ns <= d.accepted_ns AND d.vrr = 0 AND d.period_ns = 8333333
 ), samples AS (
-  SELECT w.*, b.id AS observation, b.slot AS observed, b.raw_timer,
+  SELECT w.*, b.id AS observation, b.slot AS observed, b.raw_timer, b.quality,
          b.timer_delta, b.present_count, b.mono_ns AS callback_ns,
          count(*) OVER (PARTITION BY b.id) AS windows_seen
   FROM windows w JOIN nucleus_notifier_samples b USING (gpu, head, layer)
@@ -35,6 +35,7 @@ WITH commits AS MATERIALIZED (
   GROUP BY upid, output, generation, submission, gpu, head, layer, plane,
            flip_order, armed, timing, raw_ns, enter_ns, arm_ns, received_ns
   HAVING count(*) = 2 AND count(DISTINCT observed) = 2 AND max(windows_seen) = 1
+    AND sum(quality = 'stable_finished') = 2
     AND sum(timer_delta > 0) = 1 AND sum(timer_delta = 0) = 1
 ), intervals AS (
   SELECT *,
