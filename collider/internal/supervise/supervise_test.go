@@ -1,8 +1,10 @@
 package supervise
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -32,6 +34,20 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 		os.Exit(status)
+	case "spin":
+		// It works for a while and ends.
+		for end := time.Now().Add(200 * time.Millisecond); time.Now().Before(end); {
+		}
+		os.Exit(0)
+	case "report":
+		// It says what a process it started and waited for used.
+		worker := exec.Command(os.Args[0])
+		worker.Env = append(os.Environ(), "SUPERVISE_TEST_CHILD=spin")
+		if err := worker.Run(); err != nil {
+			panic(err)
+		}
+		fmt.Print(int64(worker.ProcessState.UserTime() + worker.ProcessState.SystemTime()))
+		os.Exit(0)
 	case "stubborn":
 		// It refuses to end when asked and leaves a process that keeps its
 		// output open, so a runner returns only once both are gone.
@@ -47,6 +63,29 @@ func TestMain(m *testing.M) {
 	time.Sleep(time.Minute)
 	os.Exit(0)
 }
+
+// accounted runs command, whose child reports what a process of its own
+// used, and requires the runner's account to hold at least that.
+func accounted(t *testing.T, command process.Command) {
+	t.Helper()
+	var output bytes.Buffer
+	usage, err := Runner{}.Run(t.Context(), command, &output)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, output.String())
+	}
+	reported, err := strconv.ParseInt(output.String(), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reported == 0 || usage.User+usage.System < time.Duration(reported) {
+		t.Errorf("the runner counted %s of processor time, a process of the command alone used %s", usage.User+usage.System, time.Duration(reported))
+	}
+	if usage.MaxResidentKB == 0 {
+		t.Error("the runner counted no memory")
+	}
+}
+
+func TestUsageCountsWhatTheCommandStarted(t *testing.T) { accounted(t, child("report")) }
 
 type readyWriter chan struct{}
 

@@ -27,12 +27,13 @@ type Runner struct {
 	sandboxLog string
 }
 
-// Usage is the processor time and peak memory of a command's processes that
-// the command waited for. A delegated command runs in a service, which
-// reports none of its own.
+// Usage is the processor time and peak memory of a command's processes,
+// those it ran in a root or a container included. A delegated command runs
+// in a service, which reports none of its own.
 type Usage struct {
 	User, System time.Duration
-	// MaxResidentKB is the largest resident set of any one process.
+	// MaxResidentKB is the largest resident set of any one process, and on
+	// Windows the most memory any one committed.
 	MaxResidentKB int64
 }
 
@@ -47,23 +48,18 @@ func (runner Runner) Run(ctx context.Context, command process.Command, output io
 	}
 	started := time.Now()
 	cmd := command.Exec()
-	peak, err := runner.run(ctx, command, cmd, output)
+	usage, err := runner.run(ctx, command, cmd, output)
 	if confined && err != nil && ctx.Err() == nil {
 		for _, denied := range runner.denials(ctx, command.Report, started) {
 			fmt.Fprintf(output, "denied: %s\n", denied)
 		}
 	}
-	var usage Usage
-	if state := cmd.ProcessState; state != nil {
-		usage.User, usage.System = state.UserTime(), state.SystemTime()
-		usage.MaxResidentKB = peak
-	}
 	return usage, err
 }
 
-func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec.Cmd, output io.Writer) (peakKB int64, runErr error) {
+func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec.Cmd, output io.Writer) (usage Usage, runErr error) {
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return Usage{}, err
 	}
 	if runner.Silence <= 0 {
 		runner.Silence = time.Hour
@@ -82,7 +78,7 @@ func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec
 		var err error
 		terminal, err = attachTerminal(cmd)
 		if err != nil {
-			return 0, err
+			return Usage{}, err
 		}
 		defer terminal.Close()
 		defer func() {
@@ -90,10 +86,10 @@ func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec
 		}()
 	}
 	if err := group.start(); err != nil {
-		return 0, err
+		return Usage{}, err
 	}
 	defer func() {
-		peakKB = group.peakKB()
+		usage = group.used()
 		group.close()
 	}()
 
@@ -110,19 +106,19 @@ func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec
 		select {
 		case err := <-done:
 			if errors.Is(err, exec.ErrWaitDelay) {
-				return 0, errors.Join(err, group.kill())
+				return Usage{}, errors.Join(err, group.kill())
 			}
 			var exit *exec.ExitError
 			if errors.As(err, &exit) && slices.Contains(command.Succeeds, exit.ExitCode()) {
-				return 0, nil
+				return Usage{}, nil
 			}
-			return 0, err
+			return Usage{}, err
 		case <-ctx.Done():
-			return 0, runner.stop(group, done, ctx.Err())
+			return Usage{}, runner.stop(group, done, ctx.Err())
 		case <-silenceDeadline:
 			remaining := runner.Silence - stream.idle()
 			if remaining <= 0 {
-				return 0, runner.stop(group, done, fmt.Errorf("command silent for %s", runner.Silence))
+				return Usage{}, runner.stop(group, done, fmt.Errorf("command silent for %s", runner.Silence))
 			}
 			silence.Reset(remaining)
 		}

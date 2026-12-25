@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -73,14 +74,29 @@ func (g *group) terminate() error {
 // kill ends every process of the job.
 func (g *group) kill() error { return windows.TerminateJobObject(g.job, 1) }
 
-// peakKB is the most memory any one process of the job committed.
-func (g *group) peakKB() int64 {
+// accounting is JOBOBJECT_BASIC_ACCOUNTING_INFORMATION. Its times count
+// hundreds of nanoseconds.
+type accounting struct {
+	totalUserTime, totalKernelTime, periodUserTime, periodKernelTime int64
+	pageFaults, processes, activeProcesses, terminatedProcesses      uint32
+}
+
+// used is the processor time of every process that was in the job, ended or
+// not, and the most memory any one of them committed. The command itself is
+// only the launcher of a contained one.
+func (g *group) used() Usage {
+	var usage Usage
+	var times accounting
+	if err := windows.QueryInformationJobObject(g.job, windows.JobObjectBasicAccountingInformation,
+		uintptr(unsafe.Pointer(&times)), uint32(unsafe.Sizeof(times)), nil); err == nil {
+		usage.User, usage.System = time.Duration(times.totalUserTime)*100, time.Duration(times.totalKernelTime)*100
+	}
 	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	if err := windows.QueryInformationJobObject(g.job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)), nil); err != nil {
-		return 0
+		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)), nil); err == nil {
+		usage.MaxResidentKB = int64(limits.PeakProcessMemoryUsed) / 1024
 	}
-	return int64(limits.PeakProcessMemoryUsed) / 1024
+	return usage
 }
 
 func (g *group) close() { windows.CloseHandle(g.job) }

@@ -4,6 +4,7 @@ package supervise
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
 	"runtime"
 	"syscall"
@@ -17,7 +18,12 @@ func newGroup(cmd *exec.Cmd) *group {
 	return &group{cmd}
 }
 
-func (g *group) start() error { return g.cmd.Start() }
+func (g *group) start() error {
+	if err := adoptOrphans(); err != nil {
+		return fmt.Errorf("adopt what commands leave behind: %w", err)
+	}
+	return g.cmd.Start()
+}
 
 // terminate asks every process of the group to end.
 func (g *group) terminate() error { return g.signal(syscall.SIGTERM) }
@@ -33,21 +39,25 @@ func (g *group) signal(signal syscall.Signal) error {
 	return err
 }
 
-// peakKB is the largest resident set of any one process the command waited
-// for, once it ended.
-func (g *group) peakKB() int64 {
-	if g.cmd.ProcessState == nil {
-		return 0
+// used is what the command's processes used, once it ended: those it waited
+// for, and those of its sandbox that it left behind.
+func (g *group) used() Usage {
+	state := g.cmd.ProcessState
+	if state == nil {
+		return Usage{}
 	}
-	resources, ok := g.cmd.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		return 0
+	usage := adopted(g.cmd.Process.Pid)
+	usage.User += state.UserTime()
+	usage.System += state.SystemTime()
+	if resources, ok := state.SysUsage().(*syscall.Rusage); ok {
+		peak := int64(resources.Maxrss)
+		if runtime.GOOS == "darwin" {
+			// Darwin counts bytes where Linux counts kilobytes.
+			peak /= 1024
+		}
+		usage.MaxResidentKB = max(usage.MaxResidentKB, peak)
 	}
-	if runtime.GOOS == "darwin" {
-		// Darwin counts bytes where Linux counts kilobytes.
-		return int64(resources.Maxrss) / 1024
-	}
-	return int64(resources.Maxrss)
+	return usage
 }
 
 func (g *group) close() {}
