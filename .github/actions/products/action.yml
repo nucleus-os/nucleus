@@ -44,23 +44,9 @@ runs:
     - name: Select the declared Xcode
       if: runner.os == 'macOS' && (inputs.mode == 'reproduce' || inputs.name != 'macos-arm64')
       uses: ./.github/actions/select-xcode
-    - name: Restore the Go toolchain, modules, and build cache
-      id: go-cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+    - uses: ./.github/actions/go-cache
       with:
-        path: |
-          ~/.cache/nucleus/collider/toolchains
-          ~/Library/Caches/Nucleus/Collider/toolchains
-          ~/AppData/Local/nucleus/collider/toolchains
-          ~/go/pkg/mod
-          ~/.cache/go-build
-          ~/Library/Caches/go-build
-          ~/AppData/Local/go-build
-        # One entry per dependency set: Go's build cache reuses what is
-        # unchanged within it.
-        key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
-        restore-keys: |
-          go-${{ runner.os }}-${{ runner.arch }}-
+        populate: 'true'
     # Windows tells a container no file's name on a drive it counts as
     # removable, which some of the hosted machines' own work drive is, and
     # Swift's compiler stops without it. Build on the system drive.

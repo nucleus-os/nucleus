@@ -1,21 +1,55 @@
-name: Restore Collider's Go cache
-description: >-
-  Restore the Go toolchain, modules and build cache the products action
-  saves, so a job that only runs Collider does not compile it again.
+name: Prepare Collider's Go cache
+description: Share pinned inputs while isolating race and production builds.
+inputs:
+  kind:
+    description: Object cache family, build or check
+    default: build
+  populate:
+    description: Allow this job to populate missing caches
+    default: 'false'
 runs:
   using: composite
   steps:
-    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+    - id: deps
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        # A restore matches only the exact path list the entry was saved with.
         path: |
           ~/.cache/nucleus/collider/toolchains
           ~/Library/Caches/Nucleus/Collider/toolchains
           ~/AppData/Local/nucleus/collider/toolchains
           ~/go/pkg/mod
+        key: go-inputs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+    # Finish the shared input entry before any test or build can write to it.
+    - name: Fetch pinned Go dependencies
+      if: inputs.populate == 'true' && steps.deps.outputs.cache-hit != 'true'
+      shell: bash
+      run: tools/collider --go-tool mod download
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      if: inputs.populate == 'true' && steps.deps.outputs.cache-hit != 'true'
+      with:
+        path: |
+          ~/.cache/nucleus/collider/toolchains
+          ~/Library/Caches/Nucleus/Collider/toolchains
+          ~/AppData/Local/nucleus/collider/toolchains
+          ~/go/pkg/mod
+        key: go-inputs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      if: inputs.populate == 'true'
+      with:
+        path: |
           ~/.cache/go-build
           ~/Library/Caches/go-build
           ~/AppData/Local/go-build
-        key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+        key: go-objects-${{ inputs.kind }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
         restore-keys: |
-          go-${{ runner.os }}-${{ runner.arch }}-
+          go-objects-${{ inputs.kind }}-${{ runner.os }}-${{ runner.arch }}-
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      if: inputs.populate != 'true'
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/Library/Caches/go-build
+          ~/AppData/Local/go-build
+        key: go-objects-${{ inputs.kind }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+        restore-keys: |
+          go-objects-${{ inputs.kind }}-${{ runner.os }}-${{ runner.arch }}-

@@ -78,20 +78,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore the Go toolchain, modules, and build cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      - uses: ./.github/actions/go-cache
         with:
-          path: |
-            ~/.cache/nucleus/collider/toolchains
-            ~/Library/Caches/Nucleus/Collider/toolchains
-            ~/AppData/Local/nucleus/collider/toolchains
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/Library/Caches/go-build
-            ~/AppData/Local/go-build
-          key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
-          restore-keys: |
-            go-check-${{ runner.os }}-${{ runner.arch }}-
+          kind: check
       - uses: ./.github/actions/linux-role
         with:
           trees: swift

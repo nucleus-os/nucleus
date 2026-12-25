@@ -848,18 +848,20 @@ about a fifth of the repository budget and still require installation.
 Reconsider caching the digest-verified download if the budget grows or
 the installer shrinks and a restore beats the download.
 
-The repository's Actions cache, 10 GB evicted least recently used, holds
-each OS's Go toolchain, module, and build cache, one entry per `go.sum`,
-since Go's build cache reuses what is unchanged within it, and the Linux
-role's three entries: the files its trees are assembled from, 3.2 GB under
-the lock's key; the Swift tree's alone, 1.1 GB under the toolchain inputs'
-key; and the host's packages for one image. The second repeats part of the
-first because `hygiene` and the public SwiftPM check read only the Swift
-tree. The join rehearsal and delivery assembly restore the full cache.
+The Actions cache shares one Go toolchain and module entry per OS,
+architecture and dependency set. Populate it before tests run. Keep
+the check and product object caches separate so the faster product job
+cannot displace race builds. Only these object caches use prefix fallback.
+Go validates the inputs of each reused build.
+
+Linux stores host packages by runner image, the Swift archive by SHA-256
+and all other environment downloads by lock digest. Exclude the Swift
+archive and lease files from the last entry. Hygiene and the public
+SwiftPM check need only Swift and the host packages. The join rehearsal
+and delivery assembly restore the full cache.
 Both run DocC in the Linux compile environment, which also reads the
-runtime, compiler, native and tools trees. Each cache is an exact
-entry without prefix restoration, so a changed lock fetches every file from
-its origin once and an entry never accumulates files no pin names. A
+runtime, compiler, native and tools trees. Each Linux entry requires an
+exact match. A changed environment lock can reuse the Swift archive. A
 missing or incompatible package entry fails activation. Gradle keeps no
 cache: its distribution and every artifact it resolves are trees.
 Swift builds keep no Actions cache: a job fetches every framework
