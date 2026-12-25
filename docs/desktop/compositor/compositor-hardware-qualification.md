@@ -252,6 +252,14 @@ recorded zero GPU interrupts before and after callback service at
 nominal 4K 60 Hz. Keep that result separate from the subscribed 120 Hz
 desktop. A matched-mode comparison and independent retrace count remain open.
 
+Run the [paired console comparison](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/9bee33d/nucleus#candidate-fourteen-silent-raster-qualification)
+at the same mode on the same head. Require a quiet baseline before
+arming continuous `WRITE`. Compare GPU interrupts inside the interval,
+excluding the timer that ends it. Report the semaphore timestamp advance
+against raw elapsed time separately from DRM sequence changes on resume.
+Record VRR state in both passes. Advancing timestamps alone establish
+neither an interrupt-free interval nor the number of retraces.
+
 Compare intervals spanning callback expiry with no intervening queries,
 tracing that holds a vblank reference or synthetic commits. Use an
 independent reference to check elapsed retraces. Compare the first
