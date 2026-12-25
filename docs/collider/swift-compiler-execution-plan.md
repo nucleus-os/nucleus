@@ -7,8 +7,10 @@ on native Windows and on Linux. The Linux baselines of complete, edited,
 unchanged and contended builds are recorded with the adoption thresholds.
 A toolchain edit is a complete compile. A generated header edit and SDK
 packaging remain unmeasured, and land with Phase 3's first row. Phase 2 is
-complete: every native Windows library compiles through direct frontends. Every
-other role, and every program, still compiles through the driver.
+complete: every native Windows library compiles through direct frontends.
+Phase 3 has moved every library Linux builds for itself. macOS, the
+libraries built on Linux for another platform, and every program still
+compile through the driver.
 
 ## Invariant
 
@@ -167,11 +169,10 @@ external operation. Qualify executable and test compilation separately
 from libraries. Preserve batching, primary-file mapping, test access
 and source discovery. Compare editor arguments with what actually builds.
 
-Leave the ABI descriptor out of each library's module archive with the
-first row, which rekeys every framework. Every consumer extracts it and
-none reads it. The public ABI baselines come from their own extraction.
-In the same row make the names of macro expansions independent of a
-[checkout below `/tmp`](collider-build-qualification.md#linux-compiler-reproduction).
+The first row's libraries [match the driver](collider-build-qualification.md#swift-frontend-comparison)
+in every production configuration and from a checkout below `/tmp`. Its
+programs and test objects remain on the driver. Measure a generated header
+edit and SDK packaging before closing the row.
 
 | Order | Target | Additional evidence |
 | --- | --- | --- |

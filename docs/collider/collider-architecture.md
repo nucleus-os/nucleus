@@ -735,11 +735,12 @@ The Android host reads the destination Swift Build source lists after
 JNI generation and checks them with the cross-compiler and target SDK.
 Preserve the original compiler error when a source fails.
 
-On the Windows role a library's object, separately emitted module,
-interface checks and import report are each an action that starts the
-compiler's frontend itself. `internal/framework` lowers the library's
-options to the frontends the pinned driver would start, in its order, and
-refuses an option it has not qualified. It never falls back to the driver.
+Where the Windows and Linux roles build a library for themselves, its
+object, separately emitted module, interface checks and import report are
+each an action that starts the compiler's frontend itself.
+`internal/framework` lowers the library's options to the frontends the
+pinned driver would start, in its order, and refuses an option it has not
+qualified. It never falls back to the driver.
 Every other library and every program compiles through `swiftc`.
 
 A public framework must load in an external consumer with only supported

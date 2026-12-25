@@ -12,12 +12,12 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// frontendRoles are the roles whose libraries compile through the compiler's
-// frontends, each a named action of the task, with no driver between them
-// and the scheduler. On Windows the driver can stop making progress once its
-// frontends have ended. The other roles' libraries, and every program,
-// compile through the driver.
-var frontendRoles = []string{role.Windows}
+// frontendRoles are the roles whose own libraries compile through the
+// compiler's frontends, each a named action of the task, with no driver
+// between them and the scheduler. On Windows the driver can stop making
+// progress once its frontends have ended. macOS, the libraries a role builds
+// for another platform, and every program compile through the driver.
+var frontendRoles = []string{role.Linux, role.Windows}
 
 // place is where the driver puts an option among its frontend's arguments.
 // An interface records the frontend's options in the order they arrive, so
@@ -36,6 +36,7 @@ const (
 	debugPlace
 	identityPlace
 	diagnosticPlace
+	sanitizerPlace
 	linkagePlace
 	languagePlace
 	optimizationPlace
@@ -46,6 +47,7 @@ const (
 	safetyPlace
 	pluginPlace
 	resourcePlace
+	runtimePlace
 	directoryPlace
 	importerPlace
 	verificationPlace
@@ -68,6 +70,7 @@ var driverOptions = map[string]struct {
 	"-avoid-emit-module-source-info":      {driverOnly, 0},
 	"-no-emit-module-separately-wmo":      {driverOnly, 0},
 	"-emit-imported-modules":              {driverOnly, 0},
+	"-cross-module-optimization":          {driverOnly, 0},
 	"-emit-module-path":                   {driverOnly, 1},
 	"-emit-module-interface-path":         {driverOnly, 1},
 	"-emit-private-module-interface-path": {driverOnly, 1},
@@ -89,9 +92,15 @@ var driverOptions = map[string]struct {
 	"-warnings-as-errors":                 {diagnosticPlace, 0},
 	"-Werror":                             {diagnosticPlace, 1},
 	"-suppress-warnings":                  {diagnosticPlace, 0},
+	"-sanitize=address":                   {sanitizerPlace, 0},
+	"-sanitize=thread":                    {sanitizerPlace, 0},
 	"-static":                             {linkagePlace, 0},
 	"-swift-version":                      {languagePlace, 1},
 	"-O":                                  {optimizationPlace, 0},
+	"-Onone":                              {optimizationPlace, 0},
+	"-lto=llvm-thin":                      {optimizationPlace, 0},
+	"-lto=llvm-full":                      {optimizationPlace, 0},
+	"-DDEBUG":                             {definePlace, 0},
 	"-D":                                  {definePlace, 1},
 	"-debug-prefix-map":                   {prefixPlace, 1},
 	"-Xfrontend":                          {frontendPlace, 1},
@@ -99,7 +108,9 @@ var driverOptions = map[string]struct {
 	"-enable-experimental-feature":        {featurePlace, 1},
 	"-strict-memory-safety":               {safetyPlace, 0},
 	"-load-plugin-library":                {pluginPlace, 1},
+	"-plugin-path":                        {pluginPlace, 1},
 	"-resource-dir":                       {resourcePlace, 1},
+	"-static-stdlib":                      {runtimePlace, 0},
 	"-file-compilation-dir":               {directoryPlace, 1},
 	"-Xcc":                                {importerPlace, 1},
 	"-no-verify-emitted-module-interface": {verificationPlace, 0},
@@ -152,6 +163,10 @@ func readInvocation(args []string) (invocation, error) {
 		case option.place == driverOnly:
 		case arg == "-Xfrontend":
 			in.placed[option.place] = append(in.placed[option.place], values...)
+		case arg == "-DDEBUG":
+			in.placed[option.place] = append(in.placed[option.place], "-D", "DEBUG")
+		case arg == "-static-stdlib":
+			in.placed[option.place] = append(in.placed[option.place], "-use-static-resource-dir")
 		default:
 			in.placed[option.place] = append(append(in.placed[option.place], arg), values...)
 		}
@@ -166,6 +181,17 @@ func readInvocation(args []string) (invocation, error) {
 }
 
 func (in invocation) windows() bool { return strings.Contains(in.given["-target"], "windows") }
+
+// resilient reports whether the library's clients survive its changes. Only
+// such a library has an ABI to describe.
+func (in invocation) resilient() bool { return in.has("-enable-library-evolution") }
+
+// combined reports whether one frontend writes the object and the module.
+// The driver combines them for an optimized library that is not resilient,
+// whose module carries bodies the optimizer prepared for its clients.
+func (in invocation) combined() bool {
+	return in.has("-no-emit-module-separately-wmo") || in.has("-O") && !in.resilient()
+}
 
 // common are the arguments every frontend of the command takes: the given
 // options where the driver places them, and what the driver adds of its own.
@@ -189,6 +215,14 @@ func (in invocation) common(command process.Command, verification bool) []string
 				args = append(args, "-debug-info-format=dwarf")
 			}
 			args = append(args, "-dwarf-version=4")
+		case safetyPlace:
+			if !in.resilient() {
+				args = append(args, "-empty-abi-descriptor")
+			}
+		case runtimePlace:
+			if in.has("-Onone") {
+				args = append(args, "-enable-anonymous-context-mangled-names")
+			}
 		case directoryPlace:
 			if len(in.placed[at]) == 0 {
 				args = append(args, "-file-compilation-dir", command.Dir)
@@ -235,6 +269,12 @@ func lower(action task.Action) ([]task.Action, error) {
 		return lowered
 	}
 	output := []string{"-parse-as-library", "-o", in.given["-o"]}
+	switch {
+	case in.has("-cross-module-optimization"):
+		output = append(output, "-cross-module-optimization")
+	case in.has("-O") && !in.resilient():
+		output = append([]string{"-enable-default-cmo"}, output...)
+	}
 	if in.has("-emit-imported-modules") {
 		return []task.Action{frontend(action.Name, action.After,
 			[]string{"-emit-imported-modules"}, in.sources, in.common(action.Command, false), in.runtimeLibrary(), output)}, nil
@@ -256,18 +296,25 @@ func lower(action task.Action) ([]task.Action, error) {
 	if printed != 0 && printed != len(interfaceOptions) {
 		return nil, fmt.Errorf("%s: a module with some of its interfaces has no qualified lowering", action.Name)
 	}
-	descriptor := []string{"-emit-abi-descriptor-path", stem + ".abi.json"}
+	var descriptor []string
+	if in.resilient() {
+		descriptor = []string{"-emit-abi-descriptor-path", stem + ".abi.json"}
+	}
 	common := in.common(action.Command, true)
 	base := strings.TrimSuffix(action.Name, ".compile")
 	emitter := action.Name
+	object := []string{"-c"}
+	if in.has("-lto=llvm-thin") || in.has("-lto=llvm-full") {
+		object = []string{"-emit-bc"}
+	}
 	var actions []task.Action
-	if in.has("-no-emit-module-separately-wmo") {
+	if in.combined() {
 		actions = append(actions, frontend(action.Name, action.After,
-			[]string{"-c"}, in.sources, []string{"-emit-module-path", module}, emitted, descriptor, common, in.runtimeLibrary(), output))
+			object, in.sources, []string{"-emit-module-path", module}, emitted, descriptor, common, in.runtimeLibrary(), output))
 	} else {
 		emitter = base + ".module"
 		actions = append(actions,
-			frontend(action.Name, action.After, []string{"-c"}, in.sources, common, in.runtimeLibrary(), output),
+			frontend(action.Name, action.After, object, in.sources, common, in.runtimeLibrary(), output),
 			frontend(emitter, action.After,
 				[]string{"-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types"}, in.sources, common,
 				emitted, []string{"-parse-as-library", "-o", module}, descriptor))

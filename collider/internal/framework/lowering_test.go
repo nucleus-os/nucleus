@@ -149,27 +149,41 @@ func jobDifferences(printed string, lowered []task.Action) (started int, differe
 }
 
 // A library that takes an option without a qualified lowering fails here, on
-// any host, before the Windows role compiles it.
-func TestEveryWindowsLibraryHasALowering(t *testing.T) {
+// any host, before a role compiles it.
+func TestEveryLibraryHasALowering(t *testing.T) {
 	graph := catalog.Graph()
 	sdk := framework.Release
 	sdk.Name, sdk.DisableTesting, sdk.PrivateNames, sdk.PackageOptimization = "sdk", true, true, framework.PackageOptimization
-	libraries := 0
-	for name := range graph.Present(framework.Windows) {
-		module := graph.Module(name)
-		if module.Kind != framework.Library {
-			continue
-		}
-		libraries++
-		for _, configuration := range []framework.Configuration{sdk, framework.Release} {
-			build := framework.Build{Graph: graph, Role: role.Windows, Configuration: configuration}
-			if err := build.LowerLibrary(module); err != nil {
-				t.Errorf("%s: %v", configuration.Name, err)
+	thin, full := framework.Deployed, framework.Deployed
+	thin.LTO, full.LTO = "llvm-thin", "llvm-full"
+	for _, built := range []struct {
+		platform       framework.Platform
+		role           string
+		configurations []framework.Configuration
+	}{
+		{framework.Windows, role.Windows, []framework.Configuration{sdk, framework.Release}},
+		{framework.Linux, role.Linux, append([]framework.Configuration{
+			sdk, framework.Release, framework.Debug, framework.Release.Traced(),
+			framework.Deployed, framework.DeployedTests("testing"), thin, full,
+		}, framework.Sanitized...)},
+	} {
+		libraries := 0
+		for name := range graph.Present(built.platform) {
+			module := graph.Module(name)
+			if module.Kind != framework.Library {
+				continue
+			}
+			libraries++
+			for _, configuration := range built.configurations {
+				build := framework.Build{Graph: graph, Role: built.role, Configuration: configuration}
+				if err := build.LowerLibrary(module); err != nil {
+					t.Errorf("%s: %v", configuration.Name, err)
+				}
 			}
 		}
-	}
-	if libraries == 0 {
-		t.Error("the catalog declares no library for Windows")
+		if libraries == 0 {
+			t.Errorf("the catalog declares no library for %s", built.role)
+		}
 	}
 }
 
@@ -193,7 +207,10 @@ func TestLoweringRejectsWhatItDoesNotKnow(t *testing.T) {
 		{library, nil, []string{"compile", "module", "interface.public", "interface.private", "interface.package"}},
 		{library, []string{"-no-emit-module-separately-wmo"}, []string{"compile", "interface.public", "interface.private", "interface.package"}},
 		{library, []string{"-no-emit-module-separately-wmo", "-no-verify-emitted-module-interface"}, []string{"compile"}},
-		{module, nil, []string{"compile", "module"}},
+		// Without library evolution an optimized compile writes its module too.
+		{module, []string{"-Onone"}, []string{"compile", "module"}},
+		{module, []string{"-O"}, []string{"compile"}},
+		{module, []string{"-O", "-enable-library-evolution"}, []string{"compile", "module"}},
 	} {
 		actions, err := compile(slices.Concat(test.base, test.args, []string{"Probe.swift"})...)
 		if got := names(actions); err != nil || !slices.Equal(got, test.want) {
@@ -213,8 +230,8 @@ func TestLoweringRejectsWhatItDoesNotKnow(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		slices.Concat(library, []string{"-sanitize=address", "Probe.swift"}),
-		slices.Concat(library, []string{"-static-stdlib", "Probe.swift"}),
+		slices.Concat(library, []string{"-sanitize=undefined", "Probe.swift"}),
+		slices.Concat(library, []string{"-Osize", "Probe.swift"}),
 		slices.Concat(library, []string{"Probe.swift", "-swift-version"}),
 		slices.Concat(library, []string{"Probe.c"}),
 		slices.Concat(module, []string{"-emit-module-interface-path", "Probe.swiftinterface", "Probe.swift"}),

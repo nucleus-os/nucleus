@@ -23,8 +23,8 @@ import (
 type toolchain struct {
 	swiftc, clang string
 	variables     []string
-	// swiftMap and clangMap keep the location of Xcode or the Windows
-	// Swift distribution out of a compile's debug records.
+	// swiftMap and clangMap keep the location of Xcode, the Windows Swift
+	// distribution or a Linux checkout out of a compile's debug records.
 	swiftMap, clangMap []string
 	// swiftCodegen are the code generator options of a Swift compile.
 	swiftCodegen []string
@@ -93,8 +93,12 @@ func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...str
 			"PATH=" + linuxroot.SwiftBin + ":/usr/bin",
 			"PKG_CONFIG_PATH=" + filepath.Join(env.Workspace, role.PkgConfig),
 		},
-		swiftTarget:      linuxSwiftTarget(),
-		clangTarget:      linuxClangTarget(),
+		swiftTarget: linuxSwiftTarget(),
+		clangTarget: linuxClangTarget(),
+		// The compiler says a macro's expansion is in /tmp, and writes a path
+		// relative to the compile's directory when both share a first
+		// component. A relative directory shares none, wherever the checkout is.
+		swiftMap:         []string{"-file-compilation-dir", "."},
 		include:          usr + "/include",
 		testing:          []string{"-plugin-path", plugins(swiftc)},
 		runtime:          runtime,

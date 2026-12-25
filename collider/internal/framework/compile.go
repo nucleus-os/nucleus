@@ -594,8 +594,12 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	}
 	// On Linux the driver also wraps the binary module into an object
 	// beside it for a debugger, which no client reads and no library links.
-	if err := os.Remove(filepath.Join(modules, c.Module+".o")); err != nil && !os.IsNotExist(err) {
-		return nil, err
+	// The compiler describes a resilient module's ABI, which no client reads
+	// either: the public baselines come from an extraction of their own.
+	for _, unread := range []string{".o", ".abi.json"} {
+		if err := os.Remove(filepath.Join(modules, c.Module+unread)); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
 	}
 	if c.Package != "" || c.Bundled {
 		// A third-party or bundled module has no interface: clients

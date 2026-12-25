@@ -28,7 +28,7 @@ func (c compilation) swiftActions(ctx context.Context, env *task.Env, cmd proces
 		cmd.Args = importArguments(args, files, filepath.Join(work, "swift-imports"))
 		actions = append(actions, task.Action{Name: c.task() + ".imports", After: []string{actions[0].Name}, Command: cmd})
 	}
-	if c.Kind != Library || !slices.Contains(frontendRoles, c.Role) {
+	if c.Kind != Library || c.Target != "" || !slices.Contains(frontendRoles, c.Role) {
 		return env.Execute(ctx, actions)
 	}
 	var frontends []task.Action

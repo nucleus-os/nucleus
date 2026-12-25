@@ -24,14 +24,16 @@ func UseDriver(t *testing.T) {
 }
 
 // LowerLibrary lowers a compile of module with every flag its declaration,
-// the configuration and the Windows role give it, without a toolchain.
+// the configuration and the role give it, without a toolchain.
 func (build Build) LowerLibrary(module Module) error {
 	c := build.compilation(module)
 	args := []string{"-c", "-wmo", "-parse-as-library", "-module-name", c.Module, "-emit-module-path", c.Module + ".swiftmodule",
 		"-avoid-emit-module-source-info", "-module-cache-path", "cache", "-o", c.Module + ".o", "-static",
 		"-file-compilation-dir", ".", "-load-plugin-library", "TestingMacros.dll", "-Xcc", "-Iinclude", "-I", "imports"}
-	args = append(args, winlayout.Layout{SDK: "sdk", Toolset: "toolset", ToolsetVersion: "1", Kit: "kit", KitVersion: "1"}.SwiftFlags()...)
-	args = append(args, c.swiftFlags("workspace", toolchain{platform: Windows})...)
+	if build.Platform() == Windows {
+		args = append(args, winlayout.Layout{SDK: "sdk", Toolset: "toolset", ToolsetVersion: "1", Kit: "kit", KitVersion: "1"}.SwiftFlags()...)
+	}
+	args = append(args, c.swiftFlags("workspace", toolchain{platform: build.Platform()})...)
 	_, err := lower(task.Action{Name: c.task() + ".compile", Command: process.Command{
 		Path: filepath.Join("usr", "bin", "swiftc"), Args: append(args, c.Module+".swift"),
 	}})

@@ -869,10 +869,26 @@ whole.
 | Linux | NucleusUI SDK and release with their imports | All 122 outputs agree with each other and the trusted products. Every lowered command equals the driver's job |
 | Linux to Windows | NucleusGPUView, WindowsHost and NucleusFoundation SDK with their imports, 43 Swift libraries | All 203 outputs agree with each other. Every lowered command equals the driver's job. The store holds no products of this target |
 | Native Windows | NucleusUI SDK and release with their imports | All 108 outputs of the frontends match the trusted products, and every command equals the driver's job, in [run 51751647504](https://github.com/nucleus-os/nucleus/actions/runs/51751647504). The formerly stalled SDK compile took 154 s |
+| Linux | Every task of the release, SDK, deployed and three sanitizer configurations | All 3,494 outputs agree with each other and with the products CI stored before the change. Every lowered command equals the driver's job |
 
-Native Windows libraries [compile through these frontends](../../collider/internal/framework/frontend.go)
-in production. `TestEveryWindowsLibraryHasALowering` finds a declared
-option without a lowering on any host. The Windows job of
+The libraries Windows and Linux build for themselves
+[compile through these frontends](../../collider/internal/framework/frontend.go)
+in production. `TestEveryLibraryHasALowering` finds a declared option
+without a lowering on any host, in the local debug, Tracy and link-time
+optimization configurations too, whose products were not compared.
+
+A library without library evolution takes a different path through the
+driver: an optimized one writes its object and module in one job, with
+default cross-module optimization unless the command asks for more, and
+none describes an ABI. The third-party packages and the deployed
+configuration compile this way.
+
+The change that moved Linux also left the ABI descriptor out of module
+archives and gave Linux compiles a relative directory. Against the stored
+products, 414 module archives lost only that descriptor. Of the 1,583
+archives that differ, 1,415 were held locally and compared: the rest of
+their differences are debug records, and the runtime search paths that
+name a rebuilt library by its digest. The Windows job of
 [run 51754308448](https://github.com/nucleus-os/nucleus/actions/runs/51754308448)
 built the first such products. Across the 104 tasks that build the Windows
 frameworks, all 295 outputs equal those the driver built at `91947bd88`,
@@ -1102,14 +1118,13 @@ checkout's include directories relative to it, because Clang applies no
 prefix map to the location of an UndefinedBehaviorSanitizer check: three
 sanitized object sets once named their checkout that way.
 
-A checkout below `/tmp` is the exception, under equal keys. The compiler
-names a macro's expansion `/tmp/swift-generated-sources/NAME`, and debug
-information writes a file relative to the compile's directory when both
-share a first component. Both NucleusUI variants compiled there differed
-from their stored products in `NucleusUI.o` alone, and reproduce from any
-other directory tried. Keep trial checkouts out of `/tmp`. Give the
-expansions a name of their own when Linux libraries leave the driver, which
-rekeys them, and then repeat this from a checkout below `/tmp`.
+A checkout below `/tmp` was the exception. The compiler names a macro's
+expansion `/tmp/swift-generated-sources/NAME`, and debug information
+writes a file relative to the compile's directory when both share a first
+component, before any prefix map applies. Linux Swift compiles therefore
+name their directory `.`, as Windows ones do. From a checkout below `/tmp`
+all 3,494 outputs of the six Linux configurations then equalled those
+built in a home directory, under equal keys.
 
 To repeat the frozen Wayland server selection, which compares two builds
 at one checkout path with separate account caches, pass these lane names
