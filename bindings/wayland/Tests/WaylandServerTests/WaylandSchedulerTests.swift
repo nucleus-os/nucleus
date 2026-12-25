@@ -4,6 +4,14 @@ import WaylandServerDispatch
 import WaylandWire
 @testable import WaylandServer
 
+extension WaylandAccounts {
+    /// A file job's charges return to the main actor one by one after its
+    /// worker lets go, so waiting for one says nothing of the others.
+    fileprivate func holds(anyOf items: Item...) -> Bool {
+        items.contains { used[$0] > 0 }
+    }
+}
+
 @MainActor
 extension WaylandResourceOwnershipTests {
     @MainActor final class Handler: WaylandResourceOwnerLifetime {
@@ -160,7 +168,7 @@ extension WaylandResourceOwnershipTests {
         var byte: UInt8 = 42
         try #require(unsafe write(pipeFDs[1], &byte, 1) == 1)
         let deadline = ContinuousClock.now + .seconds(3)
-        while (slow.handler.received.count < 3 || display.used[.fileJobs] > 0)
+        while (slow.handler.received.count < 3 || display.holds(anyOf: .fileJobs, .rights))
             && ContinuousClock.now < deadline
         {
             try scheduler.dispatch()
@@ -219,7 +227,9 @@ extension WaylandResourceOwnershipTests {
         var byte: UInt8 = 1
         try #require(unsafe write(pipeFDs[1], &byte, 1) == 1)
         let deadline = ContinuousClock.now + .seconds(3)
-        while display.used[.fileJobs] > 0 && ContinuousClock.now < deadline {
+        while display.holds(anyOf: .fileJobs, .fileBytes, .rights)
+            && ContinuousClock.now < deadline
+        {
             try reactor?.dispatch()
             await Task.yield()
         }
@@ -290,7 +300,9 @@ extension WaylandResourceOwnershipTests {
         while !ready(scheduler.descriptor) && ContinuousClock.now < deadline { await Task.yield() }
         #expect(display.used[.fileJobs] == 4)
         #expect(completed.isEmpty)
-        while display.used[.fileJobs] > 0 && ContinuousClock.now < deadline {
+        while display.holds(anyOf: .fileJobs, .fileBytes, .rights)
+            && ContinuousClock.now < deadline
+        {
             try scheduler.dispatch()
             await Task.yield()
         }
