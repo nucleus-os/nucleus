@@ -158,9 +158,7 @@ verification below.
 13. Displays, applications and the session keep working through unplugging,
     switching away, sleep and loss. Repeat the
     [physical scenarios](desktop/compositor/compositor-hardware-qualification.md#coverage-by-scenario)
-    after changes to presentation, input, capture and session ownership. The
-    [plan](desktop/wayland/wayland-compositor-residual-qualification-plan.md) is complete.
-
+    after changes to presentation, input, capture and session ownership.
 ### Web applications
 
 The [Web platform plan](platforms/web/nucleus-web-platform-plan.md)
