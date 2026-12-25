@@ -27,8 +27,13 @@ pre-enforcement build for comparison. There is no runtime override.
 The 620.85.02 open module candidate `cb25fd8` builds against Linux
 7.3.0-15-generic. Only `nvidia-drm` changes. All 289 shared symbol
 versions matched Ubuntu's stock module. The two new timekeeping imports
-matched the kernel. This checks build compatibility only. Signing,
-loading, physical timing, recovery and color handoff remain open.
+matched the kernel. The [driver qualification tools](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/25ed381/nucleus/README.md)
+produced byte-identical unsigned modules on repeated builds for this
+kernel using either Ubuntu DKMS or full-source modeset exports. A
+temporary module tree passed test signing, target selection, stock
+recovery selection, rollback and restoration after failed validation.
+Live signing, loading, physical timing, recovery and color handoff remain
+open. Verify the running build ID before measuring.
 
 With `nvidia-drm.vblank=1`, successful worker and vblank initialization
 expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
@@ -51,6 +56,24 @@ retrace timestamp untouched. Confirm these paths separately against the
 Check the inspector for `uncounted estimate` and no target error on
 startup samples. Neither the conversion nor the property fixes a stale
 frame association or proves continuity across idle.
+
+Three details of 620.85.02 constrain the next physical experiments.
+
+- Both [primary and overlay paths](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/kapi/src/nvkms-kapi.c#L3010-L3257)
+  advance the slot index before the flip ioctl succeeds. KAPI
+  [initializes the slots at allocation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/kapi/src/nvkms-kapi-notifiers.c#L201-L236).
+  Track provisional ownership through rejection and slot reuse. A
+  deferred callback reading the current index cannot identify a submission.
+- The [counter query](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/disp_common_kern_ctrl_minimal.c#L342-L457)
+  renews a budget of 60 times the [keepalive constant](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/inc/kernel/gpu/disp/vblank_callback/vblank.h#L78),
+  or 300 callbacks. Bracket expiry by callback count. Do not assume
+  five seconds at every refresh rate.
+- The [GPU clock calibration](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo.c#L8847-L8923)
+  takes one sample per update and stops rescheduling when raster
+  callbacks cease. Check calibration age and uncertainty after idle
+  before converting an earliest presentation time to a GPU threshold.
+  [Channel validation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-hw-flip.c#L544-L558)
+  checks bit width alone.
 
 ### Admission checks
 
