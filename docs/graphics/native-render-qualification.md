@@ -653,7 +653,7 @@ all 136 watched frames and produced no new refresh rows without markers.
 | --- | --- | --- |
 | Stock NVIDIA 620.73.04 | Resize and turnover measured | Refuse scanout |
 | Stock NVIDIA 620.73.04 with vblank enabled | All timestamps rejected | Refuse scanout |
-| Patched NVIDIA | Establish baseline before changing deadlines | Compare on the same patched build |
+| Patched NVIDIA 620.85.02 | Built, physical baseline pending | Compare on the same patched build |
 
 1. On the physical display record kernel, driver, loaded vblank setting,
    connector, mode, refresh policy, render and scanout devices, automatic
@@ -667,6 +667,8 @@ all 136 watched frames and produced no new refresh rows without markers.
    separately. Confirm the path actually taken. Keep fixed refresh and
    VRR results separate.
 3. For NVIDIA follow [display driver admission](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission).
+   Compare the [first candidate](../desktop/compositor/compositor-hardware-qualification.md#first-clock-candidate)
+   against matching stock 620.85.02 before attributing a change to the patch.
    Retain the two stock traces below for negative replay. Use the
    pre-enforcement build for any stock comparison. Verify the loaded
    patch set, timing support and CRTC query result on the candidate.

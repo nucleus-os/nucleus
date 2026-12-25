@@ -159,7 +159,9 @@ private final class CoveredBuffer {
         cursorPlaneSize = CursorPlaneSize(
             width: caps.cursorWidth > 0 ? UInt32(caps.cursorWidth) : 64,
             height: caps.cursorHeight > 0 ? UInt32(caps.cursorHeight) : 64)
-        clock = DrmPresentationClock(kernelUsesMonotonic: caps.timestampMonotonic)
+        clock = DrmPresentationClock(
+            kernelUsesMonotonic: caps.timestampMonotonic,
+            zeroSequenceIsEstimate: driverPolicy.zeroSequenceIsEstimate)
         self.driverPolicy = driverPolicy
     }
 

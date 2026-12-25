@@ -5,6 +5,7 @@ import Glibc
 /// domain Nucleus advertises to Wayland clients.
 struct DrmPresentationClock: Sendable, Equatable {
     let kernelUsesMonotonic: Bool
+    var zeroSequenceIsEstimate = false
 
     func normalize(_ kernelTimestampNs: UInt64) -> UInt64? {
         guard !kernelUsesMonotonic else { return kernelTimestampNs }
@@ -63,7 +64,7 @@ struct DrmSequenceExtender: Sendable, Equatable {
 /// evidence, never the completion. Codes are consumed by frame-inspector.sql.
 struct DrmPresentationEventState: Sendable, Equatable {
     enum Rejection: UInt64 {
-        case none, missing, conversion, beforeCommit, future, repeated, regressed
+        case none, missing, conversion, beforeCommit, future, repeated, regressed, uncountedEstimate
     }
 
     private var retraces = DrmSequenceExtender()
@@ -79,6 +80,10 @@ struct DrmPresentationEventState: Sendable, Equatable {
         let normalized = clock.normalize(raw.timestampNs)
         if raw.timestampNs == 0 {
             rejection = .missing
+        } else if clock.zeroSequenceIsEstimate && raw.sequence == 0 {
+            // Also skip the ambiguous sample at wrap. The following count
+            // extends from the last trusted value across the skipped zero.
+            rejection = .uncountedEstimate
         } else if let timestamp = normalized {
             if timestamp > receivedNs {
                 rejection = .future

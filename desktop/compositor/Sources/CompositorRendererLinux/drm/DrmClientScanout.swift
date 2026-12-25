@@ -101,20 +101,46 @@ struct DisplayDriverPolicy {
         return properties.map(DrmPlaneDecoding.properties)
     }
 
-    init(display: DrmDeviceLifetime) {
-        guard let version = unsafe drmGetVersion(display.fileDescriptor) else {
-            self.init(driver: nil)
-            return
+    /// The patched driver reserves zero for completion without a retrace.
+    var zeroSequenceIsEstimate: Bool { isNvidia }
+
+    static func admit(
+        driver: String?, path: String, monotonic: Bool, crtcs: () -> [[DrmPropertyEntry]]
+    ) throws(DisplayBringUpFailure) -> String {
+        guard let driver, !driver.isEmpty else { throw .unidentifiedDriver(device: path) }
+        if driver == "nouveau" { throw .missingNvidiaClock(device: path) }
+        guard driver == "nvidia-drm" else { return driver }
+        let properties = crtcs()
+        guard monotonic, !properties.isEmpty,
+            properties.allSatisfy({ entries in
+                entries.contains {
+                    $0.name == "NV_NUCLEUS_VBLANK_CLOCK" && $0.immutable && $0.value == 1
+                }
+            })
+        else { throw .missingNvidiaClock(device: path) }
+        return driver
+    }
+
+    /// Check the opened scanout node. A render node or an installed package
+    /// says nothing about the device that owns this connector.
+    static func admit(fd: Int32, path: String, caps: DrmCaps) throws(DisplayBringUpFailure)
+        -> String
+    {
+        guard let version = unsafe drmGetVersion(fd) else {
+            throw .unidentifiedDriver(device: path)
         }
         defer { unsafe drmFreeVersion(version) }
         // libdrm owns the terminated driver name until drmFreeVersion.
         guard let name = unsafe version.pointee.name else {
-            self.init(driver: nil)
-            return
+            throw .unidentifiedDriver(device: path)
         }
-        unsafe self.init(
-            driver: String(validatingCString: name),
-            displayMemory: { NvidiaDisplayMemory(display: display) })
+        let driver = unsafe String(validatingCString: name)
+        return try admit(driver: driver, path: path, monotonic: caps.timestampMonotonic) {
+            guard let resources = DrmResources(fd: fd) else { return [] }
+            return resources.crtcIds.map {
+                DrmProperties.enumerate(fd: fd, objectId: $0, kind: .crtc)
+            }
+        }
     }
 }
 

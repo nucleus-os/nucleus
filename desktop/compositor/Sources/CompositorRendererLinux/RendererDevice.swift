@@ -244,6 +244,9 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
     case noRenderer(renderNode: String)
     /// GBM is unavailable on the named device.
     case noGBM(device: String)
+    /// The device could not establish its display clock contract.
+    case unidentifiedDriver(device: String)
+    case missingNvidiaClock(device: String)
     /// The display device is not the render GPU's and imports no DMA-BUFs.
     case displayImportsNoBuffers(display: String, render: String)
     /// The display device is not the render GPU's, and the render GPU copies
@@ -260,6 +263,10 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
         case .noDeviceReports: "udev cannot report the display devices that come and go"
         case .noRenderer(let renderNode): "no renderer came up on \(renderNode)"
         case .noGBM(let device): "GBM is unavailable on \(device)"
+        case .unidentifiedDriver(let device): "cannot identify the DRM driver on \(device)"
+        case .missingNvidiaClock(let device):
+            "\(device) requires the Nucleus-patched NVIDIA driver with nvidia-drm.vblank=1 "
+                + "and NV_NUCLEUS_VBLANK_CLOCK on every CRTC"
         case .displayImportsNoBuffers(let display, let render):
             "\(display) imports no DMA-BUFs, so it cannot scan out frames rendered on \(render)"
         case .renderCopiesIntoNoLinearBuffer(let display, let render):

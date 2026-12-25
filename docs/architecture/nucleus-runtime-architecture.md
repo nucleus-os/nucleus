@@ -2330,6 +2330,16 @@ that cannot import it fails bring-up naming both devices. Off `seat0`,
 devices open through libseat's `noop` backend and libinput binds the named
 seat.
 
+At [display join](../../desktop/compositor/Sources/CompositorRendererLinux/DisplayDevices.swift)
+and on resume, the DRM adapter identifies the opened scanout device.
+An unidentified driver fails admission. NVIDIA scanout requires the
+[patched driver](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
+with the monotonic clock capability on every CRTC. The adapter treats
+sequence zero on this path as a software estimate even at counter wrap.
+It completes the commit by receipt and skips the ambiguous sample for
+phase and retrace counting. The next trusted count extends across the
+gap. Admission alone never establishes that a frame met a retrace.
+
 A display device is open while it shows a display. The DRM
 backend keeps a [udev monitor](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmNodeMonitor.swift)
 of its own on the DRM nodes, created before the session reads its
