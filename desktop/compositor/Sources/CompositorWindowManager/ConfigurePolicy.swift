@@ -383,7 +383,7 @@ extension WindowManager {
                 server.spaces.maximizedLayoutRect(
                     for: $0, usable: usableArea(for: $0))
             })
-        server.inputControl?.displayWillRemove(hasFallbackDisplay: fallback != nil)
+        server.inputControl?.displayWillRemove()
         for window in server.windows.windows {
             _ = migrateOffOutput(windowID: window.id, plan: plan)
         }

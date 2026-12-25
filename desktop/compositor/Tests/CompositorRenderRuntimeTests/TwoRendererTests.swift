@@ -130,7 +130,7 @@ import Testing
             gpus = [first, narrowed]
         }
         let seat = SeatDisplays(
-            name: "seat0", closed: closed,
+            name: "seat0", closed: closed, takesArrivals: true, copyingGPU: secondRender,
             open: { path in path.withCString { unsafe Glibc.open($0, O_RDWR | O_CLOEXEC) } })
         let resourceHost = SwiftResourceHost()
         let presenter = try await DRMScanoutPresenter.create(
@@ -231,6 +231,84 @@ import Testing
         fixture.presenter.commitTopology(
             generation: proposal.generation, appliedOutputIDs: Set(kept.map(\.id)))
         await fixture.presenter.closeEmptyDisplays()
+    }
+
+    /// Pause the session with a frame of each output on its way.
+    private func pause(_ fixture: Fixture) throws {
+        let publication = try require(
+            fixture.store.publishScene(), "the store had no room for the scene")
+        for output in fixture.outputs {
+            let generation = try require(
+                fixture.presenter.bindingGenerations[output.id], "the output has no binding")
+            fixture.presenter.renderOutput(
+                output.id, generation: generation, requestID: 1, targetNs: 0,
+                publication: publication, colorAdjustment: .init(), cursor: nil, scanout: nil
+            ) { _ in }
+        }
+        var paused: RendererRetirementResult?
+        fixture.presenter.suspend { paused = $0 }
+        serve { paused != nil }
+        try require(paused == .complete, "the session did not pause")
+    }
+
+    /// Attach those of the fixture's displays that are proposed, side by side,
+    /// as the desktop does once the session resumed, and close the display
+    /// devices left empty.
+    private func attachProposed(_ fixture: Fixture) async throws -> [ConnectedOutput] {
+        let proposal = try require(
+            await fixture.presenter.proposeTopology(), "the displays proposed no topology")
+        let proposed = proposal.outputs.filter { output in
+            fixture.outputs.contains { $0.id == output.id }
+        }
+        for output in proposed where !output.driven {
+            let x = output.id == fixture.outputs[0].id ? 0 : Double(fixture.boundary)
+            try await fixture.presenter.attach(output, Self.attachment(of: output, at: x))
+        }
+        fixture.presenter.commitTopology(
+            generation: proposal.generation, appliedOutputIDs: Set(proposed.map(\.id)))
+        await fixture.presenter.closeEmptyDisplays()
+        return proposed
+    }
+
+    /// A descriptor of a device that is gone, which answers as a display
+    /// device that is gone does: ENODEV, whatever it is asked. It names an
+    /// input device made and removed here, on a test seat.
+    private func goneDescriptor() async throws -> Int32 {
+        let uinput = unsafe open("/dev/uinput", O_WRONLY | O_CLOEXEC)
+        try require(uinput >= 0, "could not open /dev/uinput")
+        defer { close(uinput) }
+        // struct uinput_setup: its ID, then its name.
+        var setup = [UInt8](repeating: 0, count: 92)
+        setup.replaceSubrange(8..., with: Array("nucleus-test-1-gone".utf8))
+        setup += [UInt8](repeating: 0, count: 92 - setup.count)
+        var name = [UInt8](repeating: 0, count: 64)
+        // UI_SET_EVBIT of EV_KEY, UI_SET_KEYBIT of KEY_UNKNOWN,
+        // UI_DEV_SETUP, UI_DEV_CREATE and UI_GET_SYSNAME.
+        try require(
+            ioctl(uinput, 0x4004_5564, Int32(1)) == 0 && ioctl(uinput, 0x4004_5565, Int32(240)) == 0
+                && setup.withUnsafeMutableBytes {
+                    unsafe ioctl(uinput, 0x405c_5503, $0.baseAddress!) == 0
+                }
+                && ioctl(uinput, 0x5501) == 0
+                && name.withUnsafeMutableBytes {
+                    unsafe ioctl(uinput, 0x8040_552c, $0.baseAddress!) >= 0
+                }, "could not make an input device")
+        let directory =
+            "/sys/devices/virtual/input/" + String(decoding: name.prefix { $0 != 0 }, as: UTF8.self)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while ContinuousClock.now < deadline {
+            let event = try? FileManager.default.contentsOfDirectory(atPath: directory)
+                .first { $0.hasPrefix("event") }
+            if let event {
+                let descriptor = unsafe open("/dev/input/\(event)", O_RDONLY | O_CLOEXEC)
+                if descriptor >= 0 {
+                    _ = ioctl(uinput, 0x5502)  // UI_DEV_DESTROY
+                    return descriptor
+                }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw Failure(description: "the input device never opened")
     }
 
     /// Retire the outputs and end every thread, so the devices close with
@@ -787,6 +865,72 @@ import Testing
             _ = try await holdings(fixture, at: [0])
             serve { shown.released == ["retired"] }
             #expect(shown.released == ["retired"])
+            #expect(fixture.service.failure == nil)
+        }
+    }
+
+    /// A display device replaced while the session is paused, with frames on
+    /// their way when it paused: the old device's binding never presents
+    /// again, the display that stayed resumes at once, and the new device's
+    /// display presents through a renderer of its own once the old one
+    /// closed.
+    @Test func gpuDRM_aDisplayDeviceReplacedDuringAPauseShowsAgain() async throws {
+        try await withFixture { fixture in
+            var joined: [Int] = []
+            fixture.presenter.onRendererJoined = { place in
+                joined.append(place)
+                fixture.service.rendererJoined(place)
+            }
+            var changes = 0
+            fixture.presenter.onDevicesChanged = { changes += 1 }
+            let (first, second) = (fixture.outputs[0], fixture.outputs[1])
+            try draw(fixture)
+            let old = try require(
+                fixture.presenter.bindingGenerations[second.id], "the output has no binding")
+            try pause(fixture)
+
+            #expect(
+                fixture.presenter.hear([
+                    DrmNodeEvent(action: .removed, path: fixture.secondCard, seat: "seat0"),
+                    DrmNodeEvent(action: .added, path: fixture.secondCard, seat: "seat0"),
+                ]))
+            #expect(fixture.presenter.resumeSession())
+            #expect(try await attachProposed(fixture).map(\.id) == [first.id])
+            #expect(fixture.presenter.displays.keys.sorted() == [0])
+            #expect(changes == 1, "the desktop was not told to read the new device")
+            try draw(fixture, outputs: [first])
+
+            let outputs = try await attachProposed(fixture)
+            #expect(outputs.map(\.id) == [first.id, second.id])
+            #expect(joined == [2])
+            #expect(fixture.presenter.rendererPlace(of: second.id) == 2)
+            #expect(fixture.presenter.bindingGenerations[second.id] != old)
+            try draw(fixture)
+            #expect(fixture.service.failure == nil)
+        }
+    }
+
+    /// The seat can give the session back before udev's report that a display
+    /// device went is heard. That device answers nothing more, and the other
+    /// display resumes without it.
+    @Test func gpuDRM_aDeviceThatWentUnheardDoesNotKeepTheSessionPaused() async throws {
+        try await withFixture { fixture in
+            let first = fixture.outputs[0]
+            try draw(fixture)
+            try pause(fixture)
+            let gone = try await goneDescriptor()
+            let device = try require(fixture.presenter.displays[1]?.device, "it is not open")
+            try require(dup2(gone, device.fileDescriptor) >= 0, "dup2 failed")
+            close(gone)
+
+            #expect(fixture.presenter.resumeSession())
+            #expect(try await attachProposed(fixture).map(\.id) == [first.id])
+            try draw(fixture, outputs: [first])
+            let removed = DrmNodeEvent(action: .removed, path: fixture.secondCard, seat: "seat0")
+            _ = fixture.presenter.hear([removed])
+            #expect(try await attachProposed(fixture).map(\.id) == [first.id])
+            #expect(fixture.presenter.displays.keys.sorted() == [0])
+            try draw(fixture, outputs: [first])
             #expect(fixture.service.failure == nil)
         }
     }

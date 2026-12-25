@@ -368,6 +368,114 @@ extension SessionTests {
             }
         }
 
+        /// Its shell redraws all the time, and Enter ends it.
+        private static let busyUntilEnter = [
+            "sh", "-c", "while :; do printf .; sleep 0.002; done & head -n 1 > /dev/null; kill 0",
+        ]
+        private static let enter: UInt16 = 28
+
+        /// The only display goes while a window draws at every frame, twice.
+        /// The session keeps its windows, sends the keyboard to the focused
+        /// one and takes a new one while it has no display. Once the display
+        /// is back it shows the idle window as it was, and what opened
+        /// meanwhile draws and takes input.
+        @Test func theLastDisplayGoesWhileAWindowDrawsAndComesBack() async throws {
+            try await TestSession.run { session in
+                let color = DeviceLossTests.idleColor
+                let idle = try DeliveryClient(
+                    session, width: 560, height: 400, verifyPixels: false, fill: color)
+                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let name = try #require(try session.outputs().first?.name)
+                var output = try #require(try session.outputs().first?.id)
+                try await session.awaitQuiet(output)
+                let shown = try #require(
+                    DeviceLossTests.region(of: color, in: try session.capture(output)),
+                    "the idle window is not shown")
+
+                @MainActor func launch(_ title: String) throws {
+                    _ = try Kitty.launch(
+                        in: session, title: title, command: Self.busyUntilEnter,
+                        options: Self.everyFrame)
+                }
+                @MainActor func endWithEnter(_ title: String) async throws {
+                    session.keyboard.strike(Self.enter)
+                    let deadline = Date().addingTimeInterval(10)
+                    while try session.windows().contains(where: { $0.title == title }) {
+                        guard Date() < deadline else {
+                            throw TestSessionFailure(
+                                "Enter did not reach \(title); windows: \(try session.windows())")
+                        }
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                }
+
+                for round in 1...2 {
+                    let before = "outputs-before-\(round)"
+                    let during = "outputs-during-\(round)"
+                    try launch(before)
+                    _ = try await session.awaitWindow {
+                        $0.title == before && $0.focused && !$0.animating
+                    }
+                    try await session.unplug(connector: 0)
+                    _ = try await Self.awaitOutputs([], in: session)
+                    try await endWithEnter(before)
+                    try launch(during)
+                    _ = try await session.awaitWindow { $0.title == during && $0.focused }
+
+                    try await session.plug(connector: 0)
+                    let returned = try await Self.awaitOutputs([name], in: session)[0]
+                    output = returned.id
+                    let window = try await session.awaitWindow {
+                        $0.title == during && $0.output == output && !$0.animating
+                    }
+                    _ = try await Self.awaitDrawn(window, at: returned.scale, in: session)
+                    try await Self.awaitPresented(returned, in: session)
+                    try await endWithEnter(during)
+                    try await session.awaitQuiet(output)
+                    let capture = try session.capture(output)
+                    let now = DeviceLossTests.region(of: color, in: capture)
+                    #expect(
+                        now == shown,
+                        """
+                        round \(round): the idle window shows \(String(describing: now)), not \
+                        \(shown): \(capture.keep(named: "outputs-last-\(round)"))
+                        """)
+                }
+                #expect(session.processID(of: "NucleusCompositor") == compositor)
+                withExtendedLifetime(idle) {}
+            }
+        }
+
+        /// A session without a display still locks once nobody uses it, and
+        /// the display that comes back shows no window of it, from its first
+        /// frame.
+        @Test func aSessionLocksWithoutADisplayAndShowsNoWindowOnTheNext() async throws {
+            try await TestSession.run(configuration: DeviceLossTests.locking) { session in
+                let color = DeviceLossTests.idleColor
+                let idle = try DeliveryClient(
+                    session, width: 560, height: 400, verifyPixels: false, fill: color)
+                let first = try #require(try session.outputs().first)
+                try await session.awaitQuiet(first.id)
+                session.keyboard.strike(42)
+                try #require(
+                    DeviceLossTests.showsWindows(try session.capture(first.id)),
+                    "the window is not shown")
+                try await session.unplug(connector: 0)
+                _ = try await Self.awaitOutputs([], in: session)
+                try await Task.sleep(for: .seconds(7))
+                try await session.plug(connector: 0)
+                let returned = try await Self.awaitOutputs([first.name], in: session)[0]
+                for _ in 0..<12 {
+                    let capture = try session.capture(returned.id, source: .composited)
+                    try #require(
+                        !DeviceLossTests.showsWindows(capture),
+                        "a window shows: \(capture.keep(named: "outputs-locked"))")
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                withExtendedLifetime(idle) {}
+            }
+        }
+
         // MARK: Helpers
 
         /// Wait up to 10 s for the session's outputs to be those named.

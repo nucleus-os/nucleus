@@ -1,6 +1,7 @@
 package import CompositorDisplayPlanning
 package import DmaBufLayout
 import Drm
+import Glibc
 package import FramePlanning
 package import NucleusGraphics
 package import NucleusRendering
@@ -734,23 +735,28 @@ struct PresentedDisplay {
     /// Resume starts a recovery transaction for every device at once.
     /// Presentation remains disabled until the composition root discovers,
     /// applies, and commits a complete topology. Displays may have come and
-    /// gone meanwhile, so every open device is read again first.
+    /// gone meanwhile, so every open device is read again first. So may have a
+    /// whole device, which the seat can give back before udev's report of it
+    /// is heard: it goes, and the others resume.
     @discardableResult
     package func resumeSession() -> Bool {
         guard case .inactive = state else { return state.admitsPresentation }
-        let present = displays.values.filter { !$0.isGone }
-        for presented in present {
-            guard DrmCapabilities.enableAtomicModesetting(fd: presented.device.fileDescriptor)
-            else {
+        for (place, presented) in displays where !presented.isGone {
+            guard !DrmCapabilities.enableAtomicModesetting(fd: presented.device.fileDescriptor)
+            else { continue }
+            let error = rendererErrno()
+            guard error == ENODEV else {
                 rendererDrmLog.error(
                     "session resume could not restore required DRM client capabilities "
-                        + "on \(presented.path) errno=\(rendererErrno())")
+                        + "on \(presented.path) errno=\(error)")
                 return false
             }
+            rendererDrmLog.info("display device \(presented.path) went while the session was away")
+            lose(place)
         }
         state = .resuming
         for outputID in outputs.keys { outputs[outputID]?.isStale = true }
-        for presented in present {
+        for presented in displays.values where !presented.isGone {
             presented.display.post { $0.resume() }
             markStale(presented.path)
         }

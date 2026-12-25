@@ -384,7 +384,7 @@ package protocol CompositorSessionControl: AnyObject {
 /// the policy-level fact that an output is leaving.
 @MainActor
 package protocol CompositorInputControl: AnyObject {
-    func displayWillRemove(hasFallbackDisplay: Bool)
+    func displayWillRemove()
     /// Run a window-menu verb (close/minimize/maximize/fullscreen/move/resize) the
     /// overlay reported back to the shell, against the router window model. The shell
     /// (`.shell`) reaches the input dispatch (`.nucleus_compositor_substrate`) through this seam

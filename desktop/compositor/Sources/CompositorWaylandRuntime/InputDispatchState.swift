@@ -45,11 +45,6 @@ extension InputDispatch {
     /// Clear pointer focus (the orchestration calls this on unmap / lock).
     func clearPointerFocus() { clearPointerFocusSurface() }
 
-    /// Clear keyboard focus. Emits wl_keyboard.leave to the prior surface.
-    func clearKeyboardFocus() {
-        graph.seatDriver.setKeyboardFocus(toSurfaceId: 0)
-    }
-
     /// Reset keyboard + pointer state on a session (VT) reactivation: stuck modifiers
     /// and implicit grabs from the other VT are cleared.
     func resetKeyboardState() {
@@ -133,10 +128,11 @@ extension InputDispatch {
     }
 }
 extension InputDispatch: CompositorInputControl {
-    func displayWillRemove(hasFallbackDisplay: Bool) {
+    /// The key window stays key, even when no display is left: switching a
+    /// monitor off can disconnect it.
+    func displayWillRemove() {
         server.policy?.cancelActiveGesture()
         clearPointerFocus()
-        if !hasFallbackDisplay { clearKeyboardFocus() }
     }
 
     func currentPressedEvdevKeys() -> [UInt32] { xkb.pressedEvdevKeys() }
