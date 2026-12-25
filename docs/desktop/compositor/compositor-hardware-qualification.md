@@ -46,9 +46,8 @@ The patched boot reported it immutable and set on all four CRTCs with
 monotonic timestamps enabled. The [first physical run](../../graphics/native-render-qualification.md#first-patched-clock-run)
 completed on CRTC 200. Image attribution and count continuity remain open.
 
-Niri returned at fixed 4K 120 Hz with identical gamma table bytes and
-no CRTC degamma table or color matrix on either side of the switch.
-Property readback alone cannot qualify visual handoff. The kernel
+Niri returned at fixed 4K 120 Hz with [visibly dark output](#gamma-rewrite-after-handoff).
+The patched build fails visual handoff qualification. The kernel
 logged a frame pointer unwind warning in Niri and a noncontiguous
 video memory mapping warning during entry. Both warning classes also
 appeared on an earlier stock 620.73.04 boot. Their impact is unknown.
@@ -616,6 +615,30 @@ and back preserved the ramp and the dark appearance. The cause remains
 open. Check the receiving desktop's ramp and link output before and after
 handoff, and capture the state immediately after clearing while Nucleus
 still owns the device. Neutral properties alone cannot qualify the image.
+
+#### Gamma rewrite after handoff
+
+The [first patched clock run](../../graphics/native-render-qualification.md#first-patched-clock-run)
+on 620.85.02 reproduced the dark output after normal shutdown. The
+observer saw normal brightness before the switch and dark colors on
+return. Both readings of CRTC 200 had the same gamma table bytes, no
+degamma table and no color matrix. The NVIDIA primary plane reported
+no decoding table or blend matrix after return.
+
+With Niri still active, temporarily changing Noctalia's scheduled 4000 K
+to 4100 K changed the gamma table. Clearing the override restored the
+original table bytes. The observer confirmed normal brightness again.
+Keep this as a recovery test. A successful handoff must restore the
+appearance without requiring the receiving desktop to change its ramp.
+
+On 620.85.02 a CRTC color change can rebuild both the
+[plane input table](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L1544-L1607)
+and the [output table](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L2811-L2848).
+The recovery does not distinguish them. Trace the requested blobs,
+cached table surfaces and NVKMS enable and change flags through plane
+disable, cleanup while disabled, first reattach and gamma rewrite.
+Check whether [plane disable](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L1792-L1812)
+skips the invalidation needed before a cached surface is reused.
 
 Still open:
 
