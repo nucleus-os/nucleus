@@ -1471,6 +1471,52 @@ timestamps (rounds to 362). Monotonic minus raw shifted by
 5,120,333 ns. A duration estimate alone cannot establish retrace
 identity across idle.
 
+##### Candidate eleven display observations
+
+[Candidate eleven](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/4151774/nucleus#candidate-eleven-observations)
+includes candidate ten's timing initialization and clock diagnostics.
+Candidate ten had no separate physical run. First repeat resize and
+held markers with the probe selector at zero. Compare the DRM frame
+and line durations with the raster totals and pixel clock. Inspect
+`nucleus_clock_transitions` by GPU and decision number. A rejected
+sample, teardown and raster discontinuity are different causes of
+lost calibration. Require the first tracking projection after a fit.
+
+Inspect phase 14 in `nucleus_display_raw` alongside the following
+query. A first callback after registration can follow an ordinary
+idle interval or a reset. Flag large count jumps from a zero baseline,
+timestamp regression and accepted time after software fallback. For
+repeated timers check both the count delta and the time retained by
+DRM. A nonzero timestamp offered with no change in count can leave
+the previous timestamp intact.
+
+```sql
+SELECT ts,crtc,drm_first,drm_previous_ns,drm_offered_ns,drm_stored_ns,
+       drm_frame_ns,count_delta,nominal_periods,evidence
+FROM nucleus_drm_accounting
+WHERE drm_first=1 OR drm_previous_ns=0 OR nominal_periods!=1
+   OR count_delta!=1 OR drm_stored_ns<drm_previous_ns
+ORDER BY ts;
+```
+
+For each separate experiment follow the driver's arming procedure
+and run only `armedDisplayObservation` on the traced seat lane.
+Check the selected GPU and clear any unconsumed arm. Require one
+complete `nucleus_probe_results` row for the expected probe. Inspect
+raw events for failures. An unsupported query supplies no evidence.
+
+1. Match `nucleus_crc_runs` to the three held compositor checksums.
+   Expect marker zero followed by 1, 2, 0, 2, 1, 2, 1. Preserve
+   unknown entries and lengths. Inspect the start and stop updates
+   separately. The drain timestamp does not date an image. Compare
+   competing notifier alignments and retain any unresolved absolute
+   offset until an independent boundary distinguishes them.
+2. For each counter inspect `nucleus_counter_pairs` and verify actual
+   callback shutoff between the raw CPU brackets. Reject intervening
+   updates, changes in binding and ambiguous wraps. The low-latency
+   hint requests a source but does not identify the source returned.
+   These diagnostics do not establish idle power.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
