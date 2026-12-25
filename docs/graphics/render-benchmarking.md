@@ -332,6 +332,12 @@ response. Using the last flip would have reported 107.145 ms.
   directly only when `monotonic=1`. The `timing` column explains why
   an event needed receipt time. Such frames retain `reported_flip_ns`
   in `nucleus_frames` and have no usable `flip_ns` or target error.
+- Inspect `nucleus_refresh_requests` by process, output, generation and
+  cookie. A queued request with no reply remains unresolved. A reply with
+  zero `estimate_ns` failed timing validation. A positive value can still
+  be superseded by a flip. Look for `sequence estimate` at target selection
+  when no accepted flip explains the phase. Never join the request to an
+  image by sequence number.
 - Read `phase_source` and `phase_age_ns` at target selection separately
   from `evidence` at completion. The latter distinguishes receipt,
   uncounted events, counted events and agreement with a fresh CRTC

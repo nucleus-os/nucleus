@@ -216,6 +216,23 @@ package struct PresentationClock: Sendable {
     /// The latest flip's timestamp, which phases the grid. Nil until the
     /// first flip after a mode is set.
     package private(set) var lastFlipNs: UInt64?
+    private var refreshEstimateNs: UInt64?
+
+    /// Use a recent sequence timestamp only for subsequent fixed-rate plans.
+    /// It earns no presentation credit and never retargets a frame in flight.
+    package mutating func estimateRefresh(atNs time: UInt64) {
+        guard !suspended, !variableRefresh, time > lastFlipNs ?? 0,
+            time > refreshEstimateNs ?? 0
+        else { return }
+        refreshEstimateNs = time
+    }
+
+    private func phase(at now: UInt64) -> UInt64? {
+        guard !variableRefresh, let estimate = refreshEstimateNs, estimate > lastFlipNs ?? 0,
+            now >= estimate, now - estimate <= Self.idleNs
+        else { return lastFlipNs }
+        return estimate
+    }
     /// How many recent frames' composition costs the lead covers: about a
     /// second at 60 Hz, so one slow frame keeps the lead up through the
     /// motion it starts.
@@ -399,7 +416,7 @@ package struct PresentationClock: Sendable {
     /// can make.
     package func target(composingNoEarlierThan notBeforeNs: UInt64) -> UInt64 {
         let earliest = notBeforeNs &+ selectionLead(at: notBeforeNs)
-        guard let phase = lastFlipNs else { return earliest }
+        guard let phase = phase(at: notBeforeNs) else { return earliest }
         if variableRefresh { return max(earliest, phase &+ refreshNs) }
         guard earliest > phase else { return phase &+ refreshNs }
         let periods = (earliest - phase + refreshNs - 1) / refreshNs
@@ -415,6 +432,7 @@ package struct PresentationClock: Sendable {
         guard refreshNs != self.refreshNs else { return }
         self.refreshNs = refreshNs
         costs = [:]
+        refreshEstimateNs = nil
         lastFlipNs = nil
         rearm(nowNs: nowNs)
     }
@@ -424,6 +442,7 @@ package struct PresentationClock: Sendable {
         guard enabled != variableRefresh else { return }
         endBursts()
         variableRefresh = enabled
+        refreshEstimateNs = nil
         rearm(nowNs: nowNs)
     }
 
@@ -577,6 +596,7 @@ package struct PresentationClock: Sendable {
         flight = nil
         acknowledgedRevision = nil
         lastFlipNs = nil
+        refreshEstimateNs = nil
         costs = [:]
         path = .composed
         rearm(nowNs: nowNs)
@@ -671,6 +691,7 @@ package struct PresentationClock: Sendable {
     /// any request or commit in flight is abandoned with the pipeline.
     package mutating func suspend() {
         suspended = true
+        refreshEstimateNs = nil
         armed = nil
         restoreDemand()
         flight = nil
@@ -725,11 +746,12 @@ package struct PresentationClock: Sendable {
         // The previous target can fall on the other side of the idle
         // boundary. Its cutoff is the last start before we advance past it.
         var cutoff: UInt64?
-        if !variableRefresh, let phase = lastFlipNs, next.targetNs > phase,
+        let reference = phase(at: notBefore)
+        if !variableRefresh, let phase = reference, next.targetNs > phase,
             next.targetNs - phase > refreshNs
         {
             cutoff = startForTarget(next.targetNs - refreshNs + 1) - 1
         }
-        armed = (next.targetNs, next.tickNs, nowNs, notBefore, cutoff, lastFlipNs)
+        armed = (next.targetNs, next.tickNs, nowNs, notBefore, cutoff, reference)
     }
 }

@@ -881,7 +881,10 @@ anchors a third grid to the feedback.
 
 The [presentation contract](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
 separates flip order from retrace count and hardware completion from
-hardware timestamps. The scheduler still takes phase from usable flips.
+hardware timestamps. The scheduler takes phase from usable flips and
+can use a newer [one-shot sequence estimate](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+on fixed-refresh NVIDIA outputs. The estimate expires and supplies no
+presentation or count evidence.
 The first three steps have deterministic and
 [virtual KMS evidence](native-render-qualification.md#physical-refresh-comparison).
 Step 4 measured fixed-refresh composition. All eight first completions
@@ -891,8 +894,12 @@ the counter advanced but every timestamp preceded acceptance. Neither
 run provides an independent phase reference. The [clock replay](native-render-qualification.md#vblank-clock-replay)
 also found vblanks that preceded the frame's latch and counts that advanced
 only once across idle. These traces exercise rejection and recovery.
-Step 5 is in progress. Cursor-only, direct scanout, VRR and an independent
-retrace comparison remain open.
+Step 5 is in progress. The [fixed-mode comparison](native-render-qualification.md#fixed-mode-raster-comparison)
+supports requesting a timestamp after idle. Its count disagreed with
+GPU timing across both idle intervals. The [one-shot comparison](native-render-qualification.md#one-shot-refresh-after-idle)
+verified bounded use on fixed refresh. Frame timestamps preceding
+acceptance still require latch attribution. Cursor-only, direct scanout,
+VRR and an independent retrace comparison remain open.
 
 1. **Keep completion independent.** Match the kernel token, generation
    and pending commit before using timing. Preserve atomic acceptance,

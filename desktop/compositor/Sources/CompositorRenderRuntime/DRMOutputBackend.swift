@@ -307,6 +307,9 @@ package final class DRMOutputBackend: OutputBackend {
             else { return }
             presentationSink?.outputReady(outputID: outputID, request: request)
         }
+        runtime.onRefreshEstimate = { [weak self] id, timestamp in
+            self?.presentationSink?.outputRefreshEstimated(outputID: id, timestampNs: timestamp)
+        }
         runtime.onOutputFlipped = { [weak self] flip in
             let time = flip.time
             self?.presentationSink?.outputPresented(

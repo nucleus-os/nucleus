@@ -111,6 +111,45 @@ struct DrmPresentationEventState: Sendable, Equatable {
     }
 }
 
+/// One request per fixed-refresh burst. No timer, retry loop or pointer
+/// survives in the kernel. A new burst retires a missing reply by cookie.
+struct DrmRefreshRequest {
+    private var lastDemandNs: UInt64?
+    private(set) var pending: (cookie: UInt64, start: UInt64, target: UInt64)?
+
+    mutating func demand(
+        nowNs: UInt64, cookie: UInt64, queue: () -> UInt64?
+    ) {
+        let previous = lastDemandNs
+        lastDemandNs = nowNs
+        if let previous, nowNs >= previous, nowNs - previous <= PlaneCursor.gridLifetimeNs {
+            return
+        }
+        pending = nil
+        if let target = queue() { pending = (cookie, nowNs, target) }
+    }
+
+    /// A sequence can jump across idle. It identifies the requested event,
+    /// never the number of physical refreshes or the frame displayed.
+    mutating func receive(
+        cookie: UInt64, sequence: UInt64, timestampNs: UInt64, nowNs: UInt64, refreshNs: UInt64,
+        blankNs: UInt64
+    ) -> UInt64? {
+        guard let request = pending, cookie == request.cookie else { return nil }
+        pending = nil
+        guard sequence != 0, sequence >= request.target, refreshNs > 0,
+            timestampNs > request.start, nowNs >= request.start,
+            (nowNs - request.start) / 2 < refreshNs
+        else { return nil }
+        if timestampNs > nowNs {
+            guard timestampNs - nowNs <= blankNs else { return nil }
+        } else if nowNs - timestampNs >= refreshNs {
+            return nil
+        }
+        return timestampNs
+    }
+}
+
 /// Probe only on demand after the first modeset has taken effect. A query
 /// describes the CRTC now, never the identity of a completed flip.
 struct DrmRetraceProbe {

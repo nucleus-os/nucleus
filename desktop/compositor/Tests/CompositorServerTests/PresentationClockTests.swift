@@ -54,6 +54,34 @@ extension PresentationClock {
         return clock
     }
 
+    @Test func sequenceEstimateOnlyPhasesNewFixedRateTargets() throws {
+        var clock = Self.clock()
+        let reference = Self.flip + 2_003_000_000
+        clock.request(.surfaceDamage, nowNs: reference - Self.refresh)
+        let issued = try #require(clock.armed?.targetNs)
+        let serial = clock.presentedSerial
+        clock.estimateRefresh(atNs: reference)
+        #expect(clock.armed?.targetNs == issued)
+        #expect(clock.armed?.phaseNs == Self.flip)
+        #expect(clock.lastFlipNs == Self.flip)
+        #expect(clock.presentedSerial == serial)
+        #expect(clock.target(composingNoEarlierThan: reference) == reference + Self.refresh)
+        let later = reference + 1_000_000_001
+        let original = Self.clock()
+        #expect(
+            clock.target(composingNoEarlierThan: reference - 1)
+                == original.target(composingNoEarlierThan: reference - 1))
+        #expect(
+            clock.target(composingNoEarlierThan: later)
+                == original.target(composingNoEarlierThan: later))
+        clock.setVariableRefresh(true, nowNs: reference)
+        clock.estimateRefresh(atNs: reference + 1)
+        clock.setVariableRefresh(false, nowNs: reference)
+        #expect(
+            clock.target(composingNoEarlierThan: reference)
+                == original.target(composingNoEarlierThan: reference))
+    }
+
     @Test func anArmedTargetKeepsItsOriginalAnchorAcrossACursorFlip() throws {
         var clock = Self.clock()
         clock.request(.surfaceDamage, nowNs: Self.flip + 2 * Self.refresh)

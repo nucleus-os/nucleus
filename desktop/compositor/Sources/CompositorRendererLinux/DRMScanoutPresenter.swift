@@ -276,6 +276,7 @@ struct PresentedDisplay {
     /// A frame that was replied to as accepted flipped. Without a time the
     /// frame counts as discarded.
     package var onOutputFlipped: (@MainActor (ScanoutFlip) -> Void)?
+    package var onRefreshEstimate: (@MainActor (UInt64, UInt64) -> Void)?
     /// A commit of the cursor plane alone flipped, which shows the cursor at
     /// the place given, or none. Without a time nothing tells when it showed.
     package var onCursorFlipped:
@@ -374,6 +375,11 @@ struct PresentedDisplay {
 
     func hear(_ report: DisplayReport, from path: String) {
         switch report {
+        case .refreshEstimate(let id, let generation, let timestamp):
+            guard outputs[id]?.generation == generation, state.admitsPresentation,
+                outputs[id]?.isStale == false
+            else { return }
+            onRefreshEstimate?(id, timestamp)
         case .flipped(let flip):
             land(flip.outputID, flip.outputGeneration)
             onOutputFlipped?(flip)

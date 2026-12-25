@@ -247,6 +247,8 @@ struct AcceptedScanout: Sendable {
 
 /// What the display says without being asked.
 enum DisplayReport: Sendable {
+    /// Fixed-rate timing only. No image, submission or presentation count.
+    case refreshEstimate(UInt64, UInt64, UInt64)
     /// A frame it accepted is on the screen.
     case flipped(ScanoutFlip)
     /// A commit of the cursor plane alone is on the screen, with the cursor at

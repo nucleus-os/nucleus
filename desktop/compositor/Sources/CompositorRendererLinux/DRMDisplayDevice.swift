@@ -47,6 +47,7 @@ final class DisplayBinding {
     let cursorPlane: DrmCursorPlane?
     /// The vblank period of its mode, the shortest at variable refresh.
     let refreshNs: UInt64
+    let blankNs: UInt64
     /// Another DRM master may have changed what the kernel holds of it. It
     /// shows nothing more, and its output needs a new one.
     var isStale = false
@@ -65,6 +66,16 @@ final class DisplayBinding {
     var cursorHeldUntilNs: UInt64?
     var presentationEvents = DrmPresentationEventState()
     var retraceProbe = DrmRetraceProbe()
+    var refreshRequest = DrmRefreshRequest()
+    var refreshDemand = false
+    var refreshEstimateNs: UInt64?
+    func phaseNs(at now: UInt64) -> UInt64? {
+        guard !drm.vrr.enabled, let estimate = refreshEstimateNs,
+            now >= estimate, now - estimate <= PlaneCursor.gridLifetimeNs,
+            estimate > vblanks.lastNs ?? 0
+        else { return vblanks.lastNs }
+        return estimate
+    }
     var vblanks = VblankPhase()
     /// The capture that waits for a commit, the one whose commit awaits its
     /// flip, and the flipped one that the controller still writes.
@@ -74,19 +85,20 @@ final class DisplayBinding {
 
     init(
         outputID: UInt64, generation: UInt64, drm: DrmOutput, cursorPlane: DrmCursorPlane?,
-        refreshNs: UInt64
+        refreshNs: UInt64, blankNs: UInt64
     ) {
         self.outputID = outputID
         self.generation = generation
         self.drm = drm
         self.cursorPlane = cursorPlane
         self.refreshNs = refreshNs
+        self.blankNs = blankNs
     }
 
     /// When the cursor plane may commit alone, from `nowNs`.
     func cursorCommitNs(nowNs: UInt64) -> UInt64 {
         cursor.commitNs(
-            nowNs: nowNs, lastFlipNs: vblanks.lastNs, refreshNs: refreshNs,
+            nowNs: nowNs, lastFlipNs: phaseNs(at: nowNs), refreshNs: refreshNs,
             variableRefresh: drm.vrr.enabled)
     }
 
@@ -135,6 +147,7 @@ private final class CoveredBuffer {
     /// Bindings that show nothing yet, by generation.
     private var prepared: [UInt64: DisplayBinding] = [:]
     private var nextSubmissionID: UInt64 = 1
+    private var nextRefreshCookie: UInt64 = 1
     /// A commit borrows its flip token, so a late callback for a replaced
     /// binding must still find it. These go with the device.
     private var retiredFlipTokens: [DrmPageFlipToken] = []
@@ -216,7 +229,7 @@ private final class CoveredBuffer {
             height: cursorPlaneSize.height)
         prepared[generation] = DisplayBinding(
             outputID: outputID, generation: generation, drm: drm, cursorPlane: cursorPlane,
-            refreshNs: mode.vblankPeriodNs)
+            refreshNs: mode.vblankPeriodNs, blankNs: mode.verticalBlankNs)
         let color = attachment.color
         func converting(_ pipelines: DrmPlaneColorPipelines?) -> DrmPlaneColorPipelines? {
             pipelines.flatMap { driverPolicy.converts(on: $0) ? $0 : nil }
@@ -372,7 +385,12 @@ private final class CoveredBuffer {
     /// display.
     func showAgain() {
         guard suspensions.isEmpty else { return }
-        for binding in bindings.values { binding.retraceProbe = DrmRetraceProbe() }
+        for binding in bindings.values {
+            binding.retraceProbe = DrmRetraceProbe()
+            binding.refreshRequest = DrmRefreshRequest()
+            binding.refreshEstimateNs = nil
+            binding.refreshDemand = false
+        }
         isSuspended = false
     }
 
@@ -481,10 +499,11 @@ private final class CoveredBuffer {
         precondition(binding.waiting == nil, "an output takes one frame at a time")
         let waiting = DisplayBinding.WaitingFrame(offer: offer, commit: commit, answer: answer)
         let undrawn = waiting.undrawn
+        let now = rendererMonotonicNowNs()
         if !undrawn.isEmpty,
             let deadline = PlaneCursor.presentationNs(
-                nowNs: rendererMonotonicNowNs(),
-                lastFlipNs: binding.vblanks.lastNs,
+                nowNs: now,
+                lastFlipNs: binding.phaseNs(at: now),
                 refreshNs: binding.refreshNs, variableRefresh: binding.drm.vrr.enabled)
         {
             // A commit would have the kernel give the fence the vblank it
@@ -494,6 +513,7 @@ private final class CoveredBuffer {
             }
         }
         binding.waiting = waiting
+        binding.refreshDemand = true
     }
 
     /// Answer the frame `binding` waits with as refused for `reason`.
@@ -579,6 +599,7 @@ private final class CoveredBuffer {
             return refused("cursor-plane", cursor: cursorPlan)
         }
         let needsModeset = !binding.drm.active
+        let wasVariable = binding.drm.vrr.enabled
         let result = binding.drm.commitScanout(
             retaining: buffer,
             fbId: framebufferID,
@@ -624,6 +645,11 @@ private final class CoveredBuffer {
                     + "errno=\(rendererErrno()) modeset=\(needsModeset)")
             return refused("commit")
         }
+        if wasVariable != binding.drm.vrr.enabled {
+            binding.refreshRequest = DrmRefreshRequest()
+            binding.refreshEstimateNs = nil
+            binding.refreshDemand = !binding.drm.vrr.enabled
+        }
         let accepted = AcceptedScanout(
             submissionID: nextSubmissionID, acceptedNs: rendererMonotonicNowNs(),
             showsCursorOnPlane: cursor.reservation != nil,
@@ -664,6 +690,64 @@ private final class CoveredBuffer {
         guard let binding = binding(outputID, generation) else { return }
         binding.cursor.authorize(
             authorization, nowNs: rendererMonotonicNowNs(), refreshNs: binding.refreshNs)
+        if binding.cursor.due != nil { binding.refreshDemand = true }
+    }
+
+    /// Queue only after servicing the current work. No poll, wakeup timer or
+    /// additional commit is needed. libdrm returns the target synchronously.
+    private func requestRefresh(_ binding: DisplayBinding) {
+        binding.refreshDemand = false
+        guard !isSuspended, !binding.isStale, binding.drm.active,
+            clock.kernelUsesMonotonic, driverPolicy.requestsIdleRefresh,
+            !binding.drm.vrr.enabled
+        else {
+            binding.refreshRequest = DrmRefreshRequest()
+            binding.refreshEstimateNs = nil
+            return
+        }
+        let cookie = nextRefreshCookie
+        let crtc = binding.drm.crtcId
+        binding.refreshRequest.demand(nowNs: rendererMonotonicNowNs(), cookie: cookie) {
+            nextRefreshCookie += 1
+            var target: UInt64 = 0
+            let flags = UInt32(DRM_CRTC_SEQUENCE_RELATIVE | DRM_CRTC_SEQUENCE_NEXT_ON_MISS)
+            let rc = unsafe drmCrtcQueueSequence(fd, crtc, flags, 1, &target, cookie)
+            if Trace.enabled {
+                let zone = Trace.beginZone("display.refresh.request")
+                Trace.plot("frame.output", binding.outputID)
+                Trace.plot("frame.generation", binding.generation)
+                Trace.plot("refresh.cookie", cookie)
+                Trace.plot("refresh.queued", UInt64(rc == 0 ? 1 : 0))
+                zone.end()
+            }
+            return rc == 0 ? target : nil
+        }
+    }
+
+    func receivedSequence(cookie: UInt64, sequence: UInt64, timestampNs: UInt64) {
+        guard !isLost, !isSuspended,
+            let binding = bindings.values.first(where: {
+                $0.refreshRequest.pending?.cookie == cookie
+            }),
+            !binding.isStale, binding.drm.active, !binding.drm.vrr.enabled
+        else { return }
+        let now = rendererMonotonicNowNs()
+        let estimate = binding.refreshRequest.receive(
+            cookie: cookie, sequence: sequence, timestampNs: timestampNs,
+            nowNs: now, refreshNs: binding.refreshNs, blankNs: binding.blankNs)
+        if Trace.enabled {
+            let zone = Trace.beginZone("display.refresh.receive")
+            Trace.plot("frame.output", binding.outputID)
+            Trace.plot("frame.generation", binding.generation)
+            Trace.plot("refresh.cookie", cookie)
+            Trace.plot("refresh.timestamp_ns", timestampNs)
+            Trace.plot("refresh.received_ns", now)
+            Trace.plot("refresh.estimate_ns", estimate ?? 0)
+            zone.end()
+        }
+        guard let estimate, estimate > binding.vblanks.lastNs ?? 0 else { return }
+        binding.refreshEstimateNs = estimate
+        report(.refreshEstimate(binding.outputID, binding.generation, estimate))
     }
 
     /// Commit `binding`'s cursor plane alone, showing `plan`. A plane that
@@ -813,7 +897,7 @@ extension DRMDisplayDevice: ThreadResident {
     /// Take the device's page flips, answer the captures its controllers
     /// finished writing, and go on disabling the outputs of a suspension.
     func turn() -> OwnerThread.Wait {
-        if !isLost, !DrmEventPump.drain(fd: fd) {
+        if !isLost, !DrmEventPump.drain(fd: fd, owner: self) {
             isLost = true
             report(.lost)
             for binding in bindings.values { refuseWaiting(binding, "commit") }
@@ -844,7 +928,12 @@ extension DRMDisplayDevice: ThreadResident {
                 wait.descriptors += undrawn.map(\.fileDescriptor)
             }
         }
-        if !isLost { wait.descriptors.append(fd) }
+        if !isLost {
+            for binding in bindings.values where binding.refreshDemand {
+                requestRefresh(binding)
+            }
+            wait.descriptors.append(fd)
+        }
         // The kernel says nothing once it is no longer busy.
         if !suspensions.isEmpty, !bindings.values.contains(where: \.drm.pageFlipPending) {
             wait.timeoutNs = min(wait.timeoutNs ?? 5_000_000, 5_000_000)

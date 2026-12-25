@@ -1950,6 +1950,48 @@ The corrected replay checks both boundaries and preserves the declined
 callback. Measure energy separately before adopting continuous WRITE
 as an idle policy.
 
+##### One-shot refresh after idle
+
+On December 25 2026 candidate sixteen ran the
+[resize and turnover fixture](render-benchmarking.md#resize-and-turnover)
+on candidate fifteen's paired driver. The RTX 4090 rendered and drove
+the Dell S2725QC over HDMI at fixed 3840×2160 120 Hz. Clocks remained
+automatic. Niri, Chrome and Codex stayed open. The first launch selected
+the wrong render node after device numbering changed and exited before
+rendering. Resolve the render node by the scanout GPU's PCI address.
+
+In the first complete run nine of sixteen replies preceded their
+first-active-line timestamp by 206–281 µs. Rejecting every early reply
+discarded those samples. The mode has 90 blank lines at 4400 pixels per
+line and 1188 MHz, or 333,333 ns of blanking. Retain estimates within
+that bound and use them only for starts at or after their timestamp.
+
+The repeat completed all eight transitions. All sixteen relative requests
+returned within the timing bounds, nine before the reported active line.
+Fourteen requests had a display commit start and finish between queue
+return and reply processing. The [frame inspector](render-benchmarking.md#frame-inspector)
+attributed 87 of 331 targets to six distinct sequence estimates. All 87
+targets were whole mode periods from their anchor. At selection the
+anchors were 1.364–996.789 ms old. No target relied on a future or expired
+estimate. This checks use of the reference, not physical latch accuracy.
+
+All sixteen sequence timestamps matched high-precision DRM vblank records
+to the nanosecond. All 331 flip events matched by raw sequence and time
+at microsecond precision. This confirms a common source. It cannot tell
+which image the hardware latched.
+
+Of 331 frame flips, 146 reported a time earlier than recorded acceptance
+by 1.570 µs to 7.811 ms. For 139 of those, the matched kernel trace event
+and reported time both preceded the start of the display commit slice.
+The minimum timestamp lead in that subset was 251.842 µs. Measuring
+acceptance after the ioctl cannot alone explain those completions.
+Preserve them as receipts. Resolve
+the event's relationship to the latched image before claiming any change
+in presentation latency. Both complete traces skipped 13 perf samples
+each and reported no data loss. The known noncontiguous allocation
+warning recurred and the failed launch logged a stack unwind warning in
+Niri. The desktop returned at 4K 120 Hz without a flip timeout.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even

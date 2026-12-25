@@ -78,6 +78,15 @@ struct DrmModeInfo: Sendable, Equatable {
         return (pixels + UInt64(clock) / 2) / UInt64(clock)
     }
 
+    /// A sequence interrupt during blanking can precede its timestamp
+    /// for the first active line. Bound that lead by the whole blank.
+    var verticalBlankNs: UInt64 {
+        guard isProgressive, vscan <= 1, clock > 0, htotal > 0,
+            vdisplay > 0, vtotal > vdisplay
+        else { return 0 }
+        return UInt64(vtotal - vdisplay) * UInt64(htotal) * 1_000_000 / UInt64(clock)
+    }
+
     init(_ mode: drmModeModeInfo) {
         self.clock = mode.clock
         self.hdisplay = mode.hdisplay

@@ -14,7 +14,7 @@ WITH marks AS (
 )
 SELECT c.ts, th.upid, c.utid, c.name, c.value
 FROM counters c JOIN thread th ON th.utid = c.utid
-WHERE c.name GLOB 'frame.*' OR c.name GLOB 'swift.renderer.*'
+WHERE c.name GLOB 'frame.*' OR c.name GLOB 'refresh.*' OR c.name GLOB 'swift.renderer.*'
    OR c.name GLOB 'swift.producer.*' OR c.name GLOB 'swift.owner.*';
 
 CREATE PERFETTO TABLE nucleus_spans AS
@@ -29,9 +29,11 @@ WITH stream AS (
   SELECT ts, upid, utid, id, name, dur, NULL AS value FROM nucleus_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
-                 'renderer.capture_import','display.commit','display.flip')
+                 'renderer.capture_import','display.commit','display.flip',
+                 'display.refresh.request','display.refresh.receive')
   UNION ALL
-  SELECT ts, upid, utid, NULL, name, NULL, value FROM nucleus_points WHERE name GLOB 'frame.*'
+  SELECT ts, upid, utid, NULL, name, NULL, value FROM nucleus_points
+  WHERE name GLOB 'frame.*' OR name GLOB 'refresh.*'
 ), marked AS (
   SELECT *, max(id) OVER (PARTITION BY utid ORDER BY ts, id IS NULL) AS event
   FROM stream
@@ -46,6 +48,11 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.output' THEN m.value END) AS output,
        max(CASE WHEN m.name='frame.request_id' THEN m.value END) AS frame_request,
        max(CASE WHEN m.name='frame.generation' THEN m.value END) AS generation,
+       max(CASE WHEN m.name='refresh.cookie' THEN m.value END) AS refresh_cookie,
+       max(CASE WHEN m.name='refresh.queued' THEN m.value END) AS refresh_queued,
+       max(CASE WHEN m.name='refresh.timestamp_ns' THEN m.value END) AS refresh_timestamp_ns,
+       max(CASE WHEN m.name='refresh.received_ns' THEN m.value END) AS refresh_received_ns,
+       max(CASE WHEN m.name='refresh.estimate_ns' THEN m.value END) AS refresh_estimate_ns,
        max(CASE WHEN m.name='frame.submission' THEN m.value END) AS submission,
        max(CASE WHEN m.name='frame.serial' THEN m.value END) AS serial,
        max(CASE WHEN m.name='frame.revision' THEN m.value END) AS revision,
@@ -95,6 +102,17 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
 FROM marked m JOIN slice s ON s.id = m.event
 WHERE m.ts >= s.ts AND m.ts < s.ts+s.dur
 GROUP BY s.id;
+
+-- Sequence replies belong to a binding, never to a frame submission.
+CREATE PERFETTO VIEW nucleus_refresh_requests AS
+SELECT q.upid, q.output, q.generation, q.refresh_cookie, q.ts AS request_ts,
+       q.refresh_queued AS queued, r.ts AS reply_ts,
+       r.refresh_timestamp_ns AS timestamp_ns, r.refresh_received_ns AS received_ns,
+       r.refresh_estimate_ns AS estimate_ns
+FROM nucleus_events q LEFT JOIN nucleus_events r
+  ON r.upid=q.upid AND r.output=q.output AND r.generation=q.generation
+  AND r.refresh_cookie=q.refresh_cookie AND r.name='display.refresh.receive'
+WHERE q.name='display.refresh.request';
 
 -- A missing end is unresolved, including teardown and truncated recordings.
 -- Keep the reported estimate but exclude receipt times from latency.
@@ -158,6 +176,11 @@ SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
        f.target,f.armed_ns,f.phase_ns,f.armed_ns-f.phase_ns AS phase_age_ns,
        CASE WHEN f.armed_ns IS NULL THEN 'unknown'
             WHEN f.phase_ns IS NULL THEN 'unphased'
+            WHEN a.event_ns IS NULL AND EXISTS (
+              SELECT 1 FROM nucleus_refresh_requests r
+              WHERE r.upid=f.upid AND r.output=f.output AND r.generation=f.generation
+                AND r.estimate_ns=f.phase_ns AND r.received_ns<=f.armed_ns
+            ) THEN 'sequence estimate'
             WHEN a.event_ns IS NULL THEN 'unmatched'
             WHEN a.cursor_only=1 THEN 'cursor'
             WHEN a.msc IS NULL THEN 'uncounted frame'

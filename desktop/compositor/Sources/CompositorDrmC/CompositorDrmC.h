@@ -90,14 +90,31 @@ static void nucleus_drm__page_flip2(int fd, unsigned int sequence,
     }
 }
 
-static inline int nucleus_drm_handle_event(int fd, nucleus_drm_page_flip_cb cb) {
+/* A sequence cookie is an integer, never a borrowed flip token. Only the
+ * synchronous drain borrows the owner, even when the request is obsolete. */
+typedef void (*nucleus_drm_sequence_cb)(void *, uint64_t, uint64_t, uint64_t);
+static __thread nucleus_drm_sequence_cb g_nucleus_sequence;
+static __thread void *g_nucleus_owner;
+
+static void nucleus_drm__sequence(int fd, uint64_t sequence, uint64_t ns, uint64_t cookie) {
+    (void)fd;
+    if (g_nucleus_sequence)
+        g_nucleus_sequence(g_nucleus_owner, cookie, sequence, ns);
+}
+
+static inline int nucleus_drm_handle_event(int fd, nucleus_drm_page_flip_cb cb,
+                                            void *owner, nucleus_drm_sequence_cb sequence) {
     g_nucleus_drm_page_flip_cb = cb;
+    g_nucleus_sequence = sequence;
+    g_nucleus_owner = owner;
     drmEventContext ctx;
     memset(&ctx, 0, sizeof ctx);
-    // page_flip_handler2 (carries crtc_id) requires context version >= 3.
-    ctx.version = 3;
+    ctx.version = 4;
     ctx.page_flip_handler2 = nucleus_drm__page_flip2;
+    ctx.sequence_handler = nucleus_drm__sequence;
     int rc = drmHandleEvent(fd, &ctx);
+    g_nucleus_sequence = NULL;
+    g_nucleus_owner = NULL;
     g_nucleus_drm_page_flip_cb = (nucleus_drm_page_flip_cb)0;
     return rc;
 }
