@@ -182,6 +182,8 @@ func (c *comparison) account() string {
 		if errors.Is(err, fs.ErrNotExist) {
 			err = nil
 		}
+	case "darwin":
+		// The toolchain is Xcode, which no account holds.
 	default:
 		c.Skip("the direct frontend is not qualified on this host")
 	}

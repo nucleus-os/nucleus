@@ -6,10 +6,10 @@ the trusted products through
 on native Windows and on Linux, and the Linux baselines of every edit
 class, SDK packaging and contention are recorded with the adoption
 thresholds. Phase 2 is complete: every native Windows library compiles
-through direct frontends. Phase 3 has closed its first row: Linux compiles
-its own libraries, programs and test suites this way. macOS, Windows
-programs, and everything Linux builds for another platform still compile
-through the driver.
+through direct frontends. Phase 3 has closed its first two rows: Linux and
+macOS compile their own libraries, programs and test suites this way.
+Windows programs, and everything Linux builds for another platform, still
+compile through the driver.
 
 ## Invariant
 
@@ -173,6 +173,11 @@ The first row is closed. Its libraries, programs and test suites
 in the release, deployed, sanitizer, debug and Tracy configurations, and
 its SDK libraries do too. Link-time optimization is a local experiment
 whose products were not compared. Compare them before it serves a product.
+
+The second row is closed for the release, SDK and debug configurations,
+which are every configuration macOS builds. The
+[same comparison](collider-build-qualification.md#swift-frontend-comparison)
+covers its libraries, programs and test suites under the declared Xcode.
 
 | Order | Target | Additional evidence |
 | --- | --- | --- |

@@ -872,19 +872,26 @@ whole.
 | Linux | Every task of the release, SDK, deployed and three sanitizer configurations, with the libraries on frontends | All 3,494 outputs agree with each other and with the products CI stored before the change. Every lowered command equals the driver's job |
 | Linux | All 127 program and test suite compiles of the release, deployed and three sanitizer configurations, with their imports | All 2,475 outputs agree with each other and with the production build, and again from a checkout below `/tmp`. Every lowered command equals the driver's job |
 | Linux | Every framework task of the debug and the release Tracy configurations, 93 programs and suites in each | All 1,030 outputs of each configuration agree with each other. Every lowered command equals the driver's job. CI stores neither configuration |
+| macOS | Every framework task of the release and SDK configurations, 27 programs and suites among them | All 640 outputs agree with each other. Every lowered command equals the driver's job |
+| macOS | Every framework task of the debug configuration | All 396 outputs agree with each other. Every lowered command equals the driver's job. CI does not store this configuration |
 
-The libraries Windows and Linux build for themselves
+The libraries that Linux, macOS and Windows build for themselves
 [compile through these frontends](../../collider/internal/framework/frontend.go)
-in production, and so do Linux's own programs and test suites.
-`TestEveryModuleHasALowering` finds a declared option
-without a lowering on any host, in the link-time optimization
-configurations too, whose products were not compared.
-`-frontend-configuration` selects the debug or a Tracy configuration.
+in production, and so do Linux's and macOS's own programs and test
+suites. `TestEveryModuleHasALowering` finds a declared option without a
+lowering on any host. It covers two kinds of configuration whose products
+were not compared: link-time optimization, a local experiment, and Tracy
+on macOS. Only `collider run --profile` builds with Tracy, on Linux. On
+macOS neither compiler gets that far, because the SDK deprecates the
+`sprintf` that Tracy's client calls and the bridge treats warnings as
+errors. `-frontend-configuration` selects the debug or a Tracy
+configuration.
 
 A library without library evolution takes a different path through the
 driver: an optimized one writes its object and module in one job, with
 default cross-module optimization unless the command asks for more, and
-none describes an ABI. The third-party packages and the deployed
+none describes an ABI. On macOS the driver writes an empty descriptor for
+such a module all the same. The third-party packages and the deployed
 configuration compile this way.
 
 The change that moved Linux also left the ABI descriptor out of module
@@ -899,10 +906,8 @@ frameworks, all 295 outputs equal those the driver built at `91947bd88`,
 and 293 of them are held under new keys.
 [Run 51758683296](https://github.com/nucleus-os/nucleus/actions/runs/51758683296)
 then repeated the frontend side of all of them on a fresh native runner
-and matched every output and driver command. macOS still compiles through
-the driver, and the recipe change left its products alone: all 640 outputs
-a Mac built under the new keys equal those CI stored at `91947bd88`. To repeat the comparison after a
-recipe change, write `collider plan --results` for
+and matched every output and driver command. To repeat the comparison
+after a recipe change, write `collider plan --results` for
 `framework.*windows-x86_64` at both revisions and compare each output's
 digest by task and slot. The driver side of the
 [first native trial](https://github.com/nucleus-os/nucleus/actions/runs/51747077098)
@@ -928,6 +933,22 @@ Each variant's largest process peaked at 846 to 850 MiB on either side.
 Release finishes sooner because its actions overlap. The SDK gain is
 not established, and neither variant uses less processor time. These
 trials cover complete compiles on an uncontended Linux host.
+
+The same trial on the Mac Studio, under the declared Xcode, agreed on all
+135 outputs in every pair. Six pairs with the driver on both sides give
+its noise:
+
+| NucleusUI compile on macOS | Driver | Frontends | Noise | Median saving | Interval |
+| --- | --- | --- | --- | --- | --- |
+| Release, wall (s) | 44.28 | 41.96 | 0.05 | 2.35 | 1.82 to 2.59 |
+| Release, CPU (s) | 44.26 | 44.40 | 0.02 | -0.11 | -0.85 to 0.12 |
+| Release, peak (MiB) | 1,971 | 1,993 | 24.9 | -19.8 | -57.3 to -1.3 |
+| SDK, wall (s) | 43.24 | 42.57 | 0.14 | 0.70 | 0.34 to 0.94 |
+| SDK, CPU (s) | 43.21 | 43.09 | 0.14 | 0.15 | -0.21 to 0.81 |
+| SDK, peak (MiB) | 1,887 | 1,898 | 17.3 | -28.0 | -63.6 to 41.9 |
+
+Neither peak is a regression: the release difference is smaller than its
+noise, and the SDK interval includes zero.
 
 `TestFrontendEdits` rebuilds the `-frontend` selection after each kind of
 edit, with every other result in place, and requires both compilers to

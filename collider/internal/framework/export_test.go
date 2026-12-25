@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
@@ -38,6 +39,10 @@ func (build Build) LowerCompile(module Module, mapping string) error {
 	}
 	if build.Platform() == Windows {
 		args = append(args, winlayout.Layout{SDK: "sdk", Toolset: "toolset", ToolsetVersion: "1", Kit: "kit", KitVersion: "1"}.SwiftFlags()...)
+	}
+	if build.Platform() == MacOS {
+		args = append(args, "-target", macroot.Target, "-sdk", "MacOSX27.3.sdk", "-disable-sandbox", "-debug-prefix-map", "from=to",
+			"-Xllvm", "-aarch64-enable-early-ifcvt=false", "-F", "frameworks")
 	}
 	args = append(args, c.swiftFlags("workspace", toolchain{platform: build.Platform()})...)
 	_, err := lower(task.Action{Name: c.task() + ".compile", Command: process.Command{

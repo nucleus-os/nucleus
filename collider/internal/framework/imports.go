@@ -28,8 +28,8 @@ func (c compilation) swiftActions(ctx context.Context, env *task.Env, cmd proces
 		cmd.Args = importArguments(args, files, filepath.Join(work, "swift-imports"))
 		actions = append(actions, task.Action{Name: c.task() + ".imports", After: []string{actions[0].Name}, Command: cmd})
 	}
-	// Programs are qualified on Linux alone.
-	qualified := c.Kind == Library || c.Role == role.Linux
+	// Windows programs are not qualified.
+	qualified := c.Kind == Library || c.Role != role.Windows
 	if !qualified || c.Target != "" || !slices.Contains(frontendRoles, c.Role) {
 		return env.Execute(ctx, actions)
 	}

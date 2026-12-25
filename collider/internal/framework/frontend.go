@@ -18,11 +18,11 @@ import (
 
 // frontendRoles are the roles whose own libraries compile through the
 // compiler's frontends, each a named action of the task, with no driver
-// between them and the scheduler. Linux's own programs and test suites do
-// too. On Windows the driver can stop making progress once its frontends
-// have ended. macOS, Windows programs, and everything a role builds for
-// another platform compile through the driver.
-var frontendRoles = []string{role.Linux, role.Windows}
+// between them and the scheduler. Linux's and macOS's own programs and test
+// suites do too. On Windows the driver can stop making progress once its
+// frontends have ended. Windows programs, and everything a role builds for
+// another platform, compile through the driver.
+var frontendRoles = []string{role.Linux, role.MacOS, role.Windows}
 
 // place is where the driver puts an option among its frontend's arguments.
 // An interface records the frontend's options in the order they arrive, so
@@ -35,6 +35,7 @@ const (
 	interopPlace
 	sdkPlace
 	searchPlace
+	frameworkPlace
 	cachePlace
 	evolutionPlace
 	testingPlace
@@ -51,9 +52,11 @@ const (
 	featurePlace
 	safetyPlace
 	pluginPlace
+	confinementPlace
 	resourcePlace
 	runtimePlace
 	directoryPlace
+	generationPlace
 	importerPlace
 	verificationPlace
 	modulePlace
@@ -91,6 +94,7 @@ var driverOptions = map[string]struct {
 	"-windows-sdk-root":                   {sdkPlace, 1},
 	"-windows-sdk-version":                {sdkPlace, 1},
 	"-I":                                  {searchPlace, 1},
+	"-F":                                  {frameworkPlace, 1},
 	"-module-cache-path":                  {cachePlace, 1},
 	"-enable-library-evolution":           {evolutionPlace, 0},
 	"-enable-testing":                     {testingPlace, 0},
@@ -117,9 +121,11 @@ var driverOptions = map[string]struct {
 	"-strict-memory-safety":               {safetyPlace, 0},
 	"-load-plugin-library":                {pluginPlace, 1},
 	"-plugin-path":                        {pluginPlace, 1},
+	"-disable-sandbox":                    {confinementPlace, 0},
 	"-resource-dir":                       {resourcePlace, 1},
 	"-static-stdlib":                      {runtimePlace, 0},
 	"-file-compilation-dir":               {directoryPlace, 1},
+	"-Xllvm":                              {generationPlace, 1},
 	"-Xcc":                                {importerPlace, 1},
 	"-no-verify-emitted-module-interface": {verificationPlace, 0},
 	"-module-name":                        {modulePlace, 1},
@@ -187,6 +193,12 @@ func readInvocation(args []string) (invocation, error) {
 
 func (in invocation) windows() bool { return strings.Contains(in.given["-target"], "windows") }
 
+func (in invocation) apple() bool { return strings.Contains(in.given["-target"], "-apple-") }
+
+// described reports whether the driver has the compiler write an ABI
+// descriptor, which on macOS it does for a module that has no ABI too.
+func (in invocation) described() bool { return in.resilient() || in.apple() }
+
 // target is the triple the command compiles for. The driver on Linux names
 // its host's where the command names none.
 func (in invocation) target() string {
@@ -218,14 +230,35 @@ func (in invocation) common(command process.Command, verification bool) []string
 			if len(in.placed[at]) == 0 {
 				args = append(args, "-target", in.target())
 			}
-			args = append(args, "-disable-objc-interop")
+			if !in.apple() {
+				args = append(args, "-disable-objc-interop")
+				break
+			}
+			args = append(args, "-Xllvm", "-aarch64-use-tbi", "-enable-objc-interop")
+			if len(in.placed[sanitizerPlace]) == 0 {
+				args = append(args, "-stack-check")
+			}
+		case prefixPlace:
+			if in.apple() {
+				args = append(args, "-new-driver-path", filepath.Join(toolchain, "bin", "swift-driver"))
+			}
+		case modulePlace:
+			if in.apple() {
+				// Collider names the SDK by its version, MacOSX27.3.sdk.
+				version := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(in.given["-sdk"]), "MacOSX"), ".sdk")
+				args = append(args, "-disable-clang-spi", "-target-sdk-version", version, "-target-sdk-name", "macosx"+version)
+			}
 		case cachePlace:
 			args = append(args, "-no-color-diagnostics", "-Xcc", "-fno-color-diagnostics")
 		case debugPlace:
 			if !in.windows() {
 				args = append(args, "-debug-info-format=dwarf")
 			}
-			args = append(args, "-dwarf-version=4")
+			if in.apple() {
+				args = append(args, "-dwarf-version=5")
+			} else {
+				args = append(args, "-dwarf-version=4")
+			}
 		case safetyPlace:
 			if !in.resilient() {
 				args = append(args, "-empty-abi-descriptor")
@@ -247,8 +280,17 @@ func (in invocation) common(command process.Command, verification bool) []string
 		return append(args, "-in-process-plugin-server-path", filepath.Join(toolchain, "bin", "SwiftInProcPluginServer.dll"),
 			"-plugin-path", filepath.Join(toolchain, "bin"), "-plugin-path", filepath.Join(toolchain, "local", "bin"))
 	}
-	host := filepath.Join("lib", "swift", "host")
-	return append(args, "-in-process-plugin-server-path", filepath.Join(toolchain, host, "libSwiftInProcPluginServer.so"),
+	host, server := filepath.Join("lib", "swift", "host"), "libSwiftInProcPluginServer.so"
+	if in.apple() {
+		// The platform beside the SDK has macros of its own, which its own
+		// server runs.
+		platform := filepath.Join(filepath.Dir(filepath.Dir(in.given["-sdk"])), "usr")
+		for _, plugins := range []string{filepath.Join(platform, host, "plugins"), filepath.Join(platform, "local", host, "plugins")} {
+			args = append(args, "-external-plugin-path", plugins+"#"+filepath.Join(platform, "bin", "swift-plugin-server"))
+		}
+		server = "libSwiftInProcPluginServer.dylib"
+	}
+	return append(args, "-in-process-plugin-server-path", filepath.Join(toolchain, host, server),
 		"-plugin-path", filepath.Join(toolchain, host, "plugins"), "-plugin-path", filepath.Join(toolchain, "local", host, "plugins"))
 }
 
@@ -294,7 +336,7 @@ func (in invocation) objectMode() string {
 // each into an object of its own. Batch mode shares the sources out among a
 // fixed count of frontends, in order, the first ones taking the remainder.
 // Without it each source has its own frontend. The module serves the
-// debugger alone, and links as an object that holds it.
+// debugger alone. Off macOS it links as an object that holds it.
 func (in invocation) lowerProgram(action task.Action, frontend func(string, []string, ...[]string) task.Action) ([]task.Action, error) {
 	data, err := os.ReadFile(in.given["-output-file-map"])
 	if err != nil {
@@ -351,6 +393,11 @@ func (in invocation) lowerProgram(action task.Action, frontend func(string, []st
 	emit := frontend(base+".module", action.After,
 		[]string{"-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types"}, in.sources, common,
 		emitted, []string{"-o", module})
+	if in.apple() {
+		// The driver wraps no module on macOS.
+		emit.Command.Args = append(emit.Command.Args, "-emit-abi-descriptor-path", stem+".abi.json")
+		return append(actions, emit), nil
+	}
 	wrap := frontend(base+".modulewrap", []string{emit.Name})
 	wrap.Command.Args = []string{"-modulewrap", module, "-target", in.target(), "-o", stem + ".o"}
 	return append(actions, emit, wrap), nil
@@ -402,7 +449,7 @@ func lower(action task.Action) ([]task.Action, error) {
 		return nil, fmt.Errorf("%s: a module with some of its interfaces has no qualified lowering", action.Name)
 	}
 	var descriptor []string
-	if in.resilient() {
+	if in.described() {
 		descriptor = []string{"-emit-abi-descriptor-path", stem + ".abi.json"}
 	}
 	common := in.common(action.Command, true)
