@@ -14,6 +14,29 @@ JOIN nucleus_notifier_samples s ON s.gpu=a.gpu AND s.head=a.head
 WHERE s.phase=11 AND t.repetitions=1 AND a.reported_raster IS NOT NULL
   AND s.mono_ns>a.exit_ns AND s.mono_ns<a.end_ns;
 
+-- A successful ioctl can mask a timeout. Report primary detach chronology
+-- until the next plane request (even a rejected one). Slot zero counts one
+-- sample per callback. Neither proximity nor order implies ownership.
+CREATE PERFETTO TABLE nucleus_primary_detach AS
+WITH planes AS (
+  SELECT *, lead(id) OVER (PARTITION BY gpu,head,layer ORDER BY id) AS next_plane
+  FROM nucleus_display_raw WHERE phase=4 AND layer=0
+), boundaries AS (
+  SELECT p.id,p.gpu,p.head,p.crtc,p.plane,p.utid,p.next_plane,
+         c.disposition,c.decision_ns,c.exit_ns,p.ts AS detach_ts,e.ts AS return_ts
+  FROM planes p JOIN nucleus_display_calls c USING (gpu,utid,attempt)
+  LEFT JOIN nucleus_display_raw e ON e.gpu=p.gpu AND e.utid=p.utid
+    AND e.attempt=p.attempt AND e.phase=2 AND e.mono_ns=c.exit_ns
+  WHERE p.fb=0
+)
+SELECT b.*, b.exit_ns-b.decision_ns AS decision_to_exit_ns,
+       count(r.id) AS callbacks,
+       min(r.mono_ns)-b.exit_ns AS first_callback_from_exit_ns
+FROM boundaries b LEFT JOIN nucleus_display_raw r
+  ON r.gpu=b.gpu AND r.head=b.head AND r.layer=0 AND r.phase=9 AND r.slot=0
+  AND r.id>b.id AND (b.next_plane IS NULL OR r.id<b.next_plane)
+GROUP BY b.id;
+
 -- Blank-start captures only. Reproduce the original fixed-mode calculation.
 -- Reject unrelated modes or transformed timings before applying this bound.
 CREATE PERFETTO FUNCTION nucleus_raster_lead(
