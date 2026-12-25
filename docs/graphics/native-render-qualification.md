@@ -627,7 +627,7 @@ FROM samples GROUP BY 1;
 The [refresh prediction work](rendering-pipeline-plan.md#refresh-prediction)
 needs separate measurements of the timing source and the scheduler.
 The [December observation](#physical-resize-after-sharing-the-backdrop-prefix)
-identifies a wake-up case. The stock run below covers fixed-rate composition.
+identifies a wake-up case. Both runs below cover fixed-rate composition.
 
 Check the plumbing on virtual KMS before using a physical output.
 Run the [replacement fixture](render-benchmarking.md#resize-and-turnover)
@@ -651,7 +651,7 @@ all 136 watched frames and produced no new refresh rows without markers.
 
 | Scheduler | Stock DRM settings | Temporary vblank notifications |
 | --- | --- | --- |
-| Existing decisions with timing diagnostics | Resize and turnover measured | Isolate the driver option on the same build |
+| Existing decisions with timing diagnostics | Resize and turnover measured | All timestamps rejected on 620.73.04 |
 | Shared refresh prediction | Compare with stock baseline | Compare with enabled baseline |
 
 1. On the physical display record kernel, driver, loaded vblank setting,
@@ -724,8 +724,62 @@ early completions present in all four actions. Only sweeps and replacements
 continued past one frame. The first sweep still had a short third interval.
 This reproduces the wake-up discrepancy with ample render margin. Visible
 timing and missed refreshes remain unknown. Repeat with a verified retrace
-reference before changing deadlines. Cursor-only updates, direct scanout,
-VRR and the temporary vblank setting remain unmeasured here.
+reference before changing deadlines. Cursor-only updates, direct scanout
+and VRR remain unmeasured.
+
+##### Resize and turnover with vblank enabled
+
+The December 25 2026 04:38 UTC run used the same code, trace configuration,
+kernel, driver, RTX 4090, render and scanout nodes and fixed 4K 120 Hz mode.
+The one-boot option loaded as `nvidia_drm.vblank=Y`. The desktop had 16%
+GPU and 0% decoder use before switching. Automatic clocks stayed at
+210/405 MHz in P8 with 0–13% GPU use across the same sampling windows.
+Stock ran in P2. This pair tests timestamp validity. Different clocks
+and background loads preclude attributing performance or power changes
+to the option. Perfetto skipped 14 perf samples and reported no data loss.
+
+The CRTC probe advanced on its second query. All 334 desktop flips had
+nonzero sequences, yet every event timestamp preceded atomic acceptance.
+Nucleus settled all 334 by receipt. For the 162 watched compositions the
+inspector classified 8 as before commit and 154 as regressed against the
+previous completion. All 22 client feedback times matched receipts.
+No target had a phase or a comparable presentation error. All 162 ready
+times exceeded the unphased targets by 0.551–9.000 ms. These are budget
+overruns. Visible misses remain unknown.
+
+| Watched events | Frames | First after idle | Receipt minus raw time |
+| --- | ---: | ---: | ---: |
+| Whole milliseconds, no matching DRM delivery tracepoint | 8 | 7 | 180.020–180.744 ms |
+| Sequence and time match a DRM vblank tracepoint within 1 µs | 154 | 1 | 596.887–614.683 ms |
+
+The first group fits the driver's pre-interrupt jiffies path in
+`nv_drm_crtc_send_vblank_event`, which sends the event directly. The first
+sweep repeated a sequence. In the second group all 154 deliveries matched
+by sequence between acceptance and receipt. From the fourth frame onward
+all 146 intervals advanced one count in 8.333–8.334 ms of raw time.
+Regular spacing coexisted with unusable absolute times. Keep counts,
+clock validation and completion independent. A constant offset cannot
+correct both paths. Recheck on a driver or clock change before treating
+the events as an independent reference.
+
+For receipt-only runs, `nucleus_transition` intentionally has no timed
+flips. Load the watch as `watched(step, started, committed, ready, target,
+flip_ns)` from the five timestamps on each transition frame. Require
+one row per watched frame and consecutive submissions within each step.
+Keep receipt times out of presentation error.
+
+```sql
+SELECT w.step, d.timing, count(*) AS frames, count(DISTINCT d.submission) AS ids,
+       sum(w.ready = f.ready_ns AND w.target = d.target
+           AND w.flip_ns = d.received_ns) AS agreed,
+       sum(d.raw_ns < d.accepted_ns) AS stale, count(d.target_error_ns) AS comparable
+FROM watched w JOIN nucleus_frames f ON f.reported_flip_ns = w.flip_ns
+JOIN nucleus_refresh d USING (upid, output, generation, submission)
+WHERE f.receipt_only = 1 GROUP BY 1, 2;
+```
+
+The [desktop color handoff](../desktop/compositor/compositor-hardware-qualification.md#nvidia-plane-color-qualification)
+also needs investigation before repeating the physical run.
 
 ### Backdrop scratch storage
 

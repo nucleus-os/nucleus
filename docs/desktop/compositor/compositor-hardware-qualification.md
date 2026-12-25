@@ -479,6 +479,16 @@ plane off. The seat lane now reads every color property of every plane and
 CRTC after a session ends, after its compositor is killed twice, and during a
 switch with Ctrl+Alt+F-keys. All were neutral.
 
+The [December 25 resize run](../../graphics/native-render-qualification.md#resize-and-turnover-with-vblank-enabled)
+left Niri visibly dark after a logged complete shutdown. On return, all
+12 planes and four CRTCs reported neutral NVIDIA color properties with
+the plane pipeline capability both off and on. The active CRTC had a
+warm gamma ramp and night light was enabled. Switching from 120 to 60 Hz
+and back preserved the ramp and the dark appearance. The cause remains
+open. Check the receiving desktop's ramp and link output before and after
+handoff, and capture the state immediately after clearing while Nucleus
+still owns the device. Neutral properties alone cannot qualify the image.
+
 Still open:
 
 - A switch to another session that something else starts, such as

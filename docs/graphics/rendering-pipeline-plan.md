@@ -856,11 +856,13 @@ separates flip order from retrace count and hardware completion from
 hardware timestamps. The scheduler still takes phase from usable flips.
 The first three steps have deterministic and
 [virtual KMS evidence](native-render-qualification.md#physical-refresh-comparison).
-Step 4 has a [stock fixed-refresh composition baseline](native-render-qualification.md#stock-resize-and-turnover).
-All eight first completions after idle preceded their targets despite
-ample render margin. The driver exposed no retrace count. The comparison
-with notifications enabled remains open. Stock driver settings must
-support correct presentation even without a retrace counter.
+Step 4 measured fixed-refresh composition. All eight first completions
+after idle preceded their [stock targets](native-render-qualification.md#stock-resize-and-turnover).
+With [notifications enabled](native-render-qualification.md#resize-and-turnover-with-vblank-enabled)
+the counter advanced but every timestamp preceded acceptance. Neither
+run provides an independent phase reference. Replay both the uncounted
+and receipt-only cases in step 5. Cursor-only, direct scanout, VRR and
+an independent retrace comparison remain open.
 
 1. **Keep completion independent.** Match the kernel token, generation
    and pending commit before using timing. Preserve atomic acceptance,
