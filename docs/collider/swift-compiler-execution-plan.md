@@ -5,14 +5,9 @@ imports compile to the trusted products through
 [direct frontends](collider-build-qualification.md#swift-frontend-comparison)
 on native Windows and on Linux. A Linux baseline of complete compiles is
 recorded with its noise and the adoption thresholds. The baselines of
-edits, warm builds and contention remain open. Phase 2 has moved every
-native Windows library to direct frontends. Their products equal the
-driver's, and the Windows tests, SDK surface checks and native SDK
-consumer pass on them. [The contended replay](collider-build-qualification.md#role-trials)
-compiled every library without a stall and failed only in the SDK
-consumer, on a path too long for Windows. The gate remains open until
-that replay passes whole and a warm rebuild is recorded. Every other
-role, and every program, still compiles through the driver.
+edits, warm builds and contention remain open. Phase 2 is complete:
+every native Windows library compiles through direct frontends. Every
+other role, and every program, still compiles through the driver.
 
 ## Invariant
 
@@ -153,13 +148,16 @@ outputs across distinct candidate and reference keys. Preserve unrelated
 keys. A scheduler-only change never rekeys products. Keep the comparison
 driver in the qualification harness only after replacing an action.
 
-**Gate.** Repeat isolated and full native Windows reproductions on
-fresh runners, including a cold concurrent build and a warm rebuild.
-Require correct output digests, bounded progress, full process cleanup,
-passing Windows tests, SDK surface and ABI checks, and native SwiftPM
-debug and release consumers. Demonstrate the formerly stalled action
-executes without a driver parent. Give the role trial the results.
-Keep a driver stack diagnosis open if the failure cannot be reproduced.
+**Gate, passed.** [The lowering](../../collider/internal/framework/frontend.go)
+serves every native Windows library, and its products equal the driver's
+in [every output](collider-build-qualification.md#swift-frontend-comparison).
+Fresh native runners reproduced the frameworks alone, both NucleusUI
+variants cold, edited, unchanged and warm, and the
+[whole role under contention](collider-build-qualification.md#role-trials),
+with the Windows tests, SDK surface and ABI checks and the SwiftPM
+consumer in debug and release. The formerly stalled compile ran without a
+driver parent. The driver's stall itself remains undiagnosed, and applies
+to the Windows programs it still compiles.
 
 ## Phase 3 — Qualify the same model across targets
 

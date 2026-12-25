@@ -6,11 +6,13 @@ and products on one runner. The isolated race suite and launcher passed
 on the hosted Mac. The Mac memory reserve remains unverified under load
 as recorded in the [role trials](collider-build-qualification.md#role-trials).
 Phase 4 has one Windows product runner and a separate launcher check.
-The full replay exposed a driver stall with bounded compiler admission.
+The full replay passes under contention since its libraries compile
+without the Swift driver, so the launcher check can join that runner.
 Phase 5 has a passing [two-runner Linux replay](https://github.com/nucleus-os/nucleus/actions/runs/51707351827).
 The [single-runner replay](collider-build-qualification.md#role-trials)
-with shared SDK extractions reached the 5 GiB reserve during Android
-emulator image extraction. Keep ordinary placement unchanged.
+now reproduces the whole role with 33.6 GiB of disk to spare, so capacity
+no longer requires a second runner. Keep ordinary placement unchanged
+until a matched comparison meets the time budgets.
 
 ## Goal
 
@@ -190,12 +192,12 @@ selection. Compare the [current allocation](ci-architecture.md#jobs)
 against one runner on both a cold graph and a change that invalidates
 both NucleusUI variants.
 
-[Full replay](https://github.com/nucleus-os/nucleus/actions/runs/51720303334)
+An earlier [full replay](https://github.com/nucleus-os/nucleus/actions/runs/51720303334)
 stalled in the SDK driver even with the two NucleusUI compiles serialized.
-Hold allocation fixed while [Swift compiler execution](swift-compiler-execution-plan.md)
-qualifies native Windows compilation in Phase 2. Require a successful
-full replay under contention before combining the launcher check.
-The isolated NucleusUI comparison alone cannot close this gate.
+[Swift compiler execution](swift-compiler-execution-plan.md) has since
+taken the libraries off the driver, and the
+[replay under contention](collider-build-qualification.md#role-trials)
+reproduces the whole role. Combine the launcher check with it next.
 
 **Gate.** Verify progress under contention and cancellation, identical
 products, full test coverage and the Phase 1 budgets. If the combined

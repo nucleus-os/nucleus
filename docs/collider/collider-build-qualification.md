@@ -848,6 +848,21 @@ must match the stored products, a private edit must execute the two
 variants and nothing else, and a repeated build must execute nothing. The
 script takes the target and a directory for its records, and runs on any
 host from a clean checkout whose products are stored.
+[Run 51771547433](https://github.com/nucleus-os/nucleus/actions/runs/51771547433)
+passed all four on 2026-12-25. Read the compiles from the action spans:
+a task's own time includes its wait for the other variant.
+
+| Build | Release compile (s) | SDK compile (s) | Executed |
+| --- | --- | --- | --- |
+| Cold | 155.2 | 150.5 | Both, matching the stored products |
+| Private edit | 144.7 | 144.1 | Both, and nothing else |
+| Unchanged | | | Nothing |
+| Warm | 143.1 | 144.2 | Both, matching the stored products |
+
+The compiles never overlapped, and at least 12,054 MiB of memory stayed
+free. One sample of each cannot establish a difference between them. An
+edit costs a whole compile, because each variant is one module compiled
+whole.
 
 | Host and target | Selection | Result on 2026-12-25 |
 | --- | --- | --- |
@@ -1689,8 +1704,24 @@ held 61 of them in 140 MiB of work directories, against 1,575 MiB for the
 same tasks in the hosted trial, beside 369 MiB of kept outputs that the
 hosted figure includes. Removing the scratch alone left 1,002 MiB for the
 62. `.abi.json` files were 67 of the 110 MiB of imports in the largest
-task, and no import reads them. Repeat the single-runner trial and inspect the live emulator
-footprint. Keep the 5 GiB reserve.
+task, and no import reads them.
+
+[Run 51763014927](https://github.com/nucleus-os/nucleus/actions/runs/51763014927)
+then reproduced all 1,775 products on one allocation, emulator tasks
+included. Free disk never fell below 33.6 GiB in 230 samples, against
+3.8 GiB before, and available memory not below 8.5 GiB. The framework
+work directories retained 0.74 GiB, beside 8.72 GiB of kept outputs. One
+runner therefore holds the Linux role.
+
+Its time is not yet comparable with the
+[two-runner replay](https://github.com/nucleus-os/nucleus/actions/runs/51707351827).
+The single job occupied its runner for 117 minutes, and the pair 84
+minutes between them for the same compiles. The hosted machines differ:
+NucleusUI's release compile, which runs on one thread, used 176 s of
+processor time on the single runner and finished in 111 s on the pair's.
+The pair's records predate the accounting of contained commands, so they
+cannot be corrected for it. Compare processor time for each action before
+wall time across allocations.
 
 Check Linux cache entries by size as well as key. Listing the downloads
 directory in the cache manifest let tar include the Swift archive despite
@@ -1719,8 +1750,19 @@ compile stalled. Across 114 samples at least 11,164 MiB of memory and
 download's lock file after the download's whole path, and in
 `C:\nucleus-reproduction` that made 264 characters, where Windows allows
 260. In `C:\nucleus-build`, where a build runs, it is 250. The consumer
-now keeps that state in a short directory of the account. Repeat the trial
-once CI has stored the consumer's new record.
+now keeps that state in a short directory of the account.
+
+[Run 51770926004](https://github.com/nucleus-os/nucleus/actions/runs/51770926004)
+repeated it with that change and reproduced all 112 tasks, the consumer
+included in debug and release. NucleusUI's SDK variant compiled in 195 s
+beside other compiles and its release variant in 123 s, without
+overlapping. At least 11,172 MiB of memory and 12,295 MiB of disk stayed
+free across 90 samples. In `compiler-progress.jsonl` one `swift-frontend`
+holds the SDK compile throughout, its parent is no `swiftc`, and its
+processor time advances in every sample. The programs of the role still
+compile through `swiftc` and all finished. Why the driver stopped is not
+diagnosed: on another stall, read the driver's own threads in those
+samples before moving its program to frontends.
 
 [Run 51685206370](https://github.com/nucleus-os/nucleus/actions/runs/51685206370)
 ran the Mac SDK consumer in both configurations and the sandbox denial
