@@ -141,8 +141,9 @@ verification below.
 10. The [scrolling architecture](frameworks/ui/scrolling-architecture.md) and the
     [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) it
     arbitrates through are complete. Preserve their rules. Phases 1 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
-    are closed, but for windowed content on planes, which waits for a
-    display that scales it. It is the only plan for rendering, frame scheduling and hardware
+    are closed except for windowed content on planes, which waits for a
+    display that scales it, and the timing work in Phase 12.
+    It is the only plan for rendering, frame scheduling and hardware
     planes. Phases 3 through 5 give every display its own
     minimal redraw and execution graph. Phase 6 draws by cost, and
     Phase 7 keeps Graphite as the encoder. Phase 8 moved motion off the UI, and
@@ -151,7 +152,8 @@ verification below.
     hardware planes and meet deadlines. Phase 12 measures
     [refresh prediction](graphics/rendering-pipeline-plan.md#refresh-prediction)
     on stock settings and with optional timing sources before
-    changing scheduling. Phase 13 keeps one input sample per frame.
+    changing scheduling. Its [window frame timing contract](graphics/rendering-pipeline-plan.md#window-frame-timing)
+    supplies desktop foundations Phase 3. Phase 13 keeps one input sample per frame.
 11. Shutdown, revocation, the lock and device loss hold in combination.
     Preserve the [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
 12. Views, borders, rules and text lie on whole pixels at every scale.
@@ -431,15 +433,19 @@ consumer before verifying published packages.
    verify the runtime in Hermes Phase 5.
 2. The [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) are complete.
    Phase 1 of the [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md) establishes commands and the keymap in the [shell order](#desktop-shell-parity).
+   Build the [per-window report](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
+   after rendering Phase 12 qualifies [window frame timing](graphics/rendering-pipeline-plan.md#window-frame-timing)
+   on the macOS Phase 4 and Linux Phase 2 hosts. This work can proceed
+   independently of macOS Phase 7.
 3. Phase 7 of the [macOS Metal app host plan](platforms/macos/macos-metal-app-host-plan.md):
    text input, pasteboard, accessibility, and menus.
 4. In NitroUI platform Phase 3, mount NitroUI views over NucleusUI with
    React on the main actor through the `nucleus-os/nitro-ui` fork.
    Complete native layout Phase 6 on mixed Swift and React roots.
    Then complete platform Phase 4 for gesture recognizers and animators.
-5. Phases 3 through 5 of the desktop foundations plan: the frame-time report
-   every frame budget reads, windows opened and closed while running with
-   single-instance launch and fullscreen, and split, tab, and outline views.
+5. After the report and macOS Phase 7, complete desktop foundations
+   Phases 4 and 5 for windows opened and closed while running,
+   single-instance launch, fullscreen, and split, tab and outline views.
    Then complete the [application model](frameworks/application-model-plan.md):
    undo, preferences, restoration and documents.
 6. Use [application navigation](frameworks/application-navigation-plan.md)

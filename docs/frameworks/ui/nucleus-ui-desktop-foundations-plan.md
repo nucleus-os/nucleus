@@ -8,8 +8,10 @@ follows the completed Phase 2 of the
 [Linux application host plan](../../platforms/linux/linux-app-host-plan.md), whose touch and
 trackpad gesture events it recognizes, and precedes Phase 4 of the
 [NitroUI platform plan](../nitro-ui/nitro-ui-platform-plan.md).
-Phases 3 through 5 follow Phase 7 of the macOS plan and Phase 2 of the Linux
-plan. The [Nucleus terminal](../../desktop/nucleus-terminal-plan.md) and downstream editors build on this plan.
+Phase 3 follows the [window frame timing contract](../../graphics/rendering-pipeline-plan.md#window-frame-timing)
+in rendering Phase 12, macOS host Phase 4 and Linux host Phase 2.
+Phase 4 also requires macOS host Phase 7. Phase 5 follows Phase 4.
+The [Nucleus terminal](../../desktop/nucleus-terminal-plan.md) and downstream editors build on this plan.
 
 ## Invariant
 
@@ -170,29 +172,27 @@ tried them.
 
 ## Phase 3 — Report frame time
 
-Each window records, for every frame it presents:
+Expose a public `FrameTimingReport` for a selected span of one window's
+frames. Consume the [window frame timing contract](../../graphics/rendering-pipeline-plan.md#window-frame-timing)
+qualified in rendering Phase 12. Keep platform clock conversion, refresh
+prediction, missed-slot accounting and input attribution in the rendering
+and host implementations.
 
-- the frame time, from the host's display callback that starts the frame's
-  work to the renderer's completed submission, taken from the renderer's
-  existing `RenderFrameTimings` rather than a second clock;
-- missed frames: display intervals in which the window had changes to show and
-  presented none;
-- input latency: for each input event, from its timestamp to the presentation
-  of the first frame published after the event was handled, taken from
-  presentation feedback (the drawable's presented time on macOS and
-  `wp_presentation` on Wayland).
+For each comparable span report the sample count, median, p99 and maximum
+frame time, missed refreshes, input latencies and evidence coverage.
+Expose estimates and unknown results explicitly. Preserve the boundaries
+between outputs and refresh policies. Tests and Tracy read the same
+report. Document the percentile convention, empty spans and incomplete
+feedback in the published API and SDK skill.
 
-A window's `FrameTimingReport` gives the 50th and 99th percentile and the
-maximum frame time, the missed frames, and the input latencies over a span of
-frames. Tests read it, and Tracy plots it. A plan's frame budget means that
-the 99th percentile frame time of this report stays within the display refresh
-interval of the window's screen.
-
-Gate: on the macOS host and the Linux Wayland host, a continuously animating
-view reports one frame per display interval and no missed frame; a view that
-stalls the main actor for two intervals reports the missed frames and a 99th
-percentile above the interval; a key event's latency runs from its timestamp
-to the presentation of the frame that shows its effect.
+**Gate.** On macOS and Linux Wayland, an external SDK consumer reads
+the report for two windows and verifies isolation, percentile results
+and coverage against the rendering fixtures. Check that a stall costing
+two eligible slots reports both misses independently of p99. Verify
+that the key event follows its visible effect across an unrelated
+publication. Compare Tracy with the same span. Verify that a consumer
+can distinguish an unmeasured budget from a passing one through the
+public interface alone.
 
 ## Phase 4 — Open and close windows while running
 
