@@ -79,7 +79,10 @@ func compare(ctx context.Context, env *task.Env, tools swiftTools, name, owner, 
 	if len(actions) == 0 {
 		return nil
 	}
-	return env.Execute(ctx, actions)
+	if err := env.Execute(ctx, actions); err != nil {
+		return fmt.Errorf("%w\n    a deliberate break is reviewed and accepted with collider sdk baseline %s", err, owner)
+	}
+	return nil
 }
 
 // breakage is a digester's line for a change that breaks a client. It
@@ -123,14 +126,74 @@ func Breaks(ctx context.Context, digester, previous, candidate string, owners []
 	return list, nil
 }
 
+// BaselineBreaks lists what the interfaces a role's build measured break of
+// the checkout's baselines. reports names the measured descriptor of each
+// mode.
+func BaselineBreaks(ctx context.Context, digester, workspace, owner string, reports map[string]string) ([]string, error) {
+	scratch, err := os.MkdirTemp("", "sdk-baseline-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(scratch)
+	breaks := map[string]bool{}
+	for _, mode := range contracts {
+		before, err := readContract(filepath.Join(workspace, Baselines, ContractFile(owner, mode)))
+		if err != nil {
+			return nil, fmt.Errorf("read the %s baseline: %w", mode, err)
+		}
+		after, err := os.ReadFile(reports[mode])
+		if err != nil {
+			return nil, err
+		}
+		found, err := descriptorBreaks(ctx, digester, mode, before, after, scratch)
+		if err != nil {
+			return nil, fmt.Errorf("compare %s: %w", ContractFile(owner, mode), err)
+		}
+		for _, text := range found {
+			breaks[text] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(breaks)), nil
+}
+
+// AcceptBaselines replaces a role's baselines in the checkout with the
+// measured descriptors reports names. Neither moves until both are written.
+func AcceptBaselines(workspace, owner string, reports map[string]string) error {
+	directory := filepath.Join(workspace, Baselines)
+	staged, err := os.MkdirTemp(directory, ".accept-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staged)
+	for _, mode := range contracts {
+		if err := compress(reports[mode], filepath.Join(staged, ContractFile(owner, mode))); err != nil {
+			return err
+		}
+	}
+	for _, mode := range contracts {
+		file := ContractFile(owner, mode)
+		if err := os.Rename(filepath.Join(staged, file), filepath.Join(directory, file)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func contractBreaks(ctx context.Context, digester, mode, previous, candidate, scratch string) ([]string, error) {
 	before, err := readContract(previous)
 	if err != nil {
 		return nil, err
 	}
 	after, err := readContract(candidate)
-	if err != nil || bytes.Equal(before, after) {
+	if err != nil {
 		return nil, err
+	}
+	return descriptorBreaks(ctx, digester, mode, before, after, scratch)
+}
+
+func descriptorBreaks(ctx context.Context, digester, mode string, before, after []byte, scratch string) ([]string, error) {
+	if bytes.Equal(before, after) {
+		return nil, nil
 	}
 	removed, err := removedModules(before, after)
 	if err != nil {

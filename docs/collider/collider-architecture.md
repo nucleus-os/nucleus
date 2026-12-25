@@ -820,7 +820,10 @@ Identical bytes require no diagnostic process. For changed
 reports, require the original modules including re-export-only facades
 and run Swift's semantic diagnostics. The release assembly depends on
 both successful checks. Each package ships the reports, never the
-baselines, which gain an addition only when a break replaces them. A
+baselines, which gain an addition only when a break replaces them.
+`collider sdk baseline ROLE` lists a role's breaks and writes nothing;
+`--accept` replaces that role's baselines. It stays apart from
+`collider generate`, because regenerating must never accept a break. A
 baseline edit reaches that role's check alone and leaves both slices and
 both interface reports reusable.
 

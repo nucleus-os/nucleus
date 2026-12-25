@@ -25,6 +25,7 @@ Subcommands:
 - `report`: Account for a run's time: its work by kind, its critical path, and what it left unknown
 - `run`: Build the development runtime and run a Nucleus session on this seat
 - `runs`: List recent Collider runs, with each run's failed and blocked tasks
+- `sdk`: Review what the checkout changes of the SDK's public interfaces
 - `setup`: Compare this host with its declared role, and install what is missing
 - `test`: Run the test lanes whose names match, reusing passing records
 - `toolchain`: Run a program of the Swift toolchain this host builds with
@@ -439,6 +440,26 @@ Usage: `collider runs [flags]`
 Flags:
 
 - `--json`: Print run records as JSON
+
+## `collider sdk`
+
+Review what the checkout changes of the SDK's public interfaces
+
+Subcommands:
+
+- `baseline`: List what the checkout breaks of a role's accepted SDK interfaces, and accept it
+
+## `collider sdk baseline`
+
+Resolve the role's interface reports as build does, compare them with the baselines in sdk/abi and list each break: a removed or changed declaration, or a removed module. Nothing is written without --accept, which replaces the role's baselines with the reports and then runs the role's release check where this host owns it. Accepting a break is a decision about the SDK's clients, so read the list first. An addition breaks nothing, and without a break the baselines stay as they are. Roles: linux-x86_64, macos-arm64, windows-x86_64.
+
+Usage: `collider sdk baseline ROLE [flags]`
+
+Flags:
+
+- `--accept`: Replace the role's baselines with the interfaces the checkout has, breaks included
+- `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider setup`
 

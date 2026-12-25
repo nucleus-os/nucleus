@@ -213,4 +213,45 @@ func TestBreaks(t *testing.T) {
 	if got, err := Breaks(t.Context(), digester, t.TempDir(), changed, owners); err == nil {
 		t.Fatalf("a package without interfaces was compared: %q", got)
 	}
+	// The checkout's baselines name the same breaks, and accepting them
+	// leaves the other role's alone and nothing beside them.
+	workspace := t.TempDir()
+	if err := os.CopyFS(filepath.Join(workspace, Baselines), os.DirFS(filepath.Join(previous, "abi"))); err != nil {
+		t.Fatal(err)
+	}
+	reports := map[string]string{}
+	for _, mode := range contracts {
+		data, err := readContract(filepath.Join(changed, "abi", ContractFile(role.Linux, mode)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reports[mode] = filepath.Join(root, "measured."+mode+".json")
+		if err := os.WriteFile(reports[mode], data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	broken := func(owner string) []string {
+		t.Helper()
+		got, err := BaselineBreaks(t.Context(), digester, workspace, owner, reports)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	want := []string{"func length() has been removed"}
+	if got := broken(role.Linux); !slices.Equal(got, want) {
+		t.Fatalf("the baselines name %q, want %q", got, want)
+	}
+	if err := AcceptBaselines(workspace, role.Linux, reports); err != nil {
+		t.Fatal(err)
+	}
+	if got := broken(role.Linux); len(got) > 0 {
+		t.Fatalf("accepted baselines still name %q", got)
+	}
+	if got := broken(role.MacOS); !slices.Equal(got, want) {
+		t.Fatalf("accepting one role changed another, which names %q", got)
+	}
+	if entries, err := os.ReadDir(filepath.Join(workspace, Baselines)); err != nil || len(entries) != 4 {
+		t.Fatalf("accepting left %v: %v", entries, err)
+	}
 }
