@@ -131,30 +131,20 @@ implementation and qualification records.
 
 ## File modifications
 
-- Use native file-editing tools for all manual edits so the interactive
-  UI can show each change as a reviewable diff.
-- Codex must invoke `apply_patch` directly for manual file creation,
-  modification, deletion and renaming. Never invoke it through a shell.
-- Never use shell commands, redirection, heredocs, inline scripts or
-  temporary scripts for manual edits. Agent-specific instructions may
-  permit deletion or renaming when native tools lack that operation.
-- If an edit fails, reread the relevant file and retry with corrected
-  context. Never fall back to shell-based edits. File size, complexity,
-  convenience and token savings do not justify bypassing native tools.
-- Never combine a manual edit with the command that builds, tests,
-  benchmarks or commits it. Make the edit with the native tool first, then
-  run the command in a separate call. This holds for one-line changes and
-  when the agent's own harness permits shell edits or leaves the choice open.
-- Exceptions cover standard formatters, repository generators, dependency
-  managers, semantic refactoring tools, binary asset utilities and
-  repetitive bulk transformations. The same fix the compiler names at
-  many sites counts as a bulk transformation. Explain the exception
-  before using it and inspect the resulting diff afterward.
-- A handful of different edits across several files is not a bulk
-  transformation, even when one script could make them all. If you have
-  already edited through the shell, stop and tell the user.
-- Shell commands remain appropriate for inspection, searching, builds,
-  tests, diagnostics and capturing command output.
+- Use native tools for reviewable manual changes. Codex calls `apply_patch`
+  directly. If the native tools lack a delete or rename operation, either
+  agent may use a standalone `rm` or `mv` with explicit file paths.
+- Never create or edit file contents through shell commands, redirects,
+  heredocs or scripts for manual changes. If an edit fails, reread the
+  file and retry with corrected context. Never bypass a denial. If you
+  made an unauthorized shell edit, stop and tell the user.
+- Explain any automated change before running it and inspect the diff
+  afterward. Allowed operations include standard formatting, repository
+  generation, dependency management, semantic refactoring, binary asset
+  processing and repetitive bulk transformations. Applying the same
+  compiler fix at many sites qualifies. Several distinct edits do not.
+- Use the shell for inspection, searches, diagnostics and output capture.
+  Run builds, tests, benchmarks and commits separately from manual edits.
 
 ## Working in the repository
 
