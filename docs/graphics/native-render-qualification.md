@@ -653,7 +653,7 @@ all 136 watched frames and produced no new refresh rows without markers.
 | --- | --- | --- |
 | Stock NVIDIA 620.73.04 | Resize and turnover measured | Refuse scanout |
 | Stock NVIDIA 620.73.04 with vblank enabled | All timestamps rejected | Refuse scanout |
-| Patched NVIDIA 620.85.02 | Built, physical baseline pending | Compare on the same patched build |
+| Patched NVIDIA 620.85.02 | [Fixed-rate composition measured](#first-patched-clock-run) | Compare on the same qualified build |
 
 1. On the physical display record kernel, driver, loaded vblank setting,
    connector, mode, refresh policy, render and scanout devices, automatic
@@ -783,6 +783,58 @@ WHERE f.receipt_only = 1 GROUP BY 1, 2;
 
 The [desktop color handoff](../desktop/compositor/compositor-hardware-qualification.md#nvidia-plane-color-qualification)
 also needs investigation before repeating the physical run.
+
+##### First patched clock run
+
+On December 25 2026 at 05:46 UTC the resize and turnover fixture passed
+with the unchanged scheduler, Linux 7.3.0-15-generic and the signed
+[clock candidate](../desktop/compositor/compositor-hardware-qualification.md#first-clock-candidate).
+Driver, GSP and userspace were 620.85.02 with vblank enabled. The RTX
+4090 at 01:00.0 rendered on renderD129 and scanned out on card3, HDMI-A-2,
+CRTC 200 at fixed 3840 × 2160, 120 Hz, AB30. Automatic clocks were in
+P8 with 8% GPU use before switching. Two spot checks during the run
+showed 210/405 MHz and 0% GPU and decoder use. Perfetto skipped 12 perf
+samples and reported no data loss. A matched stock 620.85.02 comparison
+remains open. Do not infer a latency or power change from the earlier runs.
+
+Use the frame inspector and the [replay](#vblank-clock-replay) kernel
+join directly on `raw_ns`. The patched driver already converted the clock.
+
+```sql
+WITH ticks AS MATERIALIZED (
+  SELECT extract_arg(arg_set_id,'seq') AS seq,
+         extract_arg(arg_set_id,'time') AS stamp, to_monotonic(ts) AS tick
+  FROM ftrace_event WHERE name='drm_vblank_event'
+)
+SELECT timing, count(*) AS frames, count(DISTINCT d.submission) AS ids,
+       count(tick) AS matched, sum(tick < d.accepted_ns) AS prior_ticks,
+       sum(tick < f.latch) AS before_latch, count(target_error_ns) AS comparable
+FROM nucleus_refresh d JOIN nucleus_frames f USING (upid,output,generation,submission)
+LEFT JOIN ticks ON seq=d.raw_sequence AND stamp BETWEEN d.raw_ns AND d.raw_ns+999
+GROUP BY 1;
+```
+
+| Timing | Flips | Matched kernel retrace | Tick before acceptance | Tick before latch | Comparable targets |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Event | 297 | 297 | 0 | 0 | 297 |
+| Before commit | 24 | 24 | 24 | 13 | 0 |
+| Uncounted estimate | 8 | 0 | 0 | 0 | 0 |
+
+All 329 submissions completed once. The eight uncounted events had
+sequence zero. All 24 rejected retraces preceded readiness and led
+acceptance by 1.280–7.392 ms. Matching a kernel timestamp establishes
+the retrace source only. Keep image attribution open even for the 297
+accepted events. Across 7,199 kernel retraces, eight gaps longer than
+100 ms spanned 1.100–3.224 seconds and advanced the count by one each.
+
+All 162 watched compositions matched readiness and target values and
+all 22 client feedback times matched. Of the eight first completions
+after idle, seven used software estimates. The advance-input sweep
+accounted for the other first completion and all seven watched
+before-commit rejections, on its first seven consecutive frames.
+Of the second and third completions, three of four each passed timing
+checks. From the fourth onward 142 of 146 passed. The 14 rejected or
+uncounted watched frames settled by receipt without target error.
 
 ##### Vblank clock replay
 

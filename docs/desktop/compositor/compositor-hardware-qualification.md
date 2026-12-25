@@ -32,14 +32,26 @@ produced byte-identical unsigned modules on repeated builds for this
 kernel using either Ubuntu DKMS or full-source modeset exports. A
 temporary module tree passed test signing, target selection, stock
 recovery selection, rollback and restoration after failed validation.
-Live signing, loading, physical timing, recovery and color handoff remain
-open. Verify the running build ID before measuring.
+The enrolled key signed the module. With Secure Boot enabled, the running
+build ID and source version matched the staged artifact, vblank was active
+and 7.3.0-11-generic still selected stock. Booting recovery and exercising
+live rollback remain open. Verify the running build ID before measuring.
 
 With `nvidia-drm.vblank=1`, successful worker and vblank initialization
 expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
 kernel with the timestamp hook. Check every CRTC and the monotonic DRM
 capability. Missing, writable or incompatible properties fail admission.
 On the stock 620.85.02 RTX 4090 all four CRTCs lacked the property.
+The patched boot reported it immutable and set on all four CRTCs with
+monotonic timestamps enabled. The [first physical run](../../graphics/native-render-qualification.md#first-patched-clock-run)
+completed on CRTC 200. Image attribution and count continuity remain open.
+
+Niri returned at fixed 4K 120 Hz with identical gamma table bytes and
+no CRTC degamma table or color matrix on either side of the switch.
+Property readback alone cannot qualify visual handoff. The kernel
+logged a frame pointer unwind warning in Niri and a noncontiguous
+video memory mapping warning during entry. Both warning classes also
+appeared on an earlier stock 620.73.04 boot. Their impact is unknown.
 
 The renderer suite passed 206 tests including refusal, the software
 completion path and counter wrap. All 15 virtual display tests and
