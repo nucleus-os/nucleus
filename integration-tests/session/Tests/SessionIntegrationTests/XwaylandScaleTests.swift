@@ -266,9 +266,10 @@ extension SessionTests {
                     }
                     let output = try #require(window.output)
                     try await session.awaitQuiet(output)
+                    // The menu bar's selected window is 15 steps away.
                     let text = try #require(
                         try session.capture(output, source: .composited).bounds(
-                            of: TestColor(red: 0x40, green: 0xA0, blue: 0xA0), tolerance: 24),
+                            of: TestColor(red: 0x40, green: 0xA0, blue: 0xA0), tolerance: 10),
                         "\(title) shows no text")
                     heights[backend] = text.maxY - text.minY + 1
                     widths[backend] = text.maxX - text.minX + 1

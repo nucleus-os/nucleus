@@ -200,8 +200,7 @@ extension SessionTests {
                 try panel.takePointer()
                 let over = (x: 60, y: below.height - 60)
                 Self.point(session, x: over.x, y: over.y)
-                // Kept as drawn where it is within an eighth of its size.
-                let side = scale == 1.75 ? 48 : Int(24 * scale)
+                let side = Int(24 * scale)
                 let hot = (x: Double(side) * 6 / 24, y: Double(side) * 3 / 24)
                 for (density, color) in [
                     (LayerPanel.Density.bufferScale, TestColor(red: 60, green: 150, blue: 150)),
