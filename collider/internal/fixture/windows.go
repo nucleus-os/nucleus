@@ -144,7 +144,7 @@ func WindowsConsumer(name, pkg string) task.Task {
 			if err := os.CopyFS(override.Dir, os.DirFS(client)); err != nil {
 				return nil, err
 			}
-			local, err := sdkrepo.Mount(finished, filepath.Join(root, "distribution"), filepath.Join(root, "cache"))
+			local, err := sdkrepo.Mount(finished, filepath.Join(root, "distribution"))
 			if err != nil {
 				return nil, err
 			}

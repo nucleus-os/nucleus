@@ -167,7 +167,7 @@ func (c *candidate) stage(project, platform, path string) error {
 		}
 	}
 	if c.native {
-		local, err := sdkrepo.Mount(path, c.dir, filepath.Join(c.root, "cache"))
+		local, err := sdkrepo.Mount(path, c.dir)
 		if err != nil {
 			return err
 		}

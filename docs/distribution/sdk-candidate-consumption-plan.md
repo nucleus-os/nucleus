@@ -4,8 +4,9 @@ Status: active. Discovery and CLI overrides are implemented. Local
 archive builds passed on Linux, Windows via Proton, Web and Android.
 [PR 12](https://github.com/nucleus-os/nucleus/actions/runs/51681488200)
 qualified Linux, Windows and Web. The CLI built Linux and refused failed
-Android, and reopened the tested merge after branch deletion. Hosted main
-and sample qualification remain open.
+Android, and reopened the tested merge after branch deletion. [Protected main](https://github.com/nucleus-os/nucleus/actions/runs/51686652545)
+passed all five targets. CLI v0.0.5 exposed a Windows lock path failure
+in the samples matrix. Native Windows requalification remains open.
 
 ## Goal
 
@@ -52,7 +53,9 @@ The Linux fixture built the retained 0.0.13 assembly against an exact
 1.2.3 requirement with Git limited to local files and the HTTPS proxy
 closed. A private Swift 6.4 manifest evaluates the original declaration
 and changes its direct SDK dependency to a local package before resolution.
-The private artifact cache supplies the Linux XCFramework and Slang tool.
+The staged SDK uses verified local ZIP targets for the XCFramework and
+Slang tool. This avoids SwiftPM download locks that include both the full
+cache path and the URL and exceed the native Windows path limit.
 The original manifest remains unchanged. SwiftPM may rewrite the scratch
 lock, so keep both resolution and build state outside the application.
 

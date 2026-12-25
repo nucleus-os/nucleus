@@ -18,7 +18,7 @@ func TestCandidateSDK(t *testing.T) {
 		t.Skip("requires the archive collider ci assemble writes")
 	}
 	state := t.TempDir()
-	sdkPath, err := sdkrepo.Mount(joined, filepath.Join(state, "sdk"), swiftPMCache(state))
+	sdkPath, err := sdkrepo.Mount(joined, filepath.Join(state, "sdk"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestCandidateSDK(t *testing.T) {
 	cmd := isolatedSwift(t, state, dir, "build", "--product", "SDKConsumer")
 	cmd.Env = append(cmd.Environ(), "GIT_ALLOW_PROTOCOL=file", "https_proxy=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1")
 	output, err := cmd.CombinedOutput()
-	if err != nil || bytes.Contains(output, []byte("Fetching https://")) || bytes.Contains(output, []byte("Downloading https://")) {
+	if err != nil || bytes.Contains(output, []byte("Fetching https://")) || bytes.Contains(output, []byte("Downloading https://")) || bytes.Contains(output, []byte("Fetching binary artifact https://")) {
 		t.Fatalf("building with local candidate: %v\n%s", err, output)
 	}
 	if got, err := os.ReadFile(original); err != nil || !bytes.Equal(got, data) {

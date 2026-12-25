@@ -7,13 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
 // WindowsWorkspace returns the private store and entry for native Windows.
-// SwiftPM puts the full cache path and download URL into a temporary lock
-// name subject to MAX_PATH. Hash both complete identities into a compact
+// Leave room for SwiftPM intermediates on paths subject to MAX_PATH.
+// Hash both complete identities into a compact
 // case-insensitive name. The separate store also isolates Windows from Proton.
 func WindowsWorkspace(base, project, selection string) (string, string) {
 	key := sha256.Sum256([]byte(project + "\x00" + selection))
@@ -30,15 +31,48 @@ func SwiftPMPaths(root string) []string {
 	return args
 }
 
-// Mount installs verified downloads in a private SwiftPM cache and gives
-// the local dependency the same package identity as the public URL.
-func Mount(path, directory, cache string) (string, error) {
-	staged, err := prepare(path, directory, cache)
+// Mount gives a checked SDK archive the identity of the public package.
+// Point binary targets at verified local ZIPs. Replaying the download cache
+// would make SwiftPM encode a URL and the workspace path into one lock name.
+func Mount(path, directory string) (string, error) {
+	record, err := Open(path, directory)
 	if err != nil {
 		return "", err
 	}
 	local := filepath.Join(directory, "nucleus-sdk")
-	return local, os.Rename(filepath.Join(staged.Directory, sdkformat.PackageDirectory), local)
+	if err := os.Rename(filepath.Join(directory, sdkformat.PackageDirectory), local); err != nil {
+		return "", err
+	}
+	manifest := filepath.Join(local, "Package.swift")
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		return "", err
+	}
+	var code strings.Builder
+	count := 0
+	code.WriteString("\nlet nucleusArchives: [String: (String, String)] = [\n")
+	for _, asset := range record.Assets {
+		if asset.Descriptor != "" {
+			continue
+		}
+		if err := os.Rename(filepath.Join(directory, asset.Name), filepath.Join(local, asset.Name)); err != nil {
+			return "", err
+		}
+		count++
+		fmt.Fprintf(&code, "    %q: (%q, %q),\n", sdkformat.DownloadURL(asset.Name), asset.Name, asset.Checksum)
+	}
+	if count == 0 {
+		return "", fmt.Errorf("candidate has no SwiftPM binary targets")
+	}
+	code.WriteString(`]
+for (index, target) in package.targets.enumerated() where target.type == .binary {
+    guard let url = target.url, let (file, checksum) = nucleusArchives[url], target.checksum == checksum else {
+        fatalError("Missing or mismatched candidate archive for " + target.name)
+    }
+    package.targets[index] = .binaryTarget(name: target.name, path: file)
+}
+`)
+	return local, os.WriteFile(manifest, append(data, code.String()...), 0644)
 }
 
 // Override evaluates the application's manifest in a scratch package.
