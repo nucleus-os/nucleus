@@ -968,7 +968,58 @@ event receipt. All 19 intervals longer than 100 ms had one after receipt.
 In the eight intervals longer than seven seconds the last tick arrived
 5.058–5.464 seconds after return. The peer sample covers the end of
 these gaps. These are observation opportunities. That capture lacks
-both new sample types. Physical evidence of `BEGUN` remains open.
+both new sample types.
+
+##### Incoming notifier run
+
+On December 25 2026 at 18:34 UTC the traced resize and turnover fixture
+passed on Linux 7.3.0-15-generic with the signed 620.85.02 raster probe
+and unchanged scheduler. The RTX 4090 at 01:00.0 used renderD128 and
+card2, HDMI-A-1, CRTC 200 at fixed 3840 × 2160, 120 Hz. One HDMI FRL
+training warning at boot did not recur during the run. The user confirmed
+a stable image before capture and normal brightness after the plane 64
+ILUT correction on return to Niri. The display probe repeated the video
+memory and unwind warnings. Niri, Noctalia, kitty, 1Password and Xwayland
+remained open. Automatic clocks started at P8, 210 MHz, 16% GPU use.
+Spot checks showed P0 at 2535 MHz and P8 at 210 MHz with 2% and 0% GPU
+use respectively and zero decoder activity. Perfetto skipped 11 perf
+samples and reported no trace loss.
+
+Load the frame and notifier inspectors, then the
+[slot comparison](../../tools/notifier-start.sql). Match one primary
+plane and arm inside each display commit. Stop at reuse, detach or
+disable. The opposite slot can be armed while the original slot still
+awaits its first observed start. Compare unique raster pairs with the
+DRM tick immediately following them on the same task. Match the reported
+tick by sequence and timestamp to microsecond precision. The successor
+must advance by one. Keep all comparisons within the same GPU and head.
+
+| DRM timing | Submissions | Fresh raster BEGUN | First seen after opposite arm | Later FINISHED matches | Counted tick pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Passed checks | 159 | 159 | 154 | 159 | 159 |
+| Before commit | 163 | 163 | 3 | 162 | 163 |
+| Uncounted estimate | 7 | 7 | 1 | 7 | 0 |
+
+All 329 submissions had distinct advanced `BEGUN` timers. Each stayed
+consistent across eligible raster reads. All 328 comparisons with the
+same slot at the following commit's callback agreed. Detach ended the
+last interval. Restricting observation to the period before the next
+arm captured only 170 of 328 closed intervals. The first qualifying
+raster sample came after event receipt in every case. This bounds
+observation time, not the instant of the hardware write.
+
+For all 322 counted events the notifier timer exceeded the reported
+raster trigger by 8,348,992 or 8,349,024 ns. It exceeded the next
+trigger by exactly 15,680 ns. The successor's calculated first active
+line followed receipt by 0.475–7.514 ms. This held even for events
+that passed the compositor's timestamp checks. Submissions 1 and 241
+first showed the advanced timer a raster later than the other 327.
+Preserve the timer separately from the time the driver read it.
+
+This single mode supports a one-refresh discrepancy hypothesis. Do
+not add a refresh to feedback or hard-code the offset. Verify the image
+with independent scanout evidence and measure clock conversion error.
+Keep completion, buffer retirement and first visible scanout distinct.
 
 ##### Vblank clock replay
 
