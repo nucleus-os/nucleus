@@ -782,6 +782,27 @@ while compilers ran. One earlier static round skipped three refreshes in a
 motion with no recorded cause; the nine static rounds after it skipped
 none. Record the processor's other load when repeating this.
 
+### Swift frontend comparison
+
+Run `collider --go-tool test ./internal/winroot -run Frontend -count=1 -v`
+from `collider/`. The Windows host suite runs after role setup inside
+the existing Windows check. On Linux, provision the compile trees first.
+The cross case uses a locally provisioned Windows toolchain and skips
+when absent. A cross result cannot qualify the Windows host.
+
+The [comparison](../../collider/internal/winroot/frontend_test.go)
+gives the pinned driver and standalone frontend separate clean directories,
+module caches and a generated C header. Compare the object, binary module,
+documentation, ABI descriptor and three interfaces byte for byte.
+Use the SDK's combined package optimization and release's separate module
+emission. Require a package client to type check on both sides. Reject
+missing input and a malformed source. Inject a missing type into each
+interface to check frontend verification severity. Public and private
+checks reject it and the package check warns. Preserve option order in
+serialized interface flags. A debug prefix map splits on the first
+equals sign. Check checkout paths before attributing differences to code
+generation.
+
 ### Linux compiler reproduction
 
 Run `collider --go-tool test ./internal/framework -run TestReproduceFrameworkObjects -count=1`

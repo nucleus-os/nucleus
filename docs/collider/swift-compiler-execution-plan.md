@@ -1,8 +1,10 @@
 # Swift compiler execution
 
-Status: active. Phase 1 has a Windows failure trace and a small
-cross-compilation experiment. Native replay, the action inventory and
-matched baselines remain open. Production builds still invoke the driver.
+Status: active. Phase 1 has a Windows failure trace and a
+[differential library fixture](collider-build-qualification.md#swift-frontend-comparison)
+passing on Linux for native and Windows targets. Native Windows replay,
+the remaining action inventory and matched baselines remain open.
+Production builds still invoke the driver.
 
 ## Invariant
 

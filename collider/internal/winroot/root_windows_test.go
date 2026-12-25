@@ -49,6 +49,20 @@ func installed(t *testing.T) (Installation, role.Baseline) {
 	return installation, baseline
 }
 
+func TestNativeWindowsFrontend(t *testing.T) {
+	installation, _ := installed(t)
+	compareFrontends(t, func(t *testing.T, dir string) compilerProbe {
+		root, env, err := installation.Action(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return compilerProbe{
+			command: process.Command{Root: root, Isolated: true, Env: env, Dir: dir},
+			tool:    installation.Tool, layout: installation.Layout(), maps: installation.SwiftMap(),
+		}
+	})
+}
+
 func TestTheHostHoldsWhatTheRoleDeclares(t *testing.T) {
 	installation, baseline := installed(t)
 	// Setup has already hashed the installed trees on this runner. Observe
