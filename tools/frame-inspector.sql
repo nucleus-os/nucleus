@@ -146,7 +146,8 @@ SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
             WHEN 5 THEN 'advancing' WHEN 6 THEN 'failed' END AS query_state,
        CASE d.rejection WHEN 0 THEN 'event' WHEN 1 THEN 'missing'
             WHEN 2 THEN 'conversion' WHEN 3 THEN 'before commit' WHEN 4 THEN 'future'
-            WHEN 5 THEN 'repeated' WHEN 6 THEN 'regressed' END AS timing,
+            WHEN 5 THEN 'repeated' WHEN 6 THEN 'regressed'
+            WHEN 7 THEN 'uncounted estimate' END AS timing,
        CASE WHEN d.rejection IS NULL THEN 'unknown'
             WHEN d.rejection<>0 THEN 'receipt'
             WHEN d.msc IS NULL THEN 'uncounted event'

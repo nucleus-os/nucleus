@@ -2,7 +2,7 @@
 
 Status: active. Phases 1 through 6, 8 and 10 are complete, and
 Phases 7, 9 and 13 are decided. Phase 12's scheduling gate passed.
-Phase 12 now requires a patched NVIDIA display driver. Qualify the
+Phase 12 enforces NVIDIA display admission. Qualify the patched
 driver, refresh prediction and window timing before Phase 14. The owners this
 plan builds on are in place: scene publications are immutable, the
 compositor's renderer and each display device run on threads of their own,
@@ -845,9 +845,8 @@ each result. An unmeasured budget cannot pass a gate.
 ### Refresh prediction
 
 Physical NVIDIA scanout requires the [patched NVIDIA driver](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission).
-The first patched build introduces the admission check. The current
-build remains the comparison baseline. Keep driver selection at the
-Linux display boundary. Every admitted display supplies the same
+The pre-enforcement build remains the comparison baseline. Keep driver
+selection at the Linux display boundary. Every admitted display supplies the same
 timing semantics to the scheduler.
 
 Give each output binding one authority for refresh phase on its display
@@ -870,7 +869,7 @@ the counter advanced but every timestamp preceded acceptance. Neither
 run provides an independent phase reference. The [clock replay](native-render-qualification.md#vblank-clock-replay)
 also found vblanks that preceded the frame's latch and counts that advanced
 only once across idle. These traces exercise rejection and recovery.
-Step 5 is next. Cursor-only, direct scanout, VRR and an independent
+Step 5 is in progress. Cursor-only, direct scanout, VRR and an independent
 retrace comparison remain open.
 
 1. **Keep completion independent.** Match the kernel token, generation
@@ -908,15 +907,14 @@ retrace comparison remain open.
    recorded stock settings and a single boot with DRM vblank enabled.
    Replay both captures as negative cases. Neither a module setting
    nor a nonzero counter establishes timestamp provenance.
-5. **Require the patched NVIDIA driver.** Maintain the kernel changes
-   against NVIDIA's open module sources outside the compositor. Start
-   with 620.73.04. Correct the hardware clock conversion and the separate
-   startup path at their sources. Preserve the distinction between a
-   software completion estimate and a measured retrace. Verify which
+5. **Require the patched NVIDIA driver.** The first 620.85.02 candidate
+   builds outside the compositor. It maps raw hardware time to monotonic
+   time and separates startup completion from retrace. The compositor
+   enforces [display admission](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
+   on join and resume. Qualify the conversion on hardware. Verify which
    image latched and how the count survives idle. Resolve the observed
-   color handoff failure before qualifying the build. Ship the first
-   patched build and the [display admission check](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
-   together. Verify refusal on stock, including with vblank enabled.
+   color handoff failure before qualifying the build. Verify refusal
+   on stock, including with vblank enabled.
    Establish a physical baseline on the patched driver with the existing
    scheduling decisions before changing any deadlines.
 6. **Evaluate predictions without driving deadlines.** For fixed refresh,

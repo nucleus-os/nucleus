@@ -300,6 +300,7 @@ struct DrmPropertyEntry: Sendable, Equatable {
     var id: UInt32
     var value: UInt64
     var name: String
+    var immutable = false
     /// A range property's bounds; nil for any other kind.
     var range: ClosedRange<UInt64>? = nil
     /// An enum property's values and their names; empty for any other kind.
@@ -374,7 +375,8 @@ enum DrmProperties {
             }
             entries.append(
                 DrmPropertyEntry(
-                    id: propId, value: unsafe values[i], name: name, range: range,
+                    id: propId, value: unsafe values[i], name: name,
+                    immutable: flags & UInt32(DRM_MODE_PROP_IMMUTABLE) != 0, range: range,
                     enums: enumValues))
         }
         return entries

@@ -10,6 +10,44 @@ import Testing
 // per-surface eligibility checks (viewport, geometry, dmabuf, opaque format,
 // modifier). Fully hardware-independent.
 @Suite struct DrmScanoutTests {
+    @Test func scanoutChecksTheRunningDriverOnEveryCrtc() throws {
+        let path = "/dev/dri/card-test"
+        let clock = DrmPropertyEntry(
+            id: 10, value: 1, name: "NV_NUCLEUS_VBLANK_CLOCK", immutable: true)
+        var writable = clock
+        writable.immutable = false
+        var disabled = clock
+        disabled.value = 0
+        var incompatible = clock
+        incompatible.value = 2
+
+        func admit(_ driver: String?, _ crtcs: [[DrmPropertyEntry]], monotonic: Bool = true)
+            throws(DisplayBringUpFailure) -> String
+        {
+            try DisplayDriverPolicy.admit(driver: driver, path: path, monotonic: monotonic) {
+                crtcs
+            }
+        }
+
+        for driver in [nil, ""] {
+            #expect(throws: DisplayBringUpFailure.unidentifiedDriver(device: path)) {
+                try admit(driver, [[clock]])
+            }
+        }
+        let failure = DisplayBringUpFailure.missingNvidiaClock(device: path)
+        for crtcs in [[], [[]], [[clock], []], [[writable]], [[disabled]], [[incompatible]]] {
+            #expect(throws: failure) { try admit("nvidia-drm", crtcs) }
+        }
+        #expect(throws: failure) { try admit("nouveau", []) }
+        #expect(throws: failure) { try admit("nvidia-drm", [[clock]], monotonic: false) }
+        let driver = try admit("nvidia-drm", [[clock], [clock]])
+        #expect(DisplayDriverPolicy(driver: driver).zeroSequenceIsEstimate)
+        for other in ["vkms", "amdgpu", "i915", "xe"] {
+            let admitted = try admit(other, [])
+            #expect(!DisplayDriverPolicy(driver: admitted).zeroSequenceIsEstimate)
+        }
+    }
+
     @Test func clientStorageRequiresAnIdentifiedDisplayDriverWithSafeImport() {
         #expect(!DisplayDriverPolicy(driver: "nvidia-drm").storage.takesClientBuffers)
         #expect(!DisplayDriverPolicy(driver: nil).storage.takesClientBuffers)

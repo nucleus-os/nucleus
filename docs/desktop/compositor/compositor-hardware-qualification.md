@@ -19,9 +19,38 @@ do not own that display. Other physical drivers must meet the same
 behavioral contract. Qualify each independently.
 
 The [first patched build](../../graphics/rendering-pipeline-plan.md#refresh-prediction)
-introduces enforcement. No patched build has qualified yet. Preserve
-the existing unmodified build for comparison. Keep a single production
-path with no override for stock drivers.
+enforces admission. No patched build has qualified yet. Use the
+pre-enforcement build for comparison. There is no runtime override.
+
+### First clock candidate
+
+The 620.85.02 open module candidate `cb25fd8` builds against Linux
+7.3.0-15-generic. Only `nvidia-drm` changes. All 289 shared symbol
+versions matched Ubuntu's stock module. The two new timekeeping imports
+matched the kernel. This checks build compatibility only. Signing,
+loading, physical timing, recovery and color handoff remain open.
+
+With `nvidia-drm.vblank=1`, successful worker and vblank initialization
+expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
+kernel with the timestamp hook. Check every CRTC and the monotonic DRM
+capability. Missing, writable or incompatible properties fail admission.
+On the stock 620.85.02 RTX 4090 all four CRTCs lacked the property.
+
+The renderer suite passed 206 tests including refusal, the software
+completion path and counter wrap. All 15 virtual display tests and
+the virtual replacement session passed with the stock GPU rendering
+for virtual KMS. These check admission boundaries and session recovery.
+They do not exercise NVIDIA scanout.
+
+For each hardware callback the driver samples monotonic and raw clocks
+together using `ktime_get_snapshot_id`. It applies the current offset
+to the NVKMS first-active-line timestamp. Before the first interrupt it
+uses monotonic software completion with sequence zero and leaves the
+retrace timestamp untouched. Confirm these paths separately against the
+[clock replay](../../graphics/native-render-qualification.md#vblank-clock-replay).
+Check the inspector for `uncounted estimate` and no target error on
+startup samples. Neither the conversion nor the property fixes a stale
+frame association or proves continuity across idle.
 
 ### Admission checks
 

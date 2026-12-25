@@ -742,8 +742,17 @@ struct PresentedDisplay {
     package func resumeSession() -> Bool {
         guard case .inactive = state else { return state.admitsPresentation }
         for (place, presented) in displays where !presented.isGone {
-            guard !DrmCapabilities.enableAtomicModesetting(fd: presented.device.fileDescriptor)
-            else { continue }
+            let fd = presented.device.fileDescriptor
+            if DrmCapabilities.enableAtomicModesetting(fd: fd) {
+                do {
+                    _ = try DisplayDriverPolicy.admit(
+                        fd: fd, path: presented.path, caps: DrmCapabilities.discover(fd: fd))
+                } catch {
+                    rendererDrmLog.error("session resume failed: \(error)")
+                    return false
+                }
+                continue
+            }
             let error = rendererErrno()
             guard error == ENODEV else {
                 rendererDrmLog.error(

@@ -339,6 +339,9 @@ extension DRMScanoutPresenter {
         _ device: DrmDeviceLifetime, path: String, renderer: Int,
         inventory: DrmTopologyInventory? = nil
     ) async throws(DisplayBringUpFailure) {
+        let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
+        let driver = try DisplayDriverPolicy.admit(
+            fd: device.fileDescriptor, path: path, caps: caps)
         let place = places[path] ?? places.count
         places[path] = place
         let rendererOwner = self.renderer(at: renderer).owner
@@ -349,7 +352,7 @@ extension DRMScanoutPresenter {
         }
         guard let gbm = GbmDeviceLifetime(drm: device) else { throw .noGBM(device: path) }
         let gemHandles = GemHandleTable(device: device)
-        let policy = DisplayDriverPolicy(display: device)
+        let policy = DisplayDriverPolicy(driver: driver) { NvidiaDisplayMemory(display: device) }
         let allocation = try await rendererOwner.run {
             frames throws(DisplayBringUpFailure) in
             let allocation = try ScanoutAllocation(
@@ -361,7 +364,6 @@ extension DRMScanoutPresenter {
             return allocation
         }
         guard let allocation else { throw .noThread }
-        let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
         let display = await DisplayOwner.start(named: Self.displayThreadName(path)) {
             DRMDisplayDevice(device: device, gbm: gbm, caps: caps, driverPolicy: policy)
         }

@@ -53,6 +53,28 @@ import Testing
         }
     }
 
+    @Test func uncountedCompletionCannotSeedPhaseOrCorruptWrap() {
+        var state = DrmPresentationEventState()
+        let clock = DrmPresentationClock(kernelUsesMonotonic: true, zeroSequenceIsEstimate: true)
+        for (index, count) in [UInt32(0), .max, 0, 1].enumerated() {
+            let start = UInt64(100 + 10 * index)
+            let time = state.complete(
+                DrmPageFlipEvent(timestampNs: start + 2, sequence: count, crtcId: 2),
+                clock: clock, acceptedNs: start, receivedNs: start + 5)
+            #expect(time.sequence == UInt64(index + 1))
+            if count == 0 {
+                #expect(state.rejection == .uncountedEstimate)
+                #expect(!time.isVblank)
+                #expect(time.timestampNs == start + 5)
+                #expect(time.refreshCount == nil)
+            } else {
+                #expect(state.rejection == .none)
+                #expect(time.isVblank)
+                #expect(time.refreshCount == UInt64(UInt32.max) + UInt64(index - 1))
+            }
+        }
+    }
+
     @Test func zeroSequenceWithEarlyIntervalsRemainsUncounted() {
         var state = DrmPresentationEventState()
         let clock = DrmPresentationClock(kernelUsesMonotonic: true)
