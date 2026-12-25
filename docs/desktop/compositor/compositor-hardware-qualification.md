@@ -171,6 +171,13 @@ Build, sign, check compatibility and roll back the pair together.
 Verify the loaded pair and recovery path before testing it. Record any
 dependency on firmware behavior outside the open source.
 
+The [incoming notifier run](../../graphics/native-render-qualification.md#incoming-notifier-run)
+found matching start and finish timers for 328 consecutive replacements.
+Track each slot through a subsequent arm of the opposite slot. Closing
+the observation at that arm missed 158 starts. Test the reported retrace
+and its successor against independent image evidence even when the
+reported timestamp passes the existing checks.
+
 1. Record ioctl entry and return separately. Join the binding, commit,
    layer, framebuffer, acquire fence, notifier slot and reuse generation
    to notifier writes, raster timestamps, kernel events and receipt.
