@@ -183,10 +183,17 @@ func (in invocation) common(command process.Command, verification bool) []string
 		args = append(args, "-in-process-plugin-server-path", filepath.Join(toolchain, host, "libSwiftInProcPluginServer.so"),
 			"-plugin-path", filepath.Join(toolchain, host, "plugins"), "-plugin-path", filepath.Join(toolchain, "local", host, "plugins"))
 	}
-	if windows {
-		args = append(args, "-autolink-library", "oldnames", "-autolink-library", "msvcrt", "-Xcc", "-D_MT", "-Xcc", "-D_DLL")
-	}
 	return args
+}
+
+// runtimeLibrary are the options the driver ends a Windows frontend's common
+// arguments with, which choose the C runtime. It gives them to every job but
+// the separate emission of a module.
+func (in invocation) runtimeLibrary() []string {
+	if !strings.Contains(in.given["-target"], "windows") {
+		return nil
+	}
+	return []string{"-autolink-library", "oldnames", "-autolink-library", "msvcrt", "-Xcc", "-D_MT", "-Xcc", "-D_DLL"}
 }
 
 // lower turns one of a library's driver actions into the frontend actions
@@ -209,7 +216,7 @@ func lower(action task.Action) ([]task.Action, error) {
 	output := []string{"-parse-as-library", "-o", in.given["-o"]}
 	if in.has("-emit-imported-modules") {
 		return []task.Action{frontend(action.Name, action.After,
-			[]string{"-emit-imported-modules"}, in.sources, in.common(action.Command, false), output)}, nil
+			[]string{"-emit-imported-modules"}, in.sources, in.common(action.Command, false), in.runtimeLibrary(), output)}, nil
 	}
 	if !in.has("-c") || !in.has("-wmo") || !in.has("-emit-module-path") || !in.has("-avoid-emit-module-source-info") {
 		return nil, fmt.Errorf("%s: only a whole module compile that emits its module has a qualified lowering", action.Name)
@@ -230,11 +237,11 @@ func lower(action task.Action) ([]task.Action, error) {
 	var actions []task.Action
 	if in.has("-no-emit-module-separately-wmo") {
 		actions = append(actions, frontend(action.Name, action.After,
-			[]string{"-c"}, in.sources, []string{"-emit-module-path", module}, emitted, descriptor, common, output))
+			[]string{"-c"}, in.sources, []string{"-emit-module-path", module}, emitted, descriptor, common, in.runtimeLibrary(), output))
 	} else {
 		emitter = base + ".module"
 		actions = append(actions,
-			frontend(action.Name, action.After, []string{"-c"}, in.sources, common, output),
+			frontend(action.Name, action.After, []string{"-c"}, in.sources, common, in.runtimeLibrary(), output),
 			frontend(emitter, action.After,
 				[]string{"-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types"}, in.sources, common,
 				emitted, []string{"-parse-as-library", "-o", module}, descriptor))
@@ -243,7 +250,7 @@ func lower(action task.Action) ([]task.Action, error) {
 		return actions, nil
 	}
 	for i, option := range interfaces {
-		check := in.common(action.Command, false)
+		check := append(in.common(action.Command, false), in.runtimeLibrary()...)
 		if option == "-emit-package-module-interface-path" {
 			check = append(check, "-downgrade-typecheck-interface-error")
 		}
@@ -410,6 +417,18 @@ func TestLoweringRejectsWhatItDoesNotKnow(t *testing.T) {
 		actions, err := compile(slices.Concat(library, test.args, []string{"Probe.swift"})...)
 		if got := names(actions); err != nil || !slices.Equal(got, test.want) {
 			t.Errorf("%v lowers to %v (%v), want %v", test.args, got, err, test.want)
+		}
+	}
+	// For Windows every frontend chooses the C runtime, except the one that
+	// emits a module apart from its object.
+	actions, err := compile(slices.Concat(library, []string{"-target", "x86_64-unknown-windows-msvc", "Probe.swift"})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range actions {
+		chooses := slices.Contains(action.Command.Args, "-autolink-library")
+		if separate := strings.HasSuffix(action.Name, ".module"); chooses == separate {
+			t.Errorf("%s chooses the C runtime: %t", action.Name, chooses)
 		}
 	}
 	for _, args := range [][]string{
