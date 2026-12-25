@@ -150,8 +150,12 @@ verification below.
     Phase 9 keeps each owner's own memory limits. Phase 10 draws
     windows straight into the buffers they present. Phases 11 and 12 use
     hardware planes and meet deadlines. Phase 12 requires the
-    [patched driver for NVIDIA scanout](desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
+    [patched driver](desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
+    for physical NVIDIA outputs. Establish the [image and retrace evidence](desktop/compositor/compositor-hardware-qualification.md#hardware-presentation-evidence)
     before changing [refresh prediction](graphics/rendering-pipeline-plan.md#refresh-prediction).
+    Use [one display timeline](graphics/rendering-pipeline-plan.md#one-display-timeline)
+    to pace the desktop, qualify timed presentation and trace application
+    input through scanout.
     Its [window frame timing contract](graphics/rendering-pipeline-plan.md#window-frame-timing)
     supplies desktop foundations Phase 3. Phase 13 keeps one input sample per frame.
 11. Shutdown, revocation, the lock and device loss hold in combination.

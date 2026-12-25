@@ -144,6 +144,111 @@ Repeat affected checks after a kernel, driver or patch change.
    with the current scheduler. Record missing evidence per configuration.
    A successful module load or startup check alone cannot qualify a driver.
 
+### Hardware presentation evidence
+
+The [display timeline](../../graphics/rendering-pipeline-plan.md#one-display-timeline)
+needs two independent answers. Which image reached scanout? Where is the
+display in its refresh cycle? A query at event delivery can answer the
+second while describing a later image.
+
+**Observed on 620.73.04.** In the [clock replay](../../graphics/native-render-qualification.md#vblank-clock-replay)
+325 of 334 flips matched a kernel retrace. After clock conversion, 24 of
+those retraces preceded recorded acceptance and ten even preceded latch.
+Eight gaps of 0.308–3.241 seconds advanced the count by one each. Replay
+these cases when changing attribution. Measure the patched build separately.
+
+**Source evidence on 620.85.02.** NVIDIA [assigns a notifier per layer](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/kapi/src/nvkms-kapi.c#L3010-L3049)
+and [parses status, an eight-bit present count and a timestamp](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/lib/nvkms-sync.c#L109-L149).
+The [deferred callback](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo.c#L4957-L4975)
+forwards head and layer. The [DRM helper](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/drm_vblank.c#L1137-L1165)
+uses the most recently processed retrace. Neither path proves which
+retrace showed the image. Cursor planes [skip hardware event counting](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-modeset.c#L92-L140).
+
+The [driver fork](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/nucleus/620.85.02/nucleus)
+builds matching `nvidia-modeset` and `nvidia-drm` modules for the
+[notifier capture](../../graphics/native-render-qualification.md#notifier-capture).
+Build, sign, check compatibility and roll back the pair together.
+Verify the loaded pair and recovery path before testing it. Record any
+dependency on firmware behavior outside the open source.
+
+1. Record ioctl entry and return separately. Join the binding, commit,
+   layer, framebuffer, acquire fence, notifier slot and reuse generation
+   to notifier writes, raster timestamps, kernel events and receipt.
+   Preserve raw clocks and calibration error. The compositor records
+   acceptance after the ioctl returns. Test whether hardware can latch
+   during the call and whether the calculated first active line can
+   follow event receipt. Keep existing rejection rules until independent
+   evidence resolves each boundary.
+2. Identify whether each `BEGUN` or `FINISHED` observation describes the
+   incoming or outgoing image. Match distinguishable, low-contrast frames
+   to independent scanout observations. Exercise delayed callbacks beyond
+   the [two slots per layer](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/kapi/include/nvkms-kapi-notifiers.h#L29-L42),
+   partial timestamp writes, rejected commits, unchanged layers, plane
+   disable, modeset and device loss. Never consume a reused slot as fresh.
+   Require agreement across participating layers before reporting a
+   common presentation. Settle ownership exactly once even on ambiguity.
+3. Compare the [raster timestamp](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-rm.c#L5355-L5407)
+   with the image observation. Check the trigger-to-active offset across
+   modes and stretched blanking. Require synchronized optical evidence
+   for input-to-light claims. Report scanout and optical latency separately.
+
+### Retrace continuity and idle power
+
+NVIDIA's [counter query](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/disp_common_kern_ctrl_minimal.c#L352-L457)
+renews a [300-callback budget](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/inc/kernel/gpu/disp/vblank_callback/vblank.h#L78)
+on each query. The [expiry callback](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/disp_common_kern_ctrl_minimal.c#L329-L348)
+counts invocations. At one callback per retrace this spans 2.5 seconds
+at 120 Hz. Test the GSP shared count and low-latency count in separate
+runs so the first query cannot refresh the second experiment's budget.
+The [NVKMS software count](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-modeset.c#L2008-L2026)
+advances in deferred callback work and cannot independently prove continuity.
+The [raster semaphore](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo3.c#L3587-L3618)
+uses continuous `WRITE_AWAKEN`. The [display class](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/common/sdk/nvidia/inc/class/clc77d.h)
+also defines `WRITE`. Whether a counter advances unaided or a silent
+write supplies a fresh timestamp at acceptable power remains open.
+
+Compare intervals spanning callback expiry with no intervening queries,
+tracing that holds a vblank reference or synthetic commits. Use an
+independent reference to check elapsed retraces. Compare the first
+on-demand read, a one-shot sequence event and write-only operation.
+Measure CPU wakeups, display interrupts, idle power and first-input
+latency against the baseline. Include wrap, suspend, mode changes and
+VRR. A fresh timestamp can survive a lost count. Report unknown count
+until continuity is established. A count of layer presentations or a
+rounded duration cannot establish the number of physical retraces.
+
+### Timed presentation
+
+NVIDIA's [internal flip request](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/interface/nvkms-api.h#L950-L953)
+can block until a GPU timer threshold. The [display channel](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo3.c#L3811-L3832)
+programs timestamp mode separately from tearing. This establishes an
+earliest eligibility mechanism. Exact refresh targeting and Linux atomic
+support remain unproven. Linux 7.3 [atomic flags](https://github.com/torvalds/linux/blob/v7.3/include/uapi/drm/drm_mode.h#L1321-L1331)
+exclude legacy flip targets. A queued sequence event requests notification.
+
+Determine the actual NVKMS path before enabling a target. The
+[hardware flip path](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-hw-flip.c#L840-L845)
+checks each channel's timestamp width and the window channel
+[writes both halves](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo3.c#L3946-L3948).
+[HeadSurface rejects nonzero timestamps](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-headsurface-ioctl.c#L442-L445).
+Validate every participating layer before submission. Reject unsupported
+paths and out-of-range targets without silently dropping the constraint.
+
+Compare a desktop-held update with hardware enforcement of the same
+earliest time. Check monotonic-to-GPU conversion error, late fences,
+thresholds on both sides of a refresh boundary, multi-plane latching,
+fractional video cadence and VRR. No image may appear early or before
+its acquire fence. Record the actual retrace when a target slips. Test
+superseding input, cursor motion, revocation and teardown during a wait.
+Reject a mechanism that introduces another queued frame, delays unrelated
+interaction or prevents bounded recovery. Preserve explicit buffer release.
+
+Use [AMD latch detection](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c#L4258-L4286),
+[Intel frame counters](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/i915/display/intel_vblank.c#L74-L136)
+and [Intel firmware flip queues](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/i915/display/intel_flipq.c#L25-L38)
+as implementation references. Require the same physical evidence before
+claiming support on another driver.
+
 ## Procedure
 
 Run the applicable Collider fixture and GPU suites, then
