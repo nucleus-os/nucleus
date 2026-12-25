@@ -1690,6 +1690,27 @@ together before changing the wake policy. Keep retrace continuity
 unknown until an independent reference confirms the count across
 idle with those wakeups suppressed.
 
+##### Display low-power statistics across idle
+
+On December 25 2026 candidate eleven queried the frame and LOADV
+counters together on RTX 4090 hardware head 3 with the same fixed
+4K 120 Hz stationary marker and static shell. Automatic graphics
+clocks sampled 210–2805 MHz at 0–1% use. Perfetto skipped seven perf
+samples and reported no data loss. All 893 callbacks paired with DRM
+events and all 793 compositor callbacks tracked. Niri returned without
+a flip timeout.
+
+Both calls returned `NV_ERR_NOT_SUPPORTED` (0x56) with a zero success
+mask, 9.007 seconds apart. The second followed DRM callback shutoff
+by 4.091 seconds. Neither field supplies a valid count. Revisit this
+query if the driver or display configuration changes.
+
+In the last four seconds before the second call the modeset worker
+woke 482 times in interrupt context. Of 481 successive scheduling
+intervals, 479 fell between 8.0 and 8.7 ms. This reproduces the
+periodic work without querying either RM vblank count. Identify the
+interrupt source before attributing a power cost to the counter.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
