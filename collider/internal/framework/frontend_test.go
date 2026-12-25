@@ -51,25 +51,7 @@ var (
 // publishes nothing, and a frontend that fails is never replaced by the
 // driver.
 func TestFrontendProducts(t *testing.T) {
-	names := strings.Fields(*frontendTasks)
-	if len(names) == 0 {
-		t.Skip("name framework tasks with -frontend")
-	}
-	workspace, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Both sides start from the driver's commands, whatever a build runs.
-	framework.UseDriver(t)
-	c := &comparison{T: t, names: names, audited: map[string]int{}}
-	// A hosted Windows job's name has its compiles admitted as a build's are.
-	c.options = plan.Options{Workspace: workspace, Reproduce: !*frontendUntrusted, Job: os.Getenv("COLLIDER_JOB")}
-	if c.options.Repository, err = product.OpenRepository("ghcr.io/nucleus-os/products", nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if c.options.Verifier, err = product.NewVerifier(""); err != nil {
-		t.Fatal(err)
-	}
+	c := newComparison(t)
 	candidate := &side{name: "frontend", account: c.account(), direct: true}
 	if *frontendAlone {
 		if *frontendUntrusted || *frontendControl {
@@ -103,10 +85,41 @@ func TestFrontendProducts(t *testing.T) {
 	c.report(reference, candidate)
 }
 
+// newComparison prepares to build the tasks -frontend names, and skips the
+// test when it names none.
+func newComparison(t *testing.T) *comparison {
+	t.Helper()
+	names := strings.Fields(*frontendTasks)
+	if len(names) == 0 {
+		t.Skip("name framework tasks with -frontend")
+	}
+	workspace, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both sides start from the driver's commands, whatever a build runs.
+	framework.UseDriver(t)
+	c := &comparison{T: t, names: names, audits: true, audited: map[string]int{}}
+	// A hosted Windows job's name has its compiles admitted as a build's are.
+	c.options = plan.Options{Workspace: workspace, Reproduce: !*frontendUntrusted, Job: os.Getenv("COLLIDER_JOB")}
+	if c.options.Repository, err = product.OpenRepository("ghcr.io/nucleus-os/products", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if c.options.Verifier, err = product.NewVerifier(""); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 type comparison struct {
 	*testing.T
 	names   []string
 	options plan.Options
+	// warm keeps each account's results between builds, so that a build
+	// executes only what an edit reaches.
+	warm bool
+	// audits has each lowered command checked against the driver's jobs.
+	audits bool
 	// swift are the tasks that compile a Swift library, whose compiler the
 	// sides differ in. Every other task runs one command on both.
 	swift map[string]bool
@@ -124,6 +137,7 @@ type side struct {
 	direct        bool
 	session       *plan.Session
 	outputs       map[string]string
+	run           trace.Run
 	trials        []map[string]measure
 }
 
@@ -180,7 +194,7 @@ func (c *comparison) build(side *side) {
 		side.session = nil
 	}
 	c.Setenv(cache.Isolated, side.account)
-	if !c.options.Reproduce {
+	if !c.options.Reproduce && !c.warm {
 		// Nothing makes the planner repeat a task but the want of its result.
 		for _, section := range []string{"results", "products"} {
 			if err := os.RemoveAll(filepath.Join(side.account, section)); err != nil {
@@ -243,7 +257,7 @@ func (c *comparison) build(side *side) {
 		c.Fatalf("read the run's trace: %v", err)
 	}
 	c.Logf("%s ran as %s", side.name, filepath.Base(directory))
-	side.trials = append(side.trials, c.measures(run))
+	side.run, side.trials = run, append(side.trials, c.measures(run))
 }
 
 // direct is run with each driver command replaced by its lowering. The first
@@ -258,8 +272,10 @@ func (c *comparison) direct(run func(context.Context, *task.Env, string) (map[st
 				if err != nil {
 					return err
 				}
-				if err := c.audit(ctx, env, action, replacements); err != nil {
-					return err
+				if c.audits {
+					if err := c.audit(ctx, env, action, replacements); err != nil {
+						return err
+					}
 				}
 				lowered = append(lowered, replacements...)
 			}
