@@ -263,7 +263,7 @@ against raw elapsed time separately from DRM sequence changes on resume.
 Record VRR state in both passes. Advancing timestamps alone establish
 neither an interrupt-free interval nor the number of retraces.
 
-Use the [fixed-mode comparison](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/e2f5228/nucleus#candidate-fifteen-fixed-mode-comparison)
+Use the [fixed-mode comparison](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/c4265ab/nucleus#candidate-fifteen-fixed-mode-comparison)
 to test the driver's period estimates. Require agreement between active
 interrupts, callback intervals and GPU endpoint timing in the separate
 control. Preserve the DRM increment even when it disagrees. This control
@@ -272,6 +272,10 @@ Keep energy reads in a separate pair of runs after timing capture. Use
 the GPU energy delta over raw elapsed time and reject a contaminated
 interior interrupt window. Confirm power differences across run orders
 and with an independent meter before adopting an idle policy.
+The [active control](../../graphics/native-render-qualification.md#fixed-mode-raster-comparison)
+matched all 1,439 intervals. On resume the DRM increments fell short of
+GPU estimates by seven and two periods. Compare from the last accepted
+callback and retain any declined raster at shutoff.
 
 Compare intervals spanning callback expiry with no intervening queries,
 tracing that holds a vblank reference or synthetic commits. Use an

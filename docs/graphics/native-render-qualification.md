@@ -1914,6 +1914,35 @@ monotonic delta divided by 8,341,689 ns. This explains the discrepancy
 without attributing it to WRITE. Keep the event timestamp monotonic
 and qualify sequence continuity separately against a hardware reference.
 
+##### Fixed-mode raster comparison
+
+On December 25 2026 [candidate fifteen](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/c4265ab/nucleus#candidate-fifteen-fixed-mode-comparison)
+repeated the isolated 119.8798 Hz RTX 4090 console setup above with
+automatic clocks and inactive head VRR. In the active control, GPU MSI
+interrupts, callback intervals, GPU period estimates and DRM increments
+all numbered 1,439 over 12.003688736 s of GPU time. The control checks
+active delivery only.
+
+| Idle pass | GPU periods between accepted callbacks | DRM increment | Monotonic minus raw offset change | GPU MSI in 6 s quiet window |
+| --- | ---: | ---: | ---: | ---: |
+| Normal shutoff | 1,395 | 1,388 | −54.628 ms | 0 |
+| Continuous WRITE | 1,401 | 1,399 | −19.052 ms | 0 |
+
+The driver estimates matched rational replay from the endpoint GPU
+timestamps and mode totals. The monotonic deltas spanned 1,388.401
+and 1,398.666 DRM periods. The opposite sign of the count difference
+from candidate fourteen follows the change in host clock offset.
+Neither estimate independently counts retraces in silence.
+
+During WRITE setup, DRM declined the last callback before unsubscribe
+and left the count and stored timestamp unchanged. Include its one
+period and the following 1,400 periods to compare the same endpoints.
+The WRITE slot advanced 9.225906720 s. Its tail window contained one
+GPU interrupt. The original analyzer stopped before either energy pass.
+The corrected replay checks both boundaries and preserves the declined
+callback. Measure energy separately before adopting continuous WRITE
+as an idle policy.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
