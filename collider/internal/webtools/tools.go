@@ -95,7 +95,33 @@ func (w *Workspace) Mount(name, dest string) error {
 // Run runs a tool in dir, a path of the workspace's root.
 func (w *Workspace) Run(class, dir, tool string, args ...string) error {
 	w.step++
-	vars := strings.Fields("HOME=/work PATH=/work/install/bin:/usr/bin LC_ALL=C EMSDK_NODE=" + Node + " EM_NODE_JS=" + Node + " EM_LLVM_ROOT=/work/install/bin EM_BINARYEN_ROOT=/work/install EMCC_CORES=6")
 	return w.env.Execute(w.ctx, []task.Action{{Name: fmt.Sprintf("%s.%d.%s", w.Name, w.step, filepath.Base(tool)), Class: class,
-		Command: process.Command{Path: tool, Args: args, Dir: dir, Env: vars, Isolated: true, Root: w.root}}})
+		Command: w.command(dir, tool, args)}})
+}
+
+// Step is one of several runs of a tool, which starts once the steps After
+// names have ended.
+type Step struct {
+	Name  string
+	After []string
+	Args  []string
+}
+
+// RunAll runs a tool in dir once for each step, together where their order
+// allows. Its actions are named for the steps.
+func (w *Workspace) RunAll(class, dir, tool string, steps []Step) error {
+	var actions []task.Action
+	for _, step := range steps {
+		var after []string
+		for _, name := range step.After {
+			after = append(after, w.Name+"."+name)
+		}
+		actions = append(actions, task.Action{Name: w.Name + "." + step.Name, After: after, Class: class, Command: w.command(dir, tool, step.Args)})
+	}
+	return w.env.Execute(w.ctx, actions)
+}
+
+func (w *Workspace) command(dir, tool string, args []string) process.Command {
+	vars := strings.Fields("HOME=/work PATH=/work/install/bin:/usr/bin LC_ALL=C EMSDK_NODE=" + Node + " EM_NODE_JS=" + Node + " EM_LLVM_ROOT=/work/install/bin EM_BINARYEN_ROOT=/work/install EMCC_CORES=6")
+	return process.Command{Path: tool, Args: args, Dir: dir, Env: vars, Isolated: true, Root: w.root}
 }

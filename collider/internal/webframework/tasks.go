@@ -137,6 +137,7 @@ func (m Modules) Task(name string) task.Task {
 				flags = append(flags, "-I", "/work/modules")
 				flags = append(flags, m.UIImports("/repo", "/work/modules")...)
 			}
+			var steps []webtools.Step
 			for _, n := range names {
 				files, err := sources(env.Workspace, n)
 				if err != nil {
@@ -145,10 +146,10 @@ func (m Modules) Task(name string) task.Task {
 				for i, path := range files {
 					files[i] = "/repo" + strings.TrimPrefix(path, env.Workspace)
 				}
-				args := slices.Concat(flags, m.Arguments(n), files)
-				if err = w.Run(task.Compile, "/work/modules", Compiler, args...); err != nil {
-					return nil, fmt.Errorf("%s: %w", n, err)
-				}
+				steps = append(steps, webtools.Step{Name: n, After: m.Before(n, names), Args: slices.Concat(flags, m.Arguments(n), files)})
+			}
+			if err = w.RunAll(task.Compile, "/work/modules", Compiler, steps); err != nil {
+				return nil, err
 			}
 			tree := dir + "/modules.tar"
 			return map[string]string{"tree": tree}, archive.Write(out, tree)

@@ -110,6 +110,14 @@ func (m Modules) Sources(root, name string) ([]string, error) {
 	return files, nil
 }
 
+// Before are the modules of names that name's compile reads: every module it
+// reaches, since a binary module loads what its own imports name.
+func (m Modules) Before(name string, names []string) []string {
+	return slices.DeleteFunc(m.Graph.Closure([]string{name}, ""), func(reached string) bool {
+		return reached == name || !slices.Contains(names, reached)
+	})
+}
+
 // SwiftFiles lists a module's sources in every directory below it.
 func SwiftFiles(dir string) ([]string, error) {
 	var files []string

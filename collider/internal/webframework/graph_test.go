@@ -8,6 +8,26 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webframework"
 )
 
+// Modules compile together, so each has to wait for all that it reads.
+func TestAModuleWaitsForEverythingItReads(t *testing.T) {
+	m := webframework.Resolve(modules.Declared())
+	names := slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, m.App, m.GPU)
+	for _, name := range names {
+		before := m.Before(name, names)
+		if slices.Contains(before, name) {
+			t.Errorf("%s waits for itself", name)
+		}
+		for _, imported := range m.Graph.Module(name).Imports {
+			if slices.Contains(names, imported.Name) && !slices.Contains(before, imported.Name) {
+				t.Errorf("%s does not wait for its import %s", name, imported.Name)
+			}
+		}
+	}
+	if !slices.Contains(m.Before("NucleusUI", names), "NucleusGeometry") {
+		t.Error("NucleusUI does not wait for NucleusGeometry")
+	}
+}
+
 func TestBrowserModules(t *testing.T) {
 	m := webframework.Resolve(modules.Declared())
 	built := map[string]bool{"SecureMemoryC": true, "ObjectLivenessC": true}

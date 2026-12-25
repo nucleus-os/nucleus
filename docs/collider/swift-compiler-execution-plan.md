@@ -184,6 +184,16 @@ The third row is closed. The same comparison covers the SDK's libraries,
 the fixture applications and the GPUView suite, and the SDK consumer and
 every Proton lane pass on what the frontends compiled.
 
+The browser row keeps the driver. For each of its modules the driver
+starts one frontend, which writes the object and the module together, so a
+direct frontend gives the scheduler nothing more to run or observe. Its
+compiler is a pinned development snapshot, whose argument order would need
+qualifying at every update. `web.frameworks` instead starts each module
+once those it reads are built. On the Ubuntu workstation that took the
+compiles from 80.9 s to 52.9 s with the same tree, one run of each, and
+the NucleusUI compile is 47 s of what remains. Reopen the row when Phase 4
+needs a module before its object, or if the driver stalls there.
+
 | Order | Target | Additional evidence |
 | --- | --- | --- |
 | 1 | Linux native | Offline roots, release, debug, sanitizers, Tracy, C++ interop, DWARF, static runtime and cross-checkout reproduction |
