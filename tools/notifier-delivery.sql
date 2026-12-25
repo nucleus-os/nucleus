@@ -165,6 +165,40 @@ SELECT *, cast(round(gpu_ns/period_ns) AS INT) AS nominal_periods,
        gpu_ns-round(gpu_ns/period_ns)*period_ns AS residual_ns
 FROM periods WHERE gpu_ns IS NOT NULL;
 
+-- Phase 13 is device-wide. Include the first slot-one projection after
+-- each decision and each state transition per head. A missing
+-- mapping can hide projections, so retain decisions without a raster pair.
+CREATE PERFETTO TABLE nucleus_clock_transitions AS
+WITH decisions AS (
+  SELECT *, sum(phase=13) OVER (
+    PARTITION BY gpu ORDER BY ts,id ROWS UNBOUNDED PRECEDING
+  ) AS decision_number
+  FROM nucleus_display_raw
+  WHERE phase=13 OR (phase=11 AND slot=1 AND clock_state IS NOT NULL)
+), stream AS (
+  SELECT *, lag(clock_state) OVER (
+    PARTITION BY gpu,head,phase,decision_number ORDER BY ts,id
+  ) AS previous_state
+  FROM decisions
+)
+SELECT id,ts,mono_ns,gpu,phase,decision_number,
+       CASE WHEN phase=11 OR cal_reason=13 THEN head END AS head,
+       CASE WHEN phase=11 THEN 'projection' ELSE CASE cal_reason
+         WHEN 1 THEN 'teardown' WHEN 2 THEN 'missing'
+         WHEN 3 THEN 'bracket' WHEN 4 THEN 'aperture'
+         WHEN 5 THEN 'first' WHEN 6 THEN 'nonmonotonic'
+         WHEN 7 THEN 'history' WHEN 8 THEN 'step'
+         WHEN 9 THEN 'drift' WHEN 10 THEN 'rate'
+         WHEN 11 THEN 'reanchor' WHEN 12 THEN 'fit'
+         WHEN 13 THEN 'discontinuity' ELSE 'unknown'
+       END END AS action,
+       CASE WHEN phase=13 AND cal_reason BETWEEN 2 AND 12 THEN result END AS rm_status,
+       CASE WHEN phase=11 THEN clock_state END AS projection_state,
+       cal_before_ns,cal_after_ns,cal_cpu_raw_ns,cal_gpu_ns,
+       gpu_span_ns,cpu_span_ns,raster_timer
+FROM stream
+WHERE phase=13 OR previous_state IS NULL OR previous_state!=clock_state;
+
 -- Phase 12 is emitted after DRM returns. Pair only with the immediately
 -- preceding slot on the same task and the matching core event. Retain
 -- incomplete and unhandled probes for coverage. Single active pipe zero.
