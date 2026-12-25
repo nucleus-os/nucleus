@@ -849,7 +849,14 @@ driver may not finish. For native Windows dispatch `reproduce.yml` with
 
 Native Windows libraries [compile through these frontends](../../collider/internal/framework/frontend.go)
 in production. `TestEveryWindowsLibraryHasALowering` finds a declared
-option without a lowering on any host. The driver side of the
+option without a lowering on any host. The Windows job of
+[run 51754308448](https://github.com/nucleus-os/nucleus/actions/runs/51754308448)
+built the first such products. Across the 104 tasks that build the Windows
+frameworks, all 295 outputs equal those the driver built at `91947bd88`,
+and 293 of them are held under new keys. To repeat the comparison after a
+recipe change, write `collider plan --results` for
+`framework.*windows-x86_64` at both revisions and compare each output's
+digest by task and slot. The driver side of the
 [first native trial](https://github.com/nucleus-os/nucleus/actions/runs/51747077098)
 compiled NucleusUI's release variant in 168 s and was cancelled with the
 SDK variant still running after 1,173 s. Both ran at once there, because
