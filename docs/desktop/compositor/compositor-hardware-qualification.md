@@ -152,6 +152,18 @@ needs two independent answers. Which image reached scanout? Where is the
 display in its refresh cycle? A query at event delivery can answer the
 second while describing a later image.
 
+For candidate seventeen, load the frame and notifier inspectors, the
+[slot comparison](../../../tools/notifier-start.sql) and the
+[layer audit](../../../tools/notifier-evidence.sql) in order. Compare
+each accepted primary arm with its provisional binding, fresh raster
+start and subsequent finish using GPU, apply ID, head, layer, slot and
+framebuffer. Require agreement with independent raw samples. Count
+missing starts, incomplete finishes and conflicts separately. Include
+opposite-slot overlap, idle, replacement, rejection, detach and modeset.
+Keep observation separate from buffer release and Wayland presentation
+until the [physical comparison](../../graphics/native-render-qualification.md#one-shot-refresh-after-idle)
+also establishes which retrace contains the image.
+
 **Observed on 620.73.04.** In the [clock replay](../../graphics/native-render-qualification.md#vblank-clock-replay)
 325 of 334 flips matched a kernel retrace. After clock conversion, 24 of
 those retraces preceded recorded acceptance and ten even preceded latch.
