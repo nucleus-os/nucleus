@@ -373,6 +373,8 @@ Flags:
 - `--seed` `<uint64>`: Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
 - `--trace`: Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs
+- `--trace-gpu-state`: With --trace, sample an NVIDIA GPU's clocks and state through nvidia-smi; =false shows whether the sampling disturbs the work (default `true`)
+- `--trace-stacks`: With --trace, sample the call stacks of the lane's programs; =false when judging frame deadlines, since a sample can stop a thread for milliseconds (default `true`)
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider proton`
@@ -533,6 +535,8 @@ Flags:
 - `--since` `<string>`: With --changed, compare with the merge base of HEAD and this revision (default `origin/main`)
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
 - `--trace`: Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs
+- `--trace-gpu-state`: With --trace, sample an NVIDIA GPU's clocks and state through nvidia-smi; =false shows whether the sampling disturbs the work (default `true`)
+- `--trace-stacks`: With --trace, sample the call stacks of the lane's programs; =false when judging frame deadlines, since a sample can stop a thread for milliseconds (default `true`)
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--wait-for-ci` `<duration>`: When the protected CI run of this clean revision is still producing a missing product, wait up to this long for it instead of building it (default `0s`)
 

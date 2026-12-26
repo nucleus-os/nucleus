@@ -92,6 +92,15 @@ func TestSeedDistinguishesReplaysWithTheSameSelection(t *testing.T) {
 	}
 }
 
+func TestATraceKeepsItsChoiceOfSamplers(t *testing.T) {
+	for _, without := range []bool{false, true} {
+		got := Lane{}.selection(&task.Env{Test: task.TestSelection{Trace: "traces", TraceWithoutGPUState: without, TraceWithoutStacks: !without}})
+		if got.Trace != "traces" || got.TraceWithoutGPUState != without || got.TraceWithoutStacks == without {
+			t.Fatalf("without GPU state %v selected %+v", without, got)
+		}
+	}
+}
+
 func TestARepetitionCountEntersTheLanesSelection(t *testing.T) {
 	lane := Lane{Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}}
 	single := lane.selection(&task.Env{})

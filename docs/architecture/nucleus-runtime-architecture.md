@@ -2562,10 +2562,13 @@ tracefs's `trace_marker`, and `traced_perf` from Perfetto's pinned release.
 - **GPU state.** On an NVIDIA GPU, the clocks, performance state,
   utilization, power, temperature, and clock-event reasons of the GPU the
   traced work renders on, every 20 ms through `nvidia-smi`, as counter
-  tracks.
+  tracks. `collider test --trace --trace-gpu-state=false` leaves them out,
+  to tell the sampler's own effect from the work's.
 - **Call stacks.** `traced_perf` samples the session's processes, kitty, and
   every program in a traced lane's products at 1 kHz of CPU time, kernel
-  frames included.
+  frames included. A sample can
+  [stop its thread for milliseconds](../graphics/native-render-qualification.md#closing-snapshot-command-replay),
+  so judge frame deadlines with `--trace-stacks=false`.
 
 ## Verification boundary
 

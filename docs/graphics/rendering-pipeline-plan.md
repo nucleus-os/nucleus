@@ -641,8 +641,8 @@ every window on a wide-gamut display would still have needed its own image.
 The compositor keeps its composition. Its final pass converts or dithers
 every frame, except where a primary plane converts instead, as on the
 qualified RTX 4090 display. There the last pass is a copy, and a prototype
-that drew straight into the scanout image instead made
-[closing windows miss more frames](native-render-qualification.md#closing-snapshot-command-replay).
+that drew straight into the scanout image instead
+[took more GPU time as windows closed](native-render-qualification.md#closing-snapshot-command-replay).
 Reopen when drawing into a scanout image is shown to cost no more than
 drawing into the composition. Its ten-bit image then also needs its own
 warmed pipelines.

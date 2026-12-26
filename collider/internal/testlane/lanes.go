@@ -126,13 +126,15 @@ func (lane Lane) selection(env *task.Env) task.TestSelection {
 		}
 	}
 	return task.TestSelection{
-		Seed:        env.Test.Seed,
-		Filters:     filters,
-		Skips:       append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
-		Repetitions: env.Test.Repetitions,
-		Trace:       env.Test.Trace,
-		RenderDoc:   env.Test.RenderDoc,
-		Nsight:      env.Test.Nsight,
+		Seed:                 env.Test.Seed,
+		Filters:              filters,
+		Skips:                append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
+		Repetitions:          env.Test.Repetitions,
+		Trace:                env.Test.Trace,
+		TraceWithoutGPUState: env.Test.TraceWithoutGPUState,
+		TraceWithoutStacks:   env.Test.TraceWithoutStacks,
+		RenderDoc:            env.Test.RenderDoc,
+		Nsight:               env.Test.Nsight,
 	}
 }
 
@@ -481,7 +483,8 @@ func (lane Lane) Task() task.Task {
 				}
 			}
 			if selection.Trace != "" {
-				recording, err := systrace.Start(ctx, filepath.Join(selection.Trace, lane.Name+".pftrace"), os.Getenv(testGPUVariable), programs)
+				samplers := systrace.Samplers{GPUState: !selection.TraceWithoutGPUState, CallStacks: !selection.TraceWithoutStacks}
+				recording, err := systrace.Start(ctx, filepath.Join(selection.Trace, lane.Name+".pftrace"), os.Getenv(testGPUVariable), samplers, programs)
 				if err != nil {
 					return nil, fmt.Errorf("%s: %w", lane.Name, err)
 				}

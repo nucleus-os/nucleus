@@ -1834,7 +1834,7 @@ at 210 MHz graphics and 405 MHz memory. The other 82, and all 91 at
 21:23, ran at 2535 MHz or more with memory above 10000 MHz and took
 0.051–0.314 ms.
 
-**Drawing straight into the scanout image did not help.** A prototype of
+**Drawing straight into the scanout image cost more GPU time.** A prototype of
 [that path](rendering-pipeline-plan.md#phase-10--draw-straight-to-the-displays-image)
 removed the copy. Each backdrop copied its own region out of the scanout
 image, which allows a transfer read but no sampling. The prototype matched
@@ -1853,9 +1853,13 @@ terminals open. Ranges span the six closes.
 | Not ready by the target | 22 | 55 |
 | Intervals over 12.5 ms | 19 | 74 |
 
-Over the first 50 ms of a close the mean rose from 5.33 to 8.63 ms. From
-350 ms on, the direct frames took about as long as the composed ones or
-slightly longer. Every close had more late frames than its counterpart.
+The last two rows, and the frames presented, do not compare the builds:
+the trace's stack sampler stalled the direct run, as described below. A
+frame counts as stalled when a run of the display or render thread longer
+than 1 ms overlaps it. Without stalled frames, 21 of 441 composed frames
+and 18 of 282 direct ones were late. The GPU difference remains: over the
+first 50 ms of a close the mean rose from 5.64 to 8.41 ms, and up to
+320 ms from 5.26 to 5.93 ms. From 350 ms on it was 3.15 and 3.28 ms.
 The copy is therefore not the cost to remove. The runs are
 `20261226T220350.501Z-3017909903` and `20261226T221618.539Z-2874593257`,
 one of each build. They do not show why drawing into the scanout image is
@@ -1875,11 +1879,30 @@ drops. Six were the first frame of their close, whose budget was
 8.21–8.31 ms and took 4.99–6.39 ms. Most of them fell about 100 ms apart.
 Their fences signaled up to 3.7 ms later than the renderer's offer and GPU
 span explain, against about 0.6 ms for the 191 on-time frames before
-330 ms. No other process's CPU work lines up with them. The driver's own
-power management and the trace's `nvidia-smi` sampler are both
-untested. Repeat without the sampler before changing render lead or the
-driver. The compositor never raises clocks itself under the
+330 ms. No other process's CPU work lines up with them. The compositor
+never raises clocks itself under the
 [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
+
+**The clock sampler does not cause those late frames.** The composed build
+ran again with `--trace-gpu-state=false` as
+`20261226T222633.670Z-3681878962`, and no `nvidia-smi` ran during its
+trace. GPU p50 stayed at 3.23–3.40 ms and p95 at 5.38–5.65 ms. Among its
+316 frames without a stall, 12 were late: four first frames and eight
+later ones, still often about 100 ms apart, with fences 2.8–3.8 ms later
+than offer and GPU span explain.
+
+**The stack sampler stalls the threads it samples.** That run had 44 late
+frames in all, and 32 of them were stalled. Join `perf_sample` to `sched`
+for the display thread over the closes and the idle between them. With the
+clock sampler off, all 106 of its stretches on a CPU that held a sample
+lasted over 1 ms, up to 11.77 ms. In the direct build's trace all 113 did,
+up to 12.35 ms. None of the 3,731 and 3,212 stretches without a sample
+lasted over 0.25 ms. Samples mostly stop until the thread resumes, wherever
+it was, in user code or the kernel. In the first composed trace none of
+111 sampled stretches reached 1 ms, though 32 of the render thread's did. Why the display thread escaped there is unknown.
+The NVIDIA interrupt thread, whose stacks are not captured, never ran over
+0.1 ms. Judge deadlines with `--trace-stacks=false`. Repeat the closes that
+way before changing render lead or the driver.
 
 ##### Vblank clock replay
 

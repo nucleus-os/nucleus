@@ -41,7 +41,7 @@ func TestSumsMatchTheInstallersRecord(t *testing.T) {
 // A trace samples the stacks of the programs its lane runs, beside the
 // session's own.
 func TestConfigSamplesTheLanesPrograms(t *testing.T) {
-	config := Config([]string{"LinuxHostFixtureApp"}, t.TempDir())
+	config := Config(true, []string{"LinuxHostFixtureApp"}, t.TempDir())
 	for _, want := range []string{`target_cmdline: "*Nucleus*"`, `target_cmdline: "LinuxHostFixtureApp"`} {
 		if !strings.Contains(config, want) {
 			t.Errorf("the configuration lacks %s", want)
@@ -52,17 +52,30 @@ func TestConfigSamplesTheLanesPrograms(t *testing.T) {
 	}
 }
 
+// Leaving the call stacks out removes their source and nothing else.
+func TestConfigLeavesCallStacksOut(t *testing.T) {
+	root := t.TempDir()
+	with, without := Config(true, nil, root), Config(false, nil, root)
+	if strings.Contains(without, "linux.perf") || strings.Contains(without, "STACK_SOURCE") {
+		t.Error("the configuration still samples stacks")
+	}
+	start := strings.Index(with, without[strings.Index(without, "write_into_file"):])
+	if start < 0 || !strings.HasPrefix(with, without[:strings.Index(without, "write_into_file")]) {
+		t.Error("the rest of the configuration changed")
+	}
+}
+
 func TestDisplayTraceRequiresRegisteredProvider(t *testing.T) {
 	root := t.TempDir()
 	const event = "nucleus/nucleus_display"
-	without := Config(nil, root)
+	without := Config(true, nil, root)
 	if strings.Contains(without, event) || strings.Contains(without, "DISPLAY_EVENT") {
 		t.Fatal("requested an unavailable event")
 	}
 	if err := os.MkdirAll(filepath.Join(root, "events", event), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	with := Config(nil, root)
+	with := Config(true, nil, root)
 	const display = "      ftrace_events: \"" + event + "\"\n      denser_generic_event_encoding: false\n"
 	if strings.Count(with, event) != 1 || strings.Replace(with, display, "", 1) != without {
 		t.Fatal("expected inline display fields and unchanged baseline capture")
