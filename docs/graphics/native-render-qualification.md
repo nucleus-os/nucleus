@@ -1873,7 +1873,7 @@ All 22 late frames of the composed build came before the last of those
 drops. Six were the first frame of their close, whose budget was
 2.35–7.20 ms and whose GPU work took 6.04–7.34 ms. The other 16 had
 8.21–8.31 ms and took 4.99–6.39 ms. Most of them fell about 100 ms apart.
-Their fences signaled up to 3.4 ms later than the renderer's offer and GPU
+Their fences signaled up to 3.7 ms later than the renderer's offer and GPU
 span explain, against about 0.6 ms for the 191 on-time frames before
 330 ms. No other process's CPU work lines up with them. The driver's own
 power management and the trace's `nvidia-smi` sampler are both
