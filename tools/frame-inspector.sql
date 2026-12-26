@@ -31,7 +31,7 @@ WITH stream AS (
   SELECT ts, upid, utid, id, name, dur, NULL AS value FROM nucleus_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
-                 'renderer.capture_import','display.commit','display.flip','display.image',
+                 'renderer.capture_import','renderer.completion','display.commit','display.flip','display.image',
                  'display.feedback','desktop.cursor',
                  'display.refresh.request','display.refresh.receive')
   UNION ALL
@@ -101,6 +101,9 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.accepted_ns' THEN m.value END) AS accepted_ns,
        max(CASE WHEN m.name='frame.offered_ns' THEN m.value END) AS offered_ns,
        max(CASE WHEN m.name='frame.render_complete_ns' THEN m.value END) AS render_complete_ns,
+       max(CASE WHEN m.name='frame.gpu_elapsed_ns' THEN m.value END) AS gpu_ns,
+       max(CASE WHEN m.name='frame.acquire_count' THEN m.value END) AS acquires,
+       max(CASE WHEN m.name='frame.acquire_ns' THEN m.value END) AS acquire_ns,
        max(CASE WHEN m.name='frame.cursor_start_ns' THEN m.value END) AS cursor_start_ns,
        max(CASE WHEN m.name='frame.received_ns' THEN m.value END) AS received_ns,
        max(CASE WHEN m.name='frame.raw_ns' THEN m.value END) AS raw_ns,
@@ -430,32 +433,22 @@ SELECT upid,output,generation,name,count(*) AS samples,
        max(value) AS worst
 FROM ranked GROUP BY upid,output,generation,name;
 
--- GPU duration is only valid for a composition with a matching flip.
--- The fence residual includes queueing and other waits. It is not GPU work.
+-- A completion has an identity even when the display has no usable timestamp.
+-- The offer follows GPU submission. Subtracting the entire measured GPU span
+-- gives only a lower bound on time outside that span between offer and signal.
 CREATE PERFETTO TABLE nucleus_gpu AS
 WITH reports AS (
-  SELECT *,sum(name='swift.renderer.pageflip.output_id')
-    OVER (PARTITION BY utid ORDER BY ts ROWS UNBOUNDED PRECEDING) AS report
-  FROM nucleus_points WHERE name GLOB 'swift.renderer.pageflip.*'
-    OR name IN ('swift.renderer.frame.gpu_execution_ns',
-       'swift.renderer.frame.client_acquire_fences',
-       'swift.renderer.frame.gpu_queue_residual_ns',
-       'swift.renderer.frame.client_acquire_ready_after_submit_ns',
-       'swift.renderer.frame.submit_to_render_complete_ns')
-), grouped AS (
-  SELECT upid,
-    max(CASE WHEN name='swift.renderer.pageflip.output_id' THEN value END) AS output,
-    max(CASE WHEN name='swift.renderer.pageflip.frame_serial' THEN value END) AS serial,
-    max(CASE WHEN name='swift.renderer.pageflip.timestamp_ns' THEN value END) AS flip_ns,
-    max(CASE WHEN name='swift.renderer.frame.gpu_execution_ns' THEN value END) AS gpu_ns,
-    max(CASE WHEN name='swift.renderer.frame.client_acquire_fences' THEN value END) AS acquires,
-    max(CASE WHEN name='swift.renderer.frame.gpu_queue_residual_ns' THEN value END) AS residual_ns,
-    max(CASE WHEN name='swift.renderer.frame.client_acquire_ready_after_submit_ns' THEN value END) AS acquire_after_submit_ns,
-    max(CASE WHEN name='swift.renderer.frame.submit_to_render_complete_ns' THEN value END) AS fence_after_submit_ns
-  FROM reports GROUP BY utid,report HAVING count(*)=count(DISTINCT name)
+  SELECT *, count(*) OVER (PARTITION BY upid,output,generation,submission) AS reports
+  FROM nucleus_events WHERE name='renderer.completion'
 )
-SELECT g.*,f.submission,f.generation,f.ready_margin_ns FROM grouped g
-JOIN nucleus_frames f USING (upid,output,serial,flip_ns) WHERE direct=0 AND serial>0;
+SELECT f.upid,f.output,f.generation,f.submission,f.serial,f.flip_ns,f.ready_margin_ns,
+       g.gpu_ns,g.acquires,g.offered_ns,g.accepted_ns,g.render_complete_ns,
+       g.acquire_ns-g.accepted_ns AS acquire_after_submit_ns,
+       g.render_complete_ns-g.accepted_ns AS fence_after_submit_ns,
+       g.render_complete_ns-g.offered_ns AS fence_after_offer_ns,
+       max(0,g.render_complete_ns-g.offered_ns-g.gpu_ns) AS outside_gpu_min_ns
+FROM reports g JOIN nucleus_frames f USING(upid,output,generation,submission,serial)
+WHERE g.reports=1 AND f.direct=0 AND f.serial>0;
 
 -- A client upload may retire after a later frame begins. The tracing
 -- callback reports the sequence of the first image in the submission.
@@ -580,12 +573,14 @@ SELECT f.upid,f.output,f.generation,f.submission,f.target,f.ready_margin_ns,
             WHEN f.flip_ns IS NULL OR f.target IS NULL THEN 'unresolved'
             WHEN f.latch>f.target THEN 'latch'
             WHEN f.scene>f.target THEN 'scene'
+            WHEN g.render_complete_ns>f.target AND g.render_complete_ns<=g.accepted_ns
+                 THEN 'render fence'
             WHEN f.submit>f.target THEN 'submit'
             WHEN f.direct=1 THEN 'direct'
             WHEN g.fence_after_submit_ns IS NULL OR f.ready_ns IS NULL THEN 'unresolved'
             WHEN f.ready_ns>f.target THEN 'render fence'
             ELSE 'ready by target' END AS boundary,
-       g.acquire_after_submit_ns,g.gpu_ns,g.residual_ns
+       g.acquire_after_submit_ns,g.gpu_ns,g.outside_gpu_min_ns
 FROM nucleus_frames f LEFT JOIN nucleus_gpu g USING(upid,output,generation,submission);
 
 -- A duration must exceed the whole scene budget to establish an overrun
@@ -606,13 +601,12 @@ SELECT CASE
     WHEN $acquires=0 AND $acquire IS NULL AND $gpu>$budget AND $gpu<=$ready THEN 'GPU execution'
     ELSE 'unresolved' END;
 
--- The desktop submit marker follows atomic acceptance. Recover acceptance
--- from ready=max(acceptance,render fence) and the signed fence interval.
+-- Atomic acceptance can follow a render fence by an arbitrary interval.
 CREATE PERFETTO VIEW nucleus_render_controls AS
 WITH samples AS (
   SELECT f.upid,f.output,f.generation,f.submission,f.serial,d.boundary,
          f.target-f.scene AS budget_ns,
-         f.ready_ns-max(0,g.fence_after_submit_ns)-f.scene AS accepted_ns,
+         g.accepted_ns-f.scene AS accepted_ns,
          f.ready_ns-f.scene AS ready_ns,
          s.paint_hit_ns+s.paint_miss_ns+s.shadow_hit_ns+s.shadow_miss_ns AS producer_ns,
          g.acquires,g.acquire_after_submit_ns,g.gpu_ns,s.damage_pixels,s.conversion,f.pipelines

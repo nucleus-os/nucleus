@@ -327,7 +327,7 @@ internal import VulkanC
             clientAcquireCount: sync.clientAcquires.count,
             latestClientAcquireNs: sync.clientAcquires.compactMap { $0.signalTimestampNs() }.max(),
             gpuElapsedNs: gpuElapsedNs)
-        accepted.telemetry?.traceFlip(flip, offeredNs: accepted.offeredNs, cost: cost)
+        accepted.telemetry?.traceCompletion(flip, offeredNs: accepted.offeredNs, cost: cost)
         return cost
     }
 

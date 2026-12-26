@@ -70,64 +70,32 @@ extension RenderFrameTelemetry {
         Trace.plot("swift.renderer.client_upload.staged_bytes", uploads.stagedBytes)
     }
 
-    /// Plot how the frame, offered to its display at `offeredNs`, reached the
-    /// screen. A flip without a usable time plots nothing.
-    func traceFlip(_ flip: ScanoutFlip, offeredNs: UInt64, cost: CompositionCost) {
-        guard Trace.enabled, flip.time.isVblank else { return }
+    /// Graphite finishes independently of image timing. A receipt identifies
+    /// the submission, even when only a later observation can date the image.
+    func traceCompletion(_ flip: ScanoutFlip, offeredNs: UInt64, cost: CompositionCost) {
+        guard Trace.enabled else { return }
+        let zone = Trace.beginZone("renderer.completion")
+        defer { zone.end() }
+        Trace.plot("frame.output", outputID)
+        Trace.plot("frame.generation", flip.outputGeneration)
+        Trace.plot("frame.submission", flip.submissionID)
+        Trace.plot("frame.serial", frameSerial)
+        Trace.plot("frame.offered_ns", offeredNs)
+        Trace.plot("frame.accepted_ns", flip.acceptedNs)
+        Trace.plot("frame.acquire_count", UInt64(cost.clientAcquireCount))
+        if let acquire = cost.latestClientAcquireNs { Trace.plot("frame.acquire_ns", acquire) }
+        if let gpu = cost.gpuElapsedNs { Trace.plot("frame.gpu_elapsed_ns", gpu) }
+        if let signal = flip.renderCompleteNs { Trace.plot("frame.render_complete_ns", signal) }
+
+        guard flip.time.isVblank else { return }
         let flippedNs = flip.time.timestampNs
-        let acceptedNs = flip.acceptedNs
-        Trace.plot("swift.renderer.pageflip.output_id", outputID)
-        Trace.plot("swift.renderer.pageflip.frame_serial", frameSerial)
-        // Join the reported display time to presentation feedback. The trace
-        // event itself is stamped later, when the display's events drain.
-        Trace.plot("swift.renderer.pageflip.timestamp_ns", flippedNs)
         Trace.plot(
-            "swift.renderer.frame.submit_to_pageflip_ns", elapsed(from: acceptedNs, to: flippedNs))
-        Trace.plot(
-            "swift.renderer.frame.client_acquire_fences", UInt64(cost.clientAcquireCount))
-        Trace.plot(
-            "swift.renderer.frame.client_acquire_timestamp_available",
-            UInt64(cost.latestClientAcquireNs == nil ? 0 : 1))
-        Trace.plot(
-            "swift.renderer.frame.render_fence_timestamp_available",
-            UInt64(flip.renderCompleteNs == nil ? 0 : 1))
-        Trace.plot(
-            "swift.renderer.frame.gpu_timestamp_available",
-            UInt64(cost.gpuElapsedNs == nil ? 0 : 1))
-        if let gpuElapsedNs = cost.gpuElapsedNs {
-            Trace.plot("swift.renderer.frame.gpu_execution_ns", gpuElapsedNs)
-        }
-        if let clientAcquireNs = cost.latestClientAcquireNs {
-            Trace.plot(
-                "swift.renderer.frame.client_acquire_ready_after_submit_ns",
-                signedElapsed(from: acceptedNs, to: clientAcquireNs))
-            if let renderCompleteNs = flip.renderCompleteNs {
-                Trace.plot(
-                    "swift.renderer.frame.client_acquire_to_render_complete_ns",
-                    signedElapsed(from: clientAcquireNs, to: renderCompleteNs))
-            }
-        }
-        if let renderCompleteNs = flip.renderCompleteNs {
-            Trace.plot(
-                "swift.renderer.frame.submit_to_render_complete_ns",
-                signedElapsed(from: acceptedNs, to: renderCompleteNs))
-            if let gpuElapsedNs = cost.gpuElapsedNs {
-                Trace.plot(
-                    "swift.renderer.frame.gpu_queue_residual_ns",
-                    residual(
-                        of: elapsed(from: acceptedNs, to: renderCompleteNs),
-                        phases: [gpuElapsedNs]))
-                // The render fence's signal time ends the composition's GPU
-                // work, which ran for its measured elapsed time.
-                if renderCompleteNs >= gpuElapsedNs {
-                    Trace.interval(
-                        track: "GPU", "composite output \(outputID)",
-                        start: renderCompleteNs - gpuElapsedNs, end: renderCompleteNs)
-                }
-            }
+            "swift.renderer.frame.submit_to_pageflip_ns",
+            elapsed(from: flip.acceptedNs, to: flippedNs))
+        if let signal = flip.renderCompleteNs {
             Trace.plot(
                 "swift.renderer.frame.render_complete_to_pageflip_ns",
-                signedElapsed(from: renderCompleteNs, to: flippedNs))
+                signedElapsed(from: signal, to: flippedNs))
         }
         for commitToRenderNs in clientCommitToRenderNs {
             Trace.plot(
