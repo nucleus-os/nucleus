@@ -3,7 +3,7 @@
 Status: active. Research Candidates 1–21 established the baseline.
 Phase 1 is active. Implementation Candidate 1 matched all 12 programmed
 deadlines to the expected refresh. One stale reference invalidated the
-full sweep.
+full sweep. Implementation Candidate 2 awaits physical qualification.
 
 ## Invariant
 
@@ -25,7 +25,8 @@ own procedures and measurements. The driver fork owns the
 
 Research Candidate 21 is the signed comparison pair from driver revision
 `1fa990c`, package `620.85.02.nucleus21`. Implementation Candidate 1
-uses `620.85.02.nucleus22` at driver revision `a9cdebb`. Continue increasing the
+uses `620.85.02.nucleus22` at driver revision `a9cdebb`. Implementation
+Candidate 2 uses `620.85.02.nucleus23` at `d1dba0b`. Continue increasing the
 package suffix independently of the human label. Record both module
 build IDs, driver revision, package, kernel, firmware, userspace and
 compositor revision with each physical result. Phase numbers describe
@@ -40,11 +41,11 @@ refresh boundary and finish with another untimed reference. Vary acquire
 fence readiness independently. Record the GPU threshold, readiness,
 programmed window, actual layer start, checksum and first active scan.
 
-Bind the reference to the confirmed start of the specific control
-image. The first raster after a timer query can precede that image.
-Reject missing evidence without retargeting. Repeat the sweep and
-measure the cost of querying the timer under contention before using
-that query in a presentation path.
+Candidate 2 binds the reference to the accepted control's hardware
+start. It uses the calibrated clock to classify expiry without a
+synchronous RM query. Repeat the sweep, require independent image
+confirmation and measure decision cost under contention. Reject
+missing evidence without retargeting. Keep uncertain cases separate.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty
 around the boundary. Require no early image, no use before readiness,
