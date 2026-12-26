@@ -2517,6 +2517,37 @@ handling, atomic check, plane preparation and the actual cursor channel
 update before assigning a cause. Checksum order alone cannot establish
 a cursor latch timestamp or optical time.
 
+##### Cursor stores and primary thresholds
+
+Candidate twenty-one adds separate experiments. Neither changes the
+production scheduling policy. Physical results remain open.
+
+1. Repeat the [continuous cursor check](#continuous-cursor-checksums)
+   with probe 1. Inspect `nucleus_cursor_writes` from the
+   [notifier inspector](../../tools/notifier-inspector.sql). Require one
+   matching atomic call on the display thread inside each commit and
+   receipt bracket. Separate atomic check, plane preparation, cursor
+   FIFO and CPU store intervals from post-ioctl delay. Compare outliers
+   with scheduling and interrupts. The store can precede consumption.
+2. On the same fixed mode, arm probe 7 separately and filter the traced
+   seat lane to `armedDisplayObservation`. This experiment supplies a
+   12 ms GPU threshold to one eligible primary flip. Keep other clients
+   static and the GPU unloaded by the fixture. Require the baseline and
+   seven isolated transitions in order, each corroborated by a held
+   reference. Check the [live prefix](#live-checksum-bounds) and align
+   entries independently with untimed changes. The timed flip can skip
+   a refresh. Never require its start on the immediate successor.
+3. In [nucleus_timed_windows](../../tools/notifier-crc.sql), require
+   one applied window per changed primary, one phase 34 on the first,
+   a nonzero RM GPU timer and the requested timer exactly 12,000,000 ns
+   later. Verify phase 35 programs that value with bit 8 set and clears
+   both on every successor. Require a confirmed start no earlier than
+   the threshold and compare the raster to the independently aligned
+   checksum. Report the RM query duration separately. A missing
+   adjustment or a later marker receiving the gate invalidates the run.
+   This tests GPU eligibility only. Exact refresh targeting, cancellation,
+   clock conversion and mixed layers require separate qualification.
+
 ##### Commit identity across turnover
 
 On December 26 2026 at 01:31 and 01:34 UTC candidate eighteen passed
