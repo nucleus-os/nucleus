@@ -261,6 +261,42 @@ SELECT *,CASE
   ELSE 'check cadence' END AS comparison
 FROM measured;
 
+-- Offline sensitivity check only. A later successful rate fit must
+-- span exactly the active anchor and the next calibration, with no
+-- intervening resets. Apply the driver's conditional rate envelope
+-- backward from that sample. Never replace the live bounds.
+CREATE PERFETTO VIEW nucleus_submission_refit AS
+WITH anchors AS (
+  SELECT *, (min((cal_after_ns-cal_before_ns)/3,
+                 2*(cal_cpu_raw_ns-cal_before_ns)+1,
+                 2*(cal_after_ns-cal_cpu_raw_ns))+1)/2 AS radius
+  FROM nucleus_display_raw WHERE phase IN (11,13)
+), pairs AS (
+  SELECT s.gpu,s.experiment,s.step,s.comparison,s.put_before,s.put_after,
+         s.min_lead_ns,s.max_lead_ns,a.to_active_ns,
+         b.cal_gpu_ns-a.raster_timer AS delta,b.cal_cpu_raw_ns AS cpu,
+         b.gpu_span_ns AS dg,b.cpu_span_ns AS dc,
+         a.radius AS old_radius,b.radius AS new_radius
+  FROM nucleus_submission_sweep s
+  JOIN nucleus_raster_ticks t ON t.gpu=s.gpu AND t.head=s.head AND t.tick_sequence=s.target_seq
+  JOIN anchors a ON a.id=t.id
+  JOIN anchors b ON b.gpu=a.gpu AND b.phase=13 AND b.cal_reason=12 AND b.id>a.id
+    AND b.cal_gpu_ns-a.cal_gpu_ns=b.gpu_span_ns
+    AND b.cal_cpu_raw_ns-a.cal_cpu_raw_ns=b.cpu_span_ns
+  WHERE s.comparison IN ('hit','miss') AND t.repetitions=1
+    AND NOT EXISTS (SELECT 1 FROM nucleus_display_raw x
+      WHERE x.gpu=a.gpu AND x.phase=13 AND x.id>a.id AND x.id<b.id)
+), projected AS (
+  SELECT *,cpu-delta+delta*(dg-dc)/dg+to_active_ns AS active,
+         new_radius+delta*(old_radius+new_radius)/dg+delta/200000+3 AS error_ns
+  FROM pairs WHERE delta BETWEEN 0 AND dg AND dg BETWEEN 2000000000 AND 30000000000
+    AND abs(dg-dc)<=dc/2000+old_radius+new_radius
+    AND old_radius BETWEEN 0 AND 50000 AND new_radius BETWEEN 0 AND 50000
+)
+SELECT *,active-put_after-error_ns AS refit_min_ns,
+       active-put_before+error_ns AS refit_max_ns
+FROM projected;
+
 -- Compare the compositor's selected target with the probe's first
 -- candidate active line. The wait returns before event processing and
 -- may precede the arm itself. Distinguish its return from the final
