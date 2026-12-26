@@ -23,7 +23,8 @@ FROM slice s JOIN thread_track tt ON tt.id = s.track_id
 JOIN thread th ON th.utid = tt.utid
 WHERE s.dur >= 0
   AND (s.name GLOB 'desktop.*' OR s.name GLOB 'renderer.*' OR s.name GLOB 'display.*'
-       OR s.name IN ('runtime.input_read','runtime.render_answers','runtime.completion_drain'));
+       OR s.name IN ('runtime.input_read','runtime.render_answers','runtime.completion_drain',
+                     'runtime.ioring_wait','runtime.render_turn'));
 
 CREATE PERFETTO TABLE nucleus_events AS
 WITH stream AS (
@@ -80,6 +81,8 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.ready' THEN m.value END) AS ready,
        max(CASE WHEN m.name='frame.present' THEN m.value END) AS present,
        max(CASE WHEN m.name='frame.armed_ns' THEN m.value END) AS armed_ns,
+       max(CASE WHEN m.name='frame.earliest_ns' THEN m.value END) AS earliest_ns,
+       max(CASE WHEN m.name='frame.previous_cutoff_ns' THEN m.value END) AS previous_cutoff_ns,
        max(CASE WHEN m.name='frame.phase_ns' THEN m.value END) AS phase_ns,
        max(CASE WHEN m.name='frame.receipt_only' THEN m.value END) AS receipt_marker,
        max(CASE WHEN m.name='frame.feedback_ns' THEN m.value END) AS feedback,

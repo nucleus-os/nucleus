@@ -423,6 +423,10 @@ extension Desktop: OutputPresentationSink {
             if let timing = display?.clock.composing, timing.request == reply.request {
                 Trace.plot("frame.target", timing.targetNs)
                 Trace.plot("frame.armed_ns", timing.armedNs)
+                Trace.plot("frame.earliest_ns", timing.earliestNs)
+                if let cutoff = timing.previousCutoffNs {
+                    Trace.plot("frame.previous_cutoff_ns", cutoff)
+                }
                 if let phase = timing.phaseNs { Trace.plot("frame.phase_ns", phase) }
                 Trace.plot("frame.scheduled", timing.scheduledNs)
                 Trace.plot("frame.latch", timing.latchNs)

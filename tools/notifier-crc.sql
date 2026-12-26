@@ -18,7 +18,7 @@ SELECT w.gpu,w.experiment,p.utid,p.attempt,p.disposition,p.copies AS windows,
        q.apply_id AS request_id,a.apply_id AS image_id,
        q.projected_raw_ns-q.cal_after_ns AS deadline_lead_ns,
        q.clock_error_ns AS deadline_error_ns,q.clock_state AS deadline_state,
-       (p.value_a >> 8) & 1 AS enabled,a.submission,a.outcome,
+       (p.value_a >> 8) & 1 AS enabled,a.upid,a.output,a.generation,a.submission,a.outcome,
        CASE WHEN p.layer_timer>0 THEN a.start_timer-p.layer_timer END AS start_minus_threshold_ns,
        a.start_raster,a.start_timer,a.head,p.mono_ns AS window_ns,
        q.sample_index AS step,q.result AS decision,q.raster_timer AS reference_raster
@@ -152,6 +152,7 @@ WITH ordered AS (
            THEN c.read_sequence-1-c.first_entry END AS control_origin
   FROM ordered o LEFT JOIN nucleus_crc_transitions c
     ON c.gpu=o.gpu AND c.experiment=o.experiment AND c.submission=o.submission
+      AND c.upid=o.upid AND c.output=o.output AND c.generation=o.generation
   LEFT JOIN ticks a ON a.gpu=o.gpu AND a.head=o.head AND a.raster_timer=o.start_raster
   LEFT JOIN ticks p ON p.gpu=o.gpu AND p.head=o.head AND p.raster_timer=o.reference_raster
   LEFT JOIN ticks b ON b.gpu=p.gpu AND b.head=p.head AND b.tick_sequence=p.tick_sequence+1
@@ -192,6 +193,43 @@ SELECT *,CASE
   WHEN decision=3 THEN 'uncertain'
   ELSE 'programmed' END AS comparison
 FROM bounds;
+
+-- Compare the compositor's selected target with the probe's first
+-- candidate active line. The wait returns before event processing and
+-- may precede the arm itself. Distinguish its return from the final
+-- kernel sleep ending inside the wait. A wait may never block.
+CREATE PERFETTO VIEW nucleus_threshold_schedule AS
+WITH turns AS (
+  SELECT upid,utid,name,to_monotonic(ts) AS start_ns,to_monotonic(ts+dur) AS end_ns,
+         lag(name) OVER seq AS previous,
+         lag(ts) OVER seq AS wait_ts,lag(ts+dur) OVER seq AS return_ts,
+         lag(to_monotonic(ts)) OVER seq AS wait_start,
+         lag(to_monotonic(ts+dur)) OVER seq AS wait_end
+  FROM nucleus_spans WHERE name IN ('runtime.ioring_wait','runtime.render_turn')
+  WINDOW seq AS (PARTITION BY utid ORDER BY ts,id)
+), accepted AS (
+  SELECT f.*,s.utid FROM nucleus_frames f JOIN nucleus_spans s USING (upid,id)
+)
+SELECT w.gpu,w.experiment,w.step,w.comparison,w.submission,f.frame_request,
+       f.armed_ns,f.earliest_ns,f.previous_cutoff_ns,f.target,f.scheduled,f.latch,
+       f.earliest_ns-f.previous_cutoff_ns AS past_cutoff_ns,
+       f.target-(w.signal_ns+w.fence_lead_ns) AS target_delta_ns,
+       f.scheduled-f.armed_ns AS planned_wait_ns,
+       f.latch-f.scheduled AS latch_delay_ns,
+       t.wait_start,t.wait_end,
+       (SELECT to_monotonic(max(s.ts+s.dur)) FROM thread_state s
+        WHERE s.utid=t.utid AND s.state IN ('S','D') AND s.dur>0
+          AND s.ts>=t.wait_ts AND s.ts+s.dur<=t.return_ts) AS last_wake_ns,
+       CASE WHEN t.wait_start<=f.scheduled AND t.wait_end>=f.scheduled
+            THEN t.wait_end-f.scheduled END AS wait_overrun_ns,
+       f.latch-t.wait_end AS return_to_latch_ns,
+       w.offer_ns-f.latch AS latch_to_offer_ns,
+       f.target-w.signal_ns AS ready_margin_ns
+FROM nucleus_threshold_sweep w
+LEFT JOIN accepted f USING (upid,output,generation,submission)
+LEFT JOIN turns t ON t.utid=f.utid AND t.name='runtime.render_turn'
+  AND t.previous='runtime.ioring_wait' AND f.latch BETWEEN t.start_ns AND t.end_ns
+WHERE w.step%2=1;
 
 -- Only use after checking cadence, entry continuity and the image log.
 -- Derive the index alignment from bounded transitions on both sides.
