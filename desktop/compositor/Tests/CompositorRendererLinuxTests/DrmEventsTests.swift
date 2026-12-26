@@ -5,9 +5,7 @@ import Testing
 @testable import CompositorRendererLinux
 @testable import Renderer
 
-// The token → user_data → trampoline → handler round-trip and the
-// timestamp/field delivery are hardware-independent. The fixture's best-effort
-// real-DRM readability probe + drain (which asserted nothing) is dropped.
+// Pipe the kernel ABI records through the same libdrm drain as live events.
 @Suite struct DrmEventsTests {
     @Test func sequenceDispatchKeepsTheFullCookieAndTimestamp() throws {
         var ends = [Int32](repeating: -1, count: 2)
@@ -98,31 +96,42 @@ import Testing
         #expect(unsupported.pending == nil)
     }
 
-    @Test func pageFlipTrampoline() {
-        // Token → user_data → trampoline → handler round-trip. Drives the exact
-        // @convention(c) trampoline libdrm would call, with a synthetic
-        // completion, and asserts the decoded event matches. Ownership is a
-        // borrowed handoff: the owning scope keeps the token alive.
-        var received: [DrmPageFlipEvent] = []
-        let token = DrmPageFlipToken { received.append($0) }
-        let firstUserData = unsafe token.commitUserData()
-        unsafe drmPageFlipTrampoline(firstUserData, 123_456_789, 42, 7)
-        #expect(received.count == 1, "trampoline-dispatches-once")
-        #expect(
-            received.first == DrmPageFlipEvent(timestampNs: 123_456_789, sequence: 42, crtcId: 7),
-            "trampoline-delivers-fields")
-
-        // A second armed flip reuses the stable token pointer.
-        let secondUserData = unsafe token.commitUserData()
-        unsafe drmPageFlipTrampoline(secondUserData, 999, 43, 7)
-        #expect(received.count == 2 && received[1].sequence == 43, "trampoline-reused")
-
-        // A nil user_data (commit staged without a token) is ignored, not a crash.
-        drmPageFlipTrampoline(nil, 1, 1, 1)
-        #expect(received.count == 2, "trampoline-nil-userdata-ignored")
-
-        let stableUserData = unsafe firstUserData == secondUserData
-        #expect(stableUserData, "stable-borrowed-userdata")
-        withExtendedLifetime(token) {}
+    @Test func flipDispatchKeepsTheFullCommitID() throws {
+        var ends = [Int32](repeating: -1, count: 2)
+        try #require(unsafe pipe(&ends) == 0)
+        defer {
+            _ = close(ends[0])
+            _ = close(ends[1])
+        }
+        var event = drm_event_vblank()
+        let size = MemoryLayout<drm_event_vblank>.size
+        event.base.type = UInt32(DRM_EVENT_FLIP_COMPLETE)
+        event.base.length = UInt32(size)
+        event.user_data = 0x1_0000_0002
+        event.sequence = 97
+        event.crtc_id = 200
+        event.tv_sec = 12
+        event.tv_usec = 345
+        let sent = unsafe write(ends[1], &event, size)
+        try #require(sent == size)
+        var received = drm_event_vblank()
+        // Only this synchronous drain borrows the stack record.
+        let rc = unsafe nucleus_drm_handle_event(
+            ends[0],
+            { owner, cookie, time, sequence, crtc in
+                guard let owner = unsafe owner else { return }
+                let value = unsafe owner.assumingMemoryBound(to: drm_event_vblank.self)
+                unsafe value.pointee.user_data = cookie
+                unsafe value.pointee.sequence = sequence
+                unsafe value.pointee.crtc_id = crtc
+                unsafe value.pointee.tv_sec = UInt32(time / 1_000_000_000)
+                unsafe value.pointee.tv_usec = UInt32(time % 1_000_000_000 / 1_000)
+            }, &received, nil)
+        #expect(rc == 0)
+        #expect(received.user_data == event.user_data)
+        #expect(received.sequence == event.sequence)
+        #expect(received.crtc_id == event.crtc_id)
+        #expect(received.tv_sec == event.tv_sec)
+        #expect(received.tv_usec == event.tv_usec)
     }
 }

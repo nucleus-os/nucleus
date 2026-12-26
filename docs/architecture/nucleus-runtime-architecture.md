@@ -745,6 +745,14 @@ its thread, the desktop hears the one it was made with.
   sleeps until new work, an event of the DRM device or the fence of a
   capture its controller writes. Only a modeset blocks it.
 
+The display thread assigns each atomic attempt requesting a flip event
+a nonzero 64-bit cookie. Frames and cursor updates share one sequence
+across output replacements on the device. A rejected attempt consumes
+its cookie. An accepted frame uses that cookie as its submission ID.
+Only the pending cookie and a matching CRTC when supplied can rotate
+the buffers. A timestamp plays no part in this match. The event drain
+borrows the device synchronously. No Swift object travels through KMS.
+
 The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
 is the desktop's side of both. It asks an output's display for one commit
 at a time and hears what became of each, so it answers the desktop's

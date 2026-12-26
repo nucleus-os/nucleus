@@ -147,11 +147,8 @@ private final class CoveredBuffer {
     private(set) var bindings: [UInt64: DisplayBinding] = [:]
     /// Bindings that show nothing yet, by generation.
     private var prepared: [UInt64: DisplayBinding] = [:]
-    private var nextSubmissionID: UInt64 = 1
+    private let commitIDs = DrmCommitIDs()
     private var nextRefreshCookie: UInt64 = 1
-    /// A commit borrows its flip token, so a late callback for a replaced
-    /// binding must still find it. These go with the device.
-    private var retiredFlipTokens: [DrmPageFlipToken] = []
 
     /// The session is paused or ends: nothing is shown until `resume`.
     private(set) var isSuspended = false
@@ -205,9 +202,7 @@ private final class CoveredBuffer {
                 vrrCapable: request.vrrCapable,
                 adaptiveSync: attachment.adaptiveSync,
                 hdr: attachment.color.hdr,
-                onPageFlip: { [weak self] event in
-                    self?.noteFlip(outputID, generation, event)
-                }
+                commitIDs: commitIDs
             )
         else {
             _ = drmModeDestroyPropertyBlob(fd, modeBlobID)
@@ -297,7 +292,7 @@ private final class CoveredBuffer {
         // through it, and by the renderer through the GPU's completion, even
         // where the kernel rejects the change.
         guard let request = modeset(change),
-            unsafe request.commit(fd: fd, flags: drmModeAtomicAllowModeset) == 0
+            request.commit(fd: fd, flags: drmModeAtomicAllowModeset) == 0
         else { return .failed }
         for binding in retiring {
             precondition(binding.drm.beginRetirement())
@@ -424,7 +419,6 @@ private final class CoveredBuffer {
     /// Let go of a binding whose output is disabled.
     private func remove(_ binding: DisplayBinding) {
         refuseWaiting(binding, "binding")
-        retiredFlipTokens.append(binding.drm.flipToken)
         bindings[binding.outputID] = nil
     }
 
@@ -452,7 +446,7 @@ private final class CoveredBuffer {
                 diagnosticLines = builder.diagnosticLines()
                 return .rejected(errno: commitErrno)
             }
-            let rc = unsafe builder.commit(
+            let rc = builder.commit(
                 fd: fd,
                 flags: drmModeAtomicAllowModeset)
             diagnosticLines = builder.diagnosticLines()
@@ -559,6 +553,7 @@ private final class CoveredBuffer {
             if waiting.offeredNs != 0 { Trace.plot("frame.offered_ns", waiting.offeredNs) }
             Trace.plot("frame.request_id", offer.requestID)
             Trace.plot("frame.output", offer.outputID)
+            Trace.plot("frame.generation", offer.generation)
             switch answer {
             case .accepted(let accepted): Trace.plot("frame.submission", accepted.submissionID)
             case .refused(let refusal): Trace.plot("frame.refusal.\(refusal.reason)", UInt64(1))
@@ -655,11 +650,13 @@ private final class CoveredBuffer {
             binding.refreshEstimateNs = nil
             binding.refreshDemand = !binding.drm.vrr.enabled
         }
+        guard let submissionID = binding.drm.pendingCookie else {
+            preconditionFailure("accepted scanout has no commit identity")
+        }
         let accepted = AcceptedScanout(
-            submissionID: nextSubmissionID, acceptedNs: rendererMonotonicNowNs(),
+            submissionID: submissionID, acceptedNs: rendererMonotonicNowNs(),
             showsCursorOnPlane: cursor.reservation != nil,
             drivesVariableRefresh: binding.drm.vrr.isOffered)
-        nextSubmissionID += 1
         binding.cursor.committed(cursorPlan)
         binding.cursorColor = offer.planeColor?.cursor
         binding.pending = .init(
@@ -779,14 +776,15 @@ private final class CoveredBuffer {
 
     // MARK: - Flips
 
-    /// Complete only the commit carried by this exact binding and kernel
-    /// page-flip token. Stale generations cannot rotate or notify a
-    /// replacement binding.
-    private func noteFlip(_ outputID: UInt64, _ generation: UInt64, _ event: DrmPageFlipEvent) {
-        guard let binding = binding(outputID, generation) else { return }
-        guard event.crtcId == 0 || event.crtcId == binding.drm.crtcId else { return }
+    /// Match on this descriptor before touching buffer ownership or timing.
+    /// Cookie allocation outlives every binding, including CRTC reuse.
+    func receivedFlip(cookie: UInt64, event: DrmPageFlipEvent) {
+        guard let binding = bindings.values.first(where: { $0.drm.pendingCookie == cookie })
+        else { return }
+        let outputID = binding.outputID
+        let generation = binding.generation
         let receivedNs = rendererMonotonicNowNs()
-        guard binding.drm.notePageFlipComplete() else {
+        guard binding.drm.notePageFlipComplete(cookie: cookie, crtc: event.crtcId) else {
             rendererDrmLog.warning(
                 "output \(outputID) generation \(generation): ignored duplicate or late page flip")
             return

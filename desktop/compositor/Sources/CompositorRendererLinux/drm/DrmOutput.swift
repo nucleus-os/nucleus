@@ -4,7 +4,7 @@ internal import NucleusGraphics
 // The owner that composes the DRM mechanisms into one per-output unit:
 // the borrowed DRM device fd, the connector/CRTC/plane pipeline ids + mode blob,
 // the discovered atomic property group, VRR/recovery/telemetry policy,
-// presentation-timing + frame queues, gamma + cursor, and the page-flip token. It
+// presentation-timing + frame queues, gamma + cursor, and the pending commit. It
 // owns the atomic commit *assembly* — the property set a scanout/modeset commit
 // submits, built through
 // AtomicRequestBuilder — plus page-flip arming, explicit retirement, and
@@ -155,7 +155,8 @@ final class DrmOutput {
     var active: Bool { lifecycleState.kernelScanoutActive }
     var pageFlipPending: Bool { lifecycleState.hasPendingPageFlip }
 
-    let flipToken: DrmPageFlipToken
+    private let commitIDs: DrmCommitIDs
+    private(set) var pendingCookie: UInt64?
 
     /// The scanout buffers the kernel currently owns: `frontScanout` is latched
     /// and displayed, `pendingScanout` was submitted and awaits its page-flip.
@@ -190,7 +191,7 @@ final class DrmOutput {
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
         hdrMetadataBlobId: UInt32 = 0,
-        onPageFlip: @escaping (DrmPageFlipEvent) -> Void = { _ in }
+        commitIDs: DrmCommitIDs = DrmCommitIDs()
     ) {
         self.device = device
         self.hdrMetadataBlobId = hdrMetadataBlobId
@@ -207,7 +208,7 @@ final class DrmOutput {
         self.colorPipelines = colorPipelines
         self.overlayPlane = overlayPlane
         self.vrr = VrrState(capable: vrrCapable, adaptiveSync: adaptiveSync)
-        self.flipToken = DrmPageFlipToken(onFlip: onPageFlip)
+        self.commitIDs = commitIDs
     }
 
     /// The KMS MODE_ID property blob (`drmModeCreatePropertyBlob`) is owned for this
@@ -239,7 +240,7 @@ final class DrmOutput {
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
         hdr: HDRSignal? = nil,
-        onPageFlip: @escaping (DrmPageFlipEvent) -> Void = { _ in }
+        commitIDs: DrmCommitIDs
     ) -> DrmOutput? {
         let props = AtomicPropsDiscovery.discover(
             fd: device.fileDescriptor, connectorId: connectorId, crtcId: crtcId, planeId: planeId)
@@ -283,7 +284,7 @@ final class DrmOutput {
             vrrCapable: vrrCapable,
             adaptiveSync: adaptiveSync,
             hdrMetadataBlobId: hdrBlob,
-            onPageFlip: onPageFlip)
+            commitIDs: commitIDs)
     }
 
     // MARK: - Commit assembly
@@ -595,18 +596,16 @@ final class DrmOutput {
                 planeColor: planeColor, overlay: overlay), modeset: modeset,
             requiresTest: requiresTest)
         return submit(proposal, retaining: buffer, cursor: cursor?.reservation) {
-            state, flags, testing in
+            state, flags, cookie in
             guard var builder = AtomicRequestBuilder(),
                 addAtomicState(.active(state), into: &builder)
             else { return -EINVAL }
-            if testing {
+            guard let cookie else {
                 if builder.validates(fd: deviceFd, flags: flags) { return 0 }
                 let code = rendererErrno()
                 return -(code == 0 ? EINVAL : code)
             }
-            // The output owns the token until the DRM descriptor closes.
-            return unsafe builder.commit(
-                fd: deviceFd, flags: flags, userData: flipToken.commitUserData())
+            return builder.commit(fd: deviceFd, flags: flags, cookie: cookie)
         }
     }
 
@@ -614,7 +613,7 @@ final class DrmOutput {
     /// rejected VRR combination at fixed refresh, changing nothing else.
     func submit(
         _ proposed: Proposal, retaining buffer: AnyObject, cursor: AnyObject?,
-        issue: (DrmAtomicOutputState.Active, UInt32, Bool) -> Int32
+        issue: (DrmAtomicOutputState.Active, UInt32, UInt64?) -> Int32
     ) -> Int32 {
         var proposal = proposed
         lastAttempt = "pipeline"
@@ -626,20 +625,22 @@ final class DrmOutput {
             var result: Int32 = 0
             if proposal.requiresTest || flags != 0 || attempt > 0 {
                 lastAttempt = "test"
-                result = issue(proposal.request(testing: true), flags, true)
+                result = issue(proposal.request(testing: true), flags, nil)
             }
             if result == 0 {
                 lastAttempt = "commit"
+                let cookie = commitIDs.issue()
                 result = issue(
                     proposal.request(testing: false),
                     commitFlags(
                         requestedVrr: variable, pageFlipEvent: true, modeset: proposal.modeset),
-                    false)
-            }
-            if result == 0 {
-                noteScanoutCommitAccepted(retaining: buffer, cursor: cursor, requestedVrr: variable)
-                if attempt > 0 { vrr.noteFixedFallback() }
-                return 0
+                    cookie)
+                if result == 0 {
+                    noteScanoutCommitAccepted(
+                        cookie: cookie, retaining: buffer, cursor: cursor, requestedVrr: variable)
+                    if attempt > 0 { vrr.noteFixedFallback() }
+                    return 0
+                }
             }
             guard variable, result == -EINVAL || result == -ENOSPC || result == -ERANGE else {
                 return result
@@ -661,14 +662,15 @@ final class DrmOutput {
         guard var builder = AtomicRequestBuilder() else { return -EINVAL }
         addCursorPlaneState(into: &builder, cursor: cursor.state)
         let flags = UInt32(DRM_MODE_PAGE_FLIP_EVENT) | drmModeAtomicNonblock
-        let userData = unsafe flipToken.commitUserData()
-        let rc = unsafe builder.commit(fd: deviceFd, flags: flags, userData: userData)
-        if rc == 0 { noteCursorCommitAccepted(retaining: cursor.reservation) }
+        let cookie = commitIDs.issue()
+        let rc = builder.commit(fd: deviceFd, flags: flags, cookie: cookie)
+        if rc == 0 { noteCursorCommitAccepted(cookie: cookie, retaining: cursor.reservation) }
         return rc
     }
 
-    func noteCursorCommitAccepted(retaining cursor: AnyObject?) {
+    func noteCursorCommitAccepted(cookie: UInt64, retaining cursor: AnyObject?) {
         precondition(lifecycleState == .active)
+        pendingCookie = cookie
         lifecycleState = .pageFlipPending
         pendingCursor = cursor
         pendingCursorOnly = true
@@ -678,11 +680,13 @@ final class DrmOutput {
     /// separate from the syscall so the lifecycle and owner retention can be
     /// exercised without DRM hardware.
     func noteScanoutCommitAccepted(
+        cookie: UInt64,
         retaining buffer: AnyObject,
         cursor: AnyObject? = nil,
         requestedVrr: Bool = false
     ) {
         precondition(lifecycleState.admitsScanoutCommit)
+        pendingCookie = cookie
         lifecycleState = .pageFlipPending
         pendingScanout = buffer
         pendingCursor = cursor
@@ -704,7 +708,10 @@ final class DrmOutput {
     /// now the latched/displayed front; the previous front is no longer scanned
     /// out and is released here, returning it to the render pool.
     @discardableResult
-    func notePageFlipComplete() -> Bool {
+    func notePageFlipComplete(cookie: UInt64, crtc: UInt32) -> Bool {
+        guard cookie != 0, cookie == pendingCookie, crtc == 0 || crtc == crtcId else {
+            return false
+        }
         switch lifecycleState {
         case .pageFlipPending:
             lifecycleState = .active
@@ -713,6 +720,7 @@ final class DrmOutput {
         case .disabled, .active, .drainingReady:
             return false
         }
+        pendingCookie = nil
         frontCursor = pendingCursor
         pendingCursor = nil
         if pendingCursorOnly {

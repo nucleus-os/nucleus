@@ -15,8 +15,8 @@ import VulkanC
     @Test func aRejectedReplacementNeverMakesTheFrontWritable() throws {
         let pool = OutputBufferPool(["A", "B"])
         let output = DrmOutputTests.makeOutput()
-        output.noteScanoutCommitAccepted(retaining: try #require(pool.reserve()))
-        #expect(output.notePageFlipComplete())
+        output.noteScanoutCommitAccepted(cookie: 1, retaining: try #require(pool.reserve()))
+        #expect(output.notePageFlipComplete(cookie: 1, crtc: 0))
         // Cancelling before submission immediately frees B.
         func cancelRecording() throws {
             let recording = try #require(pool.reserve())
@@ -38,11 +38,12 @@ import VulkanC
         func replace() throws {
             let retry = try #require(pool.reserve())
             #expect(retry.buffer == "B")
-            output.noteScanoutCommitAccepted(retaining: retry)
+            output.noteScanoutCommitAccepted(cookie: 2, retaining: retry)
         }
         try replace()
+        #expect(!output.notePageFlipComplete(cookie: 1, crtc: output.crtcId))
         #expect(pool.reserve() == nil)
-        #expect(output.notePageFlipComplete())
+        #expect(output.notePageFlipComplete(cookie: 2, crtc: 0))
         #expect(pool.reserve()?.buffer == "A")
     }
 
@@ -51,8 +52,8 @@ import VulkanC
         final class Observer { weak var image: Image? }
         var pool: OutputBufferPool<Image>? = OutputBufferPool([Image(), Image()])
         let output = DrmOutputTests.makeOutput()
-        output.noteScanoutCommitAccepted(retaining: try #require(pool?.reserve()))
-        #expect(output.notePageFlipComplete())
+        output.noteScanoutCommitAccepted(cookie: 1, retaining: try #require(pool?.reserve()))
+        #expect(output.notePageFlipComplete(cookie: 1, crtc: 0))
         var gpu = pool?.reserve()
         let observer = Observer()
         observer.image = gpu?.buffer
@@ -79,15 +80,16 @@ import VulkanC
             return image
         }
         output.noteScanoutCommitAccepted(
+            cookie: 1,
             retaining: try #require(primary.reserve()),
             cursor: prepare(1))
-        #expect(output.notePageFlipComplete())
-        output.noteCursorCommitAccepted(retaining: prepare(2))
+        #expect(output.notePageFlipComplete(cookie: 1, crtc: 0))
+        output.noteCursorCommitAccepted(cookie: 2, retaining: prepare(2))
         for generation: UInt64 in 3...5 {
             #expect(images.image(of: .init(generation: generation), upload: upload) == nil)
         }
         #expect(writes == [0, 1])
-        #expect(output.notePageFlipComplete())
+        #expect(output.notePageFlipComplete(cookie: 2, crtc: 0))
         #expect(primary.reserve() == nil)
         #expect(images.image(of: .init(generation: 5)) { _ in false } == nil)
         #expect(images.image(of: .init(generation: 5), upload: upload)?.buffer == 0)
@@ -97,11 +99,12 @@ import VulkanC
         // A retry clearing the plane must retain the old cursor through
         // the clearing flip even after the plane drops its prepared image.
         final class ClientBuffer {}
-        output.noteScanoutCommitAccepted(retaining: ClientBuffer())
+        output.noteScanoutCommitAccepted(cookie: 3, retaining: ClientBuffer())
         let spare = try #require(images.image(of: .init(generation: 6), upload: upload))
         withExtendedLifetime(spare) {
             #expect(images.image(of: .init(generation: 7), upload: upload) == nil)
-            #expect(output.notePageFlipComplete())
+            #expect(!output.notePageFlipComplete(cookie: 2, crtc: 0))
+            #expect(output.notePageFlipComplete(cookie: 3, crtc: 0))
             #expect(images.image(of: .init(generation: 7), upload: upload)?.buffer == 1)
         }
     }
