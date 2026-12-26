@@ -170,6 +170,17 @@ func Environment(winedebug string) []string {
 
 var renderNodePattern = regexp.MustCompile(`^/dev/dri/renderD[0-9]+$`)
 
+// RenderNode follows a link to a DRM render node, such as those under
+// /dev/dri/by-path: they name a GPU by its PCI slot, while the kernel can
+// number the nodes differently at each boot. A path that leads nowhere is
+// returned as it is, for the caller to refuse by the name it was given.
+func RenderNode(path string) string {
+	if node, err := filepath.EvalSymlinks(path); err == nil {
+		return node
+	}
+	return path
+}
+
 // GPU shows the sandbox one GPU, by its DRM render node, and confines
 // Vulkan to its driver. Proton's Vulkan reaches the host's driver, so the
 // node must be an NVIDIA GPU's: its device files follow from the driver's

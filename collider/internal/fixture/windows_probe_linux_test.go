@@ -591,7 +591,7 @@ func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime, capt
 	cmd := exec.CommandContext(ctx, "bwrap", winproton.Sandbox(proton, runtime)...)
 	cmd.Args = append(cmd.Args, "--ro-bind", exe, winproton.AppMount+"/probe.exe")
 	if windowsGPUProbe(exe) {
-		gpu, err := winproton.GPU(os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE"))
+		gpu, err := winproton.GPU(winproton.RenderNode(os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE")))
 		if err != nil {
 			t.Fatal(err)
 		}

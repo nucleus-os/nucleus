@@ -9,6 +9,32 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
 
+// A GPU is named by its slot through a link, as udev lays them out, and a
+// path that leads nowhere keeps the name it was given.
+func TestRenderNodeFollowsLinks(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := filepath.Join(root, "renderD129")
+	link := filepath.Join(root, "by-path", "pci-0000:01:00.0-render")
+	missing := filepath.Join(root, "by-path", "pci-0000:09:00.0-render")
+	if err := os.WriteFile(node, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../renderD129", link); err != nil {
+		t.Fatal(err)
+	}
+	for given, want := range map[string]string{node: node, link: node, missing: missing} {
+		if got := RenderNode(given); got != want {
+			t.Errorf("%s led to %s, not %s", given, got, want)
+		}
+	}
+}
+
 // A runner tree changed in any way the digest covers is refused and,
 // without a source to import from, reported as damaged and left in place.
 func TestUseRejectsChangedTree(t *testing.T) {

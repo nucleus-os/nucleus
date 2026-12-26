@@ -7,10 +7,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/winproton"
 )
 
-// testGPUVariable names the DRM render node of the GPU tests use, overriding
-// the one testGPU picks.
+// testGPUVariable names the DRM render node of the GPU tests use, or a link
+// to it, overriding the one testGPU picks.
 const testGPUVariable = "NUCLEUS_TEST_DRM_RENDER_NODE"
 
 // gpu is the GPU a machine's tests render on: its DRM render node and the
@@ -53,8 +55,9 @@ func testGPU(drm, explicit string) (chosen gpu, found bool, err error) {
 		})
 	}
 	if explicit != "" {
+		node := winproton.RenderNode(explicit)
 		for _, c := range candidates {
-			if c.renderNode == explicit {
+			if c.renderNode == node {
 				return c.gpu, true, nil
 			}
 		}

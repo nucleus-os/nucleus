@@ -805,7 +805,8 @@ as lanes. The execution recipe in `internal/testlane` imports the build
 model in `internal/framework`. Compiler and linker recipes never import
 lane execution or session installation. Edits to either preserve build
 keys. The development runtime installs executables, and the libraries of a debug or sanitizer build. Every Linux lane renders on one GPU: the render node
-`NUCLEUS_TEST_DRM_RENDER_NODE` names, or else the GPU that drives the
+`NUCLEUS_TEST_DRM_RENDER_NODE` names, directly or by a link such as those
+under `/dev/dri/by-path`, or else the GPU that drives the
 console, or else the machine's only one. Its lanes run with the Vulkan
 loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
 GPUs, such as one reserved for compute, never take a test's work; a lane

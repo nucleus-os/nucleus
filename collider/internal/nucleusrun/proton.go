@@ -24,7 +24,7 @@ func ProtonSandbox() error {
 
 func displayNode(override string, nodes []string, active func(string) bool) (string, error) {
 	if override != "" {
-		return override, nil
+		return winproton.RenderNode(override), nil
 	}
 	if len(nodes) == 0 {
 		return "", fmt.Errorf("no DRM render nodes found under /dev/dri")

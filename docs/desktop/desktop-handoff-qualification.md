@@ -190,8 +190,9 @@ native codec internals or memory access by another process.
 
 ### Regression checks
 
-On the RTX 4090 host set `NUCLEUS_TEST_DRM_RENDER_NODE=/dev/dri/renderD128`.
-Run the following with Collider. Use each machine's own role for shared
+Set `NUCLEUS_TEST_DRM_RENDER_NODE` to the RTX 4090's link under
+`/dev/dri/by-path`, which names its PCI slot. Render node numbers can
+change at each boot. Run the following with Collider. Use each machine's own role for shared
 rendering changes.
 
 | Check | Result |
