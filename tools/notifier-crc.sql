@@ -14,7 +14,10 @@ WHERE r.evidence='crc' AND b.phase=18 AND e.phase=19;
 CREATE PERFETTO VIEW nucleus_timed_windows AS
 SELECT w.gpu,w.experiment,p.utid,p.attempt,p.disposition,p.copies AS windows,
        q.copies AS requests,q.cal_gpu_ns,q.layer_timer AS requested,
-       q.cal_after_ns-q.cal_before_ns AS query_ns,p.layer_timer AS programmed,
+       q.cal_after_ns-q.cal_before_ns AS decision_ns,p.layer_timer AS programmed,
+       q.apply_id AS request_id,a.apply_id AS image_id,
+       q.projected_raw_ns-q.cal_after_ns AS deadline_lead_ns,
+       q.clock_error_ns AS deadline_error_ns,q.clock_state AS deadline_state,
        (p.value_a >> 8) & 1 AS enabled,a.submission,a.outcome,
        CASE WHEN p.layer_timer>0 THEN a.start_timer-p.layer_timer END AS start_minus_threshold_ns,
        a.start_raster,a.start_timer,a.head,p.mono_ns AS window_ns,
@@ -117,7 +120,7 @@ WHERE r.segment>1;
 
 SELECT * FROM nucleus_crc_transitions ORDER BY gpu,experiment,segment;
 
--- Probe 7 on nucleus22. Keep controls, expired requests and failures.
+-- Probe 7 on nucleus23. Keep controls, expired requests and failures.
 -- Compare PTIMER only to PTIMER. Compare the monotonic render fence to
 -- the independently observed active line, retaining its clock error.
 -- Check the entire CRC log and live cadence before interpreting any row.
@@ -161,24 +164,32 @@ WITH ordered AS (
 )
 SELECT *,CASE
   WHEN total<>37 OR step IS NOT ordinal OR requests IS NOT 1 OR windows<>1
-    OR disposition IS NOT 'applied' OR outcome IS NOT 'confirmed' OR coalesce(cal_gpu_ns,0)<=0
-    OR start_timer IS NULL
+    OR disposition IS NOT 'applied' OR outcome IS NOT 'confirmed'
+    OR coalesce(request_id,0)<=0 OR request_id IS NOT image_id
+    OR cal_gpu_ns IS NOT 0 OR decision_ns IS NULL OR decision_ns<0 OR start_timer IS NULL
     THEN 'incomplete'
   WHEN step%2=0 AND (decision IS NOT 0 OR requested IS NOT 0 OR reference_raster IS NOT 0)
     THEN 'bad control'
   WHEN step%2=1 AND (reference_raster IS NOT control_raster OR raster_slip_ns IS NULL
-    OR requested IS NOT reference_raster+8311973+offset_ns
-    OR decision IS NOT (CASE WHEN requested>cal_gpu_ns THEN 1 ELSE 2 END))
+    OR requested IS NOT reference_raster+8311973+offset_ns)
     THEN 'bad reference'
+  WHEN step%2=1 AND (coalesce(deadline_state,0) NOT IN (6,7)
+    OR coalesce(deadline_error_ns,0) NOT BETWEEN 1 AND 250000
+    OR deadline_lead_ns IS NULL OR deadline_lead_ns>9000000
+    OR decision IS NOT (CASE WHEN deadline_lead_ns>deadline_error_ns THEN 1
+      WHEN deadline_lead_ns < -deadline_error_ns THEN 2 ELSE 3 END))
+    THEN 'bad projection'
   WHEN enabled IS NOT (decision=1) OR programmed IS NOT (CASE WHEN decision=1 THEN requested ELSE 0 END)
     THEN 'programming mismatch'
-  WHEN step%2=1 AND start_timer<requested THEN 'early start'
+  WHEN decision=1 AND start_timer<requested THEN 'early start'
+  WHEN decision=2 AND start_timer<requested THEN 'expiry disagreement'
   WHEN offer_ns IS NULL OR arm_ns IS NULL OR signal_ns IS NULL OR signal_ns>arm_ns THEN 'check fence'
   WHEN first_origin IS NULL OR first_origin<>last_origin OR observed_origin IS NOT first_origin
     OR read_sequence IS NOT observed_origin+first_entry+1
     OR (step%2=1 AND step NOT BETWEEN first_anchor AND last_anchor) THEN 'check alignment'
   WHEN step%2=0 THEN 'control'
   WHEN decision=2 THEN 'expired'
+  WHEN decision=3 THEN 'uncertain'
   ELSE 'programmed' END AS comparison
 FROM bounds;
 

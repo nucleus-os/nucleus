@@ -1080,7 +1080,7 @@ before relying on the gate for scheduling.
 
 ##### Primary threshold sweep
 
-Implementation Candidate 1 (`620.85.02.nucleus22`, driver `a9cdebb`)
+Implementation Candidate 2 (`620.85.02.nucleus23`, driver `d1dba0b`)
 tests whether a primary image can start before its requested GPU time.
 Keep the RTX 4090 at fixed 3840×2160 120 Hz with automatic clocks and
 a static shell. Record both module build IDs and the background load.
@@ -1099,12 +1099,17 @@ Trace `armedDisplayObservation` with probe 7 on the scanout GPU.
    then with three offscreen workers. Steps 33 and 35 delay the client
    by 7 and 11 ms at −500 and +500 µs respectively. Workers stop before
    step 34.
-3. Compare phase 34 with phase 35. Require each future threshold to
-   program the exact timer and enable bit. Count expired requests
-   separately and retain their original deadlines. Require the timer
-   and bit to clear on expired requests and every control. Reject
-   invalid samples. Report query duration and start minus requested
-   time for every attempt. Any early start fails the gate.
+3. Match each phase 34 apply ID to the independently audited primary
+   binding. Require a fresh BEGUN in the control's blanking interval
+   and later corroboration by FINISHED. Compare the projected deadline
+   to the end of the raw CPU decision bracket. Require phase 35 to
+   program the exact GPU timer and enable bit for a future deadline
+   outside clock error. Reject projected leads above 9 ms. Preserve
+   expired and uncertain requests separately with their original
+   deadlines. Both and every control must clear the timer and enable
+   bit. Reject invalid samples. Report decision duration and start
+   minus requested time for every attempt. Reject early gated starts
+   and any expired decision contradicted by the actual start.
 4. Establish one checksum origin from bounded untimed transitions
    bracketing the attempts. Require every observed start to agree with
    its independently aligned image. Report `raster_slip_ns` relative
@@ -1120,7 +1125,15 @@ so contention alone cannot demonstrate driver handling of an unsignaled
 fence. Keep cancellation, cursor progress, mixed layers and variable
 refresh outside this result.
 
-**Implementation Candidate 1, December 26 2026 at 04:33 UTC.** Nucleus
+**Candidate 2 preflight.** Expect modeset build ID
+`ed7c24b2733ca1f2d3fbbc8800fbce2ce8f11435` and DRM build ID
+`0599aa7a4f39009cd5291b6689368714cb078d10` on kernel
+`7.3.0-15-generic`. The two isolated builds matched byte for byte.
+Signing and rollback rehearsal passed. Physical results remain open.
+
+**Implementation Candidate 1, December 26 2026 at 04:33 UTC.** Use the
+[original RM query analysis](https://github.com/nucleus-os/nucleus/blob/6171717a3d54fe66f71a8f825249246336cf9fca/tools/notifier-crc.sql)
+for this capture. Driver `a9cdebb` used `620.85.02.nucleus22`. Nucleus
 `6171717a3` ran on kernel `7.3.0-15-generic` with 620.85.02 userspace
 and GSP. The running modeset and DRM build IDs were
 `5db16e1f8e2a9685a943b67dd95339a0d9d77e17` and
@@ -1150,7 +1163,10 @@ one refresh and step 35 slipped two. Step 17's fence signaled 455 µs
 before first active, already too late for its −500 µs request. All
 37 signals preceded arm, including 25 pending at offer. RM query
 brackets ranged from 5,574 to 3,991,684 ns, longest on loaded control
-20. The bracket includes any descheduling.
+20. The display thread spent 3,982,379 ns in uninterruptible sleep
+inside that bracket. A dispatch worker woke it. The trace does not
+identify the blocking function. Candidate 2 removes this per-flip
+query and keeps the original PTIMER deadline in the hardware window.
 
 All 121 entries matched the initial image and 37 logged changes against
 the nine held readings. All 120 live entries matched the dump on
