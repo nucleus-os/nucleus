@@ -1,7 +1,7 @@
 # NVIDIA display driver implementation
 
 Status: active. Research Candidates 1–21 established the baseline.
-Phase 1 starts with Implementation Candidate 1, the next proposed build.
+Phase 1 is active. Implementation Candidate 1 awaits physical qualification.
 
 ## Invariant
 
@@ -23,7 +23,7 @@ own procedures and measurements. The driver fork owns the
 
 Research Candidate 21 is the signed comparison pair from driver revision
 `1fa990c`, package `620.85.02.nucleus21`. Implementation Candidate 1
-will use `620.85.02.nucleus22` on this base. Continue increasing the
+uses `620.85.02.nucleus22` at driver revision `a9cdebb`. Continue increasing the
 package suffix independently of the human label. Record both module
 build IDs, driver revision, package, kernel, firmware, userspace and
 compositor revision with each physical result. Phase numbers describe
@@ -31,8 +31,8 @@ acceptance criteria. Assign candidate numbers only as builds are proposed.
 
 ## Phase 1 — Bound timed presentation
 
-Implementation Candidate 1 extends the
-[one-shot threshold experiment](../../graphics/native-render-qualification.md#cursor-stores-and-primary-thresholds).
+Implementation Candidate 1 runs the
+[primary threshold sweep](../../graphics/native-render-qualification.md#primary-threshold-sweep).
 Start with an untimed reference, place thresholds on both sides of a
 refresh boundary and finish with another untimed reference. Vary acquire
 fence readiness independently. Record the GPU threshold, readiness,

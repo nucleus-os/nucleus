@@ -17,7 +17,8 @@ SELECT w.gpu,w.experiment,p.utid,p.attempt,p.disposition,p.copies AS windows,
        q.cal_after_ns-q.cal_before_ns AS query_ns,p.layer_timer AS programmed,
        (p.value_a >> 8) & 1 AS enabled,a.submission,a.outcome,
        CASE WHEN p.layer_timer>0 THEN a.start_timer-p.layer_timer END AS start_minus_threshold_ns,
-       a.start_raster
+       a.start_raster,a.start_timer,a.head,p.mono_ns AS window_ns,
+       q.sample_index AS step,q.result AS decision,q.raster_timer AS reference_raster
 FROM nucleus_crc_windows w JOIN nucleus_call_steps p
   ON p.gpu=w.gpu AND p.phase=35 AND p.mono_ns BETWEEN w.armed_ns AND w.stop_ns
 LEFT JOIN nucleus_call_steps q ON q.gpu=p.gpu AND q.utid=p.utid AND q.attempt=p.attempt
@@ -115,6 +116,71 @@ LEFT JOIN ticks s ON s.gpu=p.gpu AND s.head=p.head AND s.raster_timer=p.next_tim
 WHERE r.segment>1;
 
 SELECT * FROM nucleus_crc_transitions ORDER BY gpu,experiment,segment;
+
+-- Probe 7 on nucleus22. Keep controls, expired requests and failures.
+-- Compare PTIMER only to PTIMER. Compare the monotonic render fence to
+-- the independently observed active line, retaining its clock error.
+-- Check the entire CRC log and live cadence before interpreting any row.
+CREATE PERFETTO VIEW nucleus_threshold_sweep AS
+WITH ordered AS (
+  SELECT w.*,row_number() OVER seq - 1 AS ordinal,
+         lag(start_raster) OVER seq AS control_raster,
+         count(*) OVER (PARTITION BY gpu,experiment) AS total,
+         CASE (step / 2) % 8
+           WHEN 0 THEN -500000 WHEN 1 THEN 500000
+           WHEN 2 THEN -100000 WHEN 3 THEN 100000
+           WHEN 4 THEN -20000 WHEN 5 THEN 20000
+           WHEN 6 THEN -2000 WHEN 7 THEN 2000 END AS offset_ns
+  FROM nucleus_timed_windows w
+  WINDOW seq AS (PARTITION BY gpu,experiment ORDER BY window_ns)
+), ticks AS (
+  SELECT t.*,k.clock_error_ns FROM nucleus_raster_ticks t
+  JOIN nucleus_raster_calibration k USING(id)
+  WHERE t.repetitions=1 AND k.diagnosis='tracking'
+), compared AS (
+  SELECT o.*,c.readiness,c.first_entry,c.read_sequence,c.offer_ns,c.signal_ns,c.arm_ns,
+         b.tick_ns-c.signal_ns AS fence_lead_ns,b.clock_error_ns,
+         o.start_raster-b.raster_timer AS raster_slip_ns,
+         a.tick_sequence-c.first_entry AS observed_origin,
+         CASE WHEN o.step%2=0 AND c.errors=0 AND c.arm_margin_ns>0
+           AND c.read_margin_ns>0 AND c.tick_distance=2
+           AND c.first_period_ns BETWEEN 8333200 AND 8333500
+           AND c.second_period_ns BETWEEN 8333200 AND 8333500
+           THEN c.read_sequence-1-c.first_entry END AS control_origin
+  FROM ordered o LEFT JOIN nucleus_crc_transitions c
+    ON c.gpu=o.gpu AND c.experiment=o.experiment AND c.submission=o.submission
+  LEFT JOIN ticks a ON a.gpu=o.gpu AND a.head=o.head AND a.raster_timer=o.start_raster
+  LEFT JOIN ticks p ON p.gpu=o.gpu AND p.head=o.head AND p.raster_timer=o.reference_raster
+  LEFT JOIN ticks b ON b.gpu=p.gpu AND b.head=p.head AND b.tick_sequence=p.tick_sequence+1
+    AND b.raster_timer-p.raster_timer BETWEEN 8333200 AND 8333500
+), bounds AS (
+  SELECT *,min(control_origin) OVER run AS first_origin,max(control_origin) OVER run AS last_origin,
+         min(CASE WHEN control_origin IS NOT NULL THEN step END) OVER run AS first_anchor,
+         max(CASE WHEN control_origin IS NOT NULL THEN step END) OVER run AS last_anchor
+  FROM compared WINDOW run AS (PARTITION BY gpu,experiment)
+)
+SELECT *,CASE
+  WHEN total<>37 OR step IS NOT ordinal OR requests IS NOT 1 OR windows<>1
+    OR disposition IS NOT 'applied' OR outcome IS NOT 'confirmed' OR coalesce(cal_gpu_ns,0)<=0
+    OR start_timer IS NULL
+    THEN 'incomplete'
+  WHEN step%2=0 AND (decision IS NOT 0 OR requested IS NOT 0 OR reference_raster IS NOT 0)
+    THEN 'bad control'
+  WHEN step%2=1 AND (reference_raster IS NOT control_raster OR raster_slip_ns IS NULL
+    OR requested IS NOT reference_raster+8311973+offset_ns
+    OR decision IS NOT (CASE WHEN requested>cal_gpu_ns THEN 1 ELSE 2 END))
+    THEN 'bad reference'
+  WHEN enabled IS NOT (decision=1) OR programmed IS NOT (CASE WHEN decision=1 THEN requested ELSE 0 END)
+    THEN 'programming mismatch'
+  WHEN step%2=1 AND start_timer<requested THEN 'early start'
+  WHEN offer_ns IS NULL OR arm_ns IS NULL OR signal_ns IS NULL OR signal_ns>arm_ns THEN 'check fence'
+  WHEN first_origin IS NULL OR first_origin<>last_origin OR observed_origin IS NOT first_origin
+    OR read_sequence IS NOT observed_origin+first_entry+1
+    OR (step%2=1 AND step NOT BETWEEN first_anchor AND last_anchor) THEN 'check alignment'
+  WHEN step%2=0 THEN 'control'
+  WHEN decision=2 THEN 'expired'
+  ELSE 'programmed' END AS comparison
+FROM bounds;
 
 -- Only use after checking cadence, entry continuity and the image log.
 -- Derive the index alignment from bounded transitions on both sides.

@@ -1001,7 +1001,9 @@ Neither experiment changes production scheduling policy.
    receipt bracket. Separate atomic check, plane preparation, cursor
    FIFO and CPU store intervals from post-ioctl delay. Compare outliers
    with scheduling and interrupts. The store can precede consumption.
-2. On the same fixed mode, arm probe 7 separately and filter the traced
+2. To reproduce the historical single threshold, pair driver `1fa990c`
+   (`620.85.02.nucleus21`) with the [research fixture](https://github.com/nucleus-os/nucleus/blob/14bd1076b946ef1fab89da6e0f8eb516e4547510/integration-tests/session/Tests/SessionIntegrationTests/SeatTests.swift).
+   On the same fixed mode, arm probe 7 separately and filter the traced
    seat lane to `armedDisplayObservation`. This experiment supplies a
    12 ms GPU threshold to one eligible primary flip. Keep other clients
    static and the GPU unloaded by the fixture. Require the baseline and
@@ -1075,6 +1077,48 @@ therefore matched tick 52,237 and the timed layer start. This uses the
 continuous prefix back to the first change with anchors only afterward.
 Repeat with an untimed lead-in and thresholds straddling the boundary
 before relying on the gate for scheduling.
+
+##### Primary threshold sweep
+
+Implementation Candidate 1 (`620.85.02.nucleus22`, driver `a9cdebb`)
+tests whether a primary image can start before its requested GPU time.
+Keep the RTX 4090 at fixed 3840×2160 120 Hz with automatic clocks and
+a static shell. Record both module build IDs and the background load.
+Trace `armedDisplayObservation` with probe 7 on the scanout GPU.
+
+1. Require a complete trace and validate the [live prefix](#live-checksum-bounds)
+   against the stopped dump. Match the baseline and 37 changes in order
+   against the marker log and nine held readings. Reject extra primary
+   updates, skipped steps, ambiguous images or gaps in calibrated ticks.
+2. Inspect [nucleus_threshold_sweep](../../tools/notifier-crc.sql).
+   Require 19 untimed controls alternating with 18 attempts. Check that
+   each odd step uses the preceding control's actual raster plus
+   8,311,973 ns and its offset. This centers the experiment on the
+   measured layer start 21,360 ns before the next raster. Sweep −500,
+   +500, −100, +100, −20, +20, −2 and +2 µs first without fixture load,
+   then with three offscreen workers. Steps 33 and 35 delay the client
+   by 7 and 11 ms at −500 and +500 µs respectively. Workers stop before
+   step 34.
+3. Compare phase 34 with phase 35. Require each future threshold to
+   program the exact timer and enable bit. Count expired requests
+   separately and retain their original deadlines. Require the timer
+   and bit to clear on expired requests and every control. Reject
+   invalid samples. Report query duration and start minus requested
+   time for every attempt. Any early start fails the gate.
+4. Establish one checksum origin from bounded untimed transitions
+   bracketing the attempts. Require every observed start to agree with
+   its independently aligned image. Report `raster_slip_ns` relative
+   to the control's next raster. A positive offset can legitimately
+   defer the image a refresh. Account for additional slips using offer,
+   render signal and arm times. Compare `fence_lead_ns` with the
+   projected first active line's clock error. It measures lead to that
+   line, while the threshold comparison stays in GPU time.
+
+Count readiness cases from measured fences. Leave cases within clock
+uncertainty unresolved. Nucleus waits for rendering before submission,
+so contention alone cannot demonstrate driver handling of an unsignaled
+fence. Keep cancellation, cursor progress, mixed layers and variable
+refresh outside this result.
 
 ##### Vblank clock replay
 

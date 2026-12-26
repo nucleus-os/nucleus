@@ -364,7 +364,8 @@ needs separate observations even when an atomic request includes both.
 The [bounded primary experiment](../../graphics/native-render-qualification.md#cursor-stores-and-primary-thresholds)
 matched the first eligible refresh on one fixed-mode flip. All six
 successors cleared the timer. Require untimed references on both sides
-of each threshold sweep and independent readiness evidence before
+of each [threshold sweep](../../graphics/native-render-qualification.md#primary-threshold-sweep)
+and independent readiness evidence before
 introducing a compositor target API.
 
 Compare a desktop-held update with hardware enforcement of the same

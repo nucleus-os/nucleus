@@ -194,13 +194,16 @@ extension SessionTests {
                     let sequence = [1, 2, 0, 2, 1, 2, 0]
                     var loads: [GPULoad] = []
                     defer { for load in loads { load.stop() } }
-                    // Only the first eligible primary flip has a PTIMER
-                    // threshold. Isolate its untimed successors without load.
-                    for index in 0..<(timed ? sequence.count : 49) {
+                    // Probe 7 alternates controls with 18 threshold attempts.
+                    // Repeat the eight offsets under load, then approach
+                    // and cross expiry. Finish on an untimed reference.
+                    let loadStart = timed ? 16 : 18
+                    let loadEnd = timed ? 34 : 46
+                    for index in 0..<(timed ? 37 : 49) {
                         // Submit independent GPU work during the phase sweep.
                         // Only a measured render fence establishes delayed readiness.
-                        if index == 18 { loads = (0..<3).map { _ in GPULoad() } }
-                        if index == 46 {
+                        if index == loadStart { loads = (0..<3).map { _ in GPULoad() } }
+                        if index == loadEnd {
                             for load in loads {
                                 TestSession.report("Marker GPU batches us=\(load.stop())")
                             }
@@ -208,7 +211,14 @@ extension SessionTests {
                         }
                         let marker = sequence[index % sequence.count]
                         let gapUs: Int
-                        if timed || index < 3 || index >= 46 {
+                        if timed {
+                            switch index {
+                            case 0, 36: gapUs = 38_000
+                            case 33: gapUs = 7_000
+                            case 35: gapUs = 11_000
+                            default: gapUs = index.isMultiple(of: 2) ? 2_000 : 0
+                            }
+                        } else if index < 3 || index >= 46 {
                             gapUs = 38_000
                         } else if index < 18 || index.isMultiple(of: 2) {
                             gapUs = 0
