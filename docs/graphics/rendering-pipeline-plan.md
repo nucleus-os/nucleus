@@ -1,7 +1,10 @@
 # Rendering pipeline
 
-Status: active. Phases 1 through 6, 8 and 10 are complete, and
-Phases 7, 9 and 13 are decided. Phase 12's scheduling gate passed.
+Status: active. Phases 1 through 6, 8 and 10 established the baseline.
+Phases 7, 9 and 13 recorded the initial decisions. The
+[retained composition work](#retained-composition) revisits the execution
+decisions of Phases 3, 4, 6, 7 and 10 before Phase 14.
+Phase 12's scheduling gate passed.
 Phase 12 enforces NVIDIA display admission. Complete the
 [driver implementation](../desktop/compositor/nvidia-display-driver-plan.md)
 and qualify the [display timeline](#one-display-timeline) from application
@@ -1181,6 +1184,67 @@ refresh after the request, as many busy displays on one GPU could cause.
 
 The [combined lifecycle checks](../desktop/desktop-handoff-qualification.md#combined-lifecycle)
 qualify the combined policy under failure.
+
+## Retained composition
+
+An unchanged group can contribute to a changing pixel without drawing
+the group again. Preserve immutable publications, independent display
+targets, the [three histories](#three-histories), one submission owner per
+device and explicit retirement. At each step compare with a full redraw
+that bypasses the optimization. Preserve capture, lock isolation and
+client release even for a source that contributes no pixels.
+
+The [closing workload](native-render-qualification.md#closing-snapshot-command-replay)
+reopens composition planning. Its last frame is a useful control for the
+cost of the desktop. Compare first response after idle separately from
+sustained animation. Keep the same display, scene, color contract and
+destination. Run without stack sampling. Report actual missed presentations
+alongside readiness, GPU duration, intervals and memory.
+
+1. **Surface roles.** Output backgrounds share the screen's edges. Panels
+   keep their style. The presenter checks the rendered frame before
+   declaring coverage and the scene checks clip and opacity. Protocol,
+   layout and scale tests cover these boundaries. All six physical closes
+   ended in covered scanout. Preserve this case in subsequent comparisons.
+2. **Account for drawing.** For each pass expose required and encoded
+   regions, initialization, sampled resources and intermediate bytes.
+   Join them to existing per-pass timestamps. Separate time waiting to
+   start, work on the GPU and completion delivery using calibrated GPU
+   endpoints with uncertainty. Keep unobservable intervals unresolved.
+3. **Plan coverage.** Carry required regions back through each operation,
+   including backdrop halos. An exact, unconditional overwrite can
+   initialize pixels. Prove every read sees initialized content before
+   removing a clear. Bound region complexity and compare clipping cost
+   with drawing through. Check fractional boundaries, transforms, masks,
+   opacity, nested filters and histories of reused destinations.
+4. **Retain group results.** Compare the cost of replay with reading an
+   intermediate for a stationary stack beneath a moving window. Key
+   validity by contributing revisions, transforms within the group,
+   sampled backdrop, scale, color and device generation. Repair exposed
+   pixels. Budget residency per device, evict only after last use and
+   invalidate across security boundaries. Verify reuse, eviction, reversal
+   and recovery under pressure. A lone wallpaper already has a texture.
+5. **Choose the encoder.** Compare native Vulkan composition with Graphite
+   on the same prepared work and allocations. Include a simple blend,
+   overlapping windows, shadows, bar blur and color conversion. Count
+   extra submissions, synchronization and cold pipelines. Keep complex
+   painting with Graphite. Adopt a replacement only for a repeatable
+   end-to-end gain with equivalent pixels and lifetimes. Remove the
+   losing implementation from production.
+6. **Qualify execution deadlines.** Follow the exported rendering fence
+   through the [driver plan](../desktop/compositor/nvidia-display-driver-plan.md).
+   Verify that its owner receives a useful deadline before evaluating
+   a driver response. Distinguish queueing from notification delay and
+   measure acceptance against the last usable hardware latch. Keep clock
+   policy in the driver and target selection in Nucleus.
+7. **Assign planes.** Compare the graph's visible contributors against
+   [verified plane capabilities](#choose-and-commit-planes). Require
+   equivalent sampling, blending, color, capture, cursor and atomic
+   retirement. Revisit windowed promotion only with new hardware evidence.
+8. **Consolidate.** Qualify the selected graph across independent displays,
+   idle, contention, renderer loss, capture and lock. Keep an independent
+   pixel oracle in tests and one production owner for each decision.
+   Update the earlier phase decisions before host qualification.
 
 ## Phase 14 — Qualify every application host
 

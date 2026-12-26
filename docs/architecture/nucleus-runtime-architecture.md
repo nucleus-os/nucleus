@@ -498,6 +498,12 @@ its last presented image. A window ID identifies one managed lifetime.
 Transactions match the window and its configure serial or X11 content size.
 Destroying a window cancels its waiting transaction.
 
+An output-filling background layer surface shares the screen's square
+edges and casts no shadow. The same geometry on a panel keeps the panel's
+own edges. The role grants no opacity. The shell presenter declares the
+logical wallpaper region only with an opaque rendered frame, and clears
+the declaration otherwise. Composition also checks clipping and opacity.
+
 - `CompositorInput` owns libseat, libinput, device settings and XKB.
   Its input source acquires each libinput event as an owned record with a
   sequence, a monotonic timestamp and a device number it never reuses,

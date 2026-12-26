@@ -3,6 +3,16 @@ import Testing
 @testable import WindowClientRender
 
 @Suite struct OutputRevisionsTests {
+    @Test func opaqueDestinationFollowsLogicalSizeAtFractionalScale() {
+        var surface = SurfaceConfiguration(
+            width: 2400, height: 1350, logicalWidth: 1920, logicalHeight: 1080,
+            scale: 1.25, tranches: [])
+        #expect(surface.logicalDestination?.width == 1920)
+        #expect(surface.logicalDestination?.height == 1080)
+        surface.logicalWidth = 1919.5
+        #expect(surface.logicalDestination == nil)
+    }
+
     @Test func windowsThatNeverRestDoNotHoldARevisionBack() {
         var revisions = OutputRevisions()
         revisions.submit(1, to: 10)

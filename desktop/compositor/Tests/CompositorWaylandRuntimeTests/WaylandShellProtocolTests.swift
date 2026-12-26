@@ -124,6 +124,63 @@ extension WaylandProtocolConformanceTests {
         #expect(survivor.globals().contains { $0.interface == "xdg_wm_base" })
     }
 
+    @Test(arguments: [UInt32(0), UInt32(2)])
+    func onlyAnOutputFillingBackgroundSharesTheScreenEdges(layer: UInt32) throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let probe = ShellProbe(compositor: compositor)
+        compositor.sceneDelegate = probe
+        let layers = ZwlrLayerShell(display: router.display)
+        layers.delegate = probe
+        layers.register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy() }
+        let globals = client.globals()
+        var setup = WireBuilder()
+        try bind(&setup, "wl_compositor", 3, globals)
+        try bind(&setup, "zwlr_layer_shell_v1", 4, globals)
+        try bind(&setup, "wl_shm", 5, globals)
+        setup.message(object: 3, opcode: 0) { $0.newId(6) }
+        setup.message(object: 4, opcode: 0) {
+            $0.newId(7)
+            $0.object(6)
+            $0.object(0)
+            $0.uint(layer)
+            $0.string("arbitrary")
+        }
+        setup.message(object: 7, opcode: 1) { $0.uint(15) }
+        setup.message(object: 6, opcode: 6) { _ in }
+        try #require(client.send(setup))
+        client.pump()
+        let config = try #require(WireMessage.first(client.drainEvents(), object: 7, opcode: 0))
+        var map = WireBuilder()
+        map.message(object: 7, opcode: 6) { $0.uint(config.u32(0)) }
+        let buffer = try appendShmBuffer(
+            &map, shmId: 5, poolId: 8, bufId: 9,
+            width: 1920, height: 1080, stride: 7680, format: 0)
+        map.message(object: 6, opcode: 1) {
+            $0.object(9)
+            $0.int(0)
+            $0.int(0)
+        }
+        map.message(object: 6, opcode: 6) { _ in }
+        try client.send(map, fds: buffer)
+        client.pump()
+        let panel = try #require(probe.panel)
+        #expect(panel.isOutputBackground == (layer == 0))
+        var resize = WireBuilder()
+        resize.message(object: 7, opcode: 0) {
+            $0.uint(1920)
+            $0.uint(30)
+        }
+        resize.message(object: 6, opcode: 6) { _ in }
+        try #require(client.send(resize))
+        client.pump()
+        #expect(WireError.first(client.drainEvents()) == nil)
+        #expect(!panel.isOutputBackground)
+    }
+
     @Test(arguments: [false, true])
     func configuredParentMapsAndPlacesPopup(layer: Bool) throws {
         let router = try #require(NucleusWaylandRouter())

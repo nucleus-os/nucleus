@@ -60,6 +60,7 @@ private final class ClientSurface {
     let proxy: WaylandProxy<WlSurfaceClient>
     let attachment = WaylandSurfaceAttachment()
     weak var window: NucleusDesktopWindow?
+    let desktopBackground: Bool
     var feedback: NucleusDesktopDmaBufFeedback?
     let color: NucleusDesktopSurfaceColor?
     var config: SurfaceConfiguration
@@ -75,11 +76,13 @@ private final class ClientSurface {
 
     init?(
         surface: WaylandProxy<WlSurfaceClient>, connection: NucleusDesktopConnection,
-        window: NucleusDesktopWindow?, width: Int32, height: Int32, scale: Double
+        window: NucleusDesktopWindow?, desktopBackground: Bool,
+        width: Int32, height: Int32, scale: Double
     ) {
         guard let dmaBuf = connection.dmaBuf else { return nil }
         proxy = surface
         self.window = window
+        self.desktopBackground = desktopBackground
         let timed = connection.presentationClockID == UInt32(CLOCK_MONOTONIC)
         color = NucleusDesktopSurfaceColor(surface: surface, connection: connection)
         do {
@@ -90,7 +93,7 @@ private final class ClientSurface {
                 syncSurface: sync.map(WaylandRenderReference.init),
                 presentation: timed
                     ? connection.presentation.map(WaylandRenderReference.init) : nil,
-                compositor: window == nil
+                compositor: window == nil && !desktopBackground
                     ? nil : connection.compositor.map(WaylandRenderReference.init),
                 color: color.map { .init($0.surface) })
         } catch { return nil }
@@ -295,13 +298,15 @@ package final class WindowRenderShutdown {
 
     package func addSurface(
         waylandSurface: WaylandProxy<WlSurfaceClient>,
-        window: NucleusDesktopWindow? = nil, width: Int32, height: Int32, scale: Double,
+        window: NucleusDesktopWindow? = nil, desktopBackground: Bool = false,
+        width: Int32, height: Int32, scale: Double,
         presentationContextID: UInt32
     ) -> NucleusWindowClientRenderOutput? {
         guard !stopped, outputs.count < 128,
             let output = ClientSurface(
                 surface: waylandSurface, connection: connection,
                 window: window?.surface.identity == waylandSurface.identity ? window : nil,
+                desktopBackground: desktopBackground,
                 width: width, height: height, scale: scale)
         else { return nil }
         let id = nextOutputID
@@ -399,7 +404,11 @@ package final class WindowRenderShutdown {
         }) {
             guard let output = outputs[id], !output.busy, let state = output.proxy.renderState
             else { continue }
-            output.config.opaque = output.window?.opaqueDestination
+            // A shell background has a layer surface instead of an application
+            // window. The presenter still requires an opaque frame on each commit.
+            output.config.opaque =
+                output.desktopBackground
+                ? output.config.logicalDestination : output.window?.opaqueDestination
             let color = output.renderedColor
             if output.config.color != color {
                 output.config.color = color

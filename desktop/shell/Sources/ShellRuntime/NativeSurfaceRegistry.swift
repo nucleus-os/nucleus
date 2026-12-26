@@ -110,6 +110,7 @@ import WaylandClientDispatch
             guard
                 let renderOutput = engine.addSurface(
                     waylandSurface: record.waylandSurface,
+                    desktopBackground: record.window.level == .desktop,
                     width: pixelWidth,
                     height: pixelHeight,
                     scale: scale,

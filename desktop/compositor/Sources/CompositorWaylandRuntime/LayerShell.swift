@@ -134,6 +134,14 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     private let initialLayer: UInt32
     private(set) var layer: UInt32
 
+    /// Only a background arranged across its output shares the screen edges.
+    /// A panel, overlay or smaller background keeps its own edges.
+    var isOutputBackground: Bool {
+        layer == ZwlrLayerShellV1Layer.background.rawValue
+            && arrangedX == outputRect.x && arrangedY == outputRect.y
+            && configuredWidth == outputRect.width && configuredHeight == outputRect.height
+    }
+
     // Arranged geometry.
     private(set) var arrangedX: Int32 = 0
     private(set) var arrangedY: Int32 = 0

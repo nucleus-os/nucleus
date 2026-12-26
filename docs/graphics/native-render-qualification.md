@@ -1962,12 +1962,47 @@ of each close repairs 7.97 million pixels after the window has gone. It
 draws three operations, one texture and two shadows, and its scene pass
 took 2.56 ms with whole shadows and 2.19 ms with shadows in parts. Settled
 frames that also draw the fading window took 2.61 and 2.21 ms.
-`WindowSceneAuthor` gives every scene the window's shadow and corner radii,
-and the wallpaper's layer surface is one. Its shadow is as large as the
-display and wholly covered. Its rounded clip leaves `lowerTextureQuad` no
-opaque area, so `FrameComposition` drops neither that shadow nor the clear
-beneath it, and the wallpaper blends through an analytic clip. The cost of
-each is unmeasured.
+In that build `WindowSceneAuthor` gave the wallpaper a window's shadow
+and rounded clip. The shell also lacked a route to declare its opaque
+region. Either condition prevented the wallpaper from proving full
+coverage. The graph starts every nonempty repair with a clear even when
+it can omit every operation below a texture.
+
+**The wallpaper can now scan out under the bar.** Run
+`collider test session-seat.linux-x86_64 --trace --trace-stacks=false --trace-gpu-state=false --filter fullOutputDepartureAfterIdle`.
+Compare `nucleus_frames` with `nucleus_stages` by output, generation
+and submission within the compositor process. Use the fixture's reported
+intervals to select frames. Check `direct`, `covered` and `receipt_only`
+before joining GPU times. A receipt alone has no image timestamp.
+
+Run `20261226T233517.707Z-3670744395` rendered and scanned out on the
+RTX 4090 at fixed 3840×2160 120 Hz, with a terminal open, driver-managed
+clocks, P8 before takeover and the earlier state monitor override still
+set. After each of six closes the wallpaper reached the primary plane
+and the bar used an opaque cover. The final repair fell from 7,967,916
+to 407,040 pixels and shadow materials from two to one. All six final
+frames reported receipts only. Neither image time nor a pass duration
+for those covers follows from these records.
+
+Compare the preceding composed frames with the shadows-in-parts run.
+Pool frames across the six closes, exclude the final frame in both runs
+and measure elapsed time from the close request to the scene latch.
+
+| During animation | Previous | Screen edges and opaque region |
+| --- | ---: | ---: |
+| Composed frames | 446 | 448 |
+| Mean first pass, first 50 ms (ms) | 4.315 | 4.101 |
+| Mean first pass, after 320 ms (ms) | 2.232 | 2.102 |
+| GPU p50 / p95 (ms) | 3.017 / 5.096 | 2.932 / 5.072 |
+| Ready after target | 24 | 21 |
+| Presented over half a refresh late | 26 | 24 |
+
+The change removed a full-output repair at rest. The two single runs
+show little movement in GPU p95 during animation. Three frames in the
+new run were ready by target but missed their refresh. Keep admission,
+actual presentation and receipt-only completion separate. Account for
+coverage and the interval outside GPU execution before choosing a cache
+or encoder.
 
 **The stack sampler stalls the display thread.** The run without only the
 clock sampler had 44 late frames, and 31 of them were stalled. Join

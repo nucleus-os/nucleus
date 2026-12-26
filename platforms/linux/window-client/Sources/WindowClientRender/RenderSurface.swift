@@ -22,6 +22,15 @@ struct SurfaceConfiguration: Sendable {
     var description: WaylandRenderReference<WpImageDescriptionV1Client>?
     var color: OutputColorState?
     var headroom: Float = 1
+
+    /// Wayland opaque regions are in surface coordinates, independent of the
+    /// render scale. Decline coverage when the destination is ambiguous.
+    var logicalDestination: (width: Int32, height: Int32)? {
+        guard let w = Int32(exactly: logicalWidth), let h = Int32(exactly: logicalHeight),
+            w > 0, h > 0
+        else { return nil }
+        return (w, h)
+    }
 }
 
 #endif

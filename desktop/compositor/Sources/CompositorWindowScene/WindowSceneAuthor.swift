@@ -130,12 +130,19 @@ private struct WindowMotionState {
     var effectsInFlight = 0
 }
 
+/// An output background and a fullscreen application share the screen's
+/// edges. Neither the window's size nor the absence of a titlebar implies it.
+package enum WindowEdges: Equatable {
+    case window
+    case screen
+}
+
 private struct AuthoredWindowLayout: Equatable {
     let frame: GeometryRect
     let backingFrame: GeometryRect?
     let chromeInsets: WindowEdgeInsets
     let chromeFocused: Bool
-    let isFullscreen: Bool
+    let edges: WindowEdges
 }
 
 extension GeometryRect {
@@ -376,7 +383,9 @@ package final class WindowSceneAuthor {
     /// feeder supplies only the surface id + frame). Returns the backing layer id (the
     /// surface's external-content target the feeder records for the content publish).
     @discardableResult
-    package func surfaceAttached(surfaceID: UInt64, frame: GeometryRect = .zero) throws -> UInt64 {
+    package func surfaceAttached(
+        surfaceID: UInt64, frame: GeometryRect = .zero, edges: WindowEdges = .window
+    ) throws -> UInt64 {
         if let scene = scenes[surfaceID] {
             return scene.backingLayer?.rawValue ?? 0
         }
@@ -388,8 +397,9 @@ package final class WindowSceneAuthor {
         var popupID = LayerID(rawValue: 0)
         var backingID = LayerID(rawValue: 0)
         try context.transaction { transaction in
+            let shadow = edges == .screen ? Shadow.none : Self.defaultWindowShadow
             let root = transaction.createLayer(
-                .init(role: .windowRoot, frame: frame, shadow: Self.defaultWindowShadow))
+                .init(role: .windowRoot, frame: frame, shadow: shadow))
             let content = transaction.createLayer(
                 .init(
                     role: .windowContentViewport,
@@ -406,13 +416,14 @@ package final class WindowSceneAuthor {
             try transaction.insert(backing, into: surface, at: 0)
 
             var rootStyle = LayerPropertyUpdate.decomposedFrame(frame, actionPolicy: .default)
-            rootStyle.shadow = Self.defaultWindowShadow
-            rootStyle.cornerRadii = Self.windowCornerRadii
+            rootStyle.shadow = shadow
+            rootStyle.cornerRadii = edges == .screen ? .zero : Self.windowCornerRadii
             rootStyle.framesClient = true
             try transaction.setProperties(rootStyle, for: root)
 
             var contentStyle = LayerPropertyUpdate.decomposedFrame(local)
-            contentStyle.clip = .set(Self.clip(for: frame, squareTop: false))
+            contentStyle.clip = .set(
+                Self.clip(for: frame, squareTop: edges == .screen, squareBottom: edges == .screen))
             contentStyle.resizing = Self.viewportResizing
             contentStyle.framesClient = true
             try transaction.setProperties(contentStyle, for: content)
@@ -608,7 +619,7 @@ package final class WindowSceneAuthor {
         backingFrame: GeometryRect?,
         chromeInsets: WindowEdgeInsets = .zero,
         chromeFocused: Bool = false,
-        isFullscreen: Bool = false,
+        edges: WindowEdges = .window,
         transition: WindowLayoutTransition = .model
     ) throws {
         guard let context = contexts[surfaceID], var scene = scenes[surfaceID] else {
@@ -617,7 +628,7 @@ package final class WindowSceneAuthor {
         let layout = AuthoredWindowLayout(
             frame: frame, backingFrame: backingFrame,
             chromeInsets: chromeInsets, chromeFocused: chromeFocused,
-            isFullscreen: isFullscreen)
+            edges: edges)
         var state = motionStates[surfaceID] ?? WindowMotionState()
         let springing: Bool
         switch transition {
@@ -665,7 +676,7 @@ package final class WindowSceneAuthor {
             try applyGeometry(
                 geometry, backingFrame: backingFrame,
                 chromeInsets: chromeInsets, chromeFocused: chromeFocused,
-                isFullscreen: isFullscreen, motion: motion, scene: &scene,
+                edges: edges, motion: motion, scene: &scene,
                 context: context, transaction: &transaction)
         }
         switch motion {
@@ -1175,7 +1186,7 @@ package final class WindowSceneAuthor {
         backingFrame: GeometryRect?,
         chromeInsets: WindowEdgeInsets,
         chromeFocused: Bool,
-        isFullscreen: Bool,
+        edges: WindowEdges,
         motion: GeometryMotion,
         scene: inout WindowScene,
         context: Context,
@@ -1192,8 +1203,8 @@ package final class WindowSceneAuthor {
         // minimize, and close effects.
         if let root = context.layers[scene.rootLayer] {
             var update = LayerPropertyUpdate.decomposedFrame(frame, actionPolicy: .none)
-            update.shadow = isFullscreen ? Shadow.none : Self.defaultWindowShadow
-            update.cornerRadii = isFullscreen ? .zero : Self.windowCornerRadii
+            update.shadow = edges == .screen ? Shadow.none : Self.defaultWindowShadow
+            update.cornerRadii = edges == .screen ? .zero : Self.windowCornerRadii
             let border: BorderEdge =
                 hasChrome
                 ? BorderEdge(width: Self.windowBorderWidth, color: Self.windowBorderColor)
@@ -1233,8 +1244,8 @@ package final class WindowSceneAuthor {
                 // four corners since it has no titlebar above it.
                 update.clip = .set(
                     Self.clip(
-                        for: local, squareTop: hasChrome || isFullscreen,
-                        squareBottom: isFullscreen))
+                        for: local, squareTop: hasChrome || edges == .screen,
+                        squareBottom: edges == .screen))
             }
             try transaction.setProperties(update, for: layer)
         }

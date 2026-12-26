@@ -260,6 +260,11 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
 
     // MARK: - Lifecycle events
 
+    private func edges(for surface: WlSurface?, fullscreen: Bool) -> WindowEdges {
+        let background = (surface?.role as? ZwlrLayerSurface)?.isOutputBackground == true
+        return fullscreen || background ? .screen : .window
+    }
+
     /// A window's surface mapped: create its scene tree, hosted beneath the
     /// compositor root, and publish content imported before the role's map
     /// callback. Wayland latches scene content before role state, so first-map
@@ -277,7 +282,8 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         authoring("attach window", surfaceID: UInt64(surfaceID)) {
             _ = try author.surfaceAttached(
                 surfaceID: UInt64(surfaceID),
-                frame: GeometryRect(x: x, y: y, width: width, height: height))
+                frame: GeometryRect(x: x, y: y, width: width, height: height),
+                edges: edges(for: compositor?.surface(id: surfaceID), fullscreen: false))
             if clientSurfaceID != 0 {
                 try author.setContent(
                     surfaceID: UInt64(surfaceID),
@@ -570,7 +576,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                     top: insets.top, left: insets.left, bottom: insets.bottom,
                     right: insets.right),
                 chromeFocused: focused,
-                isFullscreen: window.activeFullscreen,
+                edges: edges(for: surface, fullscreen: window.activeFullscreen),
                 transition: transition)
         }
         windowContentChanged(surfaceID: surfaceID)

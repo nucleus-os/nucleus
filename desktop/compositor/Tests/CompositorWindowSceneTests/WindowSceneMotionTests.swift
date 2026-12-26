@@ -135,8 +135,30 @@ import Testing
         for isFullscreen in [true, false] {
             try fixture.author.applyLayout(
                 surfaceID: Self.surfaceID, frame: frame, backingFrame: frame,
-                isFullscreen: isFullscreen)
+                edges: isFullscreen ? .screen : .window)
             #expect(edges() == (!isFullscreen, !isFullscreen))
+        }
+    }
+
+    @Test func screenEdgesPreserveOnlyDeclaredOpaqueCoverage() throws {
+        let frame = GeometryRect(x: 0, y: 0, width: 4000, height: 3000)
+        let fixture = try fixture(frame: frame)
+        try fixture.author.applyLayout(
+            surfaceID: Self.surfaceID, frame: frame, backingFrame: frame, edges: .screen)
+        for opaque in [true, false] {
+            try fixture.author.setContent(
+                surfaceID: Self.surfaceID, content: .external(ClientSurfaceContent(handle: 42)),
+                contentSample: Layers.ContentSample(
+                    srcWidth: 4000, srcHeight: 3000, logicalWidth: 4000, logicalHeight: 3000,
+                    opaqueFullSurface: opaque))
+            let ops = plan(fixture.store).ops
+            try #require(ops.count == 1)
+            guard case .textureQuad(let quad) = ops[0] else {
+                Issue.record("Expected the background texture alone")
+                return
+            }
+            #expect(quad.maskRRect == nil)
+            #expect(quad.opaqueRect == (opaque ? quad.dst : nil))
         }
     }
 
