@@ -50,5 +50,19 @@ FROM arms a LEFT JOIN generations g USING (gpu,apply_id,head,layer,slot,fb);
 
 SELECT timing,outcome,count(*) AS arms FROM nucleus_layer_audit GROUP BY timing,outcome;
 
+-- The next callback can see FINISHED before the next raster sample.
+-- Keep its corroboration distinct from the driver's own confirmation.
+SELECT count(*) AS arms, count(start_timer) AS driver_starts,
+       sum(start_timer=begun_timer AND start_raster=begun_timer-successor_offset_ns)
+         AS successor_matches,
+       sum(start_timer=finish_timer) AS callback_matches,
+       sum(start_timer=end_timer) AS driver_matches,
+       sum(first_seen_ns>next_ns AND next_phase=5 AND next_slot!=slot) AS overlap,
+       count(next_active_ns-first_seen_ns) AS timed,
+       sum(first_seen_ns>next_active_ns) AS late_samples,
+       min(next_active_ns-first_seen_ns) AS min_lead_ns,
+       max(next_active_ns-first_seen_ns) AS max_lead_ns
+FROM nucleus_layer_audit;
+
 -- Include rejected, ambiguous and out-of-fixture activity in the inventory.
 SELECT result,count(*) AS observations FROM nucleus_display_raw WHERE phase=28 GROUP BY result;

@@ -161,8 +161,10 @@ framebuffer. Require agreement with independent raw samples. Count
 missing starts, incomplete finishes and conflicts separately. Include
 opposite-slot overlap, idle, replacement, rejection, detach and modeset.
 Keep observation separate from buffer release and Wayland presentation
-until the [physical comparison](../../graphics/native-render-qualification.md#one-shot-refresh-after-idle)
-also establishes which retrace contains the image.
+until independent image evidence establishes which retrace contains the image.
+The [physical run](../../graphics/native-render-qualification.md#per-layer-image-attribution)
+matched every observed primary start. Preserve the two incomplete
+outcomes at detach and check the delayed raster callback separately.
 
 **Observed on 620.73.04.** In the [clock replay](../../graphics/native-render-qualification.md#vblank-clock-replay)
 325 of 334 flips matched a kernel retrace. After clock conversion, 24 of

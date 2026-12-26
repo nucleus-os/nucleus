@@ -2003,6 +2003,38 @@ active line followed that sample by 151–260,071 ns. These intervals
 describe this mode and workload. Do not add a period to flip timestamps
 or infer first visible light from a notifier.
 
+##### Per-layer image attribution
+
+On December 26 2026 at 00:38 UTC the
+[candidate seventeen driver](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/922edd9)
+passed resize and turnover after idle. The RTX 4090 rendered and drove
+the Dell S2725QC over HDMI at fixed 3840×2160 120 Hz with automatic
+clocks and probes off. Niri, Noctalia, Codex and JetBrains Toolbox
+were running. The GPU reported P8 at 210 MHz and 16% use before the run.
+Perfetto skipped ten perf samples and reported no data loss. The
+noncontiguous allocation and stack unwind warnings recurred during
+display probing. Niri returned at 4K 120 Hz without a flip timeout.
+
+The [layer audit](../../tools/notifier-evidence.sql) covered 329 primary
+submissions. All 328 observed starts agreed with the raw slot words,
+the successor raster and a later callback's FINISHED timer. In 234 cases
+the opposite slot had already armed. The driver independently recorded
+327 matching finishes. Detach began 861 µs after the last arm, before
+another raster sample. The penultimate start lacked a driver finish
+and the last arm lacked a start. Keep those outcomes distinct. There
+were no rejected applies in this capture.
+
+All 328 starts were observed after receipt, including 238 whose reported
+timestamps passed the compositor's checks. The hardware timer preceded
+the successor trigger by 21,344–21,376 ns. For submission 323 the CPU
+sample arrived 1.968 ms after the estimated active line. The
+[worker trace](../../tools/notifier-work.sql) places the raster work
+queue entry 38 µs before that sample, with 37 µs to dispatch. Most of
+the lateness preceded queueing. The other 327 samples arrived before the
+estimated active line. This establishes agreement on image identity for
+observed primary starts. Exact visible transition and timely delivery
+remain separate checks.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
