@@ -1984,7 +1984,11 @@ The compositor's contracts to clients:
   same anchor feeds cursor placement, fence deadlines and desktop
   scheduling. Only future, unissued work can be rearmed. Ordinary
   primary and cursor events settle ownership without advancing phase.
-  Stale image phase expires after one second.
+  An acknowledged primary may still occupy the next scan. On a live
+  fixed grid, skip a candidate within one period after its receipt
+  while that image remains outstanding. Preserve buffer release and
+  the ability to compose immediately. Never reserve a second period
+  for missing evidence. Stale image phase expires after one second.
 - On the admitted NVIDIA fixed-refresh path, the display thread requests
   one relative CRTC sequence event on frame or cursor demand when phase
   is absent or older than one second. Service ready commits
@@ -2396,7 +2400,9 @@ devices open through libseat's `noop` backend and libinput binds the named
 seat.
 
 At [display join](../../desktop/compositor/Sources/CompositorRendererLinux/DisplayDevices.swift)
-and on resume, the DRM adapter identifies the opened scanout device.
+and on resume, the DRM adapter enables atomic modesetting on the
+scanout file before reading its properties. Client capabilities belong
+to that open file. A probe through another descriptor cannot enable them.
 An unidentified driver fails admission. NVIDIA scanout requires the
 [patched driver](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
 with a monotonic clock and the image observation and timing properties
