@@ -1,11 +1,12 @@
 # NVIDIA display driver implementation
 
 Status: active. Research Candidates 1–21 established the baseline.
-Phase 1 is active. Candidate 4 implements the fixed-primary timeline
+Phase 1 is complete for the qualified fixed mode. Phase 2 is active.
+Candidate 4 implements the fixed-primary timeline
 and bounded atomic request. Fixed-primary eligibility and refusal passed.
 Suspension drained the last flip. Concurrent cursor admission failed on
 Candidate 4. Candidate 5 passed independent position checks on the
-measured fixed mode. Production integration remains open. Candidates
+measured fixed mode and Nucleus uses the qualified path. Candidates
 1–3 established hardware eligibility and overlapping submission hit
 and miss intervals. Use a conservative margin and revisit the cutoff
 only when an observed scheduling error calls for it.
@@ -90,19 +91,18 @@ build ID check with an explicit driver capability when the ABI can
 distinguish these semantics. Confirm the
 untimed window write directly when changing driver programming.
 
-**Exit.** Establish the earliest eligible refresh and the uncertainty
-around the boundary. Require no early image, no use before readiness,
-explicitly accounted slips and clearing on the next untimed update.
-Verify test-only isolation, refusal, teardown, supersession before
-submission and cursor progress during a wait. Keep timed submission
-unavailable to policy wherever these guarantees fail.
+**Exit met on fixed 4K 120 Hz.** The [integrated path](../../graphics/native-render-qualification.md#candidate-5-compositor-integration)
+matched all eight thresholds to the first eligible raster and admitted
+all twelve independent moves during forced overlap. The previous controls
+cover readiness, clearing, refusal, teardown and replacement. Keep
+hardware handoff limited to the qualified configuration.
 
 ## Phase 2 — Schedule from the timeline
 
-Use the fixed-primary evidence for admission, render lead
-and feedback in rendering Phase 12. Split cost learning from visibility,
-charge a miss only to its matched target and apply an earliest time
-only to work that explicitly requires it. Check the first interaction
+The [presentation clock](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+learns readiness independently of image delivery. Primary activity
+controls idle admission. A matched image can charge only its original
+fixed target on an uninterrupted grid. Check the first interaction
 after idle and the contended path. Preserve prompt unphased service.
 
 Qualify [retrace recovery and idle power](compositor-hardware-qualification.md#retrace-continuity-and-idle-power)

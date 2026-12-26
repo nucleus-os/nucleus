@@ -484,10 +484,7 @@ extension Desktop: OutputPresentationSink {
             timing = display.clock.presented(
                 request, atNs: presentation.presentationNs, readyNs: presentation.readyNs,
                 nowNs: nowNs, receiptOnly: presentation.receiptOnly)
-            frameDemand.didPresent(
-                display,
-                presentationNs: presentation.receiptOnly ? nil : presentation.presentationNs,
-                timing: timing)
+            frameDemand.didComplete(display, timing: timing)
         }
         // Under variable refresh the mode's rate is the panel's fastest.
         let refreshNs = UInt32(truncatingIfNeeded: display?.clock.refreshNs ?? 16_666_666)
@@ -505,12 +502,15 @@ extension Desktop: OutputPresentationSink {
             submissionID: presentation.submissionID)
         guard var completion = completions.removeValue(forKey: key) else { return }
         completion.timing?.presentationNs = presentation.presentationNs
-        if completion.receiptOnly, !presentation.receiptOnly,
+        if !presentation.receiptOnly,
             outputs.bindings[outputID] == presentation.outputGeneration,
+            let display = server.layout.display(id: outputID),
             let timing = completion.timing
         {
-            server.layout.display(id: outputID)?.clock.imagePresented(
-                timing, atNs: presentation.presentationNs)
+            if completion.receiptOnly {
+                display.clock.imagePresented(timing, atNs: presentation.presentationNs)
+            }
+            frameDemand.didPresent(display, atNs: presentation.presentationNs, timing: timing)
         }
         let refreshNs = completion.refreshNs
         let feedbackNs = backend.time.nowNs

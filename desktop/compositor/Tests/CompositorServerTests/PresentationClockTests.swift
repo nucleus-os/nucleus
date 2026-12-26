@@ -152,15 +152,103 @@ extension PresentationClock {
         #expect(clock.flight == nil)
         #expect(clock.lastFlipNs == Self.flip)
         #expect(clock.missedFrames == 0)
-        #expect(clock.lastPresented?.request == request)
+        #expect(clock.lastCompleted?.request == request)
+        #expect(clock.lastCompleted?.presentationNs == nil)
         clock.request(.surfaceDamage, nowNs: receipt)
         let next = try #require(clock.nextTickNs)
-        let completed = try #require(clock.lastPresented)
+        let completed = try #require(clock.lastCompleted)
         clock.imagePresented(completed, atNs: receipt + 1)
         #expect(clock.missedFrames == 1)
         #expect(clock.nextTickNs == next)
-        #expect(clock.lastPresented?.presentationNs == receipt + 1)
+        #expect(clock.lastCompleted?.presentationNs == receipt + 1)
         #expect(clock.lastFlipNs == Self.flip)
+    }
+
+    @Test func readinessLearnsAcrossReceiptsWithoutInventingPhase() throws {
+        var clock = PresentationClock(refreshNs: Self.refresh)
+        func complete(_ start: UInt64, cost: UInt64) throws -> FrameTiming {
+            clock.request(.surfaceDamage, nowNs: start)
+            let tick = try #require(clock.nextTickNs)
+            _ = clock.tick(nowNs: tick)
+            _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+            let request = try #require(clock.flight?.timing.request)
+            let result = clock.presented(
+                request, atNs: tick + cost, readyNs: tick + cost, nowNs: tick + cost,
+                receiptOnly: true)
+            return try #require(result)
+        }
+        _ = try complete(Self.flip, cost: 40_000_000)
+        #expect(clock.compositionCostNs == 0)
+        let second = try complete(Self.flip + 50_000_000, cost: 3_000_000)
+        #expect(clock.lastFlipNs == nil)
+        #expect(clock.compositionCostNs == 3_000_000)
+        #expect(clock.admissionCostNs == 3_000_000)
+        let start = Self.flip + 60_000_000
+        #expect(clock.schedule(composingNoEarlierThan: start).tickNs == start)
+        clock.imagePresented(second, atNs: start + Self.refresh)
+        #expect(clock.missedFrames == 0)
+    }
+
+    @Test func cursorPhaseCannotWarmAnIdleRenderer() throws {
+        var clock = Self.clock()
+        clock.request(.surfaceDamage, nowNs: Self.flip)
+        let tick = try #require(clock.nextTickNs)
+        _ = clock.tick(nowNs: tick)
+        _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+        let active = Self.flip + Self.refresh
+        clock.presented(atNs: active, readyNs: tick + 500_000, nowNs: active)
+        let cursor = active + 2_000_000_000
+        clock.cursorPresented(atNs: cursor)
+        clock.request(.surfaceDamage, nowNs: cursor + 1)
+        #expect(clock.armed?.targetNs == cursor + Self.refresh)
+        #expect(clock.nextTickNs == cursor + 1)
+    }
+
+    @Test func anIssuedTargetNeedsItsOriginalFixedGridToCountAMiss() throws {
+        var clock = Self.clock()
+        clock.request(.surfaceDamage, nowNs: Self.flip)
+        let tick = try #require(clock.nextTickNs)
+        _ = clock.tick(nowNs: tick)
+        _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+        let request = try #require(clock.flight?.timing.request)
+        let receipt = tick + Self.refresh
+        let result = clock.presented(
+            request, atNs: receipt, readyNs: tick, nowNs: receipt, receiptOnly: true)
+        let timing = try #require(result)
+        var successor = clock
+        successor.request(.surfaceDamage, nowNs: receipt)
+        let next = try #require(successor.nextTickNs)
+        _ = successor.tick(nowNs: next)
+        _ = successor.submitted(nowNs: next, compiledPipelines: 0)
+        let following = try #require(successor.flight?.timing.request)
+        successor.presented(
+            following, atNs: next + Self.refresh, readyNs: next, nowNs: next + Self.refresh,
+            receiptOnly: true)
+        successor.imagePresented(timing, atNs: receipt + Self.refresh)
+        #expect(successor.missedFrames == 1)
+        #expect(successor.lastCompleted?.request == following)
+        #expect(successor.lastCompleted?.presentationNs == nil)
+        var changed = clock
+        changed.setRefresh(Self.refresh / 2, nowNs: receipt)
+        changed.setRefresh(Self.refresh, nowNs: receipt)
+        changed.imagePresented(timing, atNs: receipt + Self.refresh)
+        #expect(changed.missedFrames == 0)
+        clock.setVariableRefresh(true, nowNs: receipt)
+        clock.setVariableRefresh(false, nowNs: receipt)
+        clock.imagePresented(timing, atNs: receipt + Self.refresh)
+        #expect(clock.missedFrames == 0)
+    }
+
+    @Test func aCursorCannotRetroactivelyPhaseAnIssuedTarget() throws {
+        var clock = PresentationClock(refreshNs: Self.refresh)
+        clock.request(.surfaceDamage, nowNs: Self.flip)
+        let issued = clock.tick(nowNs: Self.flip)
+        let target = try #require(issued)
+        _ = clock.submitted(nowNs: Self.flip, compiledPipelines: 0)
+        clock.cursorPresented(atNs: target)
+        clock.presented(atNs: target + Self.refresh, readyNs: target, nowNs: target + Self.refresh)
+        #expect(clock.missedFrames == 0)
+        #expect(clock.compositionCostNs == 0)
     }
 
     @Test func postIdleDamageUsesOnlyTheSelectedRefreshInterval() throws {

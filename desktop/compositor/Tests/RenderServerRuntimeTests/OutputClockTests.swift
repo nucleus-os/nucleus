@@ -404,7 +404,7 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
                 clocks.fixture.run(untilNanoseconds: clocks.backend.nowNs + 5_000_000)
                 let clock = try clocks.display(1).clock
                 #expect(clock.submittedSerial - clock.presentedSerial <= 1)
-                if let timing = clock.lastPresented, timing.request != presented.last?.request {
+                if let timing = clock.lastCompleted, timing.request != presented.last?.request {
                     presented.append(timing)
                 }
             }

@@ -995,9 +995,10 @@ qualification.
    Cursor arbitration and desktop scheduling project from the same
    snapshot. The desktop owns demand,
    cost and latch policy. Reject stale snapshots and leave issued targets
-   immutable. Split idle detection, cost learning and miss accounting
-   from the current shared `lastFlipNs` test. Record readiness against
-   the chosen target even when visible cadence remains unknown.
+   immutable. The desktop now tracks primary activity independently of
+   phase, learns from readiness without requiring visibility and charges
+   misses only to matched fixed targets. Preserve that separation when
+   replacing the remaining phase updates.
 10. **Qualify timed presentation.** Test [hardware time thresholds](../desktop/compositor/compositor-hardware-qualification.md#timed-presentation)
     for content with an explicit earliest presentation time. Keep future
     work replaceable until submission. Adopt hardware enforcement only

@@ -2001,6 +2001,20 @@ The compositor's contracts to clients:
   while that image remains outstanding. Preserve buffer release and
   the ability to compose immediately. Never reserve a second period
   for missing evidence. Stale image phase expires after one second.
+- A primary completion ends render inactivity even without a visible
+  image. Cursor movement and phase observations cannot keep the renderer
+  warm. After one second without primary work, ready damage can use the
+  full selected interval. A recent receipt cannot prolong an old image
+  anchor. Exclude the first completion after bring-up, mode replacement
+  or resume from cost learning. Then measure each path from scheduled
+  wake to readiness, even while display phase is unknown.
+- Record readiness against the issued target at completion. Count a
+  missed refresh only when a matching presentation trails a fixed target
+  by more than half a period on the same grid. A later phase cannot
+  qualify an unphased target. Changing mode, switching refresh policy,
+  suspending or replacing the binding invalidates outstanding comparisons.
+  Late evidence can settle its own target without rewriting the timing
+  of the latest completion.
 - On the admitted NVIDIA fixed-refresh path, the display thread requests
   one relative CRTC sequence event on frame or cursor demand when phase
   is absent or older than one second. Service ready commits

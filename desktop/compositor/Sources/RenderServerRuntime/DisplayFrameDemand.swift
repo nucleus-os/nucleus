@@ -87,25 +87,23 @@ package final class DisplayFrameDemand {
         plotClock(display)
     }
 
-    /// Plot a flip against the vblank its frame aimed at; a frame that
-    /// presented a refresh or more late missed it. The slack is how long
-    /// before that vblank the frame was ready: negative says its cost was
-    /// predicted too low, positive on a miss says the display held it.
-    func didPresent(_ display: Display, presentationNs: UInt64?, timing: FrameTiming?) {
+    /// Ownership returns once. Measure readiness even without visibility.
+    func didComplete(_ display: Display, timing: FrameTiming?) {
         Trace.frameMarkEnd(frameRangeName(display))
-        if let timing {
-            let targetNs = Int64(bitPattern: timing.targetNs)
-            if let presentationNs {
-                Trace.plot(
-                    plotName(display, "target_error_ns"),
-                    Int64(bitPattern: presentationNs) - targetNs)
-            }
-            if let readyNs = timing.readyNs {
-                Trace.plot(
-                    plotName(display, "ready_slack_ns"), targetNs - Int64(bitPattern: readyNs))
-            }
+        if let timing, let readyNs = timing.readyNs {
+            Trace.plot(
+                plotName(display, "ready_slack_ns"),
+                Int64(bitPattern: timing.targetNs) - Int64(bitPattern: readyNs))
         }
         plotClock(display)
+    }
+
+    /// Matched visibility can arrive after a newer request has started.
+    func didPresent(_ display: Display, atNs active: UInt64, timing: FrameTiming) {
+        Trace.plot(
+            plotName(display, "target_error_ns"),
+            Int64(bitPattern: active) - Int64(bitPattern: timing.targetNs))
+        Trace.plot(plotName(display, "missed_frames"), display.clock.missedFrames)
     }
 
     private func plotClock(_ display: Display) {
