@@ -1025,6 +1025,14 @@ private:
 DawnDevice makeDawnDevice(const char *pipelineCachePath) noexcept;
 #endif
 
+/// One render pass of a submission: the area it covered and how long the GPU
+/// spent on it once the pass before it was done.
+struct RenderPassTime {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint64_t elapsedNs = 0;
+};
+
 /// The Graphite context bound to a borrowed render device: a Swift-owned
 /// Vulkan device, a Metal device, or on Windows a Dawn device. Owns Skia's
 /// state for the device and never destroys the device.
@@ -1136,6 +1144,18 @@ public:
     /// elapsed-time queries are unavailable. Consumption is exact-keyed because
     /// different outputs may deliver pageflips out of submission-serial order.
     uint64_t takeCompletedSubmissionGpuElapsedNs(uint64_t submissionSerial) const noexcept;
+    /// Time each render pass of every later submission that requests GPU
+    /// timing. False when the backend or its queue cannot. The timestamps add
+    /// commands around each pass, so only a process that traces asks.
+    bool timeRenderPasses() const noexcept;
+    /// Write the passes of `submissionSerial`, in the order they were drawn,
+    /// to `destination` and return how many there were: more than it holds
+    /// when it is too short, and zero when they were not timed. Read them
+    /// before `takeCompletedSubmissionGpuElapsedNs`, which forgets the
+    /// submission.
+    size_t completedSubmissionPassTimes(
+        uint64_t submissionSerial,
+        std::span<RenderPassTime> destination [[clang::noescape]]) const noexcept;
     size_t completedSubmissionTimingCount() const noexcept;
     uint64_t droppedSubmissionTimingCount() const noexcept;
     uint64_t submissionCallbackCount() const noexcept;

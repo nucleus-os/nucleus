@@ -96,6 +96,7 @@
 #include "include/gpu/vk/VulkanTypes.h"
 #include "src/gpu/vk/VulkanInterface.h"
 #include "src/gpu/vk/vulkanmemoryallocator/VulkanAMDMemoryAllocator.h"
+#include "PassTimer.hpp"
 #endif
 #if defined(_WIN32)
 #include "DawnPriv.hpp"
@@ -112,6 +113,7 @@ struct SubmissionCompletionState {
         uint64_t elapsedNs = 0;
         SubmissionCallbackResult result = SubmissionCallbackResult::failed;
         bool valid = false;
+        std::vector<RenderPassTime> passes;
     };
 
     static constexpr size_t kTimingCapacity = 256;
@@ -124,12 +126,22 @@ struct SubmissionCompletionState {
     size_t nextTimingIndex = 0;
     size_t timingCount = 0;
     uint64_t droppedTimingCount = 0;
+#if !defined(__APPLE__)
+    // Set once, on the context's thread, before the submissions it times.
+    std::shared_ptr<PassTimer> passTimer;
+#endif
 };
 
 struct SubmissionCompletionToken {
     std::shared_ptr<SubmissionCompletionState> state;
     uint64_t serial;
     bool requestGpuTiming;
+#if !defined(__APPLE__)
+    /// Where the submission's passes are timed, while they are. The token
+    /// keeps the timer until the GPU is done with it.
+    std::shared_ptr<PassTimer> passTimer;
+    uint32_t passSlot = 0;
+#endif
 };
 
 void finishSubmission(
@@ -145,6 +157,16 @@ void finishSubmission(
             1, std::memory_order_relaxed);
     }
     if (token->requestGpuTiming) {
+        std::vector<RenderPassTime> passes;
+#if !defined(__APPLE__)
+        if (token->passTimer) {
+            if (result == skgpu::CallbackResult::kSuccess) {
+                passes = token->passTimer->take(token->passSlot);
+            } else {
+                token->passTimer->drop(token->passSlot);
+            }
+        }
+#endif
         std::lock_guard<std::mutex> lock(token->state->mutex);
         auto &slot = token->state->timings[token->state->nextTimingIndex];
         if (slot.valid) {
@@ -159,6 +181,7 @@ void finishSubmission(
                 ? SubmissionCallbackResult::success
                 : SubmissionCallbackResult::failed,
             true,
+            std::move(passes),
         };
         token->state->nextTimingIndex =
             (token->state->nextTimingIndex + 1)
@@ -179,8 +202,16 @@ void attachSubmissionCompletion(
     uint64_t serial,
     bool requestGpuTiming) {
     if (serial == 0) return;
-    info.fFinishedContext =
-        new SubmissionCompletionToken{state, serial, requestGpuTiming};
+    auto *token = new SubmissionCompletionToken{state, serial, requestGpuTiming};
+    info.fFinishedContext = token;
+#if !defined(__APPLE__)
+    if (requestGpuTiming && state->passTimer) {
+        if (const auto slot = state->passTimer->claim()) {
+            token->passTimer = state->passTimer;
+            token->passSlot = *slot;
+        }
+    }
+#endif
     if (requestGpuTiming) {
         info.fGpuStatsFlags = skgpu::GpuStatsFlags::kElapsedTime;
         info.fFinishedWithStatsProc = [](
@@ -302,6 +333,7 @@ SubmissionResult invalidSubmission(Status status, const char *diagnostic) {
 skgpu::VulkanGetProc makeVulkanGetProc() {
     return [](const char *name, VkInstance instance, VkDevice device) -> PFN_vkVoidFunction {
         if (device != VK_NULL_HANDLE) {
+            if (const auto timed = PassTimer::replacement(name)) return timed;
             return vkGetDeviceProcAddr(device, name);
         }
         return vkGetInstanceProcAddr(instance, name);
@@ -349,6 +381,12 @@ struct GraphiteContext::Impl {
     std::atomic<int32_t> failingInsertion{
         static_cast<int32_t>(RecordingInsertStatus::notAttempted)};
 #if !defined(__APPLE__)
+    // What the context was made on, for the pass timer. Null for a context
+    // that is not on Vulkan.
+    VkInstance instance = VK_NULL_HANDLE;
+    VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    VkDevice device = VK_NULL_HANDLE;
+    uint32_t queueFamily = 0;
     // Images the foreign queue family lends, each returned by every
     // submission whose recording acquired it. Only the thread that records
     // and submits reaches it.
@@ -428,6 +466,14 @@ SubmissionResult insert(
     if (armed != RecordingInsertStatus::notAttempted) {
         info.fSimulatedStatus = graphiteInsertStatus(armed);
     }
+#if !defined(__APPLE__)
+    // The insertion records the passes, and a failed one frees the token.
+    std::optional<PassTimer::Recording> timing;
+    if (const auto *token = static_cast<SubmissionCompletionToken *>(info.fFinishedContext);
+        token != nullptr && token->passTimer) {
+        timing.emplace(token->passTimer.get(), token->passSlot);
+    }
+#endif
     return insertionResult(impl.context->insertRecording(info));
 }
 
@@ -1831,6 +1877,41 @@ uint64_t GraphiteContext::takeCompletedSubmissionGpuElapsedNs(
     });
 }
 
+bool GraphiteContext::timeRenderPasses() const noexcept {
+    return interopOr(false, [&] {
+#if defined(__APPLE__)
+        return false;
+#else
+        if (!isValid() || impl_->device == VK_NULL_HANDLE) return false;
+        auto &timer = impl_->submissionCompletion->passTimer;
+        if (!timer) {
+            timer = PassTimer::make(
+                impl_->instance, impl_->physicalDevice, impl_->device, impl_->queueFamily);
+        }
+        return timer != nullptr;
+#endif
+    });
+}
+
+size_t GraphiteContext::completedSubmissionPassTimes(
+    uint64_t submissionSerial,
+    std::span<RenderPassTime> destination [[clang::noescape]]) const noexcept {
+    return interopOr(size_t{0}, [&] {
+        if (!isValid() || submissionSerial == 0) return size_t{0};
+        impl_->context->checkAsyncWorkCompletion();
+        auto &state = *impl_->submissionCompletion;
+        std::lock_guard<std::mutex> lock(state.mutex);
+        for (const auto &sample : state.timings) {
+            if (!sample.valid || sample.serial != submissionSerial) continue;
+            std::copy_n(
+                sample.passes.begin(), std::min(sample.passes.size(), destination.size()),
+                destination.begin());
+            return sample.passes.size();
+        }
+        return size_t{0};
+    });
+}
+
 size_t GraphiteContext::completedSubmissionTimingCount() const noexcept {
     return interopOr(size_t{0}, [&] {
         if (!isValid()) return size_t{0};
@@ -2074,6 +2155,12 @@ GraphiteContext makeGraphiteVulkanContext(
     auto device = static_cast<VkDevice>(descriptor.device);
     auto queue = static_cast<VkQueue>(descriptor.queue);
     const uint32_t apiVersion = descriptor.maxApiVersion;
+    impl->instance = instance;
+    impl->physicalDevice = physicalDevice;
+    impl->device = device;
+    impl->queueFamily = descriptor.graphicsQueueIndex;
+    // Before Skia asks for the entry points the timer stands in for.
+    PassTimer::resolveDriver(instance);
 
     impl->extensions.init(
         getProc, instance, physicalDevice,

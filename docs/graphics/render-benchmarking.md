@@ -407,6 +407,16 @@ response. Using the last flip would have reported 107.145 ms.
   (`outside_gpu_min_ns`). Zero proves no upper bound. Separate queue
   delay from notification latency only with independent start and end
   evidence. Never place an inferred GPU interval against a fence signal.
+- Split `gpu_ns` by render pass with `nucleus_passes`, one row for each
+  pass of a composed frame in drawing order. The first draws the scene up
+  to its first backdrop. Small ones then filter that backdrop, and another
+  draws the scene above it. The output's pass follows the last of these,
+  and a screen copy's pass can follow that. Tell them apart by area and
+  order. Each pass is timed from the end of the work before it, so
+  the passes of a frame never overlap. What their sum leaves of `gpu_ns`
+  went to copies, barriers and transfers outside every pass. The timestamps
+  are written only while the process traces. A submission with more than
+  64 passes, or made with eight timed ones still in flight, has no rows.
 - Read a frame's graph in its `nucleus_stages` row. `damage_pixels`,
   `damage_rects` and `full_damage` are what it repaired,
   `drawn_operations` what the walk back from the repair kept,

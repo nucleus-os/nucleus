@@ -318,6 +318,7 @@ internal import VulkanC
             swapchain.accepted = nil
         }
         guard let serial = flip.frameSerial else { return nil }
+        let passes = core.completedSubmissionPassTimes(serial)
         let gpuElapsedNs = core.takeCompletedSubmissionGpuElapsedNs(serial)
         core.releaseRetiredGpuResources(completedSubmissionSerial: serial)
         guard let accepted, accepted.frame.serial == serial, let sync = accepted.sync else {
@@ -326,7 +327,7 @@ internal import VulkanC
         let cost = CompositionCost(
             clientAcquireCount: sync.clientAcquires.count,
             latestClientAcquireNs: sync.clientAcquires.compactMap { $0.signalTimestampNs() }.max(),
-            gpuElapsedNs: gpuElapsedNs)
+            gpuElapsedNs: gpuElapsedNs, passes: passes)
         accepted.telemetry?.traceCompletion(flip, offeredNs: accepted.offeredNs, cost: cost)
         return cost
     }

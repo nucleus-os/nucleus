@@ -450,6 +450,30 @@ SELECT f.upid,f.output,f.generation,f.submission,f.serial,f.flip_ns,f.ready_marg
 FROM reports g JOIN nucleus_frames f USING(upid,output,generation,submission,serial)
 WHERE g.reports=1 AND f.direct=0 AND f.serial>0;
 
+-- The render passes of a composed frame, numbered from 1 in drawing order.
+-- Each starts once the one before it is done. A backdrop splits the scene:
+-- small passes filter it and another draws what lies above. The output's
+-- pass follows, then any screen copy's. The frame's gpu_ns also holds the
+-- copies and barriers outside every pass.
+CREATE PERFETTO TABLE nucleus_passes AS
+WITH stream AS (
+  SELECT ts, utid, id, name, NULL AS value FROM nucleus_spans WHERE name='renderer.completion'
+  UNION ALL
+  SELECT ts, utid, NULL, name, value FROM nucleus_points WHERE name GLOB 'frame.pass_*'
+), marked AS (
+  SELECT *, max(id) OVER (PARTITION BY utid ORDER BY ts, id IS NULL) AS event FROM stream
+), numbered AS (
+  SELECT event, name, value, row_number() OVER (PARTITION BY event, name ORDER BY ts) AS pass
+  FROM marked WHERE id IS NULL
+)
+SELECT g.upid,g.output,g.generation,g.submission,n.pass,
+       count(*) OVER (PARTITION BY n.event) AS passes,
+       max(CASE WHEN n.name='frame.pass_width' THEN n.value END) AS width,
+       max(CASE WHEN n.name='frame.pass_height' THEN n.value END) AS height,
+       max(CASE WHEN n.name='frame.pass_ns' THEN n.value END) AS pass_ns
+FROM numbered n JOIN nucleus_events g ON g.id=n.event
+GROUP BY n.event, n.pass;
+
 -- A client upload may retire after a later frame begins. The tracing
 -- callback reports the sequence of the first image in the submission.
 CREATE PERFETTO TABLE nucleus_transfers AS

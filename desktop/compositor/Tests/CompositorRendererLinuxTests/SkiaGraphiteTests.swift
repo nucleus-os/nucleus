@@ -316,4 +316,62 @@ import VulkanC
                 "the oldest unconsumed timing was overwritten")
         }
     }
+
+    /// A submission reports its passes in drawing order, each with the area
+    /// it covered, once the context times them, and never more time in them
+    /// than the submission took. More submissions than the timer has slots
+    /// for show that a completed one gives its slot back.
+    @Test func gpuHeadless_renderPassesAreTimedInOrder() throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless,
+            applicationName: "Nucleus pass-timing"
+        ) { _, context, recorder in
+            let waits: [UInt64] = []
+            let sizes: [(width: Int32, height: Int32)] = [(512, 256), (128, 64), (320, 200)]
+            func passes(of serial: UInt64, timed: Bool = true) throws
+                -> (areas: [[UInt32]], total: UInt64, elapsed: UInt64)
+            {
+                var surfaces: [nucleus.skia.Surface] = unsafe []
+                for (index, size) in sizes.enumerated() {
+                    let surface = unsafe recorder.makeOffscreenSurface(
+                        size.width, size.height, .standard)
+                    try requireTrue(unsafe surface.isValid(), "no surface")
+                    var color = nucleus.skia.Color()
+                    color.g = Float(index) / 3
+                    color.a = 1
+                    unsafe surface.getCanvas().clear(color)
+                    unsafe surfaces.append(surface)
+                }
+                let result = unsafe context.submitWithSemaphores(
+                    recorder.snapRecording(), waits.span, 0, serial, timed)
+                try requireTrue(result.isOk(), "submission \(serial) failed")
+                try requireTrue(
+                    unsafe waitForGraphiteSerial(context: context, serial: serial),
+                    "submission \(serial) did not complete")
+                var times = [nucleus.skia.RenderPassTime](repeating: .init(), count: 8)
+                var destination = times.mutableSpan
+                let count = unsafe context.completedSubmissionPassTimes(serial, &destination)
+                let elapsed = unsafe context.takeCompletedSubmissionGpuElapsedNs(serial)
+                let drawn = times.prefix(Int(count))
+                return (
+                    drawn.map { [$0.width, $0.height] }, drawn.reduce(0) { $0 + $1.elapsedNs },
+                    elapsed
+                )
+            }
+
+            let before = try passes(of: 1)
+            #expect(before.areas.isEmpty, "passes were timed before anything asked")
+            #expect(before.elapsed > 0)
+
+            try requireTrue(unsafe context.timeRenderPasses(), "the queue has no timestamps")
+            let expected = sizes.map { [UInt32($0.width), UInt32($0.height)] }
+            for serial: UInt64 in 2...21 {
+                let timed = try passes(of: serial)
+                #expect(timed.areas == expected, "submission \(serial)")
+                #expect(timed.total > 0 && timed.total <= timed.elapsed, "submission \(serial)")
+            }
+            let untimed = try passes(of: 22, timed: false)
+            #expect(untimed.areas.isEmpty, "an untimed submission reported passes")
+        }
+    }
 }

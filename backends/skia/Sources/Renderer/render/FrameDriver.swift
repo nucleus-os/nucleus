@@ -49,6 +49,14 @@ package struct RenderFrameTimings: Sendable, Equatable {
     package init() {}
 }
 
+/// One render pass of a frame's submission: the area it covered and how long
+/// the GPU spent on it once the pass before it was done.
+package struct RenderPassTime: Sendable, Equatable {
+    package var width: UInt32
+    package var height: UInt32
+    package var elapsedNs: UInt64
+}
+
 package struct RenderFrameTelemetry: Sendable, Equatable {
     package var outputID: UInt64 = 0
     package var frameSerial: UInt64 = 0
@@ -191,6 +199,7 @@ func elapsedNanoseconds(
             decodeQueue: ImageDecodeQueue(wakeSink: wakeSink))
         self.producer = TextureProducer(registry: registry)
         self.cursorTexture = unsafe CursorTexture(recorder: recorder)
+        if Trace.enabled { _ = unsafe context.timeRenderPasses() }
     }
 
     /// Drop GPU-backed images before the context tears down (lifetime invariant).
@@ -340,6 +349,19 @@ func elapsedNanoseconds(
     /// frame serial whose GPU-finished callback has run. This never waits.
     func pollCompletedSubmissionSerial() -> UInt64 {
         unsafe context.pollCompletedSubmissionSerial()
+    }
+
+    /// The passes the GPU drew for a completed submission, in order; empty
+    /// unless the process traces. Read them before its elapsed time.
+    func completedSubmissionPassTimes(_ submissionSerial: UInt64) -> [RenderPassTime] {
+        guard Trace.enabled else { return [] }
+        // The bridge times no submission of more passes than this.
+        var times = [nucleus.skia.RenderPassTime](repeating: .init(), count: 64)
+        var destination = times.mutableSpan
+        let count = unsafe context.completedSubmissionPassTimes(submissionSerial, &destination)
+        return times.prefix(Int(count)).map {
+            RenderPassTime(width: $0.width, height: $0.height, elapsedNs: $0.elapsedNs)
+        }
     }
 
     func takeCompletedSubmissionGpuElapsedNs(_ submissionSerial: UInt64) -> UInt64? {

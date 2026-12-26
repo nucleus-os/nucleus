@@ -87,6 +87,13 @@ extension RenderCore {
         return completed
     }
 
+    /// The passes the GPU drew for one completed composite submission, in
+    /// order; empty unless the process traces. Read them before
+    /// `takeCompletedSubmissionGpuElapsedNs`, which forgets the submission.
+    package func completedSubmissionPassTimes(_ submissionSerial: UInt64) -> [RenderPassTime] {
+        frameDriver?.completedSubmissionPassTimes(submissionSerial) ?? []
+    }
+
     /// Consume the Graphite timestamp-query duration for one completed
     /// composite submission. The pageflip path calls this before releasing the
     /// synchronization objects retained by DRM.

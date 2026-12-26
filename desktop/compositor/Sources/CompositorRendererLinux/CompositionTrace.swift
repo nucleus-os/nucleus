@@ -10,6 +10,8 @@ struct CompositionCost: Equatable {
     var latestClientAcquireNs: UInt64?
     /// How long the GPU drew the frame, where it measures that.
     var gpuElapsedNs: UInt64?
+    /// The passes that took, in order, where the process traces.
+    var passes: [RenderPassTime] = []
 }
 
 /// A composed frame's telemetry as trace plots, which
@@ -85,6 +87,12 @@ extension RenderFrameTelemetry {
         Trace.plot("frame.acquire_count", UInt64(cost.clientAcquireCount))
         if let acquire = cost.latestClientAcquireNs { Trace.plot("frame.acquire_ns", acquire) }
         if let gpu = cost.gpuElapsedNs { Trace.plot("frame.gpu_elapsed_ns", gpu) }
+        // One of each per pass, in order: the nth of a name is the nth pass's.
+        for pass in cost.passes {
+            Trace.plot("frame.pass_width", UInt64(pass.width))
+            Trace.plot("frame.pass_height", UInt64(pass.height))
+            Trace.plot("frame.pass_ns", pass.elapsedNs)
+        }
         if let signal = flip.renderCompleteNs { Trace.plot("frame.render_complete_ns", signal) }
 
         guard flip.time.isVblank else { return }
