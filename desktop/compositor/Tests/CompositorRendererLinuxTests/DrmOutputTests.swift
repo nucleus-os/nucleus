@@ -447,6 +447,23 @@ import Testing
         #expect(value("crtc.CTM") == 0)
     }
 
+    @Test func retirementStopsPositionStoresWithoutConsumingThePrimaryFlip() {
+        let output = Self.makeOutput()
+        final class Buffer {}
+        let cursor = Buffer()
+        output.noteScanoutCommitAccepted(cookie: 1, retaining: Buffer(), cursor: cursor)
+        #expect(!output.canMoveRetainedCursor)
+        #expect(output.notePageFlipComplete(cookie: 1, crtc: 0))
+        output.noteScanoutCommitAccepted(cookie: 2, retaining: Buffer(), cursor: cursor)
+        #expect(output.canMoveRetainedCursor)
+        let result = retireDrmOutputs([output]) { _ in .accepted }
+        #expect(result == .draining)
+        #expect(!output.canMoveRetainedCursor)
+        #expect(output.pendingCookie == 2)
+        #expect(output.notePageFlipComplete(cookie: 2, crtc: 0))
+        #expect(output.lifecycleState == .drainingReady)
+    }
+
     @Test func retirementWaitsForFlipAndRetriesKernelBusyWithoutReleasingOwner() {
         let output = Self.makeOutput()
         final class Owner {}

@@ -662,11 +662,15 @@ final class DrmOutput {
         frontCursor === cursor.reservation
     }
 
+    /// A draining output still owns a flip but takes no more updates.
+    var canMoveRetainedCursor: Bool {
+        lifecycleState == .pageFlipPending && !pendingCursorOnly && frontCursor != nil
+            && frontCursor === pendingCursor
+    }
+
     /// The primary owns both reservations and the sole event cookie.
     func movePendingCursor(x: Int32, y: Int32) -> Bool {
-        guard pageFlipPending, !pendingCursorOnly, frontCursor != nil,
-            frontCursor === pendingCursor,
-            cursorPlaneId != 0, var builder = AtomicRequestBuilder(),
+        guard canMoveRetainedCursor, cursorPlaneId != 0, var builder = AtomicRequestBuilder(),
             builder.add(
                 objectId: cursorPlaneId, propertyId: cursorProps.crtcX,
                 value: UInt64(bitPattern: Int64(x)), label: "cursor.CRTC_X"),
