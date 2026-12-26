@@ -1125,11 +1125,50 @@ so contention alone cannot demonstrate driver handling of an unsignaled
 fence. Keep cancellation, cursor progress, mixed layers and variable
 refresh outside this result.
 
-**Candidate 2 preflight.** Expect modeset build ID
+**Implementation Candidate 2, December 26 2026 at 05:00 UTC.** Running
+modeset build ID
 `ed7c24b2733ca1f2d3fbbc8800fbce2ce8f11435` and DRM build ID
 `0599aa7a4f39009cd5291b6689368714cb078d10` on kernel
 `7.3.0-15-generic`. The two isolated builds matched byte for byte.
-Signing and rollback rehearsal passed. Physical results remain open.
+Signing and rollback rehearsal passed. Nucleus `762256a90` ran with
+620.85.02 userspace and GSP. The RTX 4090 rendered and drove the Dell
+S2725QC over HDMI at fixed 3840×2160 120 Hz. PCI identity and the
+connected output identified the GPU after render node enumeration
+reversed. Automatic clocks sampled P8 at 210 MHz and 22% use with
+Niri, Noctalia, Kitty, 1Password and Xwayland open. The stack unwind
+warning in Niri and the noncontiguous allocation warning recurred.
+Perfetto skipped nine perf samples without reported data loss.
+The probe reset and Niri returned at 4K 120 Hz without a flip timeout.
+
+All 37 distinct apply IDs matched confirmed primary images. The 18
+requests used their own controls' observed rasters. All 125 checksum
+entries matched the baseline and 37 changes against nine held readings.
+All 124 live entries matched consecutive calibrated ticks. Entries 42,
+43 and 54 lacked positive read margin after clock error, with a minimum
+of −5,067,544 ns. Eighteen independent control anchors including steps
+0 and 36 placed entry zero at tick 10,155. All starts matched that
+alignment. Reported first active differed from the projected tick by
+−3 to 0 ns. All fences signaled before arm, including 25 pending at offer.
+
+Seven requests programmed the exact GPU timer. Four negative offsets
+started on the next refresh and three positive offsets waited one more.
+Under contention the −2 µs and +2 µs requests started 1,995 ns and
+8,331,307 ns after their thresholds respectively. No start was early.
+All 19 controls and 11 expiries cleared the gate. No decision fell
+inside clock uncertainty. Local decisions took 18–419 ns across all
+steps. This measures the decision bracket only.
+
+All 11 expired offers followed the control's next first active line.
+Ten slipped one refresh and step 35 slipped two. Steps 27, 33 and 35
+began the client send after that line. For the other eight, the send
+began 1.366–2.616 ms before it. Each send-to-offer interval contained
+one render dispatch. The interval from the start of `desktop.apply`
+to `desktop.render_dispatch` was 1.393–4.637 ms for those eight and
+40–120 µs for the seven programmed cases. The probe chooses its
+deadline independently of the compositor. Record the selected target,
+composition deadline and actual wake before attributing this gap to
+policy or scheduling. Both unloaded ±2 µs attempts expired, leaving
+that pair unqualified on this build.
 
 **Implementation Candidate 1, December 26 2026 at 04:33 UTC.** Use the
 [original RM query analysis](https://github.com/nucleus-os/nucleus/blob/6171717a3d54fe66f71a8f825249246336cf9fca/tools/notifier-crc.sql)
