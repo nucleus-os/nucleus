@@ -2220,8 +2220,40 @@ the first visible anchor and applied phase 13 updates in order to the
 6,064 slot-one raster callbacks from the first recorded refresh onward.
 Every projection tracked with a maximum estimated error of 49,800 ns.
 This holds the recorded refresh schedule fixed. On hardware a successful
-fit can change the next calibration time. Repeat turnover after idle and
-check subsequent samples before accepting the change.
+fit can change the next calibration time.
+
+##### Clock aperture after idle
+
+On December 26 2026 at 02:16 UTC candidate twenty passed resize and
+turnover after idle. The RTX 4090 rendered and drove the Dell S2725QC
+over HDMI at fixed 3840×2160 120 Hz. Probes were off. Automatic clocks
+sampled P8 at 210 MHz and 17% use before the run. Niri, Noctalia,
+JetBrains Toolbox and Codex were open. Perfetto skipped eleven perf
+samples and reported no data loss. The stack unwind and noncontiguous
+allocation warnings recurred. Niri resumed at 4K 120 Hz without a flip
+timeout.
+
+All nine calibration calls produced fits. Three outer calls took
+284,181, 250,170 and 261,151 ns. Their selected intervals were bounded
+by 58,494, 39,772 and 53,898 ns respectively. All 6,992 paired raster
+callbacks tracked. Peak estimated clock error was 102,246 ns. The
+[delivery inspector](../../tools/notifier-delivery.sql) reconstructed
+all 5,787 comparable error estimates exactly. The first 1,205 used a
+baseline from before capture. Eight forecasts fell inside the following
+call's outer bracket. One exceeded its end by 613 ns with an estimated
+forecast error of 86,499 ns. These comparisons check the conversion
+model and its implementation. They do not measure absolute timing.
+
+All 330 frame submissions matched one completion and one projection
+with matching GPU timers. The last lacked a later finish at detach.
+None expired or remained outstanding. All projections arrived 169–281 µs
+before estimated active scan, outside their clock uncertainty. The
+successor DRM timestamp differed by at most 26 ns. Match the first
+composed frame of each logged transition by commit time. All eight
+matched, with projections 8.337–8.352 ms later than desktop feedback.
+Seven followed primary gaps over eight seconds. One followed a 6.827 s
+gap because another arm intervened. Keep the projection independent
+from visibility acknowledgements.
 
 ##### Commit identity across turnover
 
