@@ -395,6 +395,18 @@ response. Using the last flip would have reported 107.145 ms.
   establish when the fence signaled. Join `nucleus_imports` by `upid`
   and use. Count the probe once per storage identity. The first
   observed import need not be the first actual use in a partial trace.
+- For `nucleus_gpu`, require one `renderer.completion` on the process,
+  output, generation, submission and composition serial. The receipt can
+  supply GPU time while `flip_ns` remains unknown. A trace without these
+  completion markers needs its own revision of the inspector. Keep the
+  renderer's offer separate from the display thread's later receipt of
+  the offer. `fence_after_submit_ns` is signed relative to KMS acceptance,
+  which can follow the fence. `fence_after_offer_ns` starts at the renderer
+  offer. The GPU may have started earlier. Subtracting the whole Graphite
+  duration leaves a lower bound on time outside that span
+  (`outside_gpu_min_ns`). Zero proves no upper bound. Separate queue
+  delay from notification latency only with independent start and end
+  evidence. Never place an inferred GPU interval against a fence signal.
 - Read a frame's graph in its `nucleus_stages` row. `damage_pixels`,
   `damage_rects` and `full_damage` are what it repaired,
   `drawn_operations` what the walk back from the repair kept,
@@ -761,7 +773,11 @@ Grow from 480×300 to 960×600, shrink back, then step by 120×75
 to the larger size and back. Each step replaces the SHM pool and
 buffer on one surface after release and waits for presentation feedback.
 Finally map a fresh 480×300 client before disconnecting its predecessor.
-Repeat with advance input. Each `Window change` row gives width in
+Repeat with advance input. Match each `Transition frame` row to
+`nucleus_frames` by latch, KMS acceptance, readiness, target and
+presentation. Count misses inside these steps separately from initial
+mapping and the final window removal. The [full-output redraw](native-render-qualification.md#full-output-redraw-after-the-fixture-closes)
+can dominate the session tail. Each `Window change` row gives width in
 pixels and request, buffer send and feedback flip in monotonic ns.
 Request to send includes wire ID recycling and painting for resize,
 or connection setup and painting for replacement. The sweep measures

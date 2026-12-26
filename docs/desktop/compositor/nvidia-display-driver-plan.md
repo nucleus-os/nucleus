@@ -104,9 +104,13 @@ learns readiness independently of image delivery. Primary activity
 controls idle admission. A matched image can charge only its original
 fixed target on an uninterrupted grid. The [resize and turnover check](../../graphics/native-render-qualification.md#primary-activity-and-fixed-target-accounting)
 matched all three misses to hardware images and scheduled all 15
-post-idle starts immediately. Separate render execution from queue
-and fence delay and check the contended path. Preserve prompt
-unphased service.
+post-idle starts immediately. [Completion telemetry](../../graphics/native-render-qualification.md#gpu-cost-at-primary-completion)
+retains GPU duration even without visible timing. The [long wait](../../graphics/native-render-qualification.md#full-output-redraw-after-the-fixture-closes)
+recurred on full-output repair after the clients closed. All 456 phased
+targets inside the measured interactions met their slots. Keep setup
+and window removal separate from interaction. Recheck under contention
+with independent queue and signal evidence. Preserve prompt unphased
+service.
 
 Qualify [retrace recovery and idle power](compositor-hardware-qualification.md#retrace-continuity-and-idle-power)
 against an independent reference. Compare active callbacks, interrupt

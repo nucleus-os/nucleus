@@ -65,7 +65,8 @@ within budget. Repeat attribution if a different device or concurrent
 load changes these conditions. A single run on a shared desktop cannot
 set regression limits. Keep timing thresholds out of pixel tests.
 
-Replay the observed offsets in ns and two ambiguous waits. Require
+Replay the observed offsets in ns, a GPU overrun before atomic
+acceptance, an inconsistent completion and two ambiguous waits. Require
 agreement in every row. A missing acquire timestamp or a large residual
 cannot establish a GPU bottleneck.
 
@@ -73,6 +74,8 @@ cannot establish a GPU bottleneck.
 WITH controls(expected,accepted,ready,producer,acquires,acquire,gpu) AS (
   VALUES ('producer',57609759,57609759,55432170,0,NULL,263040),
          ('GPU execution',8522495,41774193,7204028,0,NULL,33561344),
+         ('GPU execution',22000000,22000000,0,0,NULL,18000000),
+         ('unresolved',22000000,20000000,0,0,NULL,18000000),
          ('client acquire',1715672,35427044,0,1,34929038,27616),
          ('ready by target',1616416,1616416,80581,0,NULL,50336),
          ('unresolved',1000000,35000000,0,1,NULL,33000000),
@@ -1669,6 +1672,109 @@ Separate GPU execution from queue and signal delay before changing
 admission. This single run establishes accounting, not a speedup or a
 new submission cutoff. Niri returned at 4K 120 Hz without a flip
 timeout. The NVIDIA noncontiguous mapping warning recurred.
+
+##### GPU cost at primary completion
+
+On December 26 2026 at 21:23 UTC, Nucleus `199bbf7b4` repeated the
+[resize and turnover run](#primary-activity-and-fixed-target-accounting)
+with the same Candidate 5 modules, kernel, userspace, firmware, RTX 4090
+rendering and HDMI scanout at fixed 4K 120 Hz. Niri, Noctalia, Chrome,
+Kitty, 1Password and Xwayland stayed open. No load workers or probes.
+Automatic clocks sampled P2 at 2535 MHz and 2% use before takeover,
+compared with P8 at 210 MHz in the earlier run. These samples do not
+establish clocks during individual frames. Perfetto skipped 14 perf
+samples. Niri resumed at 4K 120 Hz without a timeout. The NVIDIA
+noncontiguous mapping warning recurred.
+
+The [frame inspector](render-benchmarking.md) matched 331 compositions
+to 331 GPU durations and render fences. All fences signaled by KMS
+acceptance. Of 330 presentations with matching image times, none
+preceded readiness or the end of uncertainty. The last completion
+(331) supplied only a receipt. Of 312 phased targets with visibility,
+one missed. The other 18 visible frames had no fixed target.
+
+Across 313 phased submissions the median, p95 and longest Graphite
+durations were 0.057, 0.242 and 0.313 ms. The largest lower bound on
+time outside the GPU span after the renderer offer was 0.217 ms.
+The previous 8.078 ms display-offer-to-fence wait did not recur.
+The earlier trace omitted GPU durations on receipts, so its delay
+cannot be assigned to execution, queueing or fence signaling. Do not
+infer a clock-policy effect or change the admission margin.
+
+Submission 5 missed by one refresh in both runs. Both sampled the
+first 33,177,600-byte SHM transfer. Compare the two offers separately.
+
+| Interval in ms | 16:17 | 21:23 |
+| --- | ---: | ---: |
+| Scene publication to target | 2.786 | 3.300 |
+| Scene publication to display thread receiving offer | 2.146 | 3.199 |
+| Display offer receipt to render fence | 0.907 | 0.419 |
+| Render fence to atomic acceptance | 0.195 | 0.090 |
+| Transfer GPU duration, overlapping the above | 1.498 | 1.616 |
+
+In the second run composition took 0.260 ms on the GPU. The display
+thread received the offer with 0.101 ms remaining. The render fence
+signaled after the target. The transfer duration alone cannot explain
+the miss. Preserve the overlap when comparing earlier upload dispatch.
+
+Before the latch, surface 10's first commit took 10.65 and 39.89 ms
+to apply. The [isolated copier](../desktop/wayland/swift-wayland-architecture.md)
+ran on CPU for 8.50 and 36.41 ms in those windows. Samples included
+page faults. They do not establish how much time faults consumed.
+Separate allocation, first touch and copying on the same SHM path
+before changing staging reuse or client release. This delay precedes
+the scene budget and explains neither of the older late teardown fences.
+
+##### Full-output redraw after the fixture closes
+
+At 21:28 UTC the same build and equipment repeated the workload after
+the RTX 4090 returned to P8 without intervention. It sampled 210 MHz
+at 33% use before takeover. Driver probes remained off, automatic clocks
+and normal desktop applications stayed in place and no load workers ran.
+All 328 frames had GPU duration, fence and image evidence. No presentation
+preceded readiness or escaped the uncertainty check. Perfetto skipped
+13 perf samples. Niri returned at 4K 120 Hz with the same mapping warning
+and no flip timeout.
+
+Match every logged `Transition frame` by latch, acceptance, readiness,
+target and presentation. The first full-screen transfer precedes step 0.
+After step 7 the client windows close. Count the whole session and the
+eight interaction windows separately.
+
+| Run UTC | Interaction frames matched | Missed fixed targets during steps | Setup misses | Post-step misses |
+| --- | ---: | ---: | ---: | ---: |
+| 16:17 | 160 | 0/152 | 1 | 2 |
+| 21:23 | 162 | 0/152 | 1 | 0 |
+| 21:28 | 161 | 0/152 | 1 | 4 |
+
+Unphased frames supply no fixed comparison. The receipt without an
+image at 21:23 lies after the measured steps. The 21:28 setup transfer
+took 1.599 ms and the copier ran for 10.18 ms between commit and apply.
+The first transfer missed in every run.
+
+At 21:28 submission 321 ended step 7. Submission 322 dropped the
+full-screen client and repaired 8,079,360 pixels, up from 242,820.
+The following six submissions each repaired at least 8.2 million pixels.
+Of the 311 phased submissions, five missed. Times below are ms.
+
+| Miss | Scene budget | Renderer offer to signal | Graphite elapsed | Outside GPU span, minimum | Acceptance relative to target |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5 | 2.819 | 0.989 | 0.243 | 0.746 | +0.663 |
+| 322 | 5.000 | 6.823 | 6.481 | 0.342 | +5.374 |
+| 323 | 8.286 | 5.867 | 5.266 | 0.601 | +2.025 |
+| 326 | 8.311 | 6.158 | 5.601 | 0.557 | −0.250 |
+| 327 | 8.288 | 8.958 | 5.644 | 3.314 | +1.721 |
+
+Only 322 exceeded its whole scene budget in GPU duration without
+client acquires. On 327 there was no acquire or matching upload.
+The NVIDIA fence (context 1052, sequence 701) enabled signaling 38 µs
+after the renderer offer and signaled 8.959 ms after it. KMS accepted
+134 µs after the recorded fence time. The trace lacks an independent
+GPU end timestamp to divide the remaining interval between queueing
+and signaling. The 21:23 and 21:28 runs began at different clock states
+without per-frame clock records. Neither proves that a clock setting
+caused the difference. Investigate full-output repair on window removal
+and the first SHM upload separately before changing global render lead.
 
 ##### Vblank clock replay
 

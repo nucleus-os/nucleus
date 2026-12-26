@@ -592,12 +592,10 @@ CREATE PERFETTO FUNCTION nucleus_render_evidence(
 ) RETURNS STRING AS
 SELECT CASE
     WHEN $budget IS NULL OR $budget<=0 OR $accepted IS NULL OR $accepted<0 THEN 'unresolved'
-    WHEN $accepted>$budget THEN
-        CASE WHEN $producer>$budget AND $producer<=$accepted THEN 'producer'
-             ELSE 'unresolved' END
-    WHEN $ready IS NULL OR $ready<0 OR $acquire>$ready THEN 'unresolved'
+    WHEN $producer>$budget AND $producer<=$accepted THEN 'producer'
+    WHEN $ready IS NULL OR $ready<$accepted OR $acquire>$ready THEN 'unresolved'
     WHEN $ready<=$budget THEN 'ready by target'
-    WHEN $acquires>0 AND $acquire>$budget THEN 'client acquire'
+    WHEN $accepted<=$budget AND $acquires>0 AND $acquire>$budget THEN 'client acquire'
     WHEN $acquires=0 AND $acquire IS NULL AND $gpu>$budget AND $gpu<=$ready THEN 'GPU execution'
     ELSE 'unresolved' END;
 
