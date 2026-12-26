@@ -97,6 +97,20 @@ final class DisplayBinding {
         self.blankNs = blankNs
     }
 
+    // Count unresolved observations even on device loss. Never await an
+    // image just to finish logging the binding.
+    deinit {
+        if images.requested > 0 {
+            rendererDrmLog.info(
+                "image observations output=\(outputID) generation=\(generation)"
+                    + " requested=\(images.requested) projected=\(images.projected)"
+                    + " noClock=\(images.noClock) noStart=\(images.noStart)"
+                    + " unsupported=\(images.unsupported) applyFailed=\(images.applyFailed)"
+                    + " rasterMiss=\(images.rasterMiss) expired=\(images.expired)"
+                    + " outstanding=\(images.outstanding)")
+        }
+    }
+
     /// When the cursor plane may commit alone, from `nowNs`.
     func cursorCommitNs(nowNs: UInt64) -> UInt64 {
         cursor.commitNs(
