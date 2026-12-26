@@ -9,6 +9,21 @@ JOIN nucleus_probe_events b USING (gpu,head,experiment)
 JOIN nucleus_probe_events e USING (gpu,head,experiment)
 WHERE r.evidence='crc' AND b.phase=18 AND e.phase=19;
 
+-- Single primary. Inspect every window, including the untimed successor.
+-- A GPU-domain start comparison still needs independent CRC corroboration.
+CREATE PERFETTO VIEW nucleus_timed_windows AS
+SELECT w.gpu,w.experiment,p.utid,p.attempt,p.disposition,p.copies AS windows,
+       q.copies AS requests,q.cal_gpu_ns,q.layer_timer AS requested,
+       q.cal_after_ns-q.cal_before_ns AS query_ns,p.layer_timer AS programmed,
+       (p.value_a >> 8) & 1 AS enabled,a.submission,a.outcome,
+       CASE WHEN p.layer_timer>0 THEN a.start_timer-p.layer_timer END AS start_minus_threshold_ns,
+       a.start_raster
+FROM nucleus_crc_windows w JOIN nucleus_call_steps p
+  ON p.gpu=w.gpu AND p.phase=35 AND p.mono_ns BETWEEN w.armed_ns AND w.stop_ns
+LEFT JOIN nucleus_call_steps q ON q.gpu=p.gpu AND q.utid=p.utid AND q.attempt=p.attempt
+  AND q.phase=34
+LEFT JOIN nucleus_layer_audit a ON a.gpu=p.gpu AND a.utid=p.utid AND a.attempt=p.attempt;
+
 CREATE PERFETTO TABLE nucleus_crc_live AS
 WITH reads AS (
   SELECT l.*,w.experiment,

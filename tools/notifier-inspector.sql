@@ -93,6 +93,35 @@ SELECT gpu, utid, attempt,
        END AS disposition
 FROM nucleus_display_raw WHERE attempt IS NOT NULL GROUP BY gpu, utid, attempt;
 
+-- Candidate 21 diagnostics belong only to the enclosing ioctl on this
+-- thread. Preserve duplicate counts and every timed or untimed window.
+CREATE PERFETTO VIEW nucleus_call_steps AS
+SELECT c.gpu,c.utid,c.attempt,c.disposition,c.enter_ns,c.apply_ns,c.exit_ns,
+       d.phase,d.mono_ns,d.cal_cpu_raw_ns,d.cal_before_ns,d.cal_after_ns,
+       d.cal_gpu_ns,d.layer_timer,d.value_a,d.value_b,
+       count(*) OVER (PARTITION BY c.gpu,c.utid,c.attempt,d.phase) AS copies
+FROM nucleus_display_calls c JOIN nucleus_display_raw d
+  ON d.gpu=c.gpu AND d.utid=c.utid AND d.mono_ns BETWEEN c.enter_ns AND c.exit_ns
+WHERE d.phase BETWEEN 30 AND 35;
+
+-- The two differences below are CPU raw intervals. The store can be
+-- posted. Neither the store nor the ioctl exit establishes visibility.
+CREATE PERFETTO VIEW nucleus_cursor_writes AS
+SELECT p.gpu,p.utid,p.attempt,p.disposition,p.copies,p.enter_ns,p.exit_ns,
+       b.mono_ns-a.mono_ns AS check_ns,p.apply_ns-r.mono_ns AS prepare_ns,
+       p.cal_before_ns-p.cal_cpu_raw_ns AS before_update_ns,
+       p.cal_after_ns-p.cal_before_ns AS store_ns,
+       CASE WHEN p.value_a>=32768 THEN p.value_a-65536 ELSE p.value_a END AS x,
+       CASE WHEN p.value_b>=32768 THEN p.value_b-65536 ELSE p.value_b END AS y
+FROM nucleus_call_steps p
+LEFT JOIN nucleus_call_steps a ON a.gpu=p.gpu AND a.utid=p.utid AND a.attempt=p.attempt
+  AND a.phase=30 AND a.copies=1
+LEFT JOIN nucleus_call_steps b ON b.gpu=p.gpu AND b.utid=p.utid AND b.attempt=p.attempt
+  AND b.phase=31 AND b.copies=1
+LEFT JOIN nucleus_call_steps r ON r.gpu=p.gpu AND r.utid=p.utid AND r.attempt=p.attempt
+  AND r.phase=32 AND r.copies=1
+WHERE p.phase=33;
+
 -- Count provisional arms, including rejected attempts. A callback snapshots
 -- BOTH slots. Its ordinal only counts prior attempts on that slot, even if
 -- a callback for an older attempt arrives after reuse.

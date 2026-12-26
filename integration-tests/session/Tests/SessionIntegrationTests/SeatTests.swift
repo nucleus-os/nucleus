@@ -31,7 +31,7 @@ extension SessionTests {
             let path = "/sys/module/nvidia_modeset/parameters/nucleus_probe"
             guard let request = try? String(contentsOfFile: path, encoding: .utf8),
                 let word = UInt64(request.trimmingCharacters(in: .whitespacesAndNewlines)),
-                (1...5).contains(word & 255)
+                (1...5).contains(word & 255) || word & 255 == 7
             else {
                 try Test.cancel("no NVIDIA display observation armed")
             }
@@ -66,7 +66,8 @@ extension SessionTests {
             let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
                 .deletingLastPathComponent().appendingPathComponent("SessionFixture")
             let config: String?
-            if case .cursor = run {
+            switch run {
+            case .cursor, .armed(7):
                 let outputs = Self.connectedConnectors().map {
                     #"{"name":"\#($0)","adaptive_sync":false}"#
                 }
@@ -74,7 +75,7 @@ extension SessionTests {
                     {"input":{"mouse":{"accel_profile":"flat","accel_speed":0}},
                      "outputs":[\(outputs.joined(separator: ","))]}
                     """
-            } else {
+            default:
                 config = nil
             }
             let shell = run == .checksums ? nil : fixture.path
@@ -179,7 +180,8 @@ extension SessionTests {
                     try await session.awaitQuiet(id)
                     let initial = try #require(try Self.checksum(of: name))
                     TestSession.report("Display probe=\(probe) initial=\(initial)")
-                    if probe != 1 {
+                    let timed = probe == 7
+                    if probe != 1 && !timed {
                         // No queries or additional client commits between the
                         // two independent RM reads. Verify idle in the trace.
                         try await Task.sleep(for: .seconds(10))
@@ -192,7 +194,9 @@ extension SessionTests {
                     let sequence = [1, 2, 0, 2, 1, 2, 0]
                     var loads: [GPULoad] = []
                     defer { for load in loads { load.stop() } }
-                    for index in 0..<49 {
+                    // Only the first eligible primary flip has a PTIMER
+                    // threshold. Isolate its untimed successors without load.
+                    for index in 0..<(timed ? sequence.count : 49) {
                         // Submit independent GPU work during the phase sweep.
                         // Only a measured render fence establishes delayed readiness.
                         if index == 18 { loads = (0..<3).map { _ in GPULoad() } }
@@ -204,7 +208,7 @@ extension SessionTests {
                         }
                         let marker = sequence[index % sequence.count]
                         let gapUs: Int
-                        if index < 3 || index >= 46 {
+                        if timed || index < 3 || index >= 46 {
                             gapUs = 38_000
                         } else if index < 18 || index.isMultiple(of: 2) {
                             gapUs = 0
