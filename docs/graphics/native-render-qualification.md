@@ -1118,6 +1118,18 @@ Trace `armedDisplayObservation` with probe 7 on the scanout GPU.
    render signal and arm times. Compare `fence_lead_ns` with the
    projected first active line's clock error. It measures lead to that
    line, while the threshold comparison stays in GPU time.
+5. Inspect [nucleus_threshold_schedule](../../tools/notifier-crc.sql).
+   Require one accepted frame per odd step on the same process, output,
+   generation and submission. Compare the compositor target to the
+   control's next projected first active line in `target_delta_ns`.
+   Positive `past_cutoff_ns` places the earliest permitted start after
+   the clock's cutoff for the preceding refresh. A missing cutoff leaves
+   this comparison open. Separate the planned wait from latch delay.
+   For a reactor wait spanning the composition deadline, compare the
+   final kernel sleep end, wait return and latch with that deadline.
+   A turn processing damage may arm and compose immediately without
+   another sleep. Never assign that turn a deadline wake from an earlier
+   wait.
 
 Count readiness cases from measured fences. Leave cases within clock
 uncertainty unresolved. Nucleus waits for rendering before submission,
@@ -1169,6 +1181,15 @@ deadline independently of the compositor. Record the selected target,
 composition deadline and actual wake before attributing this gap to
 policy or scheduling. Both unloaded ±2 µs attempts expired, leaving
 that pair unqualified on this build.
+
+Reanalysis of the same capture matched all 18 attempts to the selected
+target and the reactor turn enclosing the latch. Nucleus selected the
+next active line for the seven programmed requests (within 177 µs),
+one refresh later for ten expiries and two later for step 35. The eight
+earlier client sends that expired had planned waits of 1.334–4.547 ms.
+Their last kernel sleeps ended 13–32 µs after the composition deadline.
+The latch followed the deadline by 23–53 µs. The trace recorded no
+admission cutoff, so it cannot quantify how far each missed it.
 
 **Implementation Candidate 1, December 26 2026 at 04:33 UTC.** Use the
 [original RM query analysis](https://github.com/nucleus-os/nucleus/blob/6171717a3d54fe66f71a8f825249246336cf9fca/tools/notifier-crc.sql)
