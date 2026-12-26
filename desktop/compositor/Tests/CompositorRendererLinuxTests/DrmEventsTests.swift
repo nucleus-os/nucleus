@@ -7,6 +7,96 @@ import Testing
 
 // Pipe kernel ABI records through the same drain as live events.
 @Suite struct DrmEventsTests {
+    private func flip(_ id: UInt64) -> ScanoutFlip {
+        ScanoutFlip(
+            outputID: 1, outputGeneration: 2, submissionID: id, frameSerial: nil,
+            time: .init(timestampNs: 10, sequence: id, refreshCount: 99),
+            variableRefresh: false, acceptedNs: 8, renderCompleteNs: 12, cursor: nil)
+    }
+
+    private func projection(_ id: UInt64, _ active: UInt64) -> nucleus_drm_image {
+        var image = nucleus_drm_image()
+        image.cookie = id
+        image.status = 1
+        image.active_ns = active
+        image.error_ns = 3
+        return image
+    }
+
+    @Test func feedbackWaitsForBothCompletionAndTheEndOfUncertainty() {
+        var queue = DrmVisibility()
+        var times: [ScanoutFlip.Time] = []
+        func record(_ report: DisplayReport) {
+            if case .visible(_, let time) = report { times.append(time) }
+        }
+        queue.request(1)
+        queue.observe(projection(1, 20), now: 13)
+        let early = queue.drain(now: 14, report: record)
+        #expect(early == nil)
+        queue.complete(flip(1), receipt: 15)
+        let wake = queue.drain(now: 22, report: record)
+        #expect(wake == 23)
+        #expect(times.isEmpty)
+        queue.drain(now: 23, report: record)
+        #expect(times.map(\.timestampNs) == [20])
+        #expect(times.first?.refreshCount == nil)
+        #expect(times.first?.isVblank == true)
+    }
+
+    @Test func missingImageCannotOvertakeOrStrandLaterFeedback() {
+        var queue = DrmVisibility()
+        var order: [UInt64] = []
+        var times: [ScanoutFlip.Time] = []
+        func record(_ report: DisplayReport) {
+            switch report {
+            case .visible(let flip, let time):
+                times.append(time)
+                order.append(flip.submissionID)
+            case .cursorFlipped(_, _, let time, _): order.append(time.sequence)
+            default: Issue.record("unexpected report")
+            }
+        }
+        queue.request(1)
+        queue.complete(flip(1), receipt: 15)
+        queue.cursor(
+            .cursorFlipped(outputID: 1, generation: 2, time: flip(2).time, place: nil),
+            now: 16, report: record)
+        queue.request(3)
+        queue.complete(flip(3), receipt: 30)
+        queue.observe(projection(3, 35), now: 32)
+        let deadline = queue.drain(now: 40, report: record)
+        #expect(deadline == 50_000_015)
+        #expect(order.isEmpty)
+        queue.drain(now: 50_000_015, report: record)
+        queue.observe(projection(1, 18), now: 50_000_016)
+        queue.drain(now: 50_000_017, report: record)
+        #expect(order == [1, 2, 3])
+        #expect(times.map(\.timestampNs) == [15, 35])
+        #expect(times.map(\.isVblank) == [false, true])
+    }
+
+    @Test func pressureRetirementAndInvalidTimeUseReceiptOnly() {
+        var queue = DrmVisibility()
+        var times: [ScanoutFlip.Time] = []
+        func record(_ report: DisplayReport) {
+            if case .visible(_, let time) = report { times.append(time) }
+        }
+        for id in UInt64(1)...10 {
+            queue.request(id)
+            queue.complete(flip(id), receipt: 20 + id)
+            queue.drain(now: 20 + id, report: record)
+        }
+        #expect(times.count == 3)
+        queue.observe(projection(4, .max), now: 31)
+        queue.observe(projection(5, 10), now: 31)
+        queue.drain(now: 31, report: record)
+        #expect(times.count == 5)
+        queue.observe(projection(6, 33), now: 32)
+        queue.drain(now: 32, retiring: true, report: record)
+        #expect(times.map(\.timestampNs) == Array(21...30))
+        #expect(times.allSatisfy { !$0.isVblank && $0.refreshCount == nil })
+    }
+
     @Test func observationDoesNotConsumeTheFlipOrTrustMalformedRecords() throws {
         var ends = [Int32](repeating: -1, count: 2)
         try #require(unsafe pipe(&ends) == 0)

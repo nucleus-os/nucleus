@@ -26,7 +26,7 @@ package final class DesktopObservation: DesktopModelObserver {
         var unchangedFrames: UInt64 = 0
         var compiledPipelines: UInt64 = 0
         var path: ControlDisplayPath?
-        var pending: (id: UInt64, plane: ControlPlane)?
+        var pending: [UInt64: ControlPlane] = [:]
         var notified: ControlPlane?
         var previous: ControlPlane?
     }
@@ -114,7 +114,11 @@ package final class DesktopObservation: DesktopModelObserver {
             ready.append(
                 ControlEvent(kind: .outputPathChanged, output: OutputID(rawValue: display.id)))
         }
-        if !awaiting.isEmpty, server.layout.displays.allSatisfy({ $0.clock.isIdle }) {
+        if !awaiting.isEmpty,
+            server.layout.displays.allSatisfy({
+                $0.clock.isIdle && records[$0.id]?.pending.isEmpty != false
+            })
+        {
             ready += awaiting
             awaiting.removeAll()
         }
@@ -235,7 +239,7 @@ package final class DesktopObservation: DesktopModelObserver {
             plane.linkLimit = decision.linkLimit
             plane.transfer = plane.direct ? "client" : (decision.copy ? "copy" : "shared")
         }
-        records[id]?.pending = (submission.submissionID, plane)
+        records[id]?.pending[submission.submissionID] = plane
         records[id]?.path?.accepted &+= 1
         if plane.direct { records[id]?.path?.acceptedDirect &+= 1 }
         if plane.overlayPlane { records[id]?.path?.acceptedCovered &+= 1 }
@@ -247,10 +251,8 @@ package final class DesktopObservation: DesktopModelObserver {
         let id = presentation.outputID
         guard var record = records[id],
             record.path?.generation == presentation.outputGeneration,
-            let pending = record.pending, pending.id == presentation.submissionID
+            var plane = record.pending.removeValue(forKey: presentation.submissionID)
         else { return }
-        record.pending = nil
-        var plane = pending.plane
         plane.variableRefresh = presentation.variableRefresh
         record.previous = record.path?.displayed
         record.path?.displayed = plane
@@ -333,8 +335,7 @@ package final class DesktopObservation: DesktopModelObserver {
     }
 
     func noteDiscarded(outputID: UInt64, submissionID: UInt64) {
-        guard records[outputID]?.pending?.id == submissionID else { return }
-        records[outputID]?.pending = nil
+        records[outputID]?.pending[submissionID] = nil
         records[outputID]?.path?.record("discarded")
     }
 

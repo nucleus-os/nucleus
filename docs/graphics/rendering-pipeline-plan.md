@@ -906,8 +906,12 @@ matched all 49 checksum transitions. Delivery often preceded the
 projected active line. The [clock aperture replay](native-render-qualification.md#clock-aperture-replay)
 recovered four projections. On [candidate twenty](native-render-qualification.md#clock-aperture-after-idle)
 all 330 frames received projections, including the first frame of each
-of eight transitions. Qualify visibility timing and teardown before
-consuming results. Cursor-only, direct
+of eight transitions. The compositor separates completion from ordered
+visibility feedback for fixed-refresh composed frames. The
+[ordered feedback run](native-render-qualification.md#ordered-visibility-feedback)
+matched all 329 timestamps with no dispatch before the estimated
+uncertainty interval ended. Diagnose the final dispatch wait and check
+missing observations at teardown. Cursor-only, direct
 scanout, VRR and an independent retrace comparison remain open.
 
 1. **Keep completion independent.** Match the commit cookie, generation
@@ -1057,9 +1061,10 @@ and the compositor exchange a separate, optional image result. The first
 revision restricts projections to the measured progressive 4K 120 Hz
 timing with one primary and fixed refresh. It carries raw GPU timers and
 a conditional clock error, without a continuity epoch or physical count.
-One DRM reader dispatches all three record types. Results go only to
-the [frame inspector](render-benchmarking.md#frame-inspector).
-Complete the following contract before using the evidence for policy.
+One DRM reader dispatches all three record types. The compositor uses
+qualified projections for ordered composed-frame feedback and exposes
+dispatch timing to the [frame inspector](render-benchmarking.md#frame-inspector).
+Complete the following contract before using the evidence for scheduling.
 
 **Request.** Advertise the supported observation revision on the CRTC.
 Request a result with a transient CRTC property on an atomic commit

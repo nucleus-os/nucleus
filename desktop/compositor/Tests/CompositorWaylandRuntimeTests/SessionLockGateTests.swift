@@ -25,8 +25,11 @@ import Testing
         gate.finish(outputID: 1, binding: 10, submission: 4, presented: true)
         #expect(!gate.takeAcknowledgement())
         gate.submitted(outputID: 1, binding: 11, submission: 5, lockGeneration: lock)
+        gate.submitted(outputID: 1, binding: 11, submission: 6, lockGeneration: lock)
+        #expect(!gate.takeAcknowledgement())
         gate.finish(outputID: 1, binding: 11, submission: 5, presented: true)
         #expect(gate.takeAcknowledgement())
+        gate.finish(outputID: 1, binding: 11, submission: 6, presented: true)
         #expect(!gate.takeAcknowledgement())
     }
 

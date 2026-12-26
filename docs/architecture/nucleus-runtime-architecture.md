@@ -759,10 +759,24 @@ On a CRTC advertising image ABI 1, a frame can request a separate
 observation. Each binding retains at most six outstanding identities
 and their expiry times. It drops expired requests on demand. At teardown
 it logs aggregate outcomes and outstanding requests without waiting. A late
-result can still match after the next flip. It cannot release storage,
-advance the presentation clock or change Wayland feedback. The
-[image observation contract](../graphics/rendering-pipeline-plan.md#image-observation-contract)
-defines the evidence required to use the projection.
+result can still match after the next flip. Only ordinary completion
+rotates the buffers and opens the scheduling slot. A separate queue
+retains the completed frame's identity, timing and cursor position.
+It holds no storage references. The desktop keeps the corresponding
+composition timing, plane and lock submissions keyed until feedback.
+
+For fixed-refresh composed frames on the driver's qualified primary
+timing, report projected first active scan only after completion and
+the end of the estimated clock error interval. Reject a projection
+before readiness, behind the previous presentation or beyond the
+50 ms deadline from flip receipt. Preserve presentation order across
+cursor commits. At eight queued reports, expiry or retirement, settle
+unresolved heads with approximate receipt time. An unsupported result
+also uses receipt time. Neither result supplies a physical count or
+claims a hardware clock. Wayland feedback, lock coverage, shown windows
+and copy timestamps settle together. Late evidence cannot settle them
+again. The [image observation contract](../graphics/rendering-pipeline-plan.md#image-observation-contract)
+keeps scheduling independent of this estimate.
 
 The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
 is the desktop's side of both. It asks an output's display for one commit
@@ -1948,9 +1962,11 @@ The compositor's contracts to clients:
   shows why event delivery alone cannot establish refresh phase.
   Match the binding and pending commit before interpreting the timestamp.
   A missing, unconvertible, repeated, regressing or out-of-window time
-  still completes that submission. Use monotonic receipt as the estimate,
-  report zero refresh and retrace count and leave both clocks' phase and
-  missed-frame counts alone. Keep readiness and release evidence. An
+  still completes that submission. Leave scheduling phase and missed-frame
+  counts unchanged for invalid completion timing. An independently matched
+  image can still supply the presentation time. When presentation timing
+  is unavailable, use monotonic receipt as the estimate and report zero
+  refresh and retrace count. Keep readiness and release evidence. An
   invalid counter alone leaves a valid event time usable.
   Superseded content no frame showed receives a discard.
 - On the admitted NVIDIA fixed-refresh path, the display thread requests

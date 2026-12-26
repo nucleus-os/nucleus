@@ -339,14 +339,21 @@ response. Using the last flip would have reported 107.145 ms.
   unsupported configurations, 4 for apply failures, 5 for raster
   mismatch and 6 for clock rejection. Count `display.image` records
   without a matching flip separately in `nucleus_events`.
+- Join `nucleus_frames` and `nucleus_image_audit` on `upid`, `output`,
+  `generation` and `submission`. For projected feedback compare
+  `reported_flip_ns` to `projected_ns`. Require `feedback_ns`, sampled
+  immediately before desktop dispatch, to reach at least
+  `projected_ns + error_ns`. Count missing dispatch samples separately.
+  This checks compositor dispatch, not when the client reads the event.
 - Inspect `nucleus_refresh` for DRM frame completions. Join the
   `display.flip` event to the desktop by process, binding and submission.
   Cursor-only events stay in `nucleus_events` with `cursor_only=1`
   and their binding's flip order. A cursor start precedes the ioctl.
   Frame acceptance follows it. Compare `raw_ns` to `received_ns`
   directly only when `monotonic=1`. The `timing` column explains why
-  an event needed receipt time. Such frames retain `reported_flip_ns`
-  in `nucleus_frames` and have no usable `flip_ns` or target error.
+  an ordinary completion needed receipt time. The image result can
+  still supply presentation timing. Only `receipt_only=1` in
+  `nucleus_frames` marks approximate feedback excluded from latency.
 - Inspect `nucleus_refresh_requests` by process, output, generation and
   cookie. A queued request with no reply remains unresolved. A reply with
   zero `estimate_ns` failed timing validation. A positive value can still

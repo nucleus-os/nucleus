@@ -310,16 +310,20 @@ package final class DRMOutputBackend: OutputBackend {
         runtime.onRefreshEstimate = { [weak self] id, timestamp in
             self?.presentationSink?.outputRefreshEstimated(outputID: id, timestampNs: timestamp)
         }
+        func presentation(_ flip: ScanoutFlip, _ time: ScanoutFlip.Time) -> OutputPresentation {
+            OutputPresentation(
+                outputID: flip.outputID, outputGeneration: flip.outputGeneration,
+                submissionID: flip.submissionID, presentationNs: time.timestampNs,
+                sequence: time.sequence, refreshCount: time.refreshCount,
+                variableRefresh: flip.variableRefresh,
+                hardwareFlip: true, readyNs: flip.readyNs, cursor: flip.cursor,
+                receiptOnly: !time.isVblank)
+        }
         runtime.onOutputFlipped = { [weak self] flip in
-            let time = flip.time
-            self?.presentationSink?.outputPresented(
-                OutputPresentation(
-                    outputID: flip.outputID, outputGeneration: flip.outputGeneration,
-                    submissionID: flip.submissionID, presentationNs: time.timestampNs,
-                    sequence: time.sequence, refreshCount: time.refreshCount,
-                    variableRefresh: flip.variableRefresh,
-                    hardwareFlip: true, readyNs: flip.readyNs, cursor: flip.cursor,
-                    receiptOnly: !time.isVblank))
+            self?.presentationSink?.outputCompleted(presentation(flip, flip.time))
+        }
+        runtime.onOutputVisible = { [weak self] flip, time in
+            self?.presentationSink?.outputPresented(presentation(flip, time))
         }
         runtime.onCursorFlipped = { [weak self] outputID, time, place in
             self?.presentationSink?.outputCursorPresented(

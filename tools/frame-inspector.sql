@@ -79,6 +79,7 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.armed_ns' THEN m.value END) AS armed_ns,
        max(CASE WHEN m.name='frame.phase_ns' THEN m.value END) AS phase_ns,
        max(CASE WHEN m.name='frame.receipt_only' THEN m.value END) AS receipt_marker,
+       max(CASE WHEN m.name='frame.feedback_ns' THEN m.value END) AS feedback,
        max(CASE WHEN m.name='frame.cursor_only' THEN m.value END) AS cursor_only,
        max(CASE WHEN m.name='frame.flip_order' THEN m.value END) AS flip_order,
        max(CASE WHEN m.name='frame.crtc' THEN m.value END) AS crtc,
@@ -163,13 +164,14 @@ CREATE PERFETTO TABLE nucleus_frames AS
 WITH ends AS (
   SELECT upid, output, generation, submission, count(*) AS matches,
          max(name) AS outcome, max(present) AS presented, max(ready) AS ready_at,
-         max(receipt_marker) AS fallback
+         max(receipt_marker) AS fallback, max(feedback) AS dispatched
   FROM nucleus_events WHERE name IN ('desktop.flip','desktop.discard')
   GROUP BY upid, output, generation, submission
 )
 SELECT a.*, CASE WHEN matches=1 THEN outcome ELSE 'unresolved' END AS terminal,
        CASE WHEN matches=1 THEN presented END AS reported_flip_ns,
        CASE WHEN matches=1 THEN fallback END AS receipt_only,
+       CASE WHEN matches=1 THEN dispatched END AS feedback_ns,
        CASE WHEN matches=1 AND coalesce(fallback,0)=0 AND presented>=a.submit
                  AND (ready_at IS NULL OR presented>=ready_at)
             THEN presented END AS flip_ns,

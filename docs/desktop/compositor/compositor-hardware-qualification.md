@@ -200,6 +200,14 @@ explicit failure reasons, expired IDs and outstanding IDs at retirement.
 An outstanding ID requires no wait. Verify kernel cancellation and
 reclamation separately from userspace accounting.
 
+For ordered feedback, repeat resize and turnover after idle. Compare
+first active scan, error and dispatch in the frame inspector. Confirm
+one terminal result per accepted submission even when the next commit
+precedes delivery. Exercise early, missing, malformed and late evidence,
+cursor ordering, queue pressure, binding replacement and lock coverage.
+Check that only a flip releases the scheduling slot. Keep unqualified
+paths and approximate receipts separate from projected latency.
+
 For candidate seventeen, load the frame and notifier inspectors, the
 [slot comparison](../../../tools/notifier-start.sql) and the
 [layer audit](../../../tools/notifier-evidence.sql) in order. Compare

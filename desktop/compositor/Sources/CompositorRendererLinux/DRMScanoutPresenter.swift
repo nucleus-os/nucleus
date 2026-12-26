@@ -276,6 +276,7 @@ struct PresentedDisplay {
     /// A frame that was replied to as accepted flipped. Without a time the
     /// frame counts as discarded.
     package var onOutputFlipped: (@MainActor (ScanoutFlip) -> Void)?
+    package var onOutputVisible: (@MainActor (ScanoutFlip, ScanoutFlip.Time) -> Void)?
     package var onRefreshEstimate: (@MainActor (UInt64, UInt64) -> Void)?
     /// A commit of the cursor plane alone flipped, which shows the cursor at
     /// the place given, or none. Without a time nothing tells when it showed.
@@ -384,6 +385,8 @@ struct PresentedDisplay {
             land(flip.outputID, flip.outputGeneration)
             onOutputFlipped?(flip)
             onOutputReady?(flip.outputID, flip.outputGeneration)
+        case .visible(let flip, let time):
+            onOutputVisible?(flip, time)
         case .cursorFlipped(let outputID, let generation, let time, let place):
             guard outputs[outputID]?.generation == generation else { return }
             onCursorFlipped?(outputID, time, place)

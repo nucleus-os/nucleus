@@ -868,7 +868,10 @@ package final class VirtualOutputBackend: OutputBackend {
                 submissionID: submissionID, presentationNs: flip.presentationNs,
                 sequence: sequence, refreshCount: nil, variableRefresh: flip.variableRefresh,
                 hardwareFlip: false, readyNs: flip.readyNs, cursor: place)
-            report(on: id) { $0.outputPresented(presentation) }
+            report(on: id) {
+                $0.outputCompleted(presentation)
+                $0.outputPresented(presentation)
+            }
         case .cursor:
             if let index = cursorCommits.lastIndex(where: {
                 $0.outputID == id && $0.presentationNs == nil

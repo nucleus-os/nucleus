@@ -63,6 +63,11 @@ package final class Desktop<Backend: OutputBackend> {
     /// The request of every accepted frame whose flip or discard has not
     /// been reported, those on replaced bindings included.
     private var acceptedFrames: [AcceptedFrame: FrameRequestID] = [:]
+    private struct Completion {
+        var timing: FrameTiming?
+        let refreshNs: UInt32
+    }
+    private var completions: [AcceptedFrame: Completion] = [:]
 
     /// What the session lock lets each output show, nil while unlocked, and
     /// how often that changed: every publication carries both.
@@ -456,9 +461,7 @@ extension Desktop: OutputPresentationSink {
                 submissionID: submissionID))
     }
 
-    package func outputPresented(_ presentation: OutputPresentation) {
-        // Keep the backend's timestamp through dispatch. Only the output's
-        // retrace count can supply the Wayland presentation counter.
+    package func outputCompleted(_ presentation: OutputPresentation) {
         outputs.retryDraining()
         let outputID = presentation.outputID
         guard
@@ -481,6 +484,21 @@ extension Desktop: OutputPresentationSink {
         }
         // Under variable refresh the mode's rate is the panel's fastest.
         let refreshNs = UInt32(truncatingIfNeeded: display?.clock.refreshNs ?? 16_666_666)
+        let key = AcceptedFrame(
+            outputID: outputID, outputGeneration: presentation.outputGeneration,
+            submissionID: presentation.submissionID)
+        completions[key] = Completion(timing: timing, refreshNs: refreshNs)
+    }
+
+    package func outputPresented(_ presentation: OutputPresentation) {
+        let outputID = presentation.outputID
+        let key = AcceptedFrame(
+            outputID: outputID, outputGeneration: presentation.outputGeneration,
+            submissionID: presentation.submissionID)
+        guard var completion = completions.removeValue(forKey: key) else { return }
+        completion.timing?.presentationNs = presentation.presentationNs
+        let refreshNs = completion.refreshNs
+        let feedbackNs = backend.time.nowNs
         wayland.notePresented(
             outputID, presentation.outputGeneration, presentation.submissionID,
             presentation.presentationNs, presentation.receiptOnly ? 0 : refreshNs,
@@ -493,11 +511,12 @@ extension Desktop: OutputPresentationSink {
             Trace.plot("frame.generation", presentation.outputGeneration)
             Trace.plot("frame.submission", presentation.submissionID)
             Trace.plot("frame.present", presentation.presentationNs)
+            Trace.plot("frame.feedback_ns", feedbackNs)
             Trace.plot("frame.receipt_only", UInt64(presentation.receiptOnly ? 1 : 0))
             if let ready = presentation.readyNs { Trace.plot("frame.ready", ready) }
             zone.end()
         }
-        observation.notePresented(presentation, timing: timing)
+        observation.notePresented(presentation, timing: completion.timing)
         onPresentation?()
     }
 
