@@ -199,6 +199,14 @@ transition, collect consecutive image observations with an independent
 frame boundary. The existing single-checksum ioctl changes display state.
 Do not infer a transition from the order of its replies.
 
+The [live checksum bounds](../../graphics/native-render-qualification.md#live-checksum-bounds)
+identified the successor refresh for seven primary transitions on a
+fixed 120 Hz output. Each matched the driver's layer start. All seven
+reported times preceded commit. Repeat with timestamps that pass the
+compositor's checks and with delayed readiness before generalizing.
+Never apply a fixed sequence increment. Keep receipt time separate from
+presentation time when the driver cannot identify the image.
+
 For timely observation, first qualify the existing
 [timestamped raster semaphore](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo3.c#L3587-L3618)
 at a later valid line in blanking. Recompute the offset to active scanout
