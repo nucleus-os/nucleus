@@ -18,33 +18,22 @@ node, virtual KMS and applications running under another compositor
 do not own that display. Other physical drivers must meet the same
 behavioral contract. Qualify each independently.
 
-The [first patched build](../../graphics/rendering-pipeline-plan.md#refresh-prediction)
-enforces admission. No patched build has qualified yet. Use the
-pre-enforcement build for comparison. There is no runtime override.
+The [driver implementation plan](nvidia-display-driver-plan.md) defines
+the remaining gates. Admission is enforced. The [research baseline](../../graphics/native-render-qualification.md#nvidia-display-baseline)
+qualifies specific paths on one mode. Keep the pre-enforcement build
+for comparison. There is no runtime override.
 
-### First clock candidate
+### Clock and boot verification
 
-The 620.85.02 open module candidate `cb25fd8` builds against Linux
-7.3.0-15-generic. Only `nvidia-drm` changes. All 289 shared symbol
-versions matched Ubuntu's stock module. The two new timekeeping imports
-matched the kernel. The [driver qualification tools](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/25ed381/nucleus/README.md)
-produced byte-identical unsigned modules on repeated builds for this
-kernel using either Ubuntu DKMS or full-source modeset exports. A
-temporary module tree passed test signing, target selection, stock
-recovery selection, rollback and restoration after failed validation.
-The enrolled key signed the module. With Secure Boot enabled, the running
-build ID and source version matched the staged artifact, vblank was active
-and 7.3.0-11-generic still selected stock. Booting recovery and exercising
-live rollback remain open. Verify the running build ID before measuring.
-
-The first two candidates required `nvidia-drm.vblank=1`. The
-[default-on build](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/2a0044f)
-includes the plane table fix and enables vblank without a boot argument.
-On December 25 the signed module matched the running build ID under
-Secure Boot. The live parameter was `Y` without a boot or modprobe
-override. All four CRTCs reported the immutable clock property.
-Keep the stock recovery kernel's defaults intact. Use a one-boot
-`nvidia-drm.vblank=0` override for the disabled-path refusal check.
+Build, sign and verify both display modules together using the
+[driver tools](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/nucleus/620.85.02/nucleus).
+The Research Candidate 21 pair built twice byte for byte on Linux
+7.3.0-15-generic. The temporary tree passed signing, failed migration,
+replacement, fresh install and rollback. Both loaded modules matched
+the staged build. Keep 7.3.0-11-generic on stock drivers. Recovery
+boot and live rollback remain open. Verify the running build IDs before
+measuring. Vblank defaults on. Use a one-boot `nvidia-drm.vblank=0`
+override for the disabled-path refusal check.
 
 With vblank enabled, successful worker and vblank initialization
 expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
@@ -52,14 +41,8 @@ kernel with the timestamp hook. Check every CRTC and the monotonic DRM
 capability. Missing, writable or incompatible properties fail admission.
 On the stock 620.85.02 RTX 4090 all four CRTCs lacked the property.
 The patched boot reported it immutable and set on all four CRTCs with
-monotonic timestamps enabled. The [first physical run](../../graphics/native-render-qualification.md#first-patched-clock-run)
-completed on CRTC 200. Image attribution and count continuity remain open.
-
-Niri returned at fixed 4K 120 Hz with [visibly dark output](#gamma-rewrite-after-handoff).
-The first clock build failed visual handoff qualification. The kernel
-logged a frame pointer unwind warning in Niri and a noncontiguous
-video memory mapping warning during entry. Both warning classes also
-appeared on an earlier stock 620.73.04 boot. Their impact is unknown.
+monotonic timestamps enabled. Repeat [color handoff](#gamma-rewrite-after-handoff)
+and check the receiving desktop after every change to plane state.
 
 The renderer suite passed 206 tests including refusal, the software
 completion path and counter wrap. All 15 virtual display tests and
@@ -93,10 +76,9 @@ Three details of 620.85.02 constrain the next physical experiments.
   callbacks cease. Qualify the [rate-aware conversion](../../graphics/native-render-qualification.md#rate-aware-raster-conversion)
   across clock epochs. Check calibration age and uncertainty after idle
   before converting an earliest presentation time to a GPU threshold.
-  For candidate twenty compare phase 13 with `nucleus_clock_apertures`
+  Compare phase 13 with `nucleus_clock_apertures`
   in the [delivery inspector](../../../tools/notifier-delivery.sql).
-  Check the [clock aperture replay](../../graphics/native-render-qualification.md#clock-aperture-replay)
-  against [fresh callbacks](../../graphics/native-render-qualification.md#clock-aperture-after-idle).
+  Replay the selected interval against fresh callbacks.
   Use `nucleus_clock_error_audit` within one continuous clock epoch
   to compare reported and reconstructed errors. Count missing fit
   endpoints separately. In `nucleus_clock_forecasts`, compare
@@ -178,7 +160,7 @@ the marker checksum sequence under idle and contention. Test primary
 disable, overlay changes and VRR separately. Count unknown outcomes
 alongside matches and conflicts before using any timing for policy.
 
-For candidate nineteen verify the immutable CRTC capability
+For the image event verify the immutable CRTC capability
 `NV_NUCLEUS_IMAGE_ABI=1` and transient `NV_NUCLEUS_OBSERVE`. Compare
 the [image audit](../../graphics/render-benchmarking.md#frame-inspector)
 against the independent layer audit for resize and turnover. Check
@@ -188,14 +170,12 @@ after 50 ms. Nucleus caps requests at six per binding and rejects
 results after 100 ms. Verify that timeout and teardown leave no
 recurring work and compare untraced delivery with tracing enabled.
 
-The [first image event runs](../../graphics/native-render-qualification.md#independent-image-events)
-covered 332 turnover frames, a stationary marker and 49 checksum
-transitions. Use `nucleus_image_evidence` to distinguish callback
-corroboration from slot finishes. Compare event arrival with the
-projected active line and its error interval in both directions.
-Preserve the missing event at detach and four clock rejections as
-separate cases. For untraced runs inspect the binding's final
-`image observations` log line. Reconcile requests with projections,
+Use `nucleus_image_evidence` to distinguish callback corroboration from
+slot finishes. Compare event arrival with the projected active line
+and its error interval in both directions. Preserve missing events
+at detach separately from clock rejections. For untraced runs inspect
+the binding's final `image observations` log line.
+Reconcile requests with projections,
 explicit failure reasons, expired IDs and outstanding IDs at retirement.
 An outstanding ID requires no wait. Verify kernel cancellation and
 reclamation separately from userspace accounting.
@@ -219,7 +199,7 @@ readiness, projection and dispatch after uncertainty. Compare rotating
 frames separately. A held checksum establishes content, never the
 exact instant of scanout.
 
-For candidate seventeen, load the frame and notifier inspectors, the
+For the per-layer comparison, load the frame and notifier inspectors, the
 [slot comparison](../../../tools/notifier-start.sql) and the
 [layer audit](../../../tools/notifier-evidence.sql) in order. Compare
 each accepted primary arm with its provisional binding, fresh raster
@@ -229,9 +209,9 @@ missing starts, incomplete finishes and conflicts separately. Include
 opposite-slot overlap, idle, replacement, rejection, detach and modeset.
 Keep observation separate from buffer release and Wayland presentation
 until independent image evidence establishes which retrace contains the image.
-The [physical run](../../graphics/native-render-qualification.md#per-layer-image-attribution)
-matched every observed primary start. Preserve the two incomplete
-outcomes at detach and check the delayed raster callback separately.
+The [primary comparison](../../graphics/native-render-qualification.md#independent-image-events)
+matched every observed start. Preserve the two incomplete outcomes
+at detach and check delayed raster callbacks separately.
 
 **Observed on 620.73.04.** In the [clock replay](../../graphics/native-render-qualification.md#vblank-clock-replay)
 325 of 334 flips matched a kernel retrace. After clock conversion, 24 of
@@ -253,27 +233,12 @@ Build, sign, check compatibility and roll back the pair together.
 Verify the loaded pair and recovery path before testing it. Record any
 dependency on firmware behavior outside the open source.
 
-The [incoming notifier run](../../graphics/native-render-qualification.md#incoming-notifier-run)
-found matching start and finish timers for 328 consecutive replacements.
-Track each slot through a subsequent arm of the opposite slot. Closing
-the observation at that arm missed 158 starts. Test the reported retrace
-and its successor against independent image evidence even when the
-reported timestamp passes the existing checks.
-
-The [held marker check](../../graphics/native-render-qualification.md#held-image-and-callback-delivery)
-distinguishes image content across buffer reuse. To establish the exact
-transition, collect consecutive image observations with an independent
-frame boundary. The existing single-checksum ioctl changes display state.
-Do not infer a transition from the order of its replies.
-
-The [live checksum bounds](../../graphics/native-render-qualification.md#live-checksum-bounds)
-identified the successor refresh for seven primary transitions on a
-fixed 120 Hz output. Each matched the driver's layer start. All seven
-reported times preceded commit. The [mixed marker runs](../../graphics/native-render-qualification.md#mixed-marker-cadence)
-matched 147 primary starts across three loads. These included 54 events
-that passed the compositor's timestamp checks and one render fence that
-crossed the targeted active line before submission. This qualifies the
-observed primary path on that fixed mode. Test other plane combinations,
+The [slot comparison](../../graphics/native-render-qualification.md#notifier-capture)
+requires following a slot across an opposite arm. Check the reported
+retrace and its successor against [independent checksum evidence](../../graphics/native-render-qualification.md#live-checksum-bounds)
+even when the timestamp passes validation. A single held checksum
+identifies content but the query changes display state. Use continuous
+capture for transitions. Test other plane combinations,
 missed samples and discontinuities separately.
 Never apply a fixed sequence increment. Keep receipt time separate from
 presentation time when the driver cannot identify the image.
@@ -329,7 +294,7 @@ also defines `WRITE`. Whether a counter advances unaided or a silent
 write supplies a fresh timestamp at acceptable power remains open.
 
 Separate DRM unregistration from the last ordinary vblank subscriber
-leaving. The [control activity captures](../../graphics/native-render-qualification.md#candidate-thirteen-control-activity)
+leaving. The [idle controls](../../graphics/native-render-qualification.md#retrace-continuity-across-idle)
 show that both the compositor and background clients can keep
 [NVKMS semaphore control](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/interface/nvkms-api.h#L4312-L4397)
 active. Preserve shared counts and GPU-side requests even when a trace
@@ -337,16 +302,8 @@ contains only count refreshes. Use the [console-only idle control](https://githu
 without graphics clients. Verify empty callback lists at shutoff and
 compare the GPU interrupt deltas before the first notification, during
 callback service and after shutoff. Keep the actual console mode with
-the result. The desktop preflight on December 25 2026 delivered the
-requested sequence on the RTX 4090 at fixed 4K 120 Hz and observed 31
-DRM callbacks and 155 count updates. This checks the recording path
-only. The [isolated console measurement](../../graphics/native-render-qualification.md#console-interrupt-baseline)
-recorded zero GPU interrupts before and after callback service at
-nominal 4K 60 Hz. Keep that result separate from the subscribed 120 Hz
-desktop. The [paired 119.8798 Hz console run](../../graphics/native-render-qualification.md#silent-raster-writes-and-resume-accounting)
-showed timestamp progress with zero GPU interrupts in the quiet window.
-Both passes gained extra DRM counts relative to fixed-mode GPU timing
-across idle. An independent retrace count remains open.
+the result. Separate desktop preflight from the isolated console.
+Do not infer physical continuity from a silent timestamp update.
 
 Run the [paired console comparison](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/9bee33d/nucleus#candidate-fourteen-silent-raster-qualification)
 at the same mode on the same head. Require a quiet baseline before
@@ -365,10 +322,8 @@ Keep energy reads in a separate pair of runs after timing capture. Use
 the GPU energy delta over raw elapsed time and reject a contaminated
 interior interrupt window. Confirm power differences across run orders
 and with an independent meter before adopting an idle policy.
-The [active control](../../graphics/native-render-qualification.md#fixed-mode-raster-comparison)
-matched all 1,439 intervals. On resume the DRM increments fell short of
-GPU estimates by seven and two periods. Compare from the last accepted
-callback and retain any declined raster at shutoff.
+Compare from the last accepted callback and retain any declined
+raster at shutoff.
 
 Compare intervals spanning callback expiry with no intervening queries,
 tracing that holds a vblank reference or synthetic commits. Use an
@@ -397,7 +352,7 @@ checks each channel's timestamp width and the window channel
 Validate every participating layer before submission. Reject unsupported
 paths and out-of-range targets without silently dropping the constraint.
 
-On candidate twenty [ApplyModeSetConfig](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/ba3823a834452b9975932c4fa28713d72ecf3e4c/src/nvidia-modeset/kapi/src/nvkms-kapi.c#L3888-L3952)
+On the research baseline [ApplyModeSetConfig](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/1fa990c7fd50e2174f4c41217f41da47251c7da0/src/nvidia-modeset/kapi/src/nvkms-kapi.c#L3888-L3952)
 selects one path for the entire request. Even validation of an inactive
 head can select a modeset. Both paths share layer conversion, which
 copies the minimum interval without supplying a timestamp. Reject a
@@ -910,7 +865,7 @@ still owns the device. Neutral properties alone cannot qualify the image.
 
 #### Gamma rewrite after handoff
 
-The [first patched clock run](../../graphics/native-render-qualification.md#first-patched-clock-run)
+The [first patched clock run](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 on 620.85.02 reproduced the dark output after normal shutdown. The
 observer saw normal brightness before the switch and dark colors on
 return. Both readings of CRTC 200 had the same gamma table bytes, no
@@ -941,7 +896,7 @@ current properties or explicitly disables them. Continuous bindings can
 retain unchanged tables. The focused decision tests and signed replacement
 rehearsal passed.
 
-The [default-on repeat](../../graphics/native-render-qualification.md#default-on-handoff-run)
+The [default-on repeat](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 passed the normal shutdown handoff. During the fixture primary plane 64
 selected pipeline 125 and CRTC 200 used the NVIDIA output table. On
 return to Niri three atomic checks discarded a stale input table on
