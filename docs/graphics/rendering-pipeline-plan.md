@@ -904,8 +904,10 @@ Candidate nineteen implements the first [image observation contract](#image-obse
 for comparison on fixed-refresh primary scanout. The [physical runs](native-render-qualification.md#independent-image-events)
 matched all 49 checksum transitions. Delivery often preceded the
 projected active line. The [clock aperture replay](native-render-qualification.md#clock-aperture-replay)
-recovered four projections. Qualify the new bound after idle on hardware,
-visibility timing and detach before consuming results. Cursor-only, direct
+recovered four projections. On [candidate twenty](native-render-qualification.md#clock-aperture-after-idle)
+all 330 frames received projections, including the first frame of each
+of eight transitions. Qualify visibility timing and teardown before
+consuming results. Cursor-only, direct
 scanout, VRR and an independent retrace comparison remain open.
 
 1. **Keep completion independent.** Match the commit cookie, generation

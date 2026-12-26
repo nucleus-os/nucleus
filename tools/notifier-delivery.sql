@@ -119,12 +119,18 @@ CREATE PERFETTO TABLE nucleus_clock_forecasts AS
 WITH points AS (
   SELECT gpu, head, cal_cpu_raw_ns AS cpu, cal_gpu_ns AS timer,
          cal_before_ns, cal_after_ns, gpu_span_ns, cpu_span_ns,
+         CASE WHEN cal_before_ns>0 AND cal_cpu_raw_ns BETWEEN cal_before_ns AND cal_after_ns
+                   AND cal_after_ns-cal_before_ns<100000000
+              THEN (min((cal_after_ns-cal_before_ns)/3,2*(cal_cpu_raw_ns-cal_before_ns)+1,
+                        2*(cal_after_ns-cal_cpu_raw_ns))+1)/2 END AS radius_ns,
          min(ts) AS first_ts, min(clock_state=7) AS tracking
   FROM nucleus_display_raw
   WHERE phase=11 AND slot=1 AND clock_state IS NOT NULL
   GROUP BY gpu,head,cal_cpu_raw_ns,cal_gpu_ns,cal_before_ns,cal_after_ns,gpu_span_ns,cpu_span_ns
 ), intervals AS (
   SELECT *, lead(cpu) OVER w - cpu AS dc, lead(timer) OVER w - timer AS dg,
+         CASE WHEN cpu-lag(cpu) OVER w=cpu_span_ns AND timer-lag(timer) OVER w=gpu_span_ns
+              THEN radius_ns+lag(radius_ns) OVER w END AS span_error_ns,
          lead(cpu_span_ns) OVER w AS next_cpu_span,
          lead(gpu_span_ns) OVER w AS next_gpu_span,
          lead(cal_before_ns) OVER w - cpu AS lo, lead(cal_after_ns) OVER w - cpu AS hi
@@ -138,8 +144,27 @@ WITH points AS (
 )
 SELECT gpu,head,first_ts,cpu,timer,dc AS elapsed_ns,dg-dc AS offset_only_residual_ns,
        next_cpu_span=dc AND next_gpu_span=dg AS next_fit_uses_pair,
-       predicted_ns-dc AS residual_ns, predicted_ns BETWEEN lo AND hi AS inside_window
+       predicted_ns-dc AS residual_ns, predicted_ns BETWEEN lo AND hi AS inside_window,
+       max(lo-predicted_ns,predicted_ns-hi,0) AS outside_ns,
+       radius_ns,span_error_ns,gpu_span_ns,cpu_span_ns,
+       CASE WHEN predicted_ns IS NOT NULL AND gpu_span_ns>=1000000000
+                 AND span_error_ns<=100000
+            THEN radius_ns+dg*span_error_ns/gpu_span_ns+dg/200000+3 END AS forecast_error_ns
 FROM estimates;
+
+-- Candidate twenty and later, one continuous epoch. Reconstruct the
+-- conditional error only when both endpoints of the fit were observed.
+-- Keep pre-capture baselines and short re-anchors unscored.
+CREATE PERFETTO VIEW nucleus_clock_error_audit AS
+SELECT d.id,d.gpu,d.head,d.clock_error_ns,
+       CASE WHEN f.gpu_span_ns>=1000000000 AND f.span_error_ns<=100000
+                 AND abs(d.raster_timer-f.timer)<=30000000000
+            THEN f.radius_ns+abs(d.raster_timer-f.timer)*f.span_error_ns/f.gpu_span_ns
+                 +abs(d.raster_timer-f.timer)/200000+3 END AS reconstructed_ns
+FROM nucleus_display_raw d LEFT JOIN nucleus_clock_forecasts f
+  ON d.gpu=f.gpu AND d.head=f.head AND d.cal_cpu_raw_ns=f.cpu AND d.cal_gpu_ns=f.timer
+ AND d.gpu_span_ns=f.gpu_span_ns AND d.cpu_span_ns=f.cpu_span_ns
+WHERE d.phase=11 AND d.slot=1 AND d.clock_state=7;
 
 -- Single fixed progressive mode only. Verify VRR is off independently.
 -- A period fit across a gap is a diagnostic, not a hardware counter.

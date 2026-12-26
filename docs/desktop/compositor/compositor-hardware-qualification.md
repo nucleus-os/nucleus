@@ -96,7 +96,12 @@ Three details of 620.85.02 constrain the next physical experiments.
   For candidate twenty compare phase 13 with `nucleus_clock_apertures`
   in the [delivery inspector](../../../tools/notifier-delivery.sql).
   Check the [clock aperture replay](../../graphics/native-render-qualification.md#clock-aperture-replay)
-  against fresh callbacks. A usable interval still needs the rate,
+  against [fresh callbacks](../../graphics/native-render-qualification.md#clock-aperture-after-idle).
+  Use `nucleus_clock_error_audit` within one continuous clock epoch
+  to compare reported and reconstructed errors. Count missing fit
+  endpoints separately. In `nucleus_clock_forecasts`, compare
+  `outside_ns` with `forecast_error_ns` before interpreting a forecast
+  outside the next outer bracket. A usable interval still needs the rate,
   drift, age and projection checks. Verify that missing samples and
   discontinuities end the fit and no additional RM calls appear.
   [Channel validation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-hw-flip.c#L544-L558)
