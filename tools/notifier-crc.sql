@@ -227,8 +227,11 @@ SELECT w.gpu,w.experiment,w.step,w.comparison,w.submission,f.frame_request,
        f.target-w.signal_ns AS ready_margin_ns
 FROM nucleus_threshold_sweep w
 LEFT JOIN accepted f USING (upid,output,generation,submission)
+-- Scene publication is inside the same turn, farther from the opening
+-- trace marker than the latch sample. Clock conversion can put the
+-- latch a few nanoseconds before the converted turn start.
 LEFT JOIN turns t ON t.utid=f.utid AND t.name='runtime.render_turn'
-  AND t.previous='runtime.ioring_wait' AND f.latch BETWEEN t.start_ns AND t.end_ns
+  AND t.previous='runtime.ioring_wait' AND f.scene BETWEEN t.start_ns AND t.end_ns
 WHERE w.step%2=1;
 
 -- Only use after checking cadence, entry continuity and the image log.
