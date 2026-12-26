@@ -3,7 +3,7 @@
 Status: active. Research Candidates 1–21 established the baseline.
 Phase 1 is active. Candidate 4 implements the fixed-primary timeline
 and bounded atomic request. Fixed-primary eligibility and refusal passed.
-Lifecycle and concurrent cursor checks remain open. Candidates
+Suspension drained the last flip. Concurrent cursor admission failed. Candidates
 1–3 established hardware eligibility and overlapping submission hit
 and miss intervals. Use a conservative margin and revisit the cutoff
 only when an observed scheduling error calls for it.
@@ -71,9 +71,16 @@ all 34 marker identities and verified refusal and transient readback.
 The compositor separates animation targets from explicit Wayland bounds
 and keeps the final wait cancellable before atomic submission. See the
 [presentation clocks](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
-Before transferring the wait to hardware, exercise replacement before
-submission, cursor progress and teardown during an outstanding hardware
-wait. Confirm the untimed window write directly when changing driver programming.
+The [physical lifecycle checks](../../graphics/native-render-qualification.md#candidate-4-wayland-deadlines-and-cursor-contention)
+passed pre-submission replacement and suspension. All three independent
+cursor moves returned `-EBUSY` during a pending primary flip.
+
+For Candidate 5, investigate a position-only cursor update independent
+of a timed primary. Preserve the pending flip's identity, buffer ownership,
+ordering and retirement. Keep the general CRTC queue bounded. Require
+separate evidence that the cursor moved on the excluded refresh before
+allowing a hardware wait in production. Confirm the untimed window write
+directly when changing driver programming.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty
 around the boundary. Require no early image, no use before readiness,
@@ -84,7 +91,7 @@ unavailable to policy wherever these guarantees fail.
 
 ## Phase 2 — Schedule from the timeline
 
-Candidate 5 uses the fixed-primary evidence for admission, render lead
+Use the fixed-primary evidence for admission, render lead
 and feedback in rendering Phase 12. Split cost learning from visibility,
 charge a miss only to its matched target and apply an earliest time
 only to work that explicitly requires it. Check the first interaction

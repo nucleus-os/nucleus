@@ -1511,6 +1511,52 @@ and intervals near the boundary. Overall 32 refused and 15 succeeded.
 This brackets validation on this run. Use the driver's current clock
 fit for admission and keep deadlines in the GPU domain.
 
+##### Candidate 4 Wayland deadlines and cursor contention
+
+On December 26 2026 at 15:24 and 15:26 UTC, two temporary builds of
+Nucleus `72a96eda8` ran with the [verified Candidate 4 pair](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
+from `f3087d1` on kernel 7.3.0-15-generic with 620.85.02 userspace
+and GSP. The RTX 4090 rendered and drove the Dell S2725QC at fixed
+3840 × 2160 120 Hz over HDMI. Automatic clocks, the usual desktop
+applications open, no load workers, static test shell, one dark SHM
+client and probes off. The GPU sampled P8 at 420 and 210 MHz with
+14% and 8% use respectively. Perfetto skipped five and eight perf
+samples. All expected pre-suspension primary image events were present.
+
+The client sent real `wp_commit_timer_v1` constraints. For this test
+only, admit visible updates within 30 ms, aim to submit 6 ms before
+the last excluded refresh and set the GPU threshold 500 µs after its
+predicted raster. Keep the ordinary production wait in userspace.
+
+* All 14 observed timed images, including six with motion, reached
+  the first eligible raster within 1 µs. First active followed the
+  request by 2.30–5.54 ms with at most 64 µs reported uncertainty.
+  All 18 stationary marker checksums matched across both runs. All
+  eight untimed successors carried no threshold and displayed normally.
+  Twice a new attachment superseded a timed state update in the same
+  wire batch. Both old feedbacks were discarded. Both replacements
+  displayed 5.64 ms before the discarded deadline.
+* The first run received five cursor authorizations during each of
+  three pending timed flips. Nucleus submitted no independent cursor
+  commit until acknowledgment. The second run bypassed this serialization
+  for a position-only update of the same cursor image. All three
+  test-only requests passed. All three real nonblocking requests
+  returned `-EBUSY`. All three equivalent controls after acknowledgment
+  succeeded, before the primary reached its projected first active
+  line. The [driver commit check](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/f3087d1/kernel-open/nvidia-drm/nvidia-drm-modeset.c#L1035-L1077)
+  rejects a nonblocking update while that CRTC's flip list is occupied.
+  These results establish admission behavior. Cursor visibility still
+  requires an independent observation.
+* Each run submitted a separate final timed image and immediately
+  requested display-device suspension with its flip pending. Both
+  drained and disabled the output, completing after 59.42 and 46.45 ms.
+  Neither final image produced a settled observation before retirement.
+  Exclude both from visibility counts. This checks teardown, leaving
+  cancellation after acceptance and session revocation unverified.
+  Both handoffs restored fixed 4K 120 Hz without a flip timeout. Both
+  sessions logged the recurring NVIDIA noncontiguous video-memory
+  mapping warning at startup.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even

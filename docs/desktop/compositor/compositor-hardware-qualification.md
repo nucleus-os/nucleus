@@ -363,9 +363,17 @@ the first eligible fixed refresh. In the virtual DRM lane,
 `gpuDRM_theCursorMovesWhileTheGPUHoldsAFrame` injects a pending timestamp
 before submission. After releasing the draw fence, require another cursor
 flip, then suspend. The waiting frame must receive one rejection without
-a primary flip. This passed on December 26 2026. Repeat on physical
-hardware with a live atomic threshold before relying on cursor progress
-or cancellation after submission.
+a primary flip. This passed on December 26 2026.
+
+On the [physical marker run](../../graphics/native-render-qualification.md#candidate-4-wayland-deadlines-and-cursor-contention),
+alternate explicit Wayland deadlines and untimed controls. Replace one
+timed update before submission and require discard of its feedback.
+During pointer motion, compare a position-only nonblocking cursor commit
+while a timed flip is pending with one after acknowledgment. Keep the
+cursor image unchanged. Record test-only and real returns separately.
+Require cursor visibility before the delayed primary. On a separate
+final timed flip, suspend the display device immediately after acceptance.
+Record acknowledgment, retirement and handoff separately from visibility.
 
 Candidate 4 adds a transient atomic CRTC property. Zero clears the
 constraint. A nonzero value is an absolute GPU timestamp in the image

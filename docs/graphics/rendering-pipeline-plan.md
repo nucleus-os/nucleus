@@ -899,8 +899,10 @@ Implement Steps 6–10 with the [NVIDIA driver plan](../desktop/compositor/nvidi
 Candidate 4 supplies the fixed-primary path. Its [first scheduling comparison](native-render-qualification.md#candidate-4-fixed-primary-scheduling)
 supports reserving one opportunity for a primary awaiting scanout on
 the measured fixed grid. [Explicit timed commits](native-render-qualification.md#candidate-4-atomic-timestamp-requests)
-passed the fixed-primary eligibility checks. Concurrent input, broader
-mode coverage and recovery remain required for final qualification.
+passed the fixed-primary eligibility checks. [Concurrent cursor moves](native-render-qualification.md#candidate-4-wayland-deadlines-and-cursor-contention)
+failed while a timed primary was pending. Keep the wait cancellable in
+Nucleus until cursor progress is proven. Broader mode coverage and
+recovery remain required for final qualification.
 
 1. **Keep completion independent.** Match the commit cookie, generation
    and pending commit before using timing. Preserve atomic acceptance,
