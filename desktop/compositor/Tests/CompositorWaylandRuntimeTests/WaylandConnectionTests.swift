@@ -267,6 +267,39 @@ extension WaylandProtocolConformanceTests {
         #expect(survivor.drainEvents().map(\.objectId) == [2, 1])
     }
 
+    @Test func opaqueContentFollowsTheAttachedShmFormat() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy() }
+        let globals = client.globals()
+        var setup = WireBuilder()
+        try bind(&setup, "wl_shm", 3, globals)
+        try bind(&setup, "wl_compositor", 4, globals)
+        setup.message(object: 4, opcode: 0) { $0.newId(5) }
+        try #require(client.send(setup))
+        client.pump()
+        let target = try #require(surface(in: compositor, withWireObjectID: 5))
+        for (id, format) in [(UInt32(7), UInt32(1)), (9, 0)] {
+            var update = WireBuilder()
+            let memory = try appendShmBuffer(
+                &update, shmId: 3, poolId: id - 1, bufId: id,
+                width: 1, height: 1, stride: 4, format: format)
+            update.message(object: 5, opcode: 1) {
+                $0.object(id)
+                $0.int(0)
+                $0.int(0)
+            }
+            update.message(object: 5, opcode: 6) { _ in }
+            try client.send(update, fds: memory)
+            client.pump()
+            #expect(target.currentShmSnapshot?.metadata.format == format)
+            #expect(!target.isDeclaredOpaque(width: 1, height: 1))
+            #expect(target.hasOpaqueContent(width: 1, height: 1) == (format == 1))
+        }
+    }
+
     @Test func descriptorsCanPrecedeBothPoolRequests() throws {
         let router = try #require(NucleusWaylandRouter())
         let compositor = graph.compositor()

@@ -63,6 +63,9 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     /// The operations of the whole plan, and those the frame drew.
     package var operationCount: UInt64 = 0
     package var drawnOperationCount: UInt64 = 0
+    package var clearPixels: UInt64 = 0
+    package var drawPixels: UInt64 = 0
+    package var skippedDrawPixels: UInt64 = 0
     /// The passes that composed the frame and took it to its target and
     /// copies, and their logical intermediate coverage in bytes.
     package var passCount: UInt64 = 0

@@ -51,10 +51,42 @@ import Testing
         let shown = FrameComposition(plan, output: Self.output, repair: edge)
         #expect(shown.passes == [.clear(edge), .draw([0, 1, 2])])
         #expect(shown.producers.count == 1)
+        #expect(shown.clips[0] == Self.region(5, 18, 5, 20))
 
         let whole = FrameComposition(plan, output: Self.output, repair: nil)
         #expect(whole.passes == [.clear(Region(Self.output)), .draw([0, 1, 2, 3])])
+        let coverage = whole.coverage(in: plan)
+        #expect(whole.clips[0]?.rectangleCount == 4)
+        #expect(coverage.clear == 10000)
+        #expect(coverage.draw == 10200)
+        #expect(coverage.skipped == 3600)
         #expect(FrameComposition(plan, output: Self.output, repair: Region()).passes.isEmpty)
+    }
+
+    @Test func aSolidFirstDrawCanInitializeOnlyWhatItFullyCovers() {
+        let area = Self.rect(0.2, 0.2, 99.6, 99.6)
+        let inside = Self.region(1, 1, 98, 98)
+        for alpha: Float in [1, 0.999] {
+            var plan = FramePlan(FrameInfo(width: 100, height: 100))
+            plan.appendFillQuad(FillQuad(dst: area, color: (0, 0, 1, alpha)))
+            let partial = FrameComposition(plan, output: Self.output, repair: inside)
+            #expect(partial.coverage(in: plan).clear == (alpha == 1 ? 0 : inside.pixelCount))
+            #expect(partial.violation(in: plan) == nil)
+            let full = FrameComposition(plan, output: Self.output, repair: nil)
+            #expect(full.coverage(in: plan).clear == 10000)
+        }
+    }
+
+    @Test func fragmentedCoverageKeepsTheOriginalDisjointRepair() {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))
+        for x in stride(from: Float(10), to: 90, by: 20) {
+            plan.appendFillQuad(FillQuad(dst: Self.rect(x, 0, 5, 100), color: (1, 0, 0, 1)))
+        }
+        let repair = Self.region(0, 0, 100, 20).union(Self.region(0, 80, 100, 20))
+        let composition = FrameComposition(plan, output: Self.output, repair: repair)
+        #expect(composition.clips[0] == nil)
+        #expect(composition.coverage(in: plan).draw == 4800)
     }
 
     /// A backdrop needs what it samples even where an opaque window covers it
@@ -72,6 +104,7 @@ import Testing
             ])
         #expect(composition.drawnOperationCount == 3)
         #expect(composition.intermediatePixelCount == 32 * 32)
+        #expect(composition.clips[0] == nil)
         #expect(composition.violation(in: plan) == nil)
         // One that lies elsewhere, or is off, is left out.
         let corner = Self.region(0, 0, 10, 10)
@@ -197,7 +230,8 @@ import Testing
             }
             let all = Array(plan.ops.indices)
             let wrong = Self.pixels(in: repair).filter {
-                Self.look(plan, kept, at: $0) != Self.look(plan, all, at: $0)
+                Self.look(plan, kept, at: $0, clips: composition.clips)
+                    != Self.look(plan, all, at: $0)
             }
             #expect(wrong.isEmpty, "\(wrong.count) pixels differ of \(repair.rectangles)")
         }
@@ -214,11 +248,14 @@ import Testing
     /// What drawing `operations` leaves at `pixel`: everything blended there
     /// since the last opaque draw. A backdrop also takes in the far corners
     /// of what it samples, as its blur does.
-    private static func look(_ plan: FramePlan, _ operations: [Int], at pixel: SIMD2<Int32>)
-        -> [Int]
-    {
+    private static func look(
+        _ plan: FramePlan, _ operations: [Int], at pixel: SIMD2<Int32>, clips: [Int: Region] = [:]
+    ) -> [Int] {
         var layers: [Int] = []
         for (place, index) in operations.enumerated() {
+            if let clip = clips[index], !clip.contains(x: Double(pixel.x), y: Double(pixel.y)) {
+                continue
+            }
             guard let covered = plan.ops[index].footprint,
                 covered.intersection(
                     RegionRect(x: pixel.x, y: pixel.y, width: 1, height: 1)) != nil
@@ -231,7 +268,8 @@ import Testing
                     SIMD2(covered.x, covered.y), SIMD2(right, covered.y),
                     SIMD2(covered.x, bottom), SIMD2(right, bottom),
                 ] {
-                    layers += look(plan, Array(operations[..<place]), at: corner) + [-1]
+                    layers += look(plan, Array(operations[..<place]), at: corner, clips: clips)
+                    layers.append(-1)
                 }
             }
             layers.append(index)

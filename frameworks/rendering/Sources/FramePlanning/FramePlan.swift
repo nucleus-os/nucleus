@@ -776,12 +776,12 @@ extension PlanOp {
     var opaqueArea: RegionRect? {
         let rect: PlanRect? =
             switch self {
-            case .textureQuad(let quad): quad.opaqueRect
+            case .textureQuad(let quad): quad.alpha == 1 ? quad.opaqueRect : nil
             case .fillQuad(let quad):
-                quad.color.3 >= 0.999 && quad.blendMode == .src && quad.maskRRect == nil
+                quad.color.3 == 1 && quad.maskRRect == nil
                     ? quad.dst : nil
             case .visualStyle(let quad):
-                quad.alpha >= 0.999 && quad.backgroundColor.3 >= 0.999
+                quad.alpha == 1 && quad.backgroundColor.3 == 1
                     && quad.cornerRadii.0 == 0 && quad.cornerRadii.1 == 0
                     && quad.cornerRadii.2 == 0 && quad.cornerRadii.3 == 0
                     ? quad.dst : nil

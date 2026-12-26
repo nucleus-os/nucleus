@@ -1206,17 +1206,23 @@ alongside readiness, GPU duration, intervals and memory.
    declaring coverage and the scene checks clip and opacity. Protocol,
    layout and scale tests cover these boundaries. All six physical closes
    ended in covered scanout. Preserve this case in subsequent comparisons.
-2. **Account for drawing.** For each pass expose required and encoded
-   regions, initialization, sampled resources and intermediate bytes.
-   Join them to existing per-pass timestamps. Separate time waiting to
-   start, work on the GPU and completion delivery using calibrated GPU
+2. **Account for drawing.** [Frame inspection](render-benchmarking.md#frame-inspector)
+   now exposes initialization, planned draw area and the area saved by
+   partial occlusion alongside sampled resources and intermediate bytes.
+   Compare these frame totals with actual passes and per-pass timestamps.
+   Separate time waiting to start, work on the GPU and completion
+   delivery using calibrated GPU
    endpoints with uncertainty. Keep unobservable intervals unresolved.
-3. **Plan coverage.** Carry required regions back through each operation,
-   including backdrop halos. An exact, unconditional overwrite can
-   initialize pixels. Prove every read sees initialized content before
-   removing a clear. Bound region complexity and compare clipping cost
-   with drawing through. Check fractional boundaries, transforms, masks,
-   opacity, nested filters and histories of reused destinations.
+3. **Plan coverage.** The reverse walk retains tighter clips for partially
+   covered draws, restores backdrop samples and permits a solid first
+   draw to initialize the repair. A single rectangular hole can produce
+   four pieces. More fragmented draws keep the repair. All 60 frames
+   of the [resident drag](render-benchmarking.md#resident-window-drag)
+   omitted 47.8% of the retained draws' rectangular area. The rounded
+   window matched drawing every operation over a clear on Vulkan. Keep
+   the randomized repair, transform, blur and reused destination checks.
+   Compare the cost of additional clips with drawing through before
+   changing the bound, including many small windows.
 4. **Retain group results.** Compare the cost of replay with reading an
    intermediate for a stationary stack beneath a moving window. Key
    validity by contributing revisions, transforms within the group,

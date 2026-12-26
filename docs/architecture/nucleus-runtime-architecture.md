@@ -1188,6 +1188,21 @@ waiting list produces one `limitExceeded` terminal result until explicit
 retry or replacement. The queue budget excludes registered source storage,
 decoder scratch, file reads and resident GPU textures. It cannot predict RSS.
 
+The [composition planner](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
+walks from the repair back through the scene. A backdrop restores the
+need for everything it samples. An opaque operation ends that need only
+on whole pixels inside its coverage. A rounded client can hide content
+through its interior while the curved edges still need that content.
+An XRGB shared-memory image provides opaque pixels by its import format.
+Recheck every attachment and require full effective opacity.
+
+Draws keep their original texture mapping. A tighter clip can split one
+draw into up to four disjoint pieces. Beyond that, draw through within
+the original repair. Initialize the repair with a clear unless its first
+draw is a solid fill or style background that covers the entire repair
+unconditionally. Keep the clear for external images even with opaque
+coverage, since a texture lookup can fail.
+
 The [output accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
 stays on one Graphite recorder. After composition, presentation samples
 its backing directly with `SkSurfaces::AsImage`. Record the read into a

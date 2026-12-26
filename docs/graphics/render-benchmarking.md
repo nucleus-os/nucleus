@@ -425,8 +425,15 @@ response. Using the last flip would have reported 107.145 ms.
   to its target and copies, and `intermediate_bytes` the logical bytes
   covered by backdrop inputs and a blended pointer. Backdrops can read
   a shared view. Use RenderDoc to count actual image copies and inspect
-  filter scratch textures. A direct frame composes nothing and has
-  none of these.
+  filter scratch textures. A covered client can still draw an overlay.
+  Check `direct` and `covered` before requiring compositor GPU times.
+- Compare `clear_pixels` with `damage_pixels` to identify explicit
+  initialization. `draw_pixels` sums the rectangular footprints of
+  retained draws inside their planned clips. `skipped_draw_pixels`
+  counts the area omitted by tightening those clips beyond the repair.
+  Each draw counts separately. Both exclude removed operations and
+  backdrop passes. Neither measures fragment invocations or bandwidth.
+  Masks, shadow pieces and Graphite's own culling can change actual work.
 - Inspect request attempts even without an accepted frame. The renderer
   draws a frame, the display commits it and the desktop accepts it in three
   separate intervals, so `nucleus_stages` joins them by request
@@ -723,6 +730,33 @@ in `nucleus_transition`. The initial watch timed out waiting for the last
 flip. Its 1 ms sampling interval could omit closely spaced flips. The
 repeat requested 1 ns resolution. Virtual KMS verified settled content,
 dimensions and exposed background in both directions.
+
+**Partial occlusion.** Run `20261226T235120.790Z-2171335561` used the
+RTX 4090 for rendering and scanout at fixed 3840×2160 120 Hz. The driver
+controlled clocks, with P8 at 285/405 MHz before takeover and the state
+monitor override still set. Chrome and a terminal were open. Add
+`--trace-stacks=false --trace-gpu-state=false` to the physical command
+above. Match each composed presentation in the log to its observed flip
+and join stages and GPU results on process, output, generation and submission.
+
+All 30 moves in each direction had a matched presentation and GPU
+sample. Every frame repaired and cleared 270,592 pixels. Its remaining
+draws covered 446,836 pixels, omitting 409,452 of the 856,288 pixels
+inside their original repair clips (47.8%). These sums count overlapping
+footprints separately. The clear remains because the first draw needs
+a texture. Virtual KMS also verified both directions with this planner.
+
+| Drag | GPU p50 (ms) | GPU p95 (ms) | Ready after target | Presented over half a refresh late |
+| --- | ---: | ---: | ---: | ---: |
+| Right | 0.325 | 0.336 | 1 | 2 |
+| Left after Shift | 0.325 | 0.330 | 0 | 1 |
+
+The first frame in each direction presented 18.963 and 6.623 ms past
+target respectively. The twelfth frame moving right was ready 76 µs
+before target and appeared one refresh late. This single run establishes
+planned coverage. A GPU time comparison needs the same workload with
+matching clock policy and instrumentation. The older run below used
+different clocks and color conversion.
 
 The December 20 050323 UTC physical trace used the RTX 4090 for rendering
 and native scanout at fixed 3840×2160 120 Hz with driver 620.73.04,

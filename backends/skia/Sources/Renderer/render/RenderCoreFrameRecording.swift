@@ -208,6 +208,12 @@ extension RenderCore {
         telemetry.operationCount = UInt64(prepared.plan.ops.count)
         telemetry.referencedSurfaceCount = UInt64(encoded.referencedSurfaceIDs.count)
         telemetry.drawnOperationCount = UInt64(composition.drawnOperationCount)
+        if Trace.enabled {
+            let coverage = composition.coverage(in: prepared.plan)
+            telemetry.clearPixels = coverage.clear
+            telemetry.drawPixels = coverage.draw
+            telemetry.skippedDrawPixels = coverage.skipped
+        }
         telemetry.passCount = UInt64(composition.passes.count + encoded.graph.passes.count)
         telemetry.intermediateBytes =
             (composition.intermediatePixelCount + encoded.graph.intermediatePixelCount)

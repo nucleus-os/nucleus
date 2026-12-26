@@ -45,17 +45,21 @@ package struct FrameComposition: Sendable {
     /// The operations that draw a painting's commands in place, sampling no
     /// texture of it.
     package let direct: Set<Int>
+    /// Only draws with a tighter clip than the repair have an entry.
+    /// Each rectangle clips the original draw without changing its mapping.
+    package let clips: [Int: Region]
     package let passes: [Pass]
 
     package init(
         output: RegionRect, repair: Region?, imports: [PlanTextureReference],
-        producers: [Producer], direct: Set<Int> = [], passes: [Pass]
+        producers: [Producer], direct: Set<Int> = [], clips: [Int: Region] = [:], passes: [Pass]
     ) {
         self.output = output
         self.repair = repair
         self.imports = imports
         self.producers = producers
         self.direct = direct
+        self.clips = clips
         self.passes = passes
     }
 
@@ -75,6 +79,7 @@ package struct FrameComposition: Sendable {
         // a backdrop needs everything it samples.
         var needed = started
         var reached: [Int] = []
+        var clips: [Int: Region] = [:]
         for index in plan.ops.indices.reversed() {
             if needed.isEmpty { break }
             let op = plan.ops[index]
@@ -82,8 +87,18 @@ package struct FrameComposition: Sendable {
             if case .backdrop(let spec) = op {
                 guard spec.enabled else { continue }
                 needed.formUnion(Self.samples(of: spec, within: whole))
-            } else if let opaque = op.opaqueArea {
-                needed.subtract(opaque)
+            } else {
+                // One hole takes at most four rectangles. A fragmented
+                // stack can cost more draws than it saves. In that case
+                // retain the ordinary repair clip, never its bounding box.
+                if needed != started, let bounds = op.footprint {
+                    let original = started.intersection(Region(bounds))
+                    let visible = original.intersection(needed)
+                    if visible != original && visible.rectangleCount <= 4 {
+                        clips[index] = visible
+                    }
+                }
+                if let opaque = op.opaqueArea { needed.subtract(opaque) }
             }
             reached.append(index)
         }
@@ -93,7 +108,14 @@ package struct FrameComposition: Sendable {
         /// Where each painting's producer is.
         var painted: [PlanTextureReference: Int] = [:]
         var direct: Set<Int> = []
-        var passes: [Pass] = started.isEmpty ? [] : [.clear(started)]
+        var passes: [Pass] = []
+        if let first = reached.last, plan.ops[first].initializes(started) {
+            // A single solid background replaces both the clear and the
+            // pieces we would otherwise draw around the foreground.
+            clips[first] = nil
+        } else if !started.isEmpty {
+            passes.append(.clear(started))
+        }
         var known: Set<Content> = []
         var run: [Int] = []
         func endRun() {
@@ -161,7 +183,7 @@ package struct FrameComposition: Sendable {
         endRun()
         self.init(
             output: output, repair: repair, imports: imports, producers: producers,
-            direct: direct, passes: passes)
+            direct: direct, clips: clips, passes: passes)
     }
 
     private static func samples(of spec: ExecSpec, within output: Region) -> Region {
@@ -183,6 +205,35 @@ package struct FrameComposition: Sendable {
         }
     }
 
+    /// Sum rectangular draw footprints, counting overlaps once per draw.
+    /// Masks, texture taps and the encoder's own culling are outside this count.
+    package func coverage(in plan: FramePlan) -> (clear: UInt64, draw: UInt64, skipped: UInt64) {
+        var clear: UInt64 = 0
+        var draw: UInt64 = 0
+        var skipped: UInt64 = 0
+        let area = repair ?? Region(output)
+        for pass in passes {
+            switch pass {
+            case .clear(let region): clear += region.pixelCount
+            case .backdrop: continue
+            case .draw(let operations):
+                for index in operations {
+                    guard let footprint = plan.ops[index].footprint else { continue }
+                    var original: UInt64 = 0
+                    for rect in area.rectangles {
+                        if let part = rect.intersection(footprint) {
+                            original += UInt64(part.width) * UInt64(part.height)
+                        }
+                    }
+                    let planned = clips[index]?.pixelCount ?? original
+                    draw += planned
+                    skipped += original - planned
+                }
+            }
+        }
+        return (clear, draw, skipped)
+    }
+
     /// The pixels the filters read, including shared views of the composition.
     package var intermediatePixelCount: UInt64 {
         passes.reduce(0) { count, pass in
@@ -192,7 +243,7 @@ package struct FrameComposition: Sendable {
     }
 
     package enum Violation: Error, Equatable {
-        /// Pixels the repair names do not start from the background.
+        /// Pixels in the repair lack a clear or an unconditional first write.
         case unclearedRepair
         /// A pass draws an operation that belongs before one already drawn.
         case unorderedDraw(Int)
@@ -218,6 +269,11 @@ package struct FrameComposition: Sendable {
             case .draw(let operations):
                 for index in operations {
                     guard index > last else { return .unorderedDraw(index) }
+                    if last == -1, clips[index] == nil,
+                        plan.ops[index].initializes(repair ?? Region(output))
+                    {
+                        cleared = repair ?? Region(output)
+                    }
                     last = index
                     for content in plan.ops[index].content where !direct.contains(index) {
                         guard available.contains(content) else {
@@ -291,6 +347,17 @@ extension RRectMask {
 }
 
 extension PlanOp {
+    /// Only solid draws can start a repair without a clear. Even an opaque
+    /// client texture depends on resolving an external image successfully.
+    fileprivate func initializes(_ region: Region) -> Bool {
+        switch self {
+        case .fillQuad, .visualStyle:
+            guard let opaque = opaqueArea else { return false }
+            return region.rectangles.allSatisfy { opaque.intersection($0) == $0 }
+        case .textureQuad, .shadowQuad, .backdrop: return false
+        }
+    }
+
     /// What drawing the operation samples.
     package var content: [FrameComposition.Content] {
         switch self {

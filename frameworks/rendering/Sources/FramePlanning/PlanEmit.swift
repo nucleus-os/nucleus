@@ -90,9 +90,24 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
         dst.h = bottom - dst.y
     }
 
-    let opaqueRect: PlanRect? =
-        (contentMask == nil && content.opaqueFullSurface && input.combinedOpacity >= 0.999)
-        ? dst : nil
+    let opaqueRect: PlanRect?
+    if !content.opaqueFullSurface || input.combinedOpacity != 1 {
+        opaqueRect = nil
+    } else if let mask = contentMask {
+        // A rounded window still hides its middle. Stay a pixel inside the
+        // antialiased mask, beyond both corner arcs on each side. Keep the
+        // destination and texture mapping of the original draw.
+        let left = max(dst.x, mask.rect.x + max(mask.radii.0, mask.radii.3) + 1)
+        let right = min(
+            dst.x + dst.w, mask.rect.x + mask.rect.w - max(mask.radii.1, mask.radii.2) - 1)
+        let top = max(dst.y, mask.rect.y + 1)
+        let bottom = min(dst.y + dst.h, mask.rect.y + mask.rect.h - 1)
+        opaqueRect =
+            right > left && bottom > top
+            ? PlanRect(x: left, y: top, w: right - left, h: bottom - top) : nil
+    } else {
+        opaqueRect = dst
+    }
 
     let src = transform.apply(
         to: BufferPixelRect(

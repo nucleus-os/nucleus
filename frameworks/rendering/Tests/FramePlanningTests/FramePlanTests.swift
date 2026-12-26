@@ -202,6 +202,21 @@ import Testing
         #expect(quad.maskRRect == nil && quad.role == .content, "native-mask-role")
     }
 
+    @Test func onlyTheInteriorOfAnOpaqueRoundedWindowHidesOtherDraws() throws {
+        let rect = LogicalRect(x: 0, y: 0, width: 100, height: 50)
+        var input = Self.input(
+            layerRect: rect, bounds: Bounds(w: 100, h: 50),
+            clip: .rect(RoundedClip(rect: rect, radii: (5, 8, 4, 6))))
+        let content = TextureContent(
+            texture: PlanTextureHandle(raw: 1), kind: .waylandExternal, role: .content,
+            srcWidth: 200, srcHeight: 100, logicalSize: input.bounds, opaqueFullSurface: true)
+        let quad = try #require(lowerTextureQuad(Self.target(), input, content))
+        #expect(quad.opaqueRect == PlanRect(x: 13, y: 1, w: 170, h: 98))
+        #expect(quad.maskRRect != nil)
+        input.combinedOpacity = 0.999
+        #expect(lowerTextureQuad(Self.target(), input, content)?.opaqueRect == nil)
+    }
+
     @Test func lowerTextureQuadScaled() {
         // a scaled layer fills its rect; source basis = rendered.
         let content = TextureContent(

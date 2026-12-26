@@ -35,6 +35,15 @@ private extension WaylandShmMetadata {
     }
 }
 
+extension WlSurface {
+    /// The renderer imports XRGB with alpha ignored even when the client
+    /// supplied no region. A new attachment can change that guarantee.
+    func hasOpaqueContent(width: Double, height: Double) -> Bool {
+        currentShmSnapshot?.metadata.renderFormat == .opaqueBGRX
+            || isDeclaredOpaque(width: width, height: height)
+    }
+}
+
 /// Renderer staging as the memory the display copies a client image into,
 /// so the renderer transfers the image from where the copier wrote it.
 @MainActor
@@ -798,7 +807,7 @@ final class RouterSurfaceSceneDriver {
             transform: surface.bufferTransform,
             logicalWidth: Float(max(1, size.w)),
             logicalHeight: Float(max(1, size.h)),
-            opaqueFullSurface: surface.isDeclaredOpaque(width: logical.w, height: logical.h))
+            opaqueFullSurface: surface.hasOpaqueContent(width: logical.w, height: logical.h))
     }
 
     private func contentSample(for surface: WlSurface) -> Layers.ContentSample? {

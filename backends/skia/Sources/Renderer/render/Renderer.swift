@@ -161,7 +161,9 @@ struct RenderResult {
             case .draw(let operations):
                 for index in operations {
                     let op = plan.ops[index]
-                    guard let repair = composition.repair, let footprint = op.footprint else {
+                    guard let repair = composition.clips[index] ?? composition.repair,
+                        let footprint = op.footprint
+                    else {
                         drawn += compose(index)
                         continue
                     }

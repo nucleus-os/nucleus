@@ -67,6 +67,79 @@ import Testing
         return transaction
     }
 
+    /// Compare the planned scissors with drawing every layer over a clear.
+    /// A rounded window exposes both the picture and the fill at its corners.
+    @Test @MainActor
+    func gpuHeadless_opaqueInteriorPreservesThePictureAtRoundedEdges() throws {
+        let output = RegionRect(x: 0, y: 0, width: 80, height: 60)
+        let full = PlanRect(x: 0, y: 0, w: 80, h: 60)
+        let rect = LogicalRect(x: 16, y: 14, width: 48, height: 32)
+        let input = LayerInput(
+            layerId: 2, layer: Layer(id: 2, kind: .container), bounds: Bounds(w: 48, h: 32),
+            parentMatrix: M44.identity, worldMatrix: M44.identity,
+            clip: .rect(RoundedClip(rect: rect, radii: (8, 5, 6, 9))),
+            layerRect: rect, visibleRect: rect, combinedOpacity: 1)
+        let target = RenderTarget(
+            outputId: 1, logicalRect: LogicalRect(x: 0, y: 0, width: 80, height: 60),
+            pixelSize: PixelSize(width: 80, height: 60), scale: 1, fractionalScale: 1,
+            overlayUsableArea: UsableArea())
+        let handle = PlanTextureHandle(raw: 7)
+        let client = try #require(
+            lowerTextureQuad(
+                target, input,
+                TextureContent(
+                    texture: handle, kind: .waylandExternal, role: .content,
+                    srcWidth: 48, srcHeight: 32, logicalSize: input.bounds, opaqueFullSurface: true)
+            )
+        )
+        var plan = FramePlan(FrameInfo(width: 80, height: 60))
+        plan.appendFillQuad(FillQuad(dst: full, color: (0.8, 0.2, 0.1, 1)))
+        plan.appendTextureQuad(
+            TextureQuad(
+                layerId: 1, role: .content, texture: handle, dst: full, src: client.src,
+                alpha: 0.5))
+        plan.appendTextureQuad(client)
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "Coverage"
+        ) { _, context, recorder in
+            let pixels = Self.stored(.none).pixels
+            let image = nucleus.skia.makeRasterImageRGBA(48, 32, pixels.span)
+            var resources = FrameResources()
+            unsafe resources.textures[.init(role: .content, handle: handle)] =
+                recorder.makeTextureImage(image)
+            var serial: UInt64 = 0
+            func draw(_ composition: FrameComposition) throws -> [UInt8] {
+                let surface = unsafe recorder.makeOffscreenSurface(80, 60, .standard)
+                var green = nucleus.skia.Color()
+                green.g = 1
+                green.a = 1
+                unsafe surface.getCanvas().clear(green)
+                _ = unsafe FramePlanRenderer.draw(
+                    composition, of: plan, onto: surface, background: .init(), resources: resources)
+                serial += 1
+                try requireTrue(
+                    unsafe submitGraphiteAndWait(
+                        context: context, recording: recorder.snapRecording(), serial: serial),
+                    "coverage submission failed")
+                return try requireValue(
+                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
+                    "coverage readback failed")
+            }
+            for repair: Region? in [nil, Region(RegionRect(x: 7, y: 8, width: 62, height: 45))] {
+                let composition = FrameComposition(plan, output: output, repair: repair)
+                try #require(composition.clips[1]?.rectangleCount == 4)
+                #expect(composition.coverage(in: plan).clear == 0)
+                #expect(composition.clips[0] == nil)
+                let reference = FrameComposition(
+                    output: output, repair: repair, imports: composition.imports, producers: [],
+                    passes: [.clear(repair ?? Region(output)), .draw([0, 1, 2])])
+                let actual = try draw(composition)
+                let expected = try draw(reference)
+                try requireTrue(actual == expected, "clipped draws changed the picture")
+            }
+        }
+    }
+
     @Test @MainActor
     func gpuHeadless_aTurnedBufferShowsTheUprightPicture() throws {
         let (width, height) = Self.output
