@@ -233,6 +233,40 @@ package struct ShadowQuad: Sendable {
     }
 }
 
+extension ShadowQuad {
+    /// The whole pixels where the raster holds one color, because every edge
+    /// of the shape is beyond the blur's reach, and one texel of that color.
+    /// Nil when there are too few of them to draw apart from the rest.
+    package var flatMiddle: (pixels: RegionRect, texel: PlanRect)? {
+        guard let material, src.w > 0, src.h > 0 else { return nil }
+        let radii = material.cornerRadii
+        // A Gaussian past four deviations is below what the raster resolves.
+        let inset = (4 * material.blurSigma + max(radii.0, radii.1, radii.2, radii.3))
+            .rounded(.up)
+        let shape = material.shapeRect
+        let flat = PlanRect(
+            x: shape.x + inset, y: shape.y + inset, w: shape.w - 2 * inset, h: shape.h - 2 * inset)
+        guard flat.w > 1, flat.h > 1 else { return nil }
+        let scaleX = dst.w / src.w
+        let scaleY = dst.h / src.h
+        let left = dst.x + (flat.x - src.x) * scaleX
+        let top = dst.y + (flat.y - src.y) * scaleY
+        guard
+            let pixels = RegionRect(
+                x0: left.rounded(.up), y0: top.rounded(.up),
+                x1: (left + flat.w * scaleX).rounded(.down),
+                y1: (top + flat.h * scaleY).rounded(.down)),
+            Int64(pixels.width) * Int64(pixels.height) >= 256 * 256
+        else { return nil }
+        return (
+            pixels,
+            PlanRect(
+                x: (flat.x + flat.w / 2).rounded(.down), y: (flat.y + flat.h / 2).rounded(.down),
+                w: 1, h: 1)
+        )
+    }
+}
+
 /// One ordered visual operation. Mirrors `Op`.
 package enum PlanOp: Sendable {
     case textureQuad(TextureQuad)

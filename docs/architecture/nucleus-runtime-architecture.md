@@ -671,6 +671,11 @@ or output density can require a new raster. Each layer
 holds one reference per output. Release that reference on replacement,
 shadow removal, layer destruction or output detach. Discarding a recording
 releases every reference to shadows first drawn in that recording.
+A large shadow is one color but for a band along its edges, so drawing it
+samples the raster in that band alone and stretches one texel over the
+rest (`ShadowQuad.flatMiddle`). The raster itself stays whole. Skia blurs
+a large sigma through a downsampled copy whose phase follows the raster's
+size, so a raster of only the corners and edges would not match it.
 See the [shadow cache checks](../graphics/native-render-qualification.md#shadow-cache).
 
 Publish a paint or shadow cache entry as an image view after its last

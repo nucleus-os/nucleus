@@ -111,6 +111,11 @@ output and layer retirement, and discard before submission. Run
 writeback. Require the initial blue shadow and its replacement in red
 to rasterize once each. Repainting the content, changing the offset
 and halving the layer scale must reuse the shadow and clear old pixels.
+Run the [shadow pixel test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ShadowPixelTests.swift)
+after changing how a shadow is drawn. It compares a shadow drawn in parts
+with its whole image over white, at fractional positions, scales and output
+densities. Require an exact match along the edges of an unscaled layer, one
+code value at most elsewhere, and no pipeline the warm-up missed.
 
 Trace `nativeFrameResponse` with the [frame inspector](render-benchmarking.md#frame-inspector).
 Keep the fixture and installed shell separate. Compare the opening
@@ -1933,11 +1938,36 @@ passes. Their means, in ms:
 Early in a close the scene costs about 0.55 ns a pixel, over ten times the
 copy, though both cover the display once. Between 330 and 347 ms it drops
 to 0.32 ns a pixel while its area stays the same. The copy barely changes.
-Its largest draws are the window's shadow and then its snapshot, both blended.
-The shadow is a cached image as large as the window, which
-`PresentationWalk.emitShadow` places over all of it, so under a window the
-size of the display every pixel samples and blends it. How the pass's time
-divides between the two is unmeasured.
+
+**Reading less of each shadow saves about 0.4 ms.** A shadow is a cached
+image larger than its layer. Drawing it once sampled and blended all of it.
+It now samples the band along its edges and stretches one texel over the
+flat middle. The same closes ran as `20261226T232306.022Z-101521816`:
+
+| | Whole shadows | Shadows in parts |
+| --- | ---: | ---: |
+| Scene pass, first 50 ms (ms) | 4.52 | 4.07 |
+| Scene pass, 150–320 ms (ms) | 4.44 | 4.14 |
+| Scene pass, after 320 ms (ms) | 2.66 | 2.28 |
+| Frame p50, range of the closes (ms) | 3.26–3.35 | 2.91–3.03 |
+| Frame p95, range of the closes (ms) | 5.46–5.56 | 5.01–5.13 |
+| Late frames | 21 of 454 | 24 of 452 |
+| Intervals over 12.5 ms | 18 | 20 |
+
+Every close took less GPU time, and none of it reached the deadlines. One
+run of each build does not tell their late counts apart.
+
+**Most of the scene pass is the desktop behind the window.** The last frame
+of each close repairs 7.97 million pixels after the window has gone. It
+draws three operations, one texture and two shadows, and its scene pass
+took 2.56 ms with whole shadows and 2.19 ms with shadows in parts. Settled
+frames that also draw the fading window took 2.61 and 2.21 ms.
+`WindowSceneAuthor` gives every scene the window's shadow and corner radii,
+and the wallpaper's layer surface is one. Its shadow is as large as the
+display and wholly covered. Its rounded clip leaves `lowerTextureQuad` no
+opaque area, so `FrameComposition` drops neither that shadow nor the clear
+beneath it, and the wallpaper blends through an analytic clip. The cost of
+each is unmeasured.
 
 **The stack sampler stalls the display thread.** The run without only the
 clock sampler had 44 late frames, and 31 of them were stalled. Join

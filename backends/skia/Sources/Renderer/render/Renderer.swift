@@ -410,8 +410,23 @@ struct RenderResult {
             guard let image = unsafe image else { return 0 }
             var paint = nucleus.skia.Paint()
             paint.alpha = quad.alpha
-            unsafe canvas.drawImageRect(
-                image, rectF(quad.src), rectF(quad.dst), paint)
+            guard let flat = quad.flatMiddle, let whole = quad.dst.outwardRect else {
+                unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(quad.dst), paint)
+                return 1
+            }
+            // A window's shadow is one color but for a band along its edges.
+            // Read the band alone, each pixel as the whole image shows it,
+            // and stretch one texel over the rest: under a large window that
+            // spares reading an image its size.
+            for band in Region(whole).subtracting(Region(flat.pixels)).rectangles {
+                unsafe clipped(canvas, to: band) {
+                    unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(quad.dst), paint)
+                }
+            }
+            let middle = PlanRect(
+                x: Float(flat.pixels.x), y: Float(flat.pixels.y),
+                w: Float(flat.pixels.width), h: Float(flat.pixels.height))
+            unsafe canvas.drawImageRect(image, rectF(flat.texel), rectF(middle), paint)
             return 1
 
         case .backdrop:

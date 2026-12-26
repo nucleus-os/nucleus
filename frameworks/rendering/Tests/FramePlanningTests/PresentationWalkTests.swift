@@ -73,6 +73,31 @@ import Testing
         #expect(resized.dst.w == 96)
     }
 
+    /// The middle keeps clear of the blur and the corners, follows the
+    /// layer's scale in whole pixels, and is left out where it is small.
+    @Test func aLargeShadowsFlatMiddleStaysInsideItsBlur() throws {
+        func quad(side: Float, scale: Float) -> ShadowQuad {
+            let raster = side + 120
+            return ShadowQuad(
+                material: ShadowMaterial(
+                    layerId: 1, rasterWidth: Int32(raster), rasterHeight: Int32(raster),
+                    shapeRect: PlanRect(x: 60, y: 60, w: side, h: side),
+                    cornerRadii: (12, 4, 12, 4), blurSigma: 20, color: (0, 0, 0, 0.3)),
+                dst: PlanRect(x: 10.5, y: 20, w: raster * scale, h: raster * scale),
+                src: PlanRect(x: 0, y: 0, w: raster, h: raster), alpha: 1)
+        }
+        let whole = try #require(quad(side: 1000, scale: 1).flatMiddle)
+        #expect(whole.pixels == RegionRect(x: 163, y: 172, width: 815, height: 816))
+        #expect(whole.texel == PlanRect(x: 560, y: 560, w: 1, h: 1))
+        let half = try #require(quad(side: 1000, scale: 0.5).flatMiddle)
+        #expect(half.pixels == RegionRect(x: 87, y: 96, width: 407, height: 408))
+        #expect(quad(side: 400, scale: 1).flatMiddle == nil)
+        #expect(quad(side: 100, scale: 1).flatMiddle == nil)
+        var textured = quad(side: 1000, scale: 1)
+        textured.material = nil
+        #expect(textured.flatMiddle == nil)
+    }
+
     @Test func walkLayerTreeIntoFramePlan() {
         var tree = LayerTree()
         var transaction = Transaction(contextId: compositorContextId)
