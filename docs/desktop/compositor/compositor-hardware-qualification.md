@@ -397,6 +397,16 @@ checks each channel's timestamp width and the window channel
 Validate every participating layer before submission. Reject unsupported
 paths and out-of-range targets without silently dropping the constraint.
 
+On candidate twenty [ApplyModeSetConfig](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/ba3823a834452b9975932c4fa28713d72ecf3e4c/src/nvidia-modeset/kapi/src/nvkms-kapi.c#L3888-L3952)
+selects one path for the entire request. Even validation of an inactive
+head can select a modeset. Both paths share layer conversion, which
+copies the minimum interval without supplying a timestamp. Reject a
+timed request that selects a modeset before conversion. Start with a
+single active fixed-refresh primary on the flip path. Exercise test-only
+and real requests, then confirm a subsequent untimed flip clears the
+threshold. The [cursor channel](../../graphics/native-render-qualification.md#continuous-cursor-checksums)
+needs separate observations even when an atomic request includes both.
+
 Compare a desktop-held update with hardware enforcement of the same
 earliest time. Check monotonic-to-GPU conversion error, late fences,
 thresholds on both sides of a refresh boundary, multi-plane latching,

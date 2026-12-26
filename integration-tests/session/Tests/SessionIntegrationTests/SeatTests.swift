@@ -41,11 +41,22 @@ extension SessionTests {
         }
 
         @Test func isolatedCursorFeedback() async throws {
-            try await markers(.cursor)
+            try await markers(.cursor(continuous: false))
+        }
+
+        @Test func armedCursorTransitions() async throws {
+            let path = "/sys/module/nvidia_modeset/parameters/nucleus_probe"
+            guard let request = try? String(contentsOfFile: path, encoding: .utf8),
+                let word = UInt64(request.trimmingCharacters(in: .whitespacesAndNewlines)),
+                word & 255 == 1
+            else { try Test.cancel("no NVIDIA checksum capture armed") }
+            try await markers(.cursor(continuous: true))
+            let remaining = try String(contentsOfFile: path, encoding: .utf8)
+            #expect(remaining.trimmingCharacters(in: .whitespacesAndNewlines) == "0")
         }
 
         private enum MarkerRun: Equatable {
-            case checksums, stationary, cursor, armed(Int)
+            case checksums, stationary, cursor(continuous: Bool), armed(Int)
         }
 
         private func markers(_ run: MarkerRun) async throws {
@@ -55,7 +66,7 @@ extension SessionTests {
             let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
                 .deletingLastPathComponent().appendingPathComponent("SessionFixture")
             let config: String?
-            if run == .cursor {
+            if case .cursor = run {
                 let outputs = Self.connectedConnectors().map {
                     #"{"name":"\#($0)","adaptive_sync":false}"#
                 }
@@ -87,12 +98,25 @@ extension SessionTests {
                 guard driver.hasSuffix("/nvidia") else {
                     try Test.cancel("the display checksum query requires NVIDIA")
                 }
-                if run == .cursor {
+                if case .cursor(let continuous) = run {
                     defer { withExtendedLifetime(client) {} }
                     session.pointer.move(dx: -10_000, dy: -10_000)
                     session.pointer.move(dx: 200, dy: 200)
                     try await session.awaitQuiet(id)
                     let baseline = try frames()
+                    var checksums: [Int32: UInt32] = [:]
+                    if continuous {
+                        let origin = try #require(baseline.latest?.cursor)
+                        let initial = try #require(try Self.checksum(of: name))
+                        checksums[origin.x] = initial
+                        TestSession.report("Cursor x=\(origin.x) y=\(origin.y) checksum=\(initial)")
+                        // Isolate transitions in both directions before the sweep.
+                        for dx: Int32 in [8, 16, -24] {
+                            try await Task.sleep(for: .milliseconds(48))
+                            session.pointer.move(dx: dx, dy: 0)
+                        }
+                        try await Task.sleep(for: .milliseconds(48))
+                    }
                     // Cross several refresh boundaries without changing the primary.
                     for step in 0..<120 {
                         session.pointer.move(dx: step % 24 < 12 ? 2 : -2, dy: 0)
@@ -101,8 +125,13 @@ extension SessionTests {
                     try await session.awaitQuiet(id, quiet: 1.2)
                     let burst = try frames()
                     try #require(burst.presentedFrames > baseline.presentedFrames)
-                    var checksums: [Int32: UInt32] = [:]
-                    for dx: Int32 in [16, 16, 16, -16, -16, 32] {
+                    // Wait out the one-second DMA capture before any more
+                    // checksum queries. Revisit all thirteen sweep positions.
+                    let offsets: [Int32] =
+                        continuous
+                        ? Array(repeating: 2, count: 12) + [-24]
+                        : [16, 16, 16, -16, -16, 32]
+                    for dx in offsets {
                         let previous = try frames()
                         session.pointer.move(dx: dx, dy: 0)
                         let changed = try await Self.await(seconds: 5) {
@@ -120,8 +149,8 @@ extension SessionTests {
                             #expect(prior == crc)
                         }
                     }
-                    #expect(checksums.count == 3)
-                    #expect(Set(checksums.values).count == 3)
+                    #expect(checksums.count == (continuous ? 13 : 3))
+                    #expect(Set(checksums.values).count == checksums.count)
                     return
                 }
                 var references: [Int: UInt32] = [:]

@@ -84,6 +84,8 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.receipt_only' THEN m.value END) AS receipt_marker,
        max(CASE WHEN m.name='frame.feedback_ns' THEN m.value END) AS feedback,
        max(CASE WHEN m.name='frame.cursor_only' THEN m.value END) AS cursor_only,
+       max(CASE WHEN m.name='frame.cursor_x' THEN m.value END) AS cursor_x,
+       max(CASE WHEN m.name='frame.cursor_y' THEN m.value END) AS cursor_y,
        max(CASE WHEN m.name='frame.flip_order' THEN m.value END) AS flip_order,
        max(CASE WHEN m.name='frame.crtc' THEN m.value END) AS crtc,
        max(CASE WHEN m.name='frame.image_status' THEN m.value END) AS image_status,
@@ -121,7 +123,7 @@ GROUP BY s.id;
 CREATE PERFETTO VIEW nucleus_cursor AS
 SELECT f.upid,f.output,f.generation,f.flip_order,f.cursor_start_ns,f.raw_ns,
        f.raw_sequence,f.rejection,f.event_ns,f.received_ns,f.period_ns,f.vrr,
-       c.present,c.receipt_marker,c.feedback
+       c.present,c.receipt_marker,c.feedback,c.cursor_x,c.cursor_y
 FROM nucleus_events f LEFT JOIN nucleus_events c
   ON c.name='desktop.cursor' AND c.upid=f.upid AND c.output=f.output
  AND c.generation=f.generation AND c.flip_order=f.flip_order
