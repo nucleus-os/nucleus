@@ -1,7 +1,9 @@
 # NVIDIA display driver implementation
 
 Status: active. Research Candidates 1–21 established the baseline.
-Phase 1 is active. Implementation Candidate 1 awaits physical qualification.
+Phase 1 is active. Implementation Candidate 1 matched all 12 programmed
+deadlines to the expected refresh. One stale reference invalidated the
+full sweep.
 
 ## Invariant
 
@@ -37,6 +39,12 @@ Start with an untimed reference, place thresholds on both sides of a
 refresh boundary and finish with another untimed reference. Vary acquire
 fence readiness independently. Record the GPU threshold, readiness,
 programmed window, actual layer start, checksum and first active scan.
+
+Bind the reference to the confirmed start of the specific control
+image. The first raster after a timer query can precede that image.
+Reject missing evidence without retargeting. Repeat the sweep and
+measure the cost of querying the timer under contention before using
+that query in a presentation path.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty
 around the boundary. Require no early image, no use before readiness,
