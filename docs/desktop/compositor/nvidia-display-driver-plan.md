@@ -2,7 +2,8 @@
 
 Status: active. Research Candidates 1–21 established the baseline.
 Phase 1 is active. Candidate 4 implements the fixed-primary timeline
-and bounded atomic request. Physical acceptance is open. Candidates
+and bounded atomic request. Fixed-primary eligibility and refusal passed.
+Lifecycle and concurrent cursor checks remain open. Candidates
 1–3 established hardware eligibility and overlapping submission hit
 and miss intervals. Use a conservative margin and revisit the cutoff
 only when an observed scheduling error calls for it.
@@ -64,7 +65,12 @@ flip. Keep ordinary frames untimed. Reuse existing fixtures to check
 the production path with probes off. The [physical comparison](../../graphics/native-render-qualification.md#candidate-4-fixed-primary-scheduling)
 matched all 658 image observations across two runs. Reserving the next
 opportunity for an acknowledged primary removed the observed target
-collisions. Exercise explicit PTIMER requests, refusal and clearing next.
+collisions. The [atomic timestamp checks](../../graphics/native-render-qualification.md#candidate-4-atomic-timestamp-requests)
+matched 16 of 16 hardware starts to the expected refresh, preserved
+all 34 marker identities and verified refusal and transient readback.
+Next exercise replacement before submission, cursor progress and
+teardown during an outstanding wait. Confirm the untimed window write
+directly when changing driver programming.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty
 around the boundary. Require no early image, no use before readiness,

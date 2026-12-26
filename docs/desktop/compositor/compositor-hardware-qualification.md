@@ -368,11 +368,34 @@ and a later untimed request has no threshold. Verify the requested
 threshold against hardware start and the image checksum. Keep the
 scheduler's ordinary target independent of this explicit constraint.
 
+For a [production-path check](../../graphics/native-render-qualification.md#candidate-4-atomic-timestamp-requests),
+use a qualification build of the [held marker fixture](../../../integration-tests/session/Tests/SessionIntegrationTests/SeatTests.swift)
+with the static shell and adaptive sync off. Keep the driver probe at
+zero. Supply the binding's most recent settled raster to the test.
+Wait for a quiet interval between markers. Compare each negative
+test-only request with its untimed twin on the same framebuffer.
+Include an unchanged framebuffer and a disabled output. Read the
+blended checksum before the batch and again after two refreshes.
+
+Alternate untimed controls and explicit requests through
+[`commitScanout`](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmOutput.swift).
+From a recent image advance the raw raster in 8333333 ns steps to a
+boundary several milliseconds ahead. Alternate offsets of −500 µs and
++500 µs. Log the original boundary, requested timestamp, result,
+accepted cookie and property readback. Join the cookie on its live
+binding to `nucleus_image_audit` and `nucleus_frames`. Require hardware
+start at or after the threshold, the expected raster, readiness before
+the original opportunity and the correct held checksum. Separate
+property reset, untimed successor behavior and direct evidence of the
+window timestamp write. An expired nonzero value also lets later frames
+through. Never infer a register write from those frames alone.
+
 NVIDIA's [internal flip request](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/interface/nvkms-api.h#L950-L953)
 can block until a GPU timer threshold. The [display channel](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo3.c#L3811-L3832)
 programs timestamp mode separately from tearing. This establishes an
-earliest eligibility mechanism. Exact refresh targeting and Linux atomic
-support remain unproven. Linux 7.3 [atomic flags](https://github.com/torvalds/linux/blob/v7.3/include/uapi/drm/drm_mode.h#L1321-L1331)
+earliest eligibility mechanism. Candidate 4 supports it through a private
+atomic property on the checked path. Exact refresh targeting remains
+unproven. Linux 7.3 [atomic flags](https://github.com/torvalds/linux/blob/v7.3/include/uapi/drm/drm_mode.h#L1321-L1331)
 exclude legacy flip targets. A queued sequence event requests notification.
 
 Determine the actual NVKMS path before enabling a target. The

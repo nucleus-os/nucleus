@@ -1452,6 +1452,65 @@ occupancy. The comparison covers one run each with ordinary background
 activity. It measures compositor frame age on this mode. It cannot
 establish input-to-photon latency or hardware timestamp enforcement.
 
+##### Candidate 4 atomic timestamp requests
+
+On December 26 2026 at 14:56 and 14:58 UTC, two temporary qualification
+builds based on Nucleus `76892756e` used the same Candidate 4 pair,
+kernel, userspace, GSP, RTX 4090 and fixed HDMI mode as the
+[scheduling comparison](#candidate-4-fixed-primary-scheduling). The
+static shell and one dark SHM client ran with the usual desktop open,
+no load workers and automatic clocks. The GPU sampled P8 at 210 MHz
+and 16–17% use before the runs. The driver probe stayed at zero.
+Perfetto skipped seven and eight perf samples. All marker joins were
+complete. Both handoffs cleared the stale plane table and restored
+Niri at 4K 120 Hz without a flip timeout.
+
+The fixture supplied explicit deadlines to the normal atomic commit
+path, following the [timed presentation checks](../desktop/compositor/compositor-hardware-qualification.md#timed-presentation).
+Each run alternated nine untimed controls with eight timed images.
+Moving a small gray patch among three positions produced three distinct
+held checksums, stable across runs. All 34 commit cookies matched one
+primary observation and the corresponding marker's presentation time.
+Feedback followed the upper clock bound. All 34 property reads returned
+zero, including the reads immediately after timed commits.
+
+| Threshold relative to predicted raster | Images | Observed raster | Hardware start after threshold |
+| --- | ---: | --- | ---: |
+| −500 µs | 8 | Same refresh | 478.61–478.65 µs |
+| +500 µs | 8 | Following refresh | 7811.95–7811.99 µs |
+
+All 16 starts respected the requested minimum. All observed rasters
+were within 1 µs of the expected boundary. Readiness preceded the
+original candidate's first active line by at least 2.26 ms, including
+the requests that selected the following refresh. All untimed successors
+displayed normally. This verifies transient property behavior. With
+probes off the window programming trace is absent, so this cannot
+distinguish a cleared hardware register from an expired threshold.
+
+In both runs a 5 ms test-only request succeeded. A timestamp 3 ms in
+the past, one 16 ms ahead, an unchanged primary framebuffer, VRR, a
+second CRTC, an overlay and disabling the output each returned
+`EINVAL`. Every corresponding untimed control succeeded. The blended
+checksum stayed unchanged across each validation batch and a 20 ms wait.
+
+An estimate of GPU time made by adding elapsed monotonic nanoseconds
+to the last raster was accepted once and rejected once. In the first
+run the two clocks diverged by 54 µs over the preceding 933 ms, larger
+than the 36 µs reported conversion error. The nominal offset alone
+cannot classify a request near expiry.
+
+In the second run, step 2 swept 47 test-only requests in 5 µs steps
+from −80 to +150 µs around that estimate. All 47 matched a kernel
+check interval and return code. Project each requested PTIMER value
+backward from the next observed raster, using its active timestamp
+minus 299943 ns as the raster's monotonic time. Compare against both
+ends of the check. The next image reported 71.5 µs clock uncertainty.
+All 24 checks wholly within ±60 µs refused the request. All 13 wholly
+above +80 µs accepted it. The remaining ten include expired requests
+and intervals near the boundary. Overall 32 refused and 15 succeeded.
+This brackets validation on this run. Use the driver's current clock
+fit for admission and keep deadlines in the GPU domain.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
