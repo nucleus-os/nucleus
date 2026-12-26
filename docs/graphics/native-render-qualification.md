@@ -1545,7 +1545,8 @@ complete `nucleus_probe_results` row for the expected probe. Inspect
 raw events for failures. An unsupported query supplies no evidence.
 
 1. Match `nucleus_crc_runs` to the three held compositor checksums.
-   Expect marker zero followed by 1, 2, 0, 2, 1, 2, 1. Preserve
+   Expect marker zero followed by seven repetitions of 1, 2, 0, 2, 1, 2, 0.
+   Match the actual burst log and held values from the same run. Preserve
    unknown entries and lengths. Inspect the start and stop updates
    separately. The drain timestamp does not date an image. Compare
    competing notifier alignments and retain any unresolved absolute
@@ -1625,10 +1626,11 @@ and layer audit. Require one complete dump and a contiguous live prefix
 with zero errors. A zero word can stall observation. Neither an empty
 entry nor the absence of a callback dates a frame.
 
-Check the eight checksum runs against the held references and the seven
-burst rows in order. Require exactly seven matching primary arms with no
-other image changes. For each transition require a positive arm margin
-after the reported active line and a positive read margin before the
+Check all 50 checksum runs against the held references and the 49
+burst rows in order. Require exactly one matching primary arm per
+transition with no other image changes. For an independent anchor
+require a positive arm margin after the reported active line and a
+positive read margin before the
 second following active line, both after clock error. Require a tick
 distance of two, two consecutive hardware periods matching the fixed
 mode and no change in timing or binding. This leaves one possible
@@ -1636,6 +1638,22 @@ active interval for a complete changed image. Compare that interval
 with the confirmed layer start only after establishing these bounds.
 Keep late, ambiguous and missing observations unresolved. The compositor
 checksum cannot establish panel response.
+
+For arms before the reported active line, require independent anchors on
+both sides of the burst. Require the same sequence minus entry index at
+both anchors, consecutive calibrated ticks one mode period apart, one
+verified live entry per tick and no overflow or missing image. Only
+then carry that index alignment across the intervening entries.
+Do not use the layer start or the reported sequence to pick an offset.
+
+The display waits for all fences before it submits to KMS. Compare
+`frame.offered_ns` with the composed image's `frame.render_complete_ns`
+on the same submission. A signal after the offer establishes a pending
+fence. To establish a missed refresh during that wait, require an
+active line inside the interval with both margins exceeding clock error.
+Keep missing fence samples unknown. Three offscreen Vulkan clients run
+during burst indices 18 through 45 without modifying clock policy.
+Contention alone cannot establish that a fence was late.
 
 On December 26 2026 at 01:00 UTC the [candidate eighteen driver](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/b0a1d57)
 ran the static marker fixture on the RTX 4090 rendering and driving the
@@ -1673,6 +1691,64 @@ All seven confirmed layer starts agreed with that refresh. All seven
 DRM timestamps preceded commit, so the client received receipt time as
 its presentation timestamp, 3.010–7.192 ms before estimated active scanout.
 This run does not cover timestamps that pass the compositor's checks.
+
+##### Mixed marker cadence
+
+On December 26 2026 at 01:06 UTC the same fixed 4K 120 Hz RTX 4090
+configuration ran the 49-transition burst without the added offscreen
+load. Clocks remained automatic, sampled at P8, 270 MHz and 18% use.
+Niri, Noctalia, Chrome and Codex remained open. Perfetto skipped eleven
+perf samples and reported no data loss. The noncontiguous allocation
+warning recurred. Niri returned at 4K 120 Hz without a flip timeout.
+
+The 122 entries formed 50 runs matching the initial image and all 49
+logged changes. Nine held reads agreed across both buffers. All 121 live
+entries matched the dump, one per calibrated tick from 64544 to 64664
+with at least 231,896 ns of margin. Every interval measured 8,333,312
+or 8,333,344 GPU ns. Thirty transitions bounded the image sequence at
+64543 plus the entry index. These anchors enclosed the other nineteen.
+
+All 49 confirmed starts matched that alignment. The nineteen events
+that passed timestamp checks reported presentation 8.334–8.335 ms
+early. The thirty receipt timestamps led by 0.783–7.169 ms. Two render
+fences signaled after offer by 11,531 and 18,797 ns. Neither wait
+crossed a calibrated active line.
+
+At 01:09 UTC one independent GPU workload ran during the phase sweep
+on the same setup. Automatic clocks sampled P8 at 210 MHz and 16% use
+beforehand. Its median batch took 8,035 µs. All 121 entries matched
+the reference images. All 120 live reads matched on consecutive
+calibrated ticks with at least 183,936 ns of margin. The 34 bounded
+transitions placed entry zero at 137288. The fifteen remaining events
+passed timestamp checks but led the image by 8,331,593–8,332,496 ns.
+All 49 confirmed starts agreed with the checksum alignment. Twelve
+fences signaled 9,374–1,137,419 ns after offer. None crossed an active
+line. Perfetto skipped eight perf samples and reported no data loss.
+The allocation warning recurred and Niri returned without a timeout.
+
+At 01:10 UTC three independent Vulkan clients ran the same offscreen
+workload on the same setup. Automatic clocks sampled P8 at 210 MHz and
+14% use beforehand. Median batch durations ranged from 22.766 to
+22.927 ms. All 124 drained entries matched the references. All 123
+live reads matched on consecutive calibrated ticks with at least
+150,530 ns of margin. All 122 intervals measured 8,333,312 or
+8,333,344 GPU ns. The 29 bounded transitions placed entry zero at
+220220. The remaining twenty passed timestamp checks but led the
+image by 8,333,305–8,333,950 ns. All 49 confirmed layer starts matched
+the checksum alignment. Perfetto skipped ten perf samples and reported
+no data loss. The allocation warning recurred. The probe disarmed
+and Niri returned at 4K 120 Hz without a flip timeout.
+
+Ten fences were pending at offer. Submission 111 crossed the first
+active line of sequence 220278. The display received the offer
+1,762,075 ns before that line. The target was 7,307 ns after the line.
+The fence signaled 264,575 ns after it and the primary arm followed
+at 299,210 ns. Both sides of the wait cleared the 84,876 ns clock
+error. The changed checksum at index 59 was readable before sequence
+220280 with 179,574 ns of margin. That places the image at 220279,
+matching the notifier. The client received a timestamp 7,188,171 ns
+early. This covers a late fence **before** atomic submission. The
+display still waits for readiness before programming the plane.
 
 ##### Raster position across idle
 

@@ -202,8 +202,12 @@ Do not infer a transition from the order of its replies.
 The [live checksum bounds](../../graphics/native-render-qualification.md#live-checksum-bounds)
 identified the successor refresh for seven primary transitions on a
 fixed 120 Hz output. Each matched the driver's layer start. All seven
-reported times preceded commit. Repeat with timestamps that pass the
-compositor's checks and with delayed readiness before generalizing.
+reported times preceded commit. The [mixed marker runs](../../graphics/native-render-qualification.md#mixed-marker-cadence)
+matched 147 primary starts across three loads. These included 54 events
+that passed the compositor's timestamp checks and one render fence that
+crossed the targeted active line before submission. This qualifies the
+observed primary path on that fixed mode. Test other plane combinations,
+missed samples and discontinuities separately.
 Never apply a fixed sequence increment. Keep receipt time separate from
 presentation time when the driver cannot identify the image.
 

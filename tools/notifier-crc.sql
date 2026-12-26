@@ -48,8 +48,8 @@ LEFT JOIN nucleus_raster_calibration c ON c.id=t.id AND c.diagnosis='tracking'
 WHERE l.result=1 AND l.errors=0
 GROUP BY l.gpu,l.experiment;
 
--- Pair by marker order only after checking all eight runs against held
--- references and the seven burst log rows. The next active line after a
+-- Pair by marker order only after checking every run against held
+-- references and the burst log rows. The next active line after a
 -- changed checksum is an upper bound, never the time of the image itself.
 CREATE PERFETTO TABLE nucleus_crc_transitions AS
 WITH arms AS (
@@ -57,6 +57,12 @@ WITH arms AS (
     PARTITION BY a.gpu,w.experiment ORDER BY a.mono_ns) AS ordinal
   FROM nucleus_layer_audit a JOIN nucleus_crc_windows w USING (gpu)
   WHERE a.mono_ns BETWEEN w.armed_ns AND w.stop_ns
+), times AS (
+  SELECT upid,output,submission,max(offered_ns) AS offer_ns,
+         max(render_complete_ns) AS signal_ns
+  FROM nucleus_events WHERE name IN ('display.commit','display.flip') AND submission IS NOT NULL
+  GROUP BY upid,output,submission
+  HAVING sum(name='display.commit')=1 AND sum(name='display.flip')=1
 ), ticks AS (
   SELECT t.*,c.clock_error_ns FROM nucleus_raster_ticks t
   JOIN nucleus_raster_calibration c USING (id)
@@ -64,6 +70,15 @@ WITH arms AS (
 )
 SELECT r.gpu,r.experiment,r.segment,r.first_entry,r.crc,a.submission,a.outcome,
        a.raw_sequence,a.timing,s.tick_ns-a.received_ns AS receipt_lead_ns,
+       a.upid,a.output,a.mono_ns AS arm_ns,d.offer_ns,d.signal_ns,
+       d.signal_ns-d.offer_ns AS fence_after_offer_ns,
+       CASE WHEN d.signal_ns IS NULL OR d.offer_ns IS NULL THEN 'unknown'
+            WHEN d.signal_ns>a.mono_ns THEN 'after arm'
+            WHEN d.signal_ns<=d.offer_ns THEN 'ready at offer'
+            WHEN EXISTS (SELECT 1 FROM ticks x WHERE x.gpu=a.gpu AND x.head=a.head
+              AND x.tick_ns-x.clock_error_ns>d.offer_ns
+              AND x.tick_ns+x.clock_error_ns<d.signal_ns) THEN 'crossed active line'
+            ELSE 'pending at offer' END AS readiness,
        a.mono_ns-p.tick_ns-p.clock_error_ns AS arm_margin_ns,
        l.errors,t.tick_sequence AS read_sequence,
        t.active_raw_ns-l.cal_after_ns-t.clock_error_ns AS read_margin_ns,
@@ -73,6 +88,7 @@ SELECT r.gpu,r.experiment,r.segment,r.first_entry,r.crc,a.submission,a.outcome,
        t.raster_timer-s.raster_timer AS second_period_ns
 FROM nucleus_crc_runs r
 LEFT JOIN arms a ON a.gpu=r.gpu AND a.experiment=r.experiment AND a.ordinal=r.segment-1
+LEFT JOIN times d ON d.upid=a.upid AND d.output=a.output AND d.submission=a.submission
 LEFT JOIN nucleus_crc_live l ON l.gpu=r.gpu AND l.experiment=r.experiment
   AND l.head=r.head AND l.sample_index=r.first_entry AND l.result=1
 LEFT JOIN ticks t ON t.gpu=l.gpu AND t.head=l.value_c AND t.head=a.head
@@ -84,3 +100,24 @@ LEFT JOIN ticks s ON s.gpu=p.gpu AND s.head=p.head AND s.raster_timer=p.next_tim
 WHERE r.segment>1;
 
 SELECT * FROM nucleus_crc_transitions ORDER BY gpu,experiment,segment;
+
+-- Only use after checking cadence, entry continuity and the image log.
+-- Derive the index alignment from bounded transitions on both sides.
+-- Compare the notifier and receipt only after selecting the interval.
+WITH anchors AS (
+  SELECT *,CASE WHEN errors=0 AND arm_margin_ns>0 AND read_margin_ns>0
+      AND tick_distance=2 AND first_period_ns>0 AND second_period_ns>0
+    THEN read_sequence-1-first_entry END AS origin
+  FROM nucleus_crc_transitions
+), bounds AS (
+  SELECT *,min(origin) OVER w AS earliest,max(origin) OVER w AS latest,
+         min(CASE WHEN origin IS NOT NULL THEN segment END) OVER w AS first_anchor,
+         max(CASE WHEN origin IS NOT NULL THEN segment END) OVER w AS last_anchor
+  FROM anchors WINDOW w AS (PARTITION BY gpu,experiment)
+)
+SELECT gpu,experiment,timing,readiness,count(*) AS transitions,count(origin) AS anchors,
+       sum(CASE WHEN earliest=latest AND segment BETWEEN first_anchor AND last_anchor
+             AND earliest+first_entry=raw_sequence+1 AND start_on_successor=1
+             AND outcome='confirmed' THEN 1 ELSE 0 END) AS aligned_starts,
+       max(fence_after_offer_ns) AS max_fence_after_offer_ns
+FROM bounds GROUP BY gpu,experiment,timing,readiness;

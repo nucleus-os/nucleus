@@ -656,7 +656,7 @@ import Testing
                     frame: offer.frame, generation: offer.generation, requestID: offer.requestID,
                     image: .composed(reservation, fence: work.fence),
                     planeColor: offer.planeColor, contributions: offer.contributions),
-                commit: waiting.commit, answer: waiting.answer)
+                commit: waiting.commit, offeredNs: waiting.offeredNs, answer: waiting.answer)
         }
         taken.signal()
 
