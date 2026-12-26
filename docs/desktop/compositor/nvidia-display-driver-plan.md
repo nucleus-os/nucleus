@@ -102,8 +102,11 @@ hardware handoff limited to the qualified configuration.
 The [presentation clock](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
 learns readiness independently of image delivery. Primary activity
 controls idle admission. A matched image can charge only its original
-fixed target on an uninterrupted grid. Check the first interaction
-after idle and the contended path. Preserve prompt unphased service.
+fixed target on an uninterrupted grid. The [resize and turnover check](../../graphics/native-render-qualification.md#primary-activity-and-fixed-target-accounting)
+matched all three misses to hardware images and scheduled all 15
+post-idle starts immediately. Separate render execution from queue
+and fence delay and check the contended path. Preserve prompt
+unphased service.
 
 Qualify [retrace recovery and idle power](compositor-hardware-qualification.md#retrace-continuity-and-idle-power)
 against an independent reference. Compare active callbacks, interrupt

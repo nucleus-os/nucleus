@@ -1633,6 +1633,43 @@ use. Perfetto skipped six and eight perf samples respectively.
 Both handoffs restored fixed 4K 120 Hz. Each run logged the NVIDIA
 noncontiguous mapping warning at startup without a flip timeout.
 
+##### Primary activity and fixed target accounting
+
+On December 26 2026 at 16:17 UTC, Nucleus `aad874164` ran the
+[resize and turnover fixture](render-benchmarking.md#resize-and-turnover)
+on the [Candidate 5 pair](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
+from `5d5c799`, kernel 7.3.0-15-generic and 620.85.02 userspace and
+GSP. The RTX 4090 rendered and drove the Dell S2725QC over HDMI at fixed
+3840 × 2160 120 Hz. Automatic clocks sampled P8 at 210 MHz and 7% use.
+Niri, Noctalia, Kitty, Chrome and Xwayland stayed open. No load workers
+or driver probes. Perfetto skipped 14 perf samples.
+
+All 328 primary completions had readiness and one matching image.
+No image preceded readiness or reached feedback before uncertainty
+settled. All 16 sequence requests returned estimates. All 15 first
+frames after gaps over one second scheduled immediately, without phase.
+Together with startup they account for 16 unphased targets. Eight
+trailed their estimates by over half a period. None counted as a miss.
+
+Of 312 fixed targets, none coincided with the preceding image within
+200 µs. Three missed by a refresh. The runtime counter agreed with the
+independent image join and no uncertainty interval crossed the cutoff.
+Of 308 adjacent gaps below 50 ms, 304 were shorter than 12.5 ms.
+
+| Submission | Offer to render fence | Fence to acceptance | Acceptance relative to target |
+| --- | ---: | ---: | ---: |
+| 5 | 0.907 ms | 0.195 ms | 0.463 ms late |
+| 320 | 8.078 ms | 0.138 ms | 6.310 ms late |
+| 326 | 6.122 ms | 0.129 ms | 0.144 ms early |
+
+The two late render fences explain two misses. For 326, acceptance
+before first active did not establish eligibility for that raster.
+The interval to the fence includes outstanding work and scheduling.
+Separate GPU execution from queue and signal delay before changing
+admission. This single run establishes accounting, not a speedup or a
+new submission cutoff. Niri returned at 4K 120 Hz without a flip
+timeout. The NVIDIA noncontiguous mapping warning recurred.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
