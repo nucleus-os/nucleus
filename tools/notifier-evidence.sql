@@ -66,3 +66,25 @@ FROM nucleus_layer_audit;
 
 -- Include rejected, ambiguous and out-of-fixture activity in the inventory.
 SELECT result,count(*) AS observations FROM nucleus_display_raw WHERE phase=28 GROUP BY result;
+
+-- Compare private events to the independently decoded slot words. The
+-- projection and DRM successor share a clock source. Their difference
+-- checks conversion and transport, not absolute accuracy.
+CREATE PERFETTO VIEW nucleus_image_evidence AS
+SELECT i.*, a.gpu,a.head,a.outcome,a.timing,a.raw_sequence,
+       i.begun=a.start_timer AND i.raster=a.start_raster AS timers_match,
+       i.begun=a.finish_timer AS callback_matches,
+       i.begun=a.end_timer AS finish_matches,
+       i.projected_ns-a.next_active_ns AS successor_delta_ns,
+       i.projected_ns-a.raw_ns AS raw_delta_ns,
+       a.received_ns+i.delivery_delta_ns-i.projected_ns AS arrival_delta_ns,
+       a.received_ns+i.delivery_delta_ns>a.next_ns AND a.next_phase=5 AS after_next_arm
+FROM nucleus_image_audit i LEFT JOIN nucleus_layer_audit a
+  USING(upid,output,generation,submission,crtc);
+
+SELECT records,status,outcome,count(*) AS frames,sum(timers_match) AS matches,
+       sum(finish_matches) AS finishes,sum(callback_matches) AS callbacks,
+       sum(after_next_arm) AS overlapping,
+       sum(arrival_delta_ns < -error_ns) AS before_window,
+       min(successor_delta_ns) AS min_delta_ns,max(successor_delta_ns) AS max_delta_ns
+FROM nucleus_image_evidence GROUP BY records,status,outcome;

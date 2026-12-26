@@ -70,7 +70,7 @@ WITH arms AS (
 )
 SELECT r.gpu,r.experiment,r.segment,r.first_entry,r.crc,a.submission,a.outcome,
        a.raw_sequence,a.timing,s.tick_ns-a.received_ns AS receipt_lead_ns,
-       a.upid,a.output,a.mono_ns AS arm_ns,d.offer_ns,d.signal_ns,
+       a.upid,a.output,a.generation,a.mono_ns AS arm_ns,d.offer_ns,d.signal_ns,
        d.signal_ns-d.offer_ns AS fence_after_offer_ns,
        CASE WHEN d.signal_ns IS NULL OR d.offer_ns IS NULL THEN 'unknown'
             WHEN d.signal_ns>a.mono_ns THEN 'after arm'
@@ -121,3 +121,17 @@ SELECT gpu,experiment,timing,readiness,count(*) AS transitions,count(origin) AS 
              AND outcome='confirmed' THEN 1 ELSE 0 END) AS aligned_starts,
        max(fence_after_offer_ns) AS max_fence_after_offer_ns
 FROM bounds GROUP BY gpu,experiment,timing,readiness;
+
+-- Check the image event's own GPU timer on the CRC-aligned tick. Use
+-- only after verifying the anchors, full run order and live prefix above.
+SELECT c.gpu,c.experiment,i.status,count(*) AS transitions,
+       sum(i.timers_match AND i.finish_matches AND i.outcome='confirmed') AS corroborated,
+       sum(i.callback_matches) AS callbacks,
+       sum(t.tick_sequence=c.read_sequence-1) AS on_crc_tick,
+       min(i.projected_ns-t.tick_ns) AS min_delta_ns,
+       max(i.projected_ns-t.tick_ns) AS max_delta_ns
+FROM nucleus_crc_transitions c
+LEFT JOIN nucleus_image_evidence i USING(upid,output,generation,submission,gpu)
+LEFT JOIN nucleus_raster_ticks t ON t.gpu=i.gpu AND t.head=i.head
+  AND t.raster_timer=i.raster AND t.repetitions=1
+GROUP BY c.gpu,c.experiment,i.status;
