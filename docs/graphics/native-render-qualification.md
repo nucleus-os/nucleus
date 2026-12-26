@@ -1771,9 +1771,8 @@ The NVIDIA fence (context 1052, sequence 701) enabled signaling 38 µs
 after the renderer offer and signaled 8.959 ms after it. KMS accepted
 134 µs after the recorded fence time. The trace lacks an independent
 GPU end timestamp to divide the remaining interval between queueing
-and signaling. The 21:23 and 21:28 runs began at different clock states
-without per-frame clock records. Neither proves that a clock setting
-caused the difference. Investigate full-output repair on window removal
+and signaling. The [clock samples in both traces](#closing-snapshot-command-replay)
+show the slow frames running in P8. Investigate full-output repair on window removal
 and the first SHM upload separately before changing global render lead.
 
 ##### Closing snapshot command replay
@@ -1828,10 +1827,12 @@ a half-float composition costs anything on this output.
 
 Compare the closing frames of the two runs of the same build. At 21:23
 frames of at least 8.0 million repaired pixels took 0.233–0.269 ms on
-the GPU after the close. At 21:28 they took 4.455–6.481 ms. The ratio of
-about 22 exceeds the 12 between the sampled 2535 and 210 MHz graphics
-clocks and lies below the 26 between the 10501 and 405 MHz memory clocks.
-That points to memory traffic, without per-frame clocks to prove it.
+the GPU after the close. At 21:28 they took 4.455–6.481 ms. Each trace
+samples the GPU's clocks every 20 ms. Match every frame of that size to
+the last sample before its submission. At 21:28 the seven slow frames ran
+at 210 MHz graphics and 405 MHz memory. The other 82, and all 91 at
+21:23, ran at 2535 MHz or more with memory above 10000 MHz and took
+0.051–0.314 ms.
 
 **Drawing straight into the scanout image did not help.** A prototype of
 [that path](rendering-pipeline-plan.md#phase-10--draw-straight-to-the-displays-image)
@@ -1860,6 +1861,25 @@ The copy is therefore not the cost to remove. The runs are
 one of each build. They do not show why drawing into the scanout image is
 slower. Compare its layout and compression with the composition's before
 trying this again.
+
+**The whole close runs in P8.** In both builds every sample during all six
+closes read P8 with memory at 405 MHz. The composed build's frames took
+about 5.1 ms until 321–345 ms into each close, then about 3.3 ms, with the
+same passes, draws and repair. The sampled graphics clock left 210 MHz at
+300–442 ms and read 225–330 MHz at first. A rise to about 330 MHz would
+account for the drop if the samples lag it. They cannot date it.
+
+All 22 late frames of the composed build came before the last of those
+drops. Six were the first frame of their close, whose budget was
+2.35–7.20 ms and whose GPU work took 6.04–7.34 ms. The other 16 had
+8.21–8.31 ms and took 4.99–6.39 ms. Most of them fell about 100 ms apart.
+Their fences signaled up to 3.4 ms later than the renderer's offer and GPU
+span explain, against about 0.6 ms for the 191 on-time frames before
+330 ms. No other process's CPU work lines up with them. The driver's own
+power management and the trace's `nvidia-smi` sampler are both
+untested. Repeat without the sampler before changing render lead or the
+driver. The compositor never raises clocks itself under the
+[clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
 
 ##### Vblank clock replay
 
