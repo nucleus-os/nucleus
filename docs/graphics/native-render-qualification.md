@@ -2475,9 +2475,47 @@ against input and continuous checksums before classifying missed moves.
 
 Both runs reproduced three distinct link checksums at x = 213, 229 and
 245 with y = 199, twice each. Held checksums establish position identity
-on this static scene. They cannot date a transition. Compare continuous
-per-refresh checksums against those references and include every move
-between samples before attributing latency or judging smoothness.
+on this static scene. They cannot date a transition.
+
+##### Continuous cursor checksums
+
+At 03:41 UTC on December 26 2026 candidate twenty ran
+`armedCursorTransitions` on the RTX 4090 rendering and driving the
+Dell S2725QC over HDMI at fixed 3840×2160 120 Hz. Automatic clocks
+sampled P8 at 210 MHz and 15% use. Niri, Noctalia, Kitty, Chrome, Codex
+and JetBrains Toolbox were open. Perfetto skipped six perf samples
+without reported data loss. The noncontiguous allocation warning
+recurred. Niri returned at 4K 120 Hz without a flip timeout.
+
+Arm probe 1 and filter the traced physical seat lane to this test alone.
+The first held checksum starts the capture. The fixture isolates three
+moves, sweeps back and forth and waits for capture to finish before
+collecting references. Require one output and generation, a static
+primary throughout, complete cursor callbacks, distinct checksums and
+a repeated origin. Use the [live checksum comparison](#live-checksum-bounds)
+for dump integrity and tick coverage only. Its primary arm comparison
+cannot date a cursor. Supply the logged triples as a SQL view named
+`cursor_references` with columns `x`, `y`, `crc`. Run the
+[cursor comparison](../../tools/notifier-cursor.sql). Check change zero
+against the origin. Assign subsequent changes only where complete
+forward and reverse matches agree. Report unmatched moves separately.
+
+All 120 entries matched known positions. The 119 live entries agreed
+with the dump on consecutive calibrated ticks with at least 64,808 ns
+read margin. No primary flipped. All 55 changes matched uniquely among
+56 acknowledgments. After x = 199 held for three samples, the checksum
+changed directly to x = 207. Move 15 to x = 203 had no distinct sample.
+A transient change within the scan remains unresolved.
+
+That move entered the ioctl 4 µs after commit start. The vblank callback
+ran at +684 µs, the driver recorded apply after plane preparation at
++878 µs and acceptance at +891 µs. Receipt followed at +897 µs.
+Four commits took 883–1,009 µs to receipt while the other 52 took at
+most 84 µs. The display thread remained scheduled on CPU 4 throughout
+each outlier. One delay fell primarily after ioctl exit. Trace interrupt
+handling, atomic check, plane preparation and the actual cursor channel
+update before assigning a cause. Checksum order alone cannot establish
+a cursor latch timestamp or optical time.
 
 ##### Commit identity across turnover
 

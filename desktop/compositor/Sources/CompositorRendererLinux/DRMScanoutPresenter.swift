@@ -392,6 +392,10 @@ struct PresentedDisplay {
             guard outputs[outputID]?.generation == generation else { return }
             if Trace.enabled {
                 let zone = Trace.beginZone("desktop.cursor")
+                if let place {
+                    Trace.plot("frame.cursor_x", Int64(place.x))
+                    Trace.plot("frame.cursor_y", Int64(place.y))
+                }
                 Trace.plot("frame.output", outputID)
                 Trace.plot("frame.generation", generation)
                 Trace.plot("frame.flip_order", time.sequence)

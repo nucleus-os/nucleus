@@ -919,7 +919,9 @@ with receipt time. The [direct scanout check](native-render-qualification.md#fix
 matched all 201 uncovered direct submissions and nine held checksums.
 The [cursor check](native-render-qualification.md#fixed-refresh-cursor-feedback)
 matched three held positions and restored phase renewal under sustained
-motion. Cursor acknowledgments advance commit order only on NVIDIA.
+motion. The [continuous capture](native-render-qualification.md#continuous-cursor-checksums)
+matched 55 changes to 56 cursor acknowledgments. On NVIDIA these
+acknowledgments advance commit order only.
 Cursor transition timing, overlays, VRR and an independent retrace
 comparison remain open.
 
