@@ -3,7 +3,8 @@
 Status: active. Research Candidates 1–21 established the baseline.
 Phase 1 is active. Candidate 4 implements the fixed-primary timeline
 and bounded atomic request. Fixed-primary eligibility and refusal passed.
-Suspension drained the last flip. Concurrent cursor admission failed. Candidates
+Suspension drained the last flip. Concurrent cursor admission failed on
+Candidate 4. Candidate 5 built and awaits physical verification. Candidates
 1–3 established hardware eligibility and overlapping submission hit
 and miss intervals. Use a conservative margin and revisit the cutoff
 only when an observed scheduling error calls for it.
@@ -31,7 +32,8 @@ Research Candidate 21 is the signed comparison pair from driver revision
 uses `620.85.02.nucleus22` at driver revision `a9cdebb`. Implementation
 Candidate 2 uses `620.85.02.nucleus23` at `d1dba0b`. Candidate 3 uses
 `620.85.02.nucleus24` at `69db0dd`. Candidate 4 uses
-`620.85.02.nucleus25` at `f3087d1`. Continue increasing the
+`620.85.02.nucleus25` at `f3087d1`. Candidate 5 uses
+`620.85.02.nucleus26` at `5d5c799`. Continue increasing the
 package suffix independently of the human label. Record both module
 build IDs, driver revision, package, kernel, firmware, userspace and
 compositor revision with each physical result. Phase numbers describe
@@ -75,9 +77,10 @@ The [physical lifecycle checks](../../graphics/native-render-qualification.md#ca
 passed pre-submission replacement and suspension. All three independent
 cursor moves returned `-EBUSY` during a pending primary flip.
 
-For Candidate 5, investigate a position-only cursor update independent
-of a timed primary. Preserve the pending flip's identity, buffer ownership,
-ordering and retirement. Keep the general CRTC queue bounded. Require
+Candidate 5 admits a position-only update of the existing cursor during
+one pending timed primary. The move requests no fence or completion
+event. Verify the pending flip's identity, buffer ownership, ordering
+and retirement. Keep the general CRTC queue bounded. Require
 separate evidence that the cursor moved on the excluded refresh before
 allowing a hardware wait in production. Confirm the untimed window write
 directly when changing driver programming.

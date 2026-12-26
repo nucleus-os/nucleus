@@ -46,6 +46,17 @@ alone cannot distinguish this pair from Candidate 3.
 | nvidia-modeset | `15efb6912426047298bb82d5ad3d29b494d3f262` |
 | nvidia-drm | `ac3674430b78d3cf942304d1131e16d43ef2435a` |
 
+Candidate 5 at `5d5c799` reproduced the archive and both modules byte
+for byte on the same kernel. The cursor property tests and the signing,
+failed migration, replacement, fresh installation and rollback rehearsal
+passed. The modeset source version still matches Candidate 4. Check both
+build IDs before the [timed presentation checks](#timed-presentation).
+
+| Module | Candidate 5 build ID |
+| --- | --- |
+| nvidia-modeset | `8cac54feaad7155c548a55eb3092083cb15ca4b5` |
+| nvidia-drm | `25f9db7988aff390b02fb3c9ec373b2980e6db8f` |
+
 With vblank enabled, successful worker and vblank initialization
 expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
 kernel with the timestamp hook. Check every CRTC and the monotonic DRM
@@ -374,6 +385,14 @@ cursor image unchanged. Record test-only and real returns separately.
 Require cursor visibility before the delayed primary. On a separate
 final timed flip, suspend the display device immediately after acceptance.
 Record acknowledgment, retirement and handoff separately from visibility.
+
+For Candidate 5, move only the existing cursor's destination coordinates,
+without an event or fence. Require repeated moves to leave the pending
+primary cookie and its single completion intact. Check that a framebuffer
+change, a second primary and a request for an event remain serialized.
+Use continuous checksums with reference positions to distinguish the
+old primary with the new pointer from the new primary with the new
+pointer. An accepted ioctl alone cannot establish independent movement.
 
 Candidate 4 adds a transient atomic CRTC property. Zero clears the
 constraint. A nonzero value is an absolute GPU timestamp in the image
