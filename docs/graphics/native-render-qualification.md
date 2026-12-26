@@ -1992,6 +1992,17 @@ each and reported no data loss. The known noncontiguous allocation
 warning recurred and the failed launch logged a stack unwind warning in
 Niri. The desktop returned at 4K 120 Hz without a flip timeout.
 
+The [slot comparison](../../tools/notifier-start.sql) isolated 330 primary
+arms in the repeat. All 145 classified before commit and all 185 classified
+as events first showed a fresh `BEGUN` after receipt, on the successor
+raster sample. In 181 cases the opposite slot was already armed. All 329
+available later `FINISHED` timers matched. One comparison was unavailable.
+In GPU time the new timer followed the reported raster trigger by
+8,311,968 ns and preceded its successor by 21,344–21,376 ns. The estimated
+active line followed that sample by 151–260,071 ns. These intervals
+describe this mode and workload. Do not add a period to flip timestamps
+or infer first visible light from a notifier.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
