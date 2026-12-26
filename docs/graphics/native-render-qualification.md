@@ -1557,6 +1557,54 @@ predicted raster. Keep the ordinary production wait in userspace.
   sessions logged the recurring NVIDIA noncontiguous video-memory
   mapping warning at startup.
 
+##### Candidate 5 independent cursor motion
+
+On December 26 2026 at 15:38, 15:40 and 15:42 UTC, temporary builds of
+Nucleus `0d41b1c47` ran on the [verified Candidate 5 pair](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
+from `5d5c799`, kernel 7.3.0-15-generic and 620.85.02 userspace and GSP.
+The RTX 4090 rendered and drove the Dell S2725QC at fixed 3840 × 2160
+120 Hz over HDMI. Automatic clocks, usual desktop applications open,
+no load workers, static shell and one dark SHM client. The GPU sampled
+P8 at 210 MHz and 16%, 16% and 18% use. Perfetto skipped nine, eight
+and nine perf samples. Only the middle run armed continuous checksums.
+
+1. Repeat the [Candidate 4 comparison](#candidate-4-wayland-deadlines-and-cursor-contention).
+   All three position-only updates succeeded during pending primary
+   flips, as did all three controls after acknowledgment. All nine
+   held checksums matched. Replacement discarded the old feedback.
+   Suspending immediately after a separate final timed commit drained
+   the flip and completed in 57.80 ms. Its visibility remains unknown.
+2. Alternate two markers. Move the cursor from x=197 to 213 and back at
+   y=199. Send one move on the first four transitions and two via x=205
+   on the next four. Compare the continuous output with all six held
+   combinations. The 120-entry dump matched its 119-entry live prefix.
+   Entries 6, 14, 22, 30, 38, 46, 54 and 62 each showed the **old marker
+   with the new cursor** for one refresh. The next entry always showed
+   the new marker with that cursor. No intermediate position appeared.
+   All twelve independent writes reached the cursor channel. The later
+   ordinary cursor commits followed the primary acknowledgment. All eight
+   hardware windows carried the requested threshold exactly once.
+3. Repeat without the probe. All twelve position-only commits succeeded.
+   Change the requested position again and add an event request, a
+   primary FB_ID assignment of the pending buffer, or a different cursor
+   framebuffer containing identical pixels. All 36 test-only checks
+   passed and all 36 real nonblocking commits returned `-EBUSY`.
+
+Across the three runs all 23 timed images with feedback matched their
+own primary cookie and the first eligible raster within 1 µs. First
+active followed the lower bound by 2.66–6.61 ms with at most 73 µs
+reported uncertainty. This establishes independent position changes
+for an unchanged cursor image on this fixed mode. It does not establish
+an independent cursor image swap, VRR behavior or post-acceptance
+cancellation. The production compositor still waits before submission.
+
+All three handoffs returned to 4K 120 Hz without a flip timeout. Each
+session logged the NVIDIA noncontiguous memory mapping warning at startup.
+The first logged a kernel unwinder warning in Niri before the measured
+updates. The preceding boot also logged a bad frame pointer during
+profiling. Investigate separately if it recurs outside trace collection
+or accompanies a fault.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even

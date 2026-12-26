@@ -393,6 +393,11 @@ change, a second primary and a request for an event remain serialized.
 Use continuous checksums with reference positions to distinguish the
 old primary with the new pointer from the new primary with the new
 pointer. An accepted ioctl alone cannot establish independent movement.
+The [Candidate 5 run](../../graphics/native-render-qualification.md#candidate-5-independent-cursor-motion)
+confirmed eight independent changes. For the paired negative controls
+change position again and add one disqualifying property per request.
+Require test-only success and real nonblocking refusal before the
+pending flip's acknowledgment.
 
 Candidate 4 adds a transient atomic CRTC property. Zero clears the
 constraint. A nonzero value is an absolute GPU timestamp in the image

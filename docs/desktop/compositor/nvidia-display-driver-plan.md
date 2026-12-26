@@ -4,7 +4,8 @@ Status: active. Research Candidates 1–21 established the baseline.
 Phase 1 is active. Candidate 4 implements the fixed-primary timeline
 and bounded atomic request. Fixed-primary eligibility and refusal passed.
 Suspension drained the last flip. Concurrent cursor admission failed on
-Candidate 4. Candidate 5 built and awaits physical verification. Candidates
+Candidate 4. Candidate 5 passed independent position checks on the
+measured fixed mode. Production integration remains open. Candidates
 1–3 established hardware eligibility and overlapping submission hit
 and miss intervals. Use a conservative margin and revisit the cutoff
 only when an observed scheduling error calls for it.
@@ -79,11 +80,14 @@ cursor moves returned `-EBUSY` during a pending primary flip.
 
 Candidate 5 admits a position-only update of the existing cursor during
 one pending timed primary. The move requests no fence or completion
-event. Verify the pending flip's identity, buffer ownership, ordering
-and retirement. Keep the general CRTC queue bounded. Require
-separate evidence that the cursor moved on the excluded refresh before
-allowing a hardware wait in production. Confirm the untimed window write
-directly when changing driver programming.
+event. [Continuous checksums](../../graphics/native-render-qualification.md#candidate-5-independent-cursor-motion)
+confirmed the new position one refresh ahead of the primary on all eight
+transitions. The original primary retained its completion. Next integrate
+the eventless move with cursor authorization and buffer ownership. Keep
+image changes serialized. Do not synthesize cursor visibility from ioctl
+success. Preserve the cancellable wait until the production path can
+identify the qualified driver and handle a refused move. Confirm the
+untimed window write directly when changing driver programming.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty
 around the boundary. Require no early image, no use before readiness,
