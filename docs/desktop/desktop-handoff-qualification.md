@@ -33,7 +33,7 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
 | WaylandWire and WaylandServerDispatch, peer bytes and rights | The framer checks header and size before typed decode. Generated handlers use interface signatures. Connection queues own unused rights through disconnect. A protocol error ends that connection. | Replay the [wire corpus](../collider/ci-architecture.md#sanitizer-lanes), compare generated layouts with the independent C oracle and run WaylandResourceOwnershipTests under ASan. |
 | WaylandClientDispatch, libwayland listener userdata | The proxy pins its listener context and connection. Borrowed arrays end with the callback. Destroy or invalidate the proxy before dropping the context. | Run the three libwayland lanes. Recheck native reentry on proxy invalidation with each generator change. |
 | WaylandServer, mutable SHM and worker callbacks | Validate format, extent, stride and account credit. The copier isolates truncation faults. An immutable destination remains charged through its final reader. The worker takes one retained thread context. Cancellation revokes delivery, while retirement waits for the worker. | Exercise truncation, late returns and cancelled snapshots. An injected write failure now verifies independent scheduler readiness and retirement. See [SHM ownership](wayland/swift-wayland-architecture.md#shm-snapshot-ownership). |
-| CompositorInput, libseat and libinput | The seat pins heap listener storage until native close. The input adapter borrows the live seat. Main actor dispatch mediates device opens, disable acknowledgement and close. | SeatSessionOwnershipTests cover failed open and deferred acknowledgement. Check native thread affinity before moving acquisition. |
+| CompositorInput, libseat and libinput | The seat pins heap listener storage until native close. Main actor dispatch owns device opens, libseat release and disable acknowledgement. Only released input descriptors pass to the close queue. | SeatSessionOwnershipTests cover failed open, deferred acknowledgement, bounded close and drain. Check native thread affinity before moving acquisition. |
 | CompositorXwayland, XCB replies and transfer pipes | Property and target limits constrain selection data. Each direction allows 16 transfers with one 64 KiB piece each. Timeout and teardown close pipes. | Run XwaylandPropertyTests and XwaylandSelectionContentTests. Exercise held setup and reply cancellation with XwaylandProcessSecurityTests and run XwaylandTests in virtual KMS. |
 | LinuxDBus and LinuxAccessibility, remote calls | AtSPIWireContract checks the member signature. The bus owner keeps pending calls, registrations and subscriptions alive while sd-bus borrows contexts. Slot release ends the borrow. | DBusConnectionTests and AtSPIWireBoundaryTests cover ownership and numeric boundaries. Recheck cancellation inside callbacks on owner changes. |
 | CompositorWaylandRuntime, capture destination | Screencopy checks the advertised layout and active generation. Cancellation invalidates delivery. GPU, storage and scanout readers retain separate uses. | Run the capture and rejection cases in virtual KMS and the [hardware matrix](compositor/compositor-hardware-qualification.md#display-composition-scenarios). |
@@ -224,8 +224,20 @@ the rest, and nothing is dropped. Motion, scroll and axis updates leave the
 last 32 places to transitions. Nothing is coalesced, so motion never merges
 across a focus, constraint, layout, scale, grab or lock change.
 
-Acquisition runs on the compositor reactor. Move it to a reactor of its
-own only if a trace shows it missing the [interaction budget](#service-budgets)
+Acquisition runs on the compositor reactor. Successful libseat release
+transfers only the input descriptor's final close to a bounded queue.
+Check the queue with a suspended worker and pipe readers. The queued
+writer remains open, overflow closes immediately, and draining closes
+the queued writer and makes its slot reusable. On the physical seat run
+`inputRemovalDuringPresentation` with tracing. Match each removal to
+the [feedback handoff](../graphics/render-benchmarking.md#frame-inspector)
+and check both dispatch delay and the next presented interval. Run
+`aVTSwitchAwayAndBackKeepsTheKeyWindow` to check focus and typing
+after resuming.
+
+The [physical removal runs](../graphics/native-render-qualification.md#input-removal-during-presentation)
+isolated the blocking step to final descriptor close. Move acquisition
+to a reactor of its own only if a trace shows it missing the [interaction budget](#service-budgets)
 while isolated draining would meet it.
 
 | Check | Result |

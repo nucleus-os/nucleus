@@ -14,6 +14,35 @@ import NucleusDiagnostics
 import Glibc
 #endif
 import CompositorInputC
+import Dispatch
+
+/// A final evdev close can sleep through a refresh while the kernel
+/// disconnects the device. Only the descriptor crosses to this queue.
+@MainActor
+final class InputDescriptorRetirement {
+    private let queue: DispatchQueue
+    private let slots: DispatchSemaphore
+
+    init(queue: DispatchQueue = DispatchQueue(label: "org.nucleus.input.close"), limit: Int = 32) {
+        self.queue = queue
+        slots = DispatchSemaphore(value: limit)
+    }
+
+    /// Consumes the caller's descriptor. Bound queued descriptors even
+    /// during a hotplug storm by closing overflow on the submitting thread.
+    func retire(_ fd: Int32) {
+        guard slots.wait(timeout: .now()) == .success else {
+            close(fd)
+            return
+        }
+        queue.async { [slots] in
+            close(fd)
+            slots.signal()
+        }
+    }
+
+    func drain() { queue.sync {} }
+}
 
 @MainActor
 @safe final class SeatSession {
@@ -51,6 +80,7 @@ import CompositorInputC
     /// fd → libseat device id, so a libinput close_restricted (which only knows the
     /// fd) can close the right seat device.
     private var deviceIds: [Int32: Int32] = [:]
+    private let inputRetirement = InputDescriptorRetirement()
 
     private init(native: NativeOperations) {
         self.native = native
@@ -79,6 +109,7 @@ import CompositorInputC
     }
 
     isolated deinit {
+        inputRetirement.drain()
         if let handle = unsafe handle { _ = unsafe native.close(handle) }
         unsafe listener.deinitialize(count: 1)
         unsafe listener.deallocate()
@@ -101,6 +132,7 @@ import CompositorInputC
     func completeDisableAcknowledgement() {
         guard disableAcknowledgementPending else { return }
         disableAcknowledgementPending = false
+        inputRetirement.drain()
         // Acknowledge deactivation only after all KMS kernel borrows retired.
         if let handle = unsafe handle { _ = unsafe native.disable(handle) }
     }
@@ -140,12 +172,25 @@ import CompositorInputC
         return fd
     }
 
-    /// Release a device `openDevice` opened, and close its descriptor: the
-    /// seat revokes its own access but leaves the descriptor to the caller.
-    func closeDevice(fd: Int32) {
-        if let id = deviceIds.removeValue(forKey: fd), let handle = unsafe handle {
-            _ = unsafe libseat_close_device(handle, id)
+    /// The seat releases its device ID but leaves the descriptor to us.
+    private func releaseDevice(fd: Int32) -> Bool {
+        guard let id = deviceIds.removeValue(forKey: fd), let handle = unsafe handle
+        else { return false }
+        return unsafe libseat_close_device(handle, id) == 0
+    }
+
+    /// libinput has stopped using the descriptor. Keep failed revocations
+    /// synchronous, as well as the independent DRM close path.
+    func closeInputDevice(fd: Int32) {
+        if releaseDevice(fd: fd) {
+            inputRetirement.retire(fd)
+        } else {
+            close(fd)
         }
+    }
+
+    func closeDevice(fd: Int32) {
+        _ = releaseDevice(fd: fd)
         close(fd)
     }
 }

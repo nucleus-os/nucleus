@@ -41,7 +41,7 @@ import CompositorInputC
                 return unsafe seat.openDevice(path: path)
             },
             close_restricted: { fd, data in
-                unsafe LibinputBackend.seat(data)?.closeDevice(fd: fd)
+                unsafe LibinputBackend.seat(data)?.closeInputDevice(fd: fd)
             })
         let userdata = unsafe Unmanaged.passUnretained(seat).toOpaque()
         guard let li = unsafe libinput_udev_create_context(interface, userdata, udev) else {

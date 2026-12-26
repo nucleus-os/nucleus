@@ -508,6 +508,12 @@ Destroying a window cancels its waiting transaction.
   holds, so only a key's or button's first press and last release reach
   clients. Seat transitions invalidate input serials, cancel gestures and
   reset focus before subsequent device events.
+  The main actor releases a removed input device's libseat ID before
+  transferring its final descriptor to a serial close queue. The kernel
+  can sleep during that close. No native input or seat handle crosses
+  threads. Drain the queue before acknowledging disable or closing the
+  seat. Keep at most 32 closes in flight. Close overflow, failed releases
+  and DRM descriptors synchronously.
 - `CompositorXwayland` owns the X server process, XCB, X11
   properties, selection transfers and the X window manager. The Wayland
   adapter consumes the server socket and ties its managed client to that

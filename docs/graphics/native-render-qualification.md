@@ -2347,6 +2347,51 @@ markers at different points in the handler. Neither later run reproduced
 the spikes. Sampling alone does not explain them. Check for recurrence
 before assigning the gaps to the driver or changing scheduling.
 
+##### Input removal during presentation
+
+On December 26 2026 the RTX 4090 rendered and drove the Dell S2725QC
+over HDMI at fixed 3840×2160 120 Hz with candidate twenty and probes
+off. Automatic clocks sampled P8 at 210 MHz and 16–21% use before the
+runs. Niri, Noctalia, Kitty, JetBrains Toolbox and Codex stayed open.
+The noncontiguous allocation warning recurred. Niri resumed at 4K 120 Hz
+without a flip timeout. Perfetto skipped 11, 10, 13 and 11 perf samples
+respectively without reported data loss.
+
+Run [inputRemovalDuringPresentation](../../integration-tests/session/Tests/SessionIntegrationTests/WindowTurnoverTests.swift)
+on the physical seat. A client updates an eight-row strip and waits for
+feedback before its next commit. A worker destroys the test keyboard
+after 60 frames and the test pointer after another 120. Join the logged
+presentation immediately preceding each removal to `nucleus_frames` by
+output and reported timestamp. Check the adjacent 60 frames on each
+side. In these captures submissions 76–315 covered the 240 updates.
+Take consecutive differences of `flip_ns` in submission order and join
+`nucleus_feedback` on process, output, generation and submission.
+
+| UTC | Final input close | Longest of 239 intervals | Peak handoff during those intervals |
+| --- | --- | ---: | ---: |
+| 03:04 | Main actor | 16.667 ms | 10.727 ms |
+| 03:05 | Main actor with close timing | 16.667 ms | 11.987 ms |
+| 03:08 | Serial worker | 8.334 ms | 69 µs |
+| 03:09 | Serial worker | 8.334 ms | 75 µs |
+
+The first run delayed keyboard removal feedback on submission 138.
+The second delayed pointer removal feedback on submission 257. In
+each case the next image missed one refresh. Temporary monotonic
+timestamps around seat release and descriptor close on the second
+pointer removal measured 266 µs in `libseat_close_device` and 13.676 ms
+in `close`. The whole input read took 13.964 ms. The display offered
+feedback 64 µs after projected scan.
+
+With the [bounded close queue](../desktop/desktop-handoff-qualification.md#input-acquisition)
+the longest input reads were 285 and 224 µs. Neither capture showed
+an uninterruptible sleep over 1 ms on a compositor worker during the
+removals. Test workers and systemd close helpers did sleep. These runs
+establish uninterrupted delivery for the observed removals. A blocked
+worker is covered separately by the queue test. In all four captures
+316 projected dispatches followed their uncertainty intervals. The last
+submission at teardown used receipt time with one outstanding request.
+The separate VT round trip preserved keyboard focus and typing.
+
 ##### Commit identity across turnover
 
 On December 26 2026 at 01:31 and 01:34 UTC candidate eighteen passed

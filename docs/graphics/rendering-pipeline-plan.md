@@ -911,9 +911,11 @@ visibility feedback for fixed-refresh composed frames. The
 [ordered feedback run](native-render-qualification.md#ordered-visibility-feedback)
 matched all 329 timestamps with no dispatch before the estimated
 uncertainty interval ended. The [handoff comparison](native-render-qualification.md#feedback-handoff-and-input-removal)
-isolated the final dispatch wait to input reads during teardown. Test
-input removal during active presentation and missing observations at
-teardown separately. Cursor-only, direct
+isolated the final dispatch wait to input reads during teardown.
+[Removal during presentation](native-render-qualification.md#input-removal-during-presentation)
+exposed a blocking descriptor close. Both runs with a bounded close
+queue held cadence and settled the last missing observation at teardown
+with receipt time. Cursor-only, direct
 scanout, VRR and an independent retrace comparison remain open.
 
 1. **Keep completion independent.** Match the commit cookie, generation

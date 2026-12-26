@@ -98,6 +98,58 @@ extension SessionTests {
         /// Only the virtual output uses contrasting generation markers.
         private static let colors: [UInt32] = [0xff_24_58_94, 0xff_98_48_28]
 
+        /// Remove only the fixture's virtual devices. A small gray marker
+        /// moves along a dark band while the client waits for each feedback.
+        @Test(.seatTier)
+        func inputRemovalDuringPresentation() async throws {
+            try await TestSession.run { session in
+                let client = try DeliveryClient(
+                    session, width: 960, height: 600, verifyPixels: false)
+                let window = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let output = try #require(window.output)
+                try await session.awaitQuiet(output)
+                let refresh = try #require(
+                    try session.frames().first { $0.output == output }?.refreshNanoseconds)
+                var step = 0
+                @MainActor func advance() throws -> UInt64 {
+                    var strip = [UInt32](repeating: DeliveryClient.oddColor, count: 240)
+                    strip[step % strip.count] = 0xff_60_60_60
+                    step += 1
+                    _ = try client.present(rows: 296..<304, chart: [strip])
+                    return client.lastPresentation
+                }
+                for device in [session.keyboard, session.pointer] {
+                    for _ in 0..<60 { _ = try advance() }
+                    let before = client.lastPresentation
+                    let removal = device.removeDuringPresentation(
+                        after: .nanoseconds(Int64(refresh / 2)), now: monotonicNS)
+                    var samples: [[UInt64]] = []
+                    do {
+                        for _ in 0..<60 {
+                            let shown = try advance()
+                            samples.append([client.lastCommitStart, shown, monotonicNS()])
+                        }
+                    } catch {
+                        _ = await removal.value
+                        throw error
+                    }
+                    let result = await removal.value
+                    try #require(result.destroyed)
+                    print(
+                        "Removal \(device.name) start=\(result.start) end=\(result.end) "
+                            + "before=\(before) refresh=\(refresh)")
+                    for sample in samples.prefix(6) {
+                        print("Removal commit-shown-received=\(sample)")
+                    }
+                    #expect(result.start >= before)
+                    #expect(result.end < client.lastPresentation)
+                    #expect(session.isRunning)
+                }
+            }
+        }
+
         @Test(.seatTier)
         func residentDragAfterIdle() async throws {
             try await Self.residentDrag(checkPixels: false)
