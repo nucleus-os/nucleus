@@ -73,7 +73,8 @@ extension SessionTests {
                 var references: [Int: UInt32] = [:]
                 func chart(_ marker: Int) -> [[UInt32]] {
                     var pixels = Array(repeating: Array(repeating: gray, count: 9), count: 5)
-                    pixels[2][1 + marker * 3] = 0xff_40_40_40
+                    // Even consecutive moves change only two small patches by four levels.
+                    pixels[2][1 + marker * 3] = 0xff_38_38_38
                     return pixels
                 }
                 if run == .stationary {
@@ -102,12 +103,36 @@ extension SessionTests {
                         return
                     }
                     references[0] = initial
-                    for (index, marker) in [1, 2, 0, 2, 1, 2, 1].enumerated() {
-                        try await Task.sleep(for: .milliseconds(45 + index * 9))
+                    // Isolated transitions bound the checksum index independently.
+                    // Keep adjacent images distinct. Sweep the gap after feedback
+                    // across a refresh, interleaving consecutive submissions.
+                    let sequence = [1, 2, 0, 2, 1, 2, 0]
+                    var loads: [GPULoad] = []
+                    defer { for load in loads { load.stop() } }
+                    for index in 0..<49 {
+                        // Submit independent GPU work during the phase sweep.
+                        // Only a measured render fence establishes delayed readiness.
+                        if index == 18 { loads = (0..<3).map { _ in GPULoad() } }
+                        if index == 46 {
+                            for load in loads {
+                                TestSession.report("Marker GPU batches us=\(load.stop())")
+                            }
+                            loads.removeAll()
+                        }
+                        let marker = sequence[index % sequence.count]
+                        let gapUs: Int
+                        if index < 3 || index >= 46 {
+                            gapUs = 38_000
+                        } else if index < 18 || index.isMultiple(of: 2) {
+                            gapUs = 0
+                        } else {
+                            gapUs = 1_000 + (index - 19) * 260
+                        }
+                        if gapUs > 0 { try await Task.sleep(for: .microseconds(gapUs)) }
                         _ = try client.present(chart: chart(marker))
                         TestSession.report(
                             "Burst marker=\(marker) send=\(client.lastCommitStart) "
-                                + "feedback=\(client.lastPresentation)")
+                                + "feedback=\(client.lastPresentation) gapUs=\(gapUs)")
                     }
                     // Collect reference checksums only after the bounded DMA
                     // capture. Any overlap invalidates the capture in NVKMS.

@@ -329,7 +329,7 @@ private final class PointerSweep: @unchecked Sendable {
 
 /// Another client's work on the session's GPU, from a thread of its own:
 /// batches of passes over an image nothing shows.
-private final class GPULoad: @unchecked Sendable {
+final class GPULoad: @unchecked Sendable {
     /// Guards the rest.
     private let lock = NSLock()
     private var stopping = false

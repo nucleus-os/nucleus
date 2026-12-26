@@ -24,6 +24,7 @@ final class DisplayBinding {
     struct WaitingFrame {
         let offer: ScanoutOffer
         let commit: FrameCommit
+        let offeredNs: UInt64
         let answer: (ScanoutAnswer) -> Void
 
         /// Signal once every image of the frame is drawn.
@@ -497,7 +498,9 @@ private final class CoveredBuffer {
             return
         }
         precondition(binding.waiting == nil, "an output takes one frame at a time")
-        let waiting = DisplayBinding.WaitingFrame(offer: offer, commit: commit, answer: answer)
+        let waiting = DisplayBinding.WaitingFrame(
+            offer: offer, commit: commit, offeredNs: Trace.enabled ? rendererMonotonicNowNs() : 0,
+            answer: answer)
         let undrawn = waiting.undrawn
         let now = rendererMonotonicNowNs()
         if !undrawn.isEmpty,
@@ -531,7 +534,7 @@ private final class CoveredBuffer {
         guard !binding.drm.pageFlipPending else { return nil }
         if let waiting = binding.waiting, waiting.undrawn.isEmpty {
             binding.waiting = nil
-            let answer = commit(waiting.offer, as: waiting.commit)
+            let answer = commit(waiting)
             waiting.answer(answer)
             if case .accepted = answer { return nil }
             binding.cursor.frameAnswered()
@@ -547,11 +550,13 @@ private final class CoveredBuffer {
         return binding.cursorHeldUntilNs
     }
 
-    private func commit(_ offer: ScanoutOffer, as commit: FrameCommit) -> ScanoutAnswer {
+    private func commit(_ waiting: DisplayBinding.WaitingFrame) -> ScanoutAnswer {
+        let offer = waiting.offer
         let zone = Trace.beginZone("display.commit")
         defer { zone.end() }
-        let answer = submit(offer, as: commit)
+        let answer = submit(offer, as: waiting.commit)
         if Trace.enabled {
+            if waiting.offeredNs != 0 { Trace.plot("frame.offered_ns", waiting.offeredNs) }
             Trace.plot("frame.request_id", offer.requestID)
             Trace.plot("frame.output", offer.outputID)
             switch answer {
@@ -799,6 +804,7 @@ private final class CoveredBuffer {
         if !isSuspended && !binding.isStale {
             binding.retraceProbe.probe(fd: fd, crtc: binding.drm.crtcId)
         }
+        let renderCompleteNs = binding.pending?.drawn?.signalTimestampNs()
         if Trace.enabled {
             let zone = Trace.beginZone("display.flip")
             Trace.plot("frame.output", outputID)
@@ -806,6 +812,9 @@ private final class CoveredBuffer {
             if let pending = binding.pending {
                 Trace.plot("frame.submission", pending.submissionID)
                 Trace.plot("frame.accepted_ns", acceptedNs)
+                if let renderCompleteNs {
+                    Trace.plot("frame.render_complete_ns", renderCompleteNs)
+                }
             } else {
                 Trace.plot("frame.cursor_start_ns", acceptedNs)
             }
@@ -860,7 +869,7 @@ private final class CoveredBuffer {
                     time: time,
                     variableRefresh: binding.drm.vrr.enabled,
                     acceptedNs: pending.acceptedNs,
-                    renderCompleteNs: pending.drawn?.signalTimestampNs(), cursor: cursor)))
+                    renderCompleteNs: renderCompleteNs, cursor: cursor)))
     }
 
     // MARK: - Captures
