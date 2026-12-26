@@ -277,8 +277,28 @@ import Glibc
     package func remove() {
         guard !removed else { return }
         removed = true
-        _ = ioctl(descriptor, Self.deviceDestroy)
+        _ = Self.destroy(descriptor)
+    }
+
+    private static func destroy(_ descriptor: Int32) -> Bool {
+        let destroyed = ioctl(descriptor, deviceDestroy) == 0
         close(descriptor)
+        return destroyed
+    }
+
+    /// Transfer the descriptor to one worker so UI_DEV_DESTROY cannot
+    /// block the client driving a presentation. Join before leaving the VT.
+    package func removeDuringPresentation(
+        after delay: Duration, now: @escaping @Sendable () -> UInt64
+    ) -> Task<(start: UInt64, end: UInt64, destroyed: Bool), Never> {
+        precondition(!removed)
+        removed = true
+        return Task.detached { [descriptor] in
+            try? await Task.sleep(for: delay)
+            let start = now()
+            let destroyed = Self.destroy(descriptor)
+            return (start, now(), destroyed)
+        }
     }
 
     deinit {
