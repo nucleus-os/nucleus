@@ -83,6 +83,8 @@ private final class FrameResponseView: View {
 @MainActor
 private final class TwoPicturesView: View {
     private let block = View()
+    private var rotation: FrameRequest?
+    private var held = 0
     private var isSecond = false
     private var frames = 0
 
@@ -91,7 +93,22 @@ private final class TwoPicturesView: View {
         backgroundColor = Color(0.10, 0.11, 0.13, 1)
         addSubview(block)
         block.frame = Rect(x: 40, y: 40, width: 16, height: 16)
-        requestFrames { [weak self] _ in self?.turn() }
+        rotation = requestFrames { [weak self] _ in self?.turn() }
+    }
+
+    // Stop continuous rotation on the first click. A held image changes
+    // only when the test asks, so a checksum read can take as long as needed.
+    override func handleEvent(_ event: Event) -> EventHandling {
+        guard event.type == .pointerDown, CommandLine.arguments.contains("--hold-on-click")
+        else { return super.handleEvent(event) }
+        rotation?.cancel()
+        rotation = nil
+        held += 1
+        let start = DispatchTime.now().uptimeNanoseconds
+        block.frame = Rect(x: 80 + Double(held % 3) * 64, y: 80, width: 32, height: 32)
+        block.backgroundColor = Color(0.16, 0.16, 0.16, 1)
+        FileHandle.standardOutput.write(Data("held \(held) \(start)\n".utf8))
+        return .handled
     }
 
     private func turn() {

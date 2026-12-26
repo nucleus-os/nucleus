@@ -771,8 +771,10 @@ retains the completed frame's identity, timing and cursor position.
 It holds no storage references. The desktop keeps the corresponding
 composition timing, plane and lock submissions keyed until feedback.
 
-For fixed-refresh composed frames on the driver's qualified primary
-timing, report projected first active scan only after completion and
+For fixed refresh on the driver's qualified primary timing, use the
+same image evidence for composition and uncovered direct scanout. The
+display waits for the client's acquire fence before committing a direct
+buffer. Report projected first active scan only after completion and
 the end of the estimated clock error interval. Reject a projection
 before readiness, behind the previous presentation or beyond the
 50 ms deadline from flip receipt. Preserve presentation order across

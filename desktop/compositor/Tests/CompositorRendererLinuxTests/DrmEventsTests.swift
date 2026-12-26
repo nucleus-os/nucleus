@@ -7,11 +7,11 @@ import Testing
 
 // Pipe kernel ABI records through the same drain as live events.
 @Suite struct DrmEventsTests {
-    private func flip(_ id: UInt64) -> ScanoutFlip {
+    private func flip(_ id: UInt64, variable: Bool = false) -> ScanoutFlip {
         ScanoutFlip(
             outputID: 1, outputGeneration: 2, submissionID: id, frameSerial: nil,
             time: .init(timestampNs: 10, sequence: id, refreshCount: 99),
-            variableRefresh: false, acceptedNs: 8, renderCompleteNs: 12, cursor: nil)
+            variableRefresh: variable, acceptedNs: 8, renderCompleteNs: 12, cursor: nil)
     }
 
     private func projection(_ id: UInt64, _ active: UInt64) -> nucleus_drm_image {
@@ -29,7 +29,7 @@ import Testing
         func record(_ report: DisplayReport) {
             if case .visible(_, let time) = report { times.append(time) }
         }
-        queue.request(1)
+        queue.request(1, covered: false)
         queue.observe(projection(1, 20), now: 13)
         let early = queue.drain(now: 14, report: record)
         #expect(early == nil)
@@ -56,12 +56,12 @@ import Testing
             default: Issue.record("unexpected report")
             }
         }
-        queue.request(1)
+        queue.request(1, covered: false)
         queue.complete(flip(1), receipt: 15)
         queue.cursor(
             .cursorFlipped(outputID: 1, generation: 2, time: flip(2).time, place: nil),
             now: 16, report: record)
-        queue.request(3)
+        queue.request(3, covered: false)
         queue.complete(flip(3), receipt: 30)
         queue.observe(projection(3, 35), now: 32)
         let deadline = queue.drain(now: 40, report: record)
@@ -75,6 +75,31 @@ import Testing
         #expect(times.map(\.isVblank) == [false, true])
     }
 
+    @Test func primaryEvidenceAppliesOnlyToUncoveredFixedRefreshFrames() {
+        var queue = DrmVisibility()
+        var times: [ScanoutFlip.Time] = []
+        func record(_ report: DisplayReport) {
+            if case .visible(_, let time) = report { times.append(time) }
+        }
+        // The first direct frame waits for a late observation. Neither the
+        // early overlay result nor the late VRR result can qualify behind it.
+        queue.request(1, covered: false)
+        queue.complete(flip(1), receipt: 15)
+        queue.request(2, covered: true)
+        queue.observe(projection(2, 31), now: 25)
+        queue.complete(flip(2), receipt: 28)
+        queue.request(3, covered: false)
+        queue.complete(flip(3, variable: true), receipt: 40)
+        queue.observe(projection(3, 42), now: 41)
+        queue.drain(now: 45, report: record)
+        #expect(times.isEmpty)
+        queue.observe(projection(1, 20), now: 46)
+        queue.drain(now: 46, report: record)
+        #expect(times.map(\.timestampNs) == [20, 28, 40])
+        #expect(times.map(\.isVblank) == [true, false, false])
+        #expect(times.allSatisfy { $0.refreshCount == nil })
+    }
+
     @Test func pressureRetirementAndInvalidTimeUseReceiptOnly() {
         var queue = DrmVisibility()
         var times: [ScanoutFlip.Time] = []
@@ -82,7 +107,7 @@ import Testing
             if case .visible(_, let time) = report { times.append(time) }
         }
         for id in UInt64(1)...10 {
-            queue.request(id)
+            queue.request(id, covered: false)
             queue.complete(flip(id), receipt: 20 + id)
             queue.drain(now: 20 + id, report: record)
         }

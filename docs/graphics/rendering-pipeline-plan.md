@@ -907,7 +907,7 @@ projected active line. The [clock aperture replay](native-render-qualification.m
 recovered four projections. On [candidate twenty](native-render-qualification.md#clock-aperture-after-idle)
 all 330 frames received projections, including the first frame of each
 of eight transitions. The compositor separates completion from ordered
-visibility feedback for fixed-refresh composed frames. The
+visibility feedback for fixed-refresh primary frames. The
 [ordered feedback run](native-render-qualification.md#ordered-visibility-feedback)
 matched all 329 timestamps with no dispatch before the estimated
 uncertainty interval ended. The [handoff comparison](native-render-qualification.md#feedback-handoff-and-input-removal)
@@ -915,8 +915,10 @@ isolated the final dispatch wait to input reads during teardown.
 [Removal during presentation](native-render-qualification.md#input-removal-during-presentation)
 exposed a blocking descriptor close. Both runs with a bounded close
 queue held cadence and settled the last missing observation at teardown
-with receipt time. Cursor-only, direct
-scanout, VRR and an independent retrace comparison remain open.
+with receipt time. The [direct scanout check](native-render-qualification.md#fixed-refresh-direct-feedback)
+matched all 201 uncovered direct submissions and nine held checksums.
+Cursor-only timing, overlays, VRR and an independent retrace comparison
+remain open.
 
 1. **Keep completion independent.** Match the commit cookie, generation
    and pending commit before using timing. Preserve atomic acceptance,
@@ -1066,7 +1068,7 @@ revision restricts projections to the measured progressive 4K 120 Hz
 timing with one primary and fixed refresh. It carries raw GPU timers and
 a conditional clock error, without a continuity epoch or physical count.
 One DRM reader dispatches all three record types. The compositor uses
-qualified projections for ordered composed-frame feedback and exposes
+qualified projections for ordered composed and uncovered direct feedback and exposes
 dispatch timing to the [frame inspector](render-benchmarking.md#frame-inspector).
 Complete the following contract before using the evidence for scheduling.
 

@@ -114,8 +114,10 @@ struct DrmVisibility {
     private var previousNs: UInt64 = 0
     private static let limitNs: UInt64 = 50_000_000
 
-    mutating func request(_ id: UInt64) {
-        requested = id
+    /// ABI 1 attributes a single primary, whether composed or direct.
+    /// A primary observation cannot establish the overlay's visibility.
+    mutating func request(_ id: UInt64, covered: Bool) {
+        requested = covered ? nil : id
         early = .waiting
     }
 
