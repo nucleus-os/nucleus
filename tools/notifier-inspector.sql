@@ -97,7 +97,7 @@ FROM nucleus_display_raw WHERE attempt IS NOT NULL GROUP BY gpu, utid, attempt;
 -- thread. Preserve duplicate counts and every timed or untimed window.
 CREATE PERFETTO VIEW nucleus_call_steps AS
 SELECT c.gpu,c.utid,c.attempt,c.disposition,c.enter_ns,c.apply_ns,c.exit_ns,
-       d.phase,d.mono_ns,d.cal_cpu_raw_ns,d.cal_before_ns,d.cal_after_ns,
+       d.phase,d.head,d.mono_ns,d.cal_cpu_raw_ns,d.cal_before_ns,d.cal_after_ns,
        d.cal_gpu_ns,d.layer_timer,d.value_a,d.value_b,
        count(*) OVER (PARTITION BY c.gpu,c.utid,c.attempt,d.phase) AS copies
 FROM nucleus_display_calls c JOIN nucleus_display_raw d
@@ -121,6 +121,27 @@ LEFT JOIN nucleus_call_steps b ON b.gpu=p.gpu AND b.utid=p.utid AND b.attempt=p.
 LEFT JOIN nucleus_call_steps r ON r.gpu=p.gpu AND r.utid=p.utid AND r.attempt=p.attempt
   AND r.phase=32 AND r.copies=1
 WHERE p.phase=33;
+
+-- Retain missing writes and ambiguous calls. Never assign a nearby
+-- primary's cursor update to a cursor-only submission.
+CREATE PERFETTO VIEW nucleus_cursor_calls AS
+WITH matches AS (
+  SELECT c.*,w.gpu,w.utid,w.attempt,w.disposition,w.copies,w.x,w.y,
+         w.check_ns,w.prepare_ns,w.before_update_ns,w.store_ns,
+         w.enter_ns-c.cursor_start_ns AS entry_ns,w.exit_ns-w.enter_ns AS ioctl_ns,
+         c.received_ns-w.exit_ns AS after_exit_ns,
+         count(w.attempt) OVER (PARTITION BY c.flip_id) AS writes
+  FROM nucleus_cursor c JOIN nucleus_spans s ON s.id=c.flip_id
+  LEFT JOIN nucleus_cursor_writes w ON w.utid=s.utid
+    AND w.enter_ns>=c.cursor_start_ns AND w.exit_ns<=c.received_ns
+)
+SELECT *,CASE WHEN writes=0 THEN 'missing'
+              WHEN writes<>1 OR copies<>1 THEN 'ambiguous'
+              WHEN disposition<>'applied' THEN 'not applied'
+              WHEN cursor_x IS NULL OR cursor_y IS NULL THEN 'no position'
+              WHEN x IS NOT cursor_x OR y IS NOT cursor_y THEN 'mismatch'
+              ELSE 'matched' END AS position_match
+FROM matches;
 
 -- Count provisional arms, including rejected attempts. A callback snapshots
 -- BOTH slots. Its ordinal only counts prior attempts on that slot, even if

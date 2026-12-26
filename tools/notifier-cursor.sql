@@ -42,6 +42,28 @@ SELECT *,CASE WHEN count(earliest) OVER ()<>count(*) OVER ()
               ELSE 'unique' END AS attribution
 FROM bounds;
 
+-- Compare order only after validating the live CRC prefix and tick
+-- continuity. The first active line after the CPU store is a hypothesis,
+-- not a hardware latch observation. Leave unobserved writes in the stream.
+CREATE PERFETTO VIEW nucleus_cursor_intervals AS
+WITH writes AS (
+  SELECT m.move,m.cursor_x,m.cursor_y,c.position_match,a.first_entry,
+         d.cal_after_ns AS store_end_ns,
+         (SELECT min(t.tick_sequence) FROM nucleus_raster_ticks t
+          JOIN nucleus_raster_calibration k ON k.id=t.id
+          WHERE t.gpu=d.gpu AND t.repetitions=1
+            AND t.head=(SELECT min(l.value_c) FROM nucleus_crc_live l
+                        WHERE l.gpu=d.gpu AND l.head=d.head AND l.errors=0
+                        HAVING count(DISTINCT l.value_c)=1)
+            AND k.diagnosis='tracking' AND t.active_raw_ns>d.cal_after_ns
+            AND t.active_raw_ns-d.cal_after_ns<2*m.period_ns) AS following_tick
+  FROM nucleus_cursor_moves m JOIN nucleus_cursor_calls c USING(flip_id)
+  LEFT JOIN nucleus_call_steps d ON c.position_match='matched' AND c.gpu=d.gpu
+    AND c.utid=d.utid AND c.attempt=d.attempt AND d.phase=33
+  LEFT JOIN nucleus_cursor_alignment a ON a.attribution='unique' AND a.earliest=m.move
+)
+SELECT *,lead(following_tick) OVER (ORDER BY move) AS next_move_tick FROM writes;
+
 SELECT attribution,count(*) AS changes FROM nucleus_cursor_alignment GROUP BY attribution;
 SELECT m.move,m.cursor_x,m.cursor_y,m.received_ns-m.cursor_start_ns AS elapsed_ns,
        a.first_entry,a.entries

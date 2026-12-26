@@ -2520,10 +2520,10 @@ a cursor latch timestamp or optical time.
 ##### Cursor stores and primary thresholds
 
 Candidate twenty-one adds separate experiments. Neither changes the
-production scheduling policy. Physical results remain open.
+production scheduling policy.
 
 1. Repeat the [continuous cursor check](#continuous-cursor-checksums)
-   with probe 1. Inspect `nucleus_cursor_writes` from the
+   with probe 1. Inspect `nucleus_cursor_calls` from the
    [notifier inspector](../../tools/notifier-inspector.sql). Require one
    matching atomic call on the display thread inside each commit and
    receipt bracket. Separate atomic check, plane preparation, cursor
@@ -2547,6 +2547,62 @@ production scheduling policy. Physical results remain open.
    adjustment or a later marker receiving the gate invalidates the run.
    This tests GPU eligibility only. Exact refresh targeting, cancellation,
    clock conversion and mixed layers require separate qualification.
+
+On December 26 2026 at 03:58 UTC candidate twenty-one passed the
+unarmed cursor check. The RTX 4090 rendered and drove the Dell S2725QC
+over HDMI at fixed 3840×2160 120 Hz. Automatic clocks sampled P8 at
+210 MHz and 16% use with Niri, Noctalia, Kitty, JetBrains Toolbox and
+Codex open. Perfetto skipped eight perf samples without reported data
+loss. The noncontiguous allocation warning recurred. Niri returned at
+4K 120 Hz without a flip timeout.
+
+All 64 cursor-only acknowledgments matched one atomic call and the
+same hotspot coordinates in phase 33. The longest commit to receipt
+interval was 110.434 µs. The three held checksums each repeated and
+matched candidate twenty. The unarmed run did not reproduce the earlier
+long calls.
+
+The continuous cursor capture at 04:00 UTC and timed primary capture
+at 04:01 UTC used the same hardware, mode, background applications
+and automatic policy. The GPU sampled P8 at 210 MHz and 13% and 15%
+use respectively. Each trace skipped seven perf samples without reported
+data loss. The allocation warning recurred and Niri returned at 4K
+120 Hz without a flip timeout after each run. Both probes reset.
+
+**Cursor.** All 72 cursor-only callbacks matched a single write at the
+reported position. All 124 checksum samples matched held positions.
+The 123 live reads agreed with the dump on successive calibrated ticks
+with at least 134,398 ns margin. No primary changed during capture.
+Of 58 writes in the capture, 56 matched unique transitions. Compare
+`nucleus_cursor_intervals` with the ordered references. For each of
+the 56 matches, the first calibrated active line after the CPU store
+had tick number 25,978 plus the first changed entry index.
+
+Moves 25 and 43 had no distinct checksum. Each shared its next active
+line with the following write. Their commit to receipt intervals were
+48 and 62 µs. The stores finished 7.51 and 7.03 ms before that line,
+then another update followed roughly 0.9 ms before it. The display
+thread was already scheduled for most of the preceding 1.9 and 2.4 ms.
+These cases direct attention to work before commit. They do not
+explain candidate twenty's long ioctls or prove a cursor latch time.
+
+**Timed primary.** Submission 71 was ready at offer. Its RM read took
+11,994 ns. One window programmed the sampled GPU time plus 12 ms.
+All six successors cleared the enable bit and timer. The preceding
+raster fell 5.592 ms before the threshold. Relative to the threshold,
+the confirmed layer start occurred at +2.720 ms and the next raster
+at +2.742 ms. Nucleus reported first active within
+1 ns of the corresponding projected tick. The ordinary DRM event
+timestamp identified the preceding refresh.
+
+All 123 checksum entries matched the baseline and seven changes in
+order. The 122 live reads agreed on consecutive calibrated ticks with
+at least 224,611 ns margin. All six untimed transitions independently
+placed entry zero at tick 52,230. The first changed entry at index 7
+therefore matched tick 52,237 and the timed layer start. This uses the
+continuous prefix back to the first change with anchors only afterward.
+Repeat with an untimed lead-in and thresholds straddling the boundary
+before relying on the gate for scheduling.
 
 ##### Commit identity across turnover
 
