@@ -1915,6 +1915,30 @@ after the first of their close, with 20 intervals over 12.5 ms. The same
 two 100.16 ms beats held 17 of those 19. The source of the beats stays
 unknown. Treat them as a cost a frame in P8 must fit.
 
+**The scene pass is where the time goes.** With each pass timed
+(`nucleus_passes`) and both samplers off, the closes ran as
+`20261226T230242.242Z-96349189`: 454 frames, 21 of them late and 15 of
+those after the first of their close. Frame totals match the earlier runs,
+so the timestamps add no cost that shows. All but 12 frames drew eight
+passes. Their means, in ms:
+
+| Part of the frame | First 50 ms | 150–320 ms | After 320 ms |
+| --- | ---: | ---: | ---: |
+| Scene, up to the bar's backdrop | 4.52 | 4.44 | 2.66 |
+| Backdrop, five passes | 0.23 | 0.19 | 0.15 |
+| Scene above the backdrop | 0.10 | 0.07 | 0.05 |
+| Copy to the scanout image | 0.46 | 0.37 | 0.36 |
+| Outside every pass | 0.07 | 0.06 | 0.06 |
+
+Early in a close the scene costs about 0.55 ns a pixel, over ten times the
+copy, though both cover the display once. Between 330 and 347 ms it drops
+to 0.32 ns a pixel while its area stays the same. The copy barely changes.
+Its largest draws are the window's shadow and then its snapshot, both blended.
+The shadow is a cached image as large as the window, which
+`PresentationWalk.emitShadow` places over all of it, so under a window the
+size of the display every pixel samples and blends it. How the pass's time
+divides between the two is unmeasured.
+
 **The stack sampler stalls the display thread.** The run without only the
 clock sampler had 44 late frames, and 31 of them were stalled. Join
 `perf_sample` to `sched` for the display thread over the closes and the
