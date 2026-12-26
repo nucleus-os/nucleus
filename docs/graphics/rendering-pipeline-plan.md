@@ -2,8 +2,9 @@
 
 Status: active. Phases 1 through 6, 8 and 10 are complete, and
 Phases 7, 9 and 13 are decided. Phase 12's scheduling gate passed.
-Phase 12 enforces NVIDIA display admission. Qualify the patched
-driver and the [display timeline](#one-display-timeline) from application
+Phase 12 enforces NVIDIA display admission. Complete the
+[driver implementation](../desktop/compositor/nvidia-display-driver-plan.md)
+and qualify the [display timeline](#one-display-timeline) from application
 input through scanout before Phase 14. The owners this
 plan builds on are in place: scene publications are immutable, the
 compositor's renderer and each display device run on threads of their own,
@@ -875,9 +876,9 @@ Give each output binding one authority for refresh phase on its display
 thread. A completed submission settles ownership exactly once. A
 timestamp estimates when the image appeared. A refresh observation
 can predict when the next one will appear. Each has different evidence.
-The [first flips after idle](native-render-qualification.md#physical-resize-after-sharing-the-backdrop-prefix)
-currently move both the cursor and desktop clocks, and the client
-anchors a third grid to the feedback.
+The display and desktop still track phase separately. Client feedback
+can anchor a third grid. NVIDIA cursor receipts advance commit order
+alone.
 
 The [presentation contract](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
 separates flip order from retrace count and hardware completion from
@@ -885,48 +886,18 @@ hardware timestamps. The scheduler takes phase from usable flips and
 can use a newer [one-shot sequence estimate](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
 on fixed-refresh NVIDIA outputs. The estimate expires and supplies no
 presentation or count evidence.
-The first three steps have deterministic and
-[virtual KMS evidence](native-render-qualification.md#physical-refresh-comparison).
-Step 4 measured fixed-refresh composition. All eight first completions
-after idle preceded their [stock targets](native-render-qualification.md#stock-resize-and-turnover).
-With [notifications enabled](native-render-qualification.md#resize-and-turnover-with-vblank-enabled)
-the counter advanced but every timestamp preceded acceptance. Neither
-run provides an independent phase reference. The [clock replay](native-render-qualification.md#vblank-clock-replay)
-also found vblanks that preceded the frame's latch and counts that advanced
-only once across idle. These traces exercise rejection and recovery.
-Step 5 is in progress. The [fixed-mode comparison](native-render-qualification.md#fixed-mode-raster-comparison)
-supports requesting a timestamp after idle. Its count disagreed with
-GPU timing across both idle intervals. The [one-shot comparison](native-render-qualification.md#one-shot-refresh-after-idle)
-verified bounded use on fixed refresh. The [mixed marker runs](native-render-qualification.md#mixed-marker-cadence)
-support primary image attribution even when completion describes an
-earlier refresh. Each flip now carries a unique commit identity.
-Candidate nineteen implements the first [image observation contract](#image-observation-contract)
-for comparison on fixed-refresh primary scanout. The [physical runs](native-render-qualification.md#independent-image-events)
-matched all 49 checksum transitions. Delivery often preceded the
-projected active line. The [clock aperture replay](native-render-qualification.md#clock-aperture-replay)
-recovered four projections. On [candidate twenty](native-render-qualification.md#clock-aperture-after-idle)
-all 330 frames received projections, including the first frame of each
-of eight transitions. The compositor separates completion from ordered
-visibility feedback for fixed-refresh primary frames. The
-[ordered feedback run](native-render-qualification.md#ordered-visibility-feedback)
-matched all 329 timestamps with no dispatch before the estimated
-uncertainty interval ended. The [handoff comparison](native-render-qualification.md#feedback-handoff-and-input-removal)
-isolated the final dispatch wait to input reads during teardown.
-[Removal during presentation](native-render-qualification.md#input-removal-during-presentation)
-exposed a blocking descriptor close. Both runs with a bounded close
-queue held cadence and settled the last missing observation at teardown
-with receipt time. The [direct scanout check](native-render-qualification.md#fixed-refresh-direct-feedback)
-matched all 201 uncovered direct submissions and nine held checksums.
-The [cursor check](native-render-qualification.md#fixed-refresh-cursor-feedback)
-matched three held positions and restored phase renewal under sustained
-motion. The [continuous capture](native-render-qualification.md#continuous-cursor-checksums)
-matched 55 changes to 56 cursor acknowledgments. On NVIDIA these
-acknowledgments advance commit order only. The [timed primary experiment](native-render-qualification.md#cursor-stores-and-primary-thresholds)
-matched one 12 ms GPU threshold to the first subsequent refresh and
-verified six untimed successors. Qualify boundary behavior and late
-readiness before introducing a target API.
-Cursor transition timing, overlays, VRR and an independent retrace
-comparison remain open.
+
+Steps 1–4 established the completion boundary, tracing and
+[physical comparison](native-render-qualification.md#physical-refresh-comparison).
+Step 5 enforces admission. Steps 6 and 7 have partial evidence.
+The [research baseline](native-render-qualification.md#nvidia-display-baseline)
+supports ordered visibility feedback on the measured fixed primary,
+including uncovered direct scanout. It also establishes why cursor
+receipts and elapsed idle periods cannot supply retrace identity.
+
+Complete the [NVIDIA driver plan](../desktop/compositor/nvidia-display-driver-plan.md)
+before Step 8. Its first phase qualifies the hardware mechanism needed
+by Step 10. The later decision to use that mechanism stays here.
 
 1. **Keep completion independent.** Match the commit cookie, generation
    and pending commit before using timing. Preserve atomic acceptance,
@@ -963,8 +934,8 @@ comparison remain open.
    recorded stock settings and a single boot with DRM vblank enabled.
    Replay both captures as negative cases. Neither a module setting
    nor a nonzero counter establishes timestamp provenance.
-5. **Require the patched NVIDIA driver.** The first 620.85.02 candidate
-   builds outside the compositor. It maps raw hardware time to monotonic
+5. **Require the patched NVIDIA driver.** Build the display modules
+   outside the compositor. The driver maps raw hardware time to monotonic
    time and separates startup completion from retrace. The compositor
    enforces [display admission](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
    on join and resume. Check conversion, startup, recovery and the
@@ -1070,7 +1041,7 @@ commit slot. A driver observation identifies the image and the first
 active scan it reached. The last reader and the applicable fences
 determine when storage can be reused.
 
-**Step 6 in progress.** The [candidate nineteen driver](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/480c4a8)
+**Step 6 in progress.** The [driver](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/480c4a8)
 and the compositor exchange a separate, optional image result. The first
 revision restricts projections to the measured progressive 4K 120 Hz
 timing with one primary and fixed refresh. It carries raw GPU timers and

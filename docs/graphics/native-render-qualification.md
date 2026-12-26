@@ -653,7 +653,7 @@ all 136 watched frames and produced no new refresh rows without markers.
 | --- | --- | --- |
 | Stock NVIDIA 620.73.04 | Resize and turnover measured | Refuse scanout |
 | Stock NVIDIA 620.73.04 with vblank enabled | All timestamps rejected | Refuse scanout |
-| Patched NVIDIA 620.85.02 | [Fixed-rate composition measured](#first-patched-clock-run) | Compare on the same qualified build |
+| Patched NVIDIA 620.85.02 | [Fixed-rate composition measured](#nvidia-display-baseline) | Compare on the same qualified build |
 
 1. On the physical display record kernel, driver, loaded vblank setting,
    connector, mode, refresh policy, render and scanout devices, automatic
@@ -667,7 +667,7 @@ all 136 watched frames and produced no new refresh rows without markers.
    separately. Confirm the path actually taken. Keep fixed refresh and
    VRR results separate.
 3. For NVIDIA follow [display driver admission](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission).
-   Compare the [first candidate](../desktop/compositor/compositor-hardware-qualification.md#first-clock-candidate)
+   Compare the [patched pair](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
    against matching stock 620.85.02 before attributing a change to the patch.
    Retain the two stock traces below for negative replay. Use the
    pre-enforcement build for any stock comparison. Verify the loaded
@@ -781,1746 +781,218 @@ JOIN nucleus_refresh d USING (upid, output, generation, submission)
 WHERE f.receipt_only = 1 GROUP BY 1, 2;
 ```
 
-The [desktop color handoff](../desktop/compositor/compositor-hardware-qualification.md#nvidia-plane-color-qualification)
-also needs investigation before repeating the physical run.
+##### NVIDIA display baseline
 
-##### First patched clock run
+Research Candidates 1–21 establish which observations can support
+[driver implementation](../desktop/compositor/nvidia-display-driver-plan.md).
+The [full research record](https://github.com/nucleus-os/nucleus/blob/14bd1076b946ef1fab89da6e0f8eb516e4547510/docs/graphics/native-render-qualification.md#first-patched-clock-run)
+preserves individual runs, rejected approaches, SQL replays, background
+load and trace health. The findings below come from separate builds.
+Repeat the affected checks after any driver, firmware, clock or mode
+change. Do not combine them into one performance comparison.
 
-On December 25 2026 at 05:46 UTC the resize and turnover fixture passed
-with the unchanged scheduler, Linux 7.3.0-15-generic and the signed
-[clock candidate](../desktop/compositor/compositor-hardware-qualification.md#first-clock-candidate).
-Driver, GSP and userspace were 620.85.02 with vblank enabled. The RTX
-4090 at 01:00.0 rendered on renderD129 and scanned out on card3, HDMI-A-2,
-CRTC 200 at fixed 3840 × 2160, 120 Hz, AB30. Automatic clocks were in
-P8 with 8% GPU use before switching. Two spot checks during the run
-showed 210/405 MHz and 0% GPU and decoder use. Perfetto skipped 12 perf
-samples and reported no data loss. A matched stock 620.85.02 comparison
-remains open. Do not infer a latency or power change from the earlier runs.
+The December 25–26 2026 desktop runs used the RTX 4090 for rendering
+and HDMI scanout to a Dell S2725QC at fixed 3840×2160 120 Hz, automatic
+clocks, Linux 7.3.0-15-generic and the 620.85.02 open driver base,
+firmware and userspace. Niri and other desktop applications remained
+open across the switch. Console controls excluded the desktop. Resolve
+the render node by PCI address on each boot. Verify the loaded pair
+and the stock recovery path using the [driver guide](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/1fa990c/nucleus/README.md).
+The recurring noncontiguous allocation and intermittent stack unwind
+warnings also occurred on stock. Their impact remains unknown.
 
-Use the frame inspector and the [replay](#vblank-clock-replay) kernel
-join directly on `raw_ns`. The patched driver already converted the clock.
+**Admission and handoff.** Stock lacked the immutable clock capability
+on all four CRTCs. The patched driver exposed it with vblank enabled
+by default. The compositor checks the scanout device at admission and
+rebind. Keep startup estimates separate from hardware observations.
+The [stock clock replay](#vblank-clock-replay) needs clock conversion.
+On the patch join raw monotonic event time to the matching kernel
+sequence at microsecond precision. Of 331 completions in the default-on
+run, 94 preceded acceptance and eight were uncounted. Even two accepted
+times had an earlier kernel tick. Never infer image identity from
+timestamp validation.
 
-```sql
-WITH ticks AS MATERIALIZED (
-  SELECT extract_arg(arg_set_id,'seq') AS seq,
-         extract_arg(arg_set_id,'time') AS stamp, to_monotonic(ts) AS tick
-  FROM ftrace_event WHERE name='drm_vblank_event'
-)
-SELECT timing, count(*) AS frames, count(DISTINCT d.submission) AS ids,
-       count(tick) AS matched, sum(tick < d.accepted_ns) AS prior_ticks,
-       sum(tick < f.latch) AS before_latch, count(target_error_ns) AS comparable
-FROM nucleus_refresh d JOIN nucleus_frames f USING (upid,output,generation,submission)
-LEFT JOIN ticks ON seq=d.raw_sequence AND stamp BETWEEN d.raw_ns AND d.raw_ns+999
-GROUP BY 1;
-```
-
-| Timing | Flips | Matched kernel retrace | Tick before acceptance | Tick before latch | Comparable targets |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Event | 297 | 297 | 0 | 0 | 297 |
-| Before commit | 24 | 24 | 24 | 13 | 0 |
-| Uncounted estimate | 8 | 0 | 0 | 0 | 0 |
-
-All 329 submissions completed once. The eight uncounted events had
-sequence zero. All 24 rejected retraces preceded readiness and led
-acceptance by 1.280–7.392 ms. Matching a kernel timestamp establishes
-the retrace source only. Keep image attribution open even for the 297
-accepted events. Across 7,199 kernel retraces, eight gaps longer than
-100 ms spanned 1.100–3.224 seconds and advanced the count by one each.
-
-All 162 watched compositions matched readiness and target values and
-all 22 client feedback times matched. Of the eight first completions
-after idle, seven used software estimates. The advance-input sweep
-accounted for the other first completion and all seven watched
-before-commit rejections, on its first seven consecutive frames.
-Of the second and third completions, three of four each passed timing
-checks. From the fourth onward 142 of 146 passed. The 14 rejected or
-uncounted watched frames settled by receipt without target error.
-
-##### Default-on handoff run
-
-On December 25 2026 at 07:01 UTC the traced resize and turnover fixture
-passed with the [plane table correction](../desktop/compositor/compositor-hardware-qualification.md#gamma-rewrite-after-handoff)
-and default vblank support. The same kernel, driver base, GSP, userspace
-and scheduler as the first patched run used the RTX 4090 at 01:00.0,
-renderD128 to card2, HDMI-A-1, CRTC 200 at fixed 3840 × 2160, 120 Hz.
-Automatic clocks were in P8 with 7% GPU use before takeover. Two spot
-checks showed P5 and P8 with 0% GPU and decoder use. Perfetto skipped
-11 perf samples and reported no data loss.
-
-The [same kernel join](#first-patched-clock-run) found 331 distinct
-completed desktop submissions. Of these, 229 passed timestamp checks,
-94 referenced a retrace before acceptance and eight reported uncounted
-estimates. Two accepted events had a kernel tick before acceptance.
-Keep the tick and the adjusted first-active-line time distinct. Eight
-gaps of 0.900–3.191 seconds each advanced the count by one.
-
-Submissions 84–153 accounted for 70 consecutive rejections before the
-first watched resize. Within the 162 watched compositions, 147 passed
-timing checks, seven first completions were uncounted and all eight
-advance-input sweep timestamps preceded readiness and acceptance.
-All 22 client feedback times matched the watch. The sweep and the
-pre-watch burst need image attribution. The aggregate rejection counts
-alone cannot establish a change in visible cadence.
+The initial handoff darkened Niri. A gamma rewrite restored brightness.
+Rebuilding plane color tables from current properties on attachment
+removed the stale input table. The user confirmed normal colors on
+repeated returns. Separating the connector protection worker from the
+modeset wait restored callback progress during detach. Resize and
+marker detaches completed in 32 and 43 µs from decision to ioctl exit,
+without timeout. Repeat [color and recovery checks](../desktop/compositor/compositor-hardware-qualification.md#gamma-rewrite-after-handoff)
+on forced exit, session changes and driver updates.
 
 ##### Notifier capture
 
-The [paired display driver](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/ecde807/nucleus)
-adds `nucleus/nucleus_display`. Verify both loaded modules and stock
-recovery before a physical run. Collider includes the event in system
-traces when tracefs exposes it. Check the recorded configuration,
-trace loss and decoded fields before interpreting a capture. The
-default-on handoff trace predates the pair and yields zero events.
+Trace `nucleus/nucleus_display` on one active output. Verify the
+recording configuration and loss counters. Load the [frame inspector](../../tools/frame-inspector.sql),
+[notifier inspector](../../tools/notifier-inspector.sql),
+[slot comparison](../../tools/notifier-start.sql),
+[delivery analysis](../../tools/notifier-delivery.sql) and
+[layer audit](../../tools/notifier-evidence.sql) in order in Perfetto.
+Join each atomic ioctl by GPU, thread and attempt to the enclosing
+submission. Use compositor process, output, generation and submission
+for feedback. Exclude incomplete or rejected applies. Preserve distinct
+commit cookies across turnover and CRTC reuse.
 
-Run the [notifier inspector](../../tools/notifier-inspector.sql) in the
-same Perfetto session as the frame inspection. Join `nucleus_display_calls`
-to `nucleus_display_raw` on GPU, thread and attempt. Match the ioctl
-bracket to the compositor submission on that thread. Check each plane's
-head, layer, framebuffer and acquire fence before considering its arm.
-Keep absent, repeated and rejected applies out of image attribution.
-
-Inspect `nucleus_notifier_samples` in trace order for each GPU, head,
-layer and slot. Each callback samples both slots. A stable finished
-sample can still describe an old image. Check the timer change against
-the pre-submit contents, including across failed arms and disable events.
-Never infer the image from the number of arms seen. Synthetic replay
-kept a delayed callback unassigned after slot reuse, distinguished
-unchanged and regressing timers and excluded missing, changing and
-sentinel words from timer comparisons. Physical mapping to a particular
-image and calibration against monotonic time remain open.
-
-##### First paired notifier run
-
-On December 25 2026 at 07:54 UTC the traced resize and turnover fixture
-passed with both signed 620.85.02 display modules on 7.3.0-15-generic.
-The RTX 4090 at 01:00.0 rendered on renderD129 and scanned out on card3,
-HDMI-A-2, CRTC 200 at fixed 3840 × 2160, 120 Hz. Niri, Noctalia, kitty,
-1Password and Xwayland stayed open. Automatic clocks started at P8,
-210 MHz and 16% GPU use. Spot checks showed P5 at 480 MHz and P8 at
-210 MHz with zero GPU and decoder use. The display probe repeated the
-previous boot's noncontiguous video memory and stack unwind warnings.
-Niri returned at the original mode with normal brightness after the
-plane 64 stale ILUT diagnostic. Perfetto skipped nine perf samples and
-reported no trace loss.
-
-Load the [frame inspector](../../tools/frame-inspector.sql) and notifier
-inspector, then run the [fixed-rate comparison](../../tools/notifier-residency.sql).
-Of 2,791 driver events across the session, 327 primary arms matched
-327 display commits with acquire fences on plane 64. Each arm-to-receipt
-window contained one unique sample per slot. Both read finished. In
-all 327 windows the armed timer stayed unchanged and the other advanced.
-Of 327 DRM times, 158 passed timing checks, eight were uncounted estimates
-and 161 preceded even entry to the applying ioctl. Moving acceptance to
-ioctl entry cannot explain those 161.
-
-The count on the changed slot matched the interval from its timestamp
-to the next changed timestamp in all 326 adjacent pairs, allowing for
-saturation at 255. The reverse comparison matched 296. Nine intervals
-exceeded 255 refreshes. The largest residual from an integer multiple
-of the nominal period was 21.34 ns rounded up. This measures internal
-consistency only. Never derive a physical sequence from this rounding.
-
-The leading hypothesis is that a finished slot reports the outgoing
-image's start and residence. Its timestamp would arrive one replacement
-too late for immediate feedback. Test the incoming slot at successive
-independent raster observations before replacement, including a long
-hold. Check whether a fresh begun state and timestamp become visible.
-Validate image identity and clock conversion independently before
-changing feedback, release or scheduling.
-
-##### Incoming notifier inspection
-
-NVIDIA's [HeadSurface path](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-headsurface.c#L1147-L1183)
-clears the notifier before reuse. The [KAPI allocator](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/kapi/src/nvkms-kapi-notifiers.c#L199-L235)
-initializes the slots at allocation. HeadSurface checks swap groups on
-[RG line 1](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-headsurface.c#L2294-L2328)
-because vblank can precede the hardware transition to `BEGUN`. Its
-[client notifier can also be written in software](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-headsurface.c#L1974-L2009).
-Check the active path before claiming hardware provenance.
-
-The [raster probe](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/0f88ccf/nucleus#notifier-experiment)
-samples both primary slots during existing deferred raster callbacks
-and the peer before each layer arm or disable. It never resets a slot.
-After the [notifier inspector](../../tools/notifier-inspector.sql), run
-the [hold comparison](../../tools/notifier-holds.sql). The table covers
-all clients. Restrict it to the compositor by matching GPU, thread and
-attempt to an arm inside its `display.commit` slice. Inspect long holds
-separately. The last arm without another attempt has no closed interval.
-Count samples and distinct arms separately. A missing raster pair, a
-repeated raster timer or a stale slot cannot establish a fresh start.
-
-Compare the raw notifier timer with `raster_timer` in the GPU domain.
-Keep `active_raw_ns`, NVKMS's adjusted first-active-line time in the
-CPU raw domain, separate from the monotonic observation time. Look for
-a stable advanced `BEGUN` timestamp that survives until the peer sample
-and agrees with the later `FINISHED` timestamp. A failed replacement,
-disable, repeated callback or missing reuse boundary leaves that later
-comparison unresolved. Check each slot even when the first vblank
-sample still reads finished. If later samples alone show a transition,
-investigate the RG line 1 callback and its wakeup cost.
-
-With the frame inspector also loaded, use the
-[coverage query](../../tools/notifier-coverage.sql) for a single active
-CRTC at DRM index zero. The interval table retains missing samples.
-In the [first paired run](#first-paired-notifier-run), 320 of 326
-consecutive compositor intervals contained a DRM vblank tracepoint
-between applying ioctl return and the next arm. Only 169 had one after
-event receipt. All 19 intervals longer than 100 ms had one after receipt.
-In the eight intervals longer than seven seconds the last tick arrived
-5.058–5.464 seconds after return. The peer sample covers the end of
-these gaps. These are observation opportunities. That capture lacks
-both new sample types.
-
-##### Incoming notifier run
-
-On December 25 2026 at 18:34 UTC the traced resize and turnover fixture
-passed on Linux 7.3.0-15-generic with the signed 620.85.02 raster probe
-and unchanged scheduler. The RTX 4090 at 01:00.0 used renderD128 and
-card2, HDMI-A-1, CRTC 200 at fixed 3840 × 2160, 120 Hz. One HDMI FRL
-training warning at boot did not recur during the run. The user confirmed
-a stable image before capture and normal brightness after the plane 64
-ILUT correction on return to Niri. The display probe repeated the video
-memory and unwind warnings. Niri, Noctalia, kitty, 1Password and Xwayland
-remained open. Automatic clocks started at P8, 210 MHz, 16% GPU use.
-Spot checks showed P0 at 2535 MHz and P8 at 210 MHz with 2% and 0% GPU
-use respectively and zero decoder activity. Perfetto skipped 11 perf
-samples and reported no trace loss.
-
-Load the frame and notifier inspectors, then the
-[slot comparison](../../tools/notifier-start.sql). Match one primary
-plane and arm inside each display commit. Stop at reuse, detach or
-disable. The opposite slot can be armed while the original slot still
-awaits its first observed start. Compare unique raster pairs with the
-DRM tick immediately following them on the same task. Match the reported
-tick by sequence and timestamp to microsecond precision. The successor
-must advance by one. Keep all comparisons within the same GPU and head.
-
-| DRM timing | Submissions | Fresh raster BEGUN | First seen after opposite arm | Later FINISHED matches | Counted tick pairs |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Passed checks | 159 | 159 | 154 | 159 | 159 |
-| Before commit | 163 | 163 | 3 | 162 | 163 |
-| Uncounted estimate | 7 | 7 | 1 | 7 | 0 |
-
-All 329 submissions had distinct advanced `BEGUN` timers. Each stayed
-consistent across eligible raster reads. All 328 comparisons with the
-same slot at the following commit's callback agreed. Detach ended the
-last interval. Restricting observation to the period before the next
-arm captured only 170 of 328 closed intervals. The first qualifying
-raster sample came after event receipt in every case. This bounds
-observation time, not the instant of the hardware write.
-
-For all 322 counted events the notifier timer exceeded the reported
-raster trigger by 8,348,992 or 8,349,024 ns. It exceeded the next
-trigger by exactly 15,680 ns. The successor's calculated first active
-line followed receipt by 0.475–7.514 ms. This held even for events
-that passed the compositor's timestamp checks. Submissions 1 and 241
-first showed the advanced timer a raster later than the other 327.
-Preserve the timer separately from the time the driver read it.
-
-This single mode supports a one-refresh discrepancy hypothesis. Do
-not add a refresh to feedback or hard-code the offset. Verify the image
-with independent scanout evidence and measure clock conversion error.
-Keep completion, buffer retirement and first visible scanout distinct.
-
-##### Held image and callback delivery
-
-Run the [physical marker test](../../integration-tests/session/Tests/SessionIntegrationTests/SeatTests.swift)
-on one NVIDIA output with the raster probe enabled.
-
-```sh
-collider test session-seat.linux-x86_64 --trace --filter heldMarkersMatchDisplayChecksums
-```
-
-Load the frame and notifier inspectors, the slot comparison and the
-[delivery analysis](../../tools/notifier-delivery.sql) in order. Pass the
-seven integers from each `Held marker` log row in order to
-`nucleus_held_marker`. Require exactly one match for each row. Check
-that the first observation preceded the query and that the same timer
-survived through the following flip. Distinguish missing comparisons
-from disagreements.
-
-The [driver query](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo.c#L9185-L9310)
-starts and stops checksum collection with two core updates. The fixture
-reads the display engine's blended pixels before dithering. It checks a
-held picture independently of the notifier. It cannot identify the
-first retrace containing that picture or measure panel response.
-
-On December 25 2026 at 18:50 UTC the fixture passed with the same
-driver, mode, devices and scheduler as the [incoming notifier run](#incoming-notifier-run).
-Chrome also ran alongside the desktop applications. Automatic clocks
-started at P8, 210 MHz and 21% GPU use. A spot check showed P5 at
-630 MHz and zero GPU and decoder use. Perfetto skipped ten perf samples
-and reported no trace loss. Niri resumed at 4K 120 Hz after the plane
-64 stale table diagnostic.
-
-Submissions 74–82 showed positions 0, 1, 2, 0, 2, 1, 2, 1, 0 in a
-480 × 300 dark window. The three checksums were distinct and each
-repeated three times. Position zero crossed framebuffers 804 and 803
-and slots zero and one. All nine starts preceded the checksum read and
-matched their finishes. Query brackets spanned 8.6–17.0 ms. Each
-bracket plus the first millisecond after it contained two or three DRM
-ticks with a single GPU timer value. Eight of the nine reported ticks
-therefore failed the unique timer check. Never use this fixture for
-cadence or power comparisons.
-
-Across the whole capture, including startup and shutdown, 82 unique
-reported ticks had a unique consecutive successor while the same slot
-was live. At that successor 32 slots read `BEGUN` and 50 still held the
-old `FINISHED` value. All 82 later finish timers were 15,648 or 15,680 ns
-after the successor trigger. The earlier resize run saw 321 begun and
-one stale value in 322 such reads. A single read can miss the transition.
-Both captures contain stale reads, so checksum requests alone cannot
-explain them.
-
-Check the [trigger calculation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-modeset.c#L3053-L3147)
-against the actual programmed timings. With the current connector's
-1188 MHz pixel clock, 4400 horizontal total, 2250 vertical total and
-2160 active lines, `SELECT * FROM nucleus_raster_lead(4400,2250,2160,1188000000)`
-models 91 lines at 3703 ns each. The calculated first active line led
-the monotonic sample by more than this nominal 336,973 ns in 452 of
-465 unique marker-run ticks and 4,329 of 7,172 resize-run ticks. This
-is a diagnostic bound assuming the connector timings reached hardware
-unchanged. Record actual hardware totals, trigger line and clock
-correlation with error bounds before using this conversion for pacing.
-
-The [line-one candidate](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/f2b3f0b)
-programs the same semaphore on line one, or zero when blanking ends
-there. The change affects all users of this path even outside tracing.
-At the connector timings above, blanking ends on line 81 inclusive.
-Expect 81 lines to active (299,943 ns), a trigger 37,030 ns later by
-the driver's arithmetic. Verify the NVKMS timing inputs in the trace.
-They describe the request sent to hardware, not a register readback.
-Repeat resize and held markers on the same mode. Compare stale reads,
-repeated timers and delivery after idle separately. A fresh slot read
-can establish timer availability without establishing first visibility.
-
-Inspect paired deliveries after loading the same four scripts.
-
-```sql
-SELECT gpu, head, htotal, vtotal, pixel_hz, blank_start, blank_end,
-       trigger_line, to_active_ns, diagnosis, repetitions, count(*) AS deliveries,
-       max(window_ns), max(age_ns), max(future_ns), max(earliest_future_ns),
-       min(clock_delta_ns), max(clock_delta_ns)
-FROM nucleus_raster_calibration
-GROUP BY gpu, head, htotal, vtotal, pixel_hz, blank_start, blank_end,
-         trigger_line, to_active_ns, diagnosis, repetitions;
-```
-
-Use `nucleus_raster_lead` only for the earlier blank-start captures
-(`missing` calibration). Check coverage against raster callbacks before
-interpreting counts. Resolve timing, calibration and conversion failures
-first. A positive `future_ns` places the converted GPU trigger after
-the CPU read. `outside_window` means even substituting the start of the
-RM call for its CPU sample leaves a positive residual. Compare residuals
-by calibration age and across refreshes. The call duration cannot bound
-subsequent drift. Inspect `clock_delta_ns` separately for disagreement
-between monotonic and raw leads, allowing for sequential clock reads.
-An ordered sample alone supplies no accuracy guarantee.
-
-##### Line-one resize and shutdown
-
-On December 25 2026 at 19:16 UTC the resize fixture passed on signed
-620.85.02 candidate six, Linux 7.3.0-15-generic. The RTX 4090 at
-01:00.0 rendered and scanned out via renderD128 and card2, CRTC 200,
-HDMI-A-1 at 3840 × 2160, fixed 120 Hz. Niri, Noctalia, kitty, Chrome,
-1Password and Xwayland remained open. Automatic clocks started at P8,
-210 MHz, 20% GPU use. Spot checks showed P2 at 2535 MHz and P8 at
-210 MHz, both at zero GPU use. Decoder activity was zero throughout
-those checks. The display probe repeated the video memory and unwind
-warnings. Brightness was normal before and after the plane 64 ILUT
-correction. The shutdown timeout below blocks qualification.
-
-Perfetto v60 rejected v56's dense 32-field display descriptor. Decoding
-the embedded schema and re-encoding all 17,449 events with inline field
-names preserved all 32 values per event. The normalized trace reported
-91 skipped perf samples and no data loss. Collider now requests inline
-fields when the provider is present. A separate Niri capture decoded
-the final field in all 2,134 events directly.
-
-The trace confirmed line one, totals 4400 × 2250, 1188 MHz, blanking
-2241 through 81 and 299,943 ns to active. All 7,140 paired DRM ticks
-had distinct raster timers. All 330 submissions had distinct fresh
-`BEGUN` timers at the consecutive successor read, 21,344–21,376 ns
-before its trigger. All 329 comparable later finishes agreed. The
-first fresh read still followed event receipt in every case. DRM time
-preceded commit on 167 submissions. Repeat held markers before drawing
-conclusions about stale reads under checksum load.
-
-The raw and monotonic leads differed by only 7–236 ns. The raw trigger
-appeared up to 346,873 ns in the future, with 5,115 outside the RM
-window and 354 positive within it. All ten CPU samples fell inside
-their call windows. In `nucleus_raster_rate`, compute each interval's
-GPU-to-raw rate using only the current and preceding calibration,
-then project the trigger from the current sample. Observed rates were
-35.126–35.660 ppm above unity. Of 6,746 eligible readings, 5,088
-appeared in the future with offset alone and zero after rate correction.
-The smallest corrected callback delay was 10,674 ns. The first 394
-readings lacked a preceding point. This single continuous replay
-supports rate calibration in the driver. Establish uncertainty and
-invalidate history across clock resets, suspend and device changes
-before relying on it for presentation.
-
-The final primary detach was accepted, then the display thread waited
-3.010 seconds. The NVKMS event thread and a kernel worker also slept
-uninterruptibly. The display thread woke the worker, which woke the
-event thread. The traced callback followed ioctl exit by 44 µs.
-The [blocking commit](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/03ac4b6/kernel-open/nvidia-drm/nvidia-drm-modeset.c#L963-L973)
-timed out and drained the queue. The late callback hit the
-[empty dequeue warning](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/03ac4b6/kernel-open/nvidia-drm/nvidia-drm-crtc.h#L350-L375).
-Earlier boots recorded the same pair before the line change. Trace
-worker identity, lock contention and callback enqueue through detach
-to identify the dependency. Require prompt shutdown with one terminal
-outcome per flip and no late dequeue. Wake order alone cannot identify
-the blocking lock.
-
-##### Protection worker and detach
-
-The December 25 2026 19:26 UTC held-marker run used the same candidate
-six, kernel, display, GPU placement and background apps as the
-[line-one resize run](#line-one-resize-and-shutdown). Automatic clocks
-started at P2, 2535 MHz, 1% use and sampled P5, 2205 MHz, 9% on return.
-Decoder use was zero at both checks. The video memory warning recurred.
-Brightness remained normal after the plane 64 ILUT correction. Perfetto
-skipped 12 perf samples and reported no data loss.
-
-All nine held checksums matched across both buffers. In each case the
-first observed start preceded the query and agreed with the later finish.
-All 80 comparable successor reads were fresh, up from 32 of 82 at
-blank start. Only one of the nine marker submissions had a comparable
-successor. Of 506 paired deliveries, 479 had a unique timer and 27
-shared 11 timers. Line selection alone cannot establish retrace count.
-The final submission lacked a start and finish before detach.
-
-For a focused capture add `lock/contention_begin`, `lock/contention_end`,
-`workqueue/workqueue_execute_start` and `workqueue/workqueue_execute_end`
-to the ftrace configuration with `symbolize_ksyms: true`. Inspect
-`nucleus_primary_detach` from the delivery analysis alongside worker
-slices, thread states and the kernel journal. Check call disposition.
-An ambiguous attempt still provides chronology, never ownership.
-The stalled resize attempt was ambiguous, with 3,010,356,653 ns from
-the first decision to exit and a callback 44,022 ns after exit.
-The marker detach was applied, with 41,956 ns from decision to exit
-and a callback 9,062 ns before exit. The named protection worker
-contended first on one lock and then another. The callback ran during
-the second wait. There was no timeout or empty dequeue.
-
-The [original worker](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/03ac4b6/kernel-open/nvidia-drm/nvidia-drm-drv.c#L808-L835)
-held the encoder lookup mutex while waiting for the connection lock.
-A connector event queued before a flip on the shared NVKMS thread
-can then block the callback needed by a commit holding that lock.
-The successful run identifies the worker and the overlap. The stalled
-run lacks worker symbols, so the exact cause remains unconfirmed.
-[Candidate seven](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/ee0b293)
-removes this dependency with per-connector atomic notification state.
-Repeat both workloads. Check callback progress through overlapping
-worker waits, shutdown, late events and color handoff. Exercise actual
-protection transitions separately. A display checksum does not test HDCP.
-
-##### Candidate seven handoff
-
-On December 25 2026 the 19:38 UTC resize and 19:40 UTC held-marker
-fixtures passed on signed 620.85.02 candidate seven, Linux 7.3.0-15-generic.
-The RTX 4090 at 01:00.0 rendered on renderD128 and scanned out on card2,
-HDMI-A-1, CRTC 200 at fixed 3840 × 2160, 120 Hz. Niri, Noctalia, kitty,
-1Password and Xwayland remained open. Automatic graphics clocks ranged
-from 210 to 2805 MHz during resize and 240 to 2805 MHz during markers.
-GPU utilization peaked at 51% and 15% respectively. Perfetto skipped
-13 and seven perf samples respectively with no reported trace loss.
-Both probes logged the video memory warning. Resize also logged the
-stack unwind warning. Both handoffs discarded a stale plane 64 ILUT.
-The user confirmed normal colors after each return.
-
-| Applied primary detach | Decision to exit | First callback relative to exit | Protection worker |
-| --- | ---: | ---: | --- |
-| Resize | 31,976 ns | −70,547 ns | Started 4,086 ns after callback |
-| Held markers | 43,311 ns | −8,030 ns | Callback during lock wait |
-
-Each detach had one observed callback and no timeout or empty dequeue.
-The marker worker began waiting 5,370 ns into its execution. The first
-callback sample arrived at 23,480 ns and contention ended at 32,759 ns.
-Each worker contended on one distinct lock. This demonstrates callback
-progress during the wait. It does not identify the earlier stalled
-worker or cover HDCP negotiation, failure and reconnect.
-
-All 329 comparable resize and 81 comparable marker-run successor reads
-were fresh. All nine held markers agreed with their checksum groups and
-later finishes. Only one marker had a comparable successor. Repeated
-timers accounted for 19 of 7,197 resize deliveries and 18 of 509 marker
-deliveries. Keep retrace identity separate from clock calibration.
-
-Resize supplied 11 calibration points. Of 7,173 unique deliveries with
-a preceding point, 5,265 projected the trigger into the future with
-offset alone and zero did so with rate correction. The marker trace
-contained one point. For an independent replay, retain only the rate
-from the final two resize points (35.709616 ppm above unity), anchor
-at the marker run's own calibration and scale the GPU delta by the
-inverse rate. Across all 509 deliveries the future count fell from
-483 to zero. The smallest corrected delay was 11.4 µs. This same-boot
-replay tests transfer across the handoff. It supplies neither a
-production rate constant nor a guarantee of clock continuity.
+Track the incoming slot before programming, through acceptance, BEGUN
+and FINISHED. Reject unchanged, unstable or sentinel words. The opposite
+slot can arm before a start is observed. Ending the comparison there
+lost 158 of 328 starts in the original replacement run. Use the
+[residency](../../tools/notifier-residency.sql), [held slot](../../tools/notifier-holds.sql)
+and [coverage](../../tools/notifier-coverage.sql) queries to diagnose
+reuse and the [worker trace](../../tools/notifier-work.sql) to distinguish
+delayed queueing from dispatch. Keep missing starts distinct from
+unconfirmed finishes at detach.
 
 ##### Rate-aware raster conversion
 
-[Candidate eight](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/53f94b9/nucleus#raster-clock-qualification)
-fits the GPU and raw CPU spans on the device. It projects a trigger
-before adding the offset to active scanout. A future trigger fails
-causality even when the first active line legitimately lies ahead.
-Only a tracking conversion can supply a nonzero NVKMS timestamp.
-DRM can still count and timestamp the interrupt in software. Keep
-those deliveries out of hardware accuracy claims.
+Fit the GPU timer to raw CPU time per device and clock epoch. Project
+the raster trigger before adding the offset to the first active line.
+Reject future triggers. A projected active line may still lie ahead.
+Convert raw time to monotonic with paired clock snapshots. Leave a
+software completion usable when calibration fails. Reacquire after
+discontinuity or expiry without polling an inactive head.
 
-Replay one device and clock epoch at a time. After loading the
-notifier inspector, export these six integers without headers to
-the driver's `clock-test --replay` in observation order.
+Replay phase 11 slot 1 in trace order with the driver's
+`clock-test --replay`. Supply `cal_before_ns`, `cal_cpu_raw_ns`,
+`cal_after_ns`, `cal_gpu_ns`, `raster_timer`, `sample_raw_ns` in that
+order. Verify both spans, projection and error bounds against
+`nucleus_raster_calibration`. Account for every rejection. Test mode
+changes, suspend and idle beyond the 30-second history limit. Recheck
+the 5 ppm residual allowance against independent evidence.
 
-```sql
-SELECT cal_before_ns, cal_cpu_raw_ns, cal_after_ns, cal_gpu_ns,
-       raster_timer, sample_raw_ns
-FROM nucleus_display_raw WHERE phase=11 AND slot=1
-ORDER BY ts,id;
-```
+The [RM implementation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/subdevice/subdevice_ctrl_timer_kernel.c#L375-L443)
+chooses the shortest of three GPU read intervals. For outer duration D
+and CPU midpoint distances L and R, bound the selected width by the
+minimum of floor(D/3), 2L+1 and 2R. Round the half-width up. This recovered
+four rejected projections in replay. All 6,064 replayed raster callbacks
+tracked with estimated error at most 49,800 ns. The live audit reproduced
+5,787 comparable error estimates and all 330 submissions received
+projections, including the first after each of eight transitions.
+Agreement checks the model. It does not independently measure accuracy.
 
-The C replay of the [candidate seven captures](#candidate-seven-handoff)
-in sequence kept the first five observations in warmup. Of the remaining
-7,701 deliveries including repeats, 5,748 had a future trigger with
-offset alone. All 7,701 tracked with the new conversion. The closest
-trigger preceded the recorded sample by 9,919 ns. The maximum estimated
-error was 129,411 ns. Replaying the earlier normalized resize separately
-yielded 394 warmup and 6,746 tracking observations. Both replays agreed
-with integer division of the full precision product to within 1 ns.
-The captures omit intervening calibrations and the trace clock read
-follows the driver's decision point. These results qualify arithmetic
-only. They do not measure live acceptance or scanout accuracy.
+##### Retrace continuity across idle
 
-On the new driver use the [delivery analysis](../../tools/notifier-delivery.sql)
-after the frame, notifier and slot inspectors. Inspect raw slot counts
-as well as paired ticks. Keep repeated timer values separate.
+A fresh timestamp can survive loss of count continuity. During active
+service at 119.8798 Hz, all 1,439 callback intervals agreed with GPU
+period estimates, interrupts and DRM increments. Across idle the DRM
+increments differed in both directions as the monotonic to raw offset
+changed. The periods below are estimates from GPU endpoints.
 
-```sql
-SELECT diagnosis, repetitions, count(*) AS deliveries,
-       sum(future_ns>0) AS offset_only_future,
-       max(projection_lead_ns), max(clock_error_ns), max(age_ns),
-       min(clock_delta_ns), max(clock_delta_ns)
-FROM nucleus_raster_calibration
-GROUP BY diagnosis, repetitions;
-```
+| Isolated 4K console at 119.8798 Hz | GPU periods across gap | DRM increment | GPU interrupts in 6 s quiet window |
+| --- | ---: | ---: | ---: |
+| Normal shutoff | 1,400 | 1,402 | 0 |
+| Silent WRITE | 1,410 | 1,411 | 0 |
+| Normal shutoff with active control | 1,395 | 1,388 | 0 |
+| Silent WRITE with active control | 1,401 | 1,399 | 0 |
 
-Require both spans and the recomputed projection to agree with each
-tracking timestamp. Account for every rejection and every nonzero
-time supplied outside tracking. Inspect startup, short head changes,
-idle beyond the 30-second history limit, suspend and device recovery.
-Verify reacquisition without polling an inactive head. Measure the
-transition from software estimates to tracking for jumps or lost
-ticks. Check the error model against independent calibration samples
-before considering hardware scheduling. The 5 ppm residual allowance
-is a hypothesis. Repeat the callback and detach checks independently.
+Five desktop subscribers survived a VT switch. Use the
+[console procedure](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/1fa990c/nucleus/README.md#console-only-idle-control)
+before GDM. At nominal 60 Hz the isolated baseline also saw zero GPU
+interrupts before and after service. At 119.8798 Hz the silent semaphore
+advanced 9.209 s with no interior GPU interrupt. Count from the last
+accepted callback, including any declined final interval. Check the
+tail separately. Continuous updates, board power and an independent
+retrace count remain unverified. The energy comparison did not run.
 
-##### Live rate calibration and retrace gaps
+Raster position and power statistics returned unsupported. Ordinary
+RM count reads returned the same value. The low-latency count advanced
+1,103 but the query can renew a 300-callback budget. Keep these probes
+separate. Reopen a counter only with evidence it advances independently
+through callback shutoff, wrap and reset.
 
-The December 25 2026 19:56 UTC resize and turnover test passed on
-signed 620.85.02 candidate eight, Linux 7.3.0-15-generic. Both loaded
-build IDs matched. The RTX 4090 at 01:00.0 rendered on renderD128
-and scanned out through card2, CRTC 200, HDMI-A-1 at 3840 × 2160,
-120 Hz with VRR off. Niri, Noctalia, kitty, 1Password and Xwayland
-remained open. Automatic graphics clocks ranged from 210 to 2805 MHz
-and GPU use peaked at 16%. Perfetto skipped 13 perf samples and
-reported no data loss. The video memory and unwind warnings recurred.
-The applied detach returned 46,513 ns after acceptance with one callback
-7,742 ns before return. No timeout or empty dequeue occurred. The
-driver discarded a stale plane 64 ILUT on return to Niri. The user
-confirmed normal colors.
-
-All 7,006 paired ticks tracked with nonzero hardware time. All matched
-the recomputed conversion. Offset alone would have placed 5,077
-triggers in the future by up to 349,532 ns. The fitted trigger preceded
-the trace read by at least 12,111 ns. Estimated clock error ranged from
-7,457 to 190,350 ns. Tracking was already active at capture start.
-Cold acquisition, expiry and reset remain open.
-
-Use `nucleus_clock_forecasts` for one uninterrupted device epoch.
-Apply each observed rate to the next RM GPU reading and compare with
-that call's CPU sample and outer window. Inspect missing comparisons
-and `next_fit_uses_pair` separately. The ten observations gave nine
-consecutive comparisons, all inside the next window. Residuals ranged
-from −261 to +850 ns versus +250,989 to +362,809 ns with offset alone.
-This checks extrapolation against a later sample of the same clocks.
-It cannot measure absolute scanout error or panel response.
-
-All 326 comparable successor reads were fresh, with all 325 available
-finish comparisons matching. Yet 168 reported times preceded commit,
-158 passed timing checks and one was an uncounted estimate. The
-calibration does not resolve which refresh contains the submission.
-
-Use `nucleus_raster_intervals` only on a verified fixed progressive
-mode. Inspect timing changes and regressions before interpreting the
-rounded period count. All 7,005 intervals advanced the DRM sequence
-by one. GPU deltas spanned one nominal period in 6,990, zero in two,
-two to eight in five and 129–378 across eight idle gaps. Both repeats
-also repeated the DRM timestamp. Every GPU delta was within 22 ns of
-an integer period multiple. The sampled monotonic minus raw offset
-changed by up to 5,120,333 ns across a gap. Compare an independent
-hardware retrace counter against GPU deltas before assigning sequences.
-Never infer continuity from the fixed-mode fit alone.
-
-The 20:00 UTC marker test passed on the same setup and background load.
-Automatic GPU clocks ranged from 210 to 2805 MHz at 0–11% utilization
-during capture. Perfetto skipped 12 perf samples with no reported data
-loss. The video memory warning recurred. Detach returned 43,316 ns
-after acceptance with one callback 9,577 ns before return. No timeout
-or empty dequeue occurred. Niri returned with normal colors after the
-plane 64 ILUT correction.
-
-All 491 paired ticks tracked from one observed calibration. Offset
-alone would have put 436 triggers in the future. The closest fitted
-trigger preceded the trace read by 11,803 ns. All nine held markers
-matched across buffers and agreed with their later finishes. Only one
-marker had a comparable successor. Across the whole run all 80
-comparable successor reads were fresh and matched the later finish.
-
-Of 490 intervals, 464 spanned one nominal period, 11 spanned two
-to eight and 15 repeated the identical GPU timer and raw active time.
-Each advanced DRM sequence by one. On the 15 repeats the DRM timestamp
-stayed equal once and regressed 14 times by up to 1,505 ns. The change
-agreed within 55 ns with the observed shift in monotonic minus raw time.
-The [DRM callback](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/53f94b9/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L3286-L3328)
-takes a fresh clock snapshot on each delivery. Establish per-head
-retrace identity before converting and counting a repeated observation.
-Test missed intervals separately. Suppressing duplicates alone cannot
-recover gaps or validate the first active image.
-
-##### DRM vblank accounting probe
-
-[Candidate nine](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/5d52232/nucleus#drm-vblank-accounting-probe)
-observes the DRM callback without enabling another interrupt source.
-The candidate eight module imports the legacy modeset state update
-but neither timestamping constants helper. Check the live values
-before attributing the one-count increments to initialization.
-The [DRM update](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/drm_vblank.c#L329-L381)
-uses a counter mask, a timestamp with frame duration or an interrupt
-increment. The [standard commit path](https://github.com/torvalds/linux/blob/v7.3/drivers/gpu/drm/drm_atomic_helper.c#L1577-L1578)
-updates legacy state and calculates timing constants separately.
-
-Run the resize and marker fixtures with system tracing on a single
-fixed progressive output. After loading the delivery analysis, compare
-phase 12 coverage against raster pairs and DRM events. Earlier captures
-have no phase 12 evidence. Report missing or inconsistent observations
-before interpreting matched callbacks.
-
-```sql
-SELECT evidence, drm_frame_ns, drm_line_ns, drm_counter_mask, drm_counter_hook,
-       count_delta, count(*) AS callbacks, sum(gpu_ns=0) AS repeats,
-       sum(nominal_periods>1) AS gaps, sum(nominal_periods IS NULL) AS unclassified
-FROM nucleus_drm_accounting
-GROUP BY 1,2,3,4,5,6;
-```
-
-The pre-call snapshot records the offered monotonic timestamp and the
-core's timing inputs. The post-call snapshot records the return value,
-count and stored time. Compare the low 32 bits of the stored count with
-the core trace sequence. The full count delta brackets the call and
-can include concurrent updates. Exclude modesets, mixed heads and
-transitions across callback registration. Check whether zero frame
-duration coincides with a valid stored timestamp, no counter and a
-unit delta on both repeats and gaps. If duration is present, investigate
-timestamp acceptance and lifecycle before changing initialization.
-Do not use nominal period rounding to qualify VRR or clock resets.
-
-On the local frame-pointer kernel the NVKMS build uses
-`-fomit-frame-pointer`. Candidate nine emits an additional objtool
-warning for `GetVblankTimestamp`, now compiled separately from
-`RgVBlankDeferredWork`. Treat sampled stacks crossing this code as
-potentially incomplete. Verify event coverage independently.
-
-On Linux 7.3.0-15 with candidate nine (620.85.02), the RTX 4090
-rendered and scanned out 3840×2160 at fixed 120 Hz over HDMI.
-Niri and its desktop clients stayed open. With automatic clocks the
-GPU sampled 210–2535 MHz and 0–20% utilization during resize.
-Use the first through last Nucleus compositor DRM ioctl to exclude
-the desktop and build wait. Across the entire resize trace all 12,192
-phase 12 records matched raster pairs and DRM events. Of these,
-6,512 fell inside the compositor interval. None reported a modeset.
-Every callback stored the offered nonzero timestamp, with zero frame
-and line durations, no counter mask or hook and a count delta of one.
-That includes eight gaps spanning 197–364 nominal GPU periods.
-The missing timing inputs explain the interrupt increments.
-
-All 329 comparable successor reads were fresh. All 328 available
-finishes agreed. After a 346-period gap, submission 242 had a BEGUN
-timestamp 21,376 ns before the reported tick's active time.
-Keep the reported tick distinct from the first later observation.
-
-The held marker test passed on the same output at 2535–2805 MHz
-and 0–4% GPU use. All nine checksums repeated by position across
-buffers and all nine BEGUN timestamps matched their later finishes.
-All 4,621 phase 12 records matched raster pairs and DRM events.
-Tracking stopped before the first Nucleus ioctl. During the compositor
-interval 172 callbacks had invalid calibration and 214 were warming
-up. All 386 offered zero, leaving DRM to supply software timestamps.
-Timing constants and counter inputs remained zero. Nine gaps of two
-or three nominal periods and ten repeated GPU timers each advanced
-the count by one. On repeats DRM time advanced 1,949–3,087 ns.
-Capture the calibration rejection reason and recovery through handoff
-before interpreting this as hardware timing. Neither test timed out
-on detach. Perfetto skipped 12 and 11 perf samples respectively.
-
-Check the adjusted mode and initialize DRM timing constants during
-the driver commit. Test the result against independent retrace evidence.
-Offline rounding of DRM elapsed time at 120 Hz recovered all eight
-resize gaps here, but candidate eight had a 3,008,333,344 ns GPU
-interval (361 nominal periods) with 3,013,347,261 ns between DRM
-timestamps (rounds to 362). Monotonic minus raw shifted by
-5,120,333 ns. A duration estimate alone cannot establish retrace
-identity across idle.
-
-##### Candidate eleven display observations
-
-[Candidate eleven](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/4151774/nucleus#candidate-eleven-observations)
-includes candidate ten's timing initialization and clock diagnostics.
-Candidate ten had no separate physical run. First repeat resize and
-held markers with the probe selector at zero. Compare the DRM frame
-and line durations with the raster totals and pixel clock. Inspect
-`nucleus_clock_transitions` by GPU and decision number. A rejected
-sample, teardown and raster discontinuity are different causes of
-lost calibration. Require the first tracking projection after a fit.
-
-Inspect phase 14 in `nucleus_display_raw` alongside the following
-query. A first callback after registration can follow an ordinary
-idle interval or a reset. Flag large count jumps from a zero baseline,
-timestamp regression and accepted time after software fallback. For
-repeated timers check both the count delta and the time retained by
-DRM. A nonzero timestamp offered with no change in count can leave
-the previous timestamp intact.
-
-```sql
-SELECT ts,crtc,drm_first,drm_previous_ns,drm_offered_ns,drm_stored_ns,
-       drm_frame_ns,count_delta,nominal_periods,evidence
-FROM nucleus_drm_accounting
-WHERE drm_first=1 OR drm_previous_ns=0 OR nominal_periods!=1
-   OR count_delta!=1 OR drm_stored_ns<drm_previous_ns
-ORDER BY ts;
-```
-
-On December 25 2026 the unarmed resize and turnover run passed on
-620.85.02 candidate eleven, Linux 7.3.0-15-generic. Both loaded build
-IDs matched. The RTX 4090 at 01:00.0 rendered on renderD129 and drove
-card3, CRTC 200, HDMI-A-2 at 3840 × 2160, fixed 120 Hz. Niri,
-Noctalia, kitty, 1Password and Xwayland remained open. Automatic
-graphics clocks sampled 210–2535 MHz and GPU utilization 0–45% during
-the compositor interval. Perfetto skipped 12 perf samples but reported
-no data loss. All 7,268 phase 12 records matched raster pairs and DRM
-events. Eight repeated timers before the first compositor ioctl kept
-both the prior count and stored time.
-
-Between the first and last compositor DRM ioctls, all 6,718 callbacks
-tracked with frame duration 8,333,333 ns and line duration 3,703 ns.
-Both count and sequence deltas agreed with nominal GPU periods on
-every interval. Seven registrations resumed after 331, 309, 346,
-335, 341, 347 and 361 periods. Two additional gaps advanced by two.
-No callback started with a zero stored timestamp. This exercises
-re-registration with a retained baseline. Cold initialization and
-independent retrace identity remain open. All 326 comparable successor
-reads were fresh and the 325 available finishes agreed. Niri resumed
-without a flip timeout or another HDMI training warning.
-
-The unarmed held marker run passed on the same setup with automatic
-clocks at 2535–2805 MHz and 0–2% GPU utilization. All 495 phase 12
-records matched raster pairs and DRM events. Perfetto skipped 11 perf
-samples and reported no data loss. All 391 callbacks in the compositor
-interval tracked. DRM retained both count and timestamp on ten repeated
-timers even when the offered time changed by 1 ns. Eight two-period
-gaps advanced by two and one three-period gap advanced by three.
-All count and sequence deltas matched nominal GPU periods. This run
-did not reproduce candidate nine's calibration loss.
-
-Each of the nine held images matched its position across both buffers.
-All nine starts preceded the checksum query and agreed with the later
-finish. Only one marker had a comparable successor. Across the run
-all 79 comparable successor reads were fresh and matched the finish.
-Niri resumed without a flip timeout. No probe events appeared in
-either unarmed run.
-
-For each separate experiment follow the driver's arming procedure
-and run only `armedDisplayObservation` on the traced seat lane.
-Check the selected GPU and clear any unconsumed arm. Require one
-complete `nucleus_probe_results` row for the expected probe. Inspect
-raw events for failures. An unsupported query supplies no evidence.
-
-1. Match `nucleus_crc_runs` to the three held compositor checksums.
-   Expect marker zero followed by seven repetitions of 1, 2, 0, 2, 1, 2, 0.
-   Match the actual burst log and held values from the same run. Preserve
-   unknown entries and lengths. Inspect the start and stop updates
-   separately. The drain timestamp does not date an image. Compare
-   competing notifier alignments and retain any unresolved absolute
-   offset until an independent boundary distinguishes them.
-2. For each counter inspect `nucleus_counter_pairs` and verify actual
-   callback shutoff between the raw CPU brackets. Reject intervening
-   updates, changes in binding and ambiguous wraps. The low-latency
-   hint requests a source but does not identify the source returned.
-   These diagnostics do not establish idle power.
-
-##### First consecutive CRC capture
-
-On December 25 2026 candidate eleven captured 121 ordered entries
-on the same fixed 4K 120 Hz RTX 4090 setup. The desktop applications
-remained open. Automatic clocks sampled 255–2805 MHz at 0–1% GPU use.
-All 696 callback records paired with DRM events. Perfetto skipped 12
-perf samples and reported no data loss. Niri returned without a timeout.
-The CRC probe reported hardware head 3 while KAPI used API head 0.
-Do not join those indices directly.
-
-The compositor CRC changed at entries 7, 14, 22, 31, 42, 53 and 66
-in the expected order. Run lengths were 7, 7, 8, 9, 11, 11, 13 and
-55. All three images matched the available held references. Raster
-generator and output each had 121 distinct values. The full fixture
-failed after five held references. Submission 88 changed surface 43
-while reusing surface 10's marker commit from submission 87. The
-armed fixture now uses the static session shell to isolate the marker.
-The repeat below completed the full check.
-
-For submissions 75–81 the reported DRM sequence minus the CRC
-transition index was always 155775. The arm followed the reported
-raster observation by 379,864–5,913,842 ns even after allowing the
-nominal 299,943 ns to active scanout. Each BEGUN timer agreed with
-its finish and preceded the successor's active time by 21,344–21,376 ns.
-The reported refresh was too early. Relative spacing alone cannot
-establish the first CRC entry's absolute sequence.
-
-Before the probe, an RM calibration window of 234,168 ns exceeded
-the 100,000 ns limit. The next anchor and fit followed roughly 2.05
-and 4.10 seconds after rejection. Of 595 compositor callbacks, 166
-were invalid, 246 warming and 183 tracking. During software fallback
-the three-period gap at CRC setup and two repeats each advanced by
-one. The following 120 intervals each spanned one nominal GPU period.
-Count agreement over the whole capture can hide errors that cancel.
-
-The static-shell repeat passed on the same setup. Automatic clocks
-sampled 270–2805 MHz at 0–1% GPU use. All 681 callbacks paired with
-DRM events. Perfetto skipped seven perf samples and reported no data
-loss. All 579 compositor callbacks tracked, including 15 repeats and
-11 gaps. Every count delta matched nominal GPU periods. Niri returned
-without a flip timeout.
-
-All 126 consecutive entries matched the three compositor CRCs from
-the nine held references. Each held start preceded its query and
-matched its finish. All seven transitions repeated at the same indices
-as the first run. Only the final hold length changed, from 55 to 60.
-Raster generator and output each had 126 distinct values.
-
-For submissions 72–78 the reported DRM sequence minus the transition
-index was always 333551. The arm came 517,128–5,467,659 ns after
-the reported first active line, well outside the estimated clock
-errors of 22,972–26,858 ns. Every BEGUN timer matched its finish and
-preceded the successor's active line by 21,344–21,376 ns. This rules
-out the reported refresh for these images even with valid calibration.
-The successor alignment places entry zero at 333552. Between phases
-18 and 19 the trace saw 125 distinct sequences, 333552–333676.
-The next callback advanced by two across stop. Independently identify
-the first or last captured raster before assigning an absolute sequence
-to every entry. Do not apply a fixed one-refresh correction.
+On the fixed 120 Hz desktop all 16 relative sequence requests returned
+within bounds. Nine replies preceded first active scan within the
+333,333 ns blank. Use the estimate only once its time has arrived.
+The inspector attributed 87 of 331 targets to six such anchors.
+Of 331 completions, 146 preceded acceptance. Renew expired phase on
+demand. Never turn a sequence estimate into a physical count or image ID.
 
 ##### Live checksum bounds
 
-Candidate eighteen samples the compositor checksum during the existing
-one-shot CRC experiment. Load the [live checksum comparison](../../tools/notifier-crc.sql)
-after the frame and notifier inspectors, slot comparison, delivery analysis
-and layer audit. Require one complete dump and a contiguous live prefix
-with zero errors. A zero word can stall observation. Neither an empty
-entry nor the absence of a callback dates a frame.
-
-Check all 50 checksum runs against the held references and the 49
-burst rows in order. Require exactly one matching primary arm per
-transition with no other image changes. For an independent anchor
-require a positive arm margin after the reported active line and a
-positive read margin before the
-second following active line, both after clock error. Require a tick
-distance of two, two consecutive hardware periods matching the fixed
-mode and no change in timing or binding. This leaves one possible
-active interval for a complete changed image. Compare that interval
-with the confirmed layer start only after establishing these bounds.
-Keep late, ambiguous and missing observations unresolved. The compositor
-checksum cannot establish panel response.
-
-For arms before the reported active line, require independent anchors on
-both sides of the burst. Require the same sequence minus entry index at
-both anchors, consecutive calibrated ticks one mode period apart, one
-verified live entry per tick and no overflow or missing image. Only
-then carry that index alignment across the intervening entries.
-Do not use the layer start or the reported sequence to pick an offset.
-
-The display waits for all fences before it submits to KMS. Compare
-`frame.offered_ns` with the composed image's `frame.render_complete_ns`
-on the same submission. A signal after the offer establishes a pending
-fence. To establish a missed refresh during that wait, require an
-active line inside the interval with both margins exceeding clock error.
-Keep missing fence samples unknown. Three offscreen Vulkan clients run
-during burst indices 18 through 45 without modifying clock policy.
-Contention alone cannot establish that a fence was late.
-
-On December 26 2026 at 01:00 UTC the [candidate eighteen driver](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/b0a1d57)
-ran the static marker fixture on the RTX 4090 rendering and driving the
-Dell S2725QC over HDMI at fixed 3840×2160 120 Hz. Automatic clocks
-sampled P8 at 210 MHz with 17% use before the run. Niri, Noctalia,
-Chrome, JetBrains Toolbox and Codex remained open. Perfetto skipped
-eight perf samples and reported no data loss. Stack unwind and
-noncontiguous allocation warnings recurred. The probe disarmed and
-Niri returned at 4K 120 Hz without a flip timeout.
-
-All 125 drained entries matched the three images from nine held reads.
-All nine held starts matched their finishes across both framebuffers.
-The first 124 entries were also read live, each on a distinct calibrated
-raster from 11428 through 11551. Every live checksum matched the dump.
-The read sequence minus the entry index stayed at 11428. Each read
-preceded that sequence's active line by at least 191,896 ns after clock
-error. The final entry had only a drain observation.
-
-| Submission | First changed entry | Reported sequence | Image sequence | Read before active line of |
-| ---: | ---: | ---: | ---: | ---: |
-| 72 | 8 | 11434 | 11435 | 11436 |
-| 73 | 15 | 11441 | 11442 | 11443 |
-| 74 | 23 | 11449 | 11450 | 11451 |
-| 75 | 33 | 11459 | 11460 | 11461 |
-| 76 | 43 | 11469 | 11470 | 11471 |
-| 77 | 55 | 11481 | 11482 | 11483 |
-| 78 | 68 | 11494 | 11495 | 11496 |
-
-Seven primary arms produced the expected seven marker changes.
-After clock error, each arm followed the reported active line by
-803,362–5,142,419 ns. The changed checksum was readable 202,820–231,325 ns
-before the second following active line. Both intervals advanced by
-8,333,312 or 8,333,344 GPU ns. Only the intervening refresh fits.
-All seven confirmed layer starts agreed with that refresh. All seven
-DRM timestamps preceded commit, so the client received receipt time as
-its presentation timestamp, 3.010–7.192 ms before estimated active scanout.
-This run does not cover timestamps that pass the compositor's checks.
-
-##### Mixed marker cadence
-
-On December 26 2026 at 01:06 UTC the same fixed 4K 120 Hz RTX 4090
-configuration ran the 49-transition burst without the added offscreen
-load. Clocks remained automatic, sampled at P8, 270 MHz and 18% use.
-Niri, Noctalia, Chrome and Codex remained open. Perfetto skipped eleven
-perf samples and reported no data loss. The noncontiguous allocation
-warning recurred. Niri returned at 4K 120 Hz without a flip timeout.
-
-The 122 entries formed 50 runs matching the initial image and all 49
-logged changes. Nine held reads agreed across both buffers. All 121 live
-entries matched the dump, one per calibrated tick from 64544 to 64664
-with at least 231,896 ns of margin. Every interval measured 8,333,312
-or 8,333,344 GPU ns. Thirty transitions bounded the image sequence at
-64543 plus the entry index. These anchors enclosed the other nineteen.
-
-All 49 confirmed starts matched that alignment. The nineteen events
-that passed timestamp checks reported presentation 8.334–8.335 ms
-early. The thirty receipt timestamps led by 0.783–7.169 ms. Two render
-fences signaled after offer by 11,531 and 18,797 ns. Neither wait
-crossed a calibrated active line.
-
-At 01:09 UTC one independent GPU workload ran during the phase sweep
-on the same setup. Automatic clocks sampled P8 at 210 MHz and 16% use
-beforehand. Its median batch took 8,035 µs. All 121 entries matched
-the reference images. All 120 live reads matched on consecutive
-calibrated ticks with at least 183,936 ns of margin. The 34 bounded
-transitions placed entry zero at 137288. The fifteen remaining events
-passed timestamp checks but led the image by 8,331,593–8,332,496 ns.
-All 49 confirmed starts agreed with the checksum alignment. Twelve
-fences signaled 9,374–1,137,419 ns after offer. None crossed an active
-line. Perfetto skipped eight perf samples and reported no data loss.
-The allocation warning recurred and Niri returned without a timeout.
-
-At 01:10 UTC three independent Vulkan clients ran the same offscreen
-workload on the same setup. Automatic clocks sampled P8 at 210 MHz and
-14% use beforehand. Median batch durations ranged from 22.766 to
-22.927 ms. All 124 drained entries matched the references. All 123
-live reads matched on consecutive calibrated ticks with at least
-150,530 ns of margin. All 122 intervals measured 8,333,312 or
-8,333,344 GPU ns. The 29 bounded transitions placed entry zero at
-220220. The remaining twenty passed timestamp checks but led the
-image by 8,333,305–8,333,950 ns. All 49 confirmed layer starts matched
-the checksum alignment. Perfetto skipped ten perf samples and reported
-no data loss. The allocation warning recurred. The probe disarmed
-and Niri returned at 4K 120 Hz without a flip timeout.
-
-Ten fences were pending at offer. Submission 111 crossed the first
-active line of sequence 220278. The display received the offer
-1,762,075 ns before that line. The target was 7,307 ns after the line.
-The fence signaled 264,575 ns after it and the primary arm followed
-at 299,210 ns. Both sides of the wait cleared the 84,876 ns clock
-error. The changed checksum at index 59 was readable before sequence
-220280 with 179,574 ns of margin. That places the image at 220279,
-matching the notifier. The client received a timestamp 7,188,171 ns
-early. This covers a late fence **before** atomic submission. The
-display still waits for readiness before programming the plane.
-
-##### Raster position across idle
-
-The December 25 2026 candidate eleven raster-position fixture completed
-on the same fixed 4K 120 Hz RTX 4090 setup with the static shell.
-Automatic graphics clocks sampled 210–2805 MHz at 0–3% use.
-Perfetto skipped six perf samples and reported no data loss. All 894
-callback records matched DRM events. Niri returned without a timeout.
-
-Both frame, line and pixel queries on hardware head 3 returned
-`NV_ERR_NOT_SUPPORTED` (0x56), 9.438 seconds apart. The zero fields
-are invalid. The first query preceded a traced apply and acceptance
-without a plane arm. The second came 4.604 seconds after callback
-unregistration. No usable counter pair was produced. Revisit this
-control if the RM implementation or platform changes.
-
-All 784 compositor callbacks tracked. After re-registration DRM
-advanced by 622, matching the nominal GPU periods. This checks
-elapsed-time accounting only. The failed query supplied no independent
-retrace reference.
-
-##### RM vblank count across idle
-
-On December 25 2026 candidate eleven queried the RTX 4090 without
-the low-latency hint on hardware head 3. GSP firmware was 620.85.02.
-The fixed 4K 120 Hz static-shell setup was unchanged. Automatic clocks
-sampled 210–2805 MHz at 0–2% GPU use. Perfetto skipped seven perf
-samples and reported no data loss. All 867 callback records matched
-DRM events. Niri returned without a flip timeout.
-
-Both RM calls succeeded but returned the same value, `0xABCDABDD`,
-over 9.287091–9.287339 seconds of raw CPU time, about 1,114 nominal
-refresh periods. An apply and acceptance without a plane arm followed
-the first sample. Between samples 563 DRM callbacks advanced the count
-by 563 in total. The second read followed callback unregistration by
-4.604 seconds. After re-registration DRM advanced by 640, matching
-the nominal GPU periods. All 767 compositor callbacks tracked.
-
-Reject the unhinted count as a continuity source on this configuration.
-Two equal endpoints do not locate a stall or establish a sentinel.
-The [GSP client path](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/disp_common_kern_ctrl_minimal.c#L429-L439)
-reads shared memory without the hint.
-
-##### Low-latency RM count across idle
-
-On December 25 2026 candidate eleven repeated the stationary marker
-test with only the low-latency hint changed on the same RTX 4090,
-hardware head 3, fixed 4K 120 Hz. Automatic clocks sampled 210–2805 MHz
-at 0–3% GPU use. Perfetto skipped eleven perf samples and reported no
-data loss. All 848 callbacks matched DRM events. Niri returned without
-a flip timeout.
-
-Both reads succeeded. The count advanced from 232845 to 233948
-(1,103) over 9.197875–9.197911 seconds of raw CPU time, about 1,103.75
-nominal periods. An apply and acceptance without a plane arm followed
-the first read. Between reads 552 DRM callbacks advanced the sequence
-by 552 in total. The second read came 4.606 seconds after callback
-unregistration. All 753 compositor callbacks tracked. On registration
-DRM advanced by 651, matching the nominal GPU periods.
-
-The delta exceeds the query's 300-callback budget. The
-[RM interrupt path](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/kern_disp.c#L1755-L1764)
-increments this software counter. In the final 4.5 seconds before the
-second read the modeset worker woke 542 times in interrupt context.
-Of 541 successive scheduling intervals, 538 fell between 8.0 and
-8.7 ms. The same window in the raster test without an RM counter query
-had 618 such wakeups and 496 of 617 intervals in that range.
-
-DRM callback shutoff therefore left periodic CPU work in both runs.
-The trace identifies neither the interrupt source nor budget expiry.
-Trace the per-head RM increments, expiry and raster semaphore wakeups
-together before changing the wake policy. Keep retrace continuity
-unknown until an independent reference confirms the count across
-idle with those wakeups suppressed.
-
-##### Display low-power statistics across idle
-
-On December 25 2026 candidate eleven queried the frame and LOADV
-counters together on RTX 4090 hardware head 3 with the same fixed
-4K 120 Hz stationary marker and static shell. Automatic graphics
-clocks sampled 210–2805 MHz at 0–1% use. Perfetto skipped seven perf
-samples and reported no data loss. All 893 callbacks paired with DRM
-events and all 793 compositor callbacks tracked. Niri returned without
-a flip timeout.
-
-Both calls returned `NV_ERR_NOT_SUPPORTED` (0x56) with a zero success
-mask, 9.007 seconds apart. The second followed DRM callback shutoff
-by 4.091 seconds. Neither field supplies a valid count. Revisit this
-query if the driver or display configuration changes.
-
-In the last four seconds before the second call the modeset worker
-woke 482 times in interrupt context. Of 481 successive scheduling
-intervals, 479 fell between 8.0 and 8.7 ms. This reproduces the
-periodic work without querying either RM vblank count. Identify the
-interrupt source before attributing a power cost to the counter.
-
-##### Stationary display without queries
-
-On December 25 2026 candidate eleven held one dark marker for ten
-seconds on the same RTX 4090 render and scanout device, HDMI-A-2 at
-3840×2160 fixed 120 Hz, with the static shell and desktop apps open.
-Automatic graphics clocks sampled 210–2805 MHz at 0–2% use.
-Perfetto skipped eight perf samples and reported no data loss. All
-866 callbacks paired with DRM events. All 763 compositor callbacks
-tracked. Niri returned without a flip timeout.
-
-The presentation and frame count stayed fixed. The fixture made no
-checksum or RM counter request. No display trace event followed DRM
-callback unregistration during the remaining 5.328 seconds of the
-hold. In the last 4.5 seconds the modeset worker woke 541 times in
-interrupt context. Of 540 intervals between wakeups, 538 were
-8.0–8.7 ms. The probes are unnecessary for the observed cadence.
-This traced control still includes GPU monitoring and system tracing.
-
-Repeat `stationaryDisplayWithoutQueries` on the traced physical seat
-with the [candidate twelve driver](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/b03ea80/nucleus#candidate-twelve-idle-work)
-and probe selector zero. Use the stationary log's monotonic bounds,
-check phase 14 and reject intervening applies. Run the
-[worker analysis](../../tools/notifier-work.sql) after the
-[notifier inspector](../../tools/notifier-inspector.sql). Filter
-`nucleus_worker_dispatch` by the corresponding trace interval.
-Compare each dispatch source with the same worker's runnable transitions
-and the head's phase 23–25 records. Check unmatched queue attempts,
-cancellations, trace loss and unclassified work before attributing
-wakeups. Compare a separate probe 5 run only after the passive baseline.
-Neither a callback count nor the last subscriber leaving proves expiry
-inside the core RM module.
-
-##### Candidate twelve idle callback attribution
-
-On December 25 2026 both loaded build IDs matched candidate twelve
-on Linux 7.3.0-15-generic with vblank enabled and the probe disarmed.
-The RTX 4090 rendered and scanned out the static shell on HDMI-A-1
-at fixed 3840×2160 120 Hz. Niri, Noctalia, kitty, 1Password and
-Xwayland stayed open. During the ten-second stationary hold the GPU
-remained at automatic P8, 210 MHz graphics and 405 MHz memory, with
-0% sampled GPU utilization. No presentation changed. Perfetto skipped
-eight perf samples and reported no data loss. All 77 comparable
-successor reads matched. The stack unwind and noncontiguous allocation
-warnings recurred. Niri returned without a flip timeout.
-
-Removing the last raster client cleared the configured semaphore bit.
-For the remaining 5.103 seconds of the hold there were no traced applies,
-raster dispatches or DRM callbacks. All 612 ordinary vblank dispatches
-paired with interrupt-context queue attempts on GPU 256, API head 0,
-hardware head 3. Each reported one list-zero callback, no list-one
-or raster clients and an active RM callback handle. In the last 4.5
-seconds, 539 of 540 worker wakeups fell between queue and dispatch of
-ordinary vblank work. The remaining wakeup paired with a cancelled
-timer. All timer cookies paired across the trace.
-
-Only [vblank semaphore control](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-vblank-sem-control.c#L71-L145)
-registers on ordinary list zero. It shares one callback across clients,
-checks for GPU-written requests and refreshes the shared count even
-without new requests. A list length of one cannot identify or count
-the owners. Trace each control's lifetime, owner and request activity
-before changing idle behavior. Preserve pending semaphore waits and
-count visibility. Qualify retrace continuity separately with no such
-client because a live subscriber can sustain RM interrupt processing.
-
-The separate probe 5 run on the same setup disarmed and returned to
-Niri without a timeout. Perfetto skipped five perf samples and reported
-no data loss. All 74 comparable successor reads matched. Between reads
-automatic clocks sampled 210–2535 MHz graphics and 405–10501 MHz memory
-at 0% sampled GPU use. Both RM reads succeeded on hardware head 3.
-The count advanced from 20640 to 21758 over 9.323379–9.323408 seconds
-of raw CPU time. One apply and acceptance without a plane arm followed
-the first sample.
-
-The delta of 1,118 matched exactly 1,118 ordinary vblank queue events
-from interrupt context between samples. The worker dispatched 1,120
-because two items queued before the first read ran just after it. All
-2,576 timer cookies paired across the trace. The second sample followed
-DRM callback unregistration by 4.600 seconds. Of the 552 ordinary
-dispatches in that gap, 551 queued inside it. The same list-zero client
-path remained active throughout. This agreement tests the count with
-ongoing interrupt service. It cannot qualify continuity in its absence.
-
-##### Semaphore control ownership
-
-With [candidate thirteen](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/fc2f1dd/nucleus#candidate-thirteen-semaphore-activity)
-repeat the stationary control unarmed. In the worker analysis inspect
-`nucleus_sem_activity` within the hold and after phase 14 shutoff.
-Match each refresh, wait and normal release to an ordinary dispatch on
-the same thread, GPU and head. Require one observation per live control
-per active callback. Investigate missing, repeated and unmatched rows.
-Earlier drivers emit no phase 26 and cannot qualify ownership.
-
-Report the opener PID, client type and control serial. Check the process
-lifetime before assigning a name. Registration can predate the trace.
-Distinguish count refreshes from new requests, interval waits, normal
-releases and acceleration during explicit calls or teardown. A quiet
-request stream cannot establish that a client ignores the shared count.
-
-##### Candidate thirteen control activity
-
-On December 25 2026 both loaded build IDs matched candidate thirteen
-on Linux 7.3.0-15-generic with vblank enabled and the selector zero.
-The RTX 4090 rendered and scanned out HDMI-A-2 at fixed 3840×2160
-120 Hz. Five user controls predated both traces. Their opener PIDs
-matched Niri, Noctalia, Xwayland, kitty and 1Password running before
-and after the fixture. NucleusCompositor registered another control on
-its render thread in both runs. NucleusShell registered one in the
-resize run. These identify openers, not exclusive descriptor users.
-
-The stationary marker held for ten seconds with no presentation change.
-Automatic clocks stayed in P8 at 210–225 MHz graphics and 405 MHz memory
-with 0–1% sampled GPU use. Each of 1,200 ordinary callbacks refreshed
-six counts. After DRM unregistered, 622 ordinary callbacks refreshed
-3,732 counts with no raster dispatch or apply. Of 584 modeset worker
-wakeups in the final 4.5 seconds, 540 overlapped ordinary vblank work
-and 44 overlapped nonstall work. Multiple controls shared each callback.
-
-Resize and turnover passed with automatic clocks at 210–2805 MHz
-graphics and 405–10501 MHz memory, 0–24% sampled GPU use. All 64,116
-count refreshes paired to 9,180 mapped callbacks. One additional
-dispatch at teardown reported an unmapped head and no control activity.
-The [source observation precedes the active-head check](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/fc2f1dd/src/nvidia-modeset/src/nvkms-modeset.c#L2040-L2044).
-Neither run had missing or duplicate activity on mapped callbacks
-within each control's observed lifetime. Neither recorded an interval
-wait, normal release or explicit acceleration. Teardown accelerated
-entries during removal. This leaves client reads and unobserved
-workloads open.
-
-Perfetto skipped five and thirteen perf samples respectively and
-reported no data loss. All 79 and 325 comparable successor reads
-matched. The boot logged one HDMI training warning. The stack unwind
-warning recurred on the first switch and the noncontiguous allocation
-warning on both. Niri returned at the original mode without a flip
-timeout both times.
-
-##### Console interrupt baseline
-
-On December 25 2026 candidate thirteen drove the Dell S2725QC from
-the RTX 4090 kernel framebuffer over HDMI FRL, CRTC 200, API head 0,
-hardware head 3. Linux 7.3.0-15-generic booted to multi-user mode
-without GDM. The [console control](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/357ab1d/nucleus#console-only-idle-control)
-kept the existing 3840×2160 mode, 594 MHz pixel clock and 4400×2250
-totals (nominal 60 Hz). NVKMS reported Gaming. The capture did not
-establish actual VRR behavior. Clock policy remained automatic, with
-no renderer, clock sampling or RM count query in the fixture.
-
-| Window | Duration | RTX 4090 MSI interrupts | DRM callbacks |
-| --- | ---: | ---: | ---: |
-| Before notification | 5.000 s | 0 | 0 |
-| Callback service | 2.000 s | 122 | 122 |
-| After shutoff | 10.000 s | 0 | 0 |
-
-The first sequence request enabled raster notifications. At shutoff
-all three callback lists were empty and both configuration bits clear.
-The quiet window started 1.967 seconds later. Neither idle window
-contained a display event on this GPU. The second request restored
-callback delivery on the same head. Scanout can continue without
-periodic host interrupts on this configuration. This says nothing
-about board power or continuity of an autonomous counter.
-
-The two event stamps were 17.018054007 seconds apart, about 1,021.08
-nominal periods. Delivered sequences advanced from 2,242 to 3,268
-(1,026). The second relative +1 request targeted 2,549, consistent
-with 306 increments before the request and 720 more by delivery.
-The active window alone had 122 callbacks in 2.000158 seconds.
-Keep that discrepancy separate from the idle gap. Capture individual
-raster timer deltas, DRM timing constants, count changes and actual
-VRR state before attributing the difference to a specific mechanism.
-Use an independent retrace reference to qualify any count.
-
-##### Silent raster writes and resume accounting
-
-On December 25 2026 [candidate fourteen](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/9bee33d/nucleus#candidate-fourteen-silent-raster-qualification)
-repeated the isolated console setup above in two passes on the same
-framebuffer, with automatic clocks and no desktop or renderer. A 120 Hz
-request selected 3840×2160 at 119.8798 Hz (1186.81 MHz, 4400×2250).
-All 1,292 raster samples reported device VRR enabled and head VRR
-inactive. The desktop subsequently used a different 1188 MHz mode.
-
-| Pass | GPU MSI before (5 s) | Active (2 s) | Quiet (6 s) | Tail (4 s) | GPU periods across callback gap | DRM increment on resume |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Normal shutoff | 0 | 238 | 0 | 0 | 1,400 | 1,402 |
-| Continuous WRITE | 0 | 239 | 0 | 1 | 1,410 | 1,411 |
-
-The first WRITE sample matched the last active raster timestamp.
-The timed read advanced 9.209223328 s (1,104 periods) over 9.210476301 s
-of raw host time. Both reads were stable. The tail included the timed
-read and disable. The single MSI there has no established cause.
-This demonstrates timestamp progress with a quiet interior window.
-It leaves continuous per-frame updates, board power and an independent
-retrace count unverified.
-
-The 636 and 628 consecutive active GPU intervals before shutoff measured
-8,341,664 or 8,341,696 ns. Across the gap GPU timestamps advanced
-11.678362912 and 11.761779808 s. Dividing by the observed active period
-gives the estimates above. The monotonic minus raw host clock offset
-grew by 16.929 and 6.827 ms. The offered monotonic deltas spanned
-1,401.979 and 1,410.767 DRM periods. For every callback the stored time
-matched the offered time and the count increment matched the rounded
-monotonic delta divided by 8,341,689 ns. This explains the discrepancy
-without attributing it to WRITE. Keep the event timestamp monotonic
-and qualify sequence continuity separately against a hardware reference.
-
-##### Fixed-mode raster comparison
-
-On December 25 2026 [candidate fifteen](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/c4265ab/nucleus#candidate-fifteen-fixed-mode-comparison)
-repeated the isolated 119.8798 Hz RTX 4090 console setup above with
-automatic clocks and inactive head VRR. In the active control, GPU MSI
-interrupts, callback intervals, GPU period estimates and DRM increments
-all numbered 1,439 over 12.003688736 s of GPU time. The control checks
-active delivery only.
-
-All six sequence events carried the timestamp offered by the driver
-and stored by DRM for that sequence. Both idle restart requests returned
-on the first callback after registration, in 7.203 and 2.668 ms.
-Two initial requests returned before the reported first active line,
-by 47 and 155 µs. Treat the timestamp as a scanout reference. Event
-receipt alone cannot prove that the first visible line has passed.
-
-| Idle pass | GPU periods between accepted callbacks | DRM increment | Monotonic minus raw offset change | GPU MSI in 6 s quiet window |
-| --- | ---: | ---: | ---: | ---: |
-| Normal shutoff | 1,395 | 1,388 | −54.628 ms | 0 |
-| Continuous WRITE | 1,401 | 1,399 | −19.052 ms | 0 |
-
-The driver estimates matched rational replay from the endpoint GPU
-timestamps and mode totals. The monotonic deltas spanned 1,388.401
-and 1,398.666 DRM periods. The opposite sign of the count difference
-from candidate fourteen follows the change in host clock offset.
-Neither estimate independently counts retraces in silence.
-
-During WRITE setup, DRM declined the last callback before unsubscribe
-and left the count and stored timestamp unchanged. Include its one
-period and the following 1,400 periods to compare the same endpoints.
-The WRITE slot advanced 9.225906720 s. Its tail window contained one
-GPU interrupt. The original analyzer stopped before either energy pass.
-The corrected replay checks both boundaries and preserves the declined
-callback. Measure energy separately before adopting continuous WRITE
-as an idle policy.
-
-##### One-shot refresh after idle
-
-On December 25 2026 candidate sixteen ran the
-[resize and turnover fixture](render-benchmarking.md#resize-and-turnover)
-on candidate fifteen's paired driver. The RTX 4090 rendered and drove
-the Dell S2725QC over HDMI at fixed 3840×2160 120 Hz. Clocks remained
-automatic. Niri, Chrome and Codex stayed open. The first launch selected
-the wrong render node after device numbering changed and exited before
-rendering. Resolve the render node by the scanout GPU's PCI address.
-
-In the first complete run nine of sixteen replies preceded their
-first-active-line timestamp by 206–281 µs. Rejecting every early reply
-discarded those samples. The mode has 90 blank lines at 4400 pixels per
-line and 1188 MHz, or 333,333 ns of blanking. Retain estimates within
-that bound and use them only for starts at or after their timestamp.
-
-The repeat completed all eight transitions. All sixteen relative requests
-returned within the timing bounds, nine before the reported active line.
-Fourteen requests had a display commit start and finish between queue
-return and reply processing. The [frame inspector](render-benchmarking.md#frame-inspector)
-attributed 87 of 331 targets to six distinct sequence estimates. All 87
-targets were whole mode periods from their anchor. At selection the
-anchors were 1.364–996.789 ms old. No target relied on a future or expired
-estimate. This checks use of the reference, not physical latch accuracy.
-
-All sixteen sequence timestamps matched high-precision DRM vblank records
-to the nanosecond. All 331 flip events matched by raw sequence and time
-at microsecond precision. This confirms a common source. It cannot tell
-which image the hardware latched.
-
-Of 331 frame flips, 146 reported a time earlier than recorded acceptance
-by 1.570 µs to 7.811 ms. For 139 of those, the matched kernel trace event
-and reported time both preceded the start of the display commit slice.
-The minimum timestamp lead in that subset was 251.842 µs. Measuring
-acceptance after the ioctl cannot alone explain those completions.
-Preserve them as receipts. Resolve
-the event's relationship to the latched image before claiming any change
-in presentation latency. Both complete traces skipped 13 perf samples
-each and reported no data loss. The known noncontiguous allocation
-warning recurred and the failed launch logged a stack unwind warning in
-Niri. The desktop returned at 4K 120 Hz without a flip timeout.
-
-The [slot comparison](../../tools/notifier-start.sql) isolated 330 primary
-arms in the repeat. All 145 classified before commit and all 185 classified
-as events first showed a fresh `BEGUN` after receipt, on the successor
-raster sample. In 181 cases the opposite slot was already armed. All 329
-available later `FINISHED` timers matched. One comparison was unavailable.
-In GPU time the new timer followed the reported raster trigger by
-8,311,968 ns and preceded its successor by 21,344–21,376 ns. The estimated
-active line followed that sample by 151–260,071 ns. These intervals
-describe this mode and workload. Do not add a period to flip timestamps
-or infer first visible light from a notifier.
+Use `heldMarkersMatchDisplayChecksums` for held references.
+Match each logged marker to one submission in `nucleus_held_marker`.
+The checksum query updates the head. Reject intervening presentations.
+Use `armedDisplayObservation` alone with probe 1 for consecutive entries.
+Load the [live checksum comparison](../../tools/notifier-crc.sql) after
+the layer audit. Require a complete dump and contiguous live prefix
+with zero errors. Preserve unknown images and batching. A zero word
+can stall reads. Neither an empty entry nor callback absence dates a frame.
+
+Check the baseline and all 49 ordered changes against the held references.
+For an independent untimed anchor require positive arm margin after
+the reported active line and positive read margin before the second
+following active line after clock error. Require two consecutive
+fixed-mode periods, unique primary arms and unchanged binding. Bound
+other transitions by consistent anchors on both sides. Compare layer
+timers only after alignment. Never shift timestamps by a fixed period
+or infer panel response from checksums.
+
+The first seven isolated transitions and 147 changes across three
+mixed-load runs matched primary starts. Those 147 included 54 events
+that passed timestamp checks and a render fence that crossed the
+targeted active line before submission. A separate image event run
+matched all 49 changes to both layer timers and finishes.
 
 ##### Independent image events
 
-On December 26 2026 at 02:01, 02:03 and 02:04 UTC the
-[candidate nineteen pair](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/4e3cf06)
-passed resize and turnover, stationary display and armed marker checks.
-The RTX 4090 rendered and drove the Dell S2725QC over HDMI at fixed
-3840×2160 120 Hz. Automatic clocks sampled P8 at 210 MHz with 16%, 15%
-and 15% use before the runs. Niri, Noctalia, Codex and JetBrains Toolbox
-were open. All four CRTCs advertised image ABI 1 with requests off.
-Perfetto skipped 11, 10 and 14 perf samples respectively and reported
-no data loss. The noncontiguous allocation warning recurred in all
-three runs and the display probe stack unwind warning in the first.
-Niri resumed at 4K 120 Hz each time without a flip timeout.
+Separate atomic completion, ordered feedback and storage release.
+Use the hardware [evidence checks](../desktop/compositor/compositor-hardware-qualification.md#hardware-presentation-evidence)
+and compare untraced binding totals. Record every outstanding or expired
+request. A stationary image must produce feedback without a successor.
 
-**Turnover.** Each of 332 accepted frames had one ordinary completion,
-one desktop flip and one image record. The [image audit](../../tools/notifier-evidence.sql)
-matched both GPU timers on all 332. Later FINISHED samples corroborated
-331 starts. The final start lacked corroboration at detach. In 222 cases
-the next primary arm preceded delivery. All 328 projections arrived
-181–283 µs before estimated first active scan, outside the conditional
-clock error of 11–124 µs. The 228 timestamps that passed ordinary flip
-validation still preceded the projection by 8.332–8.341 ms. The projection
-agreed with the successor DRM timestamp within 9 ns. Both use the same
-clock fit, so this checks transport and conversion only.
-
-Submissions 154, 155, 242 and 243 returned status 6 with valid start
-and raster timers. Two calibration reads spanned 153,879 and 131,949 ns,
-exceeding the 100,000 ns limit. Both invalidated the fit. Each next
-sample established a baseline and the following sample restored tracking.
-The [clock aperture replay](#clock-aperture-replay) rechecks these two
-reads against the interval RM selected.
-
-**Stationary image.** All 76 records matched the slot observations.
-Submission 70 returned its projection 654,563 ns after completion.
-The next primary arm followed the marker arm by 10.510 s. Delivery
-requires neither a successor submission nor FINISHED confirmation.
-
-**Marker sequence.** The three offscreen workloads had median batch
-durations of 26,526, 24,291 and 24,599 µs. All nine held reads agreed.
-The 125-entry dump matched the initial marker and 49 logged changes.
-All 124 live entries agreed with the dump on consecutive calibrated
-ticks with at least 111,060 ns of margin. Thirty-two anchors placed
-entry zero at sequence 71456 and enclosed the remaining 17 transitions.
-The [checksum comparison](../../tools/notifier-crc.sql) matched all 49
-private raster timers to the independently aligned ticks. All 49 starts
-matched slot finishes, including submission 91 with no separate callback
-finish. Eight fences were pending at offer. Outside the burst, submission
-135 detached after 4.019 ms without a recorded start or image event.
-Keep this missing result distinct from a delivered timeout.
-
-Event arrival alone cannot establish visibility. Keep projections out
-of client acknowledgements until the visibility and uncertainty rules
-are qualified. The checksum identifies a scanout interval, without
-measuring panel light output.
-
-At 02:13 UTC the stationary fixture passed with tracing off on the same
-candidate nineteen setup. Automatic clocks sampled P8 at 210 MHz and
-13% use. The binding reported 74 requests, 73 projections, no rejection
-or expiry and one outstanding identity at retirement. Niri returned at
-4K 120 Hz without a flip timeout. The allocation warning recurred.
-This demonstrates independent delivery without tracing. The aggregate
-does not identify the pending frame or establish kernel cleanup.
-
-##### Clock aperture replay
-
-The [620.85.02 CPU correlation implementation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/subdevice/subdevice_ctrl_timer_kernel.c#L375-L443)
-selects the shortest of three consecutive GPU read intervals. It
-returns that GPU time and the rounded-down CPU midpoint. Verify the
-local CPU path and raw clock source on each base change. For outer
-duration D with midpoint distances L from entry and R to return, bound
-the selected width by the minimum of floor(D/3), 2L+1 and 2R. The
-radius is half the bound rounded up. Preserve the full outer bracket
-in the trace.
-
-On the [candidate nineteen turnover capture](#independent-image-events)
-the two rejected calls bounded the selected widths at 8,126 and
-39,292 ns. The [candidate twenty clock tests](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/ba3823a/nucleus/clock-test.c)
-replayed the two preceding pairs and both affected image triggers for
-each rejection. All four projections tracked. A separate replay seeded
-the first visible anchor and applied phase 13 updates in order to the
-6,064 slot-one raster callbacks from the first recorded refresh onward.
-Every projection tracked with a maximum estimated error of 49,800 ns.
-This holds the recorded refresh schedule fixed. On hardware a successful
-fit can change the next calibration time.
-
-##### Clock aperture after idle
-
-On December 26 2026 at 02:16 UTC candidate twenty passed resize and
-turnover after idle. The RTX 4090 rendered and drove the Dell S2725QC
-over HDMI at fixed 3840×2160 120 Hz. Probes were off. Automatic clocks
-sampled P8 at 210 MHz and 17% use before the run. Niri, Noctalia,
-JetBrains Toolbox and Codex were open. Perfetto skipped eleven perf
-samples and reported no data loss. The stack unwind and noncontiguous
-allocation warnings recurred. Niri resumed at 4K 120 Hz without a flip
-timeout.
-
-All nine calibration calls produced fits. Three outer calls took
-284,181, 250,170 and 261,151 ns. Their selected intervals were bounded
-by 58,494, 39,772 and 53,898 ns respectively. All 6,992 paired raster
-callbacks tracked. Peak estimated clock error was 102,246 ns. The
-[delivery inspector](../../tools/notifier-delivery.sql) reconstructed
-all 5,787 comparable error estimates exactly. The first 1,205 used a
-baseline from before capture. Eight forecasts fell inside the following
-call's outer bracket. One exceeded its end by 613 ns with an estimated
-forecast error of 86,499 ns. These comparisons check the conversion
-model and its implementation. They do not measure absolute timing.
-
-All 330 frame submissions matched one completion and one projection
-with matching GPU timers. The last lacked a later finish at detach.
-None expired or remained outstanding. All projections arrived 169–281 µs
-before estimated active scan, outside their clock uncertainty. The
-successor DRM timestamp differed by at most 26 ns. Match the first
-composed frame of each logged transition by commit time. All eight
-matched, with projections 8.337–8.352 ms later than desktop feedback.
-Seven followed primary gaps over eight seconds. One followed a 6.827 s
-gap because another arm intervened. This run recorded projections
-without using them for visibility acknowledgements.
-
-##### Ordered visibility feedback
-
-On December 26 2026 at 02:34 UTC the first compositor integration on
-candidate twenty passed resize and turnover after idle. The RTX 4090
-rendered and drove the Dell S2725QC over HDMI at fixed 3840×2160 120 Hz
-with automatic clocks and probes off. Before queuing, the GPU sampled
-P8 at 210 MHz and 22% use. Niri, Noctalia, Kitty, JetBrains Toolbox and
-Codex were open. Perfetto skipped 13 perf samples without reported data
-loss. The noncontiguous allocation warning recurred. Niri returned at
-4K 120 Hz without a flip timeout.
-
-All 330 accepted frames completed once. The [feedback audit](../../tools/notifier-evidence.sql)
-found 329 projected timestamps and one approximate receipt. Dispatch
-of every projected result followed its estimated uncertainty window.
-The initial modeset used receipt time and dispatched 1.403 ms before
-projected first active scan. Its own image event arrived 236 µs before
-that estimate with matching layer evidence and later confirmation.
-Apply the same readiness, identity and uncertainty checks to this first
-composed image as to subsequent frames. Never carry a previous mode's
-observation across the change.
-
-At 02:37 UTC the repeat passed on the same hardware, mode and policy.
-Chrome was also open. The GPU sampled P8 at 210 MHz and 16% use before
-queuing. Perfetto skipped eleven perf samples without reported data
-loss. The allocation warning recurred and Niri returned without a flip
-timeout. All 22 logged client feedback timestamps matched composed
-control events across eight transitions.
-
-All 329 accepted images had one completion, one matching GPU timer pair
-and one ordered feedback timestamp equal to the projection. None fell
-back, expired or remained outstanding. In 71 cases the next arm preceded
-the observation. The first image dispatched 91 µs after projected first
-active scan. Across the run the minimum margin after the estimated
-uncertainty interval was 20.792 µs. The median correction from raw KMS
-time was 8.334 ms. This changes reported timing without establishing
-physical latency or a retrace count.
-
-Dispatch trailed projected scan by 97 µs median and 128 µs p95. Six
-dispatches took over 1 ms. The last took 12.793 ms even though its
-observation arrived 235 µs before projected scan. Join the final
-`desktop.flip` in `nucleus_spans` to `thread_state` by thread and
-overlapping time. Its thread spent 16.724 ms in uninterruptible sleep
-inside a 17.067 ms `runtime.completion_drain`. The trace lacks the
-blocking function. Investigate that wait separately. The last frame
-lacked a subsequent finish at detach. The other 328 had driver
-confirmation, including one without a matching callback sample.
-
-##### Feedback handoff and input removal
-
-The long final handoff occurred inside libinput dispatch. On December
-26 2026 at 02:47, 02:50 and 02:51 UTC the same compositor passed
-resize and turnover after idle on candidate twenty. The RTX 4090
-rendered and drove the Dell S2725QC at fixed 3840×2160 120 Hz over HDMI.
-Probes were off. Automatic clocks sampled P8 at 210 MHz and 16% use
-before each run. Niri, Noctalia, Kitty, Codex and JetBrains Toolbox
-were open. The noncontiguous allocation warning recurred. Niri resumed
-at 4K 120 Hz without a flip timeout each time.
-
-The middle recording omitted only the `linux.perf` data source. It
-contained no CPU samples. The other recordings skipped 15 and 12 perf
-samples. None reported data loss. All 982 submissions had one offer
-and one matching projected dispatch after the uncertainty interval.
-Times below run from projected first active scan to desktop dispatch.
-The [frame inspector](render-benchmarking.md#frame-inspector) splits
-them at the display thread's offer.
-
-| CPU sampling | Frames | Median | p95 | Peak | Display over 1 ms | Handoff over 1 ms |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| On | 327 | 114 µs | 972 µs | 11.286 ms | 14 | 1 |
-| Off | 327 | 183 µs | 257 µs | 0.343 ms | 0 | 0 |
-| On | 328 | 80 µs | 145 µs | 10.035 ms | 0 | 1 |
-
-Both long handoffs were the last submission. The display offered them
-65 and 63 µs after projected scan. The desktop took another 11.221 and
-9.972 ms to dispatch. Its enclosing `runtime.input_read` took 18.959
-and 11.938 ms, with 18.733 and 11.676 ms in uninterruptible sleep.
-Every `runtime.render_answers` across the three runs finished within
-152 µs. Compare thread states overlapping the input read. In both
-cases a session test worker entered uninterruptible sleep just before
-the read and both sleeps ended within 2 µs of each other.
-[TestSession.stop](../../integration-tests/session/Sources/SessionTestSupport/TestSession.swift)
-destroys the uinput devices before stopping the session. This implicates
-device removal. The exact kernel wait remains unidentified. Exercise
-removal during ongoing presentation before changing input ownership.
-
-Six of the 14 slow display offers already had image receipt over 1 ms
-late. Five others spent 1.45–1.54 ms inside `display.image`. In those
-five, a display-thread perf sample fell 2–3 µs into a long gap between
-markers at different points in the handler. Neither later run reproduced
-the spikes. Sampling alone does not explain them. Check for recurrence
-before assigning the gaps to the driver or changing scheduling.
+- Of 329 primary submissions, 328 observed starts agreed with raw
+  slot words, successor raster and callback finish. The driver observed
+  327 finishes. Detach left one missing start and one unconfirmed start.
+  One CPU observation arrived 1.968 ms after projected active scan.
+- With ordered feedback all 329 composed submissions in a later run
+  matched the projections. None dispatched before the uncertainty
+  interval ended. The next arm preceded the observation 71 times.
+- All 201 uncovered direct submissions matched projected first active
+  scan and later finishes. Nine held references agreed. Across 350
+  accepted frames including composition, feedback remained ordered.
+  The final composed frame used approximate receipt at detach.
 
 ##### Input removal during presentation
 
-On December 26 2026 the RTX 4090 rendered and drove the Dell S2725QC
-over HDMI at fixed 3840×2160 120 Hz with candidate twenty and probes
-off. Automatic clocks sampled P8 at 210 MHz and 16–21% use before the
-runs. Niri, Noctalia, Kitty, JetBrains Toolbox and Codex stayed open.
-The noncontiguous allocation warning recurred. Niri resumed at 4K 120 Hz
-without a flip timeout. Perfetto skipped 11, 10, 13 and 11 perf samples
-respectively without reported data loss.
-
-Run [inputRemovalDuringPresentation](../../integration-tests/session/Tests/SessionIntegrationTests/WindowTurnoverTests.swift)
-on the physical seat. A client updates an eight-row strip and waits for
-feedback before its next commit. A worker destroys the test keyboard
-after 60 frames and the test pointer after another 120. Join the logged
-presentation immediately preceding each removal to `nucleus_frames` by
-output and reported timestamp. Check the adjacent 60 frames on each
-side. In these captures submissions 76–315 covered the 240 updates.
-Take consecutive differences of `flip_ns` in submission order and join
-`nucleus_feedback` on process, output, generation and submission.
-
-| UTC | Final input close | Longest of 239 intervals | Peak handoff during those intervals |
-| --- | --- | ---: | ---: |
-| 03:04 | Main actor | 16.667 ms | 10.727 ms |
-| 03:05 | Main actor with close timing | 16.667 ms | 11.987 ms |
-| 03:08 | Serial worker | 8.334 ms | 69 µs |
-| 03:09 | Serial worker | 8.334 ms | 75 µs |
-
-The first run delayed keyboard removal feedback on submission 138.
-The second delayed pointer removal feedback on submission 257. In
-each case the next image missed one refresh. Temporary monotonic
-timestamps around seat release and descriptor close on the second
-pointer removal measured 266 µs in `libseat_close_device` and 13.676 ms
-in `close`. The whole input read took 13.964 ms. The display offered
-feedback 64 µs after projected scan.
-
-With the [bounded close queue](../desktop/desktop-handoff-qualification.md#input-acquisition)
-the longest input reads were 285 and 224 µs. Neither capture showed
-an uninterruptible sleep over 1 ms on a compositor worker during the
-removals. Test workers and systemd close helpers did sleep. These runs
-establish uninterrupted delivery for the observed removals. A blocked
-worker is covered separately by the queue test. In all four captures
-316 projected dispatches followed their uncertainty intervals. The last
-submission at teardown used receipt time with one outstanding request.
-The separate VT round trip preserved keyboard focus and typing.
-
-##### Fixed refresh direct feedback
-
-On December 26 2026 at 03:17 UTC candidate twenty passed the
-[direct marker check](../../integration-tests/session/Tests/SessionIntegrationTests/SeatTests.swift)
-before changing feedback. The RTX 4090 rendered and drove the Dell
-S2725QC over HDMI at fixed 3840×2160 120 Hz. Automatic clocks sampled
-P8 at 210 MHz and 16% use. Probes were off. Niri, Noctalia, Kitty,
-JetBrains Toolbox and Codex were open. Perfetto skipped 15 perf samples
-without reported data loss.
-
-All 162 direct submissions had matching layer timers and later finishes.
-All 162 used approximate receipt time, a median 1.178 ms before projected
-first active scan. Dispatch preceded the projection by 0.490–1.916 ms.
-The raw KMS timestamp preceded it by 8.333–8.334 ms. Keep the two
-comparisons separate. Each of nine held submissions matched a confirmed
-primary observation. Each marker repeated its distinct checksum three
-times. The checksum identifies held content. Its read occurs after the
-transition and cannot establish the first visible scan line.
-
-The final composed frame at shutdown took 53.810 ms from projected scan
-to display offer and another 55 µs to dispatch. All 36 display-thread
-CPU samples in the last 55 ms before the offer included the blocking
-atomic disable under `retireDrmOutputs`. Separate this teardown cost
-from direct presentation.
-
-At 03:22 UTC the repeat used projected feedback for uncovered direct
-scanout on the same hardware, mode and clock policy. Perfetto skipped
-16 perf samples. Neither recording reported data loss. The noncontiguous
-allocation warning recurred on both runs. Niri returned at 4K 120 Hz
-without a flip timeout after each.
-
-All 350 accepted frames had one completion and one feedback result.
-Both presentation and dispatch times increased across promotion and
-the return to composition. The final composed submission, 351, used
-receipt time with one observation outstanding at detach.
-
-The [feedback audit](../../tools/notifier-evidence.sql) identified
-201 uncovered direct submissions, including the nine held markers at
-325–333. All 201 matched layer timers, finishes and projected first
-active timestamps. None used approximate time. The minimum interval
-from readiness to projected scan was 813 µs. Dispatch trailed projected
-scan by 94 µs median, 136 µs p95 and 145 µs maximum. The smallest
-margin after the estimated uncertainty interval was 59.672 µs.
-Every held marker matched its baseline checksum. These measurements
-qualify the fixed primary path on this mode. They establish neither
-optical latency nor a physical retrace count.
+A synchronous input descriptor close took 13.676 ms and delayed
+feedback by a refresh. With the [bounded close queue](../desktop/desktop-handoff-qualification.md#input-acquisition)
+two removals held maximum frame spacing to 8.334 ms. Longest input
+reads were 285 and 224 µs. The teardown frame still used receipt with
+one observation outstanding. Check keyboard and pointer removal during
+presentation and separate input, output disable and feedback dispatch
+when reopening a stall.
 
 ##### Fixed refresh cursor feedback
 
-On December 26 2026 at 03:28 and 03:30 UTC candidate twenty ran
-`isolatedCursorFeedback` in the traced physical seat lane. The RTX 4090
-rendered and drove the Dell S2725QC over HDMI at fixed 3840×2160 120 Hz.
-Automatic clocks sampled P8 at 210 MHz and 16% then 18% use. Probes
-were off. Niri, Noctalia, Kitty, Chrome, Codex and JetBrains Toolbox
-were open. Perfetto skipped five then eight perf samples without reported
-data loss. The noncontiguous allocation warning recurred. Niri returned
-at 4K 120 Hz without a flip timeout both times.
-
 NVKMS [allocates no cursor notifier](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/ba3823a834452b9975932c4fa28713d72ecf3e4c/src/nvidia-modeset/src/nvkms-cursor.c#L332).
 The [position update](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/ba3823a834452b9975932c4fa28713d72ecf3e4c/src/nvidia-modeset/src/nvkms-cursor3.c#L63-L106)
-writes the hotspot and update through a separate channel. A primary
-layer timer cannot identify when a move takes effect.
-
-Inspect `nucleus_cursor` in the [frame inspector](../../tools/frame-inspector.sql).
-Separate the initial placement, the 120 moves spaced about 4 ms apart
-and the six held positions after idle. Neither trace contained a primary
-flip between the first and last cursor updates.
-
-| Burst | Cursor commits | Distinct raw counts | Sequence requests during motion |
-| --- | ---: | ---: | ---: |
-| Before renewal | 120 | 59 | 0 |
-| Renew on expired phase | 54 | 52 | 1 |
-
-Demand had kept the burst alive past the one-second reference lifetime.
-Of 127 total acknowledgments, 122 raw times preceded submission and
-five followed receipt. All fell back to receipt. The repeat used receipt
-explicitly for all 61 acknowledgments (reason 8). Three burst commits
-shared the initial count while acquiring phase. Six later gaps exceeded
-15 ms, up to 16.667 ms. Check unchanged positions at direction reversals
-against input and continuous checksums before classifying missed moves.
-
-Both runs reproduced three distinct link checksums at x = 213, 229 and
-245 with y = 199, twice each. Held checksums establish position identity
-on this static scene. They cannot date a transition.
+uses a separate channel. Keep cursor acknowledgments out of phase
+and hardware latency. In `isolatedCursorFeedback`, renewing expired
+phase reduced a 120-move burst from 120 commits to 54. All six held
+checksums matched. This measures submission work only.
 
 ##### Continuous cursor checksums
 
-At 03:41 UTC on December 26 2026 candidate twenty ran
-`armedCursorTransitions` on the RTX 4090 rendering and driving the
-Dell S2725QC over HDMI at fixed 3840×2160 120 Hz. Automatic clocks
-sampled P8 at 210 MHz and 15% use. Niri, Noctalia, Kitty, Chrome, Codex
-and JetBrains Toolbox were open. Perfetto skipped six perf samples
-without reported data loss. The noncontiguous allocation warning
-recurred. Niri returned at 4K 120 Hz without a flip timeout.
+Arm probe 1 and filter the traced physical seat lane to
+`armedCursorTransitions` alone. The first checksum starts capture.
+Hold the primary static. After capture collect distinct position
+references and repeat the origin. Supply the logged triples as
+`cursor_references(x,y,crc)` to the [cursor comparison](../../tools/notifier-cursor.sql).
+Check entry zero. Assign changes only when complete forward and reverse
+matches agree. Count unmatched moves separately.
 
-Arm probe 1 and filter the traced physical seat lane to this test alone.
-The first held checksum starts the capture. The fixture isolates three
-moves, sweeps back and forth and waits for capture to finish before
-collecting references. Require one output and generation, a static
-primary throughout, complete cursor callbacks, distinct checksums and
-a repeated origin. Use the [live checksum comparison](#live-checksum-bounds)
-for dump integrity and tick coverage only. Its primary arm comparison
-cannot date a cursor. Supply the logged triples as a SQL view named
-`cursor_references` with columns `x`, `y`, `crc`. Run the
-[cursor comparison](../../tools/notifier-cursor.sql). Check change zero
-against the origin. Assign subsequent changes only where complete
-forward and reverse matches agree. Report unmatched moves separately.
-
-All 120 entries matched known positions. The 119 live entries agreed
-with the dump on consecutive calibrated ticks with at least 64,808 ns
-read margin. No primary flipped. All 55 changes matched uniquely among
-56 acknowledgments. After x = 199 held for three samples, the checksum
-changed directly to x = 207. Move 15 to x = 203 had no distinct sample.
-A transient change within the scan remains unresolved.
-
-That move entered the ioctl 4 µs after commit start. The vblank callback
-ran at +684 µs, the driver recorded apply after plane preparation at
-+878 µs and acceptance at +891 µs. Receipt followed at +897 µs.
-Four commits took 883–1,009 µs to receipt while the other 52 took at
-most 84 µs. The display thread remained scheduled on CPU 4 throughout
-each outlier. One delay fell primarily after ioctl exit. Trace interrupt
-handling, atomic check, plane preparation and the actual cursor channel
-update before assigning a cause. Checksum order alone cannot establish
-a cursor latch timestamp or optical time.
+The initial 120 entries matched 13 positions. Of 56 acknowledgments,
+55 matched distinct changes. Four calls took 883–1,009 µs. One omitted
+position coincided with a long interval before plane preparation ended.
+The [store comparison](#cursor-stores-and-primary-thresholds) later
+found omissions even with short calls. Reopen slow calls with interrupt,
+scheduling and driver evidence. Neither trace proves a cursor latch time.
 
 ##### Cursor stores and primary thresholds
 
-Candidate twenty-one adds separate experiments. Neither changes the
-production scheduling policy.
+Research Candidate 21 isolated cursor stores and hardware thresholds.
+Neither experiment changes production scheduling policy.
 
 1. Repeat the [continuous cursor check](#continuous-cursor-checksums)
    with probe 1. Inspect `nucleus_cursor_calls` from the
@@ -2548,7 +1020,7 @@ production scheduling policy.
    This tests GPU eligibility only. Exact refresh targeting, cancellation,
    clock conversion and mixed layers require separate qualification.
 
-On December 26 2026 at 03:58 UTC candidate twenty-one passed the
+On December 26 2026 at 03:58 UTC the research baseline passed the
 unarmed cursor check. The RTX 4090 rendered and drove the Dell S2725QC
 over HDMI at fixed 3840×2160 120 Hz. Automatic clocks sampled P8 at
 210 MHz and 16% use with Niri, Noctalia, Kitty, JetBrains Toolbox and
@@ -2559,7 +1031,7 @@ loss. The noncontiguous allocation warning recurred. Niri returned at
 All 64 cursor-only acknowledgments matched one atomic call and the
 same hotspot coordinates in phase 33. The longest commit to receipt
 interval was 110.434 µs. The three held checksums each repeated and
-matched candidate twenty. The unarmed run did not reproduce the earlier
+matched the earlier references. The unarmed run did not reproduce the earlier
 long calls.
 
 The continuous cursor capture at 04:00 UTC and timed primary capture
@@ -2584,7 +1056,7 @@ line with the following write. Their commit to receipt intervals were
 then another update followed roughly 0.9 ms before it. The display
 thread was already scheduled for most of the preceding 1.9 and 2.4 ms.
 These cases direct attention to work before commit. They do not
-explain candidate twenty's long ioctls or prove a cursor latch time.
+explain the earlier long ioctls or prove a cursor latch time.
 
 **Timed primary.** Submission 71 was ready at offer. Its RM read took
 11,994 ns. One window programmed the sampled GPU time plus 12 ms.
@@ -2603,73 +1075,6 @@ therefore matched tick 52,237 and the timed layer start. This uses the
 continuous prefix back to the first change with anchors only afterward.
 Repeat with an untimed lead-in and thresholds straddling the boundary
 before relying on the gate for scheduling.
-
-##### Commit identity across turnover
-
-On December 26 2026 at 01:31 and 01:34 UTC candidate eighteen passed
-resize and turnover after idle. The RTX 4090 rendered and drove the
-Dell S2725QC over HDMI at fixed 3840×2160 120 Hz. Probes were off.
-Automatic clocks sampled P8 at 210 MHz and 16% use before both runs.
-Niri, Noctalia, Chrome, Codex and JetBrains Toolbox stayed open. Perfetto
-skipped ten and twelve perf samples respectively with no reported data
-loss. The noncontiguous allocation warning recurred on both starts.
-Niri returned at 4K 120 Hz without a flip timeout both times.
-
-The first run completed 327 frames and 16 cursor updates. The frames
-used 327 distinct IDs spanning 1 through 343. All matched by process,
-output and submission. The [commit audit](render-benchmarking.md#frame-inspector)
-split every match because the display commit omitted its generation.
-After recording generation the repeat matched all 327 frames by the
-full key. Each had exactly one display commit, desktop acceptance,
-display completion and desktop flip. None was discarded. The repeat
-had no cursor-only updates.
-
-The repeat used receipt time 167 times. Of 327 primary submissions,
-325 had confirmed starts. Submission 326 had a start without driver
-corroboration. Submission 327 had no observed start at detach.
-All 326 observed starts agreed
-with the successor raster. Preserve both incomplete outcomes when
-qualifying the [image observation contract](rendering-pipeline-plan.md#image-observation-contract).
-The flip match alone establishes no image timestamp.
-
-Replaying the repeat through the candidate nineteen image audit found
-zero private records for all 327 completions, as expected on the older
-driver. For the recorded 299,943 ns trigger offset and 333,333 ns blank,
-all 326 observed starts fell in the blank ending at the sampled active
-line. This exercises the GPU timing window only. Event delivery and the
-monotonic projection still need [physical qualification](../desktop/compositor/compositor-hardware-qualification.md#hardware-presentation-evidence).
-
-##### Per-layer image attribution
-
-On December 26 2026 at 00:38 UTC the
-[candidate seventeen driver](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/922edd9)
-passed resize and turnover after idle. The RTX 4090 rendered and drove
-the Dell S2725QC over HDMI at fixed 3840×2160 120 Hz with automatic
-clocks and probes off. Niri, Noctalia, Codex and JetBrains Toolbox
-were running. The GPU reported P8 at 210 MHz and 16% use before the run.
-Perfetto skipped ten perf samples and reported no data loss. The
-noncontiguous allocation and stack unwind warnings recurred during
-display probing. Niri returned at 4K 120 Hz without a flip timeout.
-
-The [layer audit](../../tools/notifier-evidence.sql) covered 329 primary
-submissions. All 328 observed starts agreed with the raw slot words,
-the successor raster and a later callback's FINISHED timer. In 234 cases
-the opposite slot had already armed. The driver independently recorded
-327 matching finishes. Detach began 861 µs after the last arm, before
-another raster sample. The penultimate start lacked a driver finish
-and the last arm lacked a start. Keep those outcomes distinct. There
-were no rejected applies in this capture.
-
-All 328 starts were observed after receipt, including 238 whose reported
-timestamps passed the compositor's checks. The hardware timer preceded
-the successor trigger by 21,344–21,376 ns. For submission 323 the CPU
-sample arrived 1.968 ms after the estimated active line. The
-[worker trace](../../tools/notifier-work.sql) places the raster work
-queue entry 38 µs before that sample, with 37 µs to dispatch. Most of
-the lateness preceded queueing. The other 327 samples arrived before the
-estimated active line. This establishes agreement on image identity for
-observed primary starts. Exact visible transition and timely delivery
-remain separate checks.
 
 ##### Vblank clock replay
 
