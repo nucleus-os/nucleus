@@ -2439,6 +2439,46 @@ Every held marker matched its baseline checksum. These measurements
 qualify the fixed primary path on this mode. They establish neither
 optical latency nor a physical retrace count.
 
+##### Fixed refresh cursor feedback
+
+On December 26 2026 at 03:28 and 03:30 UTC candidate twenty ran
+`isolatedCursorFeedback` in the traced physical seat lane. The RTX 4090
+rendered and drove the Dell S2725QC over HDMI at fixed 3840×2160 120 Hz.
+Automatic clocks sampled P8 at 210 MHz and 16% then 18% use. Probes
+were off. Niri, Noctalia, Kitty, Chrome, Codex and JetBrains Toolbox
+were open. Perfetto skipped five then eight perf samples without reported
+data loss. The noncontiguous allocation warning recurred. Niri returned
+at 4K 120 Hz without a flip timeout both times.
+
+NVKMS [allocates no cursor notifier](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/ba3823a834452b9975932c4fa28713d72ecf3e4c/src/nvidia-modeset/src/nvkms-cursor.c#L332).
+The [position update](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/ba3823a834452b9975932c4fa28713d72ecf3e4c/src/nvidia-modeset/src/nvkms-cursor3.c#L63-L106)
+writes the hotspot and update through a separate channel. A primary
+layer timer cannot identify when a move takes effect.
+
+Inspect `nucleus_cursor` in the [frame inspector](../../tools/frame-inspector.sql).
+Separate the initial placement, the 120 moves spaced about 4 ms apart
+and the six held positions after idle. Neither trace contained a primary
+flip between the first and last cursor updates.
+
+| Burst | Cursor commits | Distinct raw counts | Sequence requests during motion |
+| --- | ---: | ---: | ---: |
+| Before renewal | 120 | 59 | 0 |
+| Renew on expired phase | 54 | 52 | 1 |
+
+Demand had kept the burst alive past the one-second reference lifetime.
+Of 127 total acknowledgments, 122 raw times preceded submission and
+five followed receipt. All fell back to receipt. The repeat used receipt
+explicitly for all 61 acknowledgments (reason 8). Three burst commits
+shared the initial count while acquiring phase. Six later gaps exceeded
+15 ms, up to 16.667 ms. Check unchanged positions at direction reversals
+against input and continuous checksums before classifying missed moves.
+
+Both runs reproduced three distinct link checksums at x = 213, 229 and
+245 with y = 199, twice each. Held checksums establish position identity
+on this static scene. They cannot date a transition. Compare continuous
+per-refresh checksums against those references and include every move
+between samples before attributing latency or judging smoothness.
+
 ##### Commit identity across turnover
 
 On December 26 2026 at 01:31 and 01:34 UTC candidate eighteen passed

@@ -734,7 +734,9 @@ private final class CoveredBuffer {
         }
         let cookie = nextRefreshCookie
         let crtc = binding.drm.crtcId
-        binding.refreshRequest.demand(nowNs: rendererMonotonicNowNs(), cookie: cookie) {
+        let now = rendererMonotonicNowNs()
+        binding.refreshRequest.demand(nowNs: now, phaseNs: binding.phaseNs(at: now), cookie: cookie)
+        {
             nextRefreshCookie += 1
             var target: UInt64 = 0
             let flags = UInt32(DRM_CRTC_SEQUENCE_RELATIVE | DRM_CRTC_SEQUENCE_NEXT_ON_MISS)
@@ -850,8 +852,13 @@ private final class CoveredBuffer {
         }
         guard binding.cursorFlipPending || binding.pending != nil else { return }
         let acceptedNs = binding.pending?.acceptedNs ?? binding.cursorCommittedNs
-        let time = binding.presentationEvents.complete(
-            event, clock: clock, acceptedNs: acceptedNs, receivedNs: receivedNs)
+        let time: ScanoutFlip.Time
+        if binding.cursorFlipPending && binding.drm.props.crtcObserve != 0 {
+            time = binding.presentationEvents.acknowledgeCursor(receivedNs: receivedNs)
+        } else {
+            time = binding.presentationEvents.complete(
+                event, clock: clock, acceptedNs: acceptedNs, receivedNs: receivedNs)
+        }
         if !isSuspended && !binding.isStale {
             binding.retraceProbe.probe(fd: fd, crtc: binding.drm.crtcId)
         }

@@ -987,8 +987,10 @@ the display before the deadline. Where the plane would commit at once,
 with no vblank grid or at variable refresh, it waits for a frame on its
 way, at most a refresh: one asked for with the cursor, or for a move one
 the desktop expects. A new image or hiding the pointer waits for no frame.
-A flip of the plane alone moves the output's vblank grid and acknowledges
-no scene damage, client presentation or copy.
+A cursor-only completion acknowledges no scene damage, client
+presentation or copy. On the NVIDIA observation path it records receipt
+and advances commit order alone. The cursor channel has no image
+notifier. Only independent retrace evidence can renew the grid there.
 
 Where the plane cannot take the image, or refused it, the
 [output pass](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
@@ -1978,12 +1980,12 @@ The compositor's contracts to clients:
   invalid counter alone leaves a valid event time usable.
   Superseded content no frame showed receives a discard.
 - On the admitted NVIDIA fixed-refresh path, the display thread requests
-  one relative CRTC sequence event on the first frame or cursor demand
-  and after a demand gap longer than one second. Service ready commits
+  one relative CRTC sequence event on frame or cursor demand when phase
+  is absent or older than one second. Service ready commits
   first. The request adds no wait, timer or commit. Match an integer
   cookie on the current binding. Drop obsolete replies and reset across
-  binding, suspension and variable-refresh changes. A failed request
-  waits for another burst.
+  binding, suspension and variable-refresh changes. Limit attempts to
+  one per grid lifetime even on failure. Demand alone never extends phase.
   A newer timestamp can estimate phase for subsequent frame targets,
   fence deadlines and cursor placement for up to one second. Ignore a
   reply two periods late or a sample a period old. A timestamp ahead of

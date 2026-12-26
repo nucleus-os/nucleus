@@ -7,6 +7,7 @@ package import NucleusGraphics
 package import NucleusRendering
 package import RenderModel
 package import Renderer
+import Tracy
 
 /// Facts about one primary-plane attempt. Never retain the candidate.
 package struct ScanoutDecision: Sendable, Equatable {
@@ -389,6 +390,16 @@ struct PresentedDisplay {
             onOutputVisible?(flip, time)
         case .cursorFlipped(let outputID, let generation, let time, let place):
             guard outputs[outputID]?.generation == generation else { return }
+            if Trace.enabled {
+                let zone = Trace.beginZone("desktop.cursor")
+                Trace.plot("frame.output", outputID)
+                Trace.plot("frame.generation", generation)
+                Trace.plot("frame.flip_order", time.sequence)
+                Trace.plot("frame.present", time.timestampNs)
+                Trace.plot("frame.receipt_only", UInt64(time.isVblank ? 0 : 1))
+                Trace.plot("frame.feedback_ns", rendererMonotonicNowNs())
+                zone.end()
+            }
             onCursorFlipped?(outputID, time, place)
         case .cursorRefused(let outputID, let generation, let image):
             guard outputs[outputID]?.generation == generation else { return }

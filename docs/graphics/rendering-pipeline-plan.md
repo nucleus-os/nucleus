@@ -917,8 +917,11 @@ exposed a blocking descriptor close. Both runs with a bounded close
 queue held cadence and settled the last missing observation at teardown
 with receipt time. The [direct scanout check](native-render-qualification.md#fixed-refresh-direct-feedback)
 matched all 201 uncovered direct submissions and nine held checksums.
-Cursor-only timing, overlays, VRR and an independent retrace comparison
-remain open.
+The [cursor check](native-render-qualification.md#fixed-refresh-cursor-feedback)
+matched three held positions and restored phase renewal under sustained
+motion. Cursor acknowledgments advance commit order only on NVIDIA.
+Cursor transition timing, overlays, VRR and an independent retrace
+comparison remain open.
 
 1. **Keep completion independent.** Match the commit cookie, generation
    and pending commit before using timing. Preserve atomic acceptance,

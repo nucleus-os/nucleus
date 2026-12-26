@@ -32,6 +32,23 @@ import Testing
         #expect(extender.extend(101) == 101)
     }
 
+    @Test func cursorAcknowledgmentAdvancesOnlyCommitOrder() {
+        var state = DrmPresentationEventState()
+        let clock = DrmPresentationClock(kernelUsesMonotonic: true)
+        let cursor = state.acknowledgeCursor(receivedNs: 120)
+        #expect(cursor.sequence == 1)
+        #expect(cursor.timestampNs == 120)
+        #expect(!cursor.isVblank)
+        #expect(cursor.refreshCount == nil)
+        #expect(state.rejection == .cursorAcknowledgment)
+        let next = state.complete(
+            DrmPageFlipEvent(timestampNs: 135, sequence: 7, crtcId: 2),
+            clock: clock, acceptedNs: 125, receivedNs: 140)
+        #expect(next.sequence == 2)
+        #expect(next.refreshCount == 7)
+        #expect(next.isVblank)
+    }
+
     @Test func invalidTimingStillCompletesExactlyOnceAndRecovers() {
         var state = DrmPresentationEventState()
         let clock = DrmPresentationClock(kernelUsesMonotonic: true)
