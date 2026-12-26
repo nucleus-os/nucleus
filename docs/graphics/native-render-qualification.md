@@ -1098,7 +1098,9 @@ Trace `armedDisplayObservation` with probe 7 on the scanout GPU.
    +500, −100, +100, −20, +20, −2 and +2 µs first without fixture load,
    then with three offscreen workers. Steps 33 and 35 delay the client
    by 7 and 11 ms at −500 and +500 µs respectively. Workers stop before
-   step 34.
+   step 34. Prepare the devices before arming CRC collection and
+   require each worker to complete a batch during the load interval.
+   A worker that only starts its thread supplies no evidence of load.
 3. Match each phase 34 apply ID to the independently audited primary
    binding. Require a fresh BEGUN in the control's blanking interval
    and later corroboration by FINISHED. Compare the projected deadline
@@ -1190,6 +1192,34 @@ earlier client sends that expired had planned waits of 1.334–4.547 ms.
 Their last kernel sleeps ended 13–32 µs after the composition deadline.
 The latch followed the deadline by 23–53 µs. The trace recorded no
 admission cutoff, so it cannot quantify how far each missed it.
+
+**Cutoff capture, December 26 2026 at 05:09 UTC.** Nucleus `f8c320331`
+used the same Candidate 2 pair, host, output, mode, automatic clocks
+and background applications as the 05:00 run. The RTX 4090 sampled P8
+at 210 MHz and 11% use. The allocation warning recurred. Niri returned
+at 4K 120 Hz and the probe reset. The fixture reported success after
+6.8 seconds but two worker threads remained busy. A termination signal
+was sent to the test unit during teardown. Collider reported success
+after 65.6 seconds. Perfetto skipped 84 samples without reported data
+loss. All three workers reported zero completed GPU batches. Exclude
+the second half from contention claims.
+
+All 124 live reads matched the dump with at least 190,477 ns margin.
+All 19 controls aligned entry zero at tick 77,048. All 37 changes
+matched the marker sequence and confirmed starts. The 16 regular
+attempts targeted the control's next active line within 2 µs and
+programmed the requested threshold. All eight negative offsets started
+on that refresh. All eight positive offsets waited one more. Deadline
+decisions took at most 617 ns. The unloaded ±2 µs pair started 2,027
+and 8,331,339 ns after threshold respectively.
+
+Only the two deliberately late attempts expired. Steps 33 and 35
+crossed the cutoff for the refresh preceding their selected target
+by 4,272,896 and 150,066 ns respectively. The clock selected one
+and two refreshes later than the probe's reference line. Their final
+kernel sleeps ended 9,907 and 16,810 ns after their scheduled deadlines.
+These cutoffs explain those two decisions only. The earlier run's
+eight spontaneous expiries did not recur here.
 
 **Implementation Candidate 1, December 26 2026 at 04:33 UTC.** Use the
 [original RM query analysis](https://github.com/nucleus-os/nucleus/blob/6171717a3d54fe66f71a8f825249246336cf9fca/tools/notifier-crc.sql)
