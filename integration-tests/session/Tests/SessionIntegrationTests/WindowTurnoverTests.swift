@@ -312,6 +312,43 @@ extension SessionTests {
             }
         }
 
+        /// Disconnect a dark window as large as the output, so each frame of
+        /// its departure draws nearly every pixel. Alternate steps strike a
+        /// key first, as the other physical transitions do.
+        @Test(.seatTier)
+        func fullOutputDepartureAfterIdle() async throws {
+            try await TestSession.run { session in
+                let recorder = TestEventRecorder(session.client)
+                try await recorder.awaitWatching()
+                defer { _ = recorder.stop() }
+                let steps = 6
+                for step in 0..<steps {
+                    var client: DeliveryClient? = try DeliveryClient(
+                        session, width: 3840, height: 2160, verifyPixels: false)
+                    let window = try await session.awaitWindow {
+                        $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                    }
+                    let output = try #require(window.output)
+                    if step == 0 {
+                        let mode = try #require(
+                            try session.outputs().first { $0.id == output }?.mode)
+                        TestSession.report("Transition output=\(output.rawValue) mode=\(mode)")
+                    }
+                    try await session.awaitQuiet(output)
+                    let transition = try await WindowTransition(
+                        step, total: steps, advance: step % 2 == 1, session: session,
+                        background: try #require(client), window: window)
+                    client = nil
+                    let frames = try await transition.report(
+                        "depart", commit: 0, session: session, recorder: recorder)
+                    #expect(frames.count >= 2)
+                    try await session.awaitQuiet(output)
+                    #expect(try session.windows().allSatisfy { $0.id != window.id })
+                }
+                try reportCompositorUsage(session)
+            }
+        }
+
         @Test(.kmsTier)
         func replacementKeepsTheNewContentAndRevealsTheBackground() async throws {
             let configuration = """

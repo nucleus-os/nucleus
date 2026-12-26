@@ -1815,10 +1815,51 @@ eleven draws, six pipeline barriers and no image copy in the rendering
 submission. Exclude the subsequent test readback.
 
 Tighter damage cannot eliminate either large region in this step.
-Compare scene and output conversion costs separately on the physical
-display before changing composition. Preserve the backdrop's access to
-the scene and the color transform. Command areas alone establish neither
-GPU duration nor the cause of the physical misses above.
+Command areas alone establish neither GPU duration nor the cause of the
+physical misses above.
+
+**The fixture's last pass is not the physical one.** It fixes an 8-bit
+sRGB output pipeline, so its last pass converts. In the 21:28 trace above
+`swift.renderer.record.conversion` was zero on all 342 records and no
+`final_pass_pixels` appeared: the NVIDIA plane and output curve converted.
+Without a pipeline sRGB content composes in 8 bits, and the last pass
+copies that image into the ten-bit scanout image. Neither the shader nor
+a half-float composition costs anything on this output.
+
+Compare the closing frames of the two runs of the same build. At 21:23
+frames of at least 8.0 million repaired pixels took 0.233–0.269 ms on
+the GPU after the close. At 21:28 they took 4.455–6.481 ms. The ratio of
+about 22 exceeds the 12 between the sampled 2535 and 210 MHz graphics
+clocks and lies below the 26 between the 10501 and 405 MHz memory clocks.
+That points to memory traffic, without per-frame clocks to prove it.
+
+**Drawing straight into the scanout image did not help.** A prototype of
+[that path](rendering-pipeline-plan.md#phase-10--draw-straight-to-the-displays-image)
+removed the copy. Each backdrop copied its own region out of the scanout
+image, which allows a transfer read but no sampling. The prototype matched
+full redraws and all 765 of its recorded frames were direct.
+`fullOutputDepartureAfterIdle` closed a dark 3840×2160 window six times,
+each after 8 s idle, at a fixed 120 Hz on the RTX 4090. Both runs began
+in P8 at 210 MHz graphics and 405 MHz memory, with a browser and
+terminals open. Ranges span the six closes.
+
+| Closing frames | Composed, then copied | Drawn directly |
+| --- | ---: | ---: |
+| Presented | 454 | 394 |
+| GPU p50 (ms) | 3.28–3.49 | 3.27–3.92 |
+| GPU p95 (ms) | 5.35–6.12 | 6.57–9.84 |
+| GPU worst (ms) | 7.34 | 10.56 |
+| Not ready by the target | 22 | 55 |
+| Intervals over 12.5 ms | 19 | 74 |
+
+Over the first 50 ms of a close the mean rose from 5.33 to 8.63 ms. From
+350 ms on, the direct frames took about as long as the composed ones or
+slightly longer. Every close had more late frames than its counterpart.
+The copy is therefore not the cost to remove. The runs are
+`20261226T220350.501Z-3017909903` and `20261226T221618.539Z-2874593257`,
+one of each build. They do not show why drawing into the scanout image is
+slower. Compare its layout and compression with the composition's before
+trying this again.
 
 ##### Vblank clock replay
 
