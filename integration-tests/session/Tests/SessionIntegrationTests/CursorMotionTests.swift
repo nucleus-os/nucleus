@@ -74,7 +74,8 @@ extension SessionTests {
                         session, width: 480, height: 300, verifyPixels: false, fill: Self.gray)
                 }
                 let load = content == .contended ? GPULoad() : nil
-                defer { load?.stop() }
+                defer { load?.finish() }
+                load?.start()
                 var recorder: TestRecorder?
                 if content == .recording {
                     recorder = TestRecorder(session.client, output: output.id, width: 320)
@@ -330,24 +331,55 @@ private final class PointerSweep: @unchecked Sendable {
 /// Another client's work on the session's GPU, from a thread of its own:
 /// batches of passes over an image nothing shows.
 final class GPULoad: @unchecked Sendable {
-    /// Guards the rest.
-    private let lock = NSLock()
+    /// The worker owns all Vulkan objects. The condition guards its
+    /// lifecycle and measurements across the test and worker threads.
+    private let lock = NSCondition()
+    private var prepared = false
+    private var started = false
     private var stopping = false
+    private var finishing = false
+    private var finished = false
     private var batches: [UInt64] = []
 
     init() {
         Thread { [self] in
             do { try run() } catch { Issue.record("the GPU took no load: \(error)") }
+            lock.withLock {
+                finished = true
+                lock.broadcast()
+            }
         }.start()
+        lock.lock()
+        while !prepared && !finished { lock.wait() }
+        lock.unlock()
     }
 
-    /// End the load, and return how long its batches took.
-    @discardableResult
-    func stop() -> String {
+    func start() {
         lock.withLock {
-            stopping = true
-            return Spread(batches).description
+            started = true
+            lock.broadcast()
         }
+    }
+
+    /// Count only batches completed inside the measurement window.
+    func stop() -> String {
+        let completed = lock.withLock {
+            stopping = true
+            lock.broadcast()
+            return batches
+        }
+        #expect(!completed.isEmpty, "No GPU batch completed during the load interval")
+        return "\(Spread(completed).description) count=\(completed.count)"
+    }
+
+    /// Keep device teardown outside the measurement, including on error.
+    func finish() {
+        lock.lock()
+        stopping = true
+        finishing = true
+        lock.broadcast()
+        while !finished { lock.wait() }
+        lock.unlock()
     }
 
     private func run() throws {
@@ -363,6 +395,11 @@ final class GPULoad: @unchecked Sendable {
             TextureDescriptor(
                 "load", width: width, height: height, format: .rgba16Float,
                 usage: .renderTarget))
+        lock.lock()
+        prepared = true
+        lock.broadcast()
+        while !started && !stopping { lock.wait() }
+        lock.unlock()
         while !lock.withLock({ stopping }) {
             let start = monotonicNS()
             device.frame { frame in
@@ -382,5 +419,11 @@ final class GPULoad: @unchecked Sendable {
             device.waitIdle()
             lock.withLock { batches.append(monotonicNS() - start) }
         }
+        // Retain the device while the test samples its remaining markers.
+        lock.lock()
+        while !finishing { lock.wait() }
+        lock.unlock()
+        withExtendedLifetime(texture) {}
+        withExtendedLifetime(device) {}
     }
 }

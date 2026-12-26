@@ -176,6 +176,9 @@ extension SessionTests {
                     return
                 }
                 if case .armed(let probe) = run {
+                    // Prepare devices serially before the one-second capture.
+                    let loads = (probe == 1 || probe == 7) ? (0..<3).map { _ in GPULoad() } : []
+                    defer { for load in loads { load.finish() } }
                     _ = try client.present(chart: chart(0))
                     try await session.awaitQuiet(id)
                     let initial = try #require(try Self.checksum(of: name))
@@ -192,8 +195,6 @@ extension SessionTests {
                     // Keep adjacent images distinct. Sweep the gap after feedback
                     // across a refresh, interleaving consecutive submissions.
                     let sequence = [1, 2, 0, 2, 1, 2, 0]
-                    var loads: [GPULoad] = []
-                    defer { for load in loads { load.stop() } }
                     // Probe 7 alternates controls with 18 threshold attempts.
                     // Repeat the eight offsets under load, then approach
                     // and cross expiry. Finish on an untimed reference.
@@ -202,12 +203,11 @@ extension SessionTests {
                     for index in 0..<(timed ? 37 : 49) {
                         // Submit independent GPU work during the phase sweep.
                         // Only a measured render fence establishes delayed readiness.
-                        if index == loadStart { loads = (0..<3).map { _ in GPULoad() } }
+                        if index == loadStart { for load in loads { load.start() } }
                         if index == loadEnd {
                             for load in loads {
                                 TestSession.report("Marker GPU batches us=\(load.stop())")
                             }
-                            loads.removeAll()
                         }
                         let marker = sequence[index % sequence.count]
                         let gapUs: Int
