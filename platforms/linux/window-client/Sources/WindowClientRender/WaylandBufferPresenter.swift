@@ -10,8 +10,8 @@ internal import NucleusGraphics
 // samples, as Mesa's Vulkan WSI does. Every commit carries the
 // buffer, its damage, the acquire point its rendering signals, the release
 // point the compositor signals when it is done with it, the frame clock's
-// frame and feedback requests, and the frame's target as a commit time, in
-// one `wl_surface.commit`.
+// frame and feedback requests in one `wl_surface.commit`. The animation
+// target predicts presentation. Interactive content can show as soon as ready.
 //
 // LIFETIME: a buffer is reused only once its release point signals. A pool
 // replaced by a new size, content range, or feedback keeps each buffer the
@@ -185,7 +185,6 @@ import WaylandProtocolTypes
     private let syncobjSurface: WaylandRenderProxy<WpLinuxDrmSyncobjSurfaceV1Client>?
     private let gbm: GbmDevice
     private let drmDevice: DrmDeviceLifetime
-    private let commitTimer: WaylandRenderProxy<WpCommitTimerV1Client>?
     var launchCheck: DesktopLaunchCheck?
     private let releaseWake: any AsyncRenderWakeSink
     private let endpoint: WaylandRenderEndpoint
@@ -245,7 +244,6 @@ import WaylandProtocolTypes
         dmaBuf = endpoint.borrow(routes.dmaBuf)
         syncobj = routes.syncobj.map(endpoint.borrow)
         syncobjSurface = routes.syncSurface.map(endpoint.borrow)
-        commitTimer = routes.timer.map(endpoint.borrow)
         surfaceColor = routes.color.map(endpoint.borrow)
         compositor = routes.compositor.map(endpoint.borrow)
         frameClock = NucleusSurfaceFrameClock(
@@ -453,14 +451,6 @@ import WaylandProtocolTypes
                     try syncobjSurface.setReleasePoint(
                         timeline: timeline, point_hi: UInt32(release.point >> 32),
                         point_lo: UInt32(truncatingIfNeeded: release.point))
-                }
-                if let commitTimer {
-                    let target = target.presentationNanoseconds
-                    let seconds = target / 1_000_000_000
-                    try commitTimer.setTimestamp(
-                        tv_sec_hi: UInt32(seconds >> 32),
-                        tv_sec_lo: UInt32(truncatingIfNeeded: seconds),
-                        tv_nsec: UInt32(target % 1_000_000_000))
                 }
                 if let surfaceColor, let description = frame.description {
                     try surfaceColor.setImageDescription(

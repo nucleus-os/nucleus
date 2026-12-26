@@ -436,6 +436,7 @@ struct PresentedDisplay {
     /// now, else when the display answered or the renderer had none to show.
     package func renderOutput(
         _ id: UInt64, generation: UInt64, requestID: UInt64, targetNs: UInt64,
+        bounds: PresentationBounds = .init(),
         publication: ScenePublication,
         colorAdjustment: OutputColorAdjustment, cursor: OutputCursor?, scanout: ScanoutCandidate?,
         reply: @escaping @MainActor (OutputRenderResult) -> Void
@@ -500,7 +501,7 @@ struct PresentedDisplay {
             publication: publication, colorAdjustment: colorAdjustment,
             commit: FrameCommit(
                 cursor: plan, clientFillsOutput: scanout?.clientFillsOutput ?? false,
-                clientSpansOutput: scanout?.clientSpansOutput ?? false),
+                clientSpansOutput: scanout?.clientSpansOutput ?? false, bounds: bounds),
             decision: decision, copiesFrames: display(of: id).copiesFrames,
             preparation: preparation, renderer: renderer(at: drawing).owner,
             display: display(of: id).display,

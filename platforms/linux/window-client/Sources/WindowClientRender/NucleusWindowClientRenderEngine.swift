@@ -84,12 +84,10 @@ private final class ClientSurface {
         color = NucleusDesktopSurfaceColor(surface: surface, connection: connection)
         do {
             let sync = try connection.drmSyncobj?.getSurface(surface: surface)
-            let timer = timed ? try connection.commitTiming?.getTimer(surface: surface) : nil
             routes = SurfaceRoutes(
                 surface: .init(surface), dmaBuf: .init(dmaBuf),
                 syncobj: connection.drmSyncobj.map(WaylandRenderReference.init),
                 syncSurface: sync.map(WaylandRenderReference.init),
-                timer: timer.map(WaylandRenderReference.init),
                 presentation: timed
                     ? connection.presentation.map(WaylandRenderReference.init) : nil,
                 compositor: window == nil

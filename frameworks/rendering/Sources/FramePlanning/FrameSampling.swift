@@ -47,6 +47,30 @@ package struct FrameContribution: Sendable, Equatable {
     }
 }
 
+/// Explicit presentation bounds frozen with a scene. A surface can contribute
+/// several views, or the renderer can still be using an older upload.
+package struct PresentationBounds: Sendable {
+    private var entries: [UInt64: (content: UInt64, earliestNs: UInt64)] = [:]
+
+    package init() {}
+
+    package mutating func include(clientSurfaceID: UInt64, content: UInt64, earliestNs: UInt64) {
+        entries[clientSurfaceID] = (content, earliestNs)
+    }
+
+    package func earliestNs(for contributions: [FrameContribution]) -> UInt64? {
+        guard !entries.isEmpty else { return nil }
+        var latest: UInt64?
+        for view in contributions {
+            guard let entry = entries[view.clientSurfaceID], view.content == entry.content else {
+                continue
+            }
+            latest = max(latest ?? 0, entry.earliestNs)
+        }
+        return latest
+    }
+}
+
 /// The same plan supplies visible contributions to a device-free backend.
 package enum FrameSampling {
     /// Appearances in presentation order, including mirrors.

@@ -68,9 +68,12 @@ opportunity for an acknowledged primary removed the observed target
 collisions. The [atomic timestamp checks](../../graphics/native-render-qualification.md#candidate-4-atomic-timestamp-requests)
 matched 16 of 16 hardware starts to the expected refresh, preserved
 all 34 marker identities and verified refusal and transient readback.
-Next exercise replacement before submission, cursor progress and
-teardown during an outstanding wait. Confirm the untimed window write
-directly when changing driver programming.
+The compositor separates animation targets from explicit Wayland bounds
+and keeps the final wait cancellable before atomic submission. See the
+[presentation clocks](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+Before transferring the wait to hardware, exercise replacement before
+submission, cursor progress and teardown during an outstanding hardware
+wait. Confirm the untimed window write directly when changing driver programming.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty
 around the boundary. Require no early image, no use before readiness,

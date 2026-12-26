@@ -614,13 +614,16 @@ import Testing
         await shutDown(presenter)
     }
 
+    enum FrameHold: CaseIterable, Sendable { case draw, lock, timestamp }
+
     /// The cursor moves on its plane while the GPU still draws the frame the
     /// display is to show. Every move flips the plane alone. Once the GPU
     /// finishes, the frame commits with the newest cursor, and the plane
     /// commits nothing more for it. A lock that hides the cursor meanwhile
     /// has the frame commit without it.
-    @Test(arguments: [false, true])
-    func gpuDRM_theCursorMovesWhileTheGPUHoldsAFrame(locks: Bool) async throws {
+    @Test(arguments: FrameHold.allCases)
+    func gpuDRM_theCursorMovesWhileTheGPUHoldsAFrame(hold: FrameHold) async throws {
+        let locks = hold == .lock
         let (presenter, store, output) = try await virtualDisplay()
         let id = output.id
         var flips = 0
@@ -656,7 +659,8 @@ import Testing
                     frame: offer.frame, generation: offer.generation, requestID: offer.requestID,
                     image: .composed(reservation, fence: work.fence),
                     planeColor: offer.planeColor, contributions: offer.contributions),
-                commit: waiting.commit, offeredNs: waiting.offeredNs, answer: waiting.answer)
+                commit: waiting.commit, earliestNs: hold == .timestamp ? .max : waiting.earliestNs,
+                offeredNs: waiting.offeredNs, answer: waiting.answer)
         }
         taken.signal()
 
@@ -669,6 +673,21 @@ import Testing
             #expect(cursorFlips == before + 1, "the cursor waited for the GPU")
         }
         #expect(work.isHeld && result == nil && flips == 1)
+        if hold == .timestamp {
+            try work.release()
+            // An unsatisfied time must leave the plane available after
+            // drawing finishes. Retirement cancels the outstanding offer.
+            let before = cursorFlips
+            #expect(!presenter.authorizeCursor(cursor(40), outputID: id))
+            serve { cursorFlips > before }
+            #expect(cursorFlips == before + 1 && result == nil && flips == 1)
+            #expect(suspend(presenter) == .complete)
+            serve { result != nil }
+            #expect(result?.outcome == .rejected && flips == 1)
+            #expect(try await presenter.onDisplay { $0.bindings.isEmpty })
+            await presenter.end()
+            return
+        }
         #expect(!presenter.authorizeCursor(cursor(40), outputID: id))
         if locks { #expect(!presenter.authorizeCursor(nil, outputID: id)) }
         try work.release()

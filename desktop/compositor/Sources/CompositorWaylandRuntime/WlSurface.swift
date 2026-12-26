@@ -322,6 +322,7 @@ import WaylandServerDispatch
     var enteredOutputIDs: Set<UInt64> { enteredOutputs }
 
     let presentation = SurfacePresentationState()
+    private(set) var earliestPresentationNs: UInt64?
     private var nextCommitID: UInt64 = 1
     var currentCommitID: UInt64 { presentation.currentCommitID }
     var completedFrameCallbacks: Int {
@@ -918,6 +919,12 @@ import WaylandServerDispatch
             Trace.plot("frame.commit", latch.commitID)
             Trace.plot("frame.attachment", committedBufferGeneration)
             zone.end()
+        }
+        // A replacement attachment supersedes the old image. State-only
+        // commits can tighten its bound, but cannot release it early.
+        if latch.bufferAttached { earliestPresentationNs = nil }
+        if let timestamp = latch.constraints.timestampNs {
+            earliestPresentationNs = max(earliestPresentationNs ?? 0, timestamp)
         }
         presentation.install(
             commitID: latch.commitID,

@@ -357,6 +357,16 @@ rounded duration cannot establish the number of physical retraces.
 
 ### Timed presentation
 
+Check compositor ownership first. Run `PresentationTimingTests` for ordered
+release and supersession, and `DrmEventsTests` for sampled generations and
+the first eligible fixed refresh. In the virtual DRM lane,
+`gpuDRM_theCursorMovesWhileTheGPUHoldsAFrame` injects a pending timestamp
+before submission. After releasing the draw fence, require another cursor
+flip, then suspend. The waiting frame must receive one rejection without
+a primary flip. This passed on December 26 2026. Repeat on physical
+hardware with a live atomic threshold before relying on cursor progress
+or cancellation after submission.
+
 Candidate 4 adds a transient atomic CRTC property. Zero clears the
 constraint. A nonzero value is an absolute GPU timestamp in the image
 event's raster domain. With probes off, check an uncovered changed

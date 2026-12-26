@@ -216,6 +216,7 @@ struct FrameCommit: Sendable {
     let clientFillsOutput: Bool
     /// One client's window fills the output, whatever lies over it.
     let clientSpansOutput: Bool
+    var bounds = PresentationBounds()
 }
 
 /// The display's answer to an offer.
@@ -293,6 +294,26 @@ package struct ScanoutPhase: Sendable, Equatable {
 
     func current(at now: UInt64) -> Bool {
         now >= timestampNs && now - timestampNs <= PlaneCursor.gridLifetimeNs
+    }
+
+    /// The first instant at which a flip can no longer catch an excluded
+    /// refresh. Keep this wait cancellable on the display thread. Without a
+    /// recent fixed-primary observation only the client's time is safe.
+    static func deferUntil(
+        earliestNs: UInt64?, now: UInt64, phase: Self?, refreshNs: UInt64
+    ) -> UInt64? {
+        guard let earliestNs, now < earliestNs else { return nil }
+        guard let phase, let image = phase.image, refreshNs > 0,
+            phase.current(at: now), earliestNs - phase.timestampNs <= PlaneCursor.gridLifetimeNs
+        else { return earliestNs }
+
+        // Include clock fit error and allow 500 ppm of drift over the
+        // projection. A refresh whose lower bound equals the request is safe.
+        let span = earliestNs - phase.timestampNs
+        let uncertainty = image.errorNs + (span + 1_999) / 2_000
+        let lastExcluded = (span + uncertainty - 1) / refreshNs * refreshNs
+        let release = min(span, lastExcluded + uncertainty)
+        return release > now - phase.timestampNs ? phase.timestampNs + release : nil
     }
 
     /// Delayed feedback can still describe a presented frame, but cannot

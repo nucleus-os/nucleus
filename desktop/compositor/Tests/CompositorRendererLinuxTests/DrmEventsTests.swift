@@ -1,4 +1,5 @@
 import CompositorDrmC
+import FramePlanning
 import Glibc
 import Testing
 
@@ -7,6 +8,41 @@ import Testing
 
 // Pipe kernel ABI records through the same drain as live events.
 @Suite struct DrmEventsTests {
+    @Test func onlySampledGenerationsConstrainPresentation() {
+        var bounds = PresentationBounds()
+        let a = FrameContribution.direct(clientSurfaceID: 4, content: 2, width: 8, height: 8)
+        let b = FrameContribution.direct(clientSurfaceID: 5, content: 1, width: 8, height: 8)
+        #expect(bounds.earliestNs(for: [a, b]) == nil)
+        bounds.include(clientSurfaceID: 4, content: 2, earliestNs: 20)
+        bounds.include(clientSurfaceID: 5, content: 1, earliestNs: 30)
+        #expect(bounds.earliestNs(for: [a]) == 20)
+        #expect(bounds.earliestNs(for: [b, a]) == 30)
+        var old = a
+        old.content = 1
+        #expect(bounds.earliestNs(for: [old]) == nil)
+        old.content = nil
+        #expect(bounds.earliestNs(for: [old]) == nil)
+    }
+
+    @Test func explicitBoundsExcludeOnlyPossiblyEarlyRefreshes() {
+        let phase = ScanoutPhase(timestampNs: 0, image: .init(raster: 900, errorNs: 100))
+        func wake(_ earliest: UInt64?, at now: UInt64) -> UInt64? {
+            ScanoutPhase.deferUntil(
+                earliestNs: earliest, now: now, phase: phase, refreshNs: 10_000_000)
+        }
+        #expect(wake(nil, at: 1) == nil)
+        #expect(wake(1, at: 1) == nil)
+        #expect(wake(9_000_000, at: 5_000_000) == nil)
+        #expect(wake(10_000_000, at: 5_000_000) == 10_000_000)
+        #expect(wake(12_000_000, at: 5_000_000) == 10_006_100)
+        #expect(wake(12_000_000, at: 10_006_100) == nil)
+        #expect(wake(.max, at: 2_000_000_000) == .max)
+        #expect(
+            ScanoutPhase.deferUntil(
+                earliestNs: 12_000_000, now: 5_000_000, phase: nil, refreshNs: 10_000_000)
+                == 12_000_000)
+    }
+
     private func flip(_ id: UInt64, variable: Bool = false) -> ScanoutFlip {
         ScanoutFlip(
             outputID: 1, outputGeneration: 2, submissionID: id, frameSerial: nil,

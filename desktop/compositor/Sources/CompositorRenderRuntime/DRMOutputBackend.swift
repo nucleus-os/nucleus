@@ -219,7 +219,7 @@ package final class DRMOutputBackend: OutputBackend {
         }
         presenter.renderOutput(
             outputID, generation: request.outputGeneration, requestID: request.id.serial,
-            targetNs: request.targetNs, publication: request.publication,
+            targetNs: request.targetNs, bounds: request.bounds, publication: request.publication,
             colorAdjustment: request.colorAdjustment,
             cursor: request.cursor, scanout: request.scanout
         ) { [weak self] rendered in

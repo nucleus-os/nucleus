@@ -8,7 +8,6 @@ struct SurfaceRoutes: Sendable {
     let dmaBuf: WaylandRenderReference<ZwpLinuxDmabufV1Client>
     let syncobj: WaylandRenderReference<WpLinuxDrmSyncobjManagerV1Client>?
     let syncSurface: WaylandRenderReference<WpLinuxDrmSyncobjSurfaceV1Client>?
-    let timer: WaylandRenderReference<WpCommitTimerV1Client>?
     let presentation: WaylandRenderReference<WpPresentationClient>?
     let compositor: WaylandRenderReference<WlCompositorClient>?
     let color: WaylandRenderReference<WpColorManagementSurfaceV1Client>?

@@ -312,14 +312,15 @@ package final class Desktop<Backend: OutputBackend> {
         // authorizes before it starts.
         let cursor = server.outputCursor(on: outputID)
         display.cursor = cursor
+        let latched = wayland.latchFrame(outputID: outputID)
         pendingFrames[id] = PendingFrame(
             outputID: outputID, outputGeneration: generation, targetNs: targetNs,
-            revision: publication.scene.revision, latched: wayland.latchFrame(outputID: outputID),
+            revision: publication.scene.revision, latched: latched,
             clientDriven: display.clock.composingClientUpdate)
         backend.render(
             OutputFrameRequest(
                 id: id, outputID: outputID, outputGeneration: generation, targetNs: targetNs,
-                publication: publication, cursor: cursor,
+                bounds: latched.bounds, publication: publication, cursor: cursor,
                 colorAdjustment: OutputColorAdjustment(
                     nightLightKelvin: server.nightLightKelvin, gammaRamp: display.gammaRamp),
                 scanout: scanout))

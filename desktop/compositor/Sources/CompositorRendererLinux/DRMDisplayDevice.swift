@@ -24,8 +24,15 @@ final class DisplayBinding {
     struct WaitingFrame {
         let offer: ScanoutOffer
         let commit: FrameCommit
+        let earliestNs: UInt64?
         let offeredNs: UInt64
         let answer: (ScanoutAnswer) -> Void
+
+        func requestedVrr(on output: DrmOutput) -> Bool {
+            output.requestedVrr(
+                clientFillsOutput: offer.isClientBuffer
+                    ? commit.clientSpansOutput : commit.clientFillsOutput)
+        }
 
         /// Signal once every image of the frame is drawn.
         var fences: [SyncFile] {
@@ -512,7 +519,9 @@ private final class CoveredBuffer {
         }
         precondition(binding.waiting == nil, "an output takes one frame at a time")
         let waiting = DisplayBinding.WaitingFrame(
-            offer: offer, commit: commit, offeredNs: Trace.enabled ? rendererMonotonicNowNs() : 0,
+            offer: offer, commit: commit,
+            earliestNs: commit.bounds.earliestNs(for: offer.contributions),
+            offeredNs: Trace.enabled ? rendererMonotonicNowNs() : 0,
             answer: answer)
         let undrawn = waiting.undrawn
         let now = rendererMonotonicNowNs()
@@ -543,14 +552,29 @@ private final class CoveredBuffer {
     /// Commit what `binding` has to show now, and say when to look again: its
     /// frame once drawn, or else its cursor plane alone once due. Nil waits
     /// for a flip, a fence or the desktop.
-    private func present(_ binding: DisplayBinding, nowNs: UInt64) -> UInt64? {
+    private func present(
+        _ binding: DisplayBinding, nowNs: UInt64, wait: inout OwnerThread.Wait
+    ) -> UInt64? {
         guard !binding.drm.pageFlipPending else { return nil }
-        if let waiting = binding.waiting, waiting.undrawn.isEmpty {
-            binding.waiting = nil
-            let answer = commit(waiting)
-            waiting.answer(answer)
-            if case .accepted = answer { return nil }
-            binding.cursor.frameAnswered()
+        if let waiting = binding.waiting {
+            let undrawn = waiting.undrawn
+            if !undrawn.isEmpty {
+                wait.descriptors += undrawn.map(\.fileDescriptor)
+            } else if let due = ScanoutPhase.deferUntil(
+                earliestNs: waiting.earliestNs, now: nowNs,
+                phase: binding.drm.vrr.enabled || waiting.requestedVrr(on: binding.drm)
+                    ? nil : binding.phase, refreshNs: binding.refreshNs)
+            {
+                let delay = due - nowNs
+                wait.timeoutNs = min(wait.timeoutNs ?? delay, delay)
+                binding.cursor.frameAnswered()
+            } else {
+                binding.waiting = nil
+                let answer = commit(waiting)
+                waiting.answer(answer)
+                if case .accepted = answer { return nil }
+                binding.cursor.frameAnswered()
+            }
         }
         guard !isSuspended, !binding.isStale, binding.drm.lifecycleState == .active,
             let plan = binding.cursor.due
@@ -567,7 +591,7 @@ private final class CoveredBuffer {
         let offer = waiting.offer
         let zone = Trace.beginZone("display.commit")
         defer { zone.end() }
-        let answer = submit(offer, as: waiting.commit)
+        let answer = submit(waiting)
         if Trace.enabled {
             if waiting.offeredNs != 0 { Trace.plot("frame.offered_ns", waiting.offeredNs) }
             Trace.plot("frame.request_id", offer.requestID)
@@ -581,7 +605,9 @@ private final class CoveredBuffer {
         return answer
     }
 
-    private func submit(_ offer: ScanoutOffer, as commit: FrameCommit) -> ScanoutAnswer {
+    private func submit(_ waiting: DisplayBinding.WaitingFrame) -> ScanoutAnswer {
+        let offer = waiting.offer
+        let commit = waiting.commit
         func refused(_ reason: String, cursor: CursorPlan? = nil) -> ScanoutAnswer {
             .refused(.init(reason: reason, refusedCursor: cursor?.image?.generation))
         }
@@ -627,9 +653,7 @@ private final class CoveredBuffer {
             fbId: framebufferID,
             // A converted fullscreen client composes through the final pass,
             // and the display still follows its cadence.
-            requestedVrr: binding.drm.requestedVrr(
-                clientFillsOutput: offer.isClientBuffer
-                    ? commit.clientSpansOutput : commit.clientFillsOutput),
+            requestedVrr: waiting.requestedVrr(on: binding.drm),
             modeset: needsModeset,
             observe: observe,
             // The plane takes the cursor from the image in the same commit.
@@ -1012,20 +1036,9 @@ extension DRMDisplayDevice: ThreadResident {
                 let delay = due - nowNs
                 wait.timeoutNs = min(wait.timeoutNs ?? delay, delay)
             }
-            if let wakeNs = present(binding, nowNs: nowNs) {
+            if let wakeNs = present(binding, nowNs: nowNs, wait: &wait) {
                 let sleepNs = wakeNs > nowNs ? wakeNs - nowNs : 0
                 wait.timeoutNs = min(wait.timeoutNs ?? sleepNs, sleepNs)
-            }
-            // With the CRTC free, a frame still waiting is one `present` found
-            // undrawn. Its fence may have signaled since, so it is not asked
-            // again: a signaled fence ends the sleep at once. A pending flip
-            // ends it anyway.
-            if !binding.drm.pageFlipPending, let waiting = binding.waiting {
-                // One that signaled would end every sleep while another has
-                // yet to.
-                let undrawn = waiting.undrawn
-                if undrawn.isEmpty { wait.timeoutNs = 0 }
-                wait.descriptors += undrawn.map(\.fileDescriptor)
             }
         }
         if !isLost {

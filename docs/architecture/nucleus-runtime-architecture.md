@@ -1277,8 +1277,7 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
   its producer point. Both paths use the same image pool and wakeups.
 - **One commit carries the frame:** the buffer, its damage, any protocol acquire and
   release points, the frame clock's frame callback and feedback requests,
-  the `wp_commit_timer_v1` timestamp at its target, and the surface's color
-  description.
+  and the surface's color description.
 - **Reallocation never reuses a held buffer.** Keep at most three slots
   including outstanding releases across generations. Reuse a compatible
   extent, format and modifier across preference or flag changes. Retire
@@ -1643,7 +1642,7 @@ renderer without entering UI dispatch. The render clock samples a target
 at callback delivery. Both Linux hosts drain a finite input snapshot
 before running the UI frame, including on a render-only wake. The shell chooses the
 earliest target and breaks ties by output identity. The standalone host
-uses each window's own target. Recording, commit timing and feedback
+uses each window's own target. Recording and feedback
 accounting use the same target that the scene received.
 
 UI publication carries immutable surface state, geometry, roots and a
@@ -1841,9 +1840,10 @@ everything in the frame is sampled at that presentation's time.
   given to a display plane.
   When decorations change, the new frame starts around the old content
   rectangle so the first frame keeps its size and position.
-- **A frame waits for its target.** A Wayland client commits its buffer
-  with a `wp_commit_timer_v1` timestamp at the frame's target, so the
-  compositor holds the update until the frame aimed at it. On Android, where
+- **Interactive Wayland frames can present as soon as ready.** The native
+  client samples animation at the expected presentation time and keeps that
+  estimate for feedback. Only an explicit `wp_commit_timer_v1` request
+  constrains when a Wayland update can show. On Android, where
   the Vulkan device and surface offer `VK_EXT_present_timing`, the present
   carries its target and the driver holds the frame until then.
 
@@ -1944,9 +1944,14 @@ The compositor's contracts to clients:
   deadline of an output showing the surface, or for a second while no
   output shows it. A deadline gives no evidence of sampling or display.
   A `wp_commit_timer_v1` timestamp holds its
-  update until the first frame aimed at or after it. Otherwise a commit made
-  before an output's repaint deadline appears at that output's next
-  presentation.
+  update until the first frame aimed at or after it. A replacement buffer
+  takes its own bound. Each output freezes bounds with the scene and DRM
+  takes the latest one among the content generations actually sampled.
+  The display thread waits until the last possibly early refresh has passed,
+  or until the timestamp itself without a recent fixed-primary observation.
+  The wait leaves the cursor plane free and ends on binding retirement.
+  An unconstrained, ready commit made before an output's repaint deadline
+  can appear at that output's next presentation.
 - A frame callback requests a repaint opportunity on one
   [pacing output](../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfacePacing.swift).
   An accepted submission on that clock completes the callbacks of the

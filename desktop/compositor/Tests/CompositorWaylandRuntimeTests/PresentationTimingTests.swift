@@ -396,7 +396,7 @@ struct PresentationTimingTests {
         let clock = try #require(scene.server.layout.display(id: TimingScene.leftOutput)?.clock)
         let wake = try #require(clock.timerNs)
         let aimed = clock.target(composingNoEarlierThan: wake)
-        #expect(aimed + refresh / 4 >= timestamp)
+        #expect(aimed >= timestamp)
         #expect(aimed < timestamp + refresh)
 
         scene.latch(on: TimingScene.leftOutput, aimingAt: timestamp - refresh)
@@ -422,9 +422,9 @@ struct PresentationTimingTests {
         clock.flip(2, composingFrom: start, atNs: scene.clock, readyNs: start + refresh)
         display.clock = clock
 
-        // The earlier target is one nanosecond outside timestamp tolerance.
+        // Even a single nanosecond excludes the earlier target.
         let earlier = scene.clock + 3 * refresh
-        let timestamp = earlier + refresh / 4 + 1
+        let timestamp = earlier + 1
         scene.commit(wire, marker: 2, timer: timer, timestamp: timestamp)
         scene.armLatches()
         let wake = try #require(display.clock.timerNs)
@@ -432,19 +432,43 @@ struct PresentationTimingTests {
         #expect(surface.contentQueue.count == 1)
     }
 
-    @Test func aTimestampJustPastARefreshPresentsAtIt() throws {
+    @Test func aTimestampJustPastARefreshExcludesIt() throws {
         let scene = try TimingScene()
         let (wire, surface) = try scene.makeSurface()
         scene.mapWindow(surface)
         let timer = scene.timer(for: wire)
         let refresh = scene.clock + 3 * TimingScene.refreshNs
 
-        // A client's stamp of the refresh it aims at may round past it.
         scene.commit(wire, marker: 2, timer: timer, timestamp: refresh + 1_000)
-        scene.latch(on: TimingScene.leftOutput, aimingAt: refresh - TimingScene.refreshNs)
-        #expect(surface.bufferScale == 1)
         scene.latch(on: TimingScene.leftOutput, aimingAt: refresh)
+        #expect(surface.bufferScale == 1)
+        #expect(surface.earliestPresentationNs == nil)
+        scene.latch(on: TimingScene.leftOutput, aimingAt: refresh + TimingScene.refreshNs)
         #expect(surface.bufferScale == 2)
+        #expect(surface.earliestPresentationNs == refresh + 1_000)
+    }
+
+    @Test func replacingAnAttachmentClearsItsBoundBeforeSubmission() throws {
+        let scene = try TimingScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        let timer = scene.timer(for: wire)
+        let timestamp = scene.clock + 3 * TimingScene.refreshNs
+        scene.commit(wire, marker: 2, timer: timer, timestamp: timestamp)
+        scene.latch(on: TimingScene.leftOutput, aimingAt: timestamp) {
+            #expect(surface.earliestPresentationNs == timestamp)
+            scene.commit(wire, marker: 3)
+            #expect(surface.earliestPresentationNs == timestamp)
+            _ = scene.send {
+                $0.message(object: wire, opcode: 1) {
+                    $0.object(0)
+                    $0.int(0)
+                    $0.int(0)
+                }
+                $0.message(object: wire, opcode: 6) { _ in }
+            }
+            #expect(surface.earliestPresentationNs == nil)
+        }
     }
 
     @Test func aHiddenSurfacesTimestampAppliesWhenItsTimeComes() throws {

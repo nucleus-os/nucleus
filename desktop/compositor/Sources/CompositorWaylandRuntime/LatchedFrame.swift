@@ -1,4 +1,5 @@
 import CompositorServerTypes
+package import FramePlanning
 
 /// What the desktop held for one output when it asked for a frame: the
 /// commit and content each surface showed, the callbacks the frame answers,
@@ -27,4 +28,5 @@ package struct LatchedFrame {
     let callbacks: [Surface]
     /// Where the frame shows each window, front to back.
     let windows: [ShownWindow]
+    package var bounds = PresentationBounds()
 }

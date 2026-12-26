@@ -220,6 +220,8 @@ final class WlCompositor {
     ) -> LatchedFrame {
         var contents: [UInt32: LatchedFrame.Surface] = [:]
         var callbacks: [LatchedFrame.Surface] = []
+        var bounds = PresentationBounds()
+        let now = contentClockNow()
         for surface in surfaces.lazy.compactMap(\.surface) {
             let state = surface.presentation
             guard state.currentCommitID != 0 else { continue }
@@ -229,6 +231,11 @@ final class WlCompositor {
                 commitID: hasContent ? state.latch(outputID: outputID) : state.currentCommitID,
                 content: surface.renderContentGeneration)
             if hasContent { contents[surface.renderClientSurfaceID] = latched }
+            if hasContent, let earliest = surface.earliestPresentationNs, earliest > now {
+                bounds.include(
+                    clientSurfaceID: UInt64(surface.renderClientSurfaceID),
+                    content: latched.content, earliestNs: earliest)
+            }
             if state.wantsCallback,
                 shownRootSurfaceIDs.contains(rootSurface(of: surface).objectId)
             {
@@ -237,7 +244,7 @@ final class WlCompositor {
         }
         return LatchedFrame(
             outputID: outputID, lockGeneration: lockGeneration, contents: contents,
-            callbacks: callbacks, windows: windows)
+            callbacks: callbacks, windows: windows, bounds: bounds)
     }
 
     /// The frame that latched `latched` showed nothing: its commits and

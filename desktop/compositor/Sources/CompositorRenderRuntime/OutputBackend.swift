@@ -22,6 +22,7 @@ package struct OutputFrameRequest: Sendable {
     package let outputGeneration: UInt64
     /// When the frame should present, on `CLOCK_MONOTONIC`.
     package let targetNs: UInt64
+    package let bounds: PresentationBounds
     /// The scene the frame shows, with the lock composition that limits it.
     /// Holding it leases its revision.
     package let publication: ScenePublication
@@ -36,6 +37,7 @@ package struct OutputFrameRequest: Sendable {
 
     package init(
         id: FrameRequestID, outputID: UInt64, outputGeneration: UInt64, targetNs: UInt64,
+        bounds: PresentationBounds = .init(),
         publication: ScenePublication, cursor: OutputCursor?,
         colorAdjustment: OutputColorAdjustment, scanout: ScanoutCandidate?
     ) {
@@ -43,6 +45,7 @@ package struct OutputFrameRequest: Sendable {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
         self.targetNs = targetNs
+        self.bounds = bounds
         self.publication = publication
         self.cursor = cursor
         self.colorAdjustment = colorAdjustment

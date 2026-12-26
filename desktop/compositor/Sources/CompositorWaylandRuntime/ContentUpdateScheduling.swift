@@ -18,13 +18,6 @@ extension WlCompositor {
     /// How often a barrier clears while its surface is shown nowhere.
     static let hiddenBarrierIntervalNs: UInt64 = 1_000_000_000
 
-    /// How far past a refresh a timestamp may fall and still present at it.
-    /// A client stamps the refresh it aims at from presentation feedback, so
-    /// its timestamp and the compositor's grid agree to within rounding; a
-    /// quarter refresh keeps a stamp at the refresh it names without moving
-    /// any stamp more than that before its time.
-    static func timestampSlack(refreshNs: UInt64) -> UInt64 { refreshNs / 4 }
-
     /// The time the outputs' clocks read.
     func contentClockNow() -> UInt64 { scheduling.now() }
 
@@ -74,7 +67,7 @@ extension WlCompositor {
             } else {
                 target = display.clock.target(composingNoEarlierThan: nowNs)
             }
-            return target &+ Self.timestampSlack(refreshNs: display.clock.refreshNs) >= timestamp
+            return target >= timestamp
         }
     }
 
@@ -249,9 +242,7 @@ extension WlCompositor {
                 // Invert the clock's target selection. The extra time a
                 // costly frame can use after selection must not make an
                 // earlier vblank eligible for this timestamp.
-                let slack = Self.timestampSlack(refreshNs: display.clock.refreshNs)
-                let target = timestamp > slack ? timestamp - slack : 0
-                display.wake(atNanoseconds: display.clock.startForTarget(target))
+                display.wake(atNanoseconds: display.clock.startForTarget(timestamp))
             } else {
                 display.wake(atNanoseconds: display.now())
             }
