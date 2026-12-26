@@ -177,6 +177,14 @@ after 50 ms. Nucleus caps requests at six per binding and rejects
 results after 100 ms. Verify that timeout and teardown leave no
 recurring work and compare untraced delivery with tracing enabled.
 
+The [first image event runs](../../graphics/native-render-qualification.md#independent-image-events)
+covered 332 turnover frames, a stationary marker and 49 checksum
+transitions. Use `nucleus_image_evidence` to distinguish callback
+corroboration from slot finishes. Compare event arrival with the
+projected active line and its error interval in both directions.
+Preserve the missing event at detach and four clock rejections as
+separate cases. Check teardown and untraced operation independently.
+
 For candidate seventeen, load the frame and notifier inspectors, the
 [slot comparison](../../../tools/notifier-start.sql) and the
 [layer audit](../../../tools/notifier-evidence.sql) in order. Compare

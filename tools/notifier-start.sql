@@ -31,7 +31,7 @@ CREATE PERFETTO TABLE nucleus_notifier_starts AS
 WITH unique_ticks AS MATERIALIZED (
   SELECT * FROM nucleus_raster_ticks WHERE repetitions=1
 ), commits AS MATERIALIZED (
-  SELECT e.upid,e.output,e.submission,sp.utid,sp.ts,sp.dur,
+  SELECT e.upid,e.output,e.generation,e.submission,sp.utid,sp.ts,sp.dur,
          count(*) OVER (PARTITION BY e.upid,e.output,e.submission) AS commit_count
   FROM nucleus_events e JOIN nucleus_spans sp USING (id,upid)
   WHERE e.name='display.commit'
@@ -47,7 +47,7 @@ WITH unique_ticks AS MATERIALIZED (
   SELECT *, count(*) OVER (PARTITION BY upid,output,submission) AS matches
   FROM nucleus_refresh
 ), arms AS MATERIALIZED (
-  SELECT b.*, e.upid, e.output, e.submission, d.received_ns, d.raw_ns, d.raw_sequence,
+  SELECT b.*, e.upid, e.output, d.generation, e.submission, d.received_ns, d.raw_ns, d.raw_sequence,
          d.timing, s.raw_timer AS baseline, c.exit_ns, d.crtc,
          CASE WHEN next_phase=5 AND next_slot!=b.slot THEN reuse_ns ELSE next_ns END AS end_ns
   FROM boundaries b JOIN nucleus_notifier_samples s USING (id)
@@ -56,6 +56,7 @@ WITH unique_ticks AS MATERIALIZED (
   JOIN nucleus_display_calls c ON c.gpu=b.gpu AND c.utid=b.utid AND c.attempt=b.attempt
   JOIN commits e ON e.utid=b.utid AND s.ts BETWEEN e.ts AND e.ts+e.dur
   JOIN receipts d ON d.upid=e.upid AND d.output=e.output AND d.submission=e.submission
+    AND (e.generation IS NULL OR d.generation=e.generation)
   WHERE b.phase=5 AND c.disposition='applied' AND c.arms=1 AND c.planes=1 AND c.disables=0 AND p.crtc=d.crtc
     AND s.quality='stable_finished' AND d.matches=1 AND e.commit_count=1
 ), observations AS (

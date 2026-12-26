@@ -2137,6 +2137,61 @@ active line followed that sample by 151–260,071 ns. These intervals
 describe this mode and workload. Do not add a period to flip timestamps
 or infer first visible light from a notifier.
 
+##### Independent image events
+
+On December 26 2026 at 02:01, 02:03 and 02:04 UTC the
+[candidate nineteen pair](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/4e3cf06)
+passed resize and turnover, stationary display and armed marker checks.
+The RTX 4090 rendered and drove the Dell S2725QC over HDMI at fixed
+3840×2160 120 Hz. Automatic clocks sampled P8 at 210 MHz with 16%, 15%
+and 15% use before the runs. Niri, Noctalia, Codex and JetBrains Toolbox
+were open. All four CRTCs advertised image ABI 1 with requests off.
+Perfetto skipped 11, 10 and 14 perf samples respectively and reported
+no data loss. The noncontiguous allocation warning recurred in all
+three runs and the display probe stack unwind warning in the first.
+Niri resumed at 4K 120 Hz each time without a flip timeout.
+
+**Turnover.** Each of 332 accepted frames had one ordinary completion,
+one desktop flip and one image record. The [image audit](../../tools/notifier-evidence.sql)
+matched both GPU timers on all 332. Later FINISHED samples corroborated
+331 starts. The final start lacked corroboration at detach. In 222 cases
+the next primary arm preceded delivery. All 328 projections arrived
+181–283 µs before estimated first active scan, outside the conditional
+clock error of 11–124 µs. The 228 timestamps that passed ordinary flip
+validation still preceded the projection by 8.332–8.341 ms. The projection
+agreed with the successor DRM timestamp within 9 ns. Both use the same
+clock fit, so this checks transport and conversion only.
+
+Submissions 154, 155, 242 and 243 returned status 6 with valid start
+and raster timers. Two calibration reads spanned 153,879 and 131,949 ns,
+exceeding the 100,000 ns limit. Both invalidated the fit. Each next
+sample established a baseline and the following sample restored tracking.
+Test bounded recovery from a wide read without relaxing the error limit
+or extending calibration lifetime on failed samples.
+
+**Stationary image.** All 76 records matched the slot observations.
+Submission 70 returned its projection 654,563 ns after completion.
+The next primary arm followed the marker arm by 10.510 s. Delivery
+requires neither a successor submission nor FINISHED confirmation.
+
+**Marker sequence.** The three offscreen workloads had median batch
+durations of 26,526, 24,291 and 24,599 µs. All nine held reads agreed.
+The 125-entry dump matched the initial marker and 49 logged changes.
+All 124 live entries agreed with the dump on consecutive calibrated
+ticks with at least 111,060 ns of margin. Thirty-two anchors placed
+entry zero at sequence 71456 and enclosed the remaining 17 transitions.
+The [checksum comparison](../../tools/notifier-crc.sql) matched all 49
+private raster timers to the independently aligned ticks. All 49 starts
+matched slot finishes, including submission 91 with no separate callback
+finish. Eight fences were pending at offer. Outside the burst, submission
+135 detached after 4.019 ms without a recorded start or image event.
+Keep this missing result distinct from a delivered timeout.
+
+Event arrival alone cannot establish visibility. Keep projections out
+of client acknowledgements until the visibility and uncertainty rules
+are qualified. The checksum identifies a scanout interval, without
+measuring panel light output.
+
 ##### Commit identity across turnover
 
 On December 26 2026 at 01:31 and 01:34 UTC candidate eighteen passed
