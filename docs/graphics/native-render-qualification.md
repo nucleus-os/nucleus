@@ -1907,10 +1907,13 @@ in P8 needs 9.4–11.2 ms of an 8.3 ms budget.
 The open 620.85.02 kernel modules hold no 100 ms timer that runs here. Their
 `rm_state_monitor.h` gives the firmware's state monitor task a 100 ms
 period, above the firmware's main task in priority. The registry key
-`RMGspStateMonitor` turns it off and defaults to on. Whether the task
-delays graphics work is untested, and one task would not by itself
-explain two beats. Repeat the closes without samplers after loading
-`nvidia` with `NVreg_RegistryDwords="RMGspStateMonitor=0"`.
+`RMGspStateMonitor` turns it off and defaults to on. It is not the cause.
+After a boot with `NVreg_RegistryDwords="RMGspStateMonitor=0"`, which
+`/proc/driver/nvidia/params` confirmed, the closes without samplers ran as
+`20261226T224423.429Z-3940609291`. Of 453 frames 25 were late, 19 of them
+after the first of their close, with 20 intervals over 12.5 ms. The same
+two 100.16 ms beats held 17 of those 19. The source of the beats stays
+unknown. Treat them as a cost a frame in P8 must fit.
 
 **The stack sampler stalls the display thread.** The run without only the
 clock sampler had 44 late frames, and 31 of them were stalled. Join
