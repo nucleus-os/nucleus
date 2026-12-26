@@ -91,7 +91,7 @@ FROM nucleus_image_evidence GROUP BY records,status,outcome;
 
 -- A clock projection can arrive before the image. Audit the timestamp
 -- chosen by the desktop separately from when it released feedback.
-SELECT i.status, f.terminal, f.receipt_only, count(*) AS frames,
+SELECT f.direct, f.covered, i.status, f.terminal, f.receipt_only, count(*) AS frames,
        count(f.feedback_ns) AS dispatches,
        sum(f.reported_flip_ns=i.projected_ns) AS exact,
        sum(f.feedback_ns<i.projected_ns+i.error_ns) AS early,
@@ -100,4 +100,4 @@ SELECT i.status, f.terminal, f.receipt_only, count(*) AS frames,
        max(f.feedback_ns-i.projected_ns) AS max_dispatch_ns
 FROM nucleus_frames f LEFT JOIN nucleus_image_evidence i
   USING(upid,output,generation,submission)
-GROUP BY i.status,f.terminal,f.receipt_only;
+GROUP BY f.direct,f.covered,i.status,f.terminal,f.receipt_only;

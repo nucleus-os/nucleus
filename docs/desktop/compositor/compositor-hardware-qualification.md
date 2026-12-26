@@ -208,6 +208,17 @@ cursor ordering, queue pressure, binding replacement and lock coverage.
 Check that only a flip releases the scheduling slot. Keep unqualified
 paths and approximate receipts separate from projected latency.
 
+Run `fixedDirectMarkersMatchDisplayChecksums` on the NVIDIA seat.
+Keep adaptive sync off. After continuous fullscreen rotation, each
+click holds a muted patch in one of three positions. Require an
+uncovered direct primary and no intervening presentation during each
+checksum read. Each position must repeat its own distinct checksum.
+Join the nine logged `shown` values to `nucleus_frames.reported_flip_ns`
+on that output. Verify one submission each, matching layer timers,
+readiness, projection and dispatch after uncertainty. Compare rotating
+frames separately. A held checksum establishes content, never the
+exact instant of scanout.
+
 For candidate seventeen, load the frame and notifier inspectors, the
 [slot comparison](../../../tools/notifier-start.sql) and the
 [layer audit](../../../tools/notifier-evidence.sql) in order. Compare

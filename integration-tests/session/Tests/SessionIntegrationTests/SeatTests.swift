@@ -486,6 +486,88 @@ extension SessionTests {
             }
         }
 
+        /// Match held fullscreen buffers to the link after continuous rotation.
+        /// A click moves one muted patch. Only the physical NVIDIA seat has
+        /// the checksum query, which can itself pause scanout updates.
+        @Test func fixedDirectMarkersMatchDisplayChecksums() async throws {
+            let outputs = Self.connectedConnectors().map {
+                #"{"name":"\#($0)","adaptive_sync":false}"#
+            }
+            let config = #"{"outputs":[\#(outputs.joined(separator: ","))]}"#
+            try await TestSession.run(configuration: config) { session in
+                let application = URL(fileURLWithPath: CommandLine.arguments[0])
+                    .deletingLastPathComponent().appendingPathComponent("LinuxHostFixtureApp").path
+                let app = try session.launch(
+                    application, arguments: ["--two-pictures", "--hold-on-click"])
+                let window = try await session.awaitWindow {
+                    $0.processId == app.processID && $0.fullscreen && $0.focused && !$0.animating
+                }
+                let id = try #require(window.output)
+                @MainActor func frames() throws -> ControlOutputFrames {
+                    try #require(try session.frames().first { $0.output == id })
+                }
+                let name = try frames().name
+                let card = try Self.card(of: name)
+                let driver = try FileManager.default.destinationOfSymbolicLink(
+                    atPath: "/sys/class/drm/\(card)/device/driver")
+                guard driver.hasSuffix("/nvidia") else {
+                    try Test.cancel("the display checksum query requires NVIDIA")
+                }
+                let scanning = try await Self.directScanout(session, id)
+                try #require(scanning, "\(Self.scanoutLines(session.log))")
+                let before = try frames()
+                try await Task.sleep(for: .seconds(2))
+                let rotating = try frames()
+                try #require(rotating.directScanout && !rotating.variableRefresh)
+                try #require(rotating.presentedFrames > before.presentedFrames)
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                session.pointer.move(
+                    dx: Int32(window.frame.width / 2), dy: Int32(window.frame.height / 2))
+                var references: [Int: UInt32] = [:]
+                for step in 1...9 {
+                    let sent = monotonicNS()
+                    session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
+                    let prefix = "held \(step) "
+                    let handled = try await Self.await(seconds: 5) { app.log.contains(prefix) }
+                    try #require(handled)
+                    let line = try #require(
+                        app.log.split(separator: "\n").first { $0.hasPrefix(prefix) })
+                    let start = try #require(UInt64(line.dropFirst(prefix.count)))
+                    try await session.awaitQuiet(id, quiet: 0.15)
+                    let held = try frames()
+                    let shown = try #require(held.latest?.presentationNanoseconds)
+                    let plane = try #require(
+                        try session.outputs().first { $0.id == id }?.path?.displayed)
+                    try #require(held.directScanout && !held.variableRefresh)
+                    try #require(plane.direct && !plane.overlayPlane)
+                    try #require(start >= sent && shown >= start)
+                    let read = monotonicNS()
+                    try #require(shown <= read)
+                    var checksum: UInt32?
+                    for _ in 0..<3 {
+                        checksum = try Self.checksum(of: name)
+                        if checksum != nil { break }
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    let crc = try #require(checksum)
+                    let after = try frames()
+                    try #require(
+                        held.presentedFrames == after.presentedFrames && held.latest == after.latest
+                    )
+                    let marker = step % 3
+                    print(
+                        "Direct marker=\(marker) send=\(sent) start=\(start) shown=\(shown) read=\(read) crc=\(crc)"
+                    )
+                    if let reference = references[marker] {
+                        #expect(crc == reference)
+                    } else {
+                        references[marker] = crc
+                    }
+                }
+                #expect(Set(references.values).count == 3)
+            }
+        }
+
         /// A panel over a fullscreen window leaves the window's buffers on
         /// their plane, at the window's own rate, and the display sends no
         /// picture but the window's two under the panel. The panel never

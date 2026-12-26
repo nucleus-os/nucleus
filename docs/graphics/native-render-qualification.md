@@ -2392,6 +2392,53 @@ worker is covered separately by the queue test. In all four captures
 submission at teardown used receipt time with one outstanding request.
 The separate VT round trip preserved keyboard focus and typing.
 
+##### Fixed refresh direct feedback
+
+On December 26 2026 at 03:17 UTC candidate twenty passed the
+[direct marker check](../../integration-tests/session/Tests/SessionIntegrationTests/SeatTests.swift)
+before changing feedback. The RTX 4090 rendered and drove the Dell
+S2725QC over HDMI at fixed 3840×2160 120 Hz. Automatic clocks sampled
+P8 at 210 MHz and 16% use. Probes were off. Niri, Noctalia, Kitty,
+JetBrains Toolbox and Codex were open. Perfetto skipped 15 perf samples
+without reported data loss.
+
+All 162 direct submissions had matching layer timers and later finishes.
+All 162 used approximate receipt time, a median 1.178 ms before projected
+first active scan. Dispatch preceded the projection by 0.490–1.916 ms.
+The raw KMS timestamp preceded it by 8.333–8.334 ms. Keep the two
+comparisons separate. Each of nine held submissions matched a confirmed
+primary observation. Each marker repeated its distinct checksum three
+times. The checksum identifies held content. Its read occurs after the
+transition and cannot establish the first visible scan line.
+
+The final composed frame at shutdown took 53.810 ms from projected scan
+to display offer and another 55 µs to dispatch. All 36 display-thread
+CPU samples in the last 55 ms before the offer included the blocking
+atomic disable under `retireDrmOutputs`. Separate this teardown cost
+from direct presentation.
+
+At 03:22 UTC the repeat used projected feedback for uncovered direct
+scanout on the same hardware, mode and clock policy. Perfetto skipped
+16 perf samples. Neither recording reported data loss. The noncontiguous
+allocation warning recurred on both runs. Niri returned at 4K 120 Hz
+without a flip timeout after each.
+
+All 350 accepted frames had one completion and one feedback result.
+Both presentation and dispatch times increased across promotion and
+the return to composition. The final composed submission, 351, used
+receipt time with one observation outstanding at detach.
+
+The [feedback audit](../../tools/notifier-evidence.sql) identified
+201 uncovered direct submissions, including the nine held markers at
+325–333. All 201 matched layer timers, finishes and projected first
+active timestamps. None used approximate time. The minimum interval
+from readiness to projected scan was 813 µs. Dispatch trailed projected
+scan by 94 µs median, 136 µs p95 and 145 µs maximum. The smallest
+margin after the estimated uncertainty interval was 59.672 µs.
+Every held marker matched its baseline checksum. These measurements
+qualify the fixed primary path on this mode. They establish neither
+optical latency nor a physical retrace count.
+
 ##### Commit identity across turnover
 
 On December 26 2026 at 01:31 and 01:34 UTC candidate eighteen passed

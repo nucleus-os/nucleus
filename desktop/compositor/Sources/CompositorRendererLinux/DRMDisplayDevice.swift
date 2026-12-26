@@ -680,12 +680,7 @@ private final class CoveredBuffer {
             drivesVariableRefresh: binding.drm.vrr.isOffered)
         if observe {
             binding.images.accepted(submissionID, now: accepted.acceptedNs)
-            // Continue collecting diagnostics for paths without a qualified
-            // visibility projection, including direct and covered scanout.
-            // The initial commit has its own cookie and fresh raster evidence.
-            if !offer.isClientBuffer && !binding.drm.vrr.enabled {
-                binding.visibility.request(submissionID)
-            }
+            binding.visibility.request(submissionID, covered: offer.cover != nil)
         }
         binding.cursor.committed(cursorPlan)
         binding.cursorColor = offer.planeColor?.cursor

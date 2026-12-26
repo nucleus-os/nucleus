@@ -345,6 +345,10 @@ response. Using the last flip would have reported 107.145 ms.
   immediately before desktop dispatch, to reach at least
   `projected_ns + error_ns`. Count missing dispatch samples separately.
   This checks compositor dispatch, not when the client reads the event.
+  Separate composed frames (`direct=0`), uncovered client buffers
+  (`direct=1, covered=0`) and clients under an overlay (`covered=1`).
+  Older traces lack the overlay field. Do not infer an uncovered plane
+  from `direct` alone.
 - Inspect `nucleus_feedback` for the split between display and desktop.
   Require one offer per submission. `display_delay_ns` runs from usable
   presentation time to the instant before the display posts its answer.
