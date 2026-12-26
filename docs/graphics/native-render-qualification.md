@@ -1221,6 +1221,42 @@ kernel sleeps ended 9,907 and 16,810 ns after their scheduled deadlines.
 These cutoffs explain those two decisions only. The earlier run's
 eight spontaneous expiries did not recur here.
 
+**Verified load, December 26 2026 at 05:13 UTC.** Nucleus `e02af9647`
+repeated the 05:09 sweep on the same host, driver, display, mode,
+automatic clocks and background applications. The RTX 4090 sampled P8
+at 210 MHz and 21% use. The workers completed 11, 13 and 12 batches.
+The lane finished normally in 7.3 seconds. Perfetto skipped 11 samples
+without reported data loss. The allocation warning recurred. The probe
+reset and Niri returned at 4K 120 Hz without a flip timeout.
+
+All 124 entries matched the baseline and 37 changes against the nine
+held readings. All 123 live entries matched consecutive calibrated
+ticks with at least 204,616 ns margin. All 19 controls independently
+placed entry zero at tick 182,347. Every confirmed start agreed with
+the image sequence. The 12 programmed requests split evenly between
+the next refresh and one later, as predicted by the offset sign. None
+started early. All other windows cleared the timer. Decisions took at
+most 202 ns. All fences signaled before arm.
+
+Of 16 regular requests, 15 targeted the next first active line within
+4 µs. Three of those expired. At steps 5, 17 and 31 the fences signaled
+263,368, 216,327 and 205,652 ns before that line respectively. The
+observed BEGUN phase was 21,344–21,376 ns before the raster marker,
+which preceded first active by 299,943 ns. Even allowing 44–47 µs of
+clock error, all three signals followed the expected start phase.
+Step 5 was ready before offer. Steps 17 and 31 signaled 1.521 and
+3.228 ms after offer. Each image slipped one refresh. The loaded +2 µs
+attempt at step 31 therefore supplies no programmed boundary evidence.
+
+Step 23 crossed the compositor's preceding cutoff by 21,172 ns. The
+clock chose the following refresh and planned a 7,312,161 ns wait.
+The last kernel sleep ended 10,867 ns after the composition deadline.
+This measures a policy decision with a prompt wake. The cutoff is a
+software estimate. It does not prove the earlier refresh was feasible.
+Deliberately late steps 33 and 35 expired and slipped one and two
+refreshes. Preserve the distinction between image start and the
+latest time hardware can accept a submission.
+
 **Implementation Candidate 1, December 26 2026 at 04:33 UTC.** Use the
 [original RM query analysis](https://github.com/nucleus-os/nucleus/blob/6171717a3d54fe66f71a8f825249246336cf9fca/tools/notifier-crc.sql)
 for this capture. Driver `a9cdebb` used `620.85.02.nucleus22`. Nucleus

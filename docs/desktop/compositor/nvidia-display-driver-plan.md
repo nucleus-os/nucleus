@@ -3,8 +3,9 @@
 Status: active. Research Candidates 1–21 established the baseline.
 Phase 1 is active. Implementation Candidate 1 matched all 12 programmed
 deadlines to the expected refresh. One stale reference invalidated the
-full sweep. Implementation Candidate 2 matched all 18 references and
-all seven programmed starts. Eleven requests arrived expired.
+full sweep. Implementation Candidate 2 matched all 18 references in
+each of three sweeps. The repeat with verified GPU work separated
+admission to a later refresh from readiness after the layer start.
 
 ## Invariant
 
@@ -45,10 +46,12 @@ programmed window, actual layer start, checksum and first active scan.
 Candidate 2 binds the reference to the accepted control's hardware
 start. It uses the calibrated clock to classify expiry without a
 synchronous RM query. All 37 images matched the checksum sequence.
-The longest measured decision took 419 ns. For full offset coverage,
+The longest measured decision across three sweeps took 617 ns. For full offset coverage,
 give the fixture one extra refresh of lead and keep deliberate late
-requests separate. Record the compositor's chosen target and dispatch
-time beside the experimental deadline. Reject missing evidence without
+requests separate. Compare the compositor's admission cutoff, dispatch
+and fence signal with the observed layer start and first active line.
+Measure the latest feasible submission separately. A start timestamp
+alone cannot establish that deadline. Reject missing evidence without
 retargeting. Keep uncertain cases separate.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty
