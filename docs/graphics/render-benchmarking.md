@@ -324,6 +324,12 @@ input 212341860463597 through 212341967609000 was ambiguous. Surface
 38 identified commit 13 on submission 42 at 212341867616000, a 7.152 ms
 response. Using the last flip would have reported 107.145 ms.
 
+- Group `nucleus_commit_audit` by commits, accepts, completions, flips
+  and discards. A shown frame has counts `1, 1, 1, 1, 0`. Inspect
+  partial groups at trace boundaries and retirement. A missing generation
+  splits older commit records from their receipts. Keep those gaps visible.
+  Cursor updates and rejected attempts consume IDs, so gaps in submission
+  numbers alone do not establish frame loss.
 - Inspect `nucleus_refresh` for DRM frame completions. Join the
   `display.flip` event to the desktop by process, binding and submission.
   Cursor-only events stay in `nucleus_events` with `cursor_only=1`

@@ -32,16 +32,17 @@ private struct DRMScanoutContractAdapter:
 
     mutating func submit() {
         guard let acquired else { return }
-        output.noteScanoutCommitAccepted(retaining: acquired)
+        output.noteScanoutCommitAccepted(cookie: 1, retaining: acquired)
         self.acquired = nil
     }
 
     mutating func completePresentation() {
-        _ = output.notePageFlipComplete()
+        guard let cookie = output.pendingCookie else { return }
+        _ = output.notePageFlipComplete(cookie: cookie, crtc: 0)
     }
 
     mutating func replacePresentedResource() {
-        output.noteScanoutCommitAccepted(retaining: Buffer())
+        output.noteScanoutCommitAccepted(cookie: 2, retaining: Buffer())
     }
 
     mutating func pause() {

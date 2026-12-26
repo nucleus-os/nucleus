@@ -1,7 +1,7 @@
 -- Fixed 120 Hz, single primary layer. Load frame-inspector.sql and
 -- notifier-inspector.sql first. Compare changes within observation windows,
--- without assigning callbacks to images. display.commit lacks generation,
--- so require a unique output/submission key across the process.
+-- without assigning callbacks to images. Historical display.commit records
+-- lack generation, so require a unique output/submission key across the process.
 WITH commits AS MATERIALIZED (
   SELECT upid, output, submission, min(id) AS id
   FROM nucleus_events WHERE name = 'display.commit'

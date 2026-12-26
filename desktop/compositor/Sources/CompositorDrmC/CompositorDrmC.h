@@ -55,11 +55,18 @@ extern "C" {
 
 /*
  * Page-flip / vblank completion callback, fed by `nucleus_drm_handle_event`.
- * `user_data` is whatever was set on the atomic commit (the per-output token);
+ * The kernel echoes the commit cookie. Only the drain borrows the owner.
  * `timestamp_ns` is the kernel event time folded to nanoseconds.
  */
-typedef void (*nucleus_drm_page_flip_cb)(void *user_data, uint64_t timestamp_ns,
+typedef void (*nucleus_drm_page_flip_cb)(void *owner, uint64_t cookie, uint64_t timestamp_ns,
                                          uint32_t sequence, uint32_t crtc_id);
+
+/* libdrm transports the integer through a void pointer without dereferencing it. */
+static inline int nucleus_drm_commit(int fd, drmModeAtomicReqPtr req, uint32_t flags,
+                                     uint64_t cookie) {
+    _Static_assert(sizeof(uintptr_t) == sizeof(uint64_t), "DRM requires 64-bit cookies");
+    return drmModeAtomicCommit(fd, req, flags, (void *)(uintptr_t)cookie);
+}
 
 /* Swift cannot import the _IOWR expression. Keep the active bit which
  * drmCrtcGetSequence omits. */
@@ -79,6 +86,7 @@ static inline int nucleus_drm_get_sequence(int fd, struct drm_crtc_get_sequence 
  * and would block on an empty blocking fd.
  */
 static __thread nucleus_drm_page_flip_cb g_nucleus_drm_page_flip_cb;
+static __thread void *g_nucleus_owner;
 
 static void nucleus_drm__page_flip2(int fd, unsigned int sequence,
                                     unsigned int tv_sec, unsigned int tv_usec,
@@ -86,15 +94,14 @@ static void nucleus_drm__page_flip2(int fd, unsigned int sequence,
     (void)fd;
     if (g_nucleus_drm_page_flip_cb) {
         uint64_t ts = (uint64_t)tv_sec * 1000000000ull + (uint64_t)tv_usec * 1000ull;
-        g_nucleus_drm_page_flip_cb(user_data, ts, (uint32_t)sequence, (uint32_t)crtc_id);
+        g_nucleus_drm_page_flip_cb(g_nucleus_owner, (uintptr_t)user_data, ts,
+                                   (uint32_t)sequence, (uint32_t)crtc_id);
     }
 }
 
-/* A sequence cookie is an integer, never a borrowed flip token. Only the
- * synchronous drain borrows the owner, even when the request is obsolete. */
+/* Sequence requests have a separate cookie namespace. */
 typedef void (*nucleus_drm_sequence_cb)(void *, uint64_t, uint64_t, uint64_t);
 static __thread nucleus_drm_sequence_cb g_nucleus_sequence;
-static __thread void *g_nucleus_owner;
 
 static void nucleus_drm__sequence(int fd, uint64_t sequence, uint64_t ns, uint64_t cookie) {
     (void)fd;

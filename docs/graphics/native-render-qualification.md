@@ -2137,6 +2137,34 @@ active line followed that sample by 151–260,071 ns. These intervals
 describe this mode and workload. Do not add a period to flip timestamps
 or infer first visible light from a notifier.
 
+##### Commit identity across turnover
+
+On December 26 2026 at 01:31 and 01:34 UTC candidate eighteen passed
+resize and turnover after idle. The RTX 4090 rendered and drove the
+Dell S2725QC over HDMI at fixed 3840×2160 120 Hz. Probes were off.
+Automatic clocks sampled P8 at 210 MHz and 16% use before both runs.
+Niri, Noctalia, Chrome, Codex and JetBrains Toolbox stayed open. Perfetto
+skipped ten and twelve perf samples respectively with no reported data
+loss. The noncontiguous allocation warning recurred on both starts.
+Niri returned at 4K 120 Hz without a flip timeout both times.
+
+The first run completed 327 frames and 16 cursor updates. The frames
+used 327 distinct IDs spanning 1 through 343. All matched by process,
+output and submission. The [commit audit](render-benchmarking.md#frame-inspector)
+split every match because the display commit omitted its generation.
+After recording generation the repeat matched all 327 frames by the
+full key. Each had exactly one display commit, desktop acceptance,
+display completion and desktop flip. None was discarded. The repeat
+had no cursor-only updates.
+
+The repeat used receipt time 167 times. Of 327 primary submissions,
+325 had confirmed starts. Submission 326 had a start without driver
+corroboration. Submission 327 had no observed start at detach.
+All 326 observed starts agreed
+with the successor raster. Preserve both incomplete outcomes when
+qualifying the [image observation contract](rendering-pipeline-plan.md#image-observation-contract).
+The flip match alone establishes no image timestamp.
+
 ##### Per-layer image attribution
 
 On December 26 2026 at 00:38 UTC the

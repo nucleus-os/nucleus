@@ -39,8 +39,8 @@ import Testing
         let output = Self.makeOutput()
         var old: Frame? = Frame()
         weak let front = old
-        output.noteScanoutCommitAccepted(retaining: old!)
-        output.notePageFlipComplete()
+        output.noteScanoutCommitAccepted(cookie: 1, retaining: old!)
+        output.notePageFlipComplete(cookie: 1, crtc: 0)
         old = nil
         let proposed = DrmOutput.Proposal(
             state: .init(
@@ -52,7 +52,8 @@ import Testing
         let result = output.submit(
             proposed, retaining: Frame(), cursor: Frame()
         ) {
-            state, flags, testing in
+            state, flags, cookie in
+            let testing = cookie == nil
             calls += 1
             var expected = proposed.state
             if testing { expected.writeback?.outFencePointer = 0 }
@@ -67,14 +68,14 @@ import Testing
         let failedTest = output.submit(
             proposed, retaining: Frame(), cursor: nil
         ) {
-            _, _, testing in
-            #expect(testing)
+            _, _, cookie in
+            #expect(cookie == nil)
             return -EINVAL
         }
         #expect(failedTest == -EINVAL)
         #expect(output.lastAttempt == "test")
         #expect(front != nil)
-        #expect(!output.notePageFlipComplete())
+        #expect(!output.notePageFlipComplete(cookie: 1, crtc: 0))
         #expect(!output.pageFlipPending)
     }
 
@@ -92,13 +93,13 @@ import Testing
             let result = output.submit(
                 proposed, retaining: Frame(), cursor: Frame()
             ) {
-                state, flags, testing in
+                state, flags, cookie in
                 calls += 1
                 var expected = proposed.state
                 expected.vrrEnabled = state.vrrEnabled
                 #expect(state == expected)
                 if state.vrrEnabled {
-                    #expect(testing)
+                    #expect(cookie == nil)
                     #expect(flags & drmModeAtomicAllowModeset != 0)
                     return -ENOSPC
                 }
@@ -106,7 +107,7 @@ import Testing
             }
             counts.append(calls)
             #expect(result == 0)
-            #expect(output.notePageFlipComplete())
+            #expect(output.notePageFlipComplete(cookie: output.pendingCookie ?? 0, crtc: 0))
             #expect(!output.vrr.enabled)
         }
         #expect(counts == [3, 3, 1])
@@ -125,12 +126,14 @@ import Testing
             planeInFenceFd: 30, planeColorRange: 31)
     }
 
-    static func makeOutput(vrrCapable: Bool = false) -> DrmOutput {
+    static func makeOutput(
+        vrrCapable: Bool = false, ids: DrmCommitIDs = DrmCommitIDs()
+    ) -> DrmOutput {
         DrmOutput(
             device: DrmDeviceLifetime(adopting: -1) { _ in },
             connectorId: 100, crtcId: 200, planeId: 300,
             modeBlobId: 0xabc, width: 1920, height: 1080, props: syntheticProps(),
-            vrrCapable: vrrCapable)
+            vrrCapable: vrrCapable, commitIDs: ids)
     }
 
     @Test func scanoutCommitAssembly() {
@@ -449,7 +452,7 @@ import Testing
         final class Owner {}
         var owner: Owner? = Owner()
         weak let retainedOwner = owner
-        output.noteScanoutCommitAccepted(retaining: owner!)
+        output.noteScanoutCommitAccepted(cookie: 1, retaining: owner!)
         owner = nil
 
         #expect(output.lifecycleState == .pageFlipPending)
@@ -464,8 +467,8 @@ import Testing
         #expect(output.lifecycleState == .drainingPageFlip)
         #expect(retainedOwner != nil)
 
-        #expect(output.notePageFlipComplete())
-        #expect(!output.notePageFlipComplete(), "duplicate completion is inert")
+        #expect(output.notePageFlipComplete(cookie: 1, crtc: 0))
+        #expect(!output.notePageFlipComplete(cookie: 1, crtc: 0), "duplicate completion is inert")
         #expect(output.lifecycleState == .drainingReady)
         #expect(retainedOwner != nil)
 
@@ -495,9 +498,9 @@ import Testing
         final class Owner {}
         let first = Self.makeOutput()
         let second = Self.makeOutput()
-        first.noteScanoutCommitAccepted(retaining: Owner())
-        second.noteScanoutCommitAccepted(retaining: Owner())
-        #expect(second.notePageFlipComplete())
+        first.noteScanoutCommitAccepted(cookie: 1, retaining: Owner())
+        second.noteScanoutCommitAccepted(cookie: 2, retaining: Owner())
+        #expect(second.notePageFlipComplete(cookie: 2, crtc: 0))
 
         var commits = 0
         #expect(
@@ -509,7 +512,7 @@ import Testing
         #expect(first.lifecycleState == .drainingPageFlip)
         #expect(second.lifecycleState == .drainingReady)
 
-        #expect(first.notePageFlipComplete())
+        #expect(first.notePageFlipComplete(cookie: 1, crtc: 0))
         #expect(
             retireDrmOutputs([first, second]) { _ in
                 commits += 1
@@ -529,11 +532,37 @@ import Testing
         #expect(output.recovery.isClear, "recovery-clear")
     }
 
-    @MainActor @Test func pageFlipCompletion() {
-        let output = Self.makeOutput()
-        // Page-flip completion clears the in-flight slot (via the token path).
-        output.flipToken.onFlip(DrmPageFlipEvent(timestampNs: 1, sequence: 1, crtcId: 200))
-        output.notePageFlipComplete()
-        #expect(!output.pageFlipPending, "page-flip-complete-clears")
+    @Test func onlyTheExactCommitCanRotateAFrame() throws {
+        let ids = DrmCommitIDs()
+        let output = Self.makeOutput(ids: ids)
+        let proposal = DrmOutput.Proposal(
+            state: .init(framebufferID: 7, vrrEnabled: false), modeset: false,
+            requiresTest: false)
+        func accept(_ output: DrmOutput) throws -> UInt64 {
+            let rc = output.submit(proposal, retaining: Frame(), cursor: nil) { _, _, _ in 0 }
+            try #require(rc == 0)
+            return try #require(output.pendingCookie)
+        }
+        var refused: UInt64?
+        let rc = output.submit(proposal, retaining: Frame(), cursor: nil) { _, _, cookie in
+            guard let cookie else { return 0 }
+            refused = cookie
+            return -EBUSY
+        }
+        #expect(rc == -EBUSY)
+        #expect(output.pendingCookie == nil)
+        let stale = try #require(refused)
+        let first = try accept(output)
+        #expect(!output.notePageFlipComplete(cookie: stale, crtc: 200))
+        #expect(output.notePageFlipComplete(cookie: first, crtc: 200))
+        let second = try accept(output)
+        #expect(!output.notePageFlipComplete(cookie: first, crtc: 200))
+        #expect(!output.notePageFlipComplete(cookie: second, crtc: 201))
+        #expect(output.pageFlipPending)
+        #expect(output.notePageFlipComplete(cookie: second, crtc: 0))
+        let replacement = Self.makeOutput(ids: ids)
+        let third = try accept(replacement)
+        #expect(!replacement.notePageFlipComplete(cookie: second, crtc: 200))
+        #expect(replacement.notePageFlipComplete(cookie: third, crtc: 200))
     }
 }

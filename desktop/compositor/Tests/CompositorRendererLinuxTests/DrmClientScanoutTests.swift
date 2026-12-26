@@ -232,20 +232,21 @@ import Testing
                     format: drmFormatXRGB8888, modifier: drmFormatModLinear,
                     planes: [DmaBufPlane(fd: -1, offset: 0, rowPitch: 64)]))
             let buffer = ClientScanoutBuffer(framebuffer, attachment: attachment)
-            first.noteScanoutCommitAccepted(retaining: buffer)
-            second.noteScanoutCommitAccepted(retaining: buffer)
+            first.noteScanoutCommitAccepted(cookie: 1, retaining: buffer)
+            second.noteScanoutCommitAccepted(cookie: 2, retaining: buffer)
         }
         try submit(try #require(copy))
         if copyFirst { copy = nil }
-        _ = first.notePageFlipComplete()
+        _ = first.notePageFlipComplete(cookie: 1, crtc: 0)
         first.noteScanoutCommitAccepted(
+            cookie: 3,
             retaining: ClientAttachment(retired: log.handler("next")))
-        _ = first.notePageFlipComplete()
+        _ = first.notePageFlipComplete(cookie: 3, crtc: 0)
         #expect(log.released.isEmpty)
         #expect(first.beginRetirement())
         first.noteScanoutDisabled()
         #expect(log.released == ["next"])
-        _ = second.notePageFlipComplete()
+        _ = second.notePageFlipComplete(cookie: 2, crtc: 0)
         #expect(second.beginRetirement())
         second.noteScanoutDisabled()
         withExtendedLifetime(copy) {

@@ -897,11 +897,14 @@ only once across idle. These traces exercise rejection and recovery.
 Step 5 is in progress. The [fixed-mode comparison](native-render-qualification.md#fixed-mode-raster-comparison)
 supports requesting a timestamp after idle. Its count disagreed with
 GPU timing across both idle intervals. The [one-shot comparison](native-render-qualification.md#one-shot-refresh-after-idle)
-verified bounded use on fixed refresh. Frame timestamps preceding
-acceptance still require latch attribution. Cursor-only, direct scanout,
-VRR and an independent retrace comparison remain open.
+verified bounded use on fixed refresh. The [mixed marker runs](native-render-qualification.md#mixed-marker-cadence)
+support primary image attribution even when completion describes an
+earlier refresh. Each flip now carries a unique commit identity.
+The [image observation contract](#image-observation-contract) still
+needs a driver producer and compositor consumer. Cursor-only, direct
+scanout, VRR and an independent retrace comparison remain open.
 
-1. **Keep completion independent.** Match the kernel token, generation
+1. **Keep completion independent.** Match the commit cookie, generation
    and pending commit before using timing. Preserve atomic acceptance,
    render fence, raw event timestamp, monotonic receipt time, optional
    extended retrace count and commit kind. Keep the local flip ordinal
@@ -941,8 +944,8 @@ VRR and an independent retrace comparison remain open.
    time and separates startup completion from retrace. The compositor
    enforces [display admission](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
    on join and resume. Check conversion, startup, recovery and the
-   receiving desktop's color on hardware. Resolve the observed
-   color handoff failure before qualifying the build. Verify refusal
+   receiving desktop's color on hardware. Preserve the stale plane
+   table fix through each handoff. Verify refusal
    on stock, including with vblank enabled.
    Establish a physical baseline on the patched driver with the existing
    scheduling decisions before changing any deadlines.
@@ -1035,6 +1038,74 @@ optical observation for visible timing. Include wake from idle, sustained
 updates, direct scanout and composition. Report prediction coverage,
 error, missed slots with a known reference and unknown samples separately.
 Do not score predictions against their own extrapolations.
+
+#### Image observation contract
+
+Keep three decisions independent. Ordinary KMS completion opens the
+commit slot. A driver observation identifies the image and the first
+active scan it reached. The last reader and the applicable fences
+determine when storage can be reused. Only the commit identity exists
+end to end today. Introduce the following extension in step 6.
+
+**Request.** Advertise the supported observation revision on the CRTC.
+Request a result with a transient CRTC property on an atomic commit
+that requests a flip event. Clear the request when duplicating state.
+Test-only validates without arming. Before swapping state, reserve one
+private DRM event and bounded tracking storage per requested CRTC on
+the submitting file. Copy the ordinary flip event's 64-bit user data
+before transferring that event to the completion queue. Reject before
+the swap if reservation fails, unwinding every reservation on rejection.
+After acceptance resolve each request once, including an explicit
+failure if modeset application fails. Cancel safely on file teardown.
+Leave ordinary events and out-fences unchanged for every client.
+
+Keep event ownership in nvidia-drm. Reserve before
+`drm_atomic_helper_swap_state`, while the flip event still belongs to
+the new CRTC state. In `nv_drm_atomic_apply_modeset_config`, associate
+the reservation with a driver-issued key per apply and head. Pass only
+that key and layer metadata through `nucleus_images` to `nvNucleusBind`.
+Return observations from `nvNucleusRaster` through deferred work keyed to
+the reservation. A late callback after cancellation must find no owner.
+This path must work with tracing disabled and with identical user cookies
+on different files.
+
+**Attribution.** Bind the file, cookie and CRTC to the NVKMS apply ID,
+head and changed content layers before programming. Track each layer's
+slot through reuse. Publish only accepted bindings. Distinguish fresh
+BEGUN evidence from a previous FINISHED value in the same slot.
+Corroborate with FINISHED when available. The last image before idle
+must resolve without another submission. Require a unique raster match
+within the calibrated clock and mode error bounds for every changed
+content layer on the same retrace. Exclude unchanged layers and track
+cursor updates separately. Report partial evidence or ambiguity when
+layers disagree, readiness slips, or the mode lacks qualification.
+Never shift a completion timestamp by a fixed refresh interval.
+
+**Result.** Define a length-checked, fixed-width event for independently
+deployed driver and compositor builds. Carry cookie, CRTC, changed and
+observed layer masks, status and reason, continuity epoch and a retrace
+identifier local to that epoch. Mark validity separately for the retrace
+identity, monotonic first-active timestamp with uncertainty, and physical
+sequence. Neither a local ordinal nor elapsed periods establish a hardware
+count. Break continuity on modeset, suspend or clock discontinuity.
+Bound observation work to outstanding demand and expire unresolved
+requests explicitly. Leave no idle poll or permanent vblank reference.
+
+**Consumption.** Replace the libdrm event drain with one bounded reader
+for flip, sequence and observation records. Validate record boundaries
+before dispatch. Preserve the output and generation from acceptance.
+Join by file, cookie and CRTC, never by framebuffer or nearest time.
+Keep immutable contribution and feedback IDs in a bounded table separate
+from pending buffers. An early observation cannot advance visibility.
+Completion proceeds even when the observation is late, including lock
+and copy obligations under their existing visibility rules. A later
+commit can complete while the preceding observation is unresolved.
+Resolve feedback once in presentation order, expiring missing evidence
+at a bounded deadline or retiring it on output removal. Missing timing
+alone never discards shown content. Label any necessary receipt estimate
+as approximate and exclude it from phase and hardware latency. Ignore
+duplicates and late results after resolution. Compare observations in
+traces before changing Wayland claims or scheduling.
 
 ### Scheduling and bounded work
 

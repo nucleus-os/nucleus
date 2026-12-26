@@ -152,6 +152,21 @@ needs two independent answers. Which image reached scanout? Where is the
 display in its refresh cycle? A query at event delivery can answer the
 second while describing a later image.
 
+Qualify the proposed [image observation contract](../../graphics/rendering-pipeline-plan.md#image-observation-contract)
+against a replay of both event orders, including a result after the
+next completion. Inject missing, duplicate, truncated and wrong-CRTC
+records, reuse a CRTC after hotplug, and interleave cursor and sequence
+events. Check the same cookie on two CRTCs in one request. Exhaust event
+space before acceptance, force a post-swap failure, then revoke or close
+with work pending. Require balanced reservations, one terminal outcome
+per accepted observation while connected and no stale notification.
+Compare slot reuse, fence signalling, copy and lock completion with
+observations withheld. None may depend on timestamp delivery.
+On hardware, compare the reported layer set and first active scan with
+the marker checksum sequence under idle and contention. Test primary
+disable, overlay changes and VRR separately. Count unknown outcomes
+alongside matches and conflicts before using any timing for policy.
+
 For candidate seventeen, load the frame and notifier inspectors, the
 [slot comparison](../../../tools/notifier-start.sql) and the
 [layer audit](../../../tools/notifier-evidence.sql) in order. Compare

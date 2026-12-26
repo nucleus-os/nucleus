@@ -96,7 +96,7 @@ enum DrmColorReset {
                 objectId: change.objectId, propertyId: change.propertyId, value: change.value,
                 label: change.label)
         }
-        return unsafe builder.commit(fd: fd, flags: UInt32(DRM_MODE_ATOMIC_ALLOW_MODESET)) == 0
+        return builder.commit(fd: fd, flags: UInt32(DRM_MODE_ATOMIC_ALLOW_MODESET)) == 0
     }
 }
 

@@ -105,6 +105,20 @@ FROM marked m JOIN slice s ON s.id = m.event
 WHERE m.ts >= s.ts AND m.ts < s.ts+s.dur
 GROUP BY s.id;
 
+-- Count each end independently so a missing generation, duplicate or
+-- orphan stays visible. Cursor updates have no desktop submission.
+CREATE PERFETTO VIEW nucleus_commit_audit AS
+SELECT upid, output, generation, submission,
+       sum(name='display.commit') AS commits,
+       sum(name='desktop.accept') AS accepts,
+       sum(name='display.flip') AS completions,
+       sum(name='desktop.flip') AS flips,
+       sum(name='desktop.discard') AS discards
+FROM nucleus_events
+WHERE submission IS NOT NULL AND name IN
+  ('display.commit','desktop.accept','display.flip','desktop.flip','desktop.discard')
+GROUP BY upid, output, generation, submission;
+
 -- Sequence replies belong to a binding, never to a frame submission.
 CREATE PERFETTO VIEW nucleus_refresh_requests AS
 SELECT q.upid, q.output, q.generation, q.refresh_cookie, q.ts AS request_ts,

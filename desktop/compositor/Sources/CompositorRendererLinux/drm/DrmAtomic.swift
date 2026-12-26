@@ -60,12 +60,13 @@ import CompositorDrmC
 
     /// Submit the staged request. Returns libdrm's result (0 on success, a
     /// negative errno otherwise). `flags` carries `DRM_MODE_ATOMIC_*` /
-    /// `DRM_MODE_PAGE_FLIP_*`; `userData` is handed back on the page-flip event.
-    borrowing func commit(fd: Int32, flags: UInt32, userData: UnsafeMutableRawPointer? = nil)
+    /// `DRM_MODE_PAGE_FLIP_*`. Only event requests carry a nonzero cookie.
+    borrowing func commit(fd: Int32, flags: UInt32, cookie: UInt64 = 0)
         -> Int32
     {
         guard !failed else { return -EINVAL }
-        let result = unsafe drmModeAtomicCommit(fd, req, flags, userData)
+        precondition((flags & UInt32(DRM_MODE_PAGE_FLIP_EVENT) != 0) == (cookie != 0))
+        let result = unsafe nucleus_drm_commit(fd, req, flags, cookie)
         // Normalize the ioctl form as well as negative errno returns.
         return result == -1 ? -max(1, rendererErrno()) : result
     }
