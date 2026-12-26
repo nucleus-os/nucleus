@@ -61,7 +61,10 @@ Only a settled image can advance presentation history. Expire stale
 phase and reacquire on demand, leaving the physical count unknown.
 Carry an explicit GPU threshold through atomic validation and the real
 flip. Keep ordinary frames untimed. Reuse existing fixtures to check
-the production path with probes off.
+the production path with probes off. The [physical comparison](../../graphics/native-render-qualification.md#candidate-4-fixed-primary-scheduling)
+matched all 658 image observations across two runs. Reserving the next
+opportunity for an acknowledged primary removed the observed target
+collisions. Exercise explicit PTIMER requests, refusal and clearing next.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty
 around the boundary. Require no early image, no use before readiness,

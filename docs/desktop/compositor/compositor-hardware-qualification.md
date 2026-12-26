@@ -53,6 +53,12 @@ capability. Candidate 4 also requires immutable `NV_NUCLEUS_IMAGE_ABI=1`
 and writable zero-valued `NV_NUCLEUS_OBSERVE` and
 `NV_NUCLEUS_EARLIEST_PTIMER` with boolean and unsigned 64-bit ranges
 respectively. Repeat on resume. Reject incomplete or incompatible sets.
+Check startup on a newly opened file as well as resume and hotplug.
+With Candidate 4 all four CRTCs exposed both immutable properties
+before enabling the atomic client capability. Only after enabling it
+on the same file did the two transient properties appear. The initial
+startup attempt failed admission in that order. Enabling atomic
+modesetting at display join fixed startup without a driver change.
 On the stock 620.85.02 RTX 4090 all four CRTCs lacked the property.
 The patched boot reported it immutable and set on all four CRTCs with
 monotonic timestamps enabled. Repeat [color handoff](#gamma-rewrite-after-handoff)

@@ -1403,6 +1403,55 @@ sample measured leads around 350–450 µs more densely before assigning
 a cutoff. These results establish neither a load penalty nor a safe
 latest submission time.
 
+##### Candidate 4 fixed-primary scheduling
+
+On December 26 2026, driver `f3087d1` (`620.85.02.nucleus25`) ran
+with the [verified pair](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
+on 7.3.0-15-generic with 620.85.02 userspace and GSP. The RTX 4090
+rendered and drove the Dell S2725QC over HDMI at fixed 3840×2160
+120 Hz. The [resize and turnover fixture](render-benchmarking.md#resize-and-turnover)
+used automatic clocks, no load workers and no driver probes. Niri,
+Noctalia, Kitty, 1Password and Xwayland stayed open.
+
+At 14:42 UTC, Nucleus `16ecf14a9` matched all 327 reported presentations
+to one primary image each. None preceded readiness or the end of
+clock uncertainty. All 14 sequence requests returned usable estimates.
+Of 311 image-phased targets, 219 missed by one refresh. In 216 cases
+the preceding image occupied the target within 200 µs. Both targets
+based on sequence estimates did the same. In all 218 cases the target
+was within one period after the preceding receipt. No other phased
+target met that condition. The display could keep scanning at 120 Hz
+while the compositor drew for the wrong refresh.
+
+At 14:47 UTC, `96e7e8389` reserved one opportunity for the acknowledged
+primary on a live fixed grid. All 331 presentations matched a single
+image observation. None preceded readiness or the end of uncertainty.
+All 16 sequence requests returned usable estimates. Niri resumed at
+fixed 4K 120 Hz both times with the stale plane table cleared and no
+flip timeout. A kernel stack unwind warning during the initial failed
+startup also appeared on prior boots. Perfetto skipped 10 and 16 perf
+samples respectively. The frame joins were complete.
+
+| Measure | Before | One opportunity reserved |
+| --- | ---: | ---: |
+| Phased targets within 200 µs of the preceding image | 218/313 | 0/314 |
+| Phased targets more than half a refresh late | 221/313 | 3/314 |
+| Unphased targets | 14 | 17 |
+| Adjacent images less than 12.5 ms apart among gaps below 50 ms | 301/307 | 305/310 |
+| Scene latch to projected first active line for gaps below 50 ms, median / p95 | 12.77 / 15.34 ms | 6.59 / 7.98 ms |
+| First window request to reported presentation per step, median of eight | 15.92 ms | 14.58 ms |
+
+Join `nucleus_refresh` to `nucleus_frames` on process, output, generation
+and submission. Use the preceding submission's `flip_ns` for both the
+occupancy check and the gap. Include unphased frames in the gap and
+latch distributions. The short-gap selection excludes idle transitions.
+The first request per step includes four with advance input. The three
+remaining phased misses had ready margins of approximately −94, −5225
+and +1 µs. Revisit admission lead for late work independently of queue
+occupancy. The comparison covers one run each with ordinary background
+activity. It measures compositor frame age on this mode. It cannot
+establish input-to-photon latency or hardware timestamp enforcement.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
