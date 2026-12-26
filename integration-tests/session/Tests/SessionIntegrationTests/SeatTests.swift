@@ -31,7 +31,7 @@ extension SessionTests {
             let path = "/sys/module/nvidia_modeset/parameters/nucleus_probe"
             guard let request = try? String(contentsOfFile: path, encoding: .utf8),
                 let word = UInt64(request.trimmingCharacters(in: .whitespacesAndNewlines)),
-                (1...5).contains(word & 255) || word & 255 == 7
+                (1...5).contains(word & 255) || (7...8).contains(word & 255)
             else {
                 try Test.cancel("no NVIDIA display observation armed")
             }
@@ -67,7 +67,7 @@ extension SessionTests {
                 .deletingLastPathComponent().appendingPathComponent("SessionFixture")
             let config: String?
             switch run {
-            case .cursor, .armed(7):
+            case .cursor, .armed(7), .armed(8):
                 let outputs = Self.connectedConnectors().map {
                     #"{"name":"\#($0)","adaptive_sync":false}"#
                 }
@@ -177,14 +177,16 @@ extension SessionTests {
                 }
                 if case .armed(let probe) = run {
                     // Prepare devices serially before the one-second capture.
-                    let loads = (probe == 1 || probe == 7) ? (0..<3).map { _ in GPULoad() } : []
+                    let submission = probe == 8
+                    let timed = probe == 7
+                    let capture = probe == 1 || timed || submission
+                    let loads = capture ? (0..<3).map { _ in GPULoad() } : []
                     defer { for load in loads { load.finish() } }
                     _ = try client.present(chart: chart(0))
                     try await session.awaitQuiet(id)
                     let initial = try #require(try Self.checksum(of: name))
                     TestSession.report("Display probe=\(probe) initial=\(initial)")
-                    let timed = probe == 7
-                    if probe != 1 && !timed {
+                    if !capture {
                         // No queries or additional client commits between the
                         // two independent RM reads. Verify idle in the trace.
                         try await Task.sleep(for: .seconds(10))
@@ -199,8 +201,8 @@ extension SessionTests {
                     // Repeat the eight offsets under load, then approach
                     // and cross expiry. Finish on an untimed reference.
                     let loadStart = timed ? 16 : 18
-                    let loadEnd = timed ? 34 : 46
-                    for index in 0..<(timed ? 37 : 49) {
+                    let loadEnd = submission ? 36 : (timed ? 34 : 46)
+                    for index in 0..<(probe == 1 ? 49 : 37) {
                         // Submit independent GPU work during the phase sweep.
                         // Only a measured render fence establishes delayed readiness.
                         if index == loadStart { for load in loads { load.start() } }
@@ -211,7 +213,11 @@ extension SessionTests {
                         }
                         let marker = sequence[index % sequence.count]
                         let gapUs: Int
-                        if timed {
+                        if submission {
+                            // Probe 8 delays only the ready atomic request. Keep
+                            // the client early on both passes over the nine leads.
+                            gapUs = index == 0 || index == 36 ? 38_000 : 0
+                        } else if timed {
                             switch index {
                             case 0, 36: gapUs = 38_000
                             case 33: gapUs = 7_000

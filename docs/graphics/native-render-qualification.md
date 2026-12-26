@@ -1304,6 +1304,59 @@ agreed with that alignment and reported first active fell 1–3 ns before
 the projected tick. This evidence bounds image order on this run.
 It cannot establish a production latch deadline or a latency improvement.
 
+##### Ready primary submission
+
+Measure how late a ready primary can reach the display channel and
+still appear on a chosen refresh. Keep this separate from qualifying
+the GPU's earliest-time constraint. Use the same fixed mode, hardware,
+static shell, automatic clocks and image checks as the
+[threshold sweep](#primary-threshold-sweep).
+
+Candidate 2 supplies coarse observations only. In the 05:13 capture,
+control 4 reached its refresh with the window program and apply return
+587,653 and 580,834 ns before first active (43,767 ns clock error).
+Attempt 17 missed with the same two observations 177,270 and 172,294 ns
+before the preceding first active (44,996 ns error). Both windows were
+ungated. These observations do not date the actual PUT write or isolate
+rendering from submission.
+
+Implementation Candidate 3 (`620.85.02.nucleus24`, driver `69db0dd`)
+adds an independent one-shot probe. On `7.3.0-15-generic` expect
+modeset build ID `c0daf6c7162c0247076e63492b6848e812bd36a3` and DRM
+build ID `2c66fb3616192b306042911904725aa53ec43ba8`. Both isolated
+builds matched byte for byte. Signing and rollback rehearsal passed.
+Physical qualification remains open.
+
+1. Verify the loaded pair, scanout GPU ID and render node. Arm probe 8
+   and trace only `armedDisplayObservation`. Record background activity,
+   clock policy, load batch counts, trace losses and handoff. Require
+   the initial marker and all 37 changes to agree with the nine held
+   readings, live CRC prefix, stopped dump and accepted primary starts.
+2. Inspect [nucleus_submission_sweep](../../tools/notifier-crc.sql).
+   Require steps 0–36 once each and independent control anchors on
+   both sides. Every hardware threshold must remain clear. Each odd
+   step targets the second calibrated active line after its control.
+   Require two uninterrupted periods. Sweep 900, 250, 600, 300, 500,
+   350, 450, 375 and 400 µs of requested lead first without added GPU
+   work and then with all three workers. Keep the two passes separate.
+3. Confirm the render fence signaled before ioctl entry. Check phase 36
+   against the preceding control's apply ID, raster and active time.
+   Report late arrivals separately. Inspect scheduler overruns and any
+   intervening cursor or modeset activity. An intended release time
+   cannot stand in for an observed submission.
+4. Require one window UPDATE and at most one core UPDATE in phase 37.
+   Both must advance PUT. Use the last kickoff's raw CPU bracket
+   against the target's observed raw active time. Report the interval
+   from `min_lead_ns` to `max_lead_ns`, including clock error. Compare
+   each interval with its independently aligned checksum. A hit has
+   zero slip and a miss one refresh of slip. Investigate all other
+   outcomes before interpreting the run.
+5. Report the smallest observed successful lead and largest observed
+   missed lead with their intervals. Overlap, reversed ordering or
+   missing outcomes leave the boundary unresolved. A posted CPU write
+   cannot establish when hardware consumed the command. Do not convert
+   a single sweep into a production scheduling margin.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
