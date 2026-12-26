@@ -40,8 +40,12 @@ extension SessionTests {
             #expect(remaining.trimmingCharacters(in: .whitespacesAndNewlines) == "0")
         }
 
+        @Test func isolatedCursorFeedback() async throws {
+            try await markers(.cursor)
+        }
+
         private enum MarkerRun: Equatable {
-            case checksums, stationary, armed(Int)
+            case checksums, stationary, cursor, armed(Int)
         }
 
         private func markers(_ run: MarkerRun) async throws {
@@ -50,7 +54,20 @@ extension SessionTests {
             // full-output checksum even when the client holds its buffer.
             let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
                 .deletingLastPathComponent().appendingPathComponent("SessionFixture")
-            try await TestSession.run(shell: run == .checksums ? nil : fixture.path) { session in
+            let config: String?
+            if run == .cursor {
+                let outputs = Self.connectedConnectors().map {
+                    #"{"name":"\#($0)","adaptive_sync":false}"#
+                }
+                config = """
+                    {"input":{"mouse":{"accel_profile":"flat","accel_speed":0}},
+                     "outputs":[\(outputs.joined(separator: ","))]}
+                    """
+            } else {
+                config = nil
+            }
+            let shell = run == .checksums ? nil : fixture.path
+            try await TestSession.run(configuration: config, shell: shell) { session in
                 try await session.awaitMilestone("shellReady")
                 let gray: UInt32 = 0xff_34_34_34
                 let client = try DeliveryClient(
@@ -69,6 +86,43 @@ extension SessionTests {
                     atPath: "/sys/class/drm/\(card)/device/driver")
                 guard driver.hasSuffix("/nvidia") else {
                     try Test.cancel("the display checksum query requires NVIDIA")
+                }
+                if run == .cursor {
+                    defer { withExtendedLifetime(client) {} }
+                    session.pointer.move(dx: -10_000, dy: -10_000)
+                    session.pointer.move(dx: 200, dy: 200)
+                    try await session.awaitQuiet(id)
+                    let baseline = try frames()
+                    // Cross several refresh boundaries without changing the primary.
+                    for step in 0..<120 {
+                        session.pointer.move(dx: step % 24 < 12 ? 2 : -2, dy: 0)
+                        try await Task.sleep(for: .milliseconds(4))
+                    }
+                    try await session.awaitQuiet(id, quiet: 1.2)
+                    let burst = try frames()
+                    try #require(burst.presentedFrames > baseline.presentedFrames)
+                    var checksums: [Int32: UInt32] = [:]
+                    for dx: Int32 in [16, 16, 16, -16, -16, 32] {
+                        let previous = try frames()
+                        session.pointer.move(dx: dx, dy: 0)
+                        let changed = try await Self.await(seconds: 5) {
+                            try frames().latest?.cursor != previous.latest?.cursor
+                        }
+                        try #require(changed)
+                        let held = try frames()
+                        let place = try #require(held.latest?.cursor)
+                        try #require(held.latest?.composition == nil)
+                        let crc = try #require(try Self.checksum(of: name))
+                        let after = try frames()
+                        try #require(held.presentedFrames == after.presentedFrames)
+                        TestSession.report("Cursor x=\(place.x) y=\(place.y) checksum=\(crc)")
+                        if let prior = checksums.updateValue(crc, forKey: place.x) {
+                            #expect(prior == crc)
+                        }
+                    }
+                    #expect(checksums.count == 3)
+                    #expect(Set(checksums.values).count == 3)
+                    return
                 }
                 var references: [Int: UInt32] = [:]
                 func chart(_ marker: Int) -> [[UInt32]] {

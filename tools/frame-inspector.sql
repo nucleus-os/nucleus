@@ -31,7 +31,7 @@ WITH stream AS (
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
                  'renderer.capture_import','display.commit','display.flip','display.image',
-                 'display.feedback',
+                 'display.feedback','desktop.cursor',
                  'display.refresh.request','display.refresh.receive')
   UNION ALL
   SELECT ts, upid, utid, NULL, name, NULL, value FROM nucleus_points
@@ -115,6 +115,17 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
 FROM marked m JOIN slice s ON s.id = m.event
 WHERE m.ts >= s.ts AND m.ts < s.ts+s.dur
 GROUP BY s.id;
+
+-- Cursor-only flips carry no frame submission. Match the callback even
+-- when an earlier image delays delivery past another DRM completion.
+CREATE PERFETTO VIEW nucleus_cursor AS
+SELECT f.upid,f.output,f.generation,f.flip_order,f.cursor_start_ns,f.raw_ns,
+       f.raw_sequence,f.rejection,f.event_ns,f.received_ns,f.period_ns,f.vrr,
+       c.present,c.receipt_marker,c.feedback
+FROM nucleus_events f LEFT JOIN nucleus_events c
+  ON c.name='desktop.cursor' AND c.upid=f.upid AND c.output=f.output
+ AND c.generation=f.generation AND c.flip_order=f.flip_order
+WHERE f.name='display.flip' AND f.cursor_only=1;
 
 -- Count each end independently so a missing generation, duplicate or
 -- orphan stays visible. Cursor updates have no desktop submission.

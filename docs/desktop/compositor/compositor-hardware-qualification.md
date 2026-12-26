@@ -1608,9 +1608,10 @@ complete a pending scene or capture. Profile DMA-BUF cursor readback before
 considering that optimization.
 
 `CursorMotionTests` in the seat lane moves the pointer a thousand times a
-second and reports when each position showed. The time of a cursor-only
-flip is an estimate where the driver completes the commit before the
-vblank, as NVIDIA's does: a display trace has to confirm when light changes.
+second and reports compositor feedback. On the NVIDIA observation path
+cursor-only feedback dates receipt. Run `isolatedCursorFeedback` with
+tracing to [check position identity and phase renewal](../../graphics/native-render-qualification.md#fixed-refresh-cursor-feedback).
+Measure the actual transition independently before reporting visibility.
 
 ### Cursor motion on 2026-12-21
 

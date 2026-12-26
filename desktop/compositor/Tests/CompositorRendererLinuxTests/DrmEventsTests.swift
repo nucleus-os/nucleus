@@ -243,7 +243,28 @@ import Testing
         #expect(received.time_ns == event.time_ns)
     }
 
-    @Test func oneRequestPerBurstAndNoCreditForAnIdleCountJump() {
+    @Test func continuousDemandRenewsExpiredPhaseWithoutPolling() {
+        var state = DrmRefreshRequest()
+        let lifetime = PlaneCursor.gridLifetimeNs
+        var requests = 0
+        func demand(_ now: UInt64, phase: UInt64?) {
+            state.demand(nowNs: now, phaseNs: phase, cookie: now) {
+                requests += 1
+                return nil
+            }
+        }
+        demand(1, phase: nil)
+        demand(lifetime, phase: 100)
+        demand(lifetime + 100, phase: 100)
+        #expect(requests == 1)
+        demand(lifetime + 101, phase: 100)
+        demand(lifetime + 102, phase: 100)
+        #expect(requests == 2)
+        demand(2 * lifetime + 102, phase: 2 * lifetime)
+        #expect(requests == 2)
+    }
+
+    @Test func lostReplyExpiresWithoutCreditForAnIdleCountJump() {
         var state = DrmRefreshRequest()
         var requests = 0
         func queue() -> UInt64? {

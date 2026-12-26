@@ -65,12 +65,21 @@ struct DrmSequenceExtender: Sendable, Equatable {
 struct DrmPresentationEventState: Sendable, Equatable {
     enum Rejection: UInt64 {
         case none, missing, conversion, beforeCommit, future, repeated, regressed, uncountedEstimate
+        case cursorAcknowledgment
     }
 
     private var retraces = DrmSequenceExtender()
     private var lastTimestampNs: UInt64?
     private var flips: UInt64 = 0
     private(set) var rejection = Rejection.none
+
+    /// NVIDIA's cursor channel has no image notifier. Even an in-window
+    /// CRTC sample cannot associate this move with a retrace.
+    mutating func acknowledgeCursor(receivedNs: UInt64) -> ScanoutFlip.Time {
+        flips += 1
+        rejection = .cursorAcknowledgment
+        return .init(timestampNs: receivedNs, sequence: flips, refreshCount: nil, isVblank: false)
+    }
 
     mutating func complete(
         _ raw: DrmPageFlipEvent, clock: DrmPresentationClock, acceptedNs: UInt64,
@@ -111,20 +120,24 @@ struct DrmPresentationEventState: Sendable, Equatable {
     }
 }
 
-/// One request per fixed-refresh burst. No timer, retry loop or pointer
-/// survives in the kernel. A new burst retires a missing reply by cookie.
+/// Renew expired fixed-refresh phase only on demand. Throttle attempts
+/// independently of replies so a lost or refused request cannot spin.
 struct DrmRefreshRequest {
-    private var lastDemandNs: UInt64?
+    private var lastAttemptNs: UInt64?
     private(set) var pending: (cookie: UInt64, start: UInt64, target: UInt64)?
 
     mutating func demand(
-        nowNs: UInt64, cookie: UInt64, queue: () -> UInt64?
+        nowNs: UInt64, phaseNs: UInt64? = nil, cookie: UInt64, queue: () -> UInt64?
     ) {
-        let previous = lastDemandNs
-        lastDemandNs = nowNs
-        if let previous, nowNs >= previous, nowNs - previous <= PlaneCursor.gridLifetimeNs {
+        if let phaseNs, nowNs <= phaseNs || nowNs - phaseNs <= PlaneCursor.gridLifetimeNs {
             return
         }
+        if let lastAttemptNs, nowNs >= lastAttemptNs,
+            nowNs - lastAttemptNs <= PlaneCursor.gridLifetimeNs
+        {
+            return
+        }
+        lastAttemptNs = nowNs
         pending = nil
         if let target = queue() { pending = (cookie, nowNs, target) }
     }
