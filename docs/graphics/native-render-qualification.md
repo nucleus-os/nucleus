@@ -1120,6 +1120,48 @@ so contention alone cannot demonstrate driver handling of an unsignaled
 fence. Keep cancellation, cursor progress, mixed layers and variable
 refresh outside this result.
 
+**Implementation Candidate 1, December 26 2026 at 04:33 UTC.** Nucleus
+`6171717a3` ran on kernel `7.3.0-15-generic` with 620.85.02 userspace
+and GSP. The running modeset and DRM build IDs were
+`5db16e1f8e2a9685a943b67dd95339a0d9d77e17` and
+`f9e3b2bd9fc73482d3c7f5107fabc90ed08a417b`. The RTX 4090 rendered and
+drove the Dell S2725QC over HDMI at fixed 3840×2160 120 Hz. Automatic
+clocks sampled P8 at 210 MHz and 15% use with Niri, Noctalia, Kitty,
+1Password and Xwayland open. Two HDMI training warnings occurred at
+boot. The stack unwind and noncontiguous allocation warnings recurred
+during setup. Perfetto skipped five perf samples without reported data
+loss. The probe reset and Niri returned at 4K 120 Hz without a flip timeout.
+
+The fixture passed. **The full sweep failed its reference check.**
+Control 4 sampled PTIMER only 73,312 ns before a raster. Its image
+started on the following refresh. Step 5 used that earlier raster,
+8,333,312 ns before the control's actual raster. It classified the
+−100 µs request as expired by 7,203,579 ns even though the intended
+deadline was still 1,129,733 ns away. Exclude that pair. Derive the
+next reference from the identified control image before repeating.
+
+All 12 programmed timers matched their requests. Five negative offsets
+started on the intended refresh and seven positive offsets deferred by
+one refresh. Both unloaded and loaded −2 µs requests started 1,995 ns
+after threshold. Both +2 µs requests deferred. No programmed start was
+early. All 19 controls and six expired decisions cleared the timer and
+enable bit. Of the five valid expiries, steps 17, 19, 21 and 33 slipped
+one refresh and step 35 slipped two. Step 17's fence signaled 455 µs
+before first active, already too late for its −500 µs request. All
+37 signals preceded arm, including 25 pending at offer. RM query
+brackets ranged from 5,574 to 3,991,684 ns, longest on loaded control
+20. The bracket includes any descheduling.
+
+All 121 entries matched the initial image and 37 logged changes against
+the nine held readings. All 120 live entries matched the dump on
+successive calibrated ticks. Entries 38, 41 and 42 lacked positive
+read margin after clock error (worst −5,478,749 ns). Use bracketing
+anchors for these entries. Seventeen independent controls including
+steps 0 and 36 placed entry zero at tick 12,828. All 37 layer starts
+agreed with that alignment and reported first active fell 1–3 ns before
+the projected tick. This evidence bounds image order on this run.
+It cannot establish a production latch deadline or a latency improvement.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
