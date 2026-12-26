@@ -2302,6 +2302,51 @@ blocking function. Investigate that wait separately. The last frame
 lacked a subsequent finish at detach. The other 328 had driver
 confirmation, including one without a matching callback sample.
 
+##### Feedback handoff and input removal
+
+The long final handoff occurred inside libinput dispatch. On December
+26 2026 at 02:47, 02:50 and 02:51 UTC the same compositor passed
+resize and turnover after idle on candidate twenty. The RTX 4090
+rendered and drove the Dell S2725QC at fixed 3840×2160 120 Hz over HDMI.
+Probes were off. Automatic clocks sampled P8 at 210 MHz and 16% use
+before each run. Niri, Noctalia, Kitty, Codex and JetBrains Toolbox
+were open. The noncontiguous allocation warning recurred. Niri resumed
+at 4K 120 Hz without a flip timeout each time.
+
+The middle recording omitted only the `linux.perf` data source. It
+contained no CPU samples. The other recordings skipped 15 and 12 perf
+samples. None reported data loss. All 982 submissions had one offer
+and one matching projected dispatch after the uncertainty interval.
+Times below run from projected first active scan to desktop dispatch.
+The [frame inspector](render-benchmarking.md#frame-inspector) splits
+them at the display thread's offer.
+
+| CPU sampling | Frames | Median | p95 | Peak | Display over 1 ms | Handoff over 1 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| On | 327 | 114 µs | 972 µs | 11.286 ms | 14 | 1 |
+| Off | 327 | 183 µs | 257 µs | 0.343 ms | 0 | 0 |
+| On | 328 | 80 µs | 145 µs | 10.035 ms | 0 | 1 |
+
+Both long handoffs were the last submission. The display offered them
+65 and 63 µs after projected scan. The desktop took another 11.221 and
+9.972 ms to dispatch. Its enclosing `runtime.input_read` took 18.959
+and 11.938 ms, with 18.733 and 11.676 ms in uninterruptible sleep.
+Every `runtime.render_answers` across the three runs finished within
+152 µs. Compare thread states overlapping the input read. In both
+cases a session test worker entered uninterruptible sleep just before
+the read and both sleeps ended within 2 µs of each other.
+[TestSession.stop](../../integration-tests/session/Sources/SessionTestSupport/TestSession.swift)
+destroys the uinput devices before stopping the session. This implicates
+device removal. The exact kernel wait remains unidentified. Exercise
+removal during ongoing presentation before changing input ownership.
+
+Six of the 14 slow display offers already had image receipt over 1 ms
+late. Five others spent 1.45–1.54 ms inside `display.image`. In those
+five, a display-thread perf sample fell 2–3 µs into a long gap between
+markers at different points in the handler. Neither later run reproduced
+the spikes. Sampling alone does not explain them. Check for recurrence
+before assigning the gaps to the driver or changing scheduling.
+
 ##### Commit identity across turnover
 
 On December 26 2026 at 01:31 and 01:34 UTC candidate eighteen passed

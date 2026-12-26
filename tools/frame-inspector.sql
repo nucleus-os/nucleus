@@ -22,7 +22,8 @@ SELECT s.id, s.ts, s.dur, s.name, th.upid, tt.utid
 FROM slice s JOIN thread_track tt ON tt.id = s.track_id
 JOIN thread th ON th.utid = tt.utid
 WHERE s.dur >= 0
-  AND (s.name GLOB 'desktop.*' OR s.name GLOB 'renderer.*' OR s.name GLOB 'display.*');
+  AND (s.name GLOB 'desktop.*' OR s.name GLOB 'renderer.*' OR s.name GLOB 'display.*'
+       OR s.name IN ('runtime.input_read','runtime.render_answers','runtime.completion_drain'));
 
 CREATE PERFETTO TABLE nucleus_events AS
 WITH stream AS (
@@ -30,6 +31,7 @@ WITH stream AS (
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
                  'renderer.capture_import','display.commit','display.flip','display.image',
+                 'display.feedback',
                  'display.refresh.request','display.refresh.receive')
   UNION ALL
   SELECT ts, upid, utid, NULL, name, NULL, value FROM nucleus_points
@@ -184,6 +186,21 @@ SELECT a.*, CASE WHEN matches=1 THEN outcome ELSE 'unresolved' END AS terminal,
        a.scene-a.latch AS latch_ns, a.submit-a.scene AS scene_to_submit_ns
 FROM nucleus_events a LEFT JOIN ends USING (upid,output,generation,submission)
 WHERE a.name='desktop.accept';
+
+-- Timestamps sampled before posting and before dispatch. Posting includes
+-- queue admission and waking the main thread. Older traces lack the offer.
+CREATE PERFETTO VIEW nucleus_feedback AS
+WITH offers AS (
+  SELECT upid,output,generation,submission,count(*) AS offers,max(offered_ns) AS stamp
+  FROM nucleus_events WHERE name='display.feedback'
+  GROUP BY upid,output,generation,submission
+)
+SELECT f.upid,f.output,f.generation,f.submission,f.receipt_only,f.feedback_ns,
+       coalesce(o.offers,0) AS offers,
+       CASE WHEN o.offers=1 THEN o.stamp END AS offered_ns,
+       CASE WHEN o.offers=1 THEN o.stamp-f.flip_ns END AS display_delay_ns,
+       CASE WHEN o.offers=1 THEN f.feedback_ns-o.stamp END AS handoff_ns
+FROM nucleus_frames f LEFT JOIN offers o USING(upid,output,generation,submission);
 
 -- The queried CRTC may already have advanced. Compare only matching low
 -- words in a fresh query. A shared source never proves optical timing.

@@ -13,6 +13,7 @@
 
 import Drm
 import Glibc
+import Tracy
 
 /// A display device of the session's seat, open or not.
 struct SeatDisplay: Sendable {
@@ -375,7 +376,18 @@ extension DRMScanoutPresenter {
         display.post { [weak self] device in
             device.report = { report in
                 if case .flipped(let flip) = report { rendererOwner.post { $0.noteFlipped(flip) } }
+                let offeredNs = Trace.enabled ? rendererMonotonicNowNs() : 0
                 answers.add { self?.hear(report, from: path) }
+                // Write the trace after posting so the markers themselves
+                // cannot delay this handoff. Match by identity, not slice order.
+                if offeredNs != 0, case .visible(let flip, _) = report {
+                    let zone = Trace.beginZone("display.feedback")
+                    Trace.plot("frame.output", flip.outputID)
+                    Trace.plot("frame.generation", flip.outputGeneration)
+                    Trace.plot("frame.submission", flip.submissionID)
+                    Trace.plot("frame.offered_ns", offeredNs)
+                    zone.end()
+                }
             }
         }
         displays[place] = PresentedDisplay(
