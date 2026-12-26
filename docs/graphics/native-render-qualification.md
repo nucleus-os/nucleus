@@ -1776,6 +1776,50 @@ without per-frame clock records. Neither proves that a clock setting
 caused the difference. Investigate full-output repair on window removal
 and the first SHM upload separately before changing global render lead.
 
+##### Closing snapshot command replay
+
+The [departure fixture](../../desktop/compositor/Tests/CompositorRendererLinuxTests/DeparturePixelTests.swift)
+steps a 3840×2160 client and header through a close beneath a 480×300
+blurred foreground. It compares retained rendering with a separate full
+redraw at creation, a 16 px foreground move, snapshot substitution at
+99.5% scale and 90% opacity, a second step at 97.5% and 50%, and removal.
+The live and snapshot handles resolve to the same immutable test texture.
+This isolates drawing from snapshot creation, spring timing and scanout.
+
+Use the render node and tool setup in [RenderDoc captures](#renderdoc-captures)
+and [Nsight Graphics captures](#nsight-graphics-captures).
+
+```sh
+collider test gpu-headless.linux-x86_64 --filter gpuHeadless_departureMatchesFullRedraw --renderdoc "$RENDERDOC"
+python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings
+collider test gpu-headless.linux-x86_64 --filter gpuHeadless_departureMatchesFullRedraw --nsight repair-depart-3-partial
+```
+
+On the RTX 4090 all five comparisons matched. RenderDoc replay matched
+the readbacks for all six captures. Each full redraw covered 8,294,400
+pixels in both the scene and output passes and took nine draws across
+six passes. The incremental frames also used six passes each.
+
+| Step | Scene repair (px) | Output write (px) | Draws |
+| --- | ---: | ---: | ---: |
+| Foreground move | 160,464 | 148,800 | 10 |
+| First fade | 8,294,400 | 8,294,400 | 9 |
+| Second fade | 8,217,300 | 8,217,300 | 11 |
+
+Every pixel in the second fade's write region changed. The first pass
+sampled the snapshot into the retained scene. Four local passes filtered
+and blended the backdrop using two 512×512 scratch images. The last pass
+sampled the scene for output conversion. Nsight Graphics independently
+showed the first and last render areas at (9, 5), each 3822×2150, and
+eleven draws, six pipeline barriers and no image copy in the rendering
+submission. Exclude the subsequent test readback.
+
+Tighter damage cannot eliminate either large region in this step.
+Compare scene and output conversion costs separately on the physical
+display before changing composition. Preserve the backdrop's access to
+the scene and the color transform. Command areas alone establish neither
+GPU duration nor the cause of the physical misses above.
+
 ##### Vblank clock replay
 
 On 620.73.04 the hardware callback uses a raw clock calibration even
