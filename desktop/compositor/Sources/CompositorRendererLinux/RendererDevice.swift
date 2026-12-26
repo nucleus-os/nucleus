@@ -244,6 +244,7 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
     case noRenderer(renderNode: String)
     /// GBM is unavailable on the named device.
     case noGBM(device: String)
+    case atomicModesettingUnavailable(device: String)
     /// The device could not establish its display clock contract.
     case unidentifiedDriver(device: String)
     case missingNvidiaClock(device: String)
@@ -263,6 +264,7 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
         case .noDeviceReports: "udev cannot report the display devices that come and go"
         case .noRenderer(let renderNode): "no renderer came up on \(renderNode)"
         case .noGBM(let device): "GBM is unavailable on \(device)"
+        case .atomicModesettingUnavailable(let device): "\(device) refused atomic modesetting"
         case .unidentifiedDriver(let device): "cannot identify the DRM driver on \(device)"
         case .missingNvidiaClock(let device):
             "\(device) requires the Nucleus-patched NVIDIA driver with nvidia-drm.vblank=1 "

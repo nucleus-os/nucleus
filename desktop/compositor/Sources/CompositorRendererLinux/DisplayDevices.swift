@@ -278,12 +278,6 @@ extension DRMScanoutPresenter {
             throw .displayUnavailable
         }
         let device = DrmDeviceLifetime(adopting: descriptor, close: closeNode)
-        // The client capabilities belong to the open file, so the one the
-        // device was read through took them with it.
-        guard DrmCapabilities.enableAtomicModesetting(fd: device.fileDescriptor) else {
-            rendererDrmLog.error("display device \(entry.path) refused atomic modesetting")
-            throw .displayUnavailable
-        }
         var running = rendererPlace(rendering: entry.renderPath)
         if running == nil { running = await joinRenderer(entry.renderPath) }
         guard let renderer = running else {
@@ -340,6 +334,11 @@ extension DRMScanoutPresenter {
         _ device: DrmDeviceLifetime, path: String, renderer: Int,
         inventory: DrmTopologyInventory? = nil
     ) async throws(DisplayBringUpFailure) {
+        // Atomic properties are hidden until this open file opts in. The
+        // descriptor used to probe the inventory may already be closed.
+        guard DrmCapabilities.enableAtomicModesetting(fd: device.fileDescriptor) else {
+            throw .atomicModesettingUnavailable(device: path)
+        }
         let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
         let driver = try DisplayDriverPolicy.admit(
             fd: device.fileDescriptor, path: path, caps: caps)
