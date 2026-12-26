@@ -6,7 +6,8 @@ deadlines to the expected refresh. One stale reference invalidated the
 full sweep. Implementation Candidate 2 matched all 18 references in
 each of three sweeps. The repeat with verified GPU work separated
 admission to a later refresh from readiness after the layer start.
-Implementation Candidate 3 awaits the independent submission sweep.
+Implementation Candidate 3 isolated 18 ready submissions. The loaded
+hit and miss intervals overlap. The safe submission cutoff remains open.
 
 ## Invariant
 
@@ -54,8 +55,11 @@ requests separate. Compare the compositor's admission cutoff, dispatch
 and fence signal with the observed layer start and first active line.
 Candidate 3 measures the [ready primary submission interval](../../graphics/native-render-qualification.md#ready-primary-submission)
 by varying the release of a ready flip with the hardware gate off.
-Bracket the last UPDATE write and distinguish a late caller from a
-hardware miss. A start timestamp alone cannot establish that deadline.
+The first sweep found six hits and twelve single-refresh misses.
+Repeat near a fresh calibration with more samples around 350–450 µs
+of measured lead. Keep calibration work outside the measured commits.
+Separate release-to-write variation from post-write uncertainty before
+choosing a margin. A start timestamp alone cannot establish that deadline.
 Reject missing evidence without
 retargeting. Keep uncertain cases separate.
 

@@ -1325,7 +1325,7 @@ adds an independent one-shot probe. On `7.3.0-15-generic` expect
 modeset build ID `c0daf6c7162c0247076e63492b6848e812bd36a3` and DRM
 build ID `2c66fb3616192b306042911904725aa53ec43ba8`. Both isolated
 builds matched byte for byte. Signing and rollback rehearsal passed.
-Physical qualification remains open.
+The first physical sweep verified the mechanism. The cutoff remains open.
 
 1. Verify the loaded pair, scanout GPU ID and render node. Arm probe 8
    and trace only `armedDisplayObservation`. Record background activity,
@@ -1356,6 +1356,52 @@ Physical qualification remains open.
    missing outcomes leave the boundary unresolved. A posted CPU write
    cannot establish when hardware consumed the command. Do not convert
    a single sweep into a production scheduling margin.
+
+**Candidate 3, December 26 2026 at 05:24 UTC.** Nucleus `752d96080`
+ran with the above module IDs and kernel, 620.85.02 userspace and GSP.
+The RTX 4090 rendered and drove the Dell S2725QC over HDMI at fixed
+3840×2160 120 Hz. Automatic clocks sampled P8 at 210 MHz and 20% use
+with Niri, Noctalia, Kitty, 1Password and Xwayland open. The load
+workers completed 14, 16 and 16 batches. Perfetto skipped eight perf
+samples without reported data loss. The stack unwind and noncontiguous
+allocation warnings recurred. Niri returned at fixed 4K 120 Hz without
+a flip timeout and the probe reset.
+
+All 122 entries matched the baseline and 37 changes against the held
+references. All 121 live entries matched consecutive calibrated ticks
+with at least 191,460 ns margin. All 19 controls placed entry zero at
+tick 8,471. All 37 confirmed starts agreed with that alignment. Every
+fence signaled before ioctl entry. All 18 attempts arrived before the
+requested release, with at least 5.61 ms to spare. Every window was
+ungated and every commit advanced one core and one window PUT.
+Each pass produced three hits and six single-refresh misses.
+
+The table shows leads in µs before first active, rounded to 0.1 µs.
+Choose the closest outcomes by the midpoint of each write interval.
+
+| Added GPU work | Outcome | Step | Live lead | Offline lead |
+| --- | --- | ---: | ---: | ---: |
+| None | Latest hit | 9 | 401.0–506.5 | 429.4–478.0 |
+| None | Earliest miss | 17 | 307.6–415.2 | 338.1–384.6 |
+| Three workers | Latest hit | 31 | 323.6–434.8 | 357.6–400.7 |
+| Three workers | Earliest miss | 27 | 304.2–414.3 | 337.1–381.3 |
+
+The live calibration was about eight seconds old. For an offline
+sensitivity check, [nucleus_submission_refit](../../tools/notifier-crc.sql)
+uses the next successful fit spanning the same anchor and no intervening
+reset. Project backward from that sample with the driver's aperture,
+rate error, 5 ppm drift allowance and rounding. This conditional
+calculation reduced the estimated error from 52–56 µs to 21–25 µs.
+It separated the first pass only. Keep the live intervals for policy.
+
+Step 27 requested 500 µs lead and missed. Step 31 requested 450 µs
+and hit. Release to final PUT took 136,650 and 66,442 ns respectively.
+The thread remained scheduled through both intervals. Median timing
+assumptions would obscure this variation. Across attempts the interval
+ranged from 30,985 to 136,650 ns. Repeat near a fresh calibration and
+sample measured leads around 350–450 µs more densely before assigning
+a cutoff. These results establish neither a load penalty nor a safe
+latest submission time.
 
 ##### Vblank clock replay
 
