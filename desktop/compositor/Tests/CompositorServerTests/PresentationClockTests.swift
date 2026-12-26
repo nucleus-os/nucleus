@@ -112,6 +112,32 @@ extension PresentationClock {
         #expect(clock.lastFlipNs == nil)
     }
 
+    @Test func acknowledgedPrimaryReservesOnlyTheNextFixedOpportunity() throws {
+        for error: UInt64? in [nil, 5] {
+            var clock = Self.clock()
+            let phase = Self.flip + Self.refresh
+            clock.observePhase(atNs: phase, imageErrorNs: error, nowNs: phase + 5)
+            clock.request(.animation, nowNs: phase + 5)
+            let tick = try #require(clock.nextTickNs)
+            _ = clock.tick(nowNs: tick)
+            _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+            let request = try #require(clock.flight?.timing.request)
+            let receipt = phase + Self.refresh + 100_000
+            clock.request(.animation, nowNs: tick)
+            clock.presented(
+                request, atNs: receipt, readyNs: tick + 100, nowNs: receipt, receiptOnly: true)
+            #expect(clock.flight == nil)
+            #expect(clock.armed?.phaseNs == phase)
+            #expect(clock.armed?.targetNs == phase + 3 * Self.refresh)
+            let next = receipt + Self.refresh
+            #expect(clock.target(composingNoEarlierThan: next) == phase + 3 * Self.refresh)
+            #expect(clock.missedFrames == 0)
+            clock.rebound(nowNs: receipt)
+            clock.observePhase(atNs: phase, imageErrorNs: error, nowNs: receipt)
+            #expect(clock.target(composingNoEarlierThan: receipt) == phase + 2 * Self.refresh)
+        }
+    }
+
     @Test func receiptRetiresFlightWithoutPhasingOrCountingAMiss() throws {
         var clock = Self.clock()
         clock.request(.surfaceDamage, nowNs: Self.flip)

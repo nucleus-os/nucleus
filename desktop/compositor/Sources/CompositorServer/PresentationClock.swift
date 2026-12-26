@@ -218,6 +218,10 @@ package struct PresentationClock: Sendable {
     package private(set) var lastFlipNs: UInt64?
     private var refreshEstimateNs: UInt64?
     package private(set) var imageErrorNs: UInt64?
+    /// On the observed fixed grid the acknowledged primary can still be
+    /// waiting for its first scan. Reserve at most one opportunity. The
+    /// receipt neither phases the grid nor earns presentation credit.
+    private var primaryReceiptNs: UInt64?
 
     /// The display thread orders observations within the live binding.
     /// Only an image establishes presentation history. A sequence after
@@ -436,7 +440,13 @@ package struct PresentationClock: Sendable {
         if variableRefresh { return max(earliest, phase &+ refreshNs) }
         guard earliest > phase else { return phase &+ refreshNs }
         let periods = (earliest - phase + refreshNs - 1) / refreshNs
-        return phase &+ periods &* refreshNs
+        let candidate = phase &+ periods &* refreshNs
+        if let receipt = primaryReceiptNs, phase <= receipt, candidate > receipt,
+            candidate - receipt <= refreshNs
+        {
+            return candidate &+ refreshNs
+        }
+        return candidate
     }
 
     // MARK: Mode
@@ -447,6 +457,7 @@ package struct PresentationClock: Sendable {
         let refreshNs = max(refreshNs, 1)
         guard refreshNs != self.refreshNs else { return }
         self.refreshNs = refreshNs
+        primaryReceiptNs = nil
         costs = [:]
         imageErrorNs = nil
         refreshEstimateNs = nil
@@ -459,6 +470,7 @@ package struct PresentationClock: Sendable {
         guard enabled != variableRefresh else { return }
         endBursts()
         variableRefresh = enabled
+        primaryReceiptNs = nil
         if imageErrorNs != nil { lastFlipNs = nil }
         imageErrorNs = nil
         refreshEstimateNs = nil
@@ -615,6 +627,7 @@ package struct PresentationClock: Sendable {
         flight = nil
         acknowledgedRevision = nil
         lastFlipNs = nil
+        primaryReceiptNs = nil
         imageErrorNs = nil
         refreshEstimateNs = nil
         costs = [:]
@@ -670,6 +683,9 @@ package struct PresentationClock: Sendable {
         // frame), not a composition's.
         let phased = lastFlipNs != nil
         let startsBurst = followsIdle(timing.earliestNs)
+        primaryReceiptNs =
+            receiptOnly && !variableRefresh && (imageErrorNs != nil || refreshEstimateNs != nil)
+            ? presentationNs : nil
         if !receiptOnly {
             if phased, presentationNs > targetNs &+ refreshNs / 2 { missedFrames &+= 1 }
             lastFlipNs = presentationNs
@@ -697,6 +713,7 @@ package struct PresentationClock: Sendable {
             missedFrames &+= 1
         }
         if lastPresented?.request == timing.request {
+            primaryReceiptNs = nil
             lastPresented?.presentationNs = active
         }
     }
@@ -725,6 +742,7 @@ package struct PresentationClock: Sendable {
     /// any request or commit in flight is abandoned with the pipeline.
     package mutating func suspend() {
         suspended = true
+        primaryReceiptNs = nil
         imageErrorNs = nil
         refreshEstimateNs = nil
         armed = nil
