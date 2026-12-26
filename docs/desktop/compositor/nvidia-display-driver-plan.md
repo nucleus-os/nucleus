@@ -3,7 +3,8 @@
 Status: active. Research Candidates 1–21 established the baseline.
 Phase 1 is active. Implementation Candidate 1 matched all 12 programmed
 deadlines to the expected refresh. One stale reference invalidated the
-full sweep. Implementation Candidate 2 awaits physical qualification.
+full sweep. Implementation Candidate 2 matched all 18 references and
+all seven programmed starts. Eleven requests arrived expired.
 
 ## Invariant
 
@@ -43,9 +44,12 @@ programmed window, actual layer start, checksum and first active scan.
 
 Candidate 2 binds the reference to the accepted control's hardware
 start. It uses the calibrated clock to classify expiry without a
-synchronous RM query. Repeat the sweep, require independent image
-confirmation and measure decision cost under contention. Reject
-missing evidence without retargeting. Keep uncertain cases separate.
+synchronous RM query. All 37 images matched the checksum sequence.
+The longest measured decision took 419 ns. For full offset coverage,
+give the fixture one extra refresh of lead and keep deliberate late
+requests separate. Record the compositor's chosen target and dispatch
+time beside the experimental deadline. Reject missing evidence without
+retargeting. Keep uncertain cases separate.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty
 around the boundary. Require no early image, no use before readiness,
