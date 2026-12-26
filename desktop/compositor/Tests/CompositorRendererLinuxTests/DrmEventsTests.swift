@@ -5,8 +5,90 @@ import Testing
 @testable import CompositorRendererLinux
 @testable import Renderer
 
-// Pipe the kernel ABI records through the same libdrm drain as live events.
+// Pipe kernel ABI records through the same drain as live events.
 @Suite struct DrmEventsTests {
+    @Test func observationDoesNotConsumeTheFlipOrTrustMalformedRecords() throws {
+        var ends = [Int32](repeating: -1, count: 2)
+        try #require(unsafe pipe(&ends) == 0)
+        defer {
+            _ = close(ends[0])
+            _ = close(ends[1])
+        }
+        var image = nucleus_drm_image()
+        let size = MemoryLayout<nucleus_drm_image>.size
+        image.base.type = NUCLEUS_DRM_IMAGE
+        image.base.length = UInt32(size)
+        image.cookie = 0x1_0000_0002
+        image.status = 2
+        var flip = drm_event_vblank()
+        let length = MemoryLayout<drm_event_vblank>.size
+        flip.base.type = UInt32(DRM_EVENT_FLIP_COMPLETE)
+        flip.base.length = UInt32(length)
+        flip.user_data = image.cookie
+        for early in [true, false] {
+            if early { try #require(unsafe write(ends[1], &image, size) == size) }
+            try #require(unsafe write(ends[1], &flip, length) == length)
+            if !early { try #require(unsafe write(ends[1], &image, size) == size) }
+            var result = nucleus_drm_image()
+            let rc = unsafe nucleus_drm_handle_event(
+                ends[0],
+                { owner, id, _, _, _ in
+                    guard let owner = unsafe owner else { return }
+                    unsafe owner.assumingMemoryBound(to: nucleus_drm_image.self).pointee.raster = id
+                }, &result,
+                { owner, record in
+                    guard let owner = unsafe owner else { return }
+                    let p = unsafe owner.assumingMemoryBound(to: nucleus_drm_image.self)
+                    unsafe p.pointee.cookie = record.cookie
+                    unsafe p.pointee.status = record.status
+                }, nil)
+            #expect(rc == 0)
+            #expect(result.raster == image.cookie)
+            #expect(result.cookie == image.cookie)
+            #expect(result.status == 2)
+        }
+        for invalid in [0, 7, size + 1] {
+            image.base.length = UInt32(invalid)
+            try #require(unsafe write(ends[1], &image, size) == size)
+            let rc = nucleus_drm_handle_event(ends[0], nil, nil, nil, nil)
+            #expect(rc == -1)
+        }
+    }
+
+    @Test func imageResultsRemainBoundedAndIndependentAcrossCompletions() {
+        var requests = DrmImageRequests()
+        var result = nucleus_drm_image()
+        result.crtc = 200
+        result.status = 2
+        func room(_ now: UInt64) -> Bool { requests.hasRoom(now: now) }
+        func receive(_ now: UInt64, crtc: UInt32 = 200) -> Bool {
+            requests.receive(result, crtc: crtc, now: now)
+        }
+        for id: UInt64 in 1...6 {
+            #expect(room(id))
+            requests.accepted(id, now: id)
+        }
+        #expect(!room(7))
+        result.cookie = 6
+        #expect(!receive(8, crtc: 201))
+        #expect(receive(8))
+        #expect(!receive(8))
+        result.cookie = 1
+        result.status = 1
+        #expect(!receive(9))
+        result.changed = 1
+        result.observed = 1
+        result.begun = 10
+        result.raster = 11
+        result.active_ns = 12
+        #expect(receive(9))
+        result.cookie = 2
+        #expect(!receive(100_000_002))
+        #expect(room(100_000_010))
+        result.cookie = 3
+        #expect(!receive(100_000_011))
+    }
+
     @Test func sequenceDispatchKeepsTheFullCookieAndTimestamp() throws {
         var ends = [Int32](repeating: -1, count: 2)
         try #require(unsafe pipe(&ends) == 0)
@@ -24,8 +106,8 @@ import Testing
         let sent = unsafe write(ends[1], &event, size)
         try #require(sent == size)
         var received = drm_event_crtc_sequence()
-        // libdrm borrows the stack destination only for this synchronous call.
-        let rc = unsafe nucleus_drm_handle_event(ends[0], nil, &received) {
+        // The reader borrows the stack destination only for this synchronous call.
+        let rc = unsafe nucleus_drm_handle_event(ends[0], nil, &received, nil) {
             destination, cookie, sequence, time in
             guard let destination = unsafe destination else { return }
             let value = unsafe destination.assumingMemoryBound(to: drm_event_crtc_sequence.self)
@@ -126,7 +208,7 @@ import Testing
                 unsafe value.pointee.crtc_id = crtc
                 unsafe value.pointee.tv_sec = UInt32(time / 1_000_000_000)
                 unsafe value.pointee.tv_usec = UInt32(time % 1_000_000_000 / 1_000)
-            }, &received, nil)
+            }, &received, nil, nil)
         #expect(rc == 0)
         #expect(received.user_data == event.user_data)
         #expect(received.sequence == event.sequence)

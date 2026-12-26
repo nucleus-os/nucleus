@@ -4,8 +4,7 @@
  * framebuffer, and event APIs, the GBM device and buffer-object API,
  * libdisplay-info, and libudev's device properties directly through the
  * headers imported here. It adds
- * `static inline` façades only where the Swift importer cannot reach: libdrm's
- * event dispatch through bare C callbacks, and descriptor polls. The generic
+ * inline helpers for DRM records and descriptor polls. The generic
  * device, syncobj, and sync_file layer every GPU process shares is
  * DrmC.
  */
@@ -13,6 +12,7 @@
 #define COMPOSITOR_DRM_C_H
 
 #include <stdint.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
@@ -74,56 +74,56 @@ static inline int nucleus_drm_get_sequence(int fd, struct drm_crtc_get_sequence 
     return drmIoctl(fd, DRM_IOCTL_CRTC_GET_SEQUENCE, sample);
 }
 
-/*
- * Swift-compatible façade over libdrm's `drmHandleEvent`. The libdrm
- * `drmEventContext` dispatches through bare C function pointers that cannot
- * capture context, so this builds the context with a file-static trampoline and
- * routes every page-flip completion to the single `cb` (a Swift @convention(c)
- * function) with the event's `user_data`. The callback runs inside the call, on
- * the calling thread, which alone stashes it meanwhile: each display device
- * drains its own descriptor on a thread of its own. Returns drmHandleEvent's
- * result (0 on success). The caller polls the fd first: drmHandleEvent reads it
- * and would block on an empty blocking fd.
- */
-static __thread nucleus_drm_page_flip_cb g_nucleus_drm_page_flip_cb;
-static __thread void *g_nucleus_owner;
-
-static void nucleus_drm__page_flip2(int fd, unsigned int sequence,
-                                    unsigned int tv_sec, unsigned int tv_usec,
-                                    unsigned int crtc_id, void *user_data) {
-    (void)fd;
-    if (g_nucleus_drm_page_flip_cb) {
-        uint64_t ts = (uint64_t)tv_sec * 1000000000ull + (uint64_t)tv_usec * 1000ull;
-        g_nucleus_drm_page_flip_cb(g_nucleus_owner, (uintptr_t)user_data, ts,
-                                   (uint32_t)sequence, (uint32_t)crtc_id);
-    }
-}
-
-/* Sequence requests have a separate cookie namespace. */
+/* Independently installed driver ABI. Status 1 carries a projected
+ * first active line. The two raw GPU timers never substitute for it. */
+typedef struct {
+    struct drm_event base;
+    uint64_t cookie;
+    uint32_t crtc, status, changed, observed;
+    uint64_t begun, raster, active_ns, error_ns;
+} nucleus_drm_image;
+_Static_assert(sizeof(nucleus_drm_image) == 64, "image observation v1");
+#define NUCLEUS_DRM_IMAGE 0x80004e01u
+typedef void (*nucleus_drm_image_cb)(void *, nucleus_drm_image);
 typedef void (*nucleus_drm_sequence_cb)(void *, uint64_t, uint64_t, uint64_t);
-static __thread nucleus_drm_sequence_cb g_nucleus_sequence;
 
-static void nucleus_drm__sequence(int fd, uint64_t sequence, uint64_t ns, uint64_t cookie) {
-    (void)fd;
-    if (g_nucleus_sequence)
-        g_nucleus_sequence(g_nucleus_owner, cookie, sequence, ns);
-}
-
-static inline int nucleus_drm_handle_event(int fd, nucleus_drm_page_flip_cb cb,
-                                            void *owner, nucleus_drm_sequence_cb sequence) {
-    g_nucleus_drm_page_flip_cb = cb;
-    g_nucleus_sequence = sequence;
-    g_nucleus_owner = owner;
-    drmEventContext ctx;
-    memset(&ctx, 0, sizeof ctx);
-    ctx.version = 4;
-    ctx.page_flip_handler2 = nucleus_drm__page_flip2;
-    ctx.sequence_handler = nucleus_drm__sequence;
-    int rc = drmHandleEvent(fd, &ctx);
-    g_nucleus_sequence = NULL;
-    g_nucleus_owner = NULL;
-    g_nucleus_drm_page_flip_cb = (nucleus_drm_page_flip_cb)0;
-    return rc;
+/* One reader for all event types. DRM returns whole records, but neither
+ * alignment nor the length of an unknown extension is ours to assume. */
+static inline int nucleus_drm_handle_event(int fd, nucleus_drm_page_flip_cb flip,
+                                           void *owner, nucleus_drm_image_cb image,
+                                           nucleus_drm_sequence_cb sequence) {
+    unsigned char buf[4096];
+    ssize_t count = read(fd, buf, sizeof buf);
+    if (count < 0) return -1;
+    if (!count) { errno = ENODEV; return -1; }
+    for (size_t off = 0; off < (size_t)count;) {
+        struct drm_event header;
+        size_t left = (size_t)count - off;
+        if (left < sizeof header) goto invalid;
+        memcpy(&header, buf + off, sizeof header);
+        if (header.length < sizeof header || header.length > left) goto invalid;
+        if (header.type == DRM_EVENT_FLIP_COMPLETE) {
+            struct drm_event_vblank e;
+            if (header.length != sizeof e) goto invalid;
+            memcpy(&e, buf + off, sizeof e);
+            if (flip) flip(owner, e.user_data, e.tv_sec * 1000000000ull +
+                           e.tv_usec * 1000ull, e.sequence, e.crtc_id);
+        } else if (header.type == DRM_EVENT_CRTC_SEQUENCE) {
+            struct drm_event_crtc_sequence e;
+            if (header.length != sizeof e) goto invalid;
+            memcpy(&e, buf + off, sizeof e);
+            if (sequence) sequence(owner, e.user_data, e.sequence, e.time_ns);
+        } else if (header.type == NUCLEUS_DRM_IMAGE && header.length == sizeof(nucleus_drm_image)) {
+            nucleus_drm_image e;
+            memcpy(&e, buf + off, sizeof e);
+            if (image) image(owner, e);
+        }
+        off += header.length;
+    }
+    return 0;
+invalid:
+    errno = EPROTO;
+    return -1;
 }
 
 /*

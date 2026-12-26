@@ -753,6 +753,16 @@ Only the pending cookie and a matching CRTC when supplied can rotate
 the buffers. A timestamp plays no part in this match. The event drain
 borrows the device synchronously. No Swift object travels through KMS.
 
+The display thread reads complete DRM records in bounded batches and
+dispatches flips, sequence replies and image observations in wire order.
+On a CRTC advertising image ABI 1, a frame can request a separate
+observation. Each binding retains at most six outstanding identities
+and their expiry times. It drops expired requests on demand. A late
+result can still match after the next flip. It cannot release storage,
+advance the presentation clock or change Wayland feedback. The
+[image observation contract](../graphics/rendering-pipeline-plan.md#image-observation-contract)
+defines the evidence required to use the projection.
+
 The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
 is the desktop's side of both. It asks an output's display for one commit
 at a time and hears what became of each, so it answers the desktop's

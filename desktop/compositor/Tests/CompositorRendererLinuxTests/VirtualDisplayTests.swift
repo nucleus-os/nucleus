@@ -1091,7 +1091,7 @@ import Testing
                 let shown = try await written(on: id, of: presenter) { drm, writeback in
                     drm.commitScanout(
                         retaining: video, fbId: framebuffer, requestedVrr: false,
-                        modeset: false, requiresTest: true, writeback: writeback,
+                        modeset: false, observe: false, requiresTest: true, writeback: writeback,
                         planeColor: solution)
                 }
                 for (index, sample) in samples.enumerated() {
@@ -1192,7 +1192,7 @@ import Testing
             let shown = try await written(on: id, of: presenter) { drm, writeback in
                 drm.commitScanout(
                     retaining: slot, fbId: slot.buffer.fbId, requestedVrr: false, modeset: false,
-                    writeback: writeback, planeColor: planeColor,
+                    observe: false, writeback: writeback, planeColor: planeColor,
                     overlay: overlay
                         ? .init(
                             framebufferID: slot.buffer.fbId, area: area,

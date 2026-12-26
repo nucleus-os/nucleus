@@ -174,6 +174,7 @@ struct AtomicProps: Sendable, Equatable {
     var crtcActive: UInt32 = 0
     var crtcModeId: UInt32 = 0
     var crtcVrrEnabled: UInt32 = 0
+    var crtcObserve: UInt32 = 0
     var crtcOutFencePtr: UInt32 = 0
     var crtcGammaLut: UInt32 = 0
     var crtcGammaLutSize: UInt32 = 0
@@ -244,6 +245,9 @@ enum AtomicPropsDiscovery {
             crtcActive: findCrtc("ACTIVE"),
             crtcModeId: findCrtc("MODE_ID"),
             crtcVrrEnabled: findCrtc("VRR_ENABLED"),
+            crtcObserve: crtc.contains {
+                $0.name == "NV_NUCLEUS_IMAGE_ABI" && $0.immutable && $0.value == 1
+            } ? findCrtc("NV_NUCLEUS_OBSERVE") : 0,
             crtcOutFencePtr: findCrtc("OUT_FENCE_PTR"),
             crtcGammaLut: findCrtc("GAMMA_LUT"),
             crtcGammaLutSize: findCrtcValue("GAMMA_LUT_SIZE"),

@@ -583,6 +583,7 @@ final class DrmOutput {
 
     func commitScanout(
         retaining buffer: AnyObject, fbId: UInt32, requestedVrr: Bool, modeset: Bool,
+        observe: Bool,
         requiresTest: Bool = false, inFenceFd: Int32 = -1,
         cursor: DrmCursorCommit? = nil,
         writeback: DrmAtomicOutputState.WritebackRequest? = nil,
@@ -600,6 +601,11 @@ final class DrmOutput {
             guard var builder = AtomicRequestBuilder(),
                 addAtomicState(.active(state), into: &builder)
             else { return -EINVAL }
+            if observe {
+                builder.add(
+                    objectId: crtcId, propertyId: props.crtcObserve, value: 1,
+                    label: "crtc.NV_NUCLEUS_OBSERVE")
+            }
             guard let cookie else {
                 if builder.validates(fd: deviceFd, flags: flags) { return 0 }
                 let code = rendererErrno()

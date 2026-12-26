@@ -152,7 +152,7 @@ needs two independent answers. Which image reached scanout? Where is the
 display in its refresh cycle? A query at event delivery can answer the
 second while describing a later image.
 
-Qualify the proposed [image observation contract](../../graphics/rendering-pipeline-plan.md#image-observation-contract)
+Qualify the [image observation contract](../../graphics/rendering-pipeline-plan.md#image-observation-contract)
 against a replay of both event orders, including a result after the
 next completion. Inject missing, duplicate, truncated and wrong-CRTC
 records, reuse a CRTC after hotplug, and interleave cursor and sequence
@@ -166,6 +166,16 @@ On hardware, compare the reported layer set and first active scan with
 the marker checksum sequence under idle and contention. Test primary
 disable, overlay changes and VRR separately. Count unknown outcomes
 alongside matches and conflicts before using any timing for policy.
+
+For candidate nineteen verify the immutable CRTC capability
+`NV_NUCLEUS_IMAGE_ABI=1` and transient `NV_NUCLEUS_OBSERVE`. Compare
+the [image audit](../../graphics/render-benchmarking.md#frame-inspector)
+against the independent layer audit for resize and turnover. Check
+that a stationary last frame produces a result without a successor.
+The driver reserves eight tickets per CRTC and schedules timeout work
+after 50 ms. Nucleus caps requests at six per binding and rejects
+results after 100 ms. Verify that timeout and teardown leave no
+recurring work and compare untraced delivery with tracing enabled.
 
 For candidate seventeen, load the frame and notifier inspectors, the
 [slot comparison](../../../tools/notifier-start.sql) and the

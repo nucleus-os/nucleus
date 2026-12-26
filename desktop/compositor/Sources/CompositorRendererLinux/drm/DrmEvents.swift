@@ -1,8 +1,5 @@
-// Swift DRM page-flip / vblank event drain over real libdrm.
-//
-// The thread the display device lives on waits for the DRM descriptor. Once it
-// is readable, Swift drains it through libdrm's `drmHandleEvent` via the
-// CompositorDrmC façade and applies each page-flip completion at once.
+// The display thread drains standard DRM events and private image records
+// together. A record may arrive on either side of ordinary completion.
 //
 // The DRM file carries integer commit identities across asynchronous work.
 // Only the synchronous event drain borrows a Swift object.
@@ -42,7 +39,38 @@ private func drmPageFlipTrampoline(
         event: DrmPageFlipEvent(timestampNs: timestampNs, sequence: sequence, crtcId: crtcId))
 }
 
-/// The display thread lends its owner only for the synchronous libdrm call.
+/// Shadow observations retain only identities. Expire on demand so that
+/// missing results never wake an idle output or consume all event space.
+struct DrmImageRequests {
+    private var pending: [UInt64: UInt64] = [:]
+
+    mutating func hasRoom(now: UInt64) -> Bool {
+        pending = pending.filter { $0.value > now }
+        return pending.count < 6
+    }
+
+    mutating func accepted(_ id: UInt64, now: UInt64) {
+        pending[id] = now + 100_000_000
+    }
+
+    mutating func receive(_ image: nucleus_drm_image, crtc: UInt32, now: UInt64) -> Bool {
+        guard image.crtc == crtc, (1...6).contains(image.status),
+            image.status != 1
+                || (image.changed == 1 && image.observed == 1 && image.begun != 0
+                    && image.raster != 0 && image.active_ns != 0 && image.error_ns <= 250_000),
+            let expiry = pending.removeValue(forKey: image.cookie)
+        else { return false }
+        return now < expiry
+    }
+}
+
+private func drmImageTrampoline(_ owner: UnsafeMutableRawPointer?, _ image: nucleus_drm_image) {
+    guard let owner = unsafe owner else { return }
+    let device = unsafe Unmanaged<DRMDisplayDevice>.fromOpaque(owner).takeUnretainedValue()
+    device.receivedImage(image)
+}
+
+/// The display thread lends its owner only for the synchronous drain.
 private func drmSequenceTrampoline(
     _ owner: UnsafeMutableRawPointer?, _ cookie: UInt64, _ sequence: UInt64, _ ns: UInt64
 ) {
@@ -51,8 +79,7 @@ private func drmSequenceTrampoline(
     device.receivedSequence(cookie: cookie, sequence: sequence, timestampNs: ns)
 }
 
-/// Drains DRM events from the device fd through libdrm. Only the owner of the
-/// device calls it: libdrm runs the callbacks inside the call.
+/// Only the owner of the device reads its descriptor.
 enum DrmEventPump {
     /// Dispatch events by cookie. Never waits. Returns false once the device has no
     /// more to say, as one that was unplugged does.
@@ -60,11 +87,11 @@ enum DrmEventPump {
         var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
         guard unsafe poll(&ready, 1, 0) > 0 else { return true }
         guard ready.revents & Int16(POLLIN) != 0 else { return false }
-        // `drmHandleEvent` reads the descriptor and would wait on an empty one.
+        // A read would wait on an empty blocking descriptor.
         let result = withExtendedLifetime(owner) {
             unsafe nucleus_drm_handle_event(
                 fd, drmPageFlipTrampoline, Unmanaged.passUnretained(owner).toOpaque(),
-                drmSequenceTrampoline)
+                drmImageTrampoline, drmSequenceTrampoline)
         }
         guard result != 0 else { return true }
         let code = rendererErrno()
