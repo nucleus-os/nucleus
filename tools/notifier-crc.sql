@@ -15,7 +15,8 @@ CREATE PERFETTO VIEW nucleus_timed_windows AS
 SELECT w.gpu,w.experiment,p.utid,p.attempt,p.disposition,p.copies AS windows,
        q.copies AS requests,q.cal_gpu_ns,q.layer_timer AS requested,
        q.cal_after_ns-q.cal_before_ns AS decision_ns,p.layer_timer AS programmed,
-       q.apply_id AS request_id,a.apply_id AS image_id,
+       q.apply_id AS request_id,a.apply_id AS image_id,q.probe AS sweep_probe,
+       q.value_a AS lead_setting,p.enter_ns,p.exit_ns,
        q.projected_raw_ns-q.cal_after_ns AS deadline_lead_ns,
        q.clock_error_ns AS deadline_error_ns,q.clock_state AS deadline_state,
        (p.value_a >> 8) & 1 AS enabled,a.upid,a.output,a.generation,a.submission,a.outcome,
@@ -120,14 +121,16 @@ WHERE r.segment>1;
 
 SELECT * FROM nucleus_crc_transitions ORDER BY gpu,experiment,segment;
 
--- Probe 7 on nucleus23. Keep controls, expired requests and failures.
+-- Probes 7 and 8. Keep controls, expired requests and failures.
 -- Compare PTIMER only to PTIMER. Compare the monotonic render fence to
 -- the independently observed active line, retaining its clock error.
 -- Check the entire CRC log and live cadence before interpreting any row.
-CREATE PERFETTO VIEW nucleus_threshold_sweep AS
+CREATE PERFETTO VIEW nucleus_sweep_evidence AS
 WITH ordered AS (
   SELECT w.*,row_number() OVER seq - 1 AS ordinal,
          lag(start_raster) OVER seq AS control_raster,
+         lag(image_id) OVER seq AS control_id,
+         lag(lead_setting) OVER seq AS control_lead,
          count(*) OVER (PARTITION BY gpu,experiment) AS total,
          CASE (step / 2) % 8
            WHEN 0 THEN -500000 WHEN 1 THEN 500000
@@ -157,12 +160,13 @@ WITH ordered AS (
   LEFT JOIN ticks p ON p.gpu=o.gpu AND p.head=o.head AND p.raster_timer=o.reference_raster
   LEFT JOIN ticks b ON b.gpu=p.gpu AND b.head=p.head AND b.tick_sequence=p.tick_sequence+1
     AND b.raster_timer-p.raster_timer BETWEEN 8333200 AND 8333500
-), bounds AS (
+)
   SELECT *,min(control_origin) OVER run AS first_origin,max(control_origin) OVER run AS last_origin,
          min(CASE WHEN control_origin IS NOT NULL THEN step END) OVER run AS first_anchor,
          max(CASE WHEN control_origin IS NOT NULL THEN step END) OVER run AS last_anchor
-  FROM compared WINDOW run AS (PARTITION BY gpu,experiment)
-)
+  FROM compared WINDOW run AS (PARTITION BY gpu,experiment);
+
+CREATE PERFETTO VIEW nucleus_threshold_sweep AS
 SELECT *,CASE
   WHEN total<>37 OR step IS NOT ordinal OR requests IS NOT 1 OR windows<>1
     OR disposition IS NOT 'applied' OR outcome IS NOT 'confirmed'
@@ -192,7 +196,70 @@ SELECT *,CASE
   WHEN decision=2 THEN 'expired'
   WHEN decision=3 THEN 'uncertain'
   ELSE 'programmed' END AS comparison
-FROM bounds;
+FROM nucleus_sweep_evidence WHERE sweep_probe IS NOT 8;
+
+-- Probe 8. Window and optional interlocked core PUT stores are posted.
+-- Date the last CPU write, never infer when the device read it. Keep
+-- raw clock arithmetic separate from the monotonic render fence.
+CREATE PERFETTO VIEW nucleus_submission_sweep AS
+WITH puts AS (
+  SELECT gpu,utid,attempt,sum(value_a=0) AS windows_put,sum(value_a=1) AS cores_put,
+         count(*) AS writes,sum(value_b=value_c OR cal_after_ns<cal_before_ns) AS bad_put,
+         max(cal_before_ns) AS put_before,max(cal_after_ns) AS put_after,
+         min(cal_before_ns) AS first_put
+  FROM nucleus_call_steps WHERE phase=37 GROUP BY gpu,utid,attempt
+), ticks AS (
+  SELECT t.*,k.clock_error_ns AS error_ns FROM nucleus_raster_ticks t
+  JOIN nucleus_raster_calibration k USING(id)
+  WHERE t.repetitions=1 AND k.diagnosis='tracking'
+), measured AS (
+  SELECT s.*,p.windows_put,p.cores_put,p.writes,p.bad_put,p.put_before,p.put_after,p.first_put,
+         r.copies AS releases,r.result AS waited,r.apply_id AS origin_id,
+         r.raster_timer AS origin_timer,r.value_a AS lead_ns,r.active_raw_ns AS origin_active,
+         r.projected_raw_ns AS release_target,r.cal_before_ns AS arrived,r.cal_after_ns AS released,
+         a.active_raw_ns AS control_active,b.tick_sequence AS target_seq,
+         s.observed_origin+s.first_entry-b.tick_sequence AS slip,
+         b.active_raw_ns-p.put_after-b.error_ns AS min_lead_ns,
+         b.active_raw_ns-p.put_before+b.error_ns AS max_lead_ns,
+         b.tick_ns-s.signal_ns AS ready_lead_ns,
+         CASE (s.step/2)%9 WHEN 0 THEN 900000 WHEN 1 THEN 250000 WHEN 2 THEN 600000
+           WHEN 3 THEN 300000 WHEN 4 THEN 500000 WHEN 5 THEN 350000
+           WHEN 6 THEN 450000 WHEN 7 THEN 375000 ELSE 400000 END AS expected_lead
+  FROM nucleus_sweep_evidence s
+  LEFT JOIN puts p USING(gpu,utid,attempt)
+  LEFT JOIN nucleus_call_steps r ON r.gpu=s.gpu AND r.utid=s.utid AND r.attempt=s.attempt AND r.phase=36
+  LEFT JOIN ticks a ON a.gpu=s.gpu AND a.head=s.head AND a.raster_timer=s.reference_raster
+  LEFT JOIN ticks m ON m.gpu=a.gpu AND m.head=a.head AND m.tick_sequence=a.tick_sequence+1
+    AND m.raster_timer-a.raster_timer BETWEEN 8333200 AND 8333500
+  LEFT JOIN ticks b ON b.gpu=m.gpu AND b.head=m.head AND b.tick_sequence=m.tick_sequence+1
+    AND b.raster_timer-m.raster_timer BETWEEN 8333200 AND 8333500
+  WHERE s.sweep_probe=8
+)
+SELECT *,CASE
+  WHEN total<>37 OR step IS NOT ordinal OR requests IS NOT 1 OR windows IS NOT 1
+    OR disposition IS NOT 'applied' OR outcome IS NOT 'confirmed'
+    OR coalesce(request_id,0)<=0 OR request_id IS NOT image_id OR decision IS NOT step%2
+    THEN 'incomplete'
+  WHEN requested IS NOT 0 OR enabled IS NOT 0 OR programmed IS NOT 0 THEN 'gated'
+  WHEN signal_ns IS NULL OR signal_ns>enter_ns THEN 'check fence'
+  WHEN first_origin IS NULL OR first_origin<>last_origin OR observed_origin IS NOT first_origin
+    OR read_sequence IS NOT observed_origin+first_entry+1
+    OR (step%2=1 AND step NOT BETWEEN first_anchor AND last_anchor) THEN 'check alignment'
+  WHEN windows_put IS NOT 1 OR cores_put NOT IN (0,1) OR writes<>1+cores_put
+    OR bad_put IS NOT 0 OR put_after IS NULL THEN 'check PUT'
+  WHEN step%2=0 THEN CASE WHEN releases IS NULL AND reference_raster=0
+    AND lead_setting=CASE WHEN step=36 THEN 0 ELSE expected_lead END
+    THEN 'control' ELSE 'bad control' END
+  WHEN target_seq IS NULL OR reference_raster IS NOT control_raster
+    OR origin_timer IS NOT control_raster OR origin_active IS NOT control_active
+    OR origin_id IS NOT control_id OR releases IS NOT 1 OR lead_ns IS NOT control_lead
+    OR lead_ns IS NOT expected_lead OR release_target IS NOT control_active+16666667-lead_ns
+    OR released<arrived OR first_put<released THEN 'bad reference'
+  WHEN waited IS NOT 1 THEN 'late arrival'
+  WHEN slip=0 THEN 'hit'
+  WHEN slip=1 THEN 'miss'
+  ELSE 'check cadence' END AS comparison
+FROM measured;
 
 -- Compare the compositor's selected target with the probe's first
 -- candidate active line. The wait returns before event processing and

@@ -6,6 +6,7 @@ deadlines to the expected refresh. One stale reference invalidated the
 full sweep. Implementation Candidate 2 matched all 18 references in
 each of three sweeps. The repeat with verified GPU work separated
 admission to a later refresh from readiness after the layer start.
+Implementation Candidate 3 awaits the independent submission sweep.
 
 ## Invariant
 
@@ -28,7 +29,8 @@ own procedures and measurements. The driver fork owns the
 Research Candidate 21 is the signed comparison pair from driver revision
 `1fa990c`, package `620.85.02.nucleus21`. Implementation Candidate 1
 uses `620.85.02.nucleus22` at driver revision `a9cdebb`. Implementation
-Candidate 2 uses `620.85.02.nucleus23` at `d1dba0b`. Continue increasing the
+Candidate 2 uses `620.85.02.nucleus23` at `d1dba0b`. Candidate 3 uses
+`620.85.02.nucleus24` at `69db0dd`. Continue increasing the
 package suffix independently of the human label. Record both module
 build IDs, driver revision, package, kernel, firmware, userspace and
 compositor revision with each physical result. Phase numbers describe
@@ -50,8 +52,11 @@ The longest measured decision across three sweeps took 617 ns. For full offset c
 give the fixture one extra refresh of lead and keep deliberate late
 requests separate. Compare the compositor's admission cutoff, dispatch
 and fence signal with the observed layer start and first active line.
-Measure the latest feasible submission separately. A start timestamp
-alone cannot establish that deadline. Reject missing evidence without
+Candidate 3 measures the [ready primary submission interval](../../graphics/native-render-qualification.md#ready-primary-submission)
+by varying the release of a ready flip with the hardware gate off.
+Bracket the last UPDATE write and distinguish a late caller from a
+hardware miss. A start timestamp alone cannot establish that deadline.
+Reject missing evidence without
 retargeting. Keep uncertain cases separate.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty

@@ -100,10 +100,11 @@ SELECT c.gpu,c.utid,c.attempt,c.disposition,c.enter_ns,c.apply_ns,c.exit_ns,
        d.phase,d.head,d.mono_ns,d.cal_cpu_raw_ns,d.cal_before_ns,d.cal_after_ns,
        d.cal_gpu_ns,d.layer_timer,d.value_a,d.value_b,d.sample_index,d.result,d.raster_timer,
        d.apply_id,d.projected_raw_ns,d.clock_error_ns,d.clock_state,
+       d.probe,d.value_c,d.active_raw_ns,
        count(*) OVER (PARTITION BY c.gpu,c.utid,c.attempt,d.phase) AS copies
 FROM nucleus_display_calls c JOIN nucleus_display_raw d
   ON d.gpu=c.gpu AND d.utid=c.utid AND d.mono_ns BETWEEN c.enter_ns AND c.exit_ns
-WHERE d.phase BETWEEN 30 AND 35;
+WHERE d.phase BETWEEN 30 AND 37;
 
 -- The two differences below are CPU raw intervals. The store can be
 -- posted. Neither the store nor the ioctl exit establishes visibility.
