@@ -1616,6 +1616,27 @@ The next callback advanced by two across stop. Independently identify
 the first or last captured raster before assigning an absolute sequence
 to every entry. Do not apply a fixed one-refresh correction.
 
+##### Live checksum bounds
+
+Candidate eighteen samples the compositor checksum during the existing
+one-shot CRC experiment. Load the [live checksum comparison](../../tools/notifier-crc.sql)
+after the frame and notifier inspectors, slot comparison, delivery analysis
+and layer audit. Require one complete dump and a contiguous live prefix
+with zero errors. A zero word can stall observation. Neither an empty
+entry nor the absence of a callback dates a frame.
+
+Check the eight checksum runs against the held references and the seven
+burst rows in order. Require exactly seven matching primary arms with no
+other image changes. For each transition require a positive arm margin
+after the reported active line and a positive read margin before the
+second following active line, both after clock error. Require a tick
+distance of two, two consecutive hardware periods matching the fixed
+mode and no change in timing or binding. This leaves one possible
+active interval for a complete changed image. Compare that interval
+with the confirmed layer start only after establishing these bounds.
+Keep late, ambiguous and missing observations unresolved. The compositor
+checksum cannot establish panel response.
+
 ##### Raster position across idle
 
 The December 25 2026 candidate eleven raster-position fixture completed
