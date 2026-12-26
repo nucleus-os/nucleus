@@ -217,20 +217,36 @@ package struct PresentationClock: Sendable {
     /// first flip after a mode is set.
     package private(set) var lastFlipNs: UInt64?
     private var refreshEstimateNs: UInt64?
+    package private(set) var imageErrorNs: UInt64?
 
-    /// Use a recent sequence timestamp only for subsequent fixed-rate plans.
-    /// It earns no presentation credit and never retargets a frame in flight.
-    package mutating func estimateRefresh(atNs time: UInt64) {
+    /// The display thread orders observations within the live binding.
+    /// Only an image establishes presentation history. A sequence after
+    /// idle can phase the next plan without reviving the previous burst.
+    package mutating func observePhase(atNs time: UInt64, imageErrorNs: UInt64?, nowNs: UInt64) {
         guard !suspended, !variableRefresh, time > lastFlipNs ?? 0,
-            time > refreshEstimateNs ?? 0
+            time >= refreshEstimateNs ?? 0
         else { return }
-        refreshEstimateNs = time
+        if let imageErrorNs {
+            guard nowNs >= time, nowNs - time >= imageErrorNs, nowNs - time <= Self.idleNs
+            else { return }
+            lastFlipNs = time
+            self.imageErrorNs = imageErrorNs
+            refreshEstimateNs = nil
+            // Completion can arm a successor before visibility arrives.
+            // Rephase only work that has not become due yet.
+            if let armed, armed.tickNs > nowNs { rearm(nowNs: nowNs) }
+        } else {
+            refreshEstimateNs = time
+        }
     }
 
     private func phase(at now: UInt64) -> UInt64? {
         guard !variableRefresh, let estimate = refreshEstimateNs, estimate > lastFlipNs ?? 0,
             now >= estimate, now - estimate <= Self.idleNs
-        else { return lastFlipNs }
+        else {
+            if imageErrorNs != nil && followsIdle(now) { return nil }
+            return lastFlipNs
+        }
         return estimate
     }
     /// How many recent frames' composition costs the lead covers: about a
@@ -432,6 +448,7 @@ package struct PresentationClock: Sendable {
         guard refreshNs != self.refreshNs else { return }
         self.refreshNs = refreshNs
         costs = [:]
+        imageErrorNs = nil
         refreshEstimateNs = nil
         lastFlipNs = nil
         rearm(nowNs: nowNs)
@@ -442,6 +459,8 @@ package struct PresentationClock: Sendable {
         guard enabled != variableRefresh else { return }
         endBursts()
         variableRefresh = enabled
+        if imageErrorNs != nil { lastFlipNs = nil }
+        imageErrorNs = nil
         refreshEstimateNs = nil
         rearm(nowNs: nowNs)
     }
@@ -596,6 +615,7 @@ package struct PresentationClock: Sendable {
         flight = nil
         acknowledgedRevision = nil
         lastFlipNs = nil
+        imageErrorNs = nil
         refreshEstimateNs = nil
         costs = [:]
         path = .composed
@@ -653,6 +673,7 @@ package struct PresentationClock: Sendable {
         if !receiptOnly {
             if phased, presentationNs > targetNs &+ refreshNs / 2 { missedFrames &+= 1 }
             lastFlipNs = presentationNs
+            imageErrorNs = nil
         }
         if phased, let readyNs, readyNs >= scheduledNs {
             // From the deadline, not the latch: a timer that wakes late
@@ -665,6 +686,19 @@ package struct PresentationClock: Sendable {
         }
         arm(nowNs: nowNs)
         return timing
+    }
+
+    /// The binding consumed the completion exactly once and later matched
+    /// its image. Charge the original target even if a successor has flown.
+    /// Phase and ownership have already been handled independently.
+    package mutating func imagePresented(_ timing: FrameTiming, atNs active: UInt64) {
+        if timing.phaseNs != nil, active > timing.targetNs, active - timing.targetNs > refreshNs / 2
+        {
+            missedFrames &+= 1
+        }
+        if lastPresented?.request == timing.request {
+            lastPresented?.presentationNs = active
+        }
     }
 
     /// The backend abandoned the submission before it flipped. Preserve
@@ -691,6 +725,7 @@ package struct PresentationClock: Sendable {
     /// any request or commit in flight is abandoned with the pipeline.
     package mutating func suspend() {
         suspended = true
+        imageErrorNs = nil
         refreshEstimateNs = nil
         armed = nil
         restoreDemand()

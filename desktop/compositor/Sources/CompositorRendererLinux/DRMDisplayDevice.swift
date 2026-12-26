@@ -71,13 +71,18 @@ final class DisplayBinding {
     var retraceProbe = DrmRetraceProbe()
     var refreshRequest = DrmRefreshRequest()
     var refreshDemand = false
-    var refreshEstimateNs: UInt64?
+    var phase: ScanoutPhase?
+    private(set) var phaseSinceNs: UInt64 = 0
+
+    func resetPhase() {
+        phase = nil
+        phaseSinceNs = rendererMonotonicNowNs()
+        refreshRequest = DrmRefreshRequest()
+    }
+
     func phaseNs(at now: UInt64) -> UInt64? {
-        guard !drm.vrr.enabled, let estimate = refreshEstimateNs,
-            now >= estimate, now - estimate <= PlaneCursor.gridLifetimeNs,
-            estimate > vblanks.lastNs ?? 0
-        else { return vblanks.lastNs }
-        return estimate
+        if !drm.vrr.enabled, let phase, phase.current(at: now) { return phase.timestampNs }
+        return drm.props.crtcObserve == 0 ? vblanks.lastNs : nil
     }
     var vblanks = VblankPhase()
     /// The capture that waits for a commit, the one whose commit awaits its
@@ -186,9 +191,7 @@ private final class CoveredBuffer {
         cursorPlaneSize = CursorPlaneSize(
             width: caps.cursorWidth > 0 ? UInt32(caps.cursorWidth) : 64,
             height: caps.cursorHeight > 0 ? UInt32(caps.cursorHeight) : 64)
-        clock = DrmPresentationClock(
-            kernelUsesMonotonic: caps.timestampMonotonic,
-            zeroSequenceIsEstimate: driverPolicy.zeroSequenceIsEstimate)
+        clock = DrmPresentationClock(kernelUsesMonotonic: caps.timestampMonotonic)
         self.driverPolicy = driverPolicy
     }
 
@@ -399,8 +402,7 @@ private final class CoveredBuffer {
         guard suspensions.isEmpty else { return }
         for binding in bindings.values {
             binding.retraceProbe = DrmRetraceProbe()
-            binding.refreshRequest = DrmRefreshRequest()
-            binding.refreshEstimateNs = nil
+            binding.resetPhase()
             binding.refreshDemand = false
         }
         isSuspended = false
@@ -667,8 +669,7 @@ private final class CoveredBuffer {
             return refused("commit")
         }
         if wasVariable != binding.drm.vrr.enabled {
-            binding.refreshRequest = DrmRefreshRequest()
-            binding.refreshEstimateNs = nil
+            binding.resetPhase()
             binding.refreshDemand = !binding.drm.vrr.enabled
         }
         guard let submissionID = binding.drm.pendingCookie else {
@@ -728,8 +729,7 @@ private final class CoveredBuffer {
             clock.kernelUsesMonotonic, driverPolicy.requestsIdleRefresh,
             !binding.drm.vrr.enabled
         else {
-            binding.refreshRequest = DrmRefreshRequest()
-            binding.refreshEstimateNs = nil
+            binding.resetPhase()
             return
         }
         let cookie = nextRefreshCookie
@@ -774,9 +774,27 @@ private final class CoveredBuffer {
             Trace.plot("refresh.estimate_ns", estimate ?? 0)
             zone.end()
         }
-        guard let estimate, estimate > binding.vblanks.lastNs ?? 0 else { return }
-        binding.refreshEstimateNs = estimate
-        report(.refreshEstimate(binding.outputID, binding.generation, estimate))
+        guard let estimate else { return }
+        publish(ScanoutPhase(timestampNs: estimate), on: binding)
+    }
+
+    private func publish(_ phase: ScanoutPhase, on binding: DisplayBinding) {
+        guard !isSuspended, !isLost, !binding.isStale, !binding.drm.vrr.enabled,
+            phase.supersedes(binding.phase)
+        else { return }
+        binding.phase = phase
+        report(.phase(binding.outputID, binding.generation, phase))
+    }
+
+    private func deliver(_ event: DisplayReport, on binding: DisplayBinding) {
+        // A late image still belongs to its client, even after a refresh
+        // policy transition invalidated its scheduling evidence.
+        if case .visible(let flip, let time) = event, let image = time.image,
+            flip.acceptedNs >= binding.phaseSinceNs
+        {
+            publish(ScanoutPhase(timestampNs: time.timestampNs, image: image), on: binding)
+        }
+        report(event)
     }
 
     /// Commit `binding`'s cursor plane alone, showing `plan`. A plane that
@@ -853,8 +871,9 @@ private final class CoveredBuffer {
         guard binding.cursorFlipPending || binding.pending != nil else { return }
         let acceptedNs = binding.pending?.acceptedNs ?? binding.cursorCommittedNs
         let time: ScanoutFlip.Time
-        if binding.cursorFlipPending && binding.drm.props.crtcObserve != 0 {
-            time = binding.presentationEvents.acknowledgeCursor(receivedNs: receivedNs)
+        if driverPolicy.usesImageTiming {
+            time = binding.presentationEvents.acknowledge(
+                receivedNs: receivedNs, cursor: binding.cursorFlipPending)
         } else {
             time = binding.presentationEvents.complete(
                 event, clock: clock, acceptedNs: acceptedNs, receivedNs: receivedNs)
@@ -915,7 +934,7 @@ private final class CoveredBuffer {
             binding.visibility.cursor(
                 .cursorFlipped(
                     outputID: outputID, generation: generation, time: shown, place: cursor),
-                now: receivedNs, report: report)
+                now: receivedNs, report: { deliver($0, on: binding) })
             return
         }
         if time.isVblank { binding.vblanks.frameFlipped(atNs: time.timestampNs) }
@@ -926,11 +945,11 @@ private final class CoveredBuffer {
             time: time, variableRefresh: binding.drm.vrr.enabled,
             acceptedNs: pending.acceptedNs, renderCompleteNs: renderCompleteNs, cursor: cursor)
         report(.flipped(flip))
-        if binding.drm.props.crtcObserve == 0 {
+        if !driverPolicy.usesImageTiming {
             report(.visible(flip, time))
         } else {
             binding.visibility.complete(flip, receipt: receivedNs)
-            binding.visibility.drain(now: receivedNs, report: report)
+            binding.visibility.drain(now: receivedNs) { deliver($0, on: binding) }
         }
     }
 
@@ -987,7 +1006,9 @@ extension DRMDisplayDevice: ThreadResident {
         }
         let nowNs = rendererMonotonicNowNs()
         for binding in bindings.values where !isLost {
-            if let due = binding.visibility.drain(now: nowNs, report: report) {
+            if let due = binding.visibility.drain(
+                now: nowNs, report: { deliver($0, on: binding) })
+            {
                 let delay = due - nowNs
                 wait.timeoutNs = min(wait.timeoutNs ?? delay, delay)
             }

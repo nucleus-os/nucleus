@@ -1,13 +1,11 @@
 # NVIDIA display driver implementation
 
 Status: active. Research Candidates 1–21 established the baseline.
-Phase 1 is active. Implementation Candidate 1 matched all 12 programmed
-deadlines to the expected refresh. One stale reference invalidated the
-full sweep. Implementation Candidate 2 matched all 18 references in
-each of three sweeps. The repeat with verified GPU work separated
-admission to a later refresh from readiness after the layer start.
-Implementation Candidate 3 isolated 18 ready submissions. The loaded
-hit and miss intervals overlap. The safe submission cutoff remains open.
+Phase 1 is active. Candidate 4 implements the fixed-primary timeline
+and bounded atomic request. Physical acceptance is open. Candidates
+1–3 established hardware eligibility and overlapping submission hit
+and miss intervals. Use a conservative margin and revisit the cutoff
+only when an observed scheduling error calls for it.
 
 ## Invariant
 
@@ -31,13 +29,14 @@ Research Candidate 21 is the signed comparison pair from driver revision
 `1fa990c`, package `620.85.02.nucleus21`. Implementation Candidate 1
 uses `620.85.02.nucleus22` at driver revision `a9cdebb`. Implementation
 Candidate 2 uses `620.85.02.nucleus23` at `d1dba0b`. Candidate 3 uses
-`620.85.02.nucleus24` at `69db0dd`. Continue increasing the
+`620.85.02.nucleus24` at `69db0dd`. Candidate 4 uses
+`620.85.02.nucleus25` at `f3087d1`. Continue increasing the
 package suffix independently of the human label. Record both module
 build IDs, driver revision, package, kernel, firmware, userspace and
 compositor revision with each physical result. Phase numbers describe
 acceptance criteria. Assign candidate numbers only as builds are proposed.
 
-## Phase 1 — Bound timed presentation
+## Phase 1 — Deliver the fixed-primary timeline
 
 Implementation Candidate 1 runs the
 [primary threshold sweep](../../graphics/native-render-qualification.md#primary-threshold-sweep).
@@ -56,12 +55,13 @@ and fence signal with the observed layer start and first active line.
 Candidate 3 measures the [ready primary submission interval](../../graphics/native-render-qualification.md#ready-primary-submission)
 by varying the release of a ready flip with the hardware gate off.
 The first sweep found six hits and twelve single-refresh misses.
-Repeat near a fresh calibration with more samples around 350–450 µs
-of measured lead. Keep calibration work outside the measured commits.
-Separate release-to-write variation from post-write uncertainty before
-choosing a margin. A start timestamp alone cannot establish that deadline.
-Reject missing evidence without
-retargeting. Keep uncertain cases separate.
+Candidate 4 connects ordered primary observations to desktop scheduling,
+cursor placement and fence deadlines. A receipt releases ownership.
+Only a settled image can advance presentation history. Expire stale
+phase and reacquire on demand, leaving the physical count unknown.
+Carry an explicit GPU threshold through atomic validation and the real
+flip. Keep ordinary frames untimed. Reuse existing fixtures to check
+the production path with probes off.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty
 around the boundary. Require no early image, no use before readiness,
@@ -70,7 +70,13 @@ Verify test-only isolation, refusal, teardown, supersession before
 submission and cursor progress during a wait. Keep timed submission
 unavailable to policy wherever these guarantees fail.
 
-## Phase 2 — Establish retrace continuity
+## Phase 2 — Schedule from the timeline
+
+Candidate 5 uses the fixed-primary evidence for admission, render lead
+and feedback in rendering Phase 12. Split cost learning from visibility,
+charge a miss only to its matched target and apply an earliest time
+only to work that explicitly requires it. Check the first interaction
+after idle and the contended path. Preserve prompt unphased service.
 
 Qualify [retrace recovery and idle power](compositor-hardware-qualification.md#retrace-continuity-and-idle-power)
 against an independent reference. Compare active callbacks, interrupt
@@ -83,7 +89,10 @@ without polling. Each count is independently verified or explicitly
 unknown. Check wrap, suspend and resume. Measure wakeups, interrupts
 and energy before enabling any persistent observation mechanism.
 
-## Phase 3 — Qualify each presentation path
+## Phase 3 — Extend coverage and qualify recovery
+
+Candidate 6 starts with the remaining path and lifecycle gaps. Qualify
+each extension independently before allowing it to supply phase.
 
 Extend [image attribution](compositor-hardware-qualification.md#hardware-presentation-evidence)
 from the fixed primary to promotion, overlays, mixed layers, cursor
@@ -96,7 +105,7 @@ one scanout. Partial, conflicting and unavailable evidence remain
 explicit. Record supported modes and exclusions. A rejected timing
 constraint cannot silently turn into an untimed commit.
 
-## Phase 4 — Stabilize the driver interface
+### Interface stability
 
 Expose qualified observations and capabilities through the Linux adapter.
 Validate the independently deployed interface on admission and rebind.
@@ -110,7 +119,7 @@ outcome per accepted request while connected, bounded reclamation and
 unchanged ordinary DRM completion, fence and buffer lifetimes. Repeat
 with tracing disabled.
 
-## Phase 5 — Qualify recovery and hand off to scheduling
+### Recovery
 
 Repeat [admission](compositor-hardware-qualification.md#admission-checks),
 color handoff, compositor death, device loss, suspend, replacement and
@@ -119,7 +128,5 @@ with scheduling policy held constant. Verify reproducible builds, signing,
 stock recovery boot, live rollback and return to the qualified pair.
 
 **Exit.** Record the exact supported configuration, failures and recovery
-evidence. Repeat the baseline on that build. Hand observations to
-[refresh prediction](../../graphics/rendering-pipeline-plan.md#refresh-prediction)
-for evaluation without changing deadlines. Scheduler adoption, application
-feedback and end-to-end latency remain in the rendering plan.
+evidence. Repeat the baseline on that build. The rendering plan owns
+application feedback and the end-to-end latency comparison.

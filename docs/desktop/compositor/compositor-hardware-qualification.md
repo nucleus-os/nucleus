@@ -35,10 +35,24 @@ boot and live rollback remain open. Verify the running build IDs before
 measuring. Vblank defaults on. Use a one-boot `nvidia-drm.vblank=0`
 override for the disabled-path refusal check.
 
+Candidate 4 at `f3087d1` reproduced both modules and the source archive
+byte for byte on 7.3.0-15-generic. Test signing, failed migration, paired
+replacement, fresh install and rollback passed in the rehearsal tree.
+Match the running build IDs after reboot. The modeset source version
+alone cannot distinguish this pair from Candidate 3.
+
+| Module | Candidate 4 build ID |
+| --- | --- |
+| nvidia-modeset | `15efb6912426047298bb82d5ad3d29b494d3f262` |
+| nvidia-drm | `ac3674430b78d3cf942304d1131e16d43ef2435a` |
+
 With vblank enabled, successful worker and vblank initialization
 expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
 kernel with the timestamp hook. Check every CRTC and the monotonic DRM
-capability. Missing, writable or incompatible properties fail admission.
+capability. Candidate 4 also requires immutable `NV_NUCLEUS_IMAGE_ABI=1`
+and writable zero-valued `NV_NUCLEUS_OBSERVE` and
+`NV_NUCLEUS_EARLIEST_PTIMER` with boolean and unsigned 64-bit ranges
+respectively. Repeat on resume. Reject incomplete or incompatible sets.
 On the stock 620.85.02 RTX 4090 all four CRTCs lacked the property.
 The patched boot reported it immutable and set on all four CRTCs with
 monotonic timestamps enabled. Repeat [color handoff](#gamma-rewrite-after-handoff)
@@ -336,6 +350,17 @@ until continuity is established. A count of layer presentations or a
 rounded duration cannot establish the number of physical retraces.
 
 ### Timed presentation
+
+Candidate 4 adds a transient atomic CRTC property. Zero clears the
+constraint. A nonzero value is an absolute GPU timestamp in the image
+event's raster domain. With probes off, check an uncovered changed
+primary on one active progressive 3840 × 2160 output at 120 Hz.
+Reject expired, uncertain and more than 9 ms ahead requests during
+validation. Test a modeset, VRR, another CRTC and an overlay as negative
+controls. Check readback stays zero, test-only leaves the image unchanged
+and a later untimed request has no threshold. Verify the requested
+threshold against hardware start and the image checksum. Keep the
+scheduler's ordinary target independent of this explicit constraint.
 
 NVIDIA's [internal flip request](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/interface/nvkms-api.h#L950-L953)
 can block until a GPU timer threshold. The [display channel](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo3.c#L3811-L3832)

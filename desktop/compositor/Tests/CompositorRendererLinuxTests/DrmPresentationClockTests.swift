@@ -35,7 +35,7 @@ import Testing
     @Test func cursorAcknowledgmentAdvancesOnlyCommitOrder() {
         var state = DrmPresentationEventState()
         let clock = DrmPresentationClock(kernelUsesMonotonic: true)
-        let cursor = state.acknowledgeCursor(receivedNs: 120)
+        let cursor = state.acknowledge(receivedNs: 120, cursor: true)
         #expect(cursor.sequence == 1)
         #expect(cursor.timestampNs == 120)
         #expect(!cursor.isVblank)
@@ -70,25 +70,16 @@ import Testing
         }
     }
 
-    @Test func uncountedCompletionCannotSeedPhaseOrCorruptWrap() {
+    @Test func primaryAndCursorReceiptsShareOrderWithoutClaimingRetraces() {
         var state = DrmPresentationEventState()
-        let clock = DrmPresentationClock(kernelUsesMonotonic: true, zeroSequenceIsEstimate: true)
-        for (index, count) in [UInt32(0), .max, 0, 1].enumerated() {
+        for (index, cursor) in [false, true, true, false].enumerated() {
             let start = UInt64(100 + 10 * index)
-            let time = state.complete(
-                DrmPageFlipEvent(timestampNs: start + 2, sequence: count, crtcId: 2),
-                clock: clock, acceptedNs: start, receivedNs: start + 5)
+            let time = state.acknowledge(receivedNs: start + 5, cursor: cursor)
             #expect(time.sequence == UInt64(index + 1))
-            if count == 0 {
-                #expect(state.rejection == .uncountedEstimate)
-                #expect(!time.isVblank)
-                #expect(time.timestampNs == start + 5)
-                #expect(time.refreshCount == nil)
-            } else {
-                #expect(state.rejection == .none)
-                #expect(time.isVblank)
-                #expect(time.refreshCount == UInt64(UInt32.max) + UInt64(index - 1))
-            }
+            #expect(state.rejection == (cursor ? .cursorAcknowledgment : .primaryAcknowledgment))
+            #expect(!time.isVblank)
+            #expect(time.timestampNs == start + 5)
+            #expect(time.refreshCount == nil)
         }
     }
 

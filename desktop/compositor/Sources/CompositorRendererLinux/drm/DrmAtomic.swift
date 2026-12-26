@@ -82,6 +82,25 @@ import CompositorDrmC
             nil) == 0
     }
 
+    /// Test and real commits carry the same absolute hardware constraint.
+    /// Zero would clear the gate. A failed addition must abort the request.
+    mutating func addTiming(
+        crtc: UInt32, props: AtomicProps, observe: Bool, earliestPTimer: UInt64?
+    ) -> Bool {
+        if let earliestPTimer {
+            guard earliestPTimer != 0, props.crtcEarliestPTimer != 0,
+                add(
+                    objectId: crtc, propertyId: props.crtcEarliestPTimer, value: earliestPTimer,
+                    label: "crtc.NV_NUCLEUS_EARLIEST_PTIMER")
+            else { return false }
+        }
+        guard observe else { return true }
+        return props.crtcObserve != 0
+            && add(
+                objectId: crtc, propertyId: props.crtcObserve, value: 1,
+                label: "crtc.NV_NUCLEUS_OBSERVE")
+    }
+
     /// The labelled property dump for a rejected commit — the recorded
     /// (object, property, value) triples with the property label prepended.
     borrowing func diagnosticLines() -> [String] {
@@ -175,6 +194,7 @@ struct AtomicProps: Sendable, Equatable {
     var crtcModeId: UInt32 = 0
     var crtcVrrEnabled: UInt32 = 0
     var crtcObserve: UInt32 = 0
+    var crtcEarliestPTimer: UInt32 = 0
     var crtcOutFencePtr: UInt32 = 0
     var crtcGammaLut: UInt32 = 0
     var crtcGammaLutSize: UInt32 = 0
@@ -248,6 +268,7 @@ enum AtomicPropsDiscovery {
             crtcObserve: crtc.contains {
                 $0.name == "NV_NUCLEUS_IMAGE_ABI" && $0.immutable && $0.value == 1
             } ? findCrtc("NV_NUCLEUS_OBSERVE") : 0,
+            crtcEarliestPTimer: findCrtc("NV_NUCLEUS_EARLIEST_PTIMER"),
             crtcOutFencePtr: findCrtc("OUT_FENCE_PTR"),
             crtcGammaLut: findCrtc("GAMMA_LUT"),
             crtcGammaLutSize: findCrtcValue("GAMMA_LUT_SIZE"),

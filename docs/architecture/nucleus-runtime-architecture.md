@@ -1979,6 +1979,12 @@ The compositor's contracts to clients:
   refresh and retrace count. Keep readiness and release evidence. An
   invalid counter alone leaves a valid event time usable.
   Superseded content no frame showed receives a discard.
+- On NVIDIA the display thread advances fixed phase from a matched
+  primary image after its active-line uncertainty window closes. The
+  same anchor feeds cursor placement, fence deadlines and desktop
+  scheduling. Only future, unissued work can be rearmed. Ordinary
+  primary and cursor events settle ownership without advancing phase.
+  Stale image phase expires after one second.
 - On the admitted NVIDIA fixed-refresh path, the display thread requests
   one relative CRTC sequence event on frame or cursor demand when phase
   is absent or older than one second. Service ready commits
@@ -2393,11 +2399,9 @@ At [display join](../../desktop/compositor/Sources/CompositorRendererLinux/Displ
 and on resume, the DRM adapter identifies the opened scanout device.
 An unidentified driver fails admission. NVIDIA scanout requires the
 [patched driver](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
-with the monotonic clock capability on every CRTC. The adapter treats
-sequence zero on this path as a software estimate even at counter wrap.
-It completes the commit by receipt and skips the ambiguous sample for
-phase and retrace counting. The next trusted count extends across the
-gap. Admission alone never establishes that a frame met a retrace.
+with a monotonic clock and the image observation and timing properties
+on every CRTC. Ordinary flip sequence numbers supply no image identity.
+Admission alone never establishes that a frame met a retrace.
 
 A display device is open while it shows a display. The DRM
 backend keeps a [udev monitor](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmNodeMonitor.swift)

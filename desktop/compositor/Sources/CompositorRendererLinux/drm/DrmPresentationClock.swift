@@ -5,7 +5,6 @@ import Glibc
 /// domain Nucleus advertises to Wayland clients.
 struct DrmPresentationClock: Sendable, Equatable {
     let kernelUsesMonotonic: Bool
-    var zeroSequenceIsEstimate = false
 
     func normalize(_ kernelTimestampNs: UInt64) -> UInt64? {
         guard !kernelUsesMonotonic else { return kernelTimestampNs }
@@ -64,8 +63,9 @@ struct DrmSequenceExtender: Sendable, Equatable {
 /// evidence, never the completion. Codes are consumed by frame-inspector.sql.
 struct DrmPresentationEventState: Sendable, Equatable {
     enum Rejection: UInt64 {
-        case none, missing, conversion, beforeCommit, future, repeated, regressed, uncountedEstimate
-        case cursorAcknowledgment
+        case none, missing, conversion, beforeCommit, future, repeated, regressed
+        // Older traces use 7 for an uncounted estimate.
+        case cursorAcknowledgment = 8, primaryAcknowledgment
     }
 
     private var retraces = DrmSequenceExtender()
@@ -73,11 +73,11 @@ struct DrmPresentationEventState: Sendable, Equatable {
     private var flips: UInt64 = 0
     private(set) var rejection = Rejection.none
 
-    /// NVIDIA's cursor channel has no image notifier. Even an in-window
-    /// CRTC sample cannot associate this move with a retrace.
-    mutating func acknowledgeCursor(receivedNs: UInt64) -> ScanoutFlip.Time {
+    /// On the observation path the ordinary event retires the commit.
+    /// Only a separate image observation can identify its scanout.
+    mutating func acknowledge(receivedNs: UInt64, cursor: Bool) -> ScanoutFlip.Time {
         flips += 1
-        rejection = .cursorAcknowledgment
+        rejection = cursor ? .cursorAcknowledgment : .primaryAcknowledgment
         return .init(timestampNs: receivedNs, sequence: flips, refreshCount: nil, isVblank: false)
     }
 
@@ -89,10 +89,6 @@ struct DrmPresentationEventState: Sendable, Equatable {
         let normalized = clock.normalize(raw.timestampNs)
         if raw.timestampNs == 0 {
             rejection = .missing
-        } else if clock.zeroSequenceIsEstimate && raw.sequence == 0 {
-            // Also skip the ambiguous sample at wrap. The following count
-            // extends from the last trusted value across the skipped zero.
-            rejection = .uncountedEstimate
         } else if let timestamp = normalized {
             if timestamp > receivedNs {
                 rejection = .future

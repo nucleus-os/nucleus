@@ -13,6 +13,23 @@ import Testing
         DrmPropertyEntry(id: id, value: value, name: name)
     }
 
+    @Test func timingIsExplicitAndNeverTruncatedOrSilentlyDropped() {
+        var props = AtomicProps()
+        props.crtcObserve = 5
+        let target: UInt64 = 0x1234_5678_9abc_def0
+        func request(_ earliest: UInt64?) -> [String]? {
+            guard var builder = AtomicRequestBuilder(),
+                builder.addTiming(crtc: 3, props: props, observe: true, earliestPTimer: earliest)
+            else { return nil }
+            return builder.diagnosticLines()
+        }
+        #expect(request(target) == nil)
+        props.crtcEarliestPTimer = 6
+        #expect(request(0) == nil)
+        #expect(request(target)?.first?.contains("prop=6 value=0x123456789abcdef0") == true)
+        #expect(request(nil)?.count == 1)
+    }
+
     @Test func propertyDiscovery() {
         // Synthetic per-object property tables, named exactly as KMS exposes them.
         let connector = [Self.e(10, "CRTC_ID"), Self.e(11, "Broadcast RGB")]

@@ -66,6 +66,7 @@ package final class Desktop<Backend: OutputBackend> {
     private struct Completion {
         var timing: FrameTiming?
         let refreshNs: UInt32
+        let receiptOnly: Bool
     }
     private var completions: [AcceptedFrame: Completion] = [:]
 
@@ -492,7 +493,8 @@ extension Desktop: OutputPresentationSink {
         let key = AcceptedFrame(
             outputID: outputID, outputGeneration: presentation.outputGeneration,
             submissionID: presentation.submissionID)
-        completions[key] = Completion(timing: timing, refreshNs: refreshNs)
+        completions[key] = Completion(
+            timing: timing, refreshNs: refreshNs, receiptOnly: presentation.receiptOnly)
     }
 
     package func outputPresented(_ presentation: OutputPresentation) {
@@ -502,6 +504,13 @@ extension Desktop: OutputPresentationSink {
             submissionID: presentation.submissionID)
         guard var completion = completions.removeValue(forKey: key) else { return }
         completion.timing?.presentationNs = presentation.presentationNs
+        if completion.receiptOnly, !presentation.receiptOnly,
+            outputs.bindings[outputID] == presentation.outputGeneration,
+            let timing = completion.timing
+        {
+            server.layout.display(id: outputID)?.clock.imagePresented(
+                timing, atNs: presentation.presentationNs)
+        }
         let refreshNs = completion.refreshNs
         let feedbackNs = backend.time.nowNs
         wayland.notePresented(
@@ -553,8 +562,9 @@ extension Desktop: OutputPresentationSink {
             submissionID: submissionID)
     }
 
-    package func outputRefreshEstimated(outputID: UInt64, timestampNs: UInt64) {
-        server.layout.display(id: outputID)?.clock.estimateRefresh(atNs: timestampNs)
+    package func outputPhase(outputID: UInt64, timestampNs: UInt64, imageErrorNs: UInt64?) {
+        server.layout.display(id: outputID)?.clock.observePhase(
+            atNs: timestampNs, imageErrorNs: imageErrorNs, nowNs: backend.time.nowNs)
     }
 
     package func outputCursorPresented(_ presentation: OutputCursorPresentation) {

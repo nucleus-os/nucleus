@@ -226,6 +226,10 @@ WITH anchors AS (
   SELECT upid,output,generation,event_ns,max(cursor_only) AS cursor_only,max(msc) AS msc
   FROM nucleus_events WHERE name='display.flip' AND rejection=0
   GROUP BY upid,output,generation,event_ns HAVING count(*)=1
+), images AS (
+  SELECT DISTINCT p.upid,p.output,p.generation,p.flip_ns
+  FROM nucleus_frames p JOIN nucleus_events e USING(upid,output,generation,submission)
+  WHERE e.name='display.flip' AND e.rejection=9 AND p.flip_ns IS NOT NULL
 ), flips AS (
   SELECT *, lag(event_ns) OVER w AS previous_ns, lag(rejection) OVER w AS previous_rejection,
          lag(flip_order) OVER w AS previous_order
@@ -242,7 +246,8 @@ SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
        CASE d.rejection WHEN 0 THEN 'event' WHEN 1 THEN 'missing'
             WHEN 2 THEN 'conversion' WHEN 3 THEN 'before commit' WHEN 4 THEN 'future'
             WHEN 5 THEN 'repeated' WHEN 6 THEN 'regressed'
-            WHEN 7 THEN 'uncounted estimate' END AS timing,
+            WHEN 7 THEN 'uncounted estimate' WHEN 8 THEN 'cursor receipt'
+            WHEN 9 THEN 'primary receipt' END AS timing,
        CASE WHEN d.rejection IS NULL THEN 'unknown'
             WHEN d.rejection<>0 THEN 'receipt'
             WHEN d.msc IS NULL THEN 'uncounted event'
@@ -253,6 +258,7 @@ SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
        f.target,f.armed_ns,f.phase_ns,f.armed_ns-f.phase_ns AS phase_age_ns,
        CASE WHEN f.armed_ns IS NULL THEN 'unknown'
             WHEN f.phase_ns IS NULL THEN 'unphased'
+            WHEN i.flip_ns IS NOT NULL THEN 'primary image'
             WHEN a.event_ns IS NULL AND EXISTS (
               SELECT 1 FROM nucleus_refresh_requests r
               WHERE r.upid=f.upid AND r.output=f.output AND r.generation=f.generation
@@ -264,11 +270,14 @@ SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
             ELSE 'counted frame' END AS phase_source,
        f.armed_ns-f.phase_ns>1000000000 AS armed_after_idle,
        f.ready_margin_ns,f.terminal,
-       CASE WHEN d.rejection=0 AND d.event_ns=f.flip_ns
+       CASE WHEN d.rejection=9 THEN f.flip_ns-f.target
+            WHEN d.rejection=0 AND d.event_ns=f.flip_ns
             THEN d.event_ns-f.target END AS target_error_ns,
        CASE WHEN d.rejection=0 AND d.previous_rejection=0
                  AND d.previous_order+1=d.flip_order THEN d.event_ns-d.previous_ns END AS interval_ns
 FROM flips d LEFT JOIN nucleus_frames f USING(upid,output,generation,submission)
+LEFT JOIN images i ON i.upid=f.upid AND i.output=f.output AND i.generation=f.generation
+                  AND i.flip_ns=f.phase_ns
 LEFT JOIN anchors a ON a.upid=f.upid AND a.output=f.output AND a.generation=f.generation
                    AND a.event_ns=f.phase_ns;
 
