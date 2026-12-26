@@ -757,7 +757,8 @@ The display thread reads complete DRM records in bounded batches and
 dispatches flips, sequence replies and image observations in wire order.
 On a CRTC advertising image ABI 1, a frame can request a separate
 observation. Each binding retains at most six outstanding identities
-and their expiry times. It drops expired requests on demand. A late
+and their expiry times. It drops expired requests on demand. At teardown
+it logs aggregate outcomes and outstanding requests without waiting. A late
 result can still match after the next flip. It cannot release storage,
 advance the presentation clock or change Wayland feedback. The
 [image observation contract](../graphics/rendering-pipeline-plan.md#image-observation-contract)

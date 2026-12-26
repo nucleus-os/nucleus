@@ -42,25 +42,54 @@ private func drmPageFlipTrampoline(
 /// Shadow observations retain only identities. Expire on demand so that
 /// missing results never wake an idle output or consume all event space.
 struct DrmImageRequests {
-    private var pending: [UInt64: UInt64] = [:]
+    private var pending: [(id: UInt64, expiry: UInt64)] = []
+    private(set) var requested = 0
+    private(set) var projected = 0
+    private(set) var noClock = 0
+    private(set) var noStart = 0
+    private(set) var unsupported = 0
+    private(set) var applyFailed = 0
+    private(set) var rasterMiss = 0
+
+    var outstanding: Int { pending.count }
+    var expired: Int {
+        requested - projected - noClock - noStart - unsupported - applyFailed - rasterMiss
+            - outstanding
+    }
 
     mutating func hasRoom(now: UInt64) -> Bool {
-        pending = pending.filter { $0.value > now }
+        pending.removeAll { $0.expiry <= now }
         return pending.count < 6
     }
 
     mutating func accepted(_ id: UInt64, now: UInt64) {
-        pending[id] = now + 100_000_000
+        requested += 1
+        pending.append((id, now + 100_000_000))
     }
 
     mutating func receive(_ image: nucleus_drm_image, crtc: UInt32, now: UInt64) -> Bool {
-        guard image.crtc == crtc, (1...6).contains(image.status),
-            image.status != 1
-                || (image.changed == 1 && image.observed == 1 && image.begun != 0
-                    && image.raster != 0 && image.active_ns != 0 && image.error_ns <= 250_000),
-            let expiry = pending.removeValue(forKey: image.cookie)
+        guard image.crtc == crtc,
+            let index = pending.firstIndex(where: { $0.id == image.cookie })
         else { return false }
-        return now < expiry
+        guard now < pending[index].expiry else {
+            pending.remove(at: index)
+            return false
+        }
+        switch image.status {
+        case 1:
+            guard image.changed == 1, image.observed == 1, image.begun != 0,
+                image.raster != 0, image.active_ns != 0, image.error_ns <= 250_000
+            else { return false }
+            projected += 1
+        case 2: noStart += 1
+        case 3: unsupported += 1
+        case 4: applyFailed += 1
+        case 5: rasterMiss += 1
+        case 6: noClock += 1
+        default: return false
+        }
+        pending.remove(at: index)
+        return true
     }
 }
 

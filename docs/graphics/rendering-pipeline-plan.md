@@ -903,8 +903,9 @@ earlier refresh. Each flip now carries a unique commit identity.
 Candidate nineteen implements the first [image observation contract](#image-observation-contract)
 for comparison on fixed-refresh primary scanout. The [physical runs](native-render-qualification.md#independent-image-events)
 matched all 49 checksum transitions. Delivery often preceded the
-projected active line. Qualify clock recovery after wide calibration
-reads, visibility timing and detach before consuming results. Cursor-only, direct
+projected active line. The [clock aperture replay](native-render-qualification.md#clock-aperture-replay)
+recovered four projections. Qualify the new bound after idle on hardware,
+visibility timing and detach before consuming results. Cursor-only, direct
 scanout, VRR and an independent retrace comparison remain open.
 
 1. **Keep completion independent.** Match the commit cookie, generation

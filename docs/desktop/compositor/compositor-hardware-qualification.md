@@ -93,6 +93,12 @@ Three details of 620.85.02 constrain the next physical experiments.
   callbacks cease. Qualify the [rate-aware conversion](../../graphics/native-render-qualification.md#rate-aware-raster-conversion)
   across clock epochs. Check calibration age and uncertainty after idle
   before converting an earliest presentation time to a GPU threshold.
+  For candidate twenty compare phase 13 with `nucleus_clock_apertures`
+  in the [delivery inspector](../../../tools/notifier-delivery.sql).
+  Check the [clock aperture replay](../../graphics/native-render-qualification.md#clock-aperture-replay)
+  against fresh callbacks. A usable interval still needs the rate,
+  drift, age and projection checks. Verify that missing samples and
+  discontinuities end the fit and no additional RM calls appear.
   [Channel validation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-hw-flip.c#L544-L558)
   checks bit width alone.
 
@@ -183,7 +189,11 @@ transitions. Use `nucleus_image_evidence` to distinguish callback
 corroboration from slot finishes. Compare event arrival with the
 projected active line and its error interval in both directions.
 Preserve the missing event at detach and four clock rejections as
-separate cases. Check teardown and untraced operation independently.
+separate cases. For untraced runs inspect the binding's final
+`image observations` log line. Reconcile requests with projections,
+explicit failure reasons, expired IDs and outstanding IDs at retirement.
+An outstanding ID requires no wait. Verify kernel cancellation and
+reclamation separately from userspace accounting.
 
 For candidate seventeen, load the frame and notifier inspectors, the
 [slot comparison](../../../tools/notifier-start.sql) and the

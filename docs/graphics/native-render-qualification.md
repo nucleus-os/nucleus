@@ -2166,8 +2166,8 @@ Submissions 154, 155, 242 and 243 returned status 6 with valid start
 and raster timers. Two calibration reads spanned 153,879 and 131,949 ns,
 exceeding the 100,000 ns limit. Both invalidated the fit. Each next
 sample established a baseline and the following sample restored tracking.
-Test bounded recovery from a wide read without relaxing the error limit
-or extending calibration lifetime on failed samples.
+The [clock aperture replay](#clock-aperture-replay) rechecks these two
+reads against the interval RM selected.
 
 **Stationary image.** All 76 records matched the slot observations.
 Submission 70 returned its projection 654,563 ns after completion.
@@ -2191,6 +2191,37 @@ Event arrival alone cannot establish visibility. Keep projections out
 of client acknowledgements until the visibility and uncertainty rules
 are qualified. The checksum identifies a scanout interval, without
 measuring panel light output.
+
+At 02:13 UTC the stationary fixture passed with tracing off on the same
+candidate nineteen setup. Automatic clocks sampled P8 at 210 MHz and
+13% use. The binding reported 74 requests, 73 projections, no rejection
+or expiry and one outstanding identity at retirement. Niri returned at
+4K 120 Hz without a flip timeout. The allocation warning recurred.
+This demonstrates independent delivery without tracing. The aggregate
+does not identify the pending frame or establish kernel cleanup.
+
+##### Clock aperture replay
+
+The [620.85.02 CPU correlation implementation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/subdevice/subdevice_ctrl_timer_kernel.c#L375-L443)
+selects the shortest of three consecutive GPU read intervals. It
+returns that GPU time and the rounded-down CPU midpoint. Verify the
+local CPU path and raw clock source on each base change. For outer
+duration D with midpoint distances L from entry and R to return, bound
+the selected width by the minimum of floor(D/3), 2L+1 and 2R. The
+radius is half the bound rounded up. Preserve the full outer bracket
+in the trace.
+
+On the [candidate nineteen turnover capture](#independent-image-events)
+the two rejected calls bounded the selected widths at 8,126 and
+39,292 ns. The [candidate twenty clock tests](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/ba3823a/nucleus/clock-test.c)
+replayed the two preceding pairs and both affected image triggers for
+each rejection. All four projections tracked. A separate replay seeded
+the first visible anchor and applied phase 13 updates in order to the
+6,064 slot-one raster callbacks from the first recorded refresh onward.
+Every projection tracked with a maximum estimated error of 49,800 ns.
+This holds the recorded refresh schedule fixed. On hardware a successful
+fit can change the next calibration time. Repeat turnover after idle and
+check subsequent samples before accepting the change.
 
 ##### Commit identity across turnover
 

@@ -84,9 +84,16 @@ import Testing
         #expect(receive(9))
         result.cookie = 2
         #expect(!receive(100_000_002))
+        #expect(requests.requested == 6)
+        #expect(requests.noStart == 1)
+        #expect(requests.projected == 1)
+        #expect(requests.expired == 1)
+        #expect(requests.outstanding == 3)
         #expect(room(100_000_010))
         result.cookie = 3
         #expect(!receive(100_000_011))
+        #expect(requests.expired == 4)
+        #expect(requests.outstanding == 0)
     }
 
     @Test func sequenceDispatchKeepsTheFullCookieAndTimestamp() throws {

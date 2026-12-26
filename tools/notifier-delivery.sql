@@ -199,6 +199,25 @@ SELECT id,ts,mono_ns,gpu,phase,decision_number,
 FROM stream
 WHERE phase=13 OR previous_state IS NULL OR previous_state!=clock_state;
 
+-- Reconstruct the CPU PLATFORM_API bound from the original outer
+-- timestamps. The driver action remains the one recorded on that build.
+CREATE PERFETTO VIEW nucleus_clock_apertures AS
+WITH windows AS (
+  SELECT *,cal_after_ns-cal_before_ns AS outer_ns,
+         cal_cpu_raw_ns-cal_before_ns AS left_ns,
+         cal_after_ns-cal_cpu_raw_ns AS right_ns
+  FROM nucleus_clock_transitions WHERE phase=13 AND rm_status IS NOT NULL
+), bounds AS (
+  SELECT *,CASE WHEN rm_status=0 AND cal_gpu_ns>0 AND cal_before_ns>0
+                       AND left_ns>=0 AND right_ns>=0 AND outer_ns<100000000
+                THEN min(outer_ns/3,2*left_ns+1,2*right_ns) END AS aperture_ns
+  FROM windows
+)
+SELECT gpu,decision_number,mono_ns,action,rm_status,outer_ns,aperture_ns,
+       (aperture_ns+1)/2 AS radius_ns,
+       coalesce(aperture_ns<=100000,0) AS usable_window
+FROM bounds;
+
 -- Phase 12 is emitted after DRM returns. Pair only with the immediately
 -- preceding slot on the same task and the matching core event. Retain
 -- incomplete and unhandled probes for coverage. Single active pipe zero.
