@@ -921,7 +921,10 @@ The [cursor check](native-render-qualification.md#fixed-refresh-cursor-feedback)
 matched three held positions and restored phase renewal under sustained
 motion. The [continuous capture](native-render-qualification.md#continuous-cursor-checksums)
 matched 55 changes to 56 cursor acknowledgments. On NVIDIA these
-acknowledgments advance commit order only.
+acknowledgments advance commit order only. The [timed primary experiment](native-render-qualification.md#cursor-stores-and-primary-thresholds)
+matched one 12 ms GPU threshold to the first subsequent refresh and
+verified six untimed successors. Qualify boundary behavior and late
+readiness before introducing a target API.
 Cursor transition timing, overlays, VRR and an independent retrace
 comparison remain open.
 

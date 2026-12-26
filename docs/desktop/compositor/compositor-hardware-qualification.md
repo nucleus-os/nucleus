@@ -407,7 +407,10 @@ and real requests, then confirm a subsequent untimed flip clears the
 threshold. The [cursor channel](../../graphics/native-render-qualification.md#continuous-cursor-checksums)
 needs separate observations even when an atomic request includes both.
 The [bounded primary experiment](../../graphics/native-render-qualification.md#cursor-stores-and-primary-thresholds)
-checks the GPU mechanism before introducing a compositor target API.
+matched the first eligible refresh on one fixed-mode flip. All six
+successors cleared the timer. Require untimed references on both sides
+of each threshold sweep and independent readiness evidence before
+introducing a compositor target API.
 
 Compare a desktop-held update with hardware enforcement of the same
 earliest time. Check monotonic-to-GPU conversion error, late fences,

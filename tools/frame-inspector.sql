@@ -123,7 +123,7 @@ GROUP BY s.id;
 CREATE PERFETTO VIEW nucleus_cursor AS
 SELECT f.upid,f.output,f.generation,f.flip_order,f.cursor_start_ns,f.raw_ns,
        f.raw_sequence,f.rejection,f.event_ns,f.received_ns,f.period_ns,f.vrr,
-       c.present,c.receipt_marker,c.feedback,c.cursor_x,c.cursor_y
+       c.present,c.receipt_marker,c.feedback,c.cursor_x,c.cursor_y,f.id AS flip_id
 FROM nucleus_events f LEFT JOIN nucleus_events c
   ON c.name='desktop.cursor' AND c.upid=f.upid AND c.output=f.output
  AND c.generation=f.generation AND c.flip_order=f.flip_order
