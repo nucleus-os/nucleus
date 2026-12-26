@@ -803,6 +803,7 @@ private final class RecordingSink: OutputPresentationSink {
         if case .submitted(let submission) = reply.result { submitted.append(submission) }
     }
     func outputReady(outputID _: UInt64, request _: FrameRequestID) {}
+    func outputCompleted(_ completion: OutputPresentation) {}
     func outputPresented(_ presentation: OutputPresentation) {
         presented.append(presentation)
     }

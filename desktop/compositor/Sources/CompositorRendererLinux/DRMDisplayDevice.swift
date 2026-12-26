@@ -46,6 +46,7 @@ final class DisplayBinding {
     let generation: UInt64
     let drm: DrmOutput
     var images = DrmImageRequests()
+    var visibility = DrmVisibility()
     let cursorPlane: DrmCursorPlane?
     /// The vblank period of its mode, the shortest at variable refresh.
     let refreshNs: UInt64
@@ -433,6 +434,7 @@ private final class CoveredBuffer {
 
     /// Let go of a binding whose output is disabled.
     private func remove(_ binding: DisplayBinding) {
+        binding.visibility.drain(now: rendererMonotonicNowNs(), retiring: true, report: report)
         refuseWaiting(binding, "binding")
         bindings[binding.outputID] = nil
     }
@@ -676,7 +678,15 @@ private final class CoveredBuffer {
             submissionID: submissionID, acceptedNs: rendererMonotonicNowNs(),
             showsCursorOnPlane: cursor.reservation != nil,
             drivesVariableRefresh: binding.drm.vrr.isOffered)
-        if observe { binding.images.accepted(submissionID, now: accepted.acceptedNs) }
+        if observe {
+            binding.images.accepted(submissionID, now: accepted.acceptedNs)
+            // Continue collecting diagnostics for paths without a qualified
+            // visibility projection, including direct and covered scanout.
+            // The initial commit has its own cookie and fresh raster evidence.
+            if !offer.isClientBuffer && !binding.drm.vrr.enabled {
+                binding.visibility.request(submissionID)
+            }
+        }
         binding.cursor.committed(cursorPlan)
         binding.cursorColor = offer.planeColor?.cursor
         binding.pending = .init(
@@ -796,13 +806,14 @@ private final class CoveredBuffer {
 
     // MARK: - Flips
 
-    /// Evidence may outlive the pending flip. Never rotate a buffer, advance
-    /// a clock or notify a client from this independent shadow record.
+    /// Evidence may outlive the pending flip. Only the ordered drain can
+    /// publish it, independently of buffer rotation and clock advancement.
     func receivedImage(_ image: nucleus_drm_image) {
         let now = rendererMonotonicNowNs()
         for binding in bindings.values where !binding.isStale {
             guard binding.images.receive(image, crtc: binding.drm.crtcId, now: now)
             else { continue }
+            binding.visibility.observe(image, now: now)
             if Trace.enabled {
                 let zone = Trace.beginZone("display.image")
                 Trace.plot("frame.output", binding.outputID)
@@ -899,22 +910,26 @@ private final class CoveredBuffer {
                     timestampNs: presentationNs, sequence: time.sequence,
                     refreshCount: isVblank ? time.refreshCount : nil, isVblank: isVblank)
             }
-            report(
+            binding.visibility.cursor(
                 .cursorFlipped(
-                    outputID: outputID, generation: generation, time: shown, place: cursor))
+                    outputID: outputID, generation: generation, time: shown, place: cursor),
+                now: receivedNs, report: report)
             return
         }
         if time.isVblank { binding.vblanks.frameFlipped(atNs: time.timestampNs) }
         guard let pending = binding.pending.take() else { return }
-        report(
-            .flipped(
-                ScanoutFlip(
-                    outputID: outputID, outputGeneration: generation,
-                    submissionID: pending.submissionID, frameSerial: pending.composedSerial,
-                    time: time,
-                    variableRefresh: binding.drm.vrr.enabled,
-                    acceptedNs: pending.acceptedNs,
-                    renderCompleteNs: renderCompleteNs, cursor: cursor)))
+        let flip = ScanoutFlip(
+            outputID: outputID, outputGeneration: generation,
+            submissionID: pending.submissionID, frameSerial: pending.composedSerial,
+            time: time, variableRefresh: binding.drm.vrr.enabled,
+            acceptedNs: pending.acceptedNs, renderCompleteNs: renderCompleteNs, cursor: cursor)
+        report(.flipped(flip))
+        if binding.drm.props.crtcObserve == 0 {
+            report(.visible(flip, time))
+        } else {
+            binding.visibility.complete(flip, receipt: receivedNs)
+            binding.visibility.drain(now: receivedNs, report: report)
+        }
     }
 
     // MARK: - Captures
@@ -953,6 +968,10 @@ extension DRMDisplayDevice: ThreadResident {
     func turn() -> OwnerThread.Wait {
         if !isLost, !DrmEventPump.drain(fd: fd, owner: self) {
             isLost = true
+            for binding in bindings.values {
+                binding.visibility.drain(
+                    now: rendererMonotonicNowNs(), retiring: true, report: report)
+            }
             report(.lost)
             for binding in bindings.values { refuseWaiting(binding, "commit") }
         }
@@ -966,6 +985,10 @@ extension DRMDisplayDevice: ThreadResident {
         }
         let nowNs = rendererMonotonicNowNs()
         for binding in bindings.values where !isLost {
+            if let due = binding.visibility.drain(now: nowNs, report: report) {
+                let delay = due - nowNs
+                wait.timeoutNs = min(wait.timeoutNs ?? delay, delay)
+            }
             if let wakeNs = present(binding, nowNs: nowNs) {
                 let sleepNs = wakeNs > nowNs ? wakeNs - nowNs : 0
                 wait.timeoutNs = min(wait.timeoutNs ?? sleepNs, sleepNs)

@@ -472,13 +472,17 @@ private final class RequestScene {
         scene.desktop.outputReplied(
             OutputFrameReply(request: reply.request, result: .submitted(submission)))
         #expect(try scene.clock(1).awaitsFlip(of: reply.request))
-        scene.desktop.outputPresented(
-            OutputPresentation(
-                outputID: 1, outputGeneration: submission.outputGeneration,
-                submissionID: submission.submissionID,
-                presentationNs: scene.backend.nowNs + 1, sequence: 1, refreshCount: nil,
-                variableRefresh: false,
-                hardwareFlip: true, readyNs: nil, receiptOnly: receiptOnly))
+        let completion = OutputPresentation(
+            outputID: 1, outputGeneration: submission.outputGeneration,
+            submissionID: submission.submissionID,
+            presentationNs: scene.backend.nowNs + 1, sequence: 1, refreshCount: nil,
+            variableRefresh: false,
+            hardwareFlip: true, readyNs: nil, receiptOnly: receiptOnly)
+        scene.desktop.outputCompleted(completion)
+        #expect(try scene.clock(1).flight == nil)
+        #expect(scene.presented(commit) == 0)
+        scene.desktop.outputPresented(completion)
+        scene.desktop.outputPresented(completion)
         scene.release(first: 0)
         let after = try #require(scene.desktop.observation.path(for: 1))
         #expect(after.acceptedDirect == before.acceptedDirect + 1)

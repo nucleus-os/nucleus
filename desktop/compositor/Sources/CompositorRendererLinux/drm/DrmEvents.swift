@@ -39,8 +39,8 @@ private func drmPageFlipTrampoline(
         event: DrmPageFlipEvent(timestampNs: timestampNs, sequence: sequence, crtcId: crtcId))
 }
 
-/// Shadow observations retain only identities. Expire on demand so that
-/// missing results never wake an idle output or consume all event space.
+/// Account for event space separately from client feedback. A late event
+/// can still settle its reservation after its feedback deadline.
 struct DrmImageRequests {
     private var pending: [(id: UInt64, expiry: UInt64)] = []
     private(set) var requested = 0
@@ -90,6 +90,103 @@ struct DrmImageRequests {
         }
         pending.remove(at: index)
         return true
+    }
+}
+
+/// One binding, one commit in flight. Only values survive completion.
+/// Cursor reports stay in sequence even when an image result is late.
+struct DrmVisibility {
+    private enum Evidence {
+        case waiting, unavailable, projection(UInt64, UInt64)
+    }
+
+    private struct Entry {
+        let flip: ScanoutFlip
+        let receipt: UInt64
+        var evidence: Evidence
+        var cursors: [DisplayReport] = []
+    }
+
+    private var requested: UInt64?
+    private var early: Evidence = .waiting
+    private var completed: [Entry] = []
+    private var depth = 0
+    private var previousNs: UInt64 = 0
+    private static let limitNs: UInt64 = 50_000_000
+
+    mutating func request(_ id: UInt64) {
+        requested = id
+        early = .waiting
+    }
+
+    // DrmImageRequests has already checked the binding, masks and clock error.
+    mutating func observe(_ image: nucleus_drm_image, now: UInt64) {
+        let evidence: Evidence =
+            image.status == 1 ? .projection(image.active_ns, image.error_ns) : .unavailable
+        if requested == image.cookie {
+            early = evidence
+        } else if let index = completed.firstIndex(where: { $0.flip.submissionID == image.cookie }),
+            case .waiting = completed[index].evidence,
+            now < completed[index].receipt + Self.limitNs
+        {
+            completed[index].evidence = evidence
+        }
+    }
+
+    mutating func complete(_ flip: ScanoutFlip, receipt: UInt64) {
+        let evidence: Evidence =
+            requested == flip.submissionID && !flip.variableRefresh ? early : .unavailable
+        requested = nil
+        completed.append(Entry(flip: flip, receipt: receipt, evidence: evidence))
+        depth += 1
+    }
+
+    mutating func cursor(_ event: DisplayReport, now: UInt64, report: (DisplayReport) -> Void) {
+        guard !completed.isEmpty else {
+            report(event)
+            return
+        }
+        completed[completed.count - 1].cursors.append(event)
+        depth += 1
+        drain(now: now, report: report)
+    }
+
+    /// Return the next absolute wake. Bound missing evidence by time and
+    /// depth even if the kernel never sends another event.
+    @discardableResult
+    mutating func drain(now: UInt64, retiring: Bool = false, report: (DisplayReport) -> Void)
+        -> UInt64?
+    {
+        while let entry = completed.first {
+            let flip = entry.flip
+            let deadline = entry.receipt + Self.limitNs
+            let canWait = !retiring && depth < 8 && now < deadline
+            var time = ScanoutFlip.Time(
+                timestampNs: max(previousNs, entry.receipt), sequence: flip.time.sequence,
+                refreshCount: nil, isVblank: false)
+            switch entry.evidence {
+            case .waiting:
+                if canWait { return deadline }
+            case .projection(let active, let error):
+                if !flip.variableRefresh, active >= flip.readyNs, active > previousNs,
+                    active <= deadline - error
+                {
+                    if active + error <= now {
+                        time = ScanoutFlip.Time(
+                            timestampNs: active, sequence: flip.time.sequence, refreshCount: nil)
+                    } else if canWait {
+                        return active + error
+                    }
+                }
+            case .unavailable: break
+            }
+            completed.removeFirst()
+            depth -= 1 + entry.cursors.count
+            previousNs = time.timestampNs
+            report(.visible(flip, time))
+            for cursor in entry.cursors { report(cursor) }
+        }
+        return nil
     }
 }
 

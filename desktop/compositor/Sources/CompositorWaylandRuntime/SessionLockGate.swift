@@ -16,7 +16,8 @@ final class SessionLockGate {
     // nil until the backend has confirmed its first inventory. An empty
     // confirmed set is a headless session.
     private var bindings: [UInt64: UInt64]?
-    private var pending: [UInt64: UInt64] = [:]
+    // The next locked submission can precede feedback for its predecessor.
+    private var pending: [UInt64: Set<UInt64>] = [:]
     private var covered: Set<UInt64> = []
 
     init(server: NucleusCompositorServer) {
@@ -75,14 +76,13 @@ final class SessionLockGate {
         guard active, !lockedSent, lockGeneration == generation,
             bindings?[outputID] == binding
         else { return }
-        pending[outputID] = submission
+        pending[outputID, default: []].insert(submission)
     }
 
     func finish(outputID: UInt64, binding: UInt64, submission: UInt64, presented: Bool) {
-        guard active, bindings?[outputID] == binding, pending[outputID] == submission else {
-            return
-        }
-        pending[outputID] = nil
+        guard active, bindings?[outputID] == binding,
+            pending[outputID]?.remove(submission) != nil
+        else { return }
         if presented { covered.insert(outputID) }
     }
 

@@ -2252,8 +2252,55 @@ successor DRM timestamp differed by at most 26 ns. Match the first
 composed frame of each logged transition by commit time. All eight
 matched, with projections 8.337–8.352 ms later than desktop feedback.
 Seven followed primary gaps over eight seconds. One followed a 6.827 s
-gap because another arm intervened. Keep the projection independent
-from visibility acknowledgements.
+gap because another arm intervened. This run recorded projections
+without using them for visibility acknowledgements.
+
+##### Ordered visibility feedback
+
+On December 26 2026 at 02:34 UTC the first compositor integration on
+candidate twenty passed resize and turnover after idle. The RTX 4090
+rendered and drove the Dell S2725QC over HDMI at fixed 3840×2160 120 Hz
+with automatic clocks and probes off. Before queuing, the GPU sampled
+P8 at 210 MHz and 22% use. Niri, Noctalia, Kitty, JetBrains Toolbox and
+Codex were open. Perfetto skipped 13 perf samples without reported data
+loss. The noncontiguous allocation warning recurred. Niri returned at
+4K 120 Hz without a flip timeout.
+
+All 330 accepted frames completed once. The [feedback audit](../../tools/notifier-evidence.sql)
+found 329 projected timestamps and one approximate receipt. Dispatch
+of every projected result followed its estimated uncertainty window.
+The initial modeset used receipt time and dispatched 1.403 ms before
+projected first active scan. Its own image event arrived 236 µs before
+that estimate with matching layer evidence and later confirmation.
+Apply the same readiness, identity and uncertainty checks to this first
+composed image as to subsequent frames. Never carry a previous mode's
+observation across the change.
+
+At 02:37 UTC the repeat passed on the same hardware, mode and policy.
+Chrome was also open. The GPU sampled P8 at 210 MHz and 16% use before
+queuing. Perfetto skipped eleven perf samples without reported data
+loss. The allocation warning recurred and Niri returned without a flip
+timeout. All 22 logged client feedback timestamps matched composed
+control events across eight transitions.
+
+All 329 accepted images had one completion, one matching GPU timer pair
+and one ordered feedback timestamp equal to the projection. None fell
+back, expired or remained outstanding. In 71 cases the next arm preceded
+the observation. The first image dispatched 91 µs after projected first
+active scan. Across the run the minimum margin after the estimated
+uncertainty interval was 20.792 µs. The median correction from raw KMS
+time was 8.334 ms. This changes reported timing without establishing
+physical latency or a retrace count.
+
+Dispatch trailed projected scan by 97 µs median and 128 µs p95. Six
+dispatches took over 1 ms. The last took 12.793 ms even though its
+observation arrived 235 µs before projected scan. Join the final
+`desktop.flip` in `nucleus_spans` to `thread_state` by thread and
+overlapping time. Its thread spent 16.724 ms in uninterruptible sleep
+inside a 17.067 ms `runtime.completion_drain`. The trace lacks the
+blocking function. Investigate that wait separately. The last frame
+lacked a subsequent finish at detach. The other 328 had driver
+confirmation, including one without a matching callback sample.
 
 ##### Commit identity across turnover
 

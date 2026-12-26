@@ -249,8 +249,10 @@ struct AcceptedScanout: Sendable {
 enum DisplayReport: Sendable {
     /// Fixed-rate timing only. No image, submission or presentation count.
     case refreshEstimate(UInt64, UInt64, UInt64)
-    /// A frame it accepted is on the screen.
+    /// The commit completed and the next one can proceed.
     case flipped(ScanoutFlip)
+    /// Ordered client feedback, independently of commit readiness.
+    case visible(ScanoutFlip, ScanoutFlip.Time)
     /// A commit of the cursor plane alone is on the screen, with the cursor at
     /// `place`. The time is nil when the kernel reported none a presentation
     /// can carry.

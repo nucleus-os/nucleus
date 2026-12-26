@@ -185,8 +185,8 @@ package struct OutputCursorPresentation: Sendable, Equatable {
 }
 
 /// Where a backend reports: one reply to each frame request, then for each
-/// submitted frame its presentation, or its discard when no usable
-/// presentation time exists for it. A commit of a cursor plane alone is
+/// submitted frame a completion followed by ordered presentation feedback,
+/// or a discard if it never flipped. A commit of a cursor plane alone is
 /// submitted and then presented, or it is discarded.
 ///
 /// The reports on one output arrive in the order the backend made them.
@@ -198,6 +198,8 @@ package protocol OutputPresentationSink: AnyObject {
     func outputReplied(_ reply: OutputFrameReply)
     /// The binding that blocked `request` can now accept work.
     func outputReady(outputID: UInt64, request: FrameRequestID)
+    /// Release the scheduling slot. Client feedback follows independently.
+    func outputCompleted(_ completion: OutputPresentation)
     func outputPresented(_ presentation: OutputPresentation)
     func outputRefreshEstimated(outputID: UInt64, timestampNs: UInt64)
     func outputPresentationDiscarded(
