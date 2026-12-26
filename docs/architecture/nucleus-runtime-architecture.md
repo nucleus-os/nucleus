@@ -1947,9 +1947,16 @@ The compositor's contracts to clients:
   update until the first frame aimed at or after it. A replacement buffer
   takes its own bound. Each output freezes bounds with the scene and DRM
   takes the latest one among the content generations actually sampled.
-  The display thread waits until the last possibly early refresh has passed,
-  or until the timestamp itself without a recent fixed-primary observation.
-  The wait leaves the cursor plane free and ends on binding retirement.
+  Without a recent fixed-primary observation the display thread waits
+  until the timestamp itself. Otherwise it excludes every refresh that
+  might precede the bound, including clock uncertainty and drift.
+  The wait stays cancellable until submission. For a ready, uncovered
+  composition on the [qualified NVIDIA pair](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification),
+  the driver can enforce the last exclusion in GPU raster time. A refused
+  threshold leaves the same offer waiting for software release.
+  While that primary is pending, only a position change of the retained
+  cursor can pass it. The move has no event and cannot complete a frame or
+  establish visibility. A refused move remains due unless superseded.
   An unconstrained, ready commit made before an output's repaint deadline
   can appear at that output's next presentation.
 - A frame callback requests a repaint opportunity on one

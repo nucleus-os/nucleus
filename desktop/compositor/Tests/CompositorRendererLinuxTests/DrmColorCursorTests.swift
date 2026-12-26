@@ -174,6 +174,34 @@ import Testing
         #expect(cursor.needsFrame)
     }
 
+    @Test func onlyAcceptedPositionChangesAdvanceThePendingCursor() {
+        var plane = PlaneCursor()
+        let first = Self.image(generation: 1)
+        let moved = Self.image(generation: 1, x: 9)
+        plane.committed(.plane(first))
+        plane.authorize(.init(plan: .plane(moved)), nowNs: 0, refreshNs: 10)
+        plane.moveAuthorized { _ in false }
+        #expect(plane.shown == first)
+        #expect(plane.cursorAtFlip == first)
+        #expect(plane.due == .plane(moved))
+        plane.moveAuthorized { $0 == moved }
+        #expect(plane.shown == moved)
+        #expect(plane.cursorAtFlip == nil)
+        plane.committed(.plane(moved))
+        #expect(plane.cursorAtFlip == moved)
+        #expect(plane.due == nil)
+        for plan in [
+            CursorPlan.hidden, .plane(Self.image(generation: 2)),
+            .plane(Self.image(generation: 1, x: 40_000)),
+        ] {
+            plane.authorize(.init(plan: plan), nowNs: 1, refreshNs: 10)
+            plane.moveAuthorized { _ in
+                Issue.record("unexpected move"); return true
+            }
+            #expect(plane.due == plan)
+        }
+    }
+
     /// The plane shows the newest authorized cursor by itself until a frame's
     /// image holds one; a frame carries the newest cursor rather than the one
     /// it was asked with.

@@ -82,11 +82,12 @@ Candidate 5 admits a position-only update of the existing cursor during
 one pending timed primary. The move requests no fence or completion
 event. [Continuous checksums](../../graphics/native-render-qualification.md#candidate-5-independent-cursor-motion)
 confirmed the new position one refresh ahead of the primary on all eight
-transitions. The original primary retained its completion. Next integrate
-the eventless move with cursor authorization and buffer ownership. Keep
-image changes serialized. Do not synthesize cursor visibility from ioctl
-success. Preserve the cancellable wait until the production path can
-identify the qualified driver and handle a refused move. Confirm the
+transitions. The original primary retained its completion. Nucleus checks
+the loaded module pair and mode before handing off the final wait.
+Eventless motion preserves both cursor reservations. Refused moves and
+image changes remain due through the ordinary cursor path. Replace the
+build ID check with an explicit driver capability when the ABI can
+distinguish these semantics. Confirm the
 untimed window write directly when changing driver programming.
 
 **Exit.** Establish the earliest eligible refresh and the uncertainty

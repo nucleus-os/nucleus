@@ -11,6 +11,7 @@ import Tracy
 final class DisplayBinding {
     /// A frame the kernel accepted, until it flips.
     struct AcceptedFrame {
+        let timed: Bool
         let submissionID: UInt64
         let acceptedNs: UInt64
         /// The composed frame's serial, and the fence that signals it drawn.
@@ -22,6 +23,7 @@ final class DisplayBinding {
     /// A frame offered before the CRTC could take it: it waits to be drawn,
     /// or for a commit of the cursor plane alone to flip.
     struct WaitingFrame {
+        var timingRefused = false
         let offer: ScanoutOffer
         let commit: FrameCommit
         let earliestNs: UInt64?
@@ -52,6 +54,7 @@ final class DisplayBinding {
     /// it is told from its replacement's.
     let generation: UInt64
     let drm: DrmOutput
+    var supportsTimedMotion = false
     var images = DrmImageRequests()
     var visibility = DrmVisibility()
     let cursorPlane: DrmCursorPlane?
@@ -252,6 +255,8 @@ private final class CoveredBuffer {
         prepared[generation] = DisplayBinding(
             outputID: outputID, generation: generation, drm: drm, cursorPlane: cursorPlane,
             refreshNs: mode.vblankPeriodNs, blankNs: mode.verticalBlankNs)
+        prepared[generation]?.supportsTimedMotion = driverPolicy.supportsTimedMotion(
+            fd: fd, mode: mode)
         let color = attachment.color
         func converting(_ pipelines: DrmPlaneColorPipelines?) -> DrmPlaneColorPipelines? {
             pipelines.flatMap { driverPolicy.converts(on: $0) ? $0 : nil }
@@ -560,17 +565,39 @@ private final class CoveredBuffer {
             let undrawn = waiting.undrawn
             if !undrawn.isEmpty {
                 wait.descriptors += undrawn.map(\.fileDescriptor)
-            } else if let due = ScanoutPhase.deferUntil(
+            } else if let hold = ScanoutPhase.deferUntil(
                 earliestNs: waiting.earliestNs, now: nowNs,
                 phase: binding.drm.vrr.enabled || waiting.requestedVrr(on: binding.drm)
                     ? nil : binding.phase, refreshNs: binding.refreshNs)
             {
-                let delay = due - nowNs
+                var wake = hold.releaseNs
+                if binding.supportsTimedMotion, bindings.count == 1, binding.drm.active,
+                    !waiting.timingRefused, !waiting.offer.isClientBuffer,
+                    waiting.offer.cover == nil,
+                    binding.waitingCapture == nil, let submitNs = hold.submitNs,
+                    let threshold = hold.earliestPTimer
+                {
+                    if submitNs > nowNs {
+                        wake = submitNs
+                    } else if let answer = commit(waiting, threshold: threshold) {
+                        binding.waiting = nil
+                        waiting.answer(answer)
+                        if case .accepted = answer { return nil }
+                    } else {
+                        // Keep the offer and its answer. A rejected threshold
+                        // must neither poison the cursor nor turn into an
+                        // immediate untimed retry on the next pointer wake.
+                        binding.waiting?.timingRefused = true
+                    }
+                }
+                let delay = wake - nowNs
                 wait.timeoutNs = min(wait.timeoutNs ?? delay, delay)
                 binding.cursor.frameAnswered()
             } else {
                 binding.waiting = nil
-                let answer = commit(waiting)
+                guard let answer = commit(waiting, threshold: nil) else {
+                    preconditionFailure("untimed commit deferred")
+                }
                 waiting.answer(answer)
                 if case .accepted = answer { return nil }
                 binding.cursor.frameAnswered()
@@ -587,12 +614,19 @@ private final class CoveredBuffer {
         return binding.cursorHeldUntilNs
     }
 
-    private func commit(_ waiting: DisplayBinding.WaitingFrame) -> ScanoutAnswer {
+    private func commit(_ waiting: DisplayBinding.WaitingFrame, threshold: UInt64?)
+        -> ScanoutAnswer?
+    {
         let offer = waiting.offer
         let zone = Trace.beginZone("display.commit")
         defer { zone.end() }
-        let answer = submit(waiting)
+        guard let answer = submit(waiting, threshold: threshold) else {
+            if Trace.enabled { Trace.plot("frame.timing_deferred", offer.requestID) }
+            return nil
+        }
         if Trace.enabled {
+            if let earliest = waiting.earliestNs { Trace.plot("frame.bound_ns", earliest) }
+            if let threshold { Trace.plot("frame.earliest_ptimer", threshold) }
             if waiting.offeredNs != 0 { Trace.plot("frame.offered_ns", waiting.offeredNs) }
             Trace.plot("frame.request_id", offer.requestID)
             Trace.plot("frame.output", offer.outputID)
@@ -605,7 +639,9 @@ private final class CoveredBuffer {
         return answer
     }
 
-    private func submit(_ waiting: DisplayBinding.WaitingFrame) -> ScanoutAnswer {
+    private func submit(_ waiting: DisplayBinding.WaitingFrame, threshold: UInt64?)
+        -> ScanoutAnswer?
+    {
         let offer = waiting.offer
         let commit = waiting.commit
         func refused(_ reason: String, cursor: CursorPlan? = nil) -> ScanoutAnswer {
@@ -648,6 +684,11 @@ private final class CoveredBuffer {
         let observe =
             binding.drm.props.crtcObserve != 0
             && binding.images.hasRoom(now: rendererMonotonicNowNs())
+        if threshold != nil {
+            guard observe, !binding.cursor.imageHoldsCursor, cursorPlan.composed == nil,
+                cursorPlan.image == binding.cursor.shown, binding.drm.retainsCursor(cursor)
+            else { return nil }
+        }
         let result = binding.drm.commitScanout(
             retaining: buffer,
             fbId: framebufferID,
@@ -656,6 +697,7 @@ private final class CoveredBuffer {
             requestedVrr: waiting.requestedVrr(on: binding.drm),
             modeset: needsModeset,
             observe: observe,
+            earliestPTimer: threshold,
             // The plane takes the cursor from the image in the same commit.
             requiresTest: offer.isClientBuffer
                 || (binding.cursor.imageHoldsCursor && cursorPlan.isOnPlane),
@@ -672,6 +714,7 @@ private final class CoveredBuffer {
                     framebufferID: $0.buffer.buffer.fbId, inFenceFD: $0.fence.fileDescriptor,
                     area: $0.area, planeColor: $0.planeColor)
             })
+        if threshold != nil && result != 0 { return nil }
         if offer.isClientBuffer {
             guard result == 0 else {
                 return refused("promotion-\(binding.drm.lastAttempt)-rejected")
@@ -710,6 +753,7 @@ private final class CoveredBuffer {
         binding.cursor.committed(cursorPlan)
         binding.cursorColor = offer.planeColor?.cursor
         binding.pending = .init(
+            timed: threshold != nil,
             submissionID: accepted.submissionID, acceptedNs: accepted.acceptedNs,
             composedSerial: offer.composedSerial,
             drawn: offer.isClientBuffer ? nil : fence)
@@ -742,6 +786,16 @@ private final class CoveredBuffer {
         guard let binding = binding(outputID, generation) else { return }
         binding.cursor.authorize(
             authorization, nowNs: rendererMonotonicNowNs(), refreshNs: binding.refreshNs)
+        if !isSuspended, !binding.isStale, binding.pending?.timed == true {
+            binding.cursor.moveAuthorized { image in
+                let moved = binding.drm.movePendingCursor(x: image.x, y: image.y)
+                if Trace.enabled {
+                    Trace.plot(
+                        moved ? "cursor.moved" : "cursor.deferred", binding.drm.pendingCookie ?? 0)
+                }
+                return moved
+            }
+        }
         if binding.cursor.due != nil { binding.refreshDemand = true }
     }
 
@@ -941,9 +995,7 @@ private final class CoveredBuffer {
             }
             zone.end()
         }
-        // One flip is in flight per output, so what the last commit shows is
-        // what this flip put on the screen.
-        let cursor = binding.cursor.shown.map { CursorPlace(x: $0.x, y: $0.y) }
+        let cursor = binding.cursor.cursorAtFlip.map { CursorPlace(x: $0.x, y: $0.y) }
         if binding.cursorFlipPending {
             binding.cursorFlipPending = false
             var shown = time

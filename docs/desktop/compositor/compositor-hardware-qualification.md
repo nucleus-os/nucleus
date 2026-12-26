@@ -399,6 +399,16 @@ change position again and add one disqualifying property per request.
 Require test-only success and real nonblocking refusal before the
 pending flip's acknowledgment.
 
+For the [integrated path](../../graphics/native-render-qualification.md#candidate-5-compositor-integration),
+check both the loaded build IDs and the scanout PCI device (10de:2684).
+Limit handoff to one active fixed progressive 3840 × 2160 output with
+4400 × 2250 totals and 1188000 kHz pixel clock. Require a drawn
+composition without overlay, writeback, modeset or cursor change and
+room for its observation. Compare each explicit bound with first active
+and the threshold with GPU raster start. Match independent position
+stores to the pending submission. Keep the ordinary scheduler as a
+control and report how often a hardware wait was actually needed.
+
 Candidate 4 adds a transient atomic CRTC property. Zero clears the
 constraint. A nonzero value is an absolute GPU timestamp in the image
 event's raster domain. With probes off, check an uncovered changed

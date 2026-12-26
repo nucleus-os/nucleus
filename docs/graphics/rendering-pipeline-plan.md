@@ -902,9 +902,9 @@ the measured fixed grid. [Explicit timed commits](native-render-qualification.md
 passed the fixed-primary eligibility checks. [Concurrent cursor moves](native-render-qualification.md#candidate-4-wayland-deadlines-and-cursor-contention)
 failed on Candidate 4. [Candidate 5](native-render-qualification.md#candidate-5-independent-cursor-motion)
 showed the latest authorized cursor position one refresh ahead of the
-timed primary on all eight transitions. Integrate position-only updates
-without advancing primary completion or claiming cursor visibility from
-a store. Broader mode coverage and recovery remain required for final
+timed primary on all eight transitions. Nucleus submits position-only
+updates without advancing primary completion or claiming cursor visibility
+from a store. Broader mode coverage and recovery remain required for final
 qualification.
 
 1. **Keep completion independent.** Match the commit cookie, generation

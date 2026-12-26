@@ -1596,7 +1596,8 @@ active followed the lower bound by 2.66–6.61 ms with at most 73 µs
 reported uncertainty. This establishes independent position changes
 for an unchanged cursor image on this fixed mode. It does not establish
 an independent cursor image swap, VRR behavior or post-acceptance
-cancellation. The production compositor still waits before submission.
+cancellation. At this revision the production compositor still waited
+before submission.
 
 All three handoffs returned to 4K 120 Hz without a flip timeout. Each
 session logged the NVIDIA noncontiguous memory mapping warning at startup.
@@ -1604,6 +1605,33 @@ The first logged a kernel unwinder warning in Niri before the measured
 updates. The preceding boot also logged a bad frame pointer during
 profiling. Investigate separately if it recurs outside trace collection
 or accompanies a fault.
+
+##### Candidate 5 compositor integration
+
+On December 26 2026 at 15:53 and 15:55 UTC, repeat the two-marker
+sequence above with the integrated display thread, the same kernel,
+driver pair, RTX 4090 rendering and scanout, fixed HDMI 4K 120 Hz,
+automatic clocks, desktop applications open and no load workers.
+Both runs used a static shell and a temporary dark Wayland client
+with driver probes off. The GPU sampled P8 at 210 MHz and 19% and 7%
+use. Perfetto skipped six and eight perf samples respectively.
+
+* With ordinary scheduling, request 400 µs after the projected refresh.
+  All eight presentations followed the bound by 7.98–8.11 ms. None
+  required a hardware threshold. This run establishes no latency gain.
+* To force overlap, admit the client within 30 ms for this run alone.
+  Request 2.5 ms after the projected refresh and move 4.2 ms before it.
+  All eight submissions (71–78) received a threshold. Their observed
+  rasters followed it by 7.833 ms within 1 µs, the first eligible start.
+  First active followed the bound by 5.84–5.89 ms with less than 50 µs
+  reported uncertainty. The first four cookies each carried one accepted
+  move and the last four each carried two. Driver stores matched all 12
+  moves in order. Only the earlier continuous checksum run establishes
+  cursor visibility. The final change withholding cursor coordinates
+  from ambiguous primary feedback was unit tested separately.
+
+Both handoffs restored fixed 4K 120 Hz. Each run logged the NVIDIA
+noncontiguous mapping warning at startup without a flip timeout.
 
 ##### Vblank clock replay
 

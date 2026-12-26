@@ -658,10 +658,26 @@ final class DrmOutput {
         return -EINVAL
     }
 
-    /// Commit the cursor plane alone, leaving the primary plane's framebuffer
-    /// scanned out: a nonblocking commit with a page-flip event, after which
-    /// the CRTC takes no other commit until it flips. Returns libdrm's
-    /// result.
+    func retainsCursor(_ cursor: DrmCursorCommit) -> Bool {
+        frontCursor === cursor.reservation
+    }
+
+    /// The primary owns both reservations and the sole event cookie.
+    func movePendingCursor(x: Int32, y: Int32) -> Bool {
+        guard pageFlipPending, !pendingCursorOnly, frontCursor != nil,
+            frontCursor === pendingCursor,
+            cursorPlaneId != 0, var builder = AtomicRequestBuilder(),
+            builder.add(
+                objectId: cursorPlaneId, propertyId: cursorProps.crtcX,
+                value: UInt64(bitPattern: Int64(x)), label: "cursor.CRTC_X"),
+            builder.add(
+                objectId: cursorPlaneId, propertyId: cursorProps.crtcY,
+                value: UInt64(bitPattern: Int64(y)), label: "cursor.CRTC_Y")
+        else { return false }
+        return builder.commit(fd: deviceFd, flags: drmModeAtomicNonblock) == 0
+    }
+
+    /// Unlike a position store, this commit owns a page-flip event.
     func commitCursor(_ cursor: DrmCursorCommit) -> Int32 {
         guard lifecycleState == .active, cursorPlaneId != 0 else { return -EBUSY }
         guard var builder = AtomicRequestBuilder() else { return -EINVAL }

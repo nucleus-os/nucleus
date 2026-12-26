@@ -296,16 +296,22 @@ package struct ScanoutPhase: Sendable, Equatable {
         now >= timestampNs && now - timestampNs <= PlaneCursor.gridLifetimeNs
     }
 
+    struct Delay {
+        let releaseNs: UInt64
+        var submitNs: UInt64?
+        var earliestPTimer: UInt64?
+    }
+
     /// The first instant at which a flip can no longer catch an excluded
     /// refresh. Keep this wait cancellable on the display thread. Without a
     /// recent fixed-primary observation only the client's time is safe.
     static func deferUntil(
         earliestNs: UInt64?, now: UInt64, phase: Self?, refreshNs: UInt64
-    ) -> UInt64? {
+    ) -> Delay? {
         guard let earliestNs, now < earliestNs else { return nil }
         guard let phase, let image = phase.image, refreshNs > 0,
             phase.current(at: now), earliestNs - phase.timestampNs <= PlaneCursor.gridLifetimeNs
-        else { return earliestNs }
+        else { return Delay(releaseNs: earliestNs) }
 
         // Include clock fit error and allow 500 ppm of drift over the
         // projection. A refresh whose lower bound equals the request is safe.
@@ -313,7 +319,20 @@ package struct ScanoutPhase: Sendable, Equatable {
         let uncertainty = image.errorNs + (span + 1_999) / 2_000
         let lastExcluded = (span + uncertainty - 1) / refreshNs * refreshNs
         let release = min(span, lastExcluded + uncertainty)
-        return release > now - phase.timestampNs ? phase.timestampNs + release : nil
+        guard release > now - phase.timestampNs else { return nil }
+        var delay = Delay(releaseNs: phase.timestampNs + release)
+        // Submit only in the final refresh before the excluded start. The
+        // hardware compares raster time, not monotonic first-active time.
+        // A threshold 500 us inside that raster excludes it without holding
+        // the following one. Leave close calls to the cancellable wait.
+        let elapsed = now - phase.timestampNs
+        guard lastExcluded > elapsed + 500_000,
+            lastExcluded + uncertainty < span,
+            image.raster <= UInt64.max - lastExcluded - 500_000
+        else { return delay }
+        delay.submitNs = phase.timestampNs + max(lastExcluded, 6_000_000) - 6_000_000
+        delay.earliestPTimer = image.raster + lastExcluded + 500_000
+        return delay
     }
 
     /// Delayed feedback can still describe a presented frame, but cannot
@@ -353,8 +372,8 @@ package struct ScanoutFlip: Sendable {
     /// When the GPU finished a composed frame; nil for a client's buffer, or
     /// where its fence tells no time.
     package let renderCompleteNs: UInt64?
-    /// Where the cursor plane shows the cursor from this flip on; nil where
-    /// it shows none.
+    /// Cursor position attributable to this flip. Nil if hidden or an
+    /// independent move leaves its position at flip time unknown.
     package let cursor: CursorPlace?
     /// When the frame could flip: once committed, which waits for it to be
     /// drawn.

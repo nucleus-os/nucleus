@@ -28,7 +28,7 @@ import Testing
         let phase = ScanoutPhase(timestampNs: 0, image: .init(raster: 900, errorNs: 100))
         func wake(_ earliest: UInt64?, at now: UInt64) -> UInt64? {
             ScanoutPhase.deferUntil(
-                earliestNs: earliest, now: now, phase: phase, refreshNs: 10_000_000)
+                earliestNs: earliest, now: now, phase: phase, refreshNs: 10_000_000)?.releaseNs
         }
         #expect(wake(nil, at: 1) == nil)
         #expect(wake(1, at: 1) == nil)
@@ -39,8 +39,26 @@ import Testing
         #expect(wake(.max, at: 2_000_000_000) == .max)
         #expect(
             ScanoutPhase.deferUntil(
-                earliestNs: 12_000_000, now: 5_000_000, phase: nil, refreshNs: 10_000_000)
+                earliestNs: 12_000_000, now: 5_000_000, phase: nil, refreshNs: 10_000_000)?
+                .releaseNs
                 == 12_000_000)
+    }
+
+    @Test func hardwareThresholdUsesTheExcludedRasterAndNeverWraps() {
+        func delay(_ raster: UInt64, now: UInt64 = 102_000_000, due: UInt64 = 110_000_000)
+            -> ScanoutPhase.Delay?
+        {
+            ScanoutPhase.deferUntil(
+                earliestNs: due, now: now,
+                phase: .init(timestampNs: 100_000_000, image: .init(raster: raster, errorNs: 100)),
+                refreshNs: 8_333_333)
+        }
+        #expect(delay(50)?.submitNs == 102_333_333)
+        #expect(delay(50)?.earliestPTimer == 8_833_383)
+        #expect(delay(.max)?.earliestPTimer == nil)
+        #expect(delay(.max)?.releaseNs == 108_338_433)
+        #expect(delay(50, now: 108_000_000)?.earliestPTimer == nil)
+        #expect(delay(50, due: 108_333_334)?.earliestPTimer == nil)
     }
 
     private func flip(_ id: UInt64, variable: Bool = false) -> ScanoutFlip {

@@ -39,8 +39,11 @@ package struct PlaneCursor: Sendable {
     /// the frame, which carries the cursor, rather than push the frame a
     /// refresh back.
     private var frameAskedUntilNs: UInt64?
-    /// What the plane shows once the last commit the kernel took flips.
+    /// Latest submitted plane state, including eventless position changes.
     package private(set) var shown: OutputCursor?
+    private var movedWithoutEvent = false
+    /// A primary flip cannot date a separate cursor store.
+    var cursorAtFlip: OutputCursor? { movedWithoutEvent ? nil : shown }
     /// The primary image holds the cursor, so only a frame can take it away.
     package private(set) var imageHoldsCursor = false
     /// The newest image the plane refused, by generation. Every image has its
@@ -90,6 +93,20 @@ package struct PlaneCursor: Sendable {
         return plan
     }
 
+    /// A position-only update has no event. Advance submitted state only
+    /// on success and leave the newest authorization due on refusal.
+    mutating func moveAuthorized(_ move: (OutputCursor) -> Bool) {
+        guard let old = shown, case .plane(let image) = due,
+            image.generation == old.generation, image.width == old.width,
+            image.height == old.height,
+            image.x != old.x || image.y != old.y,
+            Int16(exactly: image.x) != nil, Int16(exactly: image.y) != nil,
+            move(image)
+        else { return }
+        shown = image
+        movedWithoutEvent = true
+    }
+
     /// Whether the plane refused `plan`'s image before.
     package func refuses(_ plan: CursorPlan) -> Bool {
         plan.isOnPlane && plan.image?.generation == refusedImage
@@ -98,6 +115,7 @@ package struct PlaneCursor: Sendable {
     /// The display took a commit that shows the cursor as `plan` has it.
     package mutating func committed(_ plan: CursorPlan) {
         shown = plan.isOnPlane ? plan.image : nil
+        movedWithoutEvent = false
         imageHoldsCursor = plan.composed != nil
         frameAskedUntilNs = nil
     }
