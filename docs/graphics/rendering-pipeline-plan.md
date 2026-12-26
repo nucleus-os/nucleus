@@ -900,8 +900,9 @@ GPU timing across both idle intervals. The [one-shot comparison](native-render-q
 verified bounded use on fixed refresh. The [mixed marker runs](native-render-qualification.md#mixed-marker-cadence)
 support primary image attribution even when completion describes an
 earlier refresh. Each flip now carries a unique commit identity.
-The [image observation contract](#image-observation-contract) still
-needs a driver producer and compositor consumer. Cursor-only, direct
+Candidate nineteen implements the first [image observation contract](#image-observation-contract)
+for comparison on fixed-refresh primary scanout. Physical validation
+of the independent event remains open. Cursor-only, direct
 scanout, VRR and an independent retrace comparison remain open.
 
 1. **Keep completion independent.** Match the commit cookie, generation
@@ -1044,8 +1045,16 @@ Do not score predictions against their own extrapolations.
 Keep three decisions independent. Ordinary KMS completion opens the
 commit slot. A driver observation identifies the image and the first
 active scan it reached. The last reader and the applicable fences
-determine when storage can be reused. Only the commit identity exists
-end to end today. Introduce the following extension in step 6.
+determine when storage can be reused.
+
+**Step 6 in progress.** The [candidate nineteen driver](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/480c4a8)
+and the compositor exchange a separate, optional image result. The first
+revision restricts projections to the measured progressive 4K 120 Hz
+timing with one primary and fixed refresh. It carries raw GPU timers and
+a conditional clock error, without a continuity epoch or physical count.
+One DRM reader dispatches all three record types. Results go only to
+the [frame inspector](render-benchmarking.md#frame-inspector).
+Complete the following contract before using the evidence for policy.
 
 **Request.** Advertise the supported observation revision on the CRTC.
 Request a result with a transient CRTC property on an atomic commit
@@ -1091,7 +1100,7 @@ count. Break continuity on modeset, suspend or clock discontinuity.
 Bound observation work to outstanding demand and expire unresolved
 requests explicitly. Leave no idle poll or permanent vblank reference.
 
-**Consumption.** Replace the libdrm event drain with one bounded reader
+**Consumption.** Keep one bounded reader
 for flip, sequence and observation records. Validate record boundaries
 before dispatch. Preserve the output and generation from acceptance.
 Join by file, cookie and CRTC, never by framebuffer or nearest time.

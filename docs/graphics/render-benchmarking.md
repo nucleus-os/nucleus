@@ -330,6 +330,15 @@ response. Using the last flip would have reported 107.145 ms.
   splits older commit records from their receipts. Keep those gaps visible.
   Cursor updates and rejected attempts consume IDs, so gaps in submission
   numbers alone do not establish frame loss.
+- Inspect `nucleus_image_audit` for independent image records. Group by
+  `records` and `status`, including missing records at shutdown. Positive
+  `delivery_delta_ns` means the observation arrived after completion.
+  Compare `begun` and `raster` in GPU time against the layer audit. Only
+  status 1 supplies `projected_ns` in monotonic time. Its `error_ns`
+  covers clock calibration. Check status 2 for missing starts, 3 for
+  unsupported configurations, 4 for apply failures, 5 for raster
+  mismatch and 6 for clock rejection. Count `display.image` records
+  without a matching flip separately in `nucleus_events`.
 - Inspect `nucleus_refresh` for DRM frame completions. Join the
   `display.flip` event to the desktop by process, binding and submission.
   Cursor-only events stay in `nucleus_events` with `cursor_only=1`

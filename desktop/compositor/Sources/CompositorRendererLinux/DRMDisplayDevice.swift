@@ -45,6 +45,7 @@ final class DisplayBinding {
     /// it is told from its replacement's.
     let generation: UInt64
     let drm: DrmOutput
+    var images = DrmImageRequests()
     let cursorPlane: DrmCursorPlane?
     /// The vblank period of its mode, the shortest at variable refresh.
     let refreshNs: UInt64
@@ -600,6 +601,9 @@ private final class CoveredBuffer {
         }
         let needsModeset = !binding.drm.active
         let wasVariable = binding.drm.vrr.enabled
+        let observe =
+            binding.drm.props.crtcObserve != 0
+            && binding.images.hasRoom(now: rendererMonotonicNowNs())
         let result = binding.drm.commitScanout(
             retaining: buffer,
             fbId: framebufferID,
@@ -609,6 +613,7 @@ private final class CoveredBuffer {
                 clientFillsOutput: offer.isClientBuffer
                     ? commit.clientSpansOutput : commit.clientFillsOutput),
             modeset: needsModeset,
+            observe: observe,
             // The plane takes the cursor from the image in the same commit.
             requiresTest: offer.isClientBuffer
                 || (binding.cursor.imageHoldsCursor && cursorPlan.isOnPlane),
@@ -657,6 +662,7 @@ private final class CoveredBuffer {
             submissionID: submissionID, acceptedNs: rendererMonotonicNowNs(),
             showsCursorOnPlane: cursor.reservation != nil,
             drivesVariableRefresh: binding.drm.vrr.isOffered)
+        if observe { binding.images.accepted(submissionID, now: accepted.acceptedNs) }
         binding.cursor.committed(cursorPlan)
         binding.cursorColor = offer.planeColor?.cursor
         binding.pending = .init(
@@ -775,6 +781,33 @@ private final class CoveredBuffer {
     }
 
     // MARK: - Flips
+
+    /// Evidence may outlive the pending flip. Never rotate a buffer, advance
+    /// a clock or notify a client from this independent shadow record.
+    func receivedImage(_ image: nucleus_drm_image) {
+        let now = rendererMonotonicNowNs()
+        for binding in bindings.values where !binding.isStale {
+            guard binding.images.receive(image, crtc: binding.drm.crtcId, now: now)
+            else { continue }
+            if Trace.enabled {
+                let zone = Trace.beginZone("display.image")
+                Trace.plot("frame.output", binding.outputID)
+                Trace.plot("frame.generation", binding.generation)
+                Trace.plot("frame.submission", image.cookie)
+                Trace.plot("frame.crtc", UInt64(image.crtc))
+                Trace.plot("frame.received_ns", now)
+                Trace.plot("frame.image_status", UInt64(image.status))
+                Trace.plot("frame.changed_layers", UInt64(image.changed))
+                Trace.plot("frame.observed_layers", UInt64(image.observed))
+                Trace.plot("frame.begun", image.begun)
+                Trace.plot("frame.raster", image.raster)
+                Trace.plot("frame.active_ns", image.active_ns)
+                Trace.plot("frame.error_ns", image.error_ns)
+                zone.end()
+            }
+            return
+        }
+    }
 
     /// Match on this descriptor before touching buffer ownership or timing.
     /// Cookie allocation outlives every binding, including CRTC reuse.

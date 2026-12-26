@@ -29,7 +29,7 @@ WITH stream AS (
   SELECT ts, upid, utid, id, name, dur, NULL AS value FROM nucleus_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
-                 'renderer.capture_import','display.commit','display.flip',
+                 'renderer.capture_import','display.commit','display.flip','display.image',
                  'display.refresh.request','display.refresh.receive')
   UNION ALL
   SELECT ts, upid, utid, NULL, name, NULL, value FROM nucleus_points
@@ -82,6 +82,13 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.cursor_only' THEN m.value END) AS cursor_only,
        max(CASE WHEN m.name='frame.flip_order' THEN m.value END) AS flip_order,
        max(CASE WHEN m.name='frame.crtc' THEN m.value END) AS crtc,
+       max(CASE WHEN m.name='frame.image_status' THEN m.value END) AS image_status,
+       max(CASE WHEN m.name='frame.changed_layers' THEN m.value END) AS changed_layers,
+       max(CASE WHEN m.name='frame.observed_layers' THEN m.value END) AS observed_layers,
+       max(CASE WHEN m.name='frame.begun' THEN m.value END) AS begun,
+       max(CASE WHEN m.name='frame.raster' THEN m.value END) AS raster,
+       max(CASE WHEN m.name='frame.active_ns' THEN m.value END) AS active_ns,
+       max(CASE WHEN m.name='frame.error_ns' THEN m.value END) AS error_ns,
        max(CASE WHEN m.name='frame.accepted_ns' THEN m.value END) AS accepted_ns,
        max(CASE WHEN m.name='frame.offered_ns' THEN m.value END) AS offered_ns,
        max(CASE WHEN m.name='frame.render_complete_ns' THEN m.value END) AS render_complete_ns,
@@ -118,6 +125,24 @@ FROM nucleus_events
 WHERE submission IS NOT NULL AND name IN
   ('display.commit','desktop.accept','display.flip','desktop.flip','desktop.discard')
 GROUP BY upid, output, generation, submission;
+
+-- Shadow only. Count absent records and never turn a projection into feedback.
+CREATE PERFETTO VIEW nucleus_image_audit AS
+WITH results AS (
+  SELECT upid, output, generation, submission, count(*) AS records,
+         max(image_status) AS status, max(begun) AS begun, max(raster) AS raster,
+         max(active_ns) AS active_ns, max(error_ns) AS error_ns,
+         max(received_ns) AS received_ns, max(crtc) AS crtc
+  FROM nucleus_events WHERE name='display.image'
+  GROUP BY upid, output, generation, submission
+)
+SELECT f.upid,f.output,f.generation,f.submission,f.crtc,coalesce(r.records,0) AS records,
+       CASE WHEN r.records=1 AND f.crtc=r.crtc THEN r.status END AS status,
+       r.begun,r.raster,r.received_ns-f.received_ns AS delivery_delta_ns,
+       CASE WHEN r.records=1 AND r.status=1 AND f.crtc=r.crtc THEN r.active_ns END AS projected_ns,
+       r.error_ns
+FROM nucleus_events f LEFT JOIN results r USING(upid,output,generation,submission)
+WHERE f.name='display.flip' AND f.cursor_only=0;
 
 -- Sequence replies belong to a binding, never to a frame submission.
 CREATE PERFETTO VIEW nucleus_refresh_requests AS

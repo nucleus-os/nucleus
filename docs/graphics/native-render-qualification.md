@@ -2165,6 +2165,13 @@ with the successor raster. Preserve both incomplete outcomes when
 qualifying the [image observation contract](rendering-pipeline-plan.md#image-observation-contract).
 The flip match alone establishes no image timestamp.
 
+Replaying the repeat through the candidate nineteen image audit found
+zero private records for all 327 completions, as expected on the older
+driver. For the recorded 299,943 ns trigger offset and 333,333 ns blank,
+all 326 observed starts fell in the blank ending at the sampled active
+line. This exercises the GPU timing window only. Event delivery and the
+monotonic projection still need [physical qualification](../desktop/compositor/compositor-hardware-qualification.md#hardware-presentation-evidence).
+
 ##### Per-layer image attribution
 
 On December 26 2026 at 00:38 UTC the
