@@ -1637,6 +1637,43 @@ with the confirmed layer start only after establishing these bounds.
 Keep late, ambiguous and missing observations unresolved. The compositor
 checksum cannot establish panel response.
 
+On December 26 2026 at 01:00 UTC the [candidate eighteen driver](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/b0a1d57)
+ran the static marker fixture on the RTX 4090 rendering and driving the
+Dell S2725QC over HDMI at fixed 3840×2160 120 Hz. Automatic clocks
+sampled P8 at 210 MHz with 17% use before the run. Niri, Noctalia,
+Chrome, JetBrains Toolbox and Codex remained open. Perfetto skipped
+eight perf samples and reported no data loss. Stack unwind and
+noncontiguous allocation warnings recurred. The probe disarmed and
+Niri returned at 4K 120 Hz without a flip timeout.
+
+All 125 drained entries matched the three images from nine held reads.
+All nine held starts matched their finishes across both framebuffers.
+The first 124 entries were also read live, each on a distinct calibrated
+raster from 11428 through 11551. Every live checksum matched the dump.
+The read sequence minus the entry index stayed at 11428. Each read
+preceded that sequence's active line by at least 191,896 ns after clock
+error. The final entry had only a drain observation.
+
+| Submission | First changed entry | Reported sequence | Image sequence | Read before active line of |
+| ---: | ---: | ---: | ---: | ---: |
+| 72 | 8 | 11434 | 11435 | 11436 |
+| 73 | 15 | 11441 | 11442 | 11443 |
+| 74 | 23 | 11449 | 11450 | 11451 |
+| 75 | 33 | 11459 | 11460 | 11461 |
+| 76 | 43 | 11469 | 11470 | 11471 |
+| 77 | 55 | 11481 | 11482 | 11483 |
+| 78 | 68 | 11494 | 11495 | 11496 |
+
+Seven primary arms produced the expected seven marker changes.
+After clock error, each arm followed the reported active line by
+803,362–5,142,419 ns. The changed checksum was readable 202,820–231,325 ns
+before the second following active line. Both intervals advanced by
+8,333,312 or 8,333,344 GPU ns. Only the intervening refresh fits.
+All seven confirmed layer starts agreed with that refresh. All seven
+DRM timestamps preceded commit, so the client received receipt time as
+its presentation timestamp, 3.010–7.192 ms before estimated active scanout.
+This run does not cover timestamps that pass the compositor's checks.
+
 ##### Raster position across idle
 
 The December 25 2026 candidate eleven raster-position fixture completed

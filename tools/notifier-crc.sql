@@ -33,6 +33,21 @@ SELECT w.gpu,w.experiment,w.samples,count(l.id) AS reads,
 FROM nucleus_crc_windows w LEFT JOIN nucleus_crc_live l USING (gpu,head,experiment)
 GROUP BY w.gpu,w.experiment,w.samples;
 
+-- Check for drift or batching across the entire live prefix. An invariant
+-- read offset alone does not date the contents of an entry.
+SELECT l.gpu,l.experiment,count(*) AS entries,count(t.id) AS paired,count(c.id) AS calibrated,
+       count(DISTINCT t.tick_sequence) AS ticks,
+       min(t.tick_sequence-l.sample_index) AS min_offset,
+       max(t.tick_sequence-l.sample_index) AS max_offset,
+       min(t.active_raw_ns-l.cal_after_ns-c.clock_error_ns) AS min_margin_ns
+FROM nucleus_crc_live l
+LEFT JOIN nucleus_raster_ticks t ON t.gpu=l.gpu AND t.head=l.value_c
+  AND t.raster_timer=l.raster_timer AND t.active_raw_ns=l.active_raw_ns
+  AND t.utid=l.utid AND t.id<l.id AND t.repetitions=1
+LEFT JOIN nucleus_raster_calibration c ON c.id=t.id AND c.diagnosis='tracking'
+WHERE l.result=1 AND l.errors=0
+GROUP BY l.gpu,l.experiment;
+
 -- Pair by marker order only after checking all eight runs against held
 -- references and the seven burst log rows. The next active line after a
 -- changed checksum is an upper bound, never the time of the image itself.
@@ -48,7 +63,8 @@ WITH arms AS (
   WHERE t.repetitions=1 AND c.diagnosis='tracking'
 )
 SELECT r.gpu,r.experiment,r.segment,r.first_entry,r.crc,a.submission,a.outcome,
-       a.raw_sequence,a.mono_ns-p.tick_ns-p.clock_error_ns AS arm_margin_ns,
+       a.raw_sequence,a.timing,s.tick_ns-a.received_ns AS receipt_lead_ns,
+       a.mono_ns-p.tick_ns-p.clock_error_ns AS arm_margin_ns,
        l.errors,t.tick_sequence AS read_sequence,
        t.active_raw_ns-l.cal_after_ns-t.clock_error_ns AS read_margin_ns,
        t.tick_sequence-a.raw_sequence AS tick_distance,
