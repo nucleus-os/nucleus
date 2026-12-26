@@ -1855,11 +1855,11 @@ terminals open. Ranges span the six closes.
 
 The last two rows, and the frames presented, do not compare the builds:
 the trace's stack sampler stalled the direct run, as described below. A
-frame counts as stalled when a run of the display or render thread longer
-than 1 ms overlaps it. Without stalled frames, 21 of 441 composed frames
-and 18 of 282 direct ones were late. The GPU difference remains: over the
-first 50 ms of a close the mean rose from 5.64 to 8.41 ms, and up to
-320 ms from 5.26 to 5.93 ms. From 350 ms on it was 3.15 and 3.28 ms.
+frame counts as stalled when a display thread stretch longer than 1 ms
+overlaps it. No composed frame was stalled. Without the 102 stalled ones,
+21 of 292 direct frames were late. The GPU difference remains: over the
+first 50 ms of a close the mean rose from 5.33 to 8.45 ms, and up to
+320 ms from 5.21 to 6.06 ms. From 350 ms on it was 3.15 and 3.28 ms.
 The copy is therefore not the cost to remove. The runs are
 `20261226T220350.501Z-3017909903` and `20261226T221618.539Z-2874593257`,
 one of each build. They do not show why drawing into the scanout image is
@@ -1883,26 +1883,48 @@ span explain, against about 0.6 ms for the 191 on-time frames before
 never raises clocks itself under the
 [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
 
-**The clock sampler does not cause those late frames.** The composed build
-ran again with `--trace-gpu-state=false` as
-`20261226T222633.670Z-3681878962`, and no `nvidia-smi` ran during its
-trace. GPU p50 stayed at 3.23–3.40 ms and p95 at 5.38–5.65 ms. Among its
-316 frames without a stall, 12 were late: four first frames and eight
-later ones, still often about 100 ms apart, with fences 2.8–3.8 ms later
-than offer and GPU span explain.
+**The trace's samplers do not cause those late frames.** The composed build
+ran again without the clock sampler as `20261226T222633.670Z-3681878962`
+and without either sampler as `20261226T223354.561Z-2375010684`. The
+second presented 456 frames, 21 of them late, with 17 intervals over
+12.5 ms: the first run's result again. Six were first frames. The other 15
+had fences 2.96–3.95 ms later than offer and GPU span explain.
 
-**The stack sampler stalls the threads it samples.** That run had 44 late
-frames in all, and 32 of them were stalled. Join `perf_sample` to `sched`
-for the display thread over the closes and the idle between them. With the
+**The delays keep a beat of their own.** In the run without samplers 46
+frames after the first of each close signaled more than 1.8 ms late by
+that measure. Folded at 100.16 ms, 42 of them, and all 15 late ones, fall
+on two beats about 42 ms apart that hold their phase across all six closes
+and the idle between them. The first run's delays fit the same two beats
+at that period. The closes therefore do not start them. After about 340 ms
+a frame is short enough to absorb one. No CPU thread checked wakes every
+100 ms in phase with them, and only the compositor's and shell's DRM
+fences signaled during the closes. The NVIDIA Vulkan driver's
+`[vkrt] Analysis` thread works for 1–10 ms about every 100 ms of a close,
+but drifts against the beat. This points below the CPU, to the GPU
+firmware's own periodic work, without identifying it. On a beat a frame
+in P8 needs 9.4–11.2 ms of an 8.3 ms budget.
+
+The open 620.85.02 kernel modules hold no 100 ms timer that runs here. Their
+`rm_state_monitor.h` gives the firmware's state monitor task a 100 ms
+period, above the firmware's main task in priority. The registry key
+`RMGspStateMonitor` turns it off and defaults to on. Whether the task
+delays graphics work is untested, and one task would not by itself
+explain two beats. Repeat the closes without samplers after loading
+`nvidia` with `NVreg_RegistryDwords="RMGspStateMonitor=0"`.
+
+**The stack sampler stalls the display thread.** The run without only the
+clock sampler had 44 late frames, and 31 of them were stalled. Join
+`perf_sample` to `sched` for the display thread over the closes and the
+idle between them. With the
 clock sampler off, all 106 of its stretches on a CPU that held a sample
 lasted over 1 ms, up to 11.77 ms. In the direct build's trace all 113 did,
 up to 12.35 ms. None of the 3,731 and 3,212 stretches without a sample
 lasted over 0.25 ms. Samples mostly stop until the thread resumes, wherever
 it was, in user code or the kernel. In the first composed trace none of
-111 sampled stretches reached 1 ms, though 32 of the render thread's did. Why the display thread escaped there is unknown.
-The NVIDIA interrupt thread, whose stacks are not captured, never ran over
-0.1 ms. Judge deadlines with `--trace-stacks=false`. Repeat the closes that
-way before changing render lead or the driver.
+111 sampled stretches reached 1 ms, and why is unknown. Without the stack
+sampler no stretch exceeded 0.24 ms. The render thread runs for over 1 ms
+about 30 times in every trace, sampled or not. Judge deadlines with
+`--trace-stacks=false`.
 
 ##### Vblank clock replay
 
