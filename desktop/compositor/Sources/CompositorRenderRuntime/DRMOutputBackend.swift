@@ -307,8 +307,9 @@ package final class DRMOutputBackend: OutputBackend {
             else { return }
             presentationSink?.outputReady(outputID: outputID, request: request)
         }
-        runtime.onRefreshEstimate = { [weak self] id, timestamp in
-            self?.presentationSink?.outputRefreshEstimated(outputID: id, timestampNs: timestamp)
+        runtime.onPhase = { [weak self] id, phase in
+            self?.presentationSink?.outputPhase(
+                outputID: id, timestampNs: phase.timestampNs, imageErrorNs: phase.errorNs)
         }
         func presentation(_ flip: ScanoutFlip, _ time: ScanoutFlip.Time) -> OutputPresentation {
             OutputPresentation(

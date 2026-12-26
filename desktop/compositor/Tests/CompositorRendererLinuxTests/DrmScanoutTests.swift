@@ -40,11 +40,27 @@ import Testing
         }
         #expect(throws: failure) { try admit("nouveau", []) }
         #expect(throws: failure) { try admit("nvidia-drm", [[clock]], monotonic: false) }
-        let driver = try admit("nvidia-drm", [[clock], [clock]])
-        #expect(DisplayDriverPolicy(driver: driver).zeroSequenceIsEstimate)
+        let image = DrmPropertyEntry(
+            id: 11, value: 1, name: "NV_NUCLEUS_IMAGE_ABI", immutable: true)
+        let observe = DrmPropertyEntry(
+            id: 12, value: 0, name: "NV_NUCLEUS_OBSERVE", range: 0...1)
+        let earliest = DrmPropertyEntry(
+            id: 13, value: 0, name: "NV_NUCLEUS_EARLIEST_PTIMER", range: 0...UInt64.max)
+        let complete = [clock, image, observe, earliest]
+        for index in complete.indices {
+            var missing = complete
+            missing.remove(at: index)
+            #expect(throws: failure) { try admit("nvidia-drm", [complete, missing]) }
+        }
+        for broken in [writable, disabled, incompatible] {
+            let entries = [broken, image, observe, earliest]
+            #expect(throws: failure) { try admit("nvidia-drm", [entries]) }
+        }
+        let driver = try admit("nvidia-drm", [complete, complete])
+        #expect(DisplayDriverPolicy(driver: driver).usesImageTiming)
         for other in ["vkms", "amdgpu", "i915", "xe"] {
             let admitted = try admit(other, [])
-            #expect(!DisplayDriverPolicy(driver: admitted).zeroSequenceIsEstimate)
+            #expect(!DisplayDriverPolicy(driver: admitted).usesImageTiming)
         }
     }
 

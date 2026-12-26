@@ -97,7 +97,7 @@ struct DrmImageRequests {
 /// Cursor reports stay in sequence even when an image result is late.
 struct DrmVisibility {
     private enum Evidence {
-        case waiting, unavailable, projection(UInt64, UInt64)
+        case waiting, unavailable, projection(UInt64, ScanoutPhase.Image)
     }
 
     private struct Entry {
@@ -124,7 +124,9 @@ struct DrmVisibility {
     // DrmImageRequests has already checked the binding, masks and clock error.
     mutating func observe(_ image: nucleus_drm_image, now: UInt64) {
         let evidence: Evidence =
-            image.status == 1 ? .projection(image.active_ns, image.error_ns) : .unavailable
+            image.status == 1
+            ? .projection(image.active_ns, .init(raster: image.raster, errorNs: image.error_ns))
+            : .unavailable
         if requested == image.cookie {
             early = evidence
         } else if let index = completed.firstIndex(where: { $0.flip.submissionID == image.cookie }),
@@ -169,13 +171,15 @@ struct DrmVisibility {
             switch entry.evidence {
             case .waiting:
                 if canWait { return deadline }
-            case .projection(let active, let error):
+            case .projection(let active, let image):
+                let error = image.errorNs
                 if !flip.variableRefresh, active >= flip.readyNs, active > previousNs,
                     active <= deadline - error
                 {
                     if active + error <= now {
                         time = ScanoutFlip.Time(
-                            timestampNs: active, sequence: flip.time.sequence, refreshCount: nil)
+                            timestampNs: active, sequence: flip.time.sequence, refreshCount: nil,
+                            image: image)
                     } else if canWait {
                         return active + error
                     }

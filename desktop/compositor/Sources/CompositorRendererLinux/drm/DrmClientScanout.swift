@@ -101,8 +101,8 @@ struct DisplayDriverPolicy {
         return properties.map(DrmPlaneDecoding.properties)
     }
 
-    /// The patched driver reserves zero for completion without a retrace.
-    var zeroSequenceIsEstimate: Bool { isNvidia }
+    /// The ordinary event on this driver only acknowledges ownership.
+    var usesImageTiming: Bool { isNvidia }
 
     /// Only the admitted NVIDIA clock has a measured idle sequence path.
     var requestsIdleRefresh: Bool { isNvidia }
@@ -116,9 +116,18 @@ struct DisplayDriverPolicy {
         let properties = crtcs()
         guard monotonic, !properties.isEmpty,
             properties.allSatisfy({ entries in
-                entries.contains {
-                    $0.name == "NV_NUCLEUS_VBLANK_CLOCK" && $0.immutable && $0.value == 1
+                func revision(_ name: String) -> Bool {
+                    entries.contains { $0.name == name && $0.immutable && $0.value == 1 }
                 }
+                func transient(_ name: String, maximum: UInt64) -> Bool {
+                    entries.contains {
+                        $0.name == name && !$0.immutable && $0.id != 0 && $0.value == 0
+                            && $0.range == 0...maximum
+                    }
+                }
+                return revision("NV_NUCLEUS_VBLANK_CLOCK") && revision("NV_NUCLEUS_IMAGE_ABI")
+                    && transient("NV_NUCLEUS_OBSERVE", maximum: 1)
+                    && transient("NV_NUCLEUS_EARLIEST_PTIMER", maximum: .max)
             })
         else { throw .missingNvidiaClock(device: path) }
         return driver

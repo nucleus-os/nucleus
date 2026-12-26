@@ -248,7 +248,7 @@ struct AcceptedScanout: Sendable {
 /// What the display says without being asked.
 enum DisplayReport: Sendable {
     /// Fixed-rate timing only. No image, submission or presentation count.
-    case refreshEstimate(UInt64, UInt64, UInt64)
+    case phase(UInt64, UInt64, ScanoutPhase)
     /// The commit completed and the next one can proceed.
     case flipped(ScanoutFlip)
     /// Ordered client feedback, independently of commit readiness.
@@ -280,6 +280,31 @@ package struct CursorPlace: Sendable, Equatable {
     }
 }
 
+/// Fixed-rate phase for one binding. A sequence is a temporary estimate.
+/// Only a matched image supplies a GPU raster reference and clock bound.
+package struct ScanoutPhase: Sendable, Equatable {
+    package let timestampNs: UInt64
+    struct Image: Sendable, Equatable {
+        let raster: UInt64
+        let errorNs: UInt64
+    }
+    var image: Image?
+    package var errorNs: UInt64? { image?.errorNs }
+
+    func current(at now: UInt64) -> Bool {
+        now >= timestampNs && now - timestampNs <= PlaneCursor.gridLifetimeNs
+    }
+
+    /// Delayed feedback can still describe a presented frame, but cannot
+    /// rewind the grid. Keep hardware phase until it expires.
+    func supersedes(_ old: Self?) -> Bool {
+        guard let old else { return true }
+        if image == nil, old.image != nil, old.current(at: timestampNs) { return false }
+        return timestampNs > old.timestampNs
+            || (timestampNs == old.timestampNs && image != nil && old.image == nil)
+    }
+}
+
 /// The flip of an accepted frame.
 package struct ScanoutFlip: Sendable {
     package struct Time: Sendable {
@@ -291,6 +316,7 @@ package struct ScanoutFlip: Sendable {
         package let refreshCount: UInt64?
         /// Whether the existing clock can use this event for phase.
         package var isVblank = true
+        var image: ScanoutPhase.Image?
     }
 
     package let outputID: UInt64

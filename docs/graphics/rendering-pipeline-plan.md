@@ -876,13 +876,13 @@ Give each output binding one authority for refresh phase on its display
 thread. A completed submission settles ownership exactly once. A
 timestamp estimates when the image appeared. A refresh observation
 can predict when the next one will appear. Each has different evidence.
-The display and desktop still track phase separately. Client feedback
-can anchor a third grid. NVIDIA cursor receipts advance commit order
-alone.
+On NVIDIA the display thread publishes settled primary phase to desktop
+scheduling. Cursor and primary receipts advance commit order alone.
+Client feedback still needs the same projection across process boundaries.
 
 The [presentation contract](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
 separates flip order from retrace count and hardware completion from
-hardware timestamps. The scheduler takes phase from usable flips and
+hardware timestamps. The scheduler takes NVIDIA phase from matched images and
 can use a newer [one-shot sequence estimate](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
 on fixed-refresh NVIDIA outputs. The estimate expires and supplies no
 presentation or count evidence.
@@ -895,9 +895,10 @@ supports ordered visibility feedback on the measured fixed primary,
 including uncovered direct scanout. It also establishes why cursor
 receipts and elapsed idle periods cannot supply retrace identity.
 
-Complete the [NVIDIA driver plan](../desktop/compositor/nvidia-display-driver-plan.md)
-before Step 8. Its first phase qualifies the hardware mechanism needed
-by Step 10. The later decision to use that mechanism stays here.
+Implement Steps 6–10 with the [NVIDIA driver plan](../desktop/compositor/nvidia-display-driver-plan.md).
+Candidate 4 supplies the fixed-primary path. Use that path for scheduling
+work as soon as it passes its own checks. Broader mode coverage and
+recovery remain required for final qualification.
 
 1. **Keep completion independent.** Match the commit cookie, generation
    and pending commit before using timing. Preserve atomic acceptance,
@@ -954,8 +955,8 @@ by Step 10. The later decision to use that mechanism stays here.
    survive idle using the [continuity and power checks](../desktop/compositor/compositor-hardware-qualification.md#retrace-continuity-and-idle-power).
    Require a fresh observation or an explicit
    break in continuity. Verify the first interaction after idle and the
-   cost of maintaining that evidence. Finish [driver qualification](../desktop/compositor/compositor-hardware-qualification.md#driver-qualification)
-   and repeat the unchanged scheduler baseline on the resulting build.
+   cost of maintaining that evidence. Compare the same workload before
+   and after adoption. Keep unsupported paths outside prediction.
 8. **Evaluate predictions without driving deadlines.** For fixed refresh,
    project from a validated retrace using the mode's rational period and
    whole elapsed periods. Track error against the prediction made before

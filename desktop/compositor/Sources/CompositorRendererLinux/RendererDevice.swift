@@ -266,7 +266,7 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
         case .unidentifiedDriver(let device): "cannot identify the DRM driver on \(device)"
         case .missingNvidiaClock(let device):
             "\(device) requires the Nucleus-patched NVIDIA driver with nvidia-drm.vblank=1 "
-                + "and NV_NUCLEUS_VBLANK_CLOCK on every CRTC"
+                + "and the vblank clock, image ABI 1, observation and PTIMER properties on every CRTC"
         case .displayImportsNoBuffers(let display, let render):
             "\(display) imports no DMA-BUFs, so it cannot scan out frames rendered on \(render)"
         case .renderCopiesIntoNoLinearBuffer(let display, let render):

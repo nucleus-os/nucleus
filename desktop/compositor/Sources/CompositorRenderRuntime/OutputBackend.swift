@@ -201,7 +201,7 @@ package protocol OutputPresentationSink: AnyObject {
     /// Release the scheduling slot. Client feedback follows independently.
     func outputCompleted(_ completion: OutputPresentation)
     func outputPresented(_ presentation: OutputPresentation)
-    func outputRefreshEstimated(outputID: UInt64, timestampNs: UInt64)
+    func outputPhase(outputID: UInt64, timestampNs: UInt64, imageErrorNs: UInt64?)
     func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64)
     /// The output's display flipped its cursor plane alone.

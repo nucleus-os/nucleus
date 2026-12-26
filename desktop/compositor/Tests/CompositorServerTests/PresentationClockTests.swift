@@ -60,7 +60,7 @@ extension PresentationClock {
         clock.request(.surfaceDamage, nowNs: reference - Self.refresh)
         let issued = try #require(clock.armed?.targetNs)
         let serial = clock.presentedSerial
-        clock.estimateRefresh(atNs: reference)
+        clock.observePhase(atNs: reference, imageErrorNs: nil, nowNs: reference)
         #expect(clock.armed?.targetNs == issued)
         #expect(clock.armed?.phaseNs == Self.flip)
         #expect(clock.lastFlipNs == Self.flip)
@@ -75,7 +75,7 @@ extension PresentationClock {
             clock.target(composingNoEarlierThan: later)
                 == original.target(composingNoEarlierThan: later))
         clock.setVariableRefresh(true, nowNs: reference)
-        clock.estimateRefresh(atNs: reference + 1)
+        clock.observePhase(atNs: reference + 1, imageErrorNs: nil, nowNs: reference + 1)
         clock.setVariableRefresh(false, nowNs: reference)
         #expect(
             clock.target(composingNoEarlierThan: reference)
@@ -94,6 +94,24 @@ extension PresentationClock {
         #expect(clock.lastFlipNs == Self.flip + Self.refresh)
     }
 
+    @Test func imagePhaseRequiresSettledEvidenceAndExpiresAcrossIdle() {
+        var clock = Self.clock()
+        let active = Self.flip + Self.refresh
+        clock.observePhase(atNs: active, imageErrorNs: 5, nowNs: active + 4)
+        #expect(clock.lastFlipNs == Self.flip)
+        clock.observePhase(atNs: active, imageErrorNs: 5, nowNs: active + 5)
+        #expect(clock.lastFlipNs == active)
+        #expect(clock.imageErrorNs == 5)
+        clock.observePhase(atNs: active - 1, imageErrorNs: 1, nowNs: active + 6)
+        #expect(clock.lastFlipNs == active)
+        let later = active + 1_000_000_001
+        clock.request(.surfaceDamage, nowNs: later)
+        #expect(clock.armed?.phaseNs == nil)
+        clock.rebound(nowNs: later)
+        #expect(clock.imageErrorNs == nil)
+        #expect(clock.lastFlipNs == nil)
+    }
+
     @Test func receiptRetiresFlightWithoutPhasingOrCountingAMiss() throws {
         var clock = Self.clock()
         clock.request(.surfaceDamage, nowNs: Self.flip)
@@ -110,7 +128,13 @@ extension PresentationClock {
         #expect(clock.missedFrames == 0)
         #expect(clock.lastPresented?.request == request)
         clock.request(.surfaceDamage, nowNs: receipt)
-        #expect(clock.nextTickNs != nil)
+        let next = try #require(clock.nextTickNs)
+        let completed = try #require(clock.lastPresented)
+        clock.imagePresented(completed, atNs: receipt + 1)
+        #expect(clock.missedFrames == 1)
+        #expect(clock.nextTickNs == next)
+        #expect(clock.lastPresented?.presentationNs == receipt + 1)
+        #expect(clock.lastFlipNs == Self.flip)
     }
 
     @Test func postIdleDamageUsesOnlyTheSelectedRefreshInterval() throws {

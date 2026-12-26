@@ -20,6 +20,7 @@ import Testing
         image.status = 1
         image.active_ns = active
         image.error_ns = 3
+        image.raster = 123
         return image
     }
 
@@ -41,6 +42,17 @@ import Testing
         #expect(times.map(\.timestampNs) == [20])
         #expect(times.first?.refreshCount == nil)
         #expect(times.first?.isVblank == true)
+        #expect(times.first?.image == .init(raster: 123, errorNs: 3))
+    }
+
+    @Test func idleSequenceCannotDisplaceFreshImagePhase() {
+        let primary = ScanoutPhase(timestampNs: 10, image: .init(raster: 100, errorNs: 1))
+        #expect(!ScanoutPhase(timestampNs: 11).supersedes(primary))
+        #expect(primary.supersedes(ScanoutPhase(timestampNs: 10)))
+        #expect(!primary.supersedes(ScanoutPhase(timestampNs: 11)))
+        let idle = 11 + PlaneCursor.gridLifetimeNs
+        #expect(!primary.current(at: idle))
+        #expect(ScanoutPhase(timestampNs: idle).supersedes(primary))
     }
 
     @Test func missingImageCannotOvertakeOrStrandLaterFeedback() {
