@@ -587,7 +587,9 @@ final class CompositorRuntime {
             // Before the clients, who may wait for a buffer or memory that an
             // answer gives back.
             if let renderService = desktop.backend.renderService {
+                let answers = Trace.beginZone("runtime.render_answers")
                 renderService.deliverAnswers()
+                answers.end()
                 switch renderService.failure {
                 case .stalled where abandonedOwner == nil:
                     abandon(
@@ -772,7 +774,11 @@ final class CompositorRuntime {
             }
         case .input:
             if result.isReadable {
+                // libinput can synchronously release a removed device here,
+                // before the separate input delivery budget starts.
+                let read = Trace.beginZone("runtime.input_read")
                 desktop.wayland.readInput()
+                read.end()
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)
             }

@@ -910,8 +910,10 @@ of eight transitions. The compositor separates completion from ordered
 visibility feedback for fixed-refresh composed frames. The
 [ordered feedback run](native-render-qualification.md#ordered-visibility-feedback)
 matched all 329 timestamps with no dispatch before the estimated
-uncertainty interval ended. Diagnose the final dispatch wait and check
-missing observations at teardown. Cursor-only, direct
+uncertainty interval ended. The [handoff comparison](native-render-qualification.md#feedback-handoff-and-input-removal)
+isolated the final dispatch wait to input reads during teardown. Test
+input removal during active presentation and missing observations at
+teardown separately. Cursor-only, direct
 scanout, VRR and an independent retrace comparison remain open.
 
 1. **Keep completion independent.** Match the commit cookie, generation

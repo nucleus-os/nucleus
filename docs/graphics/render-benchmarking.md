@@ -345,6 +345,19 @@ response. Using the last flip would have reported 107.145 ms.
   immediately before desktop dispatch, to reach at least
   `projected_ns + error_ns`. Count missing dispatch samples separately.
   This checks compositor dispatch, not when the client reads the event.
+- Inspect `nucleus_feedback` for the split between display and desktop.
+  Require one offer per submission. `display_delay_ns` runs from usable
+  presentation time to the instant before the display posts its answer.
+  `handoff_ns` runs from there to desktop dispatch, including queue
+  admission and wakeup. The display writes its markers after posting.
+  Join by identity even if the dispatch slice precedes the offer slice.
+  For a slow handoff compare `runtime.input_read` and
+  `runtime.render_answers` inside `runtime.completion_drain` with the
+  same thread's `thread_state` intervals. Separate device removal at
+  fixture teardown from the measured interactions. For a slow display
+  compare image arrival, marker duration and CPU samples. Check long
+  gaps against a recording without the `linux.perf` data source before
+  attributing them to the display driver.
 - Inspect `nucleus_refresh` for DRM frame completions. Join the
   `display.flip` event to the desktop by process, binding and submission.
   Cursor-only events stay in `nucleus_events` with `cursor_only=1`
