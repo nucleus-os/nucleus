@@ -44,6 +44,31 @@ func Select(catalog []task.Task, results []plan.Result, hosts map[string]string)
 	return &Selection{catalog: catalog, tasks: tasks, planned: states(results), hosts: hosts}, nil
 }
 
+// Keyed checks that the plan decided every hosted task and that keys holds
+// each one's key. Only a task that waits on an output no job has made yet has
+// none. A job compares the keys it derives with those it is given and passes
+// over one that is absent, so a key left out here would go unchecked.
+func (s *Selection) Keyed(keys map[string]string) error {
+	for _, t := range s.catalog {
+		if t.Hardware != "" {
+			continue
+		}
+		switch state := s.planned[t.Name]; state {
+		case plan.StateHit, plan.StatePending:
+			if keys[t.Name] == "" {
+				return fmt.Errorf("the plan holds no key for %s", t.Name)
+			}
+		case plan.StateWaiting:
+			if keys[t.Name] != "" {
+				return fmt.Errorf("%s waits on an input and has a key", t.Name)
+			}
+		default:
+			return fmt.Errorf("the plan decided nothing for %s (%q)", t.Name, state)
+		}
+	}
+	return nil
+}
+
 // Divide names only work remaining after the full verified plan. Each
 // job resolves the named tasks' dependencies again, without querying
 // unrelated hits from the same group. A portable task belongs to the job of

@@ -1972,17 +1972,15 @@ pages. Compare within one OS. A missing sample cannot establish headroom.
 
 ### Role trials
 
-Use `trial=windows-ui` for a read-only comparison of just the two
-NucleusUI variants against their stored products. Other prerequisites
-must come from the store. In Windows reproductions, align the trace
+In Windows reproductions, align the trace
 with `compiler-progress.jsonl` by UTC. Compare child CPU, I/O, thread
 states and output sizes across samples. The trace gives a command's CPU
 time only once it ends, and the watchdog measures its output silence.
 Neither establishes whether a running compiler is making progress.
 
-For Linux, compare `trial=linux-x86_64` against `trial=linux-pair`
-on a populated graph. The single allocation in
-[run 51699536990](https://github.com/nucleus-os/nucleus/actions/runs/51699536990)
+For Linux, `trial=linux-x86_64` replays the whole role on one machine.
+Compare it with a full sweep, which divides it. The first such replay,
+[run 51699536990](https://github.com/nucleus-os/nucleus/actions/runs/51699536990),
 filled the disk after 1,352 comparisons. Its log records two full Swift
 snapshot extractions and six Emscripten installations. Check for one
 compiler extraction and at most one Emscripten installation per cold

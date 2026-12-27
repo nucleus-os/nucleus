@@ -112,8 +112,7 @@ func jobsCommand() *cobra.Command {
 				}
 			}
 			if candidate == "" {
-				decided.Executions, err = selection.Executions(decided.Jobs, decided.Keys, stage == product.Opened)
-				if err != nil {
+				if err := selection.Keyed(decided.Keys); err != nil {
 					return err
 				}
 				standing, err := hosted.ownTests(cmd.Context())
@@ -122,12 +121,6 @@ func jobsCommand() *cobra.Command {
 				}
 				var selected map[string]int
 				decided.Tests, selected = plannedTests(standing)
-				for index := range decided.Executions {
-					execution := &decided.Executions[index]
-					if tests, ok := decided.Tests[cirun.System(execution.Role)]; ok && tests.Packages == "" {
-						execution.Check = ""
-					}
-				}
 				if githubOutput {
 					if err := summarize(cmd.ErrOrStderr(), func(w io.Writer) { cijobs.ReportTests(w, decided.Tests, selected) }); err != nil {
 						return err
@@ -185,12 +178,11 @@ func jobsCommand() *cobra.Command {
 // work, what is repeated before a release, the sweep, every key, and what
 // each release requires.
 type hostedPlan struct {
-	Executions []cijobs.Execution `json:"executions"`
-	Jobs       []cijobs.Job       `json:"jobs"`
-	Reproduce  []cijobs.Job       `json:"reproduce"`
-	Sweep      []cijobs.Job       `json:"sweep"`
-	Keys       map[string]string  `json:"keys"`
-	Releases   []cijobs.Release   `json:"releases"`
+	Jobs      []cijobs.Job      `json:"jobs"`
+	Reproduce []cijobs.Job      `json:"reproduce"`
+	Sweep     []cijobs.Job      `json:"sweep"`
+	Keys      map[string]string `json:"keys"`
+	Releases  []cijobs.Release  `json:"releases"`
 	// Tests are Collider's own tests each system but Linux, which runs all
 	// of them, has to run, by system.
 	Tests map[string]cijobs.Tests `json:"tests,omitempty"`

@@ -208,18 +208,14 @@ with its reason. A job that ends without recording one, as when GitHub
 never gives it a runner, stops them too: they watch the job the plan names
 for the task. A retried attempt waits afresh.
 
-The retained plan's `executions` projects the same tasks onto one
-invocation per role. Each names a host, runner, the Collider check it has
-to run, owned tasks in catalog order and the role producing each pending
-foreign input. Import individual products as they arrive. A whole-job
-barrier can deadlock two roles that exchange products in both directions.
-The catalog rejects forward edges, self-dependencies and duplicate names.
-Every miss has one owner. A role with no misses still owns a check that has
-[tests to run](#selecting-colliders-tests).
-The plan's `keys` cover every resolved input. A task waiting on an output
+Every miss belongs to one job. A job imports each product as it arrives and
+never waits for another job as a whole: two systems that exchange products
+in both directions would deadlock. The catalog rejects forward edges,
+self-dependencies and duplicate names. The plan's `keys` cover every
+resolved input, and a plan that lacks one fails, because a job passes over
+a key it has nothing to compare with. A task waiting on an output
 digest derives its key once that input arrives. The plan can limit
 publication to an opened inventory but cannot grant signing authority.
-The projection leaves current job placement and gate names intact.
 
 When changing placement, change the workflow's job and matrix values with
 the names Collider makes, and keep the name of the step that tests

@@ -32,7 +32,7 @@ on:
         description: Full sweep or read-only replay of one role
         type: choice
         default: all
-        options: [all, collider, windows-x86_64, windows-ui, windows-frontend, windows-warm, linux-x86_64, linux-pair, macos-arm64]
+        options: [all, collider, windows-x86_64, windows-frontend, windows-warm, linux-x86_64, macos-arm64]
 
 permissions:
   contents: read
@@ -110,18 +110,6 @@ jobs:
             if $role == "all" then (.sweep // [])
             # These jobs select their own frameworks, or none.
             elif $role == "windows-frontend" or $role == "windows-warm" or $role == "collider" then []
-            elif $role == "windows-ui" then
-              [.sweep[] | select(.role == "windows-x86_64")] as $jobs |
-              [$jobs[].tasks | split(" ")[] |
-                select(. == "framework.NucleusUI.sdk.windows-x86_64" or
-                       . == "framework.NucleusUI.release.windows-x86_64")] as $ui |
-              if ($ui | unique | length) != 2 then error("need both stored Windows NucleusUI variants")
-              else [($jobs[0] | .tasks = ($ui | join(" ")))] end
-            elif $role == "linux-pair" then
-              [.sweep[] | select(.role == "linux-x86_64")] |
-              group_by(.part | IN("linux tests", "linux tracy", "linux android")) |
-              if length != 2 then error("expected two Linux allocations")
-              else map(.[0] as $first | ($first + {tasks: (map(.tasks) | join(" "))})) end
             else [.sweep[] | select(.role == $role)] as $jobs |
               if ($jobs | length) == 0 then error("no stored products for " + $role)
               else ($role | split("-")[0]) as $system |

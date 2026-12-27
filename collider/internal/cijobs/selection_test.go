@@ -131,12 +131,44 @@ func TestAFaultInTheGraphFailsThePlan(t *testing.T) {
 			{Name: "drm.macos", Role: role.MacOS, Hardware: "a GPU"},
 			{Name: "tests.macos", Role: role.MacOS, Needs: []string{"drm.macos"}},
 		}),
-		"declares no scope": {{Name: "library.macos", Role: role.MacOS}},
-		"plan9-386":         {{Name: "library.macos", Role: role.MacOS, Scope: task.Scope{Targets: []string{"plan9-386"}}}},
+		"self.macos needs self.macos": scoped([]task.Task{{Name: "self.macos", Role: role.MacOS, Needs: []string{"self.macos"}}}),
+		"duplicate task twice.macos":  scoped([]task.Task{{Name: "twice.macos", Role: role.MacOS}, {Name: "twice.macos", Role: role.MacOS}}),
+		"declares no scope":           {{Name: "library.macos", Role: role.MacOS}},
+		"plan9-386":                   {{Name: "library.macos", Role: role.MacOS, Scope: task.Scope{Targets: []string{"plan9-386"}}}},
 	} {
 		if _, err := Select(graph, nil, catalog.Hosts); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("the plan reports %v, want %q", err, want)
 		}
+	}
+}
+
+// A plan names the key of every hosted task but one that waits on an input,
+// so no job derives a key it has nothing to compare with.
+func TestThePlanHoldsEveryKeyAJobCompares(t *testing.T) {
+	graph := scoped([]task.Task{
+		{Name: "generate.macos", Role: role.MacOS},
+		{Name: "library.macos", Role: role.MacOS, Needs: []string{"generate.macos"}},
+		{Name: "tool.macos", Role: role.MacOS},
+		{Name: "device.macos", Role: role.MacOS, Hardware: "a phone"},
+	})
+	results := []plan.Result{
+		{Task: "generate.macos", State: plan.StatePending},
+		{Task: "library.macos", State: plan.StateWaiting},
+		{Task: "tool.macos", State: plan.StateHit},
+	}
+	for want, keys := range map[string]map[string]string{
+		"":                                   {"generate.macos": "a", "tool.macos": "b"},
+		"the plan holds no key for generate": {"tool.macos": "b"},
+		"the plan holds no key for tool":     {"generate.macos": "a"},
+		"library.macos waits on an input and has": {"generate.macos": "a", "library.macos": "c", "tool.macos": "b"},
+	} {
+		if err := selected(t, graph, results).Keyed(keys); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("with %v the plan reports %v, want %q", keys, err, want)
+		}
+	}
+	undecided := selected(t, graph, append(results[1:], plan.Result{Task: "generate.macos", State: plan.StateBlocked}))
+	if err := undecided.Keyed(map[string]string{"generate.macos": "a", "tool.macos": "b"}); err == nil || !strings.Contains(err.Error(), "decided nothing for generate") {
+		t.Errorf("a blocked task planned: %v", err)
 	}
 }
 
