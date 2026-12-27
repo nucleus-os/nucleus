@@ -197,6 +197,10 @@ func TestALateFailureDiscardsWhatStartedOnTheModule(t *testing.T) {
 			}
 			for _, name := range []string{"library", "client", "second"} {
 				key := p.results[name].Key
+				if key == "" && name == "second" {
+					// The library failed before this one started.
+					continue
+				}
 				if _, found, err := product.LoadLocal(t.Context(), key); err != nil || found == product.Present {
 					t.Errorf("%s was kept: %v", name, err)
 				}
