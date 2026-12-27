@@ -112,10 +112,7 @@ import SkiaGraphiteBridge
             layerID: production.layerID, revision: production.revision, width: production.width,
             height: production.height, scale: production.scale)
         return try unsafe requireValue(
-            producer.image(
-                of: production, as: .init(key: whole, previous: nil), resolveImage: { _ in nil },
-                resolveEffect: { _ in nil }
-            ).image,
+            producer.image(of: production, as: .init(key: whole, previous: nil)).image,
             "painting \(handle.raw) drew nothing"
         ).image
     }

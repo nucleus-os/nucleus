@@ -285,17 +285,13 @@ import Darwin
         for sigma in blurSigmas {
             let surface = unsafe recorder.makeOffscreenSurface(96, 96, range)
             guard unsafe surface.isValid() else { continue }
-            var clear = nucleus.skia.Color()
-            clear.a = 0
-            let canvas = unsafe surface.getCanvas()
-            unsafe canvas.clear(clear)
             unsafe PaintProducer.draw(
                 ShadowKey(
                     ShadowMaterial(
                         layerId: 0, rasterWidth: 96, rasterHeight: 96,
                         shapeRect: PlanRect(x: 16, y: 16, w: 64, h: 64),
                         cornerRadii: (10, 10, 10, 10), blurSigma: sigma, color: (0, 0, 0, 0.4))),
-                on: canvas)
+                on: surface.getCanvas())
             unsafe images.append(surface.imageView())
             unsafe surfaces.append(surface)
         }

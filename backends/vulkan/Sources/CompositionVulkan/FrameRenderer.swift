@@ -314,7 +314,7 @@ package final class FrameRenderer {
                 signals: work.signals
             ) { source in
                 switch source {
-                case .content(let content): contents[content]
+                case .content(let content, tile: _): contents[content]
                 case .image(let image): work.images[image]
                 }
             }

@@ -15,7 +15,7 @@ extension FrameDraws {
     /// `scale` pixels to a point.
     static func append(
         _ content: PaintContentStore.Content, shownBy quad: TextureQuad, scale: Double,
-        size: (FrameComposition.Content) -> ImageSize?, to draws: inout [Draw]
+        shown: (FrameComposition.Content) -> Shown?, to draws: inout [Draw]
     ) throws(Refusal) {
         let placement = PaintPlacement(of: content, over: quad.mapping.destination, scale: scale)
         var clip: RegionRect?
@@ -35,7 +35,7 @@ extension FrameDraws {
             command.alpha *= quad.alpha
             let outline = Outline(command, on: placement)
             if command.kind == .image {
-                append(command, over: outline, clip: clip, mask: mask, size: size, to: &draws)
+                append(command, over: outline, clip: clip, mask: mask, shown: shown, to: &draws)
             } else {
                 append(command, along: outline, clip: clip, mask: mask, to: &draws)
             }
@@ -107,13 +107,13 @@ extension FrameDraws {
 
     private static func append(
         _ command: PaintCommand, over outline: Outline, clip: RegionRect?, mask: RRectMask?,
-        size: (FrameComposition.Content) -> ImageSize?, to draws: inout [Draw]
+        shown: (FrameComposition.Content) -> Shown?, to draws: inout [Draw]
     ) {
         let content = FrameComposition.Content.image(command.imageHandle)
         let place = outline.shape.outer
         guard command.imageHandle != 0, place.w > 0, place.h > 0, let bounds = outline.bounds,
-            let area = clip.map({ $0.intersection(bounds) }) ?? bounds, let size = size(content),
-            size.width > 0, size.height > 0
+            let area = clip.map({ $0.intersection(bounds) }) ?? bounds,
+            let size = shown(content)?.size, size.width > 0, size.height > 0
         else { return }
         let alpha = unit(command.alpha)
         var quad = Quad(color: SIMD4(repeating: alpha))

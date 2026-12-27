@@ -10,7 +10,7 @@ import Testing
     private static let ground: Float4 = (0.25, 0.5, 0.75, 1)
     /// Every image is 100 by 80, but for the painting, which is a pixel larger
     /// than the place it shows in.
-    private static let image = FrameDraws.ImageSize(width: 100, height: 80)
+    private static let image = FrameDraws.Shown(width: 100, height: 80)
 
     private static func client(_ raw: UInt64) -> FrameComposition.Content {
         .texture(.init(role: .content, handle: .init(raw: raw)))
@@ -39,7 +39,7 @@ import Testing
         _ plan: FramePlan, repair: Region? = nil, route: FrameGraph.Route = .direct,
         pointer: RegionRect? = nil, copies: [FrameGraph.Copy] = [],
         paints: [PaintContentHandle: PaintContentStore.Content] = [:], scale: Double = 1,
-        missing: Set<FrameComposition.Content> = [], size: FrameDraws.ImageSize = image
+        missing: Set<FrameComposition.Content> = [], shown: FrameDraws.Shown = image
     ) throws -> (draws: FrameDraws, run: FrameDraws.Run) {
         let graph = FrameGraph(
             .init(
@@ -50,7 +50,7 @@ import Testing
         var draws = FrameDraws()
         try draws.draw(graph, of: plan, paints: paints, scale: scale, over: ground, copies: copies)
         {
-            missing.contains($0) ? nil : size
+            missing.contains($0) ? nil : shown
         }
         return (draws, try #require(draws.runs.first))
     }
@@ -321,7 +321,7 @@ import Testing
             ? PlanRect(x: 10, y: 20, w: 40, h: 60) : PlanRect(x: 10, y: 20, w: 60, h: 40)
         let plan = Self.plan(Self.window(1, 30, 50, src: stored, transform: transform))
         let quad = try #require(
-            try Self.draws(plan, size: .init(width: 80, height: 90)).draws.quads.first)
+            try Self.draws(plan, shown: .init(width: 80, height: 90)).draws.quads.first)
         #expect(quad.features.contains(.exact))
         for (x, y) in [(0, 0), (59, 0), (0, 39), (59, 39), (17, 5)] {
             let there = transform.apply(
@@ -397,6 +397,85 @@ import Testing
         #expect(Self.texel(quad, 7, 9) == SIMD2(0.5, 0.5))
         #expect(Self.texel(quad, 105, 88) == SIMD2(98.5, 79.5))
         #expect(quad.features == [.image, .exact])
+    }
+
+    /// Each tile reads the pixels it would of one large image, up to a seam
+    /// they share out between them, and only the painting's own edges and mask
+    /// cut it.
+    @Test(arguments: [Float(0), 0.25])
+    func tilesShowWhatOneImageWould(_ offset: Float) throws {
+        let (width, height) = (Int32(4096), Int32(2048))
+        let production = PaintProduction(
+            layerID: 1, revision: 4,
+            content: .init(commands: [], width: Float(width), height: Float(height)), scale: 1,
+            localDamage: nil)
+        let place = PlanRect(
+            x: offset - 1000, y: offset - 1000, w: Float(width), h: Float(height))
+        let mask = RRectMask(
+            rect: PlanRect(x: offset, y: offset, w: 150, h: 100), radii: (9, 9, 9, 9))
+        let plan = Self.plan(
+            TextureQuad(
+                role: .paint, texture: .init(raw: 4), dst: place, src: nil, alpha: 0.5,
+                maskRRect: mask))
+        let tiles = try #require(
+            production.tiles(
+                showing: PlanRect(
+                    x: 1000 / Float(width), y: 1000 / Float(height), w: 200 / Float(width),
+                    h: 120 / Float(height))))
+        #expect(tiles.count == 4)
+        let whole = try #require(
+            try Self.draws(plan, shown: .init(width: width, height: height)).draws.quads.first)
+        let drawn = try Self.draws(
+            plan, shown: .init(width: width, height: height, tiles: tiles)
+        ).draws
+
+        var shown = Region()
+        for (index, batch) in drawn.batches.enumerated() {
+            let texture = FrameComposition.Content.texture(
+                .init(role: .paint, handle: .init(raw: 4)))
+            #expect(batch.source == .content(texture, tile: index))
+            #expect(batch.count == 1 && !batch.replaces)
+            let quad = drawn.quads[batch.first]
+            let area = try #require(
+                PlanRect(
+                    x: quad.area.x, y: quad.area.y, w: quad.area.z - quad.area.x,
+                    h: quad.area.w - quad.area.y
+                ).wholePixels)
+            #expect(Region(area).intersection(shown).isEmpty)
+            shown.formUnion(Region(area))
+            #expect(quad.features == whole.features)
+            #expect(quad.edges == whole.edges && quad.mask == whole.mask)
+            #expect(quad.radii == whole.radii && quad.color == whole.color)
+            let held = tiles[index].held
+            for (x, y) in [(quad.area.x, quad.area.y), (quad.area.z - 1, quad.area.w - 1)] {
+                #expect(
+                    Self.texel(quad, x, y) + SIMD2(Float(held.x), Float(held.y))
+                        == Self.texel(whole, x, y))
+                // Filtering finds each neighbor it blends in the tile itself.
+                let texel = Self.texel(quad, x, y)
+                #expect(texel.x >= 0.5 && texel.x <= Float(held.width) - 0.5)
+                #expect(texel.y >= 0.5 && texel.y <= Float(held.height) - 0.5)
+            }
+        }
+        #expect(shown == Region(RegionRect(x: 0, y: 0, width: 200, height: 120)))
+    }
+
+    /// Only the tiles that are there are drawn, each from its own image.
+    @Test func aMissingTileLeavesItsPlaceAlone() throws {
+        let content = PaintContentStore.Content(commands: [], width: 4096, height: 2048)
+        let production = PaintProduction(
+            layerID: 1, revision: 4, content: content, scale: 1, localDamage: nil)
+        let tiles = try #require(
+            production.tiles(showing: PlanRect(x: 0, y: 0, w: 1100 / 4096, h: 0.01)))
+        #expect(tiles.count == 2)
+        let plan = Self.plan(
+            TextureQuad(
+                role: .paint, texture: .init(raw: 4),
+                dst: PlanRect(x: -960, y: 0, w: 4096, h: 2048), src: nil, alpha: 1))
+        let quads = try Self.draws(
+            plan, shown: .init(width: 4096, height: 2048, tiles: [tiles[1]])
+        ).draws.quads.filter { $0.features.contains(.image) }
+        #expect(quads.map(\.area) == [SIMD4(64, 0, 200, 120)])
     }
 
     @Test func readsStayInsideTheSourceAndTheImage() throws {

@@ -392,7 +392,7 @@ final class NativeInputs: FrameInputs, FrameContentSource {
             draws, as: nextSerial(), conversion: conversion, signals: signals
         ) { wanted in
             switch wanted {
-            case .content(let content): inputs.image(of: content)
+            case .content(let content, tile: _): inputs.image(of: content)
             case .image(let resource):
                 source != nil && resource == .composition ? source : image
             }

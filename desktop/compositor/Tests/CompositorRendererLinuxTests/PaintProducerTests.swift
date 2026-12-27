@@ -79,9 +79,10 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "PaintProducerTests painting"
         ) { _, context, recorder in
-            let producer = unsafe PaintProducer(recorder: recorder)
             let picture = unsafe recorder.makeTextureImage(
                 nucleus.skia.makeRasterImageRGBA(2, 2, checker.span))
+            let producer = unsafe PaintProducer(
+                recorder: recorder, sources: PaintSources(pictures: [77: picture]))
             let images = PaintedImages<SampledImage>(
                 storage: ImageStorage(limits: .init(deviceBytes: 0)))
             func paint(
@@ -93,9 +94,7 @@ import VulkanC
                         commands: commands(background), payload: payload, width: 24, height: 18),
                     scale: 2, localDamage: changed)
                 let outcome = images.paint(production, range: .standard, outputID: 1) {
-                    unsafe producer.image(
-                        of: production, as: $0, resolveImage: { unsafe $0 == 77 ? picture : nil },
-                        resolveEffect: { _ in nil })
+                    producer.image(of: production, as: $0)
                 }
                 guard case .drawn(let parts) = outcome else {
                     throw VulkanLaneTestFailure.requirement("painting \(revision) was refused")

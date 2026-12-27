@@ -317,14 +317,12 @@ import Glibc
         _ composition: FrameComposition, of plan: FramePlan, content: FrameContent,
         target: RenderTarget, resolver: any FrameResourceResolver
     ) -> FrameResources? {
-        unsafe FrameTexturePass(
-            producer: PaintProducer(recorder: recorder), paintings: stores.paintings
-        ).resolve(
+        unsafe FrameTexturePass(recorder: recorder, paintings: stores.paintings).resolve(
             composition, of: plan, paints: content.paints, target: target, resolver: resolver,
-            dependencies: imageResources.dependencies, paintRange: paintRange,
-            resolvePaintEffect: { handle in
-                content.effects[handle].flatMap { compiledEffect(handle: handle, source: $0) }
-            })
+            sources: PaintSources(
+                effect: { [self] handle in
+                    content.effects[handle].flatMap { compiledEffect(handle: handle, source: $0) }
+                }, dependencies: imageResources.dependencies, range: paintRange))
     }
 
     // MARK: - Preparation

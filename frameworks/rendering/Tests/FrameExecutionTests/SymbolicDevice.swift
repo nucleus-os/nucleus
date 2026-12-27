@@ -221,49 +221,55 @@ import Testing
 
     /// Nil when no room is left for something `composition` samples.
     private func resolve(_ composition: FrameComposition, of frame: PreparedFrame) -> Sources? {
+        guard
+            let drawn = bench.content.stores.paintings.images(
+                for: composition, of: frame.plan, paints: frame.content.paints,
+                target: frame.target, by: Painter(device: self))
+        else { return nil }
         var sources = Sources(commands: frame.content.paints)
-        let paintings = bench.content.stores.paintings
-        for case .draw(let pieces) in composition.passes {
-            for piece in pieces where piece.inPlace {
-                guard case .textureQuad(let quad) = frame.plan.ops[piece.operation] else {
-                    continue
-                }
-                paintings.drawsInPlace(layerID: quad.layerId, outputID: frame.outputID)
-            }
-        }
         for reference in composition.imports {
             sources.clients[reference] = clients[reference.handle.raw]
         }
-        for producer in composition.producers {
-            switch producer {
-            case .shadow(let material):
-                let key = ShadowKey(material)
-                let shadow = paintings.shadow(
-                    key, layerID: material.layerId, outputID: frame.outputID
-                ) {
-                    make(CompositionFormat(width: key.width, height: key.height, range: .standard))
-                    { image in recording.append { Self.cast(key, into: image) } }
-                }
-                guard case .drawn(let image) = shadow else { return nil }
-                sources.shadows[material.layerId] = image
-            case .paint(let request):
-                let handle = PaintContentHandle(raw: request.reference.handle.raw)
-                guard let content = frame.content.paints[handle] else { continue }
-                let production = request.production(
-                    content: content, scale: frame.target.fractionalScale)
-                let painted = paintings.paint(
-                    production, range: .standard, shown: request.shown, outputID: frame.outputID
-                ) { drawing in
-                    make(
-                        CompositionFormat(
-                            width: production.width, height: production.height, range: .standard)
-                    ) { image in recording.append { Self.paint(production, drawing, into: image) } }
-                }
-                guard case .drawn(let parts) = painted else { return nil }
-                sources.paintings[request.reference] = parts.first?.image
+        for (content, shown) in drawn {
+            precondition(shown.layout.tiles.isEmpty, "no painting here is large")
+            switch content {
+            case .shadow(let layer): sources.shadows[layer] = shown.parts.first?.image
+            case .texture(let reference):
+                sources.paintings[reference] = shown.parts.first?.image
+            case .image: preconditionFailure("a decoded image is not drawn")
             }
         }
         return sources
+    }
+
+    /// Records the drawing of what a frame samples.
+    @MainActor private struct Painter: @MainActor ContentPainter {
+        let device: SymbolicDevice
+
+        func dependencies(on pictures: [UInt64], headroom: Float) -> PaintImageDependencies {
+            .init()
+        }
+
+        func range(of content: PaintContentStore.Content) -> ContentRange { .standard }
+
+        func image(
+            of production: PaintProduction, as drawing: PaintedImages<Image>.Drawing
+        ) -> MadeImage<Image> {
+            device.make(
+                CompositionFormat(
+                    width: production.width, height: production.height, range: .standard)
+            ) { image in
+                device.recording.append {
+                    SymbolicDevice.paint(production, drawing, into: image)
+                }
+            }
+        }
+
+        func image(of shadow: ShadowKey) -> MadeImage<Image> {
+            device.make(
+                CompositionFormat(width: shadow.width, height: shadow.height, range: .standard)
+            ) { image in device.recording.append { SymbolicDevice.cast(shadow, into: image) } }
+        }
     }
 
     private static func source(of op: PlanOp, inPlace: Bool, among sources: Sources) -> Source {

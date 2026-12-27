@@ -177,7 +177,7 @@ import VulkanC
     }
 
     func image(_ source: FrameDraws.Source) -> CompositionImage? {
-        guard case .content(let content) = source else { return nil }
+        guard case .content(let content, tile: _) = source else { return nil }
         return native[content]
     }
 

@@ -12,45 +12,54 @@ import SkiaGraphiteBridge
     init(_ image: nucleus.skia.Image) { unsafe self.image = image }
 }
 
+/// What paintings draw besides their commands.
+@safe struct PaintSources {
+    /// Decoded images. One still decoding is missing, and draws nothing.
+    var pictures: [UInt64: nucleus.skia.Image] = unsafe [:]
+    var effect: (UInt64) -> nucleus.skia.RuntimeEffect? = { _ in nil }
+    /// Which images some handles stand for now.
+    var dependencies: ([UInt64]) -> PaintImageDependencies = { _ in .init() }
+    /// The colors a painting draws, its pictures' included.
+    var range: (PaintContentStore.Content) -> ContentRange = {
+        $0.needsExtendedRange ? .extended : .standard
+    }
+}
+
 /// Draws paintings and shadows into images of their own. `PaintedImages`
 /// decides which are drawn, what of an older image still holds and how long
 /// each is kept.
-@safe struct PaintProducer {
+@safe struct PaintProducer: ContentPainter {
     let recorder: nucleus.skia.Recorder
+    let sources: PaintSources
 
-    init(recorder: nucleus.skia.Recorder) { unsafe self.recorder = recorder }
+    init(recorder: nucleus.skia.Recorder, sources: PaintSources = PaintSources()) {
+        unsafe self.recorder = recorder
+        self.sources = sources
+    }
 
-    /// Draw what `drawing` asks for of `production`.
+    func dependencies(on pictures: [UInt64], headroom: Float) -> PaintImageDependencies {
+        var found = sources.dependencies(pictures)
+        if pictures.contains(where: { unsafe sources.pictures[$0]?.hasGainmap() == true }) {
+            found.headroom = headroom
+        }
+        return found
+    }
+
+    func range(of content: PaintContentStore.Content) -> ContentRange { sources.range(content) }
+
     func image(
-        of production: PaintProduction, as drawing: PaintedImages<SampledImage>.Drawing,
-        resolveImage: (UInt64) -> nucleus.skia.Image?,
-        resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
+        of production: PaintProduction, as drawing: PaintedImages<SampledImage>.Drawing
     ) -> MadeImage<SampledImage> {
-        let key = drawing.key
-        let held = key.held
-        let scale = Float(production.scale)
-        return unsafe image(width: held.width, height: held.height, range: key.range) { canvas in
-            unsafe Self.repaint(
-                canvas, over: drawing.previous, width: held.width, height: held.height
-            ) { canvas, damage in
-                if key.area != nil {
-                    let place: [Float] = [1, 0, -Float(held.x), 0, 1, -Float(held.y), 0, 0, 1]
-                    unsafe canvas.concat(place.span)
-                }
-                if let headroom = key.pictures.headroom { unsafe canvas.setHeadroom(headroom) }
-                unsafe PaintRasterizer.draw(
-                    commands: production.commands(for: key, within: damage),
-                    payload: production.content.payload, onto: canvas, scaleX: scale,
-                    scaleY: scale, edges: production.edges, resolveImage: resolveImage,
-                    resolveEffect: resolveEffect)
-            }
+        let held = drawing.key.held
+        return unsafe image(width: held.width, height: held.height, range: drawing.key.range) {
+            unsafe Self.draw(
+                production, as: drawing.key, over: drawing.previous, from: sources, on: $0)
         }
     }
 
     func image(of shadow: ShadowKey) -> MadeImage<SampledImage> {
-        unsafe image(width: shadow.width, height: shadow.height, range: shadow.range) { canvas in
-            unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
-            unsafe Self.draw(shadow, on: canvas)
+        unsafe image(width: shadow.width, height: shadow.height, range: shadow.range) {
+            unsafe Self.draw(shadow, on: $0)
         }
     }
 
@@ -62,6 +71,32 @@ import SkiaGraphiteBridge
             unsafe draw(surface.getCanvas())
             // The surface is written no more, so its image needs no copy.
             return unsafe SampledImage(surface.imageView())
+        }
+    }
+
+    // MARK: - Drawing
+
+    /// Cover `canvas`, which has the pixels `key` holds of `production`: all
+    /// of them drawn, or `previous` with its damage alone drawn again.
+    static func draw(
+        _ production: PaintProduction, as key: PaintKey,
+        over previous: (image: SampledImage, damage: PlanRect)?, from sources: PaintSources,
+        on canvas: nucleus.skia.Canvas
+    ) {
+        let held = key.held
+        let scale = Float(production.scale)
+        unsafe repaint(canvas, over: previous, width: held.width, height: held.height) {
+            canvas, damage in
+            if key.area != nil {
+                let place: [Float] = [1, 0, -Float(held.x), 0, 1, -Float(held.y), 0, 0, 1]
+                unsafe canvas.concat(place.span)
+            }
+            if let headroom = key.pictures.headroom { unsafe canvas.setHeadroom(headroom) }
+            unsafe PaintRasterizer.draw(
+                commands: production.commands(for: key, within: damage),
+                payload: production.content.payload, onto: canvas, scaleX: scale, scaleY: scale,
+                edges: production.edges, resolveImage: { unsafe sources.pictures[$0] },
+                resolveEffect: sources.effect)
         }
     }
 
@@ -95,8 +130,9 @@ import SkiaGraphiteBridge
         unsafe canvas.restore()
     }
 
-    /// Draw `shadow`'s blurred rounded rect onto its cleared canvas.
+    /// Cover `canvas` with `shadow`'s blurred rounded rect.
     static func draw(_ shadow: ShadowKey, on canvas: nucleus.skia.Canvas) {
+        unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
         let rect = nucleus.skia.RectF(
             x: shadow.shape.x, y: shadow.shape.y, width: shadow.shape.z, height: shadow.shape.w)
         var paint = nucleus.skia.Paint()

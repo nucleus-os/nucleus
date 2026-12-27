@@ -3,7 +3,6 @@ package import FramePlanning
 internal import NucleusGraphics
 internal import RenderModel
 import SkiaGraphiteBridge
-import Tracy
 
 /// Stable render-owner boundary used only during frame pre-resolution.
 ///
@@ -66,9 +65,10 @@ package protocol FrameResourceResolver: AnyObject {
 /// Make and find what a composition samples, on the recorder that will draw
 /// it. No resource callbacks escape into the returned texture snapshot.
 @safe struct FrameTexturePass {
-    let producer: PaintProducer
+    let recorder: nucleus.skia.Recorder
     let paintings: PaintedImages<SampledImage>
 
+    /// `sources` names no pictures: this finds those the composition draws.
     /// Nil when no memory is left for something the composition samples, so
     /// that it cannot be drawn now.
     func resolve(
@@ -76,113 +76,55 @@ package protocol FrameResourceResolver: AnyObject {
         paints: [PaintContentHandle: PaintContentStore.Content],
         target: RenderTarget,
         resolver: any FrameResourceResolver,
-        dependencies: ([UInt64]) -> PaintImageDependencies,
-        paintRange: (PaintContentStore.Content) -> ContentRange,
-        resolvePaintEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
+        sources: PaintSources
     ) -> FrameResources? {
         var resources = FrameResources()
         resources.headroom = target.headroom
         resources.scale = target.fractionalScale
-        // Every decoded image a painting draws, looked up once. One still
-        // decoding is missing, and draws nothing.
-        var decoded: [UInt64: nucleus.skia.Image] = unsafe [:]
+        // Every decoded image a painting draws, looked up once.
+        var sources = sources
         for handle in composition.images {
-            unsafe decoded[handle] = unsafe resolver.paintImage(
+            unsafe sources.pictures[handle] = unsafe resolver.paintImage(
                 for: handle, outputID: target.outputId)
         }
-        func images(_ handles: [UInt64]) -> [UInt64: nucleus.skia.Image] {
-            unsafe handles.reduce(into: [:]) { unsafe $0[$1] = unsafe decoded[$1] }
+        guard
+            let drawn = unsafe paintings.images(
+                for: composition, of: plan, paints: paints, target: target,
+                by: PaintProducer(recorder: recorder, sources: sources))
+        else { return nil }
+        for (content, shown) in drawn {
+            switch content {
+            case .shadow(let layer):
+                unsafe resources.shadows[layer] = unsafe shown.parts.first?.image.image
+            case .texture(let reference):
+                var tiles = unsafe FrameResources.Tiles(width: shown.width, height: shown.height)
+                for part in shown.parts {
+                    if let tile = part.tile {
+                        unsafe tiles.parts.append((tile, part.image.image))
+                    } else {
+                        unsafe resources.textures[reference] = unsafe part.image.image
+                    }
+                }
+                if unsafe !tiles.parts.isEmpty { resources.tiles[reference] = tiles }
+            case .image: preconditionFailure("a decoded image is not drawn")
+            }
         }
         for case .draw(let pieces) in composition.passes {
-            var last: Int?
-            for piece in pieces where piece.inPlace && piece.operation != last {
-                last = piece.operation
+            for piece in pieces where piece.inPlace {
                 guard case .textureQuad(let quad) = plan.ops[piece.operation],
-                    let handle = quad.texture
+                    let paint = quad.texture.map({ PaintContentHandle(raw: $0.raw) }),
+                    resources.paintings[paint] == nil, let content = paints[paint]
                 else { continue }
-                paintings.drawsInPlace(layerID: quad.layerId, outputID: target.outputId)
-                let paint = PaintContentHandle(raw: handle.raw)
-                guard resources.paintings[paint] == nil, let content = paints[paint] else {
-                    continue
-                }
                 resources.paintings[paint] = unsafe FrameResources.Painting(
-                    content: content, images: images(composition.images(inPlace: paint)))
+                    content: content,
+                    images: composition.images(inPlace: paint).reduce(into: [:]) {
+                        unsafe $0[$1] = unsafe sources.pictures[$1]
+                    })
             }
-        }
-        for production in composition.producers {
-            let request: FramePaintRequest
-            switch production {
-            case .paint(let paint): request = paint
-            case .shadow(let material):
-                switch shadow(material, outputID: target.outputId) {
-                case .drawn(let shadow):
-                    unsafe resources.shadows[material.layerId] = unsafe shadow.image
-                case .failed: break
-                case .refused: return nil
-                }
-                continue
-            }
-            let handle = request.reference.handle
-            guard let content = paints[PaintContentHandle(raw: handle.raw)] else { continue }
-
-            let paintImages = unsafe images(request.images)
-            var pictures = dependencies(request.images)
-            if unsafe paintImages.values.contains(where: { unsafe $0.hasGainmap() }) {
-                pictures.headroom = target.headroom
-            }
-            let production = request.production(
-                content: content, scale: target.fractionalScale)
-            let outcome = timed(hit: Trace.paintHit, miss: Trace.paintMiss) { drew in
-                paintings.paint(
-                    production, pictures: pictures, range: paintRange(content),
-                    shown: request.shown, outputID: target.outputId
-                ) { drawing in
-                    drew = true
-                    return unsafe producer.image(
-                        of: production, as: drawing, resolveImage: { unsafe paintImages[$0] },
-                        resolveEffect: resolvePaintEffect)
-                }
-            }
-            guard case .drawn(let parts) = outcome else { return nil }
-            var tiles = unsafe FrameResources.Tiles(
-                width: production.width, height: production.height)
-            for part in parts {
-                if let tile = part.tile {
-                    unsafe tiles.parts.append((tile, part.image.image))
-                } else {
-                    unsafe resources.textures[request.reference] = unsafe part.image.image
-                }
-            }
-            if unsafe !tiles.parts.isEmpty { resources.tiles[request.reference] = tiles }
         }
         unsafe Self.resolveImports(
             composition.imports, resolver: resolver, into: &resources.textures)
         return resources
-    }
-
-    private func shadow(
-        _ material: ShadowMaterial, outputID: UInt64
-    ) -> PaintedImages<SampledImage>.Outcome<SampledImage> {
-        let key = ShadowKey(material)
-        return timed(hit: Trace.shadowHit, miss: Trace.shadowMiss) { drew in
-            paintings.shadow(key, layerID: material.layerId, outputID: outputID) {
-                drew = true
-                return producer.image(of: key)
-            }
-        }
-    }
-
-    /// Run `body` and, while tracing, plot how long it took under `miss` when
-    /// it drew something, and under `hit` otherwise.
-    private func timed<Result>(
-        hit: String, miss: String, _ body: (inout Bool) -> Result
-    ) -> Result {
-        var drew = false
-        guard Trace.enabled else { return body(&drew) }
-        let start = ContinuousClock.now
-        let result = body(&drew)
-        Trace.plot(drew ? miss : hit, elapsedNanoseconds(start, .now))
-        return result
     }
 
     static func resolveImports(
@@ -196,11 +138,4 @@ package protocol FrameResourceResolver: AnyObject {
             }
         }
     }
-}
-
-extension Trace {
-    fileprivate static let paintHit = "swift.producer.paint.hit_ns"
-    fileprivate static let paintMiss = "swift.producer.paint.miss_ns"
-    fileprivate static let shadowHit = "swift.producer.shadow.hit_ns"
-    fileprivate static let shadowMiss = "swift.producer.shadow.miss_ns"
 }

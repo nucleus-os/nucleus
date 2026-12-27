@@ -52,6 +52,33 @@ package struct PaintProduction {
         /// The pixels its texture holds: `area`, and the row or column of each
         /// neighbor that filtering blends in at the seam.
         package let held: RegionRect
+
+        /// Where a painting of `width` by `height` pixels that lies over
+        /// `whole` has the pixels the tile holds, and where to cut them.
+        ///
+        /// Each tile fills whole pixels up to its neighbors', so no seam shows,
+        /// faded or between pixels. The painting's own edges are not cut, which
+        /// keeps their antialiasing.
+        package func placed(
+            over whole: PlanRect, width: Int32, height: Int32
+        ) -> (held: PlanRect, cut: PlanRect) {
+            let sx = whole.w / Float(width)
+            let sy = whole.h / Float(height)
+            let left = area.x == 0 ? whole.x - 1 : whole.x + Float(area.x) * sx
+            let top = area.y == 0 ? whole.y - 1 : whole.y + Float(area.y) * sy
+            let right =
+                area.x + area.width == width
+                ? whole.x + whole.w + 1 : whole.x + Float(area.x + area.width) * sx
+            let bottom =
+                area.y + area.height == height
+                ? whole.y + whole.h + 1 : whole.y + Float(area.y + area.height) * sy
+            return (
+                PlanRect(
+                    x: whole.x + Float(held.x) * sx, y: whole.y + Float(held.y) * sy,
+                    w: Float(held.width) * sx, h: Float(held.height) * sy),
+                PlanRect(x: left, y: top, w: right - left, h: bottom - top)
+            )
+        }
     }
 
     /// The tiles that hold `shown`, a part of the painting as fractions of its

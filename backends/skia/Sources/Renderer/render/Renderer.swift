@@ -202,15 +202,11 @@ struct RenderResult {
         }
     }
 
-    /// Draw a large painting's tiles where `quad` lies. Each fills whole pixels
-    /// up to its neighbors', so no seam shows, faded or between pixels.
+    /// Draw a large painting's tiles where `quad` lies.
     static func draw(
         _ tiles: FrameResources.Tiles, as quad: TextureQuad, onto canvas: nucleus.skia.Canvas
     ) -> Int {
         let placed = quad.placing(width: tiles.width, height: tiles.height)
-        let whole = placed.mapping.destination
-        let sx = whole.w / Float(tiles.width)
-        let sy = whole.h / Float(tiles.height)
         var paint = nucleus.skia.Paint()
         paint.alpha = quad.alpha
         paint.blend = blend(quad.blendMode)
@@ -223,26 +219,11 @@ struct RenderResult {
             unsafe canvas.clipRRect(rectF(mask.rect), radii(mask), true)
         }
         for unsafe (tile, image) in unsafe tiles.parts {
-            // The painting's own edge keeps its antialiasing: only the sides
-            // that meet a neighbor are cut.
-            let area = tile.area
-            let left = area.x == 0 ? whole.x - 1 : whole.x + Float(area.x) * sx
-            let top = area.y == 0 ? whole.y - 1 : whole.y + Float(area.y) * sy
-            let right =
-                area.x + area.width == tiles.width
-                ? whole.x + whole.w + 1 : whole.x + Float(area.x + area.width) * sx
-            let bottom =
-                area.y + area.height == tiles.height
-                ? whole.y + whole.h + 1 : whole.y + Float(area.y + area.height) * sy
+            let (held, cut) = tile.placed(
+                over: placed.mapping.destination, width: tiles.width, height: tiles.height)
             unsafe canvas.save()
-            unsafe canvas.clipRect(
-                rectF(PlanRect(x: left, y: top, w: right - left, h: bottom - top)), false)
-            unsafe canvas.drawImage(
-                image,
-                rectF(
-                    PlanRect(
-                        x: whole.x + Float(tile.held.x) * sx, y: whole.y + Float(tile.held.y) * sy,
-                        w: Float(tile.held.width) * sx, h: Float(tile.held.height) * sy)), paint)
+            unsafe canvas.clipRect(rectF(cut), false)
+            unsafe canvas.drawImage(image, rectF(held), paint)
             unsafe canvas.restore()
         }
         return 1
