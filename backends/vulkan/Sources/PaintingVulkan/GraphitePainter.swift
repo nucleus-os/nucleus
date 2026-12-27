@@ -38,7 +38,7 @@ import VulkanC
     /// The images each submission uses, oldest first. Nothing else is drawn
     /// into them until Graphite learns that the submission completed.
     private var kept: [(serial: UInt64, images: [CompositionImage])] = []
-    /// The last submission it made.
+    /// The last submission that the queue took, or may have taken some of.
     package private(set) var submitted: UInt64 = 0
 
     /// `driver`'s context draws on the graphics queue of `device`. Whoever else
@@ -140,15 +140,16 @@ import VulkanC
         // Graphite makes buffers here, and says no more than that it could not.
         guard let result = driver.submitContent(as: serial, isTimed: isTimed)
         else { throw .outOfMemory }
+        // A context that can go on refused all of it: the queue has nothing, and
+        // no completion will ever say otherwise. After any other failure the
+        // device can have some of it.
+        if !result.isOk(), result.contextUsable { throw .outOfMemory }
         submitted = serial
-        // The device can have some of a submission that failed.
         kept.append((serial, drawn + read))
         guard !result.isOk() else { return }
-        if result.status == .deviceLost {
-            device.markLost()
-            throw .deviceLost
-        }
-        throw result.contextUsable ? .outOfMemory : .painterFailed
+        guard result.status == .deviceLost else { throw .painterFailed }
+        device.markLost()
+        throw .deviceLost
     }
 
     package func discard() {

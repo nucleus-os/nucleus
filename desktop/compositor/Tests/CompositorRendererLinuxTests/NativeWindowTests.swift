@@ -269,13 +269,19 @@ import WindowClientRender
         }
 
         /// Ask for the scene's next frame as it is now.
-        func show() throws -> OutputRenderOutcome {
+        func ask() throws -> OutputRenderOutcome {
             let published = try requireValue(node.scene.publish(), "no room for the scene")
             var outcome: OutputRenderOutcome?
             core.renderReady(backend: buffers, adopted: published) { outcome = $0.outcome }
+            return try requireValue(outcome, "the window has no report")
+        }
+
+        /// The same, and wait until the GPU is done.
+        func show() throws -> OutputRenderOutcome {
+            let outcome = try ask()
             core.waitForGpuIdle()
             core.releaseRetiredGpuResources()
-            return try requireValue(outcome, "the window has no report")
+            return outcome
         }
 
         /// Show frames until the last has nothing new, and its picture is in.
@@ -525,6 +531,24 @@ import WindowClientRender
         #expect(Self.pixel(after, 50, 12) == [51, 51, 204, 255])
         // The white square moved while no frame could show it.
         #expect(Self.pixel(after, 22, 30) == [255, 255, 255, 255])
+        try window.expectNoValidationErrors()
+    }
+
+    /// The queue has nothing of the paintings that Graphite refuses. A window
+    /// that then stays idle does not take them for work the GPU never finishes.
+    @Test func gpuDRM_nothingWaitsForPaintingsTheQueueNeverTook() throws {
+        let window = try Window(isNative: true)
+        defer { window.close() }
+        try window.settle()
+        #expect(window.core.stallCheckDelay == nil)
+
+        try window.repaint(1)
+        unsafe window.core.gpu.graphiteContext.failInsertion(.invalidRecording, 0)
+        #expect(try window.ask() != .submitted)
+        _ = window.core.pollCompletedSubmissionSerial()
+        #expect(window.core.stallCheckDelay == nil)
+
+        try window.settle()
         try window.expectNoValidationErrors()
     }
 
