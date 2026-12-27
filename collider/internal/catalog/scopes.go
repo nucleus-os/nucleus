@@ -82,6 +82,8 @@ var scopes = map[string]task.Scope{
 	"d3d12-shaders.generated-check":          everyTarget,
 	"gpu-view-shaders.generate":              everyTarget,
 	"gpu-view-shaders.generated-check":       everyTarget,
+	"composition-shaders.generate":           forLinux,
+	"composition-shaders.generated-check":    forLinux,
 	"gpu-view-d3d12-shaders.generate":        everyTarget,
 	"gpu-view-d3d12-shaders.generated-check": everyTarget,
 	// The packages every target's frameworks compile.

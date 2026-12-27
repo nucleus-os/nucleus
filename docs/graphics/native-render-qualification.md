@@ -444,7 +444,7 @@ writing back. Inspect the blurred edge at (511, 100). Compare full
 copy 10 with cold 11 for a sigma-one blur followed by zero blur.
 The second effect needs an independent source for saturation. Expect
 two image copies per full reference, zero in 4–9 and one in 11.
-Use `--baseline` only for the painting and repair readbacks below.
+Use `--baseline` for the encoder, painting and repair readbacks below.
 
 With `--passes`, require one capture label enclosing each rendering
 pass. Check its context, recording, pass index and render extent and
@@ -477,6 +477,64 @@ ARGB capture with blue at (2, 2) and opaque green at (30, 30) in the
 XRGB composition. The second capture starts after the client buffer
 import. Replay checks composition of that content and leaves
 cross-process synchronization and scanout to the live checks.
+
+#### Composition encoders
+
+The [encoder comparison](../../desktop/compositor/Tests/CompositorRendererLinuxTests/CompositionEncoderTests.swift)
+uses the same prepared composition, input images, target allocation
+and graphics queue on both paths. It alternates the first writer,
+initializes the target before each borrow and checks every channel
+against Graphite with a tolerance of one level. Bytes outside repair
+must match the initial readback exactly. Require zero validation errors.
+The [Slang program](../../desktop/compositor/Shaders/comparison.slang)
+belongs to the fixture. Regenerate its embedded SPIR-V with
+`collider generate composition-shaders`.
+
+Use the RenderDoc environment above. For Nsight use the
+[capture setup](#nsight-graphics-captures) and one case per invocation.
+
+```sh
+collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuHeadless_nativeComposition
+python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings
+collider test gpu-headless.linux-x86_64 --filter gpuHeadless_nativeComposition --nsight encoder-bar-vulkan
+collider test gpu-headless.linux-x86_64 --filter gpuHeadless_nativeComposition --nsight encoder-bar-graphite
+```
+
+On the RTX 4090, RenderDoc 1.47 replayed all sixteen captures of
+the 96×64 target. All eight pairs matched byte for byte. Counts
+exclude source setup, target reset and the readback command buffer.
+
+| Work | Graphite draws | Native path draws | Passes on each path | Queue submissions, Graphite / native |
+| --- | ---: | ---: | ---: | ---: |
+| Premultiplied blend | 1 | 1 | 1 | 1 / 1 |
+| Overlap with repeated source | 3 | 1 | 1 | 1 / 1 |
+| Second client texture | 4 | 2 | 1 | 1 / 1 |
+| Source replacement over the second client | 5 | 3 | 1 | 1 / 1 |
+| Sampled shadow | 5 | 3 | 1 | 1 / 1 |
+| Two repair rectangles | 6 | 3 | 1 | 1 / 1 |
+| FP16 scene and 3400 K output conversion | 6 | 4 | 2 | 1 / 2 |
+| Bar blur and output conversion | 11 | 9 | 6 | 1 / 2 |
+
+The native encoder batches consecutive integral quads by texture and
+blend. Each instance keeps the original source mapping. Only a replacement
+covering the entire render area can initialize it with a load clear.
+Both encoders preserved all 3,200 pixels outside the two repair rectangles.
+The shadow case samples an existing image. It excludes shadow generation.
+
+The last two cases continue in Graphite on the same FP16 image after
+a Vulkan barrier. Nsight Graphics 2026.4.1 independently showed the
+native bar's three draws in one submission and the remaining six in
+the next, with no intervening host fence wait. Graphite submitted all
+eleven together. Each path then submitted a separate readback. Both
+used three intermediate images totaling 114,688 bytes and uploaded
+4,097 table pixels.
+
+The fixture creates both native pipelines per format before capture.
+The Graphite bar ran first and issued four graphics pipeline creation
+calls. The hybrid bar reused the warmed context and issued none.
+Use independent contexts for a cold comparison. Cold pipeline cost and
+physical presentation performance remain open. Keep the comparison
+out of the desktop until the [encoder decision](rendering-pipeline-plan.md#retained-composition).
 
 #### Paired painting and repair
 

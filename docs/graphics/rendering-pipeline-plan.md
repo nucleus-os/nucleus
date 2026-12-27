@@ -2,8 +2,10 @@
 
 Status: active. Phases 1 through 6, 8 and 10 established the baseline.
 Phases 7, 9 and 13 recorded the initial decisions. The
-[retained composition work](#retained-composition) is at step 4. It
-integrates presentation evidence with the draw plan and revisits the execution
+[retained composition work](#retained-composition) has reached the step 5
+encoder comparison. Step 4 still needs allocation pressure and physical
+reuse checks. The work connects presentation evidence to the draw
+plan and revisits the execution
 decisions of Phases 3, 4, 6, 7 and 10 before Phase 14.
 Phase 12's scheduling gate passed.
 Phase 12 enforces NVIDIA display admission. Complete the
@@ -1262,12 +1264,18 @@ each run. Compare distributions across runs, never individual frame IDs.
    identified twelve composition passes and six display passes. The
    eighteen scratch passes stayed unclassified. Replaying the retained
    stack confirmed the extra write only on rebuild and equal pixels on
-   reuse. Check execution in Nsight when comparing encoders.
-   Compare native Vulkan composition with Graphite
-   on the same prepared work and allocations. Include a simple blend,
-   overlapping windows, shadows, bar blur and color conversion. Count
-   extra submissions, synchronization and cold pipelines. Keep complex
-   painting with Graphite. Adopt a replacement only for a repeatable
+   reuse. The [paired encoder fixture](native-render-qualification.md#composition-encoders)
+   records the same prepared draws into shared Vulkan allocations. Batching
+   reduced draw calls for overlap and repair. Continuing a native pass in
+   Graphite for blur or output conversion added a queue submission. The
+   handoff needs no host wait. Keep this encoder in tests.
+
+   Resolve submission ownership before putting a second encoder on the
+   display. Keep complex painting with Graphite. Compare a complete native
+   output path against the single Graphite submission, including the
+   cost of sharing producer images, synchronization, cold pipelines and
+   scratch. Keep plan, acquisitions, output history, color and retirement
+   equivalent. Adopt a replacement only for a repeatable
    end-to-end gain with equivalent pixels and lifetimes. Remove the
    losing implementation from production.
 6. **Qualify execution deadlines.** Separate queue delay, GPU execution

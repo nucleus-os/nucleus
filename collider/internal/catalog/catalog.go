@@ -71,6 +71,7 @@ var Generators = []generated.Generator{
 	{Name: "windows", Producer: "windows.generate", Roots: windowsapi.Outputs()},
 	{Name: "d3d12-shaders", Producer: "d3d12-shaders.generate", Role: role.Linux, Roots: []string{dxil.Scenes.Output}},
 	{Name: "gpu-view-shaders", Producer: "gpu-view-shaders.generate", Role: role.Linux, Roots: []string{spirv.GPUView.Output}},
+	{Name: "composition-shaders", Producer: "composition-shaders.generate", Role: role.Linux, Roots: []string{spirv.Composition.Output}},
 	{Name: "gpu-view-d3d12-shaders", Producer: "gpu-view-d3d12-shaders.generate", Role: role.Linux, Roots: []string{dxil.GPUView.Output}},
 }
 
@@ -338,25 +339,22 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
 		vulkan.Generate("vulkan.generate"),
-		Generators[0].Check(),
 		wayland.Baseline("wayland.libwayland-baseline"),
 		wayland.SurfaceRelease("wayland.libwayland-1.25"),
 		wayland.Current("wayland.libwayland-current"),
 		wayland.Syntax(),
 		wayland.Generate("wayland.generate"),
-		Generators[1].Check(),
 		wayland.GeneratorTests("test.wayland-generator.linux-x86_64"),
 		winfixture.Task(),
 		cxxinterop.Generate("swift-cxx-interop.generate"),
-		Generators[2].Check(),
 		windowsapi.Generate("windows.generate"),
-		Generators[3].Check(),
 		dxil.Generate("d3d12-shaders.generate", dxil.Scenes),
-		Generators[4].Check(),
 		spirv.Generate("gpu-view-shaders.generate", spirv.GPUView),
-		Generators[5].Check(),
+		spirv.Generate("composition-shaders.generate", spirv.Composition),
 		dxil.Generate("gpu-view-d3d12-shaders.generate", dxil.GPUView),
-		Generators[6].Check(),
+	}
+	for _, generator := range Generators {
+		tasks = append(tasks, generator.Check())
 	}
 	lanes := Lanes(graph, test, linuxPrebuilt.Name, macOSPrebuilt.Name)
 	// The builds the lanes run, then the default development runtime, so a

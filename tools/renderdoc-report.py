@@ -1,4 +1,4 @@
-"""Replay Nucleus repair, painting and backdrop fixtures with RenderDoc's Python API."""
+"""Replay Nucleus encoder, repair, painting and backdrop fixtures with RenderDoc's Python API."""
 
 import json
 import os
@@ -17,7 +17,7 @@ def run():
     parser.add_argument("--passes", action="store_true", help="verify Vulkan labels and show targets, areas and scissors")
     parser.add_argument("--bindings", action="store_true", help="trace fragment textures and reject color target feedback")
     parser.add_argument("--history", action="store_true", help="probe target writes inside and between repair rectangles")
-    parser.add_argument("--baseline", type=Path, help="match painting and repair readbacks to this run")
+    parser.add_argument("--baseline", type=Path, help="match encoder, painting and repair readbacks to this run")
     args = parser.parse_args()
     for key in ("RENDERDOC", "NUCLEUS_TEST_DRM_RENDER_NODE"):
         if not os.environ.get(key):
@@ -61,12 +61,20 @@ def pixels(boxes):
     return sum(w * h for x, y, w, h in boxes)
 
 
-def describe_passes(work, events, structured):
+def describe_passes(work, events, structured, native=None):
     """Verify the encoder's labels against the render passes they enclose."""
     labels = {}
     seen = set()
     bindings = {}
     roles = {}
+    if native:
+        # Native recordings have a fixture identity and one destination.
+        # Never manufacture a Graphite recording number for them.
+        marker, = (a for a in events if a.GetName(structured) == "Nucleus native " + native)
+        first, = (a for a in actions(marker.children)
+                  if a.GetName(structured).startswith("vkCmdBeginRenderPass("))
+        chunk = first.events[-1].chunkIndex
+        labels[chunk] = (native, None, first.outputs[0])
     for marker in events:
         name = marker.GetName(structured)
         if not name.startswith("Nucleus context="):
@@ -112,7 +120,7 @@ def describe_passes(work, events, structured):
                 raise ValueError(f"unlabeled render pass at chunk {chunk}")
             name, extent, target = labels[chunk]
             region = c.FindChild("RenderPassBegin").FindChild("renderArea")
-            if size(region.FindChild("extent")) != extent:
+            if extent is not None and size(region.FindChild("extent")) != extent:
                 raise ValueError(f"render area differs from {name}")
             area = rect(region)
             print(f"  {name} -> {target}")
@@ -125,7 +133,12 @@ def describe_passes(work, events, structured):
             instances.append(c.FindChild("instanceCount").AsInt())
         elif c.name == "vkCmdEndRenderPass":
             print(f"  {area}  draws {len(instances)}  instances {instances}  scissors {' '.join(scissors)}")
-    return {role: target for (_, _, role), target in roles.items()}
+    destinations = {role: target for (_, _, role), target in roles.items()}
+    if native:
+        role = "composition" if native.startswith(("encoder-bar-", "encoder-convert-")) else "target"
+        if destinations.setdefault(role, first.outputs[0]) != first.outputs[0]:
+            raise ValueError(f"{native}: Graphite changed the native {role} image")
+    return destinations
 
 
 def contains(boxes, x, y):
@@ -385,7 +398,12 @@ def analyze(controller, name, stacks):
           f" {barriers:8} {copies:7} {uploads:7} {sum(w * h for w, h in areas):9}"
           f" {len(intermediate):6} {sum(textures[t].byteSize for t in intermediate):10}")
     if "NUCLEUS_REPLAY_PASSES" in os.environ:
-        destinations = describe_passes(work, events, structured)
+        native = name.name if name.name.endswith("-vulkan") else None
+        destinations = describe_passes(work, events, structured, native)
+        if name.name.startswith("encoder-"):
+            submits = sum(c.name in ("vkQueueSubmit", "vkQueueSubmit2") for c in work)
+            pipelines = sum(c.name == "vkCmdBindPipeline" for c in work)
+            print(f"  queue submits {submits}  pipeline binds {pipelines}")
         if destinations.get("target") != output_ids[0]:
             raise ValueError(f"{name}: target label disagrees with display readback")
         if name.name.startswith("repair-pointer-"):
@@ -394,10 +412,14 @@ def analyze(controller, name, stacks):
             visible = sampled_images(controller, events, output_ids[0], stop)
             if blend not in visible or scene not in sampled_images(controller, events, blend, stop):
                 raise ValueError(f"{name}: expected composition -> pointer blend -> display")
-        if name.name.startswith(("repair-depart-", "repair-stack-")):
+        if name.name.startswith(("repair-depart-", "repair-stack-", "encoder-convert-", "encoder-bar-")):
             source = sampled_target(controller, events, targets, output_ids[0], reads[0].eventId)
             if destinations.get("composition") != source:
                 raise ValueError(f"{name}: composition label disagrees with output input")
+            if name.name.startswith("encoder-bar-"):
+                scratch = targets.difference([source, output_ids[0]])
+                if not sampled_images(controller, events, source, stop).intersection(scratch):
+                    raise ValueError(f"{name}: bar did not sample a separate filtered image")
         if name.name.startswith("repair-stack-"):
             if name.name.endswith("-partial"):
                 prefix, stacks[name.name] = stack_pixels(
@@ -452,12 +474,12 @@ def replay(name, stacks=None):
 def report(directory):
     def recordings(root):
         return {f.name for f in root.glob("*_capture.rdc")
-                if f.name.startswith(("paint-", "repair-"))}
+                if f.name.startswith(("paint-", "repair-", "encoder-"))}
 
     files = recordings(directory)
     if "NUCLEUS_REPLAY_BASELINE" in os.environ:
         if not files:
-            raise ValueError("--baseline needs painting or repair readbacks")
+            raise ValueError("--baseline needs encoder, painting or repair readbacks")
         baseline = Path(os.environ["NUCLEUS_REPLAY_BASELINE"])
         if files != recordings(baseline):
             raise ValueError(f"{directory} and {baseline} cover different fixtures")
@@ -474,12 +496,14 @@ def report(directory):
         if not pairs:
             return
     if not pairs:
-        raise ValueError("no painting, repair or backdrop pairs in " + str(directory))
+        raise ValueError("no painting, repair, encoder or backdrop pairs in " + str(directory))
     print("fixture                           repair written  pass  draw barriers copy_px  upload   area_px  temps temp_bytes")
     stacks = {}
     for pair in sorted(pairs):
         paint = pair.startswith("paint-")
         variants = ("direct", "textured") if paint else ("partial", "whole")
+        if pair.startswith("encoder-"):
+            variants = ("graphite", "vulkan")
         left, right = [replay(directory / (pair + "-" + variant), stacks) for variant in variants]
         for channel, a, b in zip(("shown", "copy"), left, right):
             if len(a) != len(b):
