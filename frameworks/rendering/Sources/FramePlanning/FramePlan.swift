@@ -281,13 +281,17 @@ package enum PlanOp: Sendable {
 /// A fully resolved backdrop execution spec. Mirrors `ExecSpec`.
 package struct ExecSpec: Sendable {
     package var clearBlurSigma: Float?
-    /// Keep the input halo even when an opaque sibling covers it later.
-    package var sampleRegion: PlanRect {
-        guard let sigma = clearBlurSigma else { return region }
+    /// The whole pixels the filter reads, wherever they lie; nil when it draws
+    /// nothing. A clear blur reads a halo around its region, also where an
+    /// opaque sibling covers it later. A material reads its region alone.
+    package var reads: RegionRect? {
+        guard enabled, region.w > 0, region.h > 0 else { return nil }
+        guard let sigma = clearBlurSigma else { return region.outwardRect }
         let padding = (3 * sigma).rounded(.up)
         return PlanRect(
             x: region.x - padding, y: region.y - padding,
-            w: region.w + 2 * padding, h: region.h + 2 * padding)
+            w: region.w + 2 * padding, h: region.h + 2 * padding
+        ).outwardRect
     }
     package var layerId: UInt64
     package var zBand: Int32 = 0
@@ -430,8 +434,9 @@ package struct FramePaintRequest: Sendable {
 extension TextureQuad {
     /// The size of the painting where it lies on whole pixels.
     var paintExtent: PixelSize? {
-        let whole = unclippedPaintDestination ?? dst
-        guard src.w <= 0, src.h <= 0, let pixels = whole.wholePixels else { return nil }
+        guard src.w <= 0, src.h <= 0, let pixels = mapping.destination.wholePixels else {
+            return nil
+        }
         return PixelSize(width: UInt32(pixels.width), height: UInt32(pixels.height))
     }
 
@@ -439,7 +444,7 @@ extension TextureQuad {
     /// of the painting's size. Nil for all of it, which a quad that names its
     /// own source always takes.
     func shownPainting(on output: RegionRect) -> PlanRect? {
-        let whole = unclippedPaintDestination ?? dst
+        let whole = mapping.destination
         guard src.w <= 0, src.h <= 0, whole.w > 0, whole.h > 0 else { return nil }
         let left = max(dst.x, Float(output.x))
         let top = max(dst.y, Float(output.y))
@@ -453,16 +458,36 @@ extension TextureQuad {
 }
 
 /// What a backdrop reads: every operation drawn before it and none after, in
-/// the region its filter samples.
+/// the pixels its filter samples. Damage, visibility, composition and the
+/// storage a copy takes all follow from this one record.
 package struct BackdropDependency: Equatable, Sendable {
     /// The backdrop's own place in the operation stream.
     package let operation: Int
-    package let sampleRegion: PlanRect
+    package let reads: RegionRect
     /// The filter writes here, even when it samples a wider halo.
-    package let outputRegion: PlanRect
+    package let writes: RegionRect
+
+    package init(operation: Int, reads: RegionRect, writes: RegionRect) {
+        self.operation = operation
+        self.reads = reads
+        self.writes = writes
+    }
+
+    /// Nil for a backdrop that draws nothing.
+    init?(_ spec: ExecSpec, at operation: Int) {
+        guard let reads = spec.reads, let writes = spec.region.outwardRect else { return nil }
+        self.init(operation: operation, reads: reads, writes: writes)
+    }
 
     /// The operations whose result it samples.
     package var prefix: Range<Int> { 0..<operation }
+
+    /// The part inside `output`; nil when it shows nothing there.
+    package func inside(_ output: RegionRect) -> BackdropDependency? {
+        guard let writes = writes.intersection(output), let reads = reads.intersection(output)
+        else { return nil }
+        return BackdropDependency(operation: operation, reads: reads, writes: writes)
+    }
 }
 
 /// Ordered, deduplicated resource dependencies for the final operation stream.
@@ -475,7 +500,7 @@ package struct FrameResourceSummary: Sendable {
     package private(set) var textureReferences: [PlanTextureReference] = []
     package private(set) var paintRequests: [FramePaintRequest] = []
     package private(set) var shadowMaterials: [ShadowMaterial] = []
-    /// The backdrops in drawing order, each with the operations it samples.
+    /// The backdrops that draw, in drawing order, each with what it samples.
     package private(set) var backdrops: [BackdropDependency] = []
 
     private var clientSurfaceSet: Set<UInt64> = []
@@ -533,9 +558,9 @@ package struct FrameResourceSummary: Sendable {
                 shadowMaterials.append(material)
             }
         case .backdrop(let spec):
-            backdrops.append(
-                BackdropDependency(
-                    operation: index, sampleRegion: spec.sampleRegion, outputRegion: spec.region))
+            if let dependency = BackdropDependency(spec, at: index) {
+                backdrops.append(dependency)
+            }
         case .fillQuad, .visualStyle:
             break
         }
@@ -723,13 +748,11 @@ package struct FramePlan: Sendable {
                         path: .sampled)
                     clientDraws.append(ClientDraw(operation: kept.count, view: view))
                 }
-                if case .backdrop(let effect) = op, effect.enabled {
+                if case .backdrop(let effect) = op, let taps = effect.reads {
                     // A live prefix is sampled before later opaque draws.
                     // Preserve all potential taps until an earlier opaque
                     // draw proves they cannot reach this filter.
-                    if let taps = effect.sampleRegion.outwardRect {
-                        backdropInputs.formUnion(Region(taps))
-                    }
+                    backdropInputs.formUnion(taps)
                 }
             }
             kept.append(op)
@@ -862,6 +885,11 @@ extension PlanRect {
         let whole = edges.rounded(.toNearestOrAwayFromZero)
         guard (whole - edges).max() < 0.01, (edges - whole).max() < 0.01 else { return nil }
         return RegionRect(x0: whole.x, y0: whole.y, x1: whole.z, y1: whole.w)
+    }
+
+    /// The pixels the rectangle covers without even float error.
+    package var exactPixels: RegionRect? {
+        wholePixels.flatMap { PlanRect($0) == self ? $0 : nil }
     }
 }
 

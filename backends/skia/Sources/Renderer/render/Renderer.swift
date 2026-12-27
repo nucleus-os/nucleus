@@ -79,16 +79,6 @@ struct RenderResult {
         var backdropDraws = 0
         for op in ops {
             if case .backdrop(let spec) = op {
-                if let sigma = spec.clearBlurSigma {
-                    if spec.enabled && spec.alpha > 0 {
-                        unsafe canvas.save()
-                        unsafe Backdrop.clip(to: spec.shape, on: canvas)
-                        unsafe canvas.blurBackdrop(sigma, spec.alpha)
-                        unsafe canvas.restore()
-                        backdropDraws += 1
-                    }
-                    continue
-                }
                 backdropDraws += unsafe Backdrop.draw(spec, on: surface, onto: canvas)
             } else {
                 drawn += unsafe composite(
@@ -105,11 +95,7 @@ struct RenderResult {
     ) -> T {
         unsafe canvas.save()
         defer { unsafe canvas.restore() }
-        unsafe canvas.clipRect(
-            rectF(
-                PlanRect(
-                    x: Float(rect.x), y: Float(rect.y), w: Float(rect.width),
-                    h: Float(rect.height))), false)
+        unsafe canvas.clipRect(rectF(PlanRect(rect)), false)
         return body()
     }
 
@@ -127,21 +113,33 @@ struct RenderResult {
         var drawn = 0
         var backdropDraws = 0
         unsafe canvas.setHeadroom(resources.headroom)
-        func compose(_ item: FrameComposition.Draw) -> Int {
-            let index = item.operation
-            if item.inPlace, case .textureQuad(let quad) = plan.ops[index] {
+        /// Draw all of the operation `piece` is part of.
+        func compose(_ piece: FrameComposition.Piece) -> Int {
+            let op = plan.ops[piece.operation]
+            if piece.inPlace, case .textureQuad(let quad) = op {
                 return unsafe paint(quad, onto: canvas, resources: resources)
             }
-            if case .textureQuad(let quad) = plan.ops[index], quad.role == .paint,
+            if case .textureQuad(let quad) = op, quad.role == .paint,
                 let handle = quad.texture,
                 let tiles = resources.tiles[PlanTextureReference(role: .paint, handle: handle)]
             {
                 return unsafe draw(tiles, as: quad, onto: canvas)
             }
             return unsafe composite(
-                op: plan.ops[index], onto: canvas,
+                op: op, onto: canvas,
                 resolveTexture: { unsafe resources.textures[$0] },
                 resolveShadow: { unsafe resources.shadows[$0] })
+        }
+        func compose(_ texel: PlanRect, of piece: FrameComposition.Piece) -> Int {
+            guard case .shadowQuad(let quad) = plan.ops[piece.operation],
+                let image = unsafe image(
+                    of: quad, resolveTexture: { unsafe resources.textures[$0] },
+                    resolveShadow: { unsafe resources.shadows[$0] })
+            else { return 0 }
+            var paint = nucleus.skia.Paint()
+            paint.alpha = quad.alpha
+            unsafe canvas.drawImageRect(image, rectF(texel), rectF(PlanRect(piece.area)), paint)
+            return 1
         }
         for pass in composition.passes {
             switch pass {
@@ -157,40 +155,31 @@ struct RenderResult {
                     }
                 }
             case .clear(let region):
-                if composition.repair == nil {
+                if region.rectangles == [composition.output] {
                     unsafe canvas.clear(background)
                 } else {
                     for rect in region.rectangles {
                         unsafe clipped(canvas, to: rect) { unsafe canvas.clear(background) }
                     }
                 }
-            case .backdrop(let index, _):
+            case .backdrop(let filter):
+                guard case .backdrop(let spec) = plan.ops[filter.operation] else { continue }
                 backdropDraws +=
-                    unsafe composite(
-                        ops: [plan.ops[index]], onto: surface, resolveTexture: { _ in nil },
-                        resolveShadow: { _ in nil }
-                    ).backdropDraws
-            case .draw(let operations):
-                for item in operations {
-                    let op = plan.ops[item.operation]
-                    guard let repair = item.clip ?? composition.repair,
-                        let footprint = op.footprint
-                    else {
-                        drawn += compose(item)
-                        continue
-                    }
-                    var count = 0
-                    for rect in repair.rectangles {
-                        guard let part = rect.intersection(footprint) else { continue }
-                        // Clipping an operation that ends inside changes
-                        // nothing, and costs a state change.
-                        if part == footprint {
-                            count = compose(item)
+                    unsafe Backdrop.draw(spec, reading: filter.reads, on: surface, onto: canvas)
+            case .draw(let pieces):
+                var operation: Int?
+                for piece in pieces {
+                    let count =
+                        if let texel = piece.texel {
+                            compose(texel, of: piece)
+                        } else if composition.cuts(piece, in: plan) {
+                            unsafe clipped(canvas, to: piece.area) { compose(piece) }
                         } else {
-                            unsafe clipped(canvas, to: rect) { count = compose(item) }
+                            compose(piece)
                         }
-                    }
-                    drawn += count
+                    // An operation counts once, however many pieces it takes.
+                    if piece.operation != operation { drawn += count }
+                    operation = piece.operation
                 }
             }
         }
@@ -213,7 +202,7 @@ struct RenderResult {
     static func draw(
         _ tiles: FrameResources.Tiles, as quad: TextureQuad, onto canvas: nucleus.skia.Canvas
     ) -> Int {
-        let shown = quad.unclippedPaintDestination ?? quad.dst
+        let shown = quad.mapping.destination
         let whole = held(by: shown, width: tiles.width, height: tiles.height)
         let sx = whole.w / Float(tiles.width)
         let sy = whole.h / Float(tiles.height)
@@ -264,7 +253,7 @@ struct RenderResult {
         else { return 0 }
         let content = painting.content
         let placement = PaintPlacement(
-            of: content, over: quad.unclippedPaintDestination ?? quad.dst, scale: resources.scale)
+            of: content, over: quad.mapping.destination, scale: resources.scale)
         unsafe canvas.save()
         defer { unsafe canvas.restore() }
         if quad.unclippedPaintDestination != nil || content.direct?.staysInside != true {
@@ -385,14 +374,15 @@ struct RenderResult {
             // An application that only draws at whole scales is shrunk on a
             // display between two of them, and any window is in an animation.
             paint.averagesWhenShrunk = quad.role == .content
-            let shown = quad.unclippedPaintDestination ?? quad.dst
+            let mapping = quad.mapping
+            let shown = mapping.destination
             var destination = shown
-            if quad.role == .paint, quad.src.w <= 0, quad.src.h <= 0 {
+            if quad.role == .paint, mapping.source.w <= 0, mapping.source.h <= 0 {
                 destination = unsafe held(
                     by: shown, width: image.width(), height: image.height())
             }
             let cut = quad.unclippedPaintDestination != nil || destination != shown
-            let clipped = cut || quad.maskRRect != nil || quad.transform != .none
+            let clipped = cut || quad.maskRRect != nil || mapping.transform != .none
             if clipped { unsafe canvas.save() }
             if cut {
                 unsafe canvas.clipRect(rectF(quad.dst), false)
@@ -400,52 +390,43 @@ struct RenderResult {
             if let mask = quad.maskRRect {
                 unsafe canvas.clipRRect(rectF(mask.rect), radii(mask), true)
             }
-            if quad.transform == .none {
-                unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(destination), paint)
+            if mapping.transform == .none {
+                unsafe canvas.drawImageRect(
+                    image, rectF(mapping.source), rectF(destination), paint)
             } else {
-                let (stored, upright) = upright(quad.transform, onto: destination)
+                let (stored, upright) = upright(mapping.transform, onto: destination)
                 unsafe canvas.concat(upright.span)
-                unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(stored), paint)
+                unsafe canvas.drawImageRect(image, rectF(mapping.source), rectF(stored), paint)
             }
             if clipped { unsafe canvas.restore() }
             return 1
 
         case .shadowQuad(let quad):
-            let image: nucleus.skia.Image?
-            if let texture = quad.texture {
-                unsafe image = resolveTexture(
-                    PlanTextureReference(
-                        role: .shadow, handle: texture))
-            } else if let material = quad.material {
-                unsafe image = resolveShadow(material.layerId)
-            } else {
-                unsafe image = nil
-            }
-            guard let image = unsafe image else { return 0 }
+            guard
+                let image = unsafe image(
+                    of: quad, resolveTexture: resolveTexture, resolveShadow: resolveShadow)
+            else { return 0 }
             var paint = nucleus.skia.Paint()
             paint.alpha = quad.alpha
-            guard let flat = quad.flatMiddle, let whole = quad.dst.outwardRect else {
-                unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(quad.dst), paint)
-                return 1
-            }
-            // A window's shadow is one color but for a band along its edges.
-            // Read the band alone, each pixel as the whole image shows it,
-            // and stretch one texel over the rest: under a large window that
-            // spares reading an image its size.
-            for band in Region(whole).subtracting(Region(flat.pixels)).rectangles {
-                unsafe clipped(canvas, to: band) {
-                    unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(quad.dst), paint)
-                }
-            }
-            let middle = PlanRect(
-                x: Float(flat.pixels.x), y: Float(flat.pixels.y),
-                w: Float(flat.pixels.width), h: Float(flat.pixels.height))
-            unsafe canvas.drawImageRect(image, rectF(flat.texel), rectF(middle), paint)
+            let mapping = quad.mapping
+            unsafe canvas.drawImageRect(
+                image, rectF(mapping.source), rectF(mapping.destination), paint)
             return 1
 
         case .backdrop:
             return 0
         }
+    }
+
+    private static func image(
+        of shadow: ShadowQuad,
+        resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?,
+        resolveShadow: (UInt64) -> nucleus.skia.Image?
+    ) -> nucleus.skia.Image? {
+        if let texture = shadow.texture {
+            return unsafe resolveTexture(PlanTextureReference(role: .shadow, handle: texture))
+        }
+        return unsafe shadow.material.flatMap { unsafe resolveShadow($0.layerId) }
     }
 
     /// Render `plan` into a fresh offscreen target (the standalone tail the

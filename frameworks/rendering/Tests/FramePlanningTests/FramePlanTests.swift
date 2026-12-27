@@ -47,9 +47,16 @@ import Testing
             region: region, shape: .rect((30, 40, 60, 80)), mask: .none)
         plan.appendBackdropExecSpec(spec)
         #expect(
-            plan.resourceSummary.backdrops.map(\.sampleRegion) == [
-                PlanRect(x: 18, y: 28, w: 84, h: 104)
+            plan.resourceSummary.backdrops == [
+                BackdropDependency(
+                    operation: 0, reads: RegionRect(x: 18, y: 28, width: 84, height: 104),
+                    writes: RegionRect(x: 30, y: 40, width: 60, height: 80))
             ])
+        // One that is off reads nothing.
+        var off = spec
+        off.enabled = false
+        plan.appendBackdropExecSpec(off)
+        #expect(plan.resourceSummary.backdrops.count == 1)
     }
 
     @Test func backdropCommandsPreserveInsertionOrder() {

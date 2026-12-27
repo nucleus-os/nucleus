@@ -89,10 +89,10 @@ package struct FrameDamage: Sendable {
             let current = repair
             let count = remaining.count
             remaining.removeAll { backdrop in
-                guard let input = backdrop.sampleRegion.outwardRect?.intersection(bounds),
+                guard let input = backdrop.reads.intersection(bounds),
                     current.rectangles.contains(where: { $0.intersection(input) != nil })
                 else { return false }
-                let output = backdrop.outputRegion.outwardRect?.intersection(bounds) ?? input
+                let output = backdrop.writes.intersection(bounds) ?? input
                 if filtered == nil && output != input { filtered = repair }
                 filtered?.formUnion(output)
                 repair.formUnion(input)

@@ -1198,9 +1198,18 @@ through its interior while the curved edges still need that content.
 An XRGB shared-memory image provides opaque pixels by its import format.
 Recheck every attachment and require full effective opacity.
 
-Draws keep their original texture mapping. A tighter clip can split one
-draw into up to four disjoint pieces. Beyond that, draw through within
-the original repair. Initialize the repair with a clear unless its first
+The planner lists what every draw shows as disjoint pieces of whole
+pixels inside the output and the repair. Encoders, coverage accounting
+and validation read that list and never intersect a clip themselves.
+An opaque area above splits a draw into up to four pieces. Beyond that,
+draw through within the original repair. A large shadow's band and its
+flat middle are separate pieces, and the middle carries its one texel.
+Each piece keeps its operation's whole
+[source mapping](../../frameworks/rendering/Sources/FramePlanning/SourceMapping.swift).
+A backdrop's pixel reads and writes come from one
+[dependency record](../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift),
+which culling, damage, direct scanout, composition and the filter's copy
+share. Initialize the repair with a clear unless its first
 draw is a solid fill or style background that covers the entire repair
 unconditionally. Keep the clear for external images even with opaque
 coverage, since a texture lookup can fail.

@@ -81,21 +81,33 @@ enum Backdrop {
         }
     }
 
-    /// Strict image sampling confines the input to the region. Round out only
-    /// the storage bounds, keeping fractional sampling and clipping in phase.
+    /// Draw `spec` on a surface that no composition planned, reading what of it
+    /// lies inside.
     static func draw(
         _ spec: ExecSpec, on surface: nucleus.skia.Surface, onto canvas: nucleus.skia.Canvas
     ) -> Int {
-        let r = spec.region
-        guard spec.enabled, r.w > 0, r.h > 0,
-            let left = Int32(exactly: max(0, r.x.rounded(.down))),
-            let top = Int32(exactly: max(0, r.y.rounded(.down))),
-            let right = Int32(
-                exactly: min(Float(unsafe surface.width()), (r.x + r.w).rounded(.up))),
-            let bottom = Int32(
-                exactly: min(Float(unsafe surface.height()), (r.y + r.h).rounded(.up))),
-            right > left, bottom > top
-        else { return 0 }
+        let whole = RegionRect(
+            x: 0, y: 0, width: unsafe surface.width(), height: unsafe surface.height())
+        guard let reads = spec.reads?.intersection(whole) else { return 0 }
+        return unsafe draw(spec, reading: reads, on: surface, onto: canvas)
+    }
+
+    /// Draw `spec`, whose filter reads `area` of what `surface` holds. The area
+    /// is whole pixels, and bounds storage alone: sampling and clipping stay in
+    /// phase with the fractional region, which strict image sampling confines
+    /// a material's input to.
+    static func draw(
+        _ spec: ExecSpec, reading area: RegionRect, on surface: nucleus.skia.Surface,
+        onto canvas: nucleus.skia.Canvas
+    ) -> Int {
+        if let sigma = spec.clearBlurSigma {
+            guard spec.alpha > 0 else { return 0 }
+            unsafe canvas.save()
+            unsafe clip(to: spec.shape, on: canvas)
+            unsafe canvas.blurBackdrop(sigma, spec.alpha)
+            unsafe canvas.restore()
+            return 1
+        }
         // A nontrivial Gaussian reads the prefix into filter scratch before
         // drawing the filtered result back to the surface. A near-identity
         // filter can fold into the final draw and needs independent storage.
@@ -106,14 +118,13 @@ enum Backdrop {
         }
         let source = unsafe Trace.zone("renderer.backdrop_snapshot") {
             if Trace.enabled {
-                Trace.plot(
-                    "swift.renderer.backdrop_copy_pixels",
-                    UInt64(right - left) * UInt64(bottom - top))
+                Trace.plot("swift.renderer.backdrop_copy_pixels", area.pixelCount)
             }
-            return unsafe surface.imageCopy(left, top, right - left, bottom - top)
+            return unsafe surface.imageCopy(area.x, area.y, area.width, area.height)
         }
         return unsafe execute(
-            spec, liveSnapshot: source, prefix: source, originX: left, originY: top, onto: canvas)
+            spec, liveSnapshot: source, prefix: source, originX: area.x, originY: area.y,
+            onto: canvas)
     }
 
     /// Execute one backdrop command at its exact position in the frame stream.

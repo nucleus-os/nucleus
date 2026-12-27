@@ -28,16 +28,8 @@ struct VulkanComposition {
         background: Float4, sources: [PlanTextureReference: RegionRect]
     ) {
         let output = composition.output
-        guard output.x == 0, output.y == 0,
-            let area = (composition.repair ?? Region(output)).bounds
-        else { return nil }
+        guard output.x == 0, output.y == 0, let area = composition.area.bounds else { return nil }
         self.area = area
-        func integral(_ r: PlanRect) -> RegionRect? {
-            guard r.x.rounded() == r.x, r.y.rounded() == r.y,
-                r.w.rounded() == r.w, r.h.rounded() == r.h
-            else { return nil }
-            return r.wholePixels
-        }
         let sx = 2 / Float(output.width)
         let sy = 2 / Float(output.height)
         var start: Float4?
@@ -82,51 +74,38 @@ struct VulkanComposition {
                 for rect in region.rectangles { solid(background, .src, rect) }
             case .restore, .backdrop:
                 return nil
-            case .draw(let items):
-                for item in items {
-                    guard !item.inPlace else { return nil }
-                    let clip = item.clip ?? composition.repair ?? Region(composition.output)
+            case .draw(let pieces):
+                for piece in pieces {
+                    guard !piece.inPlace, piece.texel == nil else { return nil }
                     let source: PlanTextureReference
-                    let src, dst: PlanRect
+                    let mapping: SourceMapping
                     let alpha: Float
                     let blend: FramePlanning.BlendMode
-                    switch plan.ops[item.operation] {
+                    switch plan.ops[piece.operation] {
                     case .fillQuad(let q):
-                        guard q.maskRRect == nil, let box = integral(q.dst) else { return nil }
-                        for rect in clip.rectangles {
-                            if let part = box.intersection(rect) {
-                                solid(q.color, q.blendMode, part)
-                            }
-                        }
+                        guard q.maskRRect == nil, q.dst.exactPixels != nil else { return nil }
+                        solid(q.color, q.blendMode, piece.area)
                         continue
                     case .textureQuad(let q):
                         guard q.role == .content, let handle = q.texture,
-                            q.maskRRect == nil, q.transform == .none,
-                            q.foregroundVibrancy == nil, q.unclippedPaintDestination == nil
+                            q.maskRRect == nil, q.foregroundVibrancy == nil,
+                            q.unclippedPaintDestination == nil
                         else { return nil }
                         source = .init(role: q.role, handle: handle)
-                        (src, dst, alpha, blend) = (q.src, q.dst, q.alpha, q.blendMode)
+                        (mapping, alpha, blend) = (q.mapping, q.alpha, q.blendMode)
                     case .shadowQuad(let q):
                         guard let handle = q.texture, q.material == nil else { return nil }
                         source = .init(role: .shadow, handle: handle)
-                        (src, dst, alpha, blend) = (q.src, q.dst, q.alpha, .srcOver)
+                        (mapping, alpha, blend) = (q.mapping, q.alpha, .srcOver)
                     case .visualStyle, .backdrop:
                         return nil
                     }
-                    guard let input = integral(src), let box = integral(dst),
-                        input.width == box.width, input.height == box.height,
+                    guard let offset = mapping.translation, let input = mapping.source.exactPixels,
                         sources[source]?.intersection(input) == input
                     else { return nil }
-                    // Keep the original origin through occlusion and repair clipping.
-                    let dx = Int64(input.x) - Int64(box.x)
-                    let dy = Int64(input.y) - Int64(box.y)
-                    guard let x = Int32(exactly: dx), let y = Int32(exactly: dy) else { return nil }
-                    for rect in clip.rectangles {
-                        guard let part = box.intersection(rect) else { continue }
-                        append(
-                            part, blend, SIMD4(repeating: alpha), source: source,
-                            offset: SIMD2(x, y))
-                    }
+                    append(
+                        piece.area, blend, SIMD4(repeating: alpha), source: source,
+                        offset: SIMD2(offset.x, offset.y))
                 }
             }
         }

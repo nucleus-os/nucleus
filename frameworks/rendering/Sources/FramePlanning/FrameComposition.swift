@@ -27,19 +27,58 @@ package struct FrameComposition: Sendable {
         }
     }
 
-    /// One use of a plan operation. Clipping and how to paint belong to
-    /// the use, so the encoder and accounting see the same work.
-    package struct Draw: Sendable, Equatable {
+    /// Whole pixels one operation draws, wherever the frame shows it. The
+    /// pieces of an operation follow one another and share no pixel. All that
+    /// decides what shows is settled here: an encoder draws each piece as it
+    /// stands, and accounting and validation read the same list.
+    package struct Piece: Sendable, Equatable {
         package let operation: Int
-        /// A tighter clip replaces the pass repair without remapping the source.
-        package fileprivate(set) var clip: Region?
+        /// Inside the output, and never empty. How the source lies is the
+        /// operation's own, whatever is cut away.
+        package let area: RegionRect
+        /// The one texel of its source that all of `area` shows; nil where the
+        /// source lies as the operation maps it.
+        package var texel: PlanRect? = nil
         /// Draw a painting's commands directly instead of sampling a texture.
         package fileprivate(set) var inPlace = false
+    }
 
-        package init(_ operation: Int, clip: Region? = nil) {
-            self.operation = operation
-            self.clip = clip
+    /// Append what drawing `operation` of `plan` takes inside `visible`, which
+    /// lies inside the output.
+    private static func append(
+        _ operation: Int, of plan: FramePlan, visible: Region, inPlace: Bool,
+        to pieces: inout [Piece]
+    ) {
+        let op = plan.ops[operation]
+        guard let footprint = op.footprint else { return }
+        // A window's shadow is one color but for a band along its edges.
+        // Reading the band alone, and one texel for the rest, spares reading
+        // an image as large as the window. The whole shadow decides where the
+        // two meet, so every repair draws a pixel the same way.
+        if case .shadowQuad(let quad) = op, let flat = quad.flatMiddle {
+            let band = Region(footprint).subtracting(Region(flat.pixels))
+            for cut in visible.rectangles {
+                for side in band.rectangles {
+                    guard let area = side.intersection(cut) else { continue }
+                    pieces.append(Piece(operation: operation, area: area))
+                }
+                if let middle = flat.pixels.intersection(cut) {
+                    pieces.append(Piece(operation: operation, area: middle, texel: flat.texel))
+                }
+            }
+            return
         }
+        for cut in visible.rectangles {
+            guard let area = footprint.intersection(cut) else { continue }
+            pieces.append(Piece(operation: operation, area: area, inPlace: inPlace))
+        }
+    }
+
+    /// Whether the operation `piece` belongs to draws pixels of the output
+    /// outside it, so that an encoder drawing all of it has to clip. Taken
+    /// from where the two lie: a piece cannot claim otherwise.
+    package func cuts(_ piece: Piece, in plan: FramePlan) -> Bool {
+        plan.ops[piece.operation].footprint?.intersection(output) != piece.area
     }
 
     /// Identity of the lowered operations below a moving foreground. The
@@ -92,14 +131,10 @@ package struct FrameComposition: Sendable {
         else { return nil }
         let replacement = repair.pixelCount
         var pixels: UInt64 = 0
-        for case .draw(let draws) in passes {
-            for draw in draws {
-                guard draw.operation < prefix.end else { return nil }
-                if let clip = draw.clip {
-                    pixels += clip.pixelCount
-                } else if let footprint = plan.ops[draw.operation].footprint {
-                    pixels += repair.intersection(Region(footprint)).pixelCount
-                }
+        for case .draw(let pieces) in passes {
+            for piece in pieces {
+                guard piece.operation < prefix.end else { return nil }
+                pixels += piece.area.pixelCount
                 if pixels > replacement { return prefix }
             }
         }
@@ -111,10 +146,10 @@ package struct FrameComposition: Sendable {
         case clear(Region)
         /// Replace these pixels with the stationary stack below this pass.
         case restore(Region)
-        /// Draw operations in order, inside the repair alone.
-        case draw([Draw])
-        /// Filter what the operations before this one drew in `samples`.
-        case backdrop(Int, samples: Region)
+        /// Draw pieces of operations in order, all inside the repair.
+        case draw([Piece])
+        /// Filter what the operations before this one drew in its reads.
+        case backdrop(BackdropDependency)
     }
 
     package let output: RegionRect
@@ -126,10 +161,14 @@ package struct FrameComposition: Sendable {
     package let clientOperations: Set<Int>
     package let producers: [Producer]
     package let passes: [Pass]
+    /// The pixels no operation drew because an opaque one above covers them,
+    /// counted once for each operation.
+    private let coveredPixelCount: UInt64
 
     package init(
         output: RegionRect, repair: Region?, imports: [PlanTextureReference],
-        producers: [Producer], passes: [Pass], clientOperations: Set<Int> = []
+        producers: [Producer], passes: [Pass], clientOperations: Set<Int> = [],
+        coveredPixelCount: UInt64 = 0
     ) {
         self.output = output
         self.repair = repair
@@ -137,7 +176,11 @@ package struct FrameComposition: Sendable {
         self.clientOperations = clientOperations
         self.producers = producers
         self.passes = passes
+        self.coveredPixelCount = coveredPixelCount
     }
+
+    /// Every pixel the passes write.
+    package var area: Region { repair ?? Region(output) }
 
     /// What `plan` must draw to show `output`, where the composition already
     /// shows it everywhere but in `repair`. `paints` are the paintings the plan
@@ -161,16 +204,27 @@ package struct FrameComposition: Sendable {
         // Walk back from the pixels to show. An operation nothing above needs
         // is left out, an opaque one ends the need for what lies under it, and
         // a backdrop needs everything it samples.
+        struct Reached {
+            let operation: Int
+            var visible: Region
+            var covered: UInt64 = 0
+            var filter: BackdropDependency?
+        }
         var needed = started
-        var reached: [Draw] = []
+        var reached: [Reached] = []
+        var filters = plan.resourceSummary.backdrops[...]
         for index in operations.reversed() {
             if needed.isEmpty { break }
             let op = plan.ops[index]
             guard op.reaches(needed) else { continue }
-            var draw = Draw(index)
-            if case .backdrop(let spec) = op {
-                guard spec.enabled else { continue }
-                needed.formUnion(Self.samples(of: spec, within: whole))
+            var use = Reached(operation: index, visible: started)
+            if case .backdrop = op {
+                while let last = filters.last, last.operation > index { filters.removeLast() }
+                guard let filter = filters.last, filter.operation == index,
+                    let shown = filter.inside(output)
+                else { continue }
+                use.filter = shown
+                needed.formUnion(shown.reads)
             } else {
                 // One hole takes at most four rectangles. A fragmented
                 // stack can cost more draws than it saves. In that case
@@ -179,12 +233,13 @@ package struct FrameComposition: Sendable {
                     let original = started.intersection(Region(bounds))
                     let visible = original.intersection(needed)
                     if visible != original && visible.rectangleCount <= 4 {
-                        draw.clip = visible
+                        use.visible = visible
+                        use.covered = original.pixelCount - visible.pixelCount
                     }
                 }
                 if let opaque = op.opaqueArea { needed.subtract(opaque) }
             }
-            reached.append(draw)
+            reached.append(use)
         }
 
         var imports: [PlanTextureReference] = []
@@ -198,38 +253,40 @@ package struct FrameComposition: Sendable {
         } else if let first = reached.last, plan.ops[first.operation].initializes(started) {
             // A single solid background replaces both the clear and the
             // pieces we would otherwise draw around the foreground.
-            reached[reached.count - 1].clip = nil
+            reached[reached.count - 1].visible = started
+            reached[reached.count - 1].covered = 0
         } else if !started.isEmpty {
             passes.append(.clear(started))
         }
         var known: Set<Content> = []
-        var run: [Draw] = []
+        var covered: UInt64 = 0
+        var run: [Piece] = []
         func endRun() {
             guard !run.isEmpty else { return }
             passes.append(.draw(run))
             run.removeAll()
         }
-        for var draw in reached.reversed() {
-            let op = plan.ops[draw.operation]
-            if case .backdrop(let spec) = op {
+        for use in reached.reversed() {
+            let op = plan.ops[use.operation]
+            if let filter = use.filter {
                 endRun()
-                passes.append(
-                    .backdrop(draw.operation, samples: Self.samples(of: spec, within: whole)))
+                passes.append(.backdrop(filter))
                 continue
             }
+            covered += use.covered
+            var inPlace = false
             if case .textureQuad(let quad) = op, quad.role == .paint, let handle = quad.texture,
-                let painting = paints[PaintContentHandle(raw: handle.raw)]?.direct,
-                quad.draws(painting)
+                let painting = paints[PaintContentHandle(raw: handle.raw)]?.direct
             {
-                draw.inPlace = true
-                run.append(draw)
-                continue
+                inPlace = quad.draws(painting)
             }
-            run.append(draw)
+            Self.append(
+                use.operation, of: plan, visible: use.visible, inPlace: inPlace, to: &run)
+            if inPlace { continue }
             switch op {
             case .textureQuad(let quad):
                 guard let handle = quad.texture else { continue }
-                if quad.role == .content { clientOperations.insert(draw.operation) }
+                if quad.role == .content { clientOperations.insert(use.operation) }
                 let reference = PlanTextureReference(role: quad.role, handle: handle)
                 let shown = quad.role == .paint ? quad.shownPainting(on: output) : nil
                 guard known.insert(.texture(reference)).inserted else {
@@ -272,11 +329,7 @@ package struct FrameComposition: Sendable {
         endRun()
         self.init(
             output: output, repair: repair, imports: imports, producers: producers, passes: passes,
-            clientOperations: clientOperations)
-    }
-
-    private static func samples(of spec: ExecSpec, within output: Region) -> Region {
-        spec.sampleRegion.outwardRect.map { Region($0).intersection(output) } ?? Region()
+            clientOperations: clientOperations, coveredPixelCount: covered)
     }
 
     /// The client surfaces the frame samples, in the order it first draws them.
@@ -288,54 +341,54 @@ package struct FrameComposition: Sendable {
         passes.reduce(0) { count, pass in
             switch pass {
             case .clear, .restore: count
-            case .draw(let operations): count + operations.count
+            case .draw(let pieces):
+                pieces.indices.reduce(count) {
+                    let continues = $1 > 0 && pieces[$1 - 1].operation == pieces[$1].operation
+                    return continues ? $0 : $0 + 1
+                }
             case .backdrop: count + 1
             }
         }
     }
 
-    /// Sum rectangular draw footprints, counting overlaps once per draw.
-    /// Masks, texture taps and the encoder's own culling are outside this count.
-    package func coverage(in plan: FramePlan) -> (clear: UInt64, draw: UInt64, skipped: UInt64) {
+    /// Sum the pieces drawn, counting overlaps once per operation. Masks,
+    /// texture taps and the encoder's own culling are outside this count.
+    package var coverage: (clear: UInt64, draw: UInt64, skipped: UInt64) {
         var clear: UInt64 = 0
         var draw: UInt64 = 0
-        var skipped: UInt64 = 0
-        let area = repair ?? Region(output)
         for pass in passes {
             switch pass {
             case .clear(let region): clear += region.pixelCount
             case .backdrop, .restore: continue
-            case .draw(let operations):
-                for item in operations {
-                    guard let footprint = plan.ops[item.operation].footprint else { continue }
-                    var original: UInt64 = 0
-                    for rect in area.rectangles {
-                        if let part = rect.intersection(footprint) {
-                            original += UInt64(part.width) * UInt64(part.height)
-                        }
-                    }
-                    let planned = item.clip?.pixelCount ?? original
-                    draw += planned
-                    skipped += original - planned
-                }
+            case .draw(let pieces): for piece in pieces { draw += piece.area.pixelCount }
             }
         }
-        return (clear, draw, skipped)
+        return (clear, draw, coveredPixelCount)
     }
 
     /// The pixels the filters read, including shared views of the composition.
     package var intermediatePixelCount: UInt64 {
         passes.reduce(0) { count, pass in
-            guard case .backdrop(_, let samples) = pass else { return count }
-            return count + samples.pixelCount
+            guard case .backdrop(let filter) = pass else { return count }
+            return count + filter.reads.pixelCount
         }
     }
 
     package enum Violation: Error, Equatable {
         /// Pixels in the repair lack a clear or an unconditional first write.
         case unclearedRepair
+        /// An operation blends over pixels the frame has not started again.
+        case unclearedDraw(Int)
         /// A pass draws an operation that belongs before one already drawn.
         case unorderedDraw(Int)
+        /// A clear or a restore writes outside the repair.
+        case misplacedClear
+        /// A piece lies outside its operation or the repair, draws a pixel
+        /// twice, or stretches a texel over pixels that show others.
+        case misplacedPiece(Int)
+        /// A filter names other pixels than the plan's backdrop, or writes
+        /// outside the repair.
+        case misplacedFilter(Int)
         /// An operation samples content nothing makes or imports.
         case missingContent(Int, Content)
         /// Content is made or imported that no operation samples.
@@ -349,45 +402,71 @@ package struct FrameComposition: Sendable {
     package func violation(in plan: FramePlan) -> Violation? {
         var cleared = Region()
         var last = -1
+        /// What the operation being drawn has covered.
+        var drawn = Region()
         var available = Set(imports.map(Content.texture))
         for producer in producers { available.insert(producer.content) }
         var unused = available
+        let area = area
         for pass in passes {
             switch pass {
-            case .clear(let region), .restore(let region): cleared.formUnion(region)
-            case .draw(let operations):
-                for item in operations {
-                    let index = item.operation
-                    guard index > last else { return .unorderedDraw(index) }
-                    if last == -1, item.clip == nil,
-                        plan.ops[index].initializes(repair ?? Region(output))
-                    {
-                        cleared = repair ?? Region(output)
-                    }
-                    last = index
-                    if item.inPlace { continue }
-                    for content in plan.ops[index].content {
-                        guard available.contains(content) else {
-                            return .missingContent(index, content)
+            case .clear(let region), .restore(let region):
+                guard region.subtracting(area).isEmpty else { return .misplacedClear }
+                cleared.formUnion(region)
+            case .draw(let pieces):
+                for piece in pieces {
+                    let index = piece.operation
+                    if index != last {
+                        guard index > last else { return .unorderedDraw(index) }
+                        last = index
+                        drawn = Region()
+                        for content in plan.ops[index].content where !piece.inPlace {
+                            guard available.contains(content) else {
+                                return .missingContent(index, content)
+                            }
+                            unused.remove(content)
                         }
-                        unused.remove(content)
+                    }
+                    let part = Region(piece.area)
+                    guard let footprint = plan.ops[index].footprint,
+                        piece.area.intersection(footprint) == piece.area,
+                        area.contains(piece.area), drawn.intersection(part).isEmpty
+                    else { return .misplacedPiece(index) }
+                    if let texel = piece.texel {
+                        guard case .shadowQuad(let quad) = plan.ops[index],
+                            let flat = quad.flatMiddle, flat.texel == texel,
+                            flat.pixels.intersection(piece.area) == piece.area
+                        else { return .misplacedPiece(index) }
+                    }
+                    drawn.formUnion(part)
+                    if plan.ops[index].initializes(part) {
+                        cleared.formUnion(part)
+                    } else if !cleared.contains(piece.area) {
+                        return .unclearedDraw(index)
                     }
                 }
-            case .backdrop(let index, let samples):
-                guard index > last else { return .unorderedDraw(index) }
-                last = index
-                if !samples.subtracting(cleared).isEmpty { return .finishedRead(index) }
+            case .backdrop(let filter):
+                guard filter.operation > last else { return .unorderedDraw(filter.operation) }
+                last = filter.operation
+                if !cleared.contains(filter.reads) { return .finishedRead(filter.operation) }
+                // An encoder clips the filter to its shape alone.
+                guard case .backdrop(let spec) = plan.ops[filter.operation],
+                    BackdropDependency(spec, at: filter.operation)?.inside(output) == filter,
+                    area.contains(filter.writes)
+                else { return .misplacedFilter(filter.operation) }
             }
         }
-        if !(repair ?? Region(output)).subtracting(cleared).isEmpty { return .unclearedRepair }
+        if !area.subtracting(cleared).isEmpty { return .unclearedRepair }
         return unused.first.map(Violation.unusedContent)
     }
 }
 
+extension RegionRect {
+    package var pixelCount: UInt64 { UInt64(width) * UInt64(height) }
+}
+
 extension Region {
-    package var pixelCount: UInt64 {
-        rectangles.reduce(0) { $0 + UInt64($1.width) * UInt64($1.height) }
-    }
+    package var pixelCount: UInt64 { rectangles.reduce(0) { $0 + $1.pixelCount } }
 }
 
 extension PlanRect {

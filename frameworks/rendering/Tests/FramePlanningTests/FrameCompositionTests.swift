@@ -31,6 +31,12 @@ import Testing
         Region(RegionRect(x: x, y: y, width: w, height: h))
     }
 
+    private static func piece(
+        _ operation: Int, _ x: Int32, _ y: Int32, _ w: Int32, _ h: Int32
+    ) -> FrameComposition.Piece {
+        .init(operation: operation, area: RegionRect(x: x, y: y, width: w, height: h))
+    }
+
     @Test func aBackdropReadsTheRestoredStackAndOnlyMissingPixelsAreRebuilt() throws {
         var plan = FramePlan(FrameInfo(width: 100, height: 100))
         let area = Self.rect(0, 0, 100, 100)
@@ -83,25 +89,47 @@ import Testing
 
         let inside = Self.region(18, 18, 20, 20)
         let covered = FrameComposition(plan, output: Self.output, repair: inside)
-        #expect(covered.passes == [.clear(inside), .draw([.init(1), .init(2)])])
+        #expect(
+            covered.passes == [
+                .clear(inside),
+                .draw([Self.piece(1, 18, 18, 20, 20), Self.piece(2, 20, 20, 10, 10)]),
+            ])
         #expect(covered.clientSurfaceIDs == [2, 3])
         #expect(covered.producers.isEmpty)
         #expect(covered.violation(in: plan) == nil)
 
         let edge = Self.region(5, 18, 20, 20)
         let shown = FrameComposition(plan, output: Self.output, repair: edge)
-        let strip = FrameComposition.Draw(0, clip: Self.region(5, 18, 5, 20))
-        #expect(shown.passes == [.clear(edge), .draw([strip, .init(1), .init(2)])])
+        #expect(
+            shown.passes == [
+                .clear(edge),
+                .draw([
+                    Self.piece(0, 5, 18, 5, 20),
+                    Self.piece(1, 10, 18, 15, 20),
+                    Self.piece(2, 20, 20, 5, 10),
+                ]),
+            ])
         #expect(shown.producers.count == 1)
 
         let whole = FrameComposition(plan, output: Self.output, repair: nil)
-        let visible = Region(Self.output).subtracting(Self.region(10, 10, 60, 60))
-        let background = FrameComposition.Draw(0, clip: visible)
         #expect(
             whole.passes == [
-                .clear(Region(Self.output)), .draw([background, .init(1), .init(2), .init(3)]),
+                .clear(Region(Self.output)),
+                .draw([
+                    Self.piece(0, 0, 0, 100, 10),
+                    Self.piece(0, 0, 10, 10, 60),
+                    Self.piece(0, 70, 10, 30, 60),
+                    Self.piece(0, 0, 70, 100, 30),
+                    Self.piece(1, 10, 10, 60, 60), Self.piece(2, 20, 20, 10, 10),
+                    Self.piece(3, 80, 80, 10, 10),
+                ]),
             ])
-        let coverage = whole.coverage(in: plan)
+        // Only the operation drawn in part has to be clipped, and it counts
+        // once, however many pieces show it.
+        guard case .draw(let pieces) = whole.passes.last else { return }
+        #expect(pieces.filter { whole.cuts($0, in: plan) }.map(\.operation) == [0, 0, 0, 0])
+        #expect(whole.drawnOperationCount == 4)
+        let coverage = whole.coverage
         #expect(coverage.clear == 10000)
         #expect(coverage.draw == 10200)
         #expect(coverage.skipped == 3600)
@@ -115,10 +143,10 @@ import Testing
             var plan = FramePlan(FrameInfo(width: 100, height: 100))
             plan.appendFillQuad(FillQuad(dst: area, color: (0, 0, 1, alpha)))
             let partial = FrameComposition(plan, output: Self.output, repair: inside)
-            #expect(partial.coverage(in: plan).clear == (alpha == 1 ? 0 : inside.pixelCount))
+            #expect(partial.coverage.clear == (alpha == 1 ? 0 : inside.pixelCount))
             #expect(partial.violation(in: plan) == nil)
             let full = FrameComposition(plan, output: Self.output, repair: nil)
-            #expect(full.coverage(in: plan).clear == 10000)
+            #expect(full.coverage.clear == 10000)
         }
     }
 
@@ -130,8 +158,88 @@ import Testing
         }
         let repair = Self.region(0, 0, 100, 20).union(Self.region(0, 80, 100, 20))
         let composition = FrameComposition(plan, output: Self.output, repair: repair)
-        #expect(composition.coverage(in: plan).skipped == 0)
-        #expect(composition.coverage(in: plan).draw == 4800)
+        #expect(composition.coverage.skipped == 0)
+        #expect(composition.coverage.draw == 4800)
+    }
+
+    /// Only a picture that lies on the output's pixels, one for one, can be
+    /// copied. Cutting it into pieces moves none of it.
+    @Test func onlyAnUnfilteredPictureIsATranslation() throws {
+        func mapping(
+            _ source: PlanRect, _ destination: PlanRect, _ transform: BufferTransform = .none
+        ) -> SourceMapping {
+            SourceMapping(source: source, destination: destination, transform: transform)
+        }
+        let source = Self.rect(4, 6, 20, 10)
+        let offset = try #require(mapping(source, Self.rect(10, 1, 20, 10)).translation)
+        #expect(offset.x == -6 && offset.y == 5)
+        #expect(mapping(source, Self.rect(10, 1, 40, 20)).translation == nil)
+        #expect(mapping(source, Self.rect(10.5, 1, 20, 10)).translation == nil)
+        #expect(mapping(source, Self.rect(10, 1, 20, 10), .half).translation == nil)
+        #expect(mapping(PlanRect(), Self.rect(10, 1, 20, 10)).translation == nil)
+
+        // Less than a pixel's hundredth off, a picture's pieces already hold
+        // a column its source does not.
+        for (off, left) in [(Float(0.005), Int32(10)), (-0.005, 9)] {
+            let near = Self.rect(10 + off, 1, 20, 10)
+            #expect(mapping(source, near).translation == nil)
+            #expect(mapping(Self.rect(4 + off, 6, 20, 10), near).translation == nil)
+            #expect(
+                mapping(Self.rect(4 + off, 6, 20, 10), Self.rect(10, 1, 20, 10)).translation
+                    == nil)
+            #expect(
+                mapping(Self.rect(4, 6, 20, 10 + off), Self.rect(10, 1, 20, 10)).translation
+                    == nil)
+            var plan = FramePlan(FrameInfo(width: 100, height: 100))
+            plan.appendTextureQuad(Self.texture(.content, 1, near))
+            let composition = FrameComposition(plan, output: Self.output, repair: nil)
+            #expect(composition.passes.last == .draw([Self.piece(0, left, 1, 21, 10)]))
+        }
+    }
+
+    /// A window's shadow reads its image along the edges alone. The band and
+    /// the middle meet at the same pixels whatever a frame repairs, and
+    /// together draw each pixel once.
+    @Test func aShadowStretchesOneTexelOverItsFlatMiddle() throws {
+        // The shadow leaves the output on the right.
+        let output = RegionRect(x: 0, y: 0, width: 400, height: 420)
+        var plan = FramePlan(FrameInfo(width: 400, height: 420))
+        let material = ShadowMaterial(
+            layerId: 1, rasterWidth: 400, rasterHeight: 400,
+            shapeRect: Self.rect(20, 20, 360, 360), cornerRadii: (4, 4, 4, 4), blurSigma: 2,
+            color: (0, 0, 0, 1))
+        let quad = ShadowQuad(
+            material: material, dst: Self.rect(5, 5, 400, 400), src: Self.rect(0, 0, 400, 400),
+            alpha: 1)
+        plan.appendShadowQuad(quad)
+        let flat = try #require(quad.flatMiddle)
+        for repair: Region? in [
+            nil, Self.region(0, 0, 90, 90),
+            Self.region(0, 0, 9, 420).union(Self.region(140, 140, 9, 9)),
+        ] {
+            let composition = FrameComposition(plan, output: output, repair: repair)
+            #expect(composition.violation(in: plan) == nil)
+            guard case .draw(let pieces) = composition.passes.last else {
+                Issue.record("the shadow was omitted")
+                return
+            }
+            var middle = Region()
+            var band = Region()
+            for piece in pieces {
+                if let texel = piece.texel {
+                    #expect(texel == flat.texel)
+                    middle.formUnion(Region(piece.area))
+                } else {
+                    #expect(composition.cuts(piece, in: plan))
+                    band.formUnion(Region(piece.area))
+                }
+            }
+            let shown = composition.area.intersection(Self.region(5, 5, 400, 400))
+            #expect(middle == shown.intersection(Region(flat.pixels)))
+            #expect(band == shown.subtracting(Region(flat.pixels)))
+            #expect(composition.coverage.draw == shown.pixelCount)
+            #expect(composition.drawnOperationCount == 1)
+        }
     }
 
     /// A backdrop needs what it samples even where an opaque window covers it
@@ -145,7 +253,12 @@ import Testing
         let composition = FrameComposition(plan, output: Self.output, repair: repair)
         #expect(
             composition.passes == [
-                .clear(repair), .draw([.init(0)]), .backdrop(1, samples: repair), .draw([.init(2)]),
+                .clear(repair), .draw([Self.piece(0, 34, 34, 32, 32)]),
+                .backdrop(
+                    BackdropDependency(
+                        operation: 1, reads: RegionRect(x: 34, y: 34, width: 32, height: 32),
+                        writes: RegionRect(x: 40, y: 40, width: 20, height: 20))),
+                .draw([Self.piece(2, 34, 34, 6, 32)]),
             ])
         #expect(composition.drawnOperationCount == 3)
         #expect(composition.intermediatePixelCount == 32 * 32)
@@ -154,7 +267,7 @@ import Testing
         let corner = Self.region(0, 0, 10, 10)
         #expect(
             FrameComposition(plan, output: Self.output, repair: corner).passes
-                == [.clear(corner), .draw([.init(0)])])
+                == [.clear(corner), .draw([Self.piece(0, 0, 0, 10, 10)])])
         var off = FramePlan(FrameInfo(width: 100, height: 100))
         off.appendBackdropExecSpec(Self.backdrop(Self.rect(0, 0, 50, 50), enabled: false))
         #expect(
@@ -193,7 +306,7 @@ import Testing
         plan.appendBackdropExecSpec(Self.backdrop(Self.rect(0, 0, 50, 50)))
         plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 10, 10)))
         let whole = Region(Self.output)
-        let sampled = Self.region(0, 0, 50, 50)
+        let sampled = RegionRect(x: 0, y: 0, width: 50, height: 50)
         let one = PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: 1))
         let two = PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: 2))
         func violation(
@@ -205,12 +318,19 @@ import Testing
                 passes: passes
             ).violation(in: plan)
         }
-        let backdrop = FrameComposition.Pass.backdrop(1, samples: sampled)
-        let first = FrameComposition.Pass.draw([.init(0)])
-        let last = FrameComposition.Pass.draw([.init(2)])
+        let backdrop = FrameComposition.Pass.backdrop(
+            BackdropDependency(operation: 1, reads: sampled, writes: sampled))
+        let under = Self.piece(0, 0, 0, 100, 100)
+        let over = Self.piece(2, 0, 0, 10, 10)
+        let first = FrameComposition.Pass.draw([under])
+        let last = FrameComposition.Pass.draw([over])
         #expect(violation([.clear(whole), first, backdrop, last]) == nil)
-        #expect(violation([first]) == .unclearedRepair)
-        #expect(violation([.clear(whole), .draw([.init(2), .init(0)])]) == .unorderedDraw(0))
+        #expect(violation([.clear(Region(sampled))]) == .unclearedRepair)
+        #expect(violation([first]) == .unclearedDraw(0))
+        #expect(violation([.clear(whole), .draw([over, under])]) == .unorderedDraw(0))
+        #expect(violation([.clear(whole), .draw([under, under])]) == .misplacedPiece(0))
+        #expect(
+            violation([.clear(whole), .draw([Self.piece(2, 0, 0, 11, 10)])]) == .misplacedPiece(2))
         #expect(violation([.clear(whole), last, backdrop]) == .unorderedDraw(1))
         #expect(
             violation([.clear(whole), first], imports: [])
@@ -220,8 +340,24 @@ import Testing
                 == .unusedContent(.texture(two)))
         // The composition holds the finished last frame outside the repair.
         let part = Self.region(0, 0, 40, 40)
+        #expect(violation([.clear(part), first], repair: part) == .misplacedPiece(0))
+        let inside = FrameComposition.Pass.draw([Self.piece(0, 0, 0, 40, 40)])
         #expect(
-            violation([.clear(part), first, backdrop], repair: part) == .finishedRead(1))
+            violation([.clear(part), inside, backdrop], repair: part) == .finishedRead(1))
+        // Nothing outside the repair may change, whatever a pass admits to.
+        #expect(violation([.clear(whole), inside], repair: part) == .misplacedClear)
+        #expect(violation([.restore(whole), inside], repair: part) == .misplacedClear)
+        let held = RegionRect(x: 0, y: 0, width: 40, height: 40)
+        for writes in [sampled, held] {
+            let filter = BackdropDependency(operation: 1, reads: held, writes: writes)
+            #expect(
+                violation([.clear(part), inside, .backdrop(filter)], repair: part)
+                    == .misplacedFilter(1))
+        }
+        // Only a shadow's flat middle shows one texel throughout.
+        var stretched = under
+        stretched.texel = Self.rect(0, 0, 1, 1)
+        #expect(violation([.clear(whole), .draw([stretched])]) == .misplacedPiece(0))
     }
 
     /// Whatever a plan draws and a frame repairs, the passes hold together
@@ -255,8 +391,7 @@ import Testing
             while grown {
                 grown = false
                 for dependency in plan.resourceSummary.backdrops {
-                    let samples = Region(dependency.sampleRegion.outwardRect!)
-                        .intersection(Region(Self.output))
+                    let samples = Region(dependency.reads).intersection(Region(Self.output))
                     if !samples.intersection(repair).isEmpty,
                         !samples.subtracting(repair).isEmpty
                     {
@@ -267,14 +402,16 @@ import Testing
             }
             let composition = FrameComposition(plan, output: Self.output, repair: repair)
             #expect(composition.violation(in: plan) == nil)
-            let kept = composition.passes.flatMap { pass -> [FrameComposition.Draw] in
+            let kept = composition.passes.flatMap { pass -> [Drawn] in
                 switch pass {
                 case .clear, .restore: []
-                case .draw(let operations): operations
-                case .backdrop(let index, _): [.init(index)]
+                case .draw(let pieces): pieces.map { ($0.operation, $0.area) }
+                case .backdrop(let filter): [(filter.operation, filter.writes)]
                 }
             }
-            let all = plan.ops.indices.map { FrameComposition.Draw($0) }
+            let all = plan.ops.indices.compactMap { index in
+                plan.ops[index].footprint?.intersection(Self.output).map { (index, $0) }
+            }
             let wrong = Self.pixels(in: repair).filter {
                 Self.look(plan, kept, at: $0) != Self.look(plan, all, at: $0)
             }
@@ -290,20 +427,18 @@ import Testing
         }
     }
 
+    private typealias Drawn = (operation: Int, area: RegionRect)
+
     /// What drawing `operations` leaves at `pixel`: everything blended there
     /// since the last opaque draw. A backdrop also takes in the far corners
     /// of what it samples, as its blur does.
     private static func look(
-        _ plan: FramePlan, _ operations: [FrameComposition.Draw], at pixel: SIMD2<Int32>
+        _ plan: FramePlan, _ operations: [Drawn], at pixel: SIMD2<Int32>
     ) -> [Int] {
         var layers: [Int] = []
-        for (place, draw) in operations.enumerated() {
-            let index = draw.operation
-            if let clip = draw.clip, !clip.contains(x: Double(pixel.x), y: Double(pixel.y)) {
-                continue
-            }
+        for (place, (index, area)) in operations.enumerated() {
             guard let covered = plan.ops[index].footprint,
-                covered.intersection(
+                area.intersection(
                     RegionRect(x: pixel.x, y: pixel.y, width: 1, height: 1)) != nil
             else { continue }
             if plan.ops[index].opaqueArea != nil { layers.removeAll() }

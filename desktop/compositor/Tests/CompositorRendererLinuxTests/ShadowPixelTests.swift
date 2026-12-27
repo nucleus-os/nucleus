@@ -1,9 +1,9 @@
-import FramePlanning
 import NucleusGraphics
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
 
+@testable import FramePlanning
 @testable import Renderer
 
 /// A large window's shadow is drawn from the band along its edges and one
@@ -106,32 +106,44 @@ import Testing
                     registry.resolve(.renderer(handle)), "no shadow image")
                 try submit()
 
-                var whole = quad
-                whole.material = nil
-                whole.texture = PlanTextureHandle(raw: handle)
-                func draw(_ quad: ShadowQuad) throws -> [UInt8] {
+                let white = nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1)
+                func pixels(_ draw: (nucleus.skia.Surface) -> Int) throws -> [UInt8] {
                     let surface = unsafe recorder.makeOffscreenSurface(1280, 900, .standard)
-                    var white = nucleus.skia.Color()
-                    white.r = 1
-                    white.g = 1
-                    white.b = 1
-                    white.a = 1
                     unsafe surface.getCanvas().clear(white)
-                    let drawn = unsafe FramePlanRenderer.composite(
-                        ops: [.shadowQuad(quad)], onto: surface,
-                        resolveTexture: { _ in unsafe image }, resolveShadow: { _ in unsafe image })
-                    #expect(drawn.drawn == 1)
+                    #expect(unsafe draw(surface) == 1)
                     try submit()
                     return try requireValue(
                         unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
                         "no readback")
                 }
+                var plan = FramePlan(FrameInfo(width: 1280, height: 900))
+                plan.appendShadowQuad(quad)
+                let composition = FrameComposition(
+                    plan, output: RegionRect(x: 0, y: 0, width: 1280, height: 900), repair: nil)
+                let texels = composition.passes.reduce(0) { count, pass in
+                    guard case .draw(let pieces) = pass else { return count }
+                    return count + pieces.filter { $0.texel != nil }.count
+                }
+                #expect(texels == 1)
+                var resources = FrameResources()
+                unsafe resources.shadows[material.layerId] = image
                 let before = unsafe context.onDemandPipelineCount()
-                let parts = try draw(quad)
+                let parts = try unsafe pixels { surface in
+                    unsafe FramePlanRenderer.draw(
+                        composition, of: plan, onto: surface, background: white,
+                        resources: resources
+                    ).drawn
+                }
                 #expect(
                     unsafe context.onDemandPipelineCount() == before,
                     "case \(index) compiled a pipeline")
-                let expected = try draw(whole)
+                // The image itself, in one draw the planner has no part in.
+                let expected = try unsafe pixels { surface in
+                    unsafe FramePlanRenderer.composite(
+                        ops: [.shadowQuad(quad)], onto: surface, resolveTexture: { _ in nil },
+                        resolveShadow: { _ in unsafe image }
+                    ).drawn
+                }
 
                 var band = 0
                 var middle = 0

@@ -23,8 +23,19 @@ import VulkanC
     }
 
     @Test func nativeCompositionRejectsUnsupportedWorkBeforeRecording() {
+        let window = Self.window(4, 4)
+        func accepts(_ quad: TextureQuad, over fill: PlanRect) -> Bool {
+            var plan = FramePlan()
+            plan.appendFillQuad(.init(dst: fill, color: Self.background))
+            plan.appendTextureQuad(quad)
+            let composition = FrameComposition(plan, output: Self.output, repair: nil)
+            return VulkanComposition(
+                composition, of: plan, background: Self.background,
+                sources: [Self.client: Self.output]) != nil
+        }
+        #expect(accepts(window, over: window.dst))
         for index in 0..<5 {
-            var quad = Self.window(0, 0)
+            var quad = window
             switch index {
             case 0: quad.dst.x = 0.5
             case 1: quad.src.w += 1
@@ -32,14 +43,23 @@ import VulkanC
             case 3: quad.maskRRect = .init(rect: quad.dst, radii: (2, 2, 2, 2))
             default: quad.texture = .init(raw: 8)
             }
-            var plan = FramePlan()
-            plan.appendFillQuad(.init(dst: quad.dst, color: Self.background))
-            plan.appendTextureQuad(quad)
-            let composition = FrameComposition(plan, output: Self.output, repair: nil)
-            #expect(
-                VulkanComposition(
-                    composition, of: plan, background: Self.background,
-                    sources: [Self.client: Self.output]) == nil)
+            #expect(!accepts(quad, over: window.dst), "case \(index)")
+        }
+        // An edge just off a pixel's takes in a pixel the source has none for.
+        for off: Float in [0.005, -0.005] {
+            for index in 0..<4 {
+                var quad = window
+                switch index {
+                case 0: quad.dst.x += off
+                case 1: quad.dst.h += off
+                case 2: quad.src.y += off
+                default: quad.src.w += off
+                }
+                #expect(!accepts(quad, over: window.dst), "case \(index) off by \(off)")
+            }
+            var fill = window.dst
+            fill.x += off
+            #expect(!accepts(window, over: fill), "a fill off by \(off)")
         }
     }
 

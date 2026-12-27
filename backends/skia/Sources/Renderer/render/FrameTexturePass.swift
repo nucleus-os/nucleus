@@ -81,9 +81,11 @@ package protocol FrameResourceResolver: AnyObject {
         resources.scale = target.fractionalScale
         var resolvedPaintImages: [UInt64: nucleus.skia.Image] = unsafe [:]
         var attemptedPaintImages: Set<UInt64> = []
-        for case .draw(let draws) in composition.passes {
-            for draw in draws where draw.inPlace {
-                guard case .textureQuad(let quad) = plan.ops[draw.operation],
+        for case .draw(let pieces) in composition.passes {
+            var last: Int?
+            for piece in pieces where piece.inPlace && piece.operation != last {
+                last = piece.operation
+                guard case .textureQuad(let quad) = plan.ops[piece.operation],
                     let handle = quad.texture
                 else { continue }
                 producer.drawsInPlace(layerId: quad.layerId, outputID: target.outputId)

@@ -1,5 +1,5 @@
 /// Composition-plan rect (`composition_plan.Rect`): f32 target-physical space.
-internal import RenderModel
+package import RenderModel
 
 internal import struct NucleusGeometry.Rect
 
@@ -14,6 +14,12 @@ package struct PlanRect: Equatable, Sendable {
         self.y = y
         self.w = w
         self.h = h
+    }
+
+    package init(_ pixels: RegionRect) {
+        self.init(
+            x: Float(pixels.x), y: Float(pixels.y), w: Float(pixels.width),
+            h: Float(pixels.height))
     }
 }
 

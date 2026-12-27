@@ -41,14 +41,14 @@ needs a specific unresolved question.
 
 ## Phase 1 — Share frame preparation and identity
 
-Start at the two encoders' common input. Have
 [FrameComposition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
-enumerate clipped pieces with the original source mapping. Define
-sample regions and storage bounds once. Replace the separate calculations
-in [Graphite drawing](../../backends/skia/Sources/Renderer/render/Renderer.swift)
-and the [Vulkan fixture](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VulkanComposition.swift).
-Use those same decisions for coverage accounting and validation. Keep
-an independent full redraw as the pixel control.
+lists each draw's clipped pieces, which keep the original source mapping.
+One record defines what a backdrop reads and writes.
+[Graphite drawing](../../backends/skia/Sources/Renderer/render/Renderer.swift),
+the [Vulkan fixture](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VulkanComposition.swift),
+coverage accounting and validation all use
+[those decisions](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+Keep an independent full redraw as the pixel control.
 
 Connect ordered composition to the
 [output graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)

@@ -108,14 +108,13 @@ import Testing
             unsafe resources.textures[.init(role: .content, handle: handle)] =
                 recorder.makeTextureImage(image)
             var serial: UInt64 = 0
-            func draw(_ composition: FrameComposition) throws -> [UInt8] {
+            func rendered(_ draw: (nucleus.skia.Surface) -> Void) throws -> [UInt8] {
                 let surface = unsafe recorder.makeOffscreenSurface(80, 60, .standard)
                 var green = nucleus.skia.Color()
                 green.g = 1
                 green.a = 1
                 unsafe surface.getCanvas().clear(green)
-                _ = unsafe FramePlanRenderer.draw(
-                    composition, of: plan, onto: surface, background: .init(), resources: resources)
+                unsafe draw(surface)
                 serial += 1
                 try requireTrue(
                     unsafe submitGraphiteAndWait(
@@ -127,21 +126,32 @@ import Testing
             }
             for repair: Region? in [nil, Region(RegionRect(x: 7, y: 8, width: 62, height: 45))] {
                 let composition = FrameComposition(plan, output: output, repair: repair)
-                guard case .draw(let draws) = composition.passes.first else {
+                guard case .draw(let pieces) = composition.passes.first else {
                     Issue.record("the solid first draw did not initialize the repair")
                     return
                 }
-                try #require(draws.count == 3)
-                try #require(draws[1].clip?.rectangleCount == 4)
-                #expect(composition.coverage(in: plan).clear == 0)
-                #expect(draws[0].clip == nil)
-                let reference = FrameComposition(
-                    output: output, repair: repair, imports: composition.imports, producers: [],
-                    passes: [
-                        .clear(repair ?? Region(output)), .draw([.init(0), .init(1), .init(2)]),
-                    ])
-                let actual = try draw(composition)
-                let expected = try draw(reference)
+                try #require(pieces.map(\.operation) == [0, 1, 1, 1, 1, 2])
+                #expect(composition.coverage.clear == 0)
+                #expect(Region(pieces[0].area) == composition.area)
+                let actual = try unsafe rendered { surface in
+                    _ = unsafe FramePlanRenderer.draw(
+                        composition, of: plan, onto: surface, background: .init(),
+                        resources: resources)
+                }
+                // Every operation whole, under the repair's clip and nothing
+                // the planner decided.
+                let expected = try unsafe rendered { surface in
+                    let canvas = unsafe surface.getCanvas()
+                    for rect in (repair ?? Region(output)).rectangles {
+                        unsafe FramePlanRenderer.clipped(canvas, to: rect) {
+                            unsafe canvas.clear(.init())
+                            let drawn = unsafe FramePlanRenderer.composite(
+                                plan: plan, onto: canvas,
+                                resolveTexture: { unsafe resources.textures[$0] })
+                            #expect(drawn == 3)
+                        }
+                    }
+                }
                 try requireTrue(actual == expected, "clipped draws changed the picture")
             }
         }
