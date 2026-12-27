@@ -20,7 +20,7 @@ func (o *traceOptions) bind(command *cobra.Command, description string) {
 	flags := command.Flags()
 	flags.BoolVar(&o.enabled, "trace", false, description)
 	flags.BoolVar(&o.sources.Markers, "trace-markers", true, "With --trace, include application markers. Use =false for a kernel trace without application instrumentation")
-	flags.BoolVar(&o.sources.Passes, "trace-passes", false, "With --trace, insert Vulkan timestamp queries around Graphite render passes and report their durations in markers")
+	flags.BoolVar(&o.sources.Passes, "trace-passes", false, "With --trace, insert Vulkan timestamp queries around the renderer's passes and report their durations in markers")
 	flags.BoolVar(&o.sources.GPUState, "trace-gpu-state", false, "With --trace, poll NVIDIA clocks and state through nvidia-smi")
 	flags.BoolVar(&o.sources.CallStacks, "trace-stacks", false, "With --trace, sample call stacks. A sample can stop a thread for milliseconds")
 }

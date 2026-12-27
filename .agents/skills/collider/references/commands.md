@@ -392,7 +392,7 @@ Flags:
 - `--trace`: Record a Perfetto system trace of each lane under .nucleus/traces. A traced lane always runs
 - `--trace-gpu-state`: With --trace, poll NVIDIA clocks and state through nvidia-smi
 - `--trace-markers`: With --trace, include application markers. Use =false for a kernel trace without application instrumentation (default `true`)
-- `--trace-passes`: With --trace, insert Vulkan timestamp queries around Graphite render passes and report their durations in markers
+- `--trace-passes`: With --trace, insert Vulkan timestamp queries around the renderer's passes and report their durations in markers
 - `--trace-stacks`: With --trace, sample call stacks. A sample can stop a thread for milliseconds
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
@@ -449,7 +449,7 @@ Flags:
 - `--trace-diagnostics`: Trace the compositor's protocol and DRM demand
 - `--trace-gpu-state`: With --trace, poll NVIDIA clocks and state through nvidia-smi
 - `--trace-markers`: With --trace, include application markers. Use =false for a kernel trace without application instrumentation (default `true`)
-- `--trace-passes`: With --trace, insert Vulkan timestamp queries around Graphite render passes and report their durations in markers
+- `--trace-passes`: With --trace, insert Vulkan timestamp queries around the renderer's passes and report their durations in markers
 - `--trace-stacks`: With --trace, sample call stacks. A sample can stop a thread for milliseconds
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--valgrind`: Run the compositor under Valgrind's memcheck
@@ -559,7 +559,7 @@ Flags:
 - `--trace`: Record a Perfetto system trace of each lane under .nucleus/traces. A traced lane always runs
 - `--trace-gpu-state`: With --trace, poll NVIDIA clocks and state through nvidia-smi
 - `--trace-markers`: With --trace, include application markers. Use =false for a kernel trace without application instrumentation (default `true`)
-- `--trace-passes`: With --trace, insert Vulkan timestamp queries around Graphite render passes and report their durations in markers
+- `--trace-passes`: With --trace, insert Vulkan timestamp queries around the renderer's passes and report their durations in markers
 - `--trace-stacks`: With --trace, sample call stacks. A sample can stop a thread for milliseconds
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--wait-for-ci` `<duration>`: When the protected CI run of this clean revision is still producing a missing product, wait up to this long for it instead of building it (default `0s`)
