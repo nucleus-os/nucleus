@@ -14,11 +14,11 @@ import VulkanC
 /// The images a scene's content is shown by.
 final class NativeInputs: FrameInputs, FrameContentSource {
     var images: [FrameComposition.Content: CompositionImage] = [:]
-    var acquires: [UInt64: ClientAcquire] = [:]
+    var acquires: [UInt64: Composer.SemaphorePoint] = [:]
 
     func image(of content: FrameComposition.Content) -> CompositionImage? { images[content] }
 
-    func acquire(ofClientSurfaceID id: UInt64) -> ClientAcquire? { acquires[id] }
+    func acquire(ofClientSurfaceID id: UInt64) -> Composer.SemaphorePoint? { acquires[id] }
 
     // Paintings come as finished images, so no frame draws one's commands.
     func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content? { nil }
@@ -38,8 +38,9 @@ final class NativeInputs: FrameInputs, FrameContentSource {
     let gpu: VulkanDeviceLifetime
     let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
     let inputs = NativeInputs()
-    let target: RenderTarget
-    let output: RegionRect
+    private(set) var target: RenderTarget
+    private(set) var output: RegionRect
+    private let scale: Double
     /// What the display's images take their colors through.
     var pipeline: OutputColorPipeline?
     /// Whether the display's images can take the scene themselves.
@@ -65,13 +66,9 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         self.gpu = gpu
         unsafe self.context = context
         unsafe self.recorder = recorder
+        self.scale = scale
         renderer = try FrameRenderer(gpu, limits: limits)
-        target = RenderTargetAssembly.make(
-            .init(
-                outputId: 1,
-                logicalRect: .init(width: Double(side) / scale, height: Double(side) / scale),
-                pixelSize: .init(width: side, height: side), fractionalScale: scale))
-        output = RegionRect(x: 0, y: 0, width: Int32(side), height: Int32(side))
+        (target, output) = Self.output(side, scale)
         try store.ingest(scene).get()
         snapshot = try requireValue(store.publish(), "no scene")
         store.markPresented()
@@ -88,6 +85,18 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         }
     }
 
+    private static func output(_ side: UInt32, _ scale: Double) -> (RenderTarget, RegionRect) {
+        let target = RenderTargetAssembly.make(
+            .init(
+                outputId: 1,
+                logicalRect: .init(width: Double(side) / scale, height: Double(side) / scale),
+                pixelSize: .init(width: side, height: side), fractionalScale: scale))
+        return (target, RegionRect(x: 0, y: 0, width: Int32(side), height: Int32(side)))
+    }
+
+    /// Have the display be `side` pixels wide and high from now on.
+    func resize(to side: UInt32) { (target, output) = Self.output(side, scale) }
+
     // MARK: - The scene
 
     func edit(_ change: Transaction) throws {
@@ -98,10 +107,17 @@ final class NativeInputs: FrameInputs, FrameContentSource {
 
     /// Have the client show `rgba`, 16 pixels to a row.
     func commit(_ rgba: [UInt8]) throws {
+        commit(
+            try composer.makeImage(
+                width: 16, height: Int32(rgba.count / 64), format: VK_FORMAT_R8G8B8A8_UNORM,
+                pixels: rgba))
+    }
+
+    /// Have the client show `image`, once `acquire` signals.
+    func commit(_ image: CompositionImage, acquire: Composer.SemaphorePoint? = nil) {
         clientRevision += 1
-        inputs.images[Self.client] = try composer.makeImage(
-            width: 16, height: Int32(rgba.count / 64), format: VK_FORMAT_R8G8B8A8_UNORM,
-            pixels: rgba)
+        inputs.images[Self.client] = image
+        inputs.acquires[UInt64(RepairPixelTests.client)] = acquire
     }
 
     // MARK: - Frames
@@ -150,12 +166,13 @@ final class NativeInputs: FrameInputs, FrameContentSource {
     /// scene, in one submission.
     func render(
         _ frame: PreparedFrame, into image: CompositionImage, history: FinalPassHistory? = nil,
-        copies: [FrameRenderer.CopyTarget] = []
+        copies: [FrameRenderer.CopyTarget] = [], waits: [Composer.SemaphorePoint] = [],
+        signals: [Composer.SemaphorePoint] = []
     ) throws -> FrameRenderer.Rendered {
         let before = composer.work.submissions
         let rendered = try renderer.render(
-            frame, as: nextSerial(), into: .init(image), history: history?.target(for: image),
-            copies: copies, inputs: inputs)
+            frame, as: nextSerial(), into: .init(image, waits: waits, signals: signals),
+            history: history?.target(for: image), copies: copies, inputs: inputs)
         #expect(composer.work.submissions == before + 1)
         #expect(rendered.graph.violation == nil)
         #expect(rendered.scene.composition.violation(in: frame.plan) == nil)
@@ -292,10 +309,23 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         }
     }
 
+    /// Draw all of `image` into `other`, which has its size.
+    func draw(
+        _ image: CompositionImage, into other: CompositionImage,
+        signals: [Composer.SemaphorePoint] = []
+    ) throws {
+        let bounds = Region(RegionRect(x: 0, y: 0, width: image.width, height: image.height))
+        try submit(
+            .init(
+                .copy, reads: [.init(.init(.composition, 0), bounds, .sample)],
+                write: .init(.init(.target, 1), bounds)),
+            of: FramePlan(), from: image, into: other, signals: signals)
+    }
+
     private func submit(
         _ pass: FrameGraph.Pass, of plan: FramePlan, over ground: Float4 = (0, 0, 0, 1),
         from source: CompositionImage? = nil, into image: CompositionImage,
-        conversion: OutputConversion? = nil, handoff: ImageUse? = nil
+        conversion: OutputConversion? = nil, signals: [Composer.SemaphorePoint] = []
     ) throws {
         let bounds = RegionRect(x: 0, y: 0, width: image.width, height: image.height)
         let storage = FrameGraph.Storage(bounds: bounds, held: Region(bounds))
@@ -307,8 +337,7 @@ final class NativeInputs: FrameInputs, FrameContentSource {
             inputs.image(of: content).map { .init(width: $0.width, height: $0.height) }
         }
         try composer.submit(
-            draws, as: nextSerial(), conversion: conversion,
-            handoffs: handoff.map { [(image, $0)] } ?? []
+            draws, as: nextSerial(), conversion: conversion, signals: signals
         ) { wanted in
             switch wanted {
             case .content(let content): inputs.image(of: content)
@@ -326,18 +355,12 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         let read = try ComparisonImage(
             gpu, extent: VkExtent2D(width: UInt32(image.width), height: UInt32(image.height)),
             format: VK_FORMAT_B8G8R8A8_UNORM)
-        let bounds = Region(RegionRect(x: 0, y: 0, width: image.width, height: image.height))
-        try submit(
-            .init(
-                .copy, reads: [.init(.init(.composition, 0), bounds, .sample)],
-                write: .init(.init(.target, 1), bounds)),
-            of: FramePlan(), from: image,
+        try draw(
+            image,
             into: composer.adopt(
                 read.image.borrowed, of: read, width: image.width, height: image.height,
-                format: read.format, use: .untouched, isSampled: false),
-            handoff: ImageUse(
-                layout: VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, stages: .allCommandsBit,
-                access: [.memoryReadBit, .memoryWriteBit]))
+                format: read.format, use: .untouched, home: EncoderComparison.shared,
+                isSampled: false))
         let surface = unsafe ScanoutSurface.wrap(
             recorder: recorder,
             params: read.params(layout: VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL))

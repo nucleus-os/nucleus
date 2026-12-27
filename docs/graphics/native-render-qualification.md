@@ -540,11 +540,23 @@ validation errors, one submission for each frame, and that:
 - A frame waits for its clients' acquires and keeps no stack meanwhile.
 - A backdrop is refused by name until Phase 5, and a lost device fails the
   frame.
+- A replaced display image, and the semaphore signaled for it, stay until
+  the frame that uses them completes, and go then.
+
+The [buffer test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/NativeTargetTests.swift)
+imports each GBM buffer twice, as two processes would. A client draws into
+one and passes on its sync file. A frame waits for that, repairs one of two
+display buffers in turn and fills a capture, and its own sync file says when
+to read them. Require the control's pixels through the second import, across
+a refused frame and buffers of another size. Also require the exact number
+of ownership transfers in every frame. Pixels and validation do not
+show a missing one: on the RTX 4090 both passed with every transfer left out.
 
 The scenes leave out backdrops. Paintings and shadows are ready images.
 
 ```sh
 collider test gpu-headless.linux-x86_64 --filter FrameRendererTests
+collider test gpu-drm.linux-x86_64 --filter NativeTargetTests
 ```
 
 Use the RenderDoc environment above. For Nsight use the

@@ -13,19 +13,7 @@ package protocol FrameInputs: AnyObject {
     func image(of content: FrameComposition.Content) -> CompositionImage?
     /// What a submission that samples the client surface has to wait for; nil
     /// once its producer is done.
-    func acquire(ofClientSurfaceID id: UInt64) -> ClientAcquire?
-}
-
-/// A client's content that its producer may not have finished.
-package struct ClientAcquire {
-    package let point: Composer.SemaphorePoint
-    /// Keeps the semaphore.
-    package let owner: AnyObject
-
-    package init(_ point: Composer.SemaphorePoint, of owner: AnyObject) {
-        self.point = point
-        self.owner = owner
-    }
+    func acquire(ofClientSurfaceID id: UInt64) -> Composer.SemaphorePoint?
 }
 
 /// Draws what the shared owners prepared with one device's composer. A frame,
@@ -36,20 +24,19 @@ package struct ClientAcquire {
 ///
 /// Only the thread that owns the device's queue uses it.
 package final class FrameRenderer {
-    /// The display's image, and how it changes hands.
+    /// The display's image, and when it changes hands.
     package struct Target {
         package let image: CompositionImage
-        /// What it is used for next; nil to leave it as it was drawn.
-        package let handoff: ImageUse?
+        /// When the display is done with it.
         package let waits: [Composer.SemaphorePoint]
+        /// What tells the display that the frame is drawn.
         package let signals: [Composer.SemaphorePoint]
 
         package init(
-            _ image: CompositionImage, handoff: ImageUse? = nil,
-            waits: [Composer.SemaphorePoint] = [], signals: [Composer.SemaphorePoint] = []
+            _ image: CompositionImage, waits: [Composer.SemaphorePoint] = [],
+            signals: [Composer.SemaphorePoint] = []
         ) {
             self.image = image
-            self.handoff = handoff
             self.waits = waits
             self.signals = signals
         }
@@ -61,16 +48,13 @@ package final class FrameRenderer {
         package let image: CompositionImage
         /// The pointer `copy` says is drawn over it.
         package let cursor: OutputCursor?
-        package let handoff: ImageUse?
 
         package init(
-            _ copy: FrameGraph.Copy, into image: CompositionImage, cursor: OutputCursor? = nil,
-            handoff: ImageUse? = nil
+            _ copy: FrameGraph.Copy, into image: CompositionImage, cursor: OutputCursor? = nil
         ) {
             self.copy = copy
             self.image = image
             self.cursor = cursor
-            self.handoff = handoff
         }
     }
 
@@ -184,7 +168,6 @@ package final class FrameRenderer {
             else { throw discarded(.unavailable) }
             work.conversion = conversion
         }
-        if let use = target.handoff { work.handoffs.append((target.image, use)) }
         work.waits = target.waits
         work.signals = target.signals
 
@@ -267,7 +250,6 @@ package final class FrameRenderer {
         var conversion: OutputConversion?
         var waits: [Composer.SemaphorePoint] = []
         var signals: [Composer.SemaphorePoint] = []
-        var handoffs: [(image: CompositionImage, use: ImageUse)] = []
     }
 
     /// The images `copies` take, but for those whose pointer has no picture.
@@ -286,7 +268,6 @@ package final class FrameRenderer {
             }
             work.copies.append(copy)
             work.images[.copy(copy.id)] = target.image
-            if let use = target.handoff { work.handoffs.append((target.image, use)) }
         }
         return (work, failed)
     }
@@ -303,13 +284,11 @@ package final class FrameRenderer {
             contents[producer.content] = inputs.image(of: producer.content)
         }
         var waits = work.waits
-        var retained: [AnyObject] = []
         for id in graph.clientSurfaceIDs {
             guard contents[.texture(.init(role: .content, handle: .init(raw: id)))] != nil,
                 let acquire = inputs.acquire(ofClientSurfaceID: id)
             else { continue }
-            waits.append(acquire.point)
-            retained.append(acquire.owner)
+            waits.append(acquire)
         }
         do throws(FrameDraws.Refusal) {
             try draws.draw(graph, of: plan, over: background, copies: work.copies) {
@@ -319,7 +298,7 @@ package final class FrameRenderer {
         do throws(CompositionError) {
             try composer.submit(
                 draws, as: serial, conversion: work.conversion, waits: waits,
-                signals: work.signals, handoffs: work.handoffs, retaining: retained
+                signals: work.signals
             ) { source in
                 switch source {
                 case .content(let content): contents[content]

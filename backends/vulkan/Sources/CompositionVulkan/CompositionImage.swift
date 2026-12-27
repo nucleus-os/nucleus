@@ -2,19 +2,37 @@
 package import Vulkan
 package import VulkanC
 
-/// What the GPU last did with an image, or does next.
+/// What was last done with an image, or is done next.
 package struct ImageUse: Equatable, Sendable {
+    /// Who may touch an image. Handing it over is part of the submission that
+    /// used it, and taking it back part of the next.
+    package enum Holder: Sendable {
+        /// The queue that draws frames.
+        case device
+        /// Another device, a display among them, or another process.
+        case foreign
+    }
+
     package var layout: VkImageLayout
     /// Those that wait for a semaphore, for an image that comes with one.
     package var stages: VK.PipelineStageFlags2
     package var access: VK.AccessFlags2
+    package var holder: Holder
 
     package init(
-        layout: VkImageLayout, stages: VK.PipelineStageFlags2, access: VK.AccessFlags2
+        layout: VkImageLayout, stages: VK.PipelineStageFlags2, access: VK.AccessFlags2,
+        holder: Holder = .device
     ) {
         self.layout = layout
         self.stages = stages
         self.access = access
+        self.holder = holder
+    }
+
+    /// Another device or process has it, and says when it is done by a semaphore
+    /// that `stages` wait for. What it holds is kept.
+    package static func lent(until stages: VK.PipelineStageFlags2) -> ImageUse {
+        ImageUse(layout: VK_IMAGE_LAYOUT_GENERAL, stages: stages, access: [], holder: .foreign)
     }
 
     /// Nothing has touched it, and what it holds does not matter.
@@ -42,7 +60,7 @@ package struct ImageUse: Equatable, Sendable {
 
     /// Whether `next` can follow with nothing in between: it reads as this did.
     func allows(_ next: ImageUse) -> Bool {
-        layout == next.layout && written.isEmpty && next.written.isEmpty
+        layout == next.layout && holder == next.holder && written.isEmpty && next.written.isEmpty
             && stages.isSuperset(of: next.stages) && access.isSuperset(of: next.access)
     }
 }
@@ -67,6 +85,9 @@ package struct ImageUse: Equatable, Sendable {
     package let ignoresAlpha: Bool
     /// Whether nothing it holds outlasts the submission that draws it.
     package let isScratch: Bool
+    /// What every submission that uses it leaves it for; nil where it stays as
+    /// the last one used it.
+    let home: ImageUse?
     /// The last use a submitted frame made of it.
     package internal(set) var use: ImageUse
     /// Whose image it is: an `OwnedImage`, or whoever lent it.
@@ -82,15 +103,15 @@ package struct ImageUse: Equatable, Sendable {
             device, width: width, height: height, format: format, usage: usage)
         try self.init(
             owned.image.borrowed, of: owned, on: device, width: width, height: height,
-            format: format, use: .untouched, ignoresAlpha: ignoresAlpha, isScratch: isScratch,
-            bindings: usage.contains(.sampledBit) ? bindings : nil)
+            format: format, use: .untouched, home: nil, ignoresAlpha: ignoresAlpha,
+            isScratch: isScratch, bindings: usage.contains(.sampledBit) ? bindings : nil)
     }
 
     /// `image`, which `owner` keeps and `use` was the last use of.
     init(
         _ image: VkBorrowed<VK.Image>, of owner: AnyObject, on device: VulkanDeviceLifetime,
-        width: Int32, height: Int32, format: VkFormat, use: ImageUse, ignoresAlpha: Bool = false,
-        isScratch: Bool = false, bindings: ImageBindings?
+        width: Int32, height: Int32, format: VkFormat, use: ImageUse, home: ImageUse?,
+        ignoresAlpha: Bool, isScratch: Bool, bindings: ImageBindings?
     ) throws(CompositionError) {
         precondition(image.belongs(to: device), "an image of another device")
         var info = unsafe VkImageViewCreateInfo()
@@ -108,6 +129,7 @@ package struct ImageUse: Equatable, Sendable {
         self.format = format
         self.ignoresAlpha = ignoresAlpha
         self.isScratch = isScratch
+        self.home = home
         self.use = use
         self.owner = owner
     }

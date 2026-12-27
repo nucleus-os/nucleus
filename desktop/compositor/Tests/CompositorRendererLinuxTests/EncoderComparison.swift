@@ -56,8 +56,8 @@ import VulkanC
         ] {
             let image = try ComparisonImage(
                 gpu, extent: Self.extent, format: VK_FORMAT_B8G8R8A8_UNORM)
-            let adopted = try adopt(image, isSampled: true)
-            try submit(plan, into: adopted, handoff: .sampled)
+            let adopted = try adopt(image, home: .sampled, isSampled: true)
+            try submit(plan, into: adopted)
             native[reference] = adopted
             let wrapped = unsafe recorder.wrapBackendImage(
                 ScanoutSurface.descriptor(
@@ -84,14 +84,14 @@ import VulkanC
         // Both encoders start from what the composer clears to.
         var ground = FramePlan()
         ground.appendFillQuad(.init(dst: PlanRect(Self.output), color: Self.before))
-        let target = try adopt(display, isSampled: false)
-        try submit(ground, into: target, handoff: Self.shared)
+        let target = try adopt(display, home: Self.shared, isSampled: false)
+        try submit(ground, into: target)
         let composed: CompositionImage
         if route == .direct {
             composed = target
         } else {
-            composed = try adopt(composition, isSampled: true)
-            try submit(ground, into: composed, handoff: Self.shared)
+            composed = try adopt(composition, home: Self.shared, isSampled: true)
+            try submit(ground, into: composed)
         }
         let title = name.map { "encoder-\($0)-\(encoder.rawValue)" }
         return try VulkanFrameCapture.record(
@@ -121,17 +121,19 @@ import VulkanC
     // MARK: - Native
 
     /// Leaves an image for Graphite, which does anything next.
-    private static let shared = ImageUse(
+    static let shared = ImageUse(
         layout: VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, stages: .allCommandsBit,
         access: [.memoryReadBit, .memoryWriteBit])
 
     private static let extent = VkExtent2D(
         width: UInt32(output.width), height: UInt32(output.height))
 
-    private func adopt(_ image: ComparisonImage, isSampled: Bool) throws -> CompositionImage {
+    private func adopt(
+        _ image: ComparisonImage, home: ImageUse, isSampled: Bool
+    ) throws -> CompositionImage {
         try composer.adopt(
             image.image.borrowed, of: image, width: Self.output.width,
-            height: Self.output.height, format: image.format, use: .untouched,
+            height: Self.output.height, format: image.format, use: .untouched, home: home,
             isSampled: isSampled)
     }
 
@@ -164,10 +166,10 @@ import VulkanC
         return native[reference]
     }
 
-    /// Draw `plan` into `image` and leave it for `use`.
-    func submit(_ plan: FramePlan, into image: CompositionImage, handoff use: ImageUse) throws {
+    /// Draw `plan` into `image`.
+    func submit(_ plan: FramePlan, into image: CompositionImage) throws {
         let draws = try draws(Self.graph(plan), of: plan)
-        try composer.submit(draws, as: nextSerial(), handoffs: [(image, use)]) {
+        try composer.submit(draws, as: nextSerial()) {
             $0 == .image(.target) ? image : self.image($0)
         }
     }
@@ -189,9 +191,7 @@ import VulkanC
         }
         let draws = try draws(
             Self.graph(plan, repair: repair, converts: conversion != nil), of: plan)
-        try composer.submit(
-            draws, as: nextSerial(), conversion: conversion, handoffs: [(target, Self.shared)]
-        ) {
+        try composer.submit(draws, as: nextSerial(), conversion: conversion) {
             switch $0 {
             case .image(.composition): composed
             case .image(.target): target

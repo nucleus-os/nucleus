@@ -12,19 +12,25 @@ package import VulkanC
 ///
 /// Only the thread that owns the device's queue uses it.
 @safe package final class Composer {
-    /// A point on a semaphore to wait for or to signal. Its owner keeps the
-    /// semaphore until the submission completes.
+    /// A point on a semaphore to wait for or to signal.
     package struct SemaphorePoint {
         package let semaphore: VK.Semaphore
-        /// Ignored by one that is no timeline.
+        /// 0 for one that is no timeline.
         package let value: UInt64
         /// What waits for it, or what it follows.
         package let stages: VK.PipelineStageFlags2
+        /// Keeps the semaphore. The composer keeps this until the submission
+        /// completes.
+        package let owner: AnyObject
 
-        package init(_ semaphore: VK.Semaphore, value: UInt64, stages: VK.PipelineStageFlags2) {
+        package init(
+            _ semaphore: VK.Semaphore, value: UInt64 = 0, stages: VK.PipelineStageFlags2,
+            of owner: AnyObject
+        ) {
             self.semaphore = semaphore
             self.value = value
             self.stages = stages
+            self.owner = owner
         }
     }
 
@@ -40,6 +46,8 @@ package import VulkanC
         /// Commands that wait for images, and the images they name.
         package internal(set) var barriers = 0
         package internal(set) var transitions = 0
+        /// Those of them that take an image from another holder or give it back.
+        package internal(set) var handovers = 0
         /// Images filled with pixels from memory.
         package internal(set) var uploads = 0
         /// Pieces of device memory, for images and for records.
@@ -177,16 +185,20 @@ package import VulkanC
     }
 
     /// Draw into or sample `image`, which `owner` keeps and `use` was the last
-    /// use of. `isSampled` says whether it may be sampled, and `ignoresAlpha`
-    /// whether all of it counts as opaque, whatever its format's alpha holds;
-    /// nothing is drawn into it then.
+    /// use of. Every submission that uses it leaves it for `home`, if there is
+    /// one, so that whoever has it in between finds it that way. `isSampled`
+    /// says whether it may be sampled, and `ignoresAlpha` whether all of it
+    /// counts as opaque, whatever its format's alpha holds; nothing is drawn
+    /// into it then.
     package func adopt(
         _ image: VkBorrowed<VK.Image>, of owner: AnyObject, width: Int32, height: Int32,
-        format: VkFormat, use: ImageUse, isSampled: Bool, ignoresAlpha: Bool = false
+        format: VkFormat, use: ImageUse, home: ImageUse? = nil, isSampled: Bool,
+        ignoresAlpha: Bool = false
     ) throws(CompositionError) -> CompositionImage {
         try CompositionImage(
             image, of: owner, on: device, width: width, height: height, format: format, use: use,
-            ignoresAlpha: ignoresAlpha, bindings: isSampled ? images : nil)
+            home: home, ignoresAlpha: ignoresAlpha, isScratch: false,
+            bindings: isSampled ? images : nil)
     }
 
     /// What `parameters`, whose tables are `tables`, convert an output's
@@ -254,17 +266,13 @@ package import VulkanC
     /// before it. `completed` reaches it when the GPU is done.
     ///
     /// `image` gives the image a batch samples, or a run draws into as
-    /// `.image`. `conversion` is what a converting pass reads. `handoffs` say
-    /// what images are used for after this, and `retained` what the submission
-    /// needs kept until it completes, besides its images.
+    /// `.image`. `conversion` is what a converting pass reads.
     ///
-    /// When this throws, the device was given nothing, and every image is as it
-    /// was.
+    /// When this throws, the device was given nothing: every image is as it
+    /// was, and no semaphore was waited for or signaled.
     package func submit(
         _ draws: FrameDraws, as serial: UInt64, conversion: OutputConversion? = nil,
         waits: [SemaphorePoint] = [], signals: [SemaphorePoint] = [],
-        handoffs: [(image: CompositionImage, use: ImageUse)] = [],
-        retaining retained: [AnyObject] = [],
         image: (FrameDraws.Source) -> CompositionImage?
     ) throws(CompositionError) {
         precondition(serial > submitted, "submissions follow their serials")
@@ -279,7 +287,7 @@ package import VulkanC
         let before = counted
         do throws(CompositionError) {
             let recorded = slot.commands.record(with: commands.encoding) { recording in
-                record(recording, draws, conversion, handoffs, slot, placement)
+                record(recording, draws, conversion, slot, placement)
             }
             try device.check(recorded, .vkEndCommandBuffer)
             try submit(slot, as: serial, waits, signals)
@@ -293,8 +301,8 @@ package import VulkanC
         slot.retained += targets
         slot.retained += batches.lazy.compactMap(\.image)
         slot.retained += uploads.lazy.map(\.image)
-        slot.retained += handoffs.lazy.map(\.image)
-        slot.retained += retained
+        slot.retained += waits.lazy.map(\.owner)
+        slot.retained += signals.lazy.map(\.owner)
         if let conversion { slot.retained.append(conversion) }
         uploads.removeAll()
         counted.submissions += 1
@@ -385,10 +393,10 @@ package import VulkanC
                 semaphore: point.semaphore, value: point.value, stageMask: point.stages,
                 deviceIndex: 0)
         }
-        let done = SemaphorePoint(
-            timeline.handle, value: serial, stages: .allCommandsBit)
+        let done = unsafe VkSemaphoreSubmitInfo(
+            semaphore: timeline.handle, value: serial, stageMask: .allCommandsBit, deviceIndex: 0)
         let waits = unsafe waits.map(info)
-        let signals = unsafe (signals + [done]).map(info)
+        let signals = unsafe signals.map(info) + [done]
         let buffers = unsafe [
             VkCommandBufferSubmitInfo(commandBuffer: slot.commands.command, deviceMask: 0)
         ]
@@ -413,8 +421,7 @@ package import VulkanC
 
     private func record(
         _ recording: borrowing VulkanRecording, _ draws: FrameDraws,
-        _ conversion: OutputConversion?, _ handoffs: [(image: CompositionImage, use: ImageUse)],
-        _ slot: FrameSlot, _ placement: Placement
+        _ conversion: OutputConversion?, _ slot: FrameSlot, _ placement: Placement
     ) {
         upload(recording, slot, placement)
         var bound = Bound()
@@ -455,7 +462,11 @@ package import VulkanC
             counted.passes += 1
             if run.load == .keep { counted.loads += 1 }
         }
-        for (image, use) in handoffs { move(image, to: use) }
+        // Whatever left its home is in the journal, which grows as it returns.
+        for index in 0..<journal.count {
+            let image = journal[index].image
+            if let home = image.home, image.use != home { move(image, to: home) }
+        }
         flushBarriers(recording)
     }
 
@@ -575,17 +586,28 @@ package import VulkanC
     private func move(_ image: CompositionImage, to use: ImageUse, discarding: Bool = false) {
         let last = image.use
         guard !last.allows(use) else { return }
+        // Pixels that are lost need not be taken back from whoever had them.
+        let changesHands = last.holder != use.holder && !discarding
         let ignored = UInt32(VK_QUEUE_FAMILY_IGNORED)
         unsafe barriers.append(
             VkImageMemoryBarrier2(
                 srcStageMask: last.stages, srcAccessMask: last.written, dstStageMask: use.stages,
                 dstAccessMask: use.access,
                 oldLayout: discarding ? VK_IMAGE_LAYOUT_UNDEFINED : last.layout,
-                newLayout: use.layout, srcQueueFamilyIndex: ignored,
-                dstQueueFamilyIndex: ignored, image: image.image.handle,
-                subresourceRange: CompositionImage.range))
+                newLayout: use.layout,
+                srcQueueFamilyIndex: changesHands ? queueFamily(last.holder) : ignored,
+                dstQueueFamilyIndex: changesHands ? queueFamily(use.holder) : ignored,
+                image: image.image.handle, subresourceRange: CompositionImage.range))
+        if changesHands { counted.handovers += 1 }
         journal.append((image, last))
         image.use = use
+    }
+
+    private func queueFamily(_ holder: ImageUse.Holder) -> UInt32 {
+        switch holder {
+        case .device: device.graphicsQueueFamily
+        case .foreign: UInt32(VK_QUEUE_FAMILY_FOREIGN_EXT)
+        }
     }
 
     private func flushBarriers(_ recording: borrowing VulkanRecording) {

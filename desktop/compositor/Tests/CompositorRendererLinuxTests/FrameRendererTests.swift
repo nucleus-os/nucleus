@@ -404,30 +404,78 @@ import VulkanC
             frames.answer()
             try frames.finish()
 
-            final class Producer {
-                let timeline: VkOwned<VK.Semaphore>
-                init(_ gpu: VulkanDeviceLifetime) throws { timeline = try gpu.createTimeline() }
-            }
             let id = UInt64(RepairPixelTests.client)
             let producer = try Producer(frames.gpu)
-            frames.inputs.acquires[id] = ClientAcquire(
-                .init(producer.timeline.handle, value: 1, stages: .fragmentShaderBit),
-                of: producer)
+            frames.inputs.acquires[id] = producer.isDone
             let rendered = try frames.render(frames.prepare(isWhole: true), into: image)
             #expect(rendered.clients.sampled == [id])
             #expect(rendered.clients.acquired == [id])
             #expect(rendered.scene.group == nil)
             try frames.composer.retire()
             #expect(frames.composer.completed == frames.serial - 1)
-            var info = unsafe VkSemaphoreSignalInfo()
-            unsafe info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO
-            unsafe info.semaphore = producer.timeline.handle.raw
-            unsafe info.value = 1
-            #expect(unsafe vkSignalSemaphore(frames.gpu.handle, &info) == VK_SUCCESS)
+            producer.finish()
             try frames.finish()
             #expect(frames.composer.completed == frames.serial)
             frames.inputs.acquires = [:]
             #expect(try frames.compare(image, frames.redraw(), "acquired"))
+        }
+    }
+
+    /// Draws a client's content for as long as a test wants.
+    private final class Producer {
+        private let timeline: VkOwned<VK.Semaphore>
+        private let gpu: VulkanDeviceLifetime
+        var isDone: Composer.SemaphorePoint {
+            .init(timeline.handle, value: 1, stages: .fragmentShaderBit, of: self)
+        }
+
+        init(_ gpu: VulkanDeviceLifetime) throws {
+            self.gpu = gpu
+            timeline = try gpu.createTimeline()
+        }
+
+        func finish() {
+            var info = unsafe VkSemaphoreSignalInfo()
+            unsafe info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO
+            unsafe info.semaphore = timeline.handle.raw
+            unsafe info.value = 1
+            #expect(unsafe vkSignalSemaphore(gpu.handle, &info) == VK_SUCCESS)
+        }
+    }
+
+    /// A display's image that is replaced, and the semaphore that says it is
+    /// drawn, stay until the frame that uses them completes, and no longer.
+    @Test func gpuHeadless_aFrameKeepsWhatItUsesUntilItCompletes() throws {
+        try withFrames(
+            RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
+        ) { frames in
+            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            let producer = try Producer(frames.gpu)
+            frames.inputs.acquires[UInt64(RepairPixelTests.client)] = producer.isDone
+
+            weak var image: ComparisonImage?
+            weak var signal: Producer?
+            do {
+                let side = RepairPixelTests.side
+                let lent = try ComparisonImage(
+                    frames.gpu, extent: VkExtent2D(width: side, height: side),
+                    format: VK_FORMAT_B8G8R8A8_UNORM)
+                let drawn = try Producer(frames.gpu)
+                (image, signal) = (lent, drawn)
+                let target = try frames.composer.adopt(
+                    lent.image.borrowed, of: lent, width: Int32(side), height: Int32(side),
+                    format: lent.format, use: .untouched, home: EncoderComparison.shared,
+                    isSampled: false)
+                _ = try frames.render(
+                    frames.prepare(), into: target, signals: [drawn.isDone])
+                #expect(target.use == EncoderComparison.shared)
+            }
+            try frames.composer.retire()
+            #expect(image != nil && signal != nil)
+            producer.finish()
+            try frames.finish()
+            #expect(image == nil && signal == nil)
         }
     }
 

@@ -209,9 +209,16 @@ through direct, retained and converted destinations, the pointer, copies
 and client acquires, within the image budget. Its
 [randomized frames](native-render-qualification.md#native-frames) equal a
 redraw that draws every operation alone, byte for byte. A refused frame
-submits nothing, and a lost device ends every later one. What remains is
-work that crosses the device's boundary: external fences, foreign queue
-ownership, and display and swapchain targets.
+submits nothing, and a lost device ends every later one.
+
+An image that others hold in between names the use they leave it in and
+get it back in. The submission that uses it takes it and gives it back, and
+keeps it and its semaphores until it completes. Client, display and capture
+[buffers](native-render-qualification.md#native-frames) change hands so,
+with sync files on both sides. What remains of this step is the inspection
+of recorded commands. Swapchain images follow in step 2, with the Android
+applications that present them: on the RTX 4090, the Linux driver offers no
+graphics queue that presents to a headless surface.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
