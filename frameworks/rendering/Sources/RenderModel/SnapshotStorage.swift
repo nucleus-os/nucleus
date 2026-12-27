@@ -88,6 +88,8 @@ final class SnapshotStorage {
     // Enqueue whole lists in constant time, even for image catalogs with
     // many members. Each step visits just one incoming edge.
     private var pending: [ArraySlice<Key>] = []
+    /// The references taken since the last publication was admitted.
+    private var captured = 0
     private var imageUses: [UInt64: Int] = [:]
     private var imagesByLayer: [UInt64: [UInt64]] = [:]
     private var imageGeneration: UInt64?
@@ -102,12 +104,17 @@ final class SnapshotStorage {
         self.limits = limits
     }
 
+    /// Whether there is room for another revision. What retired ones still have
+    /// to let go of counts by its bytes and holds nothing else back. Letting go
+    /// of twice what the last publication took keeps that from ever growing
+    /// for long, at a cost in proportion to the publication's own.
+    ///
     /// Arm the wake under the same lock as returns so a racing last drop
     /// cannot leave the newest unpublished state asleep.
     func admit() -> Bool {
-        reclaim()
-        guard usage.revisions < limits.revisions + max(readers, 1) - 1, usage.bytes < limits.bytes,
-            pending.isEmpty
+        reclaim(atMost: max(limits.batch, 2 * captured))
+        captured = 0
+        guard usage.revisions < limits.revisions + max(readers, 1) - 1, usage.bytes < limits.bytes
         else {
             let ready = returns.state.withLock { state in
                 if !state.roots.isEmpty || !pending.isEmpty { return true }
@@ -126,8 +133,10 @@ final class SnapshotStorage {
         usage.pending += keys.count
     }
 
+    func reclaim() -> Int { reclaim(atMost: limits.batch) }
+
     @discardableResult
-    func reclaim() -> Int {
+    private func reclaim(atMost most: Int) -> Int {
         let roots = returns.state.withLock { state in
             defer { state.roots = [] }
             return state.roots
@@ -138,7 +147,7 @@ final class SnapshotStorage {
             enqueue(root.keys)
         }
         var steps = 0
-        while steps < limits.batch, !pending.isEmpty {
+        while steps < most, !pending.isEmpty {
             let key = pending[pending.count - 1].removeFirst()
             if pending.last?.isEmpty == true { pending.removeLast() }
             usage.pending -= 1
@@ -209,8 +218,13 @@ final class SnapshotStorage {
             preconditionFailure("Missing retained image catalog")
         }
         previous.references += 1
-        keys.append(.images(catalog))
+        link(.images(catalog), into: &keys)
         return sources
+    }
+
+    private func link(_ key: Key, into keys: inout [Key]) {
+        keys.append(key)
+        captured += 1
     }
 
     func capture(_ snapshot: RenderSnapshot) -> SnapshotLease {
@@ -274,7 +288,7 @@ final class SnapshotStorage {
         restoration: Bool = false, into keys: inout [Key],
         children: @MainActor (inout [Key]) -> Void
     ) {
-        keys.append(key)
+        link(key, into: &keys)
         if let existing = entries[key] {
             existing.references += 1
             return
@@ -315,7 +329,7 @@ final class SnapshotStorage {
             let key = Key.texture(handle)
             if let existing = entries[key] {
                 existing.references += 1
-                keys.append(key)
+                link(key, into: &keys)
                 return
             }
             // Pin a name still waiting for its picture too: the picture can
@@ -331,7 +345,7 @@ final class SnapshotStorage {
         let key = Key.paint(handle)
         if let existing = entries[key] {
             existing.references += 1
-            keys.append(key)
+            link(key, into: &keys)
             return
         }
         guard let paint = host.paintContents.pin(handle) else { return }

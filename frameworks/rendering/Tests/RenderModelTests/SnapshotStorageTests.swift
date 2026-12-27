@@ -121,6 +121,43 @@ import Testing
         #expect(store.snapshotUsage.pages == 0)
     }
 
+    /// However much of a scene each revision replaces, the next one waits for
+    /// a reader and never for the pages of those before it, which are let go
+    /// of as fast as new ones come.
+    @Test func whatIsLeftToReclaimHoldsNoRevisionBack() throws {
+        let host = SwiftResourceHost()
+        let store = RetainedTreeStore(resourceHost: host, limits: SnapshotLimits(batch: 4))
+        let count: UInt64 = 600
+        func paint(_ step: UInt64) throws {
+            var edit = Transaction(contextId: compositorContextId)
+            for id in 1...count {
+                let paint = host.paintContents.register(
+                    [PaintCommand(kind: .rect, w: Float(step), h: Float(id))], width: 4, height: 4)
+                if step == 0 {
+                    edit.created.append(
+                        LayerCreated(nodeId: id, kind: .container, initialContent: .paint(paint)))
+                } else {
+                    var update = LayerPropertyUpdate(nodeId: id)
+                    update.content = .paint(paint)
+                    edit.propertyUpdates.append(update)
+                }
+                host.paintContents.release(paint)
+            }
+            try store.ingest(edit).get()
+        }
+        try paint(0)
+        var held = try #require(store.publish())
+        let whole = store.snapshotUsage.bytes
+        var most: UInt64 = 0
+        for step in 1...40 {
+            try paint(UInt64(step))
+            held = try #require(store.publish())
+            #expect(held.changed.count == Int(count))
+            most = max(most, store.snapshotUsage.bytes)
+        }
+        #expect(most < 5 * whole)
+    }
+
     @Test func deviceLossInvalidatesTextureWithoutRevivingClientContent() throws {
         let host = SwiftResourceHost()
         let store = RetainedTreeStore(resourceHost: host)
