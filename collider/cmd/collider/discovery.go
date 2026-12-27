@@ -1,12 +1,9 @@
 package main
 
 import (
-	"archive/tar"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -15,9 +12,10 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
 )
 
-// discovery records exactly the packages accepted by assembly. The join
-// uploads it only after SwiftPM has resolved that assembly successfully.
-func discovery(file, digest string, v judged) error {
+// discovery writes to path the index of exactly the packages a verdict
+// accepted. record is the one SwiftPM resolved the release of that digest
+// with, so no index names a release that does not resolve.
+func discovery(path, digest string, record sdkformat.Record, v judged) error {
 	attempt, err := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT"))
 	if err != nil {
 		return err
@@ -41,25 +39,6 @@ func discovery(file, digest string, v judged) error {
 			return err
 		}
 		index.PR, index.Head, index.Base = event.Number, event.PR.Head.SHA, event.PR.Base.SHA
-	}
-	f, err := os.Open(file)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	reader := tar.NewReader(f)
-	var record sdkformat.Record
-	for {
-		header, err := reader.Next()
-		if err != nil {
-			return fmt.Errorf("find assembly metadata: %w", err)
-		}
-		if header.Name == sdkformat.RecordFile {
-			if err := json.NewDecoder(io.LimitReader(reader, 1<<20)).Decode(&record); err != nil {
-				return err
-			}
-			break
-		}
 	}
 	for _, p := range catalog.Platforms {
 		for _, verdict := range v.Verdicts {
@@ -90,5 +69,5 @@ func discovery(file, digest string, v judged) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(filepath.Dir(file), "candidate.json"), data, 0644)
+	return os.WriteFile(path, data, 0644)
 }

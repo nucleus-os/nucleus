@@ -12,6 +12,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpmroot"
 )
 
 // A key names what its task can read of the system. A task that runs in a
@@ -127,4 +128,6 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 	only(linuxroot.Node, "web.")
 	only(linuxroot.LLVMDevelopment, "web.swift-sdk")
 	only(linuxroot.Fonts, "web.distribution")
+	// No product of the SDK reads what an application's SwiftPM starts.
+	only(swiftpmroot.Unzip)
 }

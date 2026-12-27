@@ -104,6 +104,10 @@
       "over": ["runtime"],
       "packages": ["fonts-dejavu-core"]
     },
+    "unzip": {
+      "over": ["runtime"],
+      "packages": ["unzip"]
+    },
     "browser": {
       "over": ["runtime"],
       "packages": [

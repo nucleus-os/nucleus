@@ -9,12 +9,11 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
-	"github.com/nucleus-os/nucleus/collider/internal/webapp"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkresolve"
 )
 
 // TestPublishedSDK resolves a public version as SwiftPM does for anyone. An
@@ -59,12 +58,15 @@ let package = Package(name: "Readback", dependencies: [
 		}
 	}
 	swift("resolve")
-	pin := resolvedSDK(t, dir)
+	pin, err := sdkresolve.Pinned(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if pin.Version != version || pin.Revision != commit {
 		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want %s at %s", pin, version, commit)
 	}
 	// The version's own descriptors name what the Nucleus CLI downloads.
-	descriptors, err := filepath.Glob(filepath.Join(state, "build", "checkouts", "nucleus-sdk", "Nucleus*.json"))
+	descriptors, err := filepath.Glob(filepath.Join(sdkresolve.Checkout(state), "Nucleus*.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,75 +87,21 @@ let package = Package(name: "Readback", dependencies: [
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("download public %s: %v: %s", name, err, output)
 		}
-		switch filepath.Base(descriptor) {
-		case androidapp.DescriptorName:
-			installPinnedAndroid(t, state, asset, pin)
-		case "NucleusWeb.json":
-			if _, err := webapp.Verify(asset, descriptor); err != nil {
-				t.Fatal(err)
-			}
-		default:
-			t.Fatalf("no client verifies %s", filepath.Base(descriptor))
+		if err := sdkresolve.Installs(t.Context(), sdkresolve.Checkout(state), filepath.Base(descriptor), asset, state, pin); err != nil {
+			t.Fatal(err)
 		}
 	}
-}
-
-// installPinnedAndroid reads the descriptor through the commit SwiftPM
-// chose. A joined release resolves from a local mirror, so its source URL
-// differs from a public pin.
-func installPinnedAndroid(t *testing.T, state, asset string, pin sdkPin) {
-	t.Helper()
-	checkout := filepath.Join(state, "build", "checkouts", "nucleus-sdk")
-	descriptor, err := nucleusbuild.DescriptorAt(t.Context(), checkout, pin.Revision)
-	if err != nil {
-		t.Fatalf("read Android descriptor from selected SDK: %v", err)
-	}
-	if _, err := nucleusbuild.Install(filepath.Join(state, "android"), nucleusbuild.Pin{Version: pin.Version, Revision: pin.Revision}, descriptor, asset); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// An sdkPin is how a lockfile holds the SDK: a version at the revision its
-// tag names.
-type sdkPin struct{ Revision, Version string }
-
-// resolvedSDK reads how the lockfile of the consumer in dir holds the SDK.
-func resolvedSDK(t *testing.T, dir string) sdkPin {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, "Package.resolved"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var lock struct {
-		Pins []struct {
-			Identity string
-			State    sdkPin
-		}
-	}
-	if err := json.Unmarshal(data, &lock); err != nil {
-		t.Fatal(err)
-	}
-	for _, pin := range lock.Pins {
-		if pin.Identity == "nucleus-sdk" {
-			return pin.State
-		}
-	}
-	t.Fatal("Package.resolved pins no nucleus-sdk")
-	return sdkPin{}
 }
 
 // isolatedSwift is a SwiftPM command in dir whose build, cache, security and
 // configuration directories are all under state, so it resolves as a
 // machine that has never seen the SDK does.
 func isolatedSwift(t *testing.T, state, dir, op string, args ...string) *exec.Cmd {
-	opts := []string{op, "--scratch-path", filepath.Join(state, "build"), "--cache-path", swiftPMCache(state), "--security-path", filepath.Join(state, "security"), "--config-path", filepath.Join(state, "config")}
+	opts := append([]string{op}, sdkrepo.SwiftPMPaths(state)...)
 	cmd := stockSwift(t, append(opts, args...)...)
 	cmd.Dir = dir
 	return cmd
 }
-
-// swiftPMCache is where isolatedSwift keeps what it downloads.
-func swiftPMCache(state string) string { return filepath.Join(state, "cache") }
 
 // stockSwift is the swift an application developer's build starts. On
 // macOS that is the selected Xcode's. On Linux it is the stock toolchain of

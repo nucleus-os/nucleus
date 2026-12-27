@@ -88,11 +88,10 @@ jobs:
 
   # The packages the qualifications name are taken from the store and joined
   # with their documentation. The revision's own Collider does it, under the
-  # keys that revision derives, and builds nothing of a platform. No
-  # application runs here: on each platform one installed, built and ran the
-  # very files joined, or the package would not have qualified. So a delivery
-  # needs no machine but this one's kind. What is left to check is the join,
-  # which SwiftPM resolves before anything of it is public.
+  # keys that revision derives, and builds nothing of a platform, so a
+  # delivery needs no machine but this one's kind. It takes the join the
+  # revision's push kept when that holds the same platforms. SwiftPM resolves
+  # every join before anything of it is public.
   assemble:
     needs: select
     if: needs.select.outputs.due == 'true'
@@ -116,10 +115,6 @@ jobs:
         id: assemble
         run: |
           tools/collider ci assemble "$RUNNER_TEMP/release.tar" --without "$WITHOUT" --reason "$REASON" --github-output
-      - name: Resolve the joined release as an application does
-        env:
-          NUCLEUS_SDK_RELEASE: ${{ runner.temp }}/release.tar
-        run: tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestJoinedSDK$' ./internal/fixture
       # One toolchain compares every platform's interfaces.
       - name: Find what the release changes of the newest public version
         run: |

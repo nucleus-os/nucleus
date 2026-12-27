@@ -297,10 +297,12 @@ No product step follows the check.
   signs the tested candidate and records the attempt's closed inventory.
   A pull request publishes
   nothing, so its product jobs keep their results as artifacts, and
-  `verdict` reads those beside what the store already held.
+  `verdict` reads those beside what the store already held. On protected main
+  it then looks in the store for the join of the packages it passed.
 - `join` joins the packages of the platforms that passed and resolves the
-  result as an [application does](#release-qualification). It runs more code
-  than `verdict` and holds no credential that writes.
+  result as an [application does](#release-qualification). A protected job
+  publishes what it makes, as the jobs above do. It is skipped when an earlier
+  push joined the same packages.
 
 Split a system into more jobs only where independent work saves more
 elapsed time than the added setup and product transfers cost, and keep
@@ -430,10 +432,12 @@ never waits for a Mac or a Windows machine.
 - `assemble` runs `collider ci assemble` at the selected revision. It takes
   each platform's package from the store, requiring the key and the digest
   its qualification names, renders their documentation and joins them into
-  `sdk.release`. It builds nothing of a platform. SwiftPM then resolves the
-  joined package in a fresh external application, before anything of the
+  `sdk.release`, which `sdk.resolution` resolves with SwiftPM before
+  anything of the
   [version](../distribution/swift-sdk-distribution.md#publication-contract)
-  is public. `collider ci changes` compares the release's
+  is public. It builds nothing of a platform, and takes all three from the
+  store when the revision's push joined the same platforms.
+  `collider ci changes` compares the release's
   interfaces for each platform with those of the newest public version that
   carries it and lists the commits since the newest version. A failure of
   any of these publishes no version.
@@ -575,10 +579,22 @@ bytes each role tested, and its promotion names each package's digest
 and qualification.
 
 After `verdict`, the `join` job joins whichever packages it passed with
-`collider ci assemble --rehearse` and SwiftPM resolves the result. So a
-failure of the join or of the documentation shows on the push or pull request
-that caused it, and a platform that waits for a machine holds nothing up. A
-package a pull request built is in no store. The job that built it shares it
+`collider ci assemble --rehearse`, and `sdk.resolution` has SwiftPM resolve
+the result in a [root](collider-architecture.md#linux-environment) without a
+network. So a failure of the join or of the documentation shows on the push or
+pull request that caused it, and a platform that waits for a machine holds
+nothing up.
+
+`sdk.docs`, `sdk.release` and `sdk.resolution` are tasks like any other: a
+protected `join` publishes them under keys that hold the packages, the
+toolchain and the code that joins and resolves them. `collider ci joined`
+looks for them after the verdict. When the store holds them, `verdict` writes
+the [index of the run's packages](../distribution/swift-sdk-distribution.md#development-builds)
+from the check's record and `join` is skipped. A push that lacks a platform is
+always joined, because the release tells which newest version carries it. So is
+a pull request, whose archive a [preview](#previews) publishes.
+
+A package a pull request built is in no store. The job that built it shares it
 with the run, and the join takes it by the digest the verdict names.
 Changing one platform's packaging leaves the other
 platforms' packages reusable.
@@ -903,7 +919,8 @@ archive and lease files from the last entry. Hygiene and the public
 SwiftPM check need only Swift and the host packages. The join rehearsal
 and delivery assembly restore the full cache.
 Both run DocC in the Linux compile environment, which also reads the
-runtime, compiler, native and tools trees. Each Linux entry requires an
+runtime, compiler, native and tools trees, and SwiftPM in one that adds
+unzip. Each Linux entry requires an
 exact match. A changed environment lock can reuse the Swift archive. A
 missing or incompatible package entry fails activation. Gradle keeps no
 cache: its distribution and every artifact it resolves are trees.

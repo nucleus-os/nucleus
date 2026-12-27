@@ -12,6 +12,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpmroot"
 	"github.com/nucleus-os/nucleus/collider/internal/toolarchive"
 )
 
@@ -32,7 +33,7 @@ type Origin struct {
 	Assemble func(ctx context.Context, checkout *Checkout, root string) error
 }
 
-// Origins are the trees of the environment. Eleven hold the packages a tree
+// Origins are the trees of the environment. Twelve hold the packages a tree
 // of the declaration names. The others are upstream's own builds: the
 // Swift toolchain, the Android NDK, an Android SDK of the pinned platform
 // and build tools, Gradle, and the Maven repository of the artifacts the
@@ -50,6 +51,7 @@ func Origins() []Origin {
 		packages(linuxroot.Node, "node"),
 		packages(linuxroot.Browser, "browser"),
 		packages(linuxroot.Fonts, "fonts"),
+		packages(swiftpmroot.Unzip, "unzip"),
 		archives(linuxroot.Swift, "usr/bin/swiftc", "linuxToolchain"),
 		archives(linuxroot.NDK, "toolchains/llvm/prebuilt/linux-x86_64/bin/clang", "androidNDK"),
 		archives(linuxroot.AndroidSDK, "platforms", "androidPlatform", "androidBuildTools"),

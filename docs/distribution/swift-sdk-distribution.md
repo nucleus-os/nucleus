@@ -171,11 +171,11 @@ no authority to publish, promote or deploy anything.
 
 #### Candidate qualification
 
-Run the joined fixture with the assembled archive as
-`NUCLEUS_SDK_RELEASE`. Exercise the original exact requirement and the
-offline range fixture, which switches between a tag and two candidates,
-uses a candidate-only API, and checks the linked result and unrelated
-pin. Run the resolver's race tests for concurrent cache use,
+`sdk.resolution` exercises the original exact requirement on every joined
+release. Run `TestCandidateSwitch` in `collider/internal/fixture` with
+`NUCLEUS_SDK_RELEASE` set: the offline range fixture switches between a tag
+and two candidates, uses a candidate-only API, and checks the linked result
+and unrelated pin. Run the resolver's race tests for concurrent cache use,
 offline restart, corrupt archives, changed PRs and project isolation.
 
 In [samples](https://github.com/nucleus-os/samples/actions/workflows/candidates.yml)

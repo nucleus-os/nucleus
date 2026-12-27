@@ -349,6 +349,7 @@ each row from the run and from `collider ci versions`:
 | A delivery's run is started again | The publisher refuses, names the command that retries, and publishes nothing. |
 | A platform's application does not build, run or draw on the push | Its package does not qualify, and a version cannot leave it out: the platform failed. |
 | Some platforms qualify on a push and another waits for a machine | `join` joins and resolves those that did, and succeeds. |
+| A push changes nothing its packages or their join are made from | `join` is skipped, and the run still names its packages for the Nucleus CLI. |
 | Two platforms' packages cannot be joined, or SwiftPM does not resolve the result | `join` fails on the push. In a delivery `assemble` fails, `publish-sdk` is skipped and no version appears. |
 | The publisher stops before its push | Neither a commit nor a tag is public. The next delivery replaces the draft release it left. |
 | A delivery follows one that stopped after the version's tag was pushed | The publisher names the same version, publishes its draft, and the missing records are completed under it. |
@@ -362,13 +363,23 @@ In `collider ci jobs` verify that no job builds `sdk.release` and that
 each package requires its own target's
 [checks](ci-architecture.md#package-qualification) and no other's.
 
-From `collider/` on Linux, set `NUCLEUS_SDK_RELEASE` to that file and run
-`collider --go-tool test -v -count=1 -timeout 15m -run '^TestJoinedSDK$' ./internal/fixture`:
-an empty package resolves the joined one through a SwiftPM
+`collider ci assemble` also runs `sdk.resolution`, which a local build runs
+by that name: an empty package resolves the joined one through a SwiftPM
 mirror of the public URL and takes the archive's binaries from SwiftPM's
-download cache. It reads each descriptor from the commit SwiftPM resolved,
-installs the Android ZIP with the CLI verifier and checks the Web archive.
-It fails on a described platform it has no check for, and builds nothing.
+download cache, in a root without a network. It reads each descriptor from
+the commit SwiftPM resolved, installs the Android ZIP with the CLI verifier
+and checks the Web archive. It fails on a described platform it has no check
+for, and builds nothing.
+
+Two pushes with the same packages show the join's reuse. The first runs
+`join`, whose log publishes `sdk.docs`, `sdk.release` and `sdk.resolution`.
+The second skips it, its `verdict` prints `"stored": true`, and both keep an
+`sdk-candidate` artifact that names the same `assembly`. A change to a
+package, to the documentation or to the code that joins and resolves runs
+`join` again. Repeat a push's join locally with its `verdict` artifact at its
+revision: set the run's `GITHUB_` variables and run
+`collider ci assemble FILE --rehearse VERDICT --index INDEX`, whose index must
+differ from the run's only in `expires`.
 
 Follow a version from `collider ci versions` to its promotion, then
 `collider ci qualified RELEASE REVISION` for the inputs of each package the

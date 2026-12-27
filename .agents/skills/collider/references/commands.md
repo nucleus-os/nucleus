@@ -107,6 +107,7 @@ Subcommands:
 - `inspect`: Print verified output digests without downloading their payloads
 - `inventory`: Read the product store inventories of a run attempt
 - `jobs`: Divide the hosted tasks with work among a run's jobs
+- `joined`: Find whether the product store holds the join of what a push tested
 - `preview`: Find the packages a pull request's run joined, for a preview of the SDK
 - `published`: Check a public SDK version and record its promotion
 - `qualified`: Print a release's verified qualification at a revision
@@ -117,17 +118,19 @@ Subcommands:
 
 ## `collider ci assemble`
 
-Require protected main to have qualified the package of every platform at the checked-out commit, take those packages from the product store, render their documentation, join them into one release and write its archive to FILE. Each package must be the one its qualification names. Print the archive's digest with the packages it holds.
+Require protected main to have qualified the package of every platform at the checked-out commit, take those packages from the product store, render their documentation, join them into one release, resolve it with SwiftPM as an application does and write its archive to FILE. Each package must be the one its qualification names. A join of the same packages that the store holds is taken from there. Print the archive's digest with the packages it holds.
 
 --without leaves a platform out as it does for collider ci undelivered, and needs a --reason, which the version's notes tell. SwiftPM on that platform then names the newest version that carries it. This runs the pinned toolchain of the Linux role and builds nothing of a platform.
 
---rehearse joins the packages of whichever platforms qualified or passed in what collider ci verdict printed of the commit, so that CI finds what would stop a release on the push or pull request that caused it. A package that attempt did not publish comes from its run's artifacts. What it writes is for no numbered version. Without Linux's package it joins nothing, writes no file and succeeds.
+--rehearse joins the packages of whichever platforms qualified or passed in what collider ci verdict printed of the commit, so that CI finds what would stop a release on the push or pull request that caused it. A package that attempt did not publish comes from its run's artifacts. What it writes is for no numbered version. Without Linux's package it joins nothing, writes no file and succeeds. --publish and --index go with it.
 
 Usage: `collider ci assemble FILE [flags]`
 
 Flags:
 
 - `--github-output`: Also write this step's output: the digest of the release
+- `--index` `<string>`: Write to this file the index the Nucleus CLI finds the rehearsed packages by
+- `--publish`: Keep the rehearsed release and its check in the product store, on a protected push
 - `--reason` `<string>`: Why the platforms of --without are left out, for the version's notes
 - `--rehearse` `<string>`: Join whichever platforms the verdict in this file qualified or passed, for no numbered version
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
@@ -181,6 +184,17 @@ Flags:
 - `--github-output`: Also write the plan as this step's outputs
 - `--inventory` `<string>`: Record the plan in the product store as the attempt's inventory at this stage, opened or swept, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--qualify` `<string>`: Select only missing comparisons for this signed candidate digest on protected main
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
+## `collider ci joined`
+
+Read what collider ci verdict --record printed of the checked-out commit and look in the product store for the release of the packages it tested, with the check that SwiftPM resolves it. An earlier push kept both when nothing they are made from has changed since. INDEX then receives the index the Nucleus CLI finds this run's packages by, and nothing is left to join. Otherwise write no file: collider ci assemble --rehearse joins them. A push that lacks a platform is always joined, since what it leaves out is told with the newest version that carries it. Nothing is built.
+
+Usage: `collider ci joined VERDICT INDEX [flags]`
+
+Flags:
+
+- `--github-output`: Also write this step's output: whether the store holds the join
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci preview`

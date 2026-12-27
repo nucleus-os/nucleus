@@ -1,5 +1,5 @@
 {
-  "resolved": "adde8425316f1bea775686aecb5c272b941896b5568e471eee3b440ad582c69a",
+  "resolved": "4cd462196e30fac472c3794927860afe7cbfb2f242d9e042c32b15538723276f",
   "indices": {
     "resolute": "45f95ce276cdba3e41870516a130e03c58b8b7a79e9546b0efe9e526d255740c",
     "resolute-security": "76777eae53cebb996ff48a5697a940d6ed19cf16f87768a320af7077b0d69dac",
@@ -3793,6 +3793,15 @@
         "sha256": "049113580dac646566eb4a391734ee74f5e9cc33bd62c4e80025f032ad35b973",
         "size": 2583076
       }
+    ],
+    "unzip": [
+      {
+        "name": "unzip",
+        "version": "6.0-29ubuntu1",
+        "path": "pool/main/u/unzip/unzip_6.0-29ubuntu1_amd64v3.deb",
+        "sha256": "784d3868adcbf3c19dbb7b13ce0ca46be4dc15762726dd55c881a504e71ea645",
+        "size": 180510
+      }
     ]
   },
   "assembled": {
@@ -3859,6 +3868,10 @@
     "environment.tools": {
       "pins": "dd43de5e2317973bc3240781f3b5b9b1e932bd8823fc36233ea7bdd96415100d",
       "digest": "sha256:0f1b58fd8d58b8dc9af08306d3882ad1879fdcf460bd1171c779148a2ab8fb76"
+    },
+    "environment.unzip": {
+      "pins": "0351413fb55ddcc7c54f39cfac872c7491202ac2edd17d3a1ac52b171fb6d5c5",
+      "digest": "sha256:48acffb6324cfc960fd08643866b0f6f90d90bbb395dce7ffa29bc191b90021f"
     }
   }
 }

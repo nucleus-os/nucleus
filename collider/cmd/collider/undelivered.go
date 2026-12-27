@@ -127,17 +127,20 @@ func undeliveredCommand() *cobra.Command {
 
 // assembleCommand joins the qualified packages of the checked-out revision.
 func assembleCommand() *cobra.Command {
-	var trustedRoot, verdict string
+	var trustedRoot string
 	var githubOutput bool
 	var asked contents
+	var rehearsing rehearsal
 	command := &cobra.Command{
 		Use:   "assemble FILE",
 		Short: "Join the packages the checked-out revision qualified into one release",
 		Long: "Require protected main to have qualified the package of every platform at " +
 			"the checked-out commit, take those packages from the product store, render " +
-			"their documentation, join them into one release and write its archive to " +
-			"FILE. Each package must be the one its qualification names. Print the " +
-			"archive's digest with the packages it holds.\n\n" +
+			"their documentation, join them into one release, resolve it with SwiftPM as " +
+			"an application does and write its archive to FILE. Each package must be the " +
+			"one its qualification names. A join of the same packages that the store " +
+			"holds is taken from there. Print the archive's digest with the packages it " +
+			"holds.\n\n" +
 			"--without leaves a platform out as it does for collider ci undelivered, and " +
 			"needs a --reason, which the version's notes tell. SwiftPM on that platform " +
 			"then names the newest version that carries it. This runs the pinned " +
@@ -147,7 +150,7 @@ func assembleCommand() *cobra.Command {
 			"stop a release on the push or pull request that caused it. A package that " +
 			"attempt did not publish comes from its run's artifacts. What it writes is " +
 			"for no numbered version. Without Linux's package it joins nothing, writes " +
-			"no file and succeeds.",
+			"no file and succeeds. --publish and --index go with it.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -161,8 +164,13 @@ func assembleCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if verdict != "" {
-				release, err := rehearsal(ctx, cmd, trustedRoot, revisions[0], verdict, args[0])
+			if rehearsing.verdict != "" {
+				if rehearsing.publish {
+					if err := testingPush.require(); err != nil {
+						return err
+					}
+				}
+				release, err := rehearsing.join(ctx, cmd, trustedRoot, revisions[0], args[0])
 				if err != nil || !githubOutput {
 					return err
 				}
@@ -186,20 +194,22 @@ func assembleCommand() *cobra.Command {
 			if err := tellHistory(ctx, cmd.ErrOrStderr(), omissions); err != nil {
 				return err
 			}
-			digest, err := assemble(ctx, cmd.ErrOrStderr(), records, nil, carried, omissions, next.Packages, args[0])
+			release, err := assemble(ctx, cmd.ErrOrStderr(), records, assembly{carried: carried, omissions: omissions, packages: next.Packages}, args[0])
 			if err != nil {
 				return err
 			}
-			if err := printJSON(cmd, joined{next.Revision, digest, next.Packages, omissions}); err != nil || !githubOutput {
+			if err := printJSON(cmd, joined{next.Revision, release.digest, next.Packages, omissions}); err != nil || !githubOutput {
 				return err
 			}
-			return stepOutputs(map[string]string{"release": digest})
+			return stepOutputs(map[string]string{"release": release.digest})
 		},
 	}
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&githubOutput, "github-output", false, "Also write this step's output: the digest of the release")
-	flags.StringVar(&verdict, "rehearse", "", "Join whichever platforms the verdict in this file qualified or passed, for no numbered version")
+	flags.StringVar(&rehearsing.verdict, "rehearse", "", "Join whichever platforms the verdict in this file qualified or passed, for no numbered version")
+	flags.StringVar(&rehearsing.index, "index", "", "Write to this file the index the Nucleus CLI finds the rehearsed packages by")
+	flags.BoolVar(&rehearsing.publish, "publish", false, "Keep the rehearsed release and its check in the product store, on a protected push")
 	asked.leavingOut(command)
 	asked.because(command)
 	command.MarkFlagsMutuallyExclusive("rehearse", "without")
@@ -215,23 +225,39 @@ type joined struct {
 	Without  []sdkformat.Omission `json:"without,omitempty"`
 }
 
-// rehearsal joins what the verdict in the file at path lets a join of
-// revision hold, as assemble does for a version, and returns the digest of
-// what it wrote to destination. It returns none without Linux, which every
-// version carries.
-func rehearsal(ctx context.Context, cmd *cobra.Command, trustedRoot, revision, path, destination string) (string, error) {
+// rehearsed reads what the verdict in the file at path lets a join of
+// revision hold.
+func rehearsed(path, revision string) (judged, cijobs.Rehearsal, error) {
+	var decided judged
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", err
+		return decided, cijobs.Rehearsal{}, err
 	}
-	var decided judged
 	if err := json.Unmarshal(data, &decided); err != nil {
-		return "", fmt.Errorf("read the verdict in %s: %w", path, err)
+		return decided, cijobs.Rehearsal{}, fmt.Errorf("read the verdict in %s: %w", path, err)
 	}
 	if decided.Revision != revision {
-		return "", fmt.Errorf("the verdict is on %s, and the checkout is %s", decided.Revision, revision)
+		return decided, cijobs.Rehearsal{}, fmt.Errorf("the verdict is on %s, and the checkout is %s", decided.Revision, revision)
 	}
 	selected, err := cijobs.Rehearse(decided.Verdicts, members(catalog.Platforms))
+	return decided, selected, err
+}
+
+// A rehearsal is a join of what a run's verdict passed.
+type rehearsal struct {
+	// verdict is the file that holds what collider ci verdict printed.
+	verdict string
+	// index is where the packages are named for the Nucleus CLI, if
+	// anywhere.
+	index   string
+	publish bool
+}
+
+// join joins what the verdict on revision allows, as assemble does for a
+// version, and returns the digest of what it wrote to destination. It
+// returns none without Linux, which every version carries.
+func (asked rehearsal) join(ctx context.Context, cmd *cobra.Command, trustedRoot, revision, destination string) (string, error) {
+	decided, selected, err := rehearsed(asked.verdict, revision)
 	if err != nil {
 		return "", err
 	}
@@ -254,22 +280,22 @@ func rehearsal(ctx context.Context, cmd *cobra.Command, trustedRoot, revision, p
 	if err != nil {
 		return "", err
 	}
-	var run *runstore.Store
+	wanted := assembly{carried: carried, omissions: selected.Without, packages: selected.Packages, publish: asked.publish}
 	if selected.Unpublished {
-		if run, err = runstore.FromJob(secrets.runtime); err != nil {
+		if wanted.run, err = runstore.FromJob(secrets.runtime); err != nil {
 			return "", err
 		}
 	}
-	digest, err := assemble(ctx, cmd.ErrOrStderr(), records, run, carried, selected.Without, selected.Packages, destination)
+	release, err := assemble(ctx, cmd.ErrOrStderr(), records, wanted, destination)
 	if err != nil {
 		return "", err
 	}
-	if enabled, _ := cmd.Flags().GetBool("github-output"); enabled {
-		if err := discovery(destination, digest, decided); err != nil {
+	if asked.index != "" {
+		if err := discovery(asked.index, release.digest, release.record, decided); err != nil {
 			return "", err
 		}
 	}
-	return digest, printJSON(cmd, joined{revision, digest, selected.Packages, selected.Without})
+	return release.digest, printJSON(cmd, joined{revision, release.digest, selected.Packages, selected.Without})
 }
 
 // tellHistory completes each omission with the newest public version that
@@ -304,59 +330,128 @@ func unqualified(revision string, next *cijobs.Undelivered) error {
 	return fmt.Errorf("the SDK is not qualified at %s: %s", revision, strings.Join(lacks, ", "))
 }
 
-// assemble writes the release of the carried platforms to destination and
-// returns its digest. The plan takes each package from the store under the
-// key this checkout derives. That must be the package the qualification
-// names, so nothing else can reach a version. With run, an attempt published
-// nothing: each package is taken as its verdict names it, from the store
-// when an earlier run built it and otherwise from the run.
-func assemble(ctx context.Context, log io.Writer, records storeRecords, run *runstore.Store, carried []catalog.Platform, omissions []sdkformat.Omission, packages []cijobs.Package, destination string) (string, error) {
+// An assembly is what a release is joined of.
+type assembly struct {
+	carried   []catalog.Platform
+	omissions []sdkformat.Omission
+	packages  []cijobs.Package
+	// run holds the packages of an attempt that published nothing. Each is
+	// then taken as its verdict names it, from the store when an earlier run
+	// built it and otherwise from the run. It is nil when the store holds
+	// them all.
+	run *runstore.Store
+	// publish keeps the documentation, the release and its check in the
+	// product store, as protected main's.
+	publish bool
+}
+
+// A resolved release is one SwiftPM resolved: its archive's digest and its
+// record.
+type resolved struct {
+	digest string
+	record sdkformat.Record
+}
+
+// joining plans the assembly over the checkout's catalog. The plan takes
+// each package from the store under the key this checkout derives. That must
+// be the package the qualification names, so nothing else can reach a
+// version.
+func (records storeRecords) joining(log io.Writer, wanted assembly) (plan.Options, []task.Task, error) {
 	options := plan.Options{
 		Workspace: os.Getenv("NUCLEUS_WORKSPACE_ROOT"), Repository: records.repository, Verifier: records.verifier,
 		Log: log, DeclaredKeys: true, Expect: map[string]string{},
 	}
 	tasks := catalog.Tasks(framework.Release)
-	for _, pkg := range packages {
-		if run == nil {
+	for _, pkg := range wanted.packages {
+		if wanted.run == nil {
 			options.Expect[pkg.Release] = pkg.Key
 			continue
 		}
 		at := slices.IndexFunc(tasks, func(t task.Task) bool { return t.Name == pkg.Release })
 		if at < 0 {
-			return "", fmt.Errorf("the catalog declares no %s", pkg.Release)
+			return plan.Options{}, nil, fmt.Errorf("the catalog declares no %s", pkg.Release)
 		}
 		tasks[at] = handed.Product(tasks[at], "release", pkg.Digest, func(ctx context.Context, path string) error {
-			return records.take(ctx, run, pkg.Key, path)
+			return records.take(ctx, wanted.run, pkg.Key, path)
 		})
 	}
-	tasks = append(tasks, catalog.Assembly(carried, omissions)...)
-	session, runErr := plan.Run(ctx, options, tasks, []string{catalog.SDKRelease})
-	if session == nil {
-		return "", runErr
+	return options, append(tasks, catalog.Assembly(wanted.carried, wanted.omissions)...), nil
+}
+
+// holds requires that the packages a session read from the store are the
+// ones wanted.
+func (wanted assembly) holds(session *plan.Session) error {
+	if wanted.run != nil {
+		// The stand-in compared each digest.
+		return nil
 	}
-	defer session.Close()
-	if runErr != nil {
-		return "", runErr
-	}
-	for _, pkg := range packages {
-		if run != nil {
-			// The stand-in compared the digest.
-			break
-		}
+	for _, pkg := range wanted.packages {
 		stored, found := session.Stored(pkg.Release)
 		if !found || stored.Outputs["release"].Digest.String() != pkg.Digest {
-			return "", fmt.Errorf("the store does not hold %s as its qualification names it", pkg.Release)
+			return fmt.Errorf("the store does not hold %s as its qualification names it", pkg.Release)
 		}
+	}
+	return nil
+}
+
+// assemble writes the wanted release to destination once SwiftPM has
+// resolved it.
+func assemble(ctx context.Context, log io.Writer, records storeRecords, wanted assembly, destination string) (resolved, error) {
+	options, tasks, err := records.joining(log, wanted)
+	if err != nil {
+		return resolved{}, err
+	}
+	if wanted.publish {
+		if wanted.run != nil {
+			return resolved{}, fmt.Errorf("a join of packages the store lacks is not published")
+		}
+		if options.Repository, err = witnessRepository(productStore); err != nil {
+			return resolved{}, err
+		}
+		if options.Signer, err = product.NewSigner(options.Verifier, secrets.identity); err != nil {
+			return resolved{}, err
+		}
+		options.Publish = true
+	}
+	session, runErr := plan.Run(ctx, options, tasks, []string{catalog.SDKResolution})
+	if session == nil {
+		return resolved{}, runErr
+	}
+	defer session.Close()
+	if err := errors.Join(runErr, wanted.holds(session)); err != nil {
+		return resolved{}, err
+	}
+	record, err := session.Fetch(ctx, catalog.SDKResolution, "record")
+	if err != nil {
+		return resolved{}, err
+	}
+	var release resolved
+	if release.record, err = readRecord(record); err != nil {
+		return resolved{}, err
 	}
 	file, err := session.Fetch(ctx, catalog.SDKRelease, "release")
 	if err != nil {
-		return "", err
+		return resolved{}, err
 	}
 	if err := copyFile(file, destination); err != nil {
-		return "", err
+		return resolved{}, err
 	}
 	digest, err := sdkformat.SHA256File(destination)
-	return "sha256:" + digest, err
+	release.digest = "sha256:" + digest
+	return release, err
+}
+
+// readRecord reads the record SDKResolution keeps of a release.
+func readRecord(path string) (sdkformat.Record, error) {
+	var record sdkformat.Record
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return record, err
+	}
+	if err := json.Unmarshal(data, &record); err != nil {
+		return record, fmt.Errorf("read the release's record: %w", err)
+	}
+	return record, nil
 }
 
 // take writes the release output of the product under key to path: the

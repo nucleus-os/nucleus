@@ -235,7 +235,7 @@ trees and the environments recipes build roots from.
 [`internal/environment`](../../collider/internal/environment/checkout.go)
 owns the pins, the lock and the assembly, and no recipe imports it.
 
-Eleven trees hold Ubuntu packages and layer as a root's `/usr` and `/etc`,
+Twelve trees hold Ubuntu packages and layer as a root's `/usr` and `/etc`,
 the lowest first.
 
 | Tree | Holds |
@@ -251,6 +251,7 @@ the lowest first.
 | `environment.node` | The JavaScript runtime Emscripten's tools and the Wasm checks run under. |
 | `environment.browser` | The shared libraries and fonts the pinned headless browser loads. |
 | `environment.fonts` | The fallback font the Web application distributes. |
+| `environment.unzip` | The program SwiftPM starts to unpack a binary target. |
 
 Five trees are upstream distributions, each mounted whole at one path: the
 Swift toolchain at `/opt/swift`, the Android NDK at `/opt/android-ndk`, an

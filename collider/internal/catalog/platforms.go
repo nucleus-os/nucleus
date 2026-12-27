@@ -8,6 +8,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkresolve"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -50,10 +51,15 @@ func (platform Platform) Witness() string {
 }
 
 // SDKRelease joins the packages a delivery selects with their
-// documentation. A version of the public SDK repository exposes it. Hosted
-// CI never runs it: it only qualifies the packages, so no platform waits
-// for another.
+// documentation. A version of the public SDK repository exposes it. No job
+// that builds or tests a platform runs it, so no platform waits for another:
+// CI joins the packages of a push once its verdict is known.
 const SDKRelease = "sdk.release"
+
+// SDKResolution resolves SDKRelease as an application does. No release is
+// kept or published without it. It reads every platform's package, so it is
+// no test lane, which a change to one platform would select.
+const SDKResolution = "sdk.resolution"
 
 // Releases are what protected main qualifies: each platform's package. Each
 // qualifies on the checks of its target and the shared ones, whatever
@@ -86,8 +92,8 @@ func Without(names []string) (carried, left []Platform, err error) {
 }
 
 // Assembly are the tasks that make the release of the carried platforms:
-// their documentation, and SDKRelease. omitted says why the version leaves
-// each other platform out.
+// their documentation, SDKRelease and SDKResolution. omitted says why the
+// version leaves each other platform out.
 func Assembly(carried []Platform, omitted []sdkformat.Omission) []task.Task {
 	var members, documented []string
 	var all, desktop task.Scope
@@ -100,8 +106,9 @@ func Assembly(carried []Platform, omitted []sdkformat.Omission) []task.Task {
 	docs := docc.Site("sdk.docs", documented)
 	joined := release.Unified(SDKRelease, members, docs.Name, omitted)
 	joined.Role = role.Linux
-	docs.Scope, joined.Scope = desktop, all
-	return []task.Task{docs, joined}
+	check := sdkresolve.Joined(SDKResolution, SDKRelease)
+	docs.Scope, joined.Scope, check.Scope = desktop, all, all
+	return []task.Task{docs, joined, check}
 }
 
 // packages are the tasks that assemble the platforms' packages.
