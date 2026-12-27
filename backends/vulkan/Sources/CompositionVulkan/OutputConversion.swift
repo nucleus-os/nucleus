@@ -29,7 +29,7 @@ package final class OutputConversion {
         let images = [
             try make(tables.curve), try make(tables.cube), try make(tables.ramp), noise,
         ]
-        binding = try bindings.bind(images.map { $0.view.handle })
+        binding = try bindings.bind(images.map { $0.view })
         self.tables = images
         let matrix = parameters.matrix
         func row(_ index: Int) -> SIMD4<Float> {

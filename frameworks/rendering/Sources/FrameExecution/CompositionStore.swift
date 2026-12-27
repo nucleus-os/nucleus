@@ -2,7 +2,7 @@ package import FramePlanning
 package import NucleusGraphics
 
 /// The size and colors of an image that holds a composition.
-package struct CompositionFormat: Sendable, Equatable {
+package struct CompositionFormat: Sendable, Hashable {
     package var width: Int32
     package var height: Int32
     package var range: ContentRange

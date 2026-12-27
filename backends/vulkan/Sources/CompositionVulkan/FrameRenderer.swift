@@ -364,7 +364,7 @@ package final class FrameRenderer {
     ) -> MadeImage<CompositionImage> {
         outcome { () throws(CompositionError) in
             let format = Self.format(of: size.range)
-            let image = try surfaces.image(size, format: format) { () throws(CompositionError) in
+            let image = try surfaces.image(size) { () throws(CompositionError) in
                 try composer.makePaintedImage(
                     width: size.width, height: size.height, format: format)
             }

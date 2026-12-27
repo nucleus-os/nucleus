@@ -222,10 +222,11 @@ package import VulkanC
         format: VkFormat, use: ImageUse, home: ImageUse? = nil, isSampled: Bool,
         ignoresAlpha: Bool = false
     ) throws(CompositionError) -> CompositionImage {
-        try CompositionImage(
-            image, of: owner, on: device, width: width, height: height, format: format, use: use,
-            home: home, ignoresAlpha: ignoresAlpha, isScratch: false,
-            bindings: isSampled ? images : nil)
+        CompositionImage(
+            try CompositionImage.Backing(
+                image, of: owner, on: device, width: width, height: height, format: format,
+                use: use, home: home, ignoresAlpha: ignoresAlpha, isScratch: false,
+                bindings: isSampled ? images : nil))
     }
 
     /// What `parameters`, whose tables are `tables`, convert an output's
@@ -587,7 +588,7 @@ package import VulkanC
             extent: VkExtent2D(width: UInt32(run.area.width), height: UInt32(run.area.height)))
         var attachment = unsafe VkRenderingAttachmentInfo()
         unsafe attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
-        unsafe attachment.imageView = target.view.handle.raw
+        unsafe attachment.imageView = target.view.raw
         unsafe attachment.imageLayout = ImageUse.drawn.layout
         unsafe attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE
         switch run.load {

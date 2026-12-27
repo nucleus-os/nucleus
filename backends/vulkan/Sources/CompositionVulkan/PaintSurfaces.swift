@@ -1,29 +1,39 @@
 #if os(Linux) || os(Android) || os(Windows)
 import FrameExecution
-import VulkanC
 
 /// The images that paintings are drawn into. Content that changes takes a new
 /// image each time, so one that nothing shows or reads any more is kept for a
 /// while and drawn into again, which spares the device an allocation.
 ///
 /// `PaintedImages` decides how long each painting is kept. The image's place in
-/// the storage is the painting's until then, and a spare one's afterwards.
+/// the storage is the painting's until then, and a spare one's afterwards. An
+/// image comes back when its last user lets go of it, and is found again by its
+/// size, so neither takes longer the more images there are.
 final class PaintSurfaces {
-    private struct Entry {
-        var image: CompositionImage
-        let bytes: UInt64
-        /// Its place in the storage while nothing shows or reads it.
+    /// An image that nothing uses.
+    private struct Idle {
+        let backing: CompositionImage.Backing
+        let size: CompositionFormat
+        /// Its place in the storage; nil until `collect` finds it one.
         var spare: ImageStorage.Lease?
-        /// How many submissions in a row did without it since then.
-        var unused = 0
-
-        func fits(_ size: CompositionFormat, _ format: VkFormat) -> Bool {
-            image.width == size.width && image.height == size.height && image.format == format
-        }
+        /// How many submissions there had been by then.
+        var since = 0
     }
 
     private let storage: ImageStorage
-    private var entries: [Entry] = []
+    /// By number, which grows in the order they came back.
+    private var idle: [Int: Idle] = [:]
+    private var returned = 0
+    /// The numbers of each size, newest last. Some may be gone from `idle`.
+    private var sizes: [CompositionFormat: [Int]] = [:]
+    /// The sizes that lost images since `settle` last looked.
+    private var changed: Set<CompositionFormat> = []
+    /// Those that came back since `collect` last looked, and those it kept,
+    /// oldest first. Some may be gone from `idle`.
+    private var uncounted: [Int] = []
+    private var kept: [Int] = []
+    private var submissions = 0
+    private var spareBytes: UInt64 = 0
     /// What spare images may take at most. Content that changes its size leaves
     /// ones behind that nothing will ask for.
     private let mostSpareBytes: UInt64
@@ -36,74 +46,106 @@ final class PaintSurfaces {
     /// An image of exactly `size` that nothing uses, or the one `make` makes.
     /// What it holds does not matter.
     func image(
-        _ size: CompositionFormat, format: VkFormat,
-        make: () throws(CompositionError) -> CompositionImage
+        _ size: CompositionFormat, make: () throws(CompositionError) -> CompositionImage
     ) throws(CompositionError) -> CompositionImage {
-        for index in entries.indices
-        where entries[index].fits(size, format) && takesUnused(index) {
-            return entries[index].image
+        let image: CompositionImage
+        if let backing = take(size) {
+            image = CompositionImage(backing)
+        } else {
+            collect()
+            image = try make()
         }
-        collect()
-        let image = try make()
-        entries.append(Entry(image: image, bytes: size.bytes))
+        image.letGo = { [weak self] in self?.comeBack($0, size) }
         return image
     }
 
-    /// Whether nothing uses the image, which has no spare one's place then.
-    private func takesUnused(_ index: Int) -> Bool {
-        if let lease = entries[index].spare {
-            storage.release(lease)
-            entries[index].spare = nil
-            return true
+    private func take(_ size: CompositionFormat) -> CompositionImage.Backing? {
+        while let number = sizes[size]?.popLast() {
+            if let found = remove(number) { return found.backing }
         }
-        return isKnownUniquelyReferenced(&entries[index].image)
+        return nil
+    }
+
+    /// The storage may be making room just now, so it hears of this in
+    /// `collect`.
+    private func comeBack(_ backing: CompositionImage.Backing, _ size: CompositionFormat) {
+        returned += 1
+        idle[returned] = Idle(backing: backing, size: size)
+        sizes[size, default: []].append(returned)
+        uncounted.append(returned)
+    }
+
+    @discardableResult
+    private func remove(_ number: Int) -> Idle? {
+        guard let found = idle.removeValue(forKey: number) else { return nil }
+        if let lease = found.spare {
+            storage.release(lease)
+            spareBytes -= found.size.bytes
+        }
+        changed.insert(found.size)
+        return found
+    }
+
+    /// The storage took back the place of a spare image.
+    private func giveWay(_ number: Int) {
+        guard let gone = idle.removeValue(forKey: number) else { return }
+        spareBytes -= gone.size.bytes
+        changed.insert(gone.size)
     }
 
     /// Keep what nothing uses any more, as far as there is room to spare. The
     /// storage counts what gave way as gone, so this comes before anything else
     /// is made.
     func collect() {
-        for index in entries.indices.reversed()
-        where entries[index].spare == nil && isKnownUniquelyReferenced(&entries[index].image) {
-            let lease = storage.keep(.spare, bytes: entries[index].bytes) { [weak self] lease in
-                self?.entries.removeAll { $0.spare == lease }
+        guard !uncounted.isEmpty else { return }
+        for number in uncounted {
+            guard let size = idle[number]?.size else { continue }
+            let lease = storage.keep(.spare, bytes: size.bytes) { [weak self] _ in
+                self?.giveWay(number)
             }
-            if let lease {
-                entries[index].spare = lease
-                entries[index].unused = 0
-            } else {
-                entries.remove(at: index)
+            guard let lease else {
+                remove(number)
+                continue
             }
+            idle[number]?.spare = lease
+            idle[number]?.since = submissions
+            spareBytes += size.bytes
+            kept.append(number)
         }
-        while storage.bytes(of: .spare) > mostSpareBytes {
-            let oldest = entries.lazy.filter { $0.spare != nil }.map(\.unused).max()
-            guard let index = entries.firstIndex(where: { $0.spare != nil && $0.unused == oldest })
-            else { return }
-            removeSpare(at: index)
-        }
+        uncounted.removeAll(keepingCapacity: true)
+        removeOldest { _ in spareBytes > mostSpareBytes }
     }
 
-    private func removeSpare(at index: Int) {
-        if let lease = entries.remove(at: index).spare { storage.release(lease) }
+    /// Let go of those kept longest, up to the first that `goes` says no to.
+    private func removeOldest(while goes: (Idle) -> Bool) {
+        let end = kept.firstIndex { number in
+            guard let oldest = idle[number] else { return false }
+            guard goes(oldest) else { return true }
+            remove(number)
+            return false
+        }
+        kept.removeFirst(end ?? kept.count)
     }
 
     /// The submission being made was given to the device, or came to nothing.
     func settle(submitted: Bool) {
-        for index in entries.indices.reversed() where entries[index].spare != nil {
-            if submitted { entries[index].unused += 1 }
-            if storage.isShort || entries[index].unused >= CompositionRetention.heldFrames {
-                removeSpare(at: index)
-            }
+        if submitted { submissions += 1 }
+        removeOldest {
+            storage.isShort || submissions - $0.since >= CompositionRetention.heldFrames
         }
         collect()
+        for size in changed {
+            sizes[size]?.removeAll { idle[$0] == nil }
+            if sizes[size]?.isEmpty == true { sizes[size] = nil }
+        }
+        changed.removeAll(keepingCapacity: true)
     }
 
     /// Let go of every image that nothing uses.
     func removeAll() {
-        collect()
-        for index in entries.indices.reversed() where entries[index].spare != nil {
-            removeSpare(at: index)
-        }
+        for number in Array(idle.keys) { remove(number) }
+        uncounted.removeAll()
+        kept.removeAll()
     }
 }
 #endif

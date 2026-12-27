@@ -99,31 +99,91 @@ package struct ImageUse: Equatable, Sendable {
 
     private static let made = Atomic<UInt64>(0)
 
-    /// Unlike any other image's in the process, and never 0.
-    package let id = CompositionImage.made.wrappingAdd(1, ordering: .relaxed).newValue
-    package let image: VkBorrowed<VK.Image>
-    let view: VkOwned<VK.ImageView>
+    /// What the device made for an image. It outlives the image where that goes
+    /// back to a pool, which hands it on as another one.
+    @safe final class Backing {
+        let id = CompositionImage.made.wrappingAdd(1, ordering: .relaxed).newValue
+        let image: VkBorrowed<VK.Image>
+        let view: VkOwned<VK.ImageView>
+        let binding: ImageBinding?
+        /// An `OwnedImage`, or whoever lent it. The device's image lives as long
+        /// as this.
+        let owner: AnyObject
+        let width: Int32
+        let height: Int32
+        let format: VkFormat
+        let ignoresAlpha: Bool
+        let isScratch: Bool
+        let home: ImageUse?
+        var use: ImageUse
+        var painterRecord: AnyObject?
+
+        init(
+            _ image: VkBorrowed<VK.Image>, of owner: AnyObject, on device: VulkanDeviceLifetime,
+            width: Int32, height: Int32, format: VkFormat, use: ImageUse, home: ImageUse?,
+            ignoresAlpha: Bool, isScratch: Bool, bindings: ImageBindings?
+        ) throws(CompositionError) {
+            precondition(image.belongs(to: device), "an image of another device")
+            var info = unsafe VkImageViewCreateInfo()
+            unsafe info.image = image.handle.raw
+            unsafe info.viewType = VK_IMAGE_VIEW_TYPE_2D
+            unsafe info.format = format
+            if ignoresAlpha { unsafe info.components.a = VK_COMPONENT_SWIZZLE_ONE }
+            unsafe info.subresourceRange = CompositionImage.range
+            guard let view = unsafe device.createImageView(info: info) else { throw .outOfMemory }
+            binding = try bindings?.bind([view.handle])
+            self.view = view
+            self.image = image
+            self.width = width
+            self.height = height
+            self.format = format
+            self.ignoresAlpha = ignoresAlpha
+            self.isScratch = isScratch
+            self.home = home
+            self.use = use
+            self.owner = owner
+        }
+    }
+
+    private let backing: Backing
+    /// Takes its backing when nothing uses the image any more.
+    var letGo: ((Backing) -> Void)?
+
+    /// Unlike that of any other image there is, and never 0. An image that comes
+    /// from a pool has that of the one before it.
+    package var id: UInt64 { backing.id }
+    package var image: VkBorrowed<VK.Image> { backing.image }
+    var view: VK.ImageView { backing.view.handle }
     /// Nil for one that no frame samples.
-    let binding: ImageBinding?
-    package let width: Int32
-    package let height: Int32
-    package let format: VkFormat
+    var binding: ImageBinding? { backing.binding }
+    package var width: Int32 { backing.width }
+    package var height: Int32 { backing.height }
+    package var format: VkFormat { backing.format }
     /// Whether every pixel counts as opaque, whatever its alpha holds: a client
     /// can leave anything in the unused bits of its format. Such an image is
     /// only ever sampled.
-    package let ignoresAlpha: Bool
+    package var ignoresAlpha: Bool { backing.ignoresAlpha }
     /// Whether nothing it holds outlasts the submission that draws it.
-    package let isScratch: Bool
+    package var isScratch: Bool { backing.isScratch }
     /// What every submission that uses it leaves it for; nil where it stays as
     /// the last one used it.
-    let home: ImageUse?
+    var home: ImageUse? { backing.home }
     /// The last use that submitted work made of it.
-    package internal(set) var use: ImageUse
+    package internal(set) var use: ImageUse {
+        get { backing.use }
+        set { backing.use = newValue }
+    }
     /// What its painter knows it as.
-    package var painterRecord: AnyObject?
-    /// Whose image it is: an `OwnedImage`, or whoever lent it. The device's
-    /// image lives as long as this.
-    package let owner: AnyObject
+    package var painterRecord: AnyObject? {
+        get { backing.painterRecord }
+        set { backing.painterRecord = newValue }
+    }
+    /// Whose image it is.
+    package var owner: AnyObject { backing.owner }
+
+    init(_ backing: Backing) { self.backing = backing }
+
+    deinit { letGo?(backing) }
 
     /// A new image, which holds nothing yet.
     convenience init(
@@ -133,37 +193,11 @@ package struct ImageUse: Equatable, Sendable {
     ) throws(CompositionError) {
         let owned = try OwnedImage(
             device, width: width, height: height, format: format, usage: usage)
-        try self.init(
-            owned.image.borrowed, of: owned, on: device, width: width, height: height,
-            format: format, use: .untouched, home: nil, ignoresAlpha: ignoresAlpha,
-            isScratch: isScratch, bindings: usage.contains(.sampledBit) ? bindings : nil)
-    }
-
-    /// `image`, which `owner` keeps and `use` was the last use of.
-    init(
-        _ image: VkBorrowed<VK.Image>, of owner: AnyObject, on device: VulkanDeviceLifetime,
-        width: Int32, height: Int32, format: VkFormat, use: ImageUse, home: ImageUse?,
-        ignoresAlpha: Bool, isScratch: Bool, bindings: ImageBindings?
-    ) throws(CompositionError) {
-        precondition(image.belongs(to: device), "an image of another device")
-        var info = unsafe VkImageViewCreateInfo()
-        unsafe info.image = image.handle.raw
-        unsafe info.viewType = VK_IMAGE_VIEW_TYPE_2D
-        unsafe info.format = format
-        if ignoresAlpha { unsafe info.components.a = VK_COMPONENT_SWIZZLE_ONE }
-        unsafe info.subresourceRange = Self.range
-        guard let view = unsafe device.createImageView(info: info) else { throw .outOfMemory }
-        binding = try bindings?.bind([view.handle])
-        self.view = view
-        self.image = image
-        self.width = width
-        self.height = height
-        self.format = format
-        self.ignoresAlpha = ignoresAlpha
-        self.isScratch = isScratch
-        self.home = home
-        self.use = use
-        self.owner = owner
+        self.init(
+            try Backing(
+                owned.image.borrowed, of: owned, on: device, width: width, height: height,
+                format: format, use: .untouched, home: nil, ignoresAlpha: ignoresAlpha,
+                isScratch: isScratch, bindings: usage.contains(.sampledBit) ? bindings : nil))
     }
 
     /// Its painter used it, by work that the queue has taken, and that leaves it
