@@ -116,10 +116,14 @@ func resolveCommand(mode mode) *cobra.Command {
 		if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 			return err
 		}
-		if options.Publish || options.Prove {
-			if options.Signer, err = product.NewSigner(options.Verifier, secrets.identity); err != nil {
-				return err
-			}
+		switch {
+		case options.Publish:
+			options.Signer, err = product.NewSigner(options.Verifier, secrets.identity)
+		case options.Prove:
+			options.Signer, err = product.NewQualificationSigner(options.Verifier, secrets.identity)
+		}
+		if err != nil {
+			return err
 		}
 		if shareWithRun {
 			if options.Run, err = runstore.FromJob(secrets.runtime); err != nil {

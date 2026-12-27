@@ -1,12 +1,6 @@
 name: Collider verification
 
 on:
-  workflow_dispatch:
-    inputs:
-      candidate:
-        description: Signed tested candidate digest for main at dispatch
-        required: true
-        type: string
   push:
     branches: [main]
     paths-ignore:
@@ -21,26 +15,43 @@ permissions:
   contents: read
 
 concurrency:
-  group: collider-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
+  group: collider-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# A job is named for its system and what it does there, and Collider knows it
+# by the same name: collider/internal/cirun/names.go makes those of the jobs it
+# plans, waits for or requires before a release. A job that is a matrix has no
+# name here. GitHub names each part itself, as in "linux (tests)", and shows a
+# written expression as it stands when the job is skipped.
 jobs:
   # The Linux role is the Ubuntu runner with bubblewrap, the host packages the
   # role declares and the files its pinned trees are assembled from. Its
   # preparation, hygiene and each role's Collider check read nothing of the
   # plan, so they start beside it and run when it fails.
-  linux-role:
-    uses: ./.github/workflows/linux-role.yml
+  linux-prepare:
+    name: linux (prepare)
+    runs-on: ubuntu-26.04
+    # A changed lock fetches every pinned file from its origin and assembles
+    # every tree once; an unchanged one finds both caches and does nothing.
+    timeout-minutes: 40
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-role
+        with:
+          prepare-only: 'true'
 
-  # Each role tests Collider and compares its runner with the role.
-  # The job and step names are the ones a later run looks for when it asks
-  # which push last ran every role's checks. Each role's work is a chain of
-  # jobs of its own, here and below, so one role's builds and reproduction
-  # wait for no other role's.
-  collider-linux:
-    needs: linux-role
-    if: ${{ github.event_name != 'workflow_dispatch' && !cancelled() && needs.linux-role.result == 'success' }}
-    name: collider (ubuntu-26.04)
+  # Each role tests Collider and compares its runner with the role. The Mac's
+  # one job does so in a step of the same name. The job and step names are
+  # the ones a later run looks for when it asks which push last ran every
+  # role's checks. Each role's work is a chain of jobs of its own, here and
+  # below, so one role's builds wait for no other role's.
+  linux-collider:
+    needs: linux-prepare
+    if: ${{ !cancelled() && needs.linux-prepare.result == 'success' }}
+    name: linux (collider tests)
     runs-on: ubuntu-26.04
     # The check assembles every tree of the role before its tests.
     timeout-minutes: 30
@@ -52,9 +63,8 @@ jobs:
       - name: Test Collider and its launcher
         uses: ./.github/actions/collider-check
 
-  collider-windows:
-    if: github.event_name != 'workflow_dispatch'
-    name: collider (windows-2025-vs2026)
+  windows-collider:
+    name: windows (collider tests)
     runs-on: windows-2025-vs2026
     timeout-minutes: 30
     steps:
@@ -69,8 +79,8 @@ jobs:
   # The pinned Swift tree's swift-format formats as every developer's does:
   # the check assembles that tree from the role's fetched files.
   hygiene:
-    needs: linux-role
-    if: ${{ github.event_name != 'workflow_dispatch' && !cancelled() && needs.linux-role.result == 'success' }}
+    needs: linux-prepare
+    if: ${{ !cancelled() && needs.linux-prepare.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -106,19 +116,16 @@ jobs:
       packages: write
       id-token: write
     env:
-      CANDIDATE: ${{ inputs.candidate }}
-      PROTECTED: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' }}
+      PROTECTED: ${{ github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' }}
     outputs:
       protected: ${{ env.PROTECTED }}
-      jobs-linux-x86_64: ${{ steps.plan.outputs.jobs-linux-x86_64 }}
-      jobs-macos-arm64: ${{ steps.plan.outputs.jobs-macos-arm64 }}
-      jobs-windows-x86_64: ${{ steps.plan.outputs.jobs-windows-x86_64 }}
+      linux-parts: ${{ steps.plan.outputs.linux-parts }}
+      linux-jobs: ${{ steps.plan.outputs.linux-jobs }}
+      macos: ${{ steps.plan.outputs.macos }}
+      windows: ${{ steps.plan.outputs.windows }}
       keys: ${{ steps.plan.outputs.keys }}
       shares: ${{ steps.plan.outputs.shares }}
       producers: ${{ steps.plan.outputs.producers }}
-      reproduce-linux-x86_64: ${{ steps.plan.outputs.reproduce-linux-x86_64 }}
-      reproduce-macos-arm64: ${{ steps.plan.outputs.reproduce-macos-arm64 }}
-      reproduce-windows-x86_64: ${{ steps.plan.outputs.reproduce-windows-x86_64 }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -133,10 +140,7 @@ jobs:
           COLLIDER_REGISTRY_TOKEN: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
         run: |
           record=()
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            [[ "$PROTECTED" == true && -n "$CANDIDATE" ]] || exit 1
-            record=(--qualify "$CANDIDATE")
-          elif [[ "$PROTECTED" == true ]]; then
+          if [[ "$PROTECTED" == true ]]; then
             record=(--inventory opened)
           fi
           tools/collider ci jobs --github-output "${record[@]}" > "$RUNNER_TEMP/plan.json"
@@ -152,20 +156,19 @@ jobs:
   # awaits every other task's product. Protected main publishes each product
   # with its proof as it finishes, and records a failure in the product
   # store; any other run publishes nothing, and shares what it builds and
-  # what fails with its other jobs as this run's artifacts. Each role's jobs
-  # are a matrix of their own, named as the plan names them, so what follows
-  # one role's jobs starts when they end. A role the plan gives no job
-  # has an empty matrix and is skipped.
-  build-linux:
-    needs: [plan, linux-role]
+  # what fails with its other jobs as this run's artifacts. Linux divides its
+  # work by purpose among as many machines as have some: the SDK's packages,
+  # tests, Android, Tracy and each sanitizer. The Mac and Windows have one
+  # job each. A role the plan gives no work has no job.
+  linux:
+    needs: [plan, linux-prepare]
     if: >-
-      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.jobs-linux-x86_64 != '[]' &&
-      needs.linux-role.result == 'success'
-    name: ${{ matrix.name }}
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.linux-parts != '[]' &&
+      needs.linux-prepare.result == 'success'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.jobs-linux-x86_64) }}
+        part: ${{ fromJSON(needs.plan.outputs.linux-parts) }}
     # A pull request from a fork receives a read-only token whatever this
     # requests; only protected main's mode publishes.
     permissions:
@@ -173,10 +176,10 @@ jobs:
       actions: read
       packages: write
       id-token: write
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 150
     env:
-      COLLIDER_SHARED_TASKS: ${{ matrix.shared }}
+      COLLIDER_SHARED_TASKS: ${{ fromJSON(needs.plan.outputs.linux-jobs)[matrix.part].shared }}
       COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
       COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
     steps:
@@ -188,18 +191,17 @@ jobs:
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
-          name: ${{ matrix.name }}
+          name: ${{ fromJSON(needs.plan.outputs.linux-jobs)[matrix.part].name }}
           mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
-          tasks: ${{ matrix.tasks }}
+          tasks: ${{ fromJSON(needs.plan.outputs.linux-jobs)[matrix.part].tasks }}
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
 
   # Run checks even if planning or an independent product failed. The
   # isolated account checks a fresh checkout after all signing has ended.
-  build-macos:
+  macos:
     needs: plan
-    if: github.event_name != 'workflow_dispatch' && !cancelled()
-    name: macos-arm64
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
@@ -215,16 +217,17 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/select-xcode
       - name: Produce this job's tasks
-        if: needs.plan.result == 'success' && needs.plan.outputs.jobs-macos-arm64 != '[]'
+        if: needs.plan.result == 'success' && needs.plan.outputs.macos != 'null'
         uses: ./.github/actions/products
         env:
-          COLLIDER_SHARED_TASKS: ${{ fromJSON(needs.plan.outputs.jobs-macos-arm64)[0].shared }}
+          # Read before the condition is, so also when the plan failed.
+          COLLIDER_SHARED_TASKS: ${{ fromJSON(needs.plan.outputs.macos || 'null').shared }}
           COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
           COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
         with:
-          name: macos-arm64
+          name: macos
           mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
-          tasks: ${{ fromJSON(needs.plan.outputs.jobs-macos-arm64)[0].tasks }}
+          tasks: ${{ fromJSON(needs.plan.outputs.macos || 'null').tasks }}
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
       - name: Test Collider and its launcher
@@ -234,10 +237,9 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash .github/actions/collider-check/mac.sh
 
-  build-windows:
+  windows:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.jobs-windows-x86_64 != '[]' }}
-    name: windows-x86_64
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.windows != 'null' }}
     # A pull request from a fork receives a read-only token whatever this
     # requests; only protected main's mode publishes.
     permissions:
@@ -248,7 +250,7 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 150
     env:
-      COLLIDER_SHARED_TASKS: ${{ fromJSON(needs.plan.outputs.jobs-windows-x86_64)[0].shared }}
+      COLLIDER_SHARED_TASKS: ${{ fromJSON(needs.plan.outputs.windows).shared }}
       COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
       COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
     steps:
@@ -260,165 +262,11 @@ jobs:
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
-          name: windows-x86_64
+          name: windows
           mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
-          tasks: ${{ fromJSON(needs.plan.outputs.jobs-windows-x86_64)[0].tasks }}
+          tasks: ${{ fromJSON(needs.plan.outputs.windows).tasks }}
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
-
-  # Only a protected qualification dispatch repeats inputs. Every product
-  # already exists. Rebuild at a second path and sign only matching bytes.
-  reproduce-linux:
-    needs: [plan, linux-role]
-    if: >-
-      github.event_name == 'workflow_dispatch' && !cancelled() &&
-      needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
-      needs.linux-role.result == 'success' &&
-      needs.plan.outputs.reproduce-linux-x86_64 != '[]'
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.reproduce-linux-x86_64) }}
-    # The record is written to the product store and signed, and the run's
-    # jobs are read while waiting for one.
-    env:
-      COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
-    permissions:
-      contents: read
-      actions: read
-      packages: write
-      id-token: write
-    runs-on: ubuntu-26.04
-    timeout-minutes: 150
-    steps:
-      # The actions and the role's scripts run from the workspace.
-      - name: Check out the revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Check out the revision where no job built it
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: reproduction
-          persist-credentials: false
-      - name: Rebuild and compare this role's share
-        uses: ./.github/actions/products
-        with:
-          name: ${{ matrix.name }}
-          mode: reproduce
-          tasks: ${{ matrix.tasks }}
-          keys: ${{ needs.plan.outputs.keys }}
-          directory: reproduction
-          token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Keep the reproduction results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: ${{ matrix.name }}
-          path: ${{ runner.temp }}/results.json
-          if-no-files-found: ignore
-          retention-days: 14
-
-  reproduce-macos:
-    needs: plan
-    if: >-
-      github.event_name == 'workflow_dispatch' && !cancelled() &&
-      needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
-      needs.plan.outputs.reproduce-macos-arm64 != ''
-    name: reproduce-macos-arm64
-    # The record is written to the product store and signed, and the run's
-    # jobs are read while waiting for one.
-    env:
-      COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
-    permissions:
-      contents: read
-      actions: read
-      packages: write
-      id-token: write
-    runs-on: xcode-27
-    timeout-minutes: 150
-    steps:
-      # The actions and the role's scripts run from the workspace.
-      - name: Check out the revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Check out the revision where no job built it
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: reproduction
-          persist-credentials: false
-      - name: Rebuild and compare this role's share
-        uses: ./.github/actions/products
-        with:
-          name: reproduce-macos-arm64
-          mode: reproduce
-          tasks: ${{ needs.plan.outputs.reproduce-macos-arm64 }}
-          keys: ${{ needs.plan.outputs.keys }}
-          directory: reproduction
-          token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Keep the reproduction results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: reproduce-macos-arm64
-          path: ${{ runner.temp }}/results.json
-          if-no-files-found: ignore
-          retention-days: 14
-
-  reproduce-windows:
-    needs: plan
-    if: >-
-      github.event_name == 'workflow_dispatch' && !cancelled() &&
-      needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
-      needs.plan.outputs.reproduce-windows-x86_64 != ''
-    name: reproduce-windows-x86_64
-    # The record is written to the product store and signed, and the run's
-    # jobs are read while waiting for one.
-    env:
-      COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
-    permissions:
-      contents: read
-      actions: read
-      packages: write
-      id-token: write
-    runs-on: windows-2025-vs2026
-    timeout-minutes: 150
-    steps:
-      # The actions and the role's scripts run from the workspace.
-      - name: Check out the revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Check out the revision where no job built it
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: reproduction
-          persist-credentials: false
-      - name: Rebuild and compare this role's share
-        uses: ./.github/actions/products
-        with:
-          name: reproduce-windows-x86_64
-          mode: reproduce
-          tasks: ${{ needs.plan.outputs.reproduce-windows-x86_64 }}
-          keys: ${{ needs.plan.outputs.keys }}
-          directory: reproduction
-          token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Keep the reproduction results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: reproduce-windows-x86_64
-          path: ${{ runner.temp }}/results.json
-          if-no-files-found: ignore
-          retention-days: 14
 
   # Once every check of the attempt has ended, one job says what the attempt
   # shows: how each job ended, and for each platform's release whether it
@@ -428,22 +276,18 @@ jobs:
   # required task. The job fails when a job or a release failed, and a
   # missing machine is no failure.
   #
-  # A push signs tested evidence. Only an explicit qualification can
-  # complete those original checks with independent reproduction records.
-  # Pull requests record neither.
+  # A push signs tested evidence, the candidate that qualify.yml can complete
+  # with independent reproduction records. A pull request signs nothing.
   verdict:
     needs:
       - plan
-      - linux-role
+      - linux-prepare
       - hygiene
-      - collider-linux
-      - collider-windows
-      - build-linux
-      - build-macos
-      - build-windows
-      - reproduce-linux
-      - reproduce-macos
-      - reproduce-windows
+      - linux-collider
+      - windows-collider
+      - linux
+      - macos
+      - windows
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -451,7 +295,6 @@ jobs:
       # A later attempt that repeats only the join reads this one's verdict.
       artifact: verdict-${{ github.run_attempt }}
     env:
-      CANDIDATE: ${{ inputs.candidate }}
       PROTECTED: ${{ needs.plan.outputs.protected }}
     # Protected main writes its records to the product store and signs them.
     # A pull request from a fork receives a read-only token whatever this
@@ -481,10 +324,7 @@ jobs:
           COLLIDER_REGISTRY_TOKEN: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
         run: |
           evidence=(--record)
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            [[ "$PROTECTED" == true && -n "$CANDIDATE" ]] || exit 1
-            evidence=(--qualify "$CANDIDATE")
-          elif [[ "$PROTECTED" != true ]]; then
+          if [[ "$PROTECTED" != true ]]; then
             # Nothing was built when the store held everything.
             mkdir -p "$RUNNER_TEMP/results"
             evidence=(--results "$RUNNER_TEMP/results")
@@ -506,9 +346,9 @@ jobs:
   # delivery joins again what it publishes. What a pull request joins is kept
   # for preview.yml, which can publish it as it is.
   join:
-    needs: [plan, linux-role, verdict]
+    needs: [plan, linux-prepare, verdict]
     if: >-
-      github.event_name != 'workflow_dispatch' && !cancelled() && needs.linux-role.result == 'success' &&
+      !cancelled() && needs.linux-prepare.result == 'success' &&
       (needs.verdict.result == 'success' || needs.verdict.result == 'failure')
     runs-on: ubuntu-26.04
     timeout-minutes: 40

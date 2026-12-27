@@ -155,8 +155,8 @@ func Conclusions(ctx context.Context, client *http.Client, run int64, attempt in
 		conclusions = append(conclusions, Conclusion{Name: job.Name, Result: result})
 		// A combined runner reports the mandatory check independently. A
 		// product failure must not replace the outcome of the check step.
-		if job.Name == role.MacOS && job.Status == "completed" {
-			check := Conclusion{Name: "collider (xcode-27)"}
+		if job.Name == System(role.MacOS) && job.Status == "completed" {
+			check := Conclusion{Name: CheckJob(role.MacOS)}
 			if job.unstarted() {
 				check.Result = Unstarted
 			}
@@ -165,7 +165,7 @@ func Conclusions(ctx context.Context, client *http.Client, run int64, attempt in
 				if err := json.Unmarshal(raw, &step); err != nil {
 					return nil, err
 				}
-				if step.Name == "Test Collider and its launcher" {
+				if step.Name == checkStep {
 					if check.Result != "" {
 						return nil, fmt.Errorf("ambiguous check on %s", job.Name)
 					}

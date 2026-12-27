@@ -14,14 +14,19 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
-// The workflow reads each output as a matrix or a list: each role's jobs, what
-// it repeats, and the releases a sweep fetches.
-func TestThePlanOutputsNameJobsAndFetches(t *testing.T) {
+// The workflows make their jobs from the outputs: the parts of a matrix and
+// what each does, and the whole job of a role with one machine.
+func TestThePlanOutputsNameTheJobsOfAWorkflow(t *testing.T) {
 	decided := hostedPlan{
-		Jobs:      []cijobs.Job{{Name: "linux-x86_64", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library", RequestsPerMinute: 1800}},
-		Reproduce: []cijobs.Job{{Name: "reproduce-linux-x86_64", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library package"}, {Name: "reproduce-linux-x86_64-tests", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "suite"}},
-		Fetches:   []cijobs.Fetch{{Host: cijobs.Host{Role: "linux-x86_64", Runner: "ubuntu-26.04"}, Releases: "notes"}},
-		Keys:      map[string]string{},
+		Jobs: []cijobs.Job{
+			{Name: "linux (tests)", Part: "tests", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library", RequestsPerMinute: 1800},
+			{Name: "windows", Role: "windows-x86_64", Runner: "windows-2025-vs2026", Tasks: "app", RequestsPerMinute: 900},
+		},
+		Reproduce: []cijobs.Job{
+			{Name: "reproduce (linux)", Part: "linux", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library package"},
+			{Name: "reproduce (macos)", Part: "macos", Role: "macos-arm64", Runner: "xcode-27", Tasks: "docs"},
+		},
+		Keys: map[string]string{},
 	}
 	var output strings.Builder
 	if err := writeOutputs(&output, decided); err != nil {
@@ -33,16 +38,15 @@ func TestThePlanOutputsNameJobsAndFetches(t *testing.T) {
 		outputs[name] = value
 	}
 	for name, want := range map[string]string{
-		"shares":  `{"linux-x86_64":1800}`,
-		"fetches": `[{"role":"linux-x86_64","runner":"ubuntu-26.04","releases":"notes"}]`,
-		// Each role's jobs are a matrix of their own, empty for a role
-		// with none.
-		"jobs-linux-x86_64": `[{"name":"linux-x86_64","role":"linux-x86_64","runner":"ubuntu-26.04","tasks":"library","shared":"","requestsPerMinute":1800}]`,
-		"jobs-macos-arm64":  `[]`,
-		// What a role's reproduction job repeats is the task names it
-		// resolves, and nothing for a role with none.
-		"reproduce-linux-x86_64": `[{"name":"reproduce-linux-x86_64","role":"linux-x86_64","runner":"ubuntu-26.04","tasks":"library package","shared":"","requestsPerMinute":0},{"name":"reproduce-linux-x86_64-tests","role":"linux-x86_64","runner":"ubuntu-26.04","tasks":"suite","shared":"","requestsPerMinute":0}]`,
-		"reproduce-macos-arm64":  ``,
+		"shares":      `{"linux (tests)":1800,"windows":900}`,
+		"linux-parts": `["tests"]`,
+		"linux-jobs":  `{"tests":{"name":"linux (tests)","part":"tests","role":"linux-x86_64","runner":"ubuntu-26.04","tasks":"library","shared":"","requestsPerMinute":1800}}`,
+		// A role without work has no job.
+		"macos":           `null`,
+		"windows":         `{"name":"windows","part":"","role":"windows-x86_64","runner":"windows-2025-vs2026","tasks":"app","shared":"","requestsPerMinute":900}`,
+		"reproduce-parts": `["linux","macos"]`,
+		"reproduce-jobs": `{"linux":{"name":"reproduce (linux)","part":"linux","role":"linux-x86_64","runner":"ubuntu-26.04","tasks":"library package","shared":"","requestsPerMinute":0},` +
+			`"macos":{"name":"reproduce (macos)","part":"macos","role":"macos-arm64","runner":"xcode-27","tasks":"docs","shared":"","requestsPerMinute":0}}`,
 	} {
 		if outputs[name] != want {
 			t.Errorf("%s=%s, want %s", name, outputs[name], want)
@@ -51,8 +55,14 @@ func TestThePlanOutputsNameJobsAndFetches(t *testing.T) {
 	// A waiting job learns which job to watch for each task: the one that
 	// builds it, never one that repeats it.
 	var owner map[string]string
-	if err := unpack(outputs["producers"], &owner); err != nil || !maps.Equal(owner, map[string]string{"library": "linux-x86_64"}) {
+	if err := unpack(outputs["producers"], &owner); err != nil || !maps.Equal(owner, map[string]string{"library": "linux (tests)", "app": "windows"}) {
 		t.Errorf("producers names %v: %v", owner, err)
+	}
+
+	// The workflow has one job for the Mac, so a second is no plan of it.
+	decided.Jobs = []cijobs.Job{{Name: "macos", Role: "macos-arm64"}, {Name: "macos (tests)", Role: "macos-arm64"}}
+	if err := writeOutputs(&output, decided); err == nil {
+		t.Error("two Mac jobs were written")
 	}
 }
 
@@ -112,7 +122,7 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, line, ok := strings.Cut(output.String(), "\nkeys=")
-	if !ok || !strings.HasPrefix(before, "shares={}\nsweep=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\njobs-windows-x86_64=[]\nreproduce-linux-x86_64=[]\nreproduce-macos-arm64=\nreproduce-windows-x86_64=\nproducers=") ||
+	if !ok || !strings.HasPrefix(before, "shares={}\nlinux-parts=[]\nlinux-jobs={}\nmacos=null\nwindows=null\nreproduce-parts=[]\nreproduce-jobs={}\nproducers=") ||
 		strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

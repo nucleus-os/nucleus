@@ -38,9 +38,10 @@ func jobsCommand() *cobra.Command {
 			"the closed list of what it requires, the gates, checks and inputs that " +
 			"follow from its targets, and fetches the " +
 			"releases each role retrieves in a sweep. With --github-output, " +
-			"also write the step outputs shares, sweep, fetches, " +
-			"producers and keys, and for each role its jobs and the tasks its " +
-			"reproduction job repeats. With --inventory, protected main records the " +
+			"also write the step outputs a workflow makes its jobs from: shares, " +
+			"producers and keys, each role's jobs, and the jobs that repeat products. " +
+			"With --qualify, the qualification workflow plans only those. " +
+			"With --inventory, protected main records the " +
 			"plan in the product store as an inventory of the attempt: opened, by a " +
 			"push's plan before any job publishes, or swept, by a sweep whose jobs all " +
 			"succeeded.",
@@ -60,7 +61,7 @@ func jobsCommand() *cobra.Command {
 			default:
 				return fmt.Errorf("--inventory takes %s or %s, not %q", product.Opened, product.Swept, stage)
 			}
-			if githubOutput && os.Getenv("GITHUB_STEP_SUMMARY") != "" {
+			if githubOutput && candidate == "" && os.Getenv("GITHUB_STEP_SUMMARY") != "" {
 				// Observe alongside planning. A slow baseline service can
 				// never delay a build or turn an unknown scope into a skip.
 				ctx, cancel := context.WithTimeout(cmd.Context(), 20*time.Second)
@@ -262,70 +263,61 @@ func listed(jobs []cijobs.Job) []cijobs.Job {
 	return jobs
 }
 
-// writeOutputs writes the plan as a step's outputs, each a matrix or a list
-// a workflow reads: each role's jobs, every job's registry share, the sweep
-// jobs, the releases a sweep fetches, the job that produces each task, and
-// the keys. What each role reproduces is the task names its reproduction job
-// resolves, separated by spaces and empty for a role with nothing to repeat:
-// that job starts beside the role's product jobs, so it reads its share from
-// the plan. The products action receives keys in one environment variable. The full JSON exceeds
-// Linux's per-string limit, so compress it for transit.
+// writeOutputs writes the plan as a step's outputs: every job's registry
+// share, the jobs a push or a qualification runs, the job that produces each
+// task, and the keys.
+//
+// A role with one job has it whole, or null. The jobs of a matrix are two
+// outputs, their parts and what each part does: the workflow's matrix holds
+// only the parts, so GitHub names each job by its part, and "[]" tells a
+// matrix with no job from an output that is missing.
+//
+// The products action receives keys in one environment variable. The full
+// JSON exceeds Linux's per-string limit, so compress it for transit.
 func writeOutputs(output io.Writer, decided hostedPlan) error {
 	var text strings.Builder
 	shares := map[string]int{}
 	for _, job := range decided.Jobs {
 		shares[job.Name] = job.RequestsPerMinute
 	}
-	fetches := decided.Fetches
-	if fetches == nil {
-		fetches = []cijobs.Fetch{}
-	}
 	type entry struct {
 		name  string
 		value any
 	}
-	entries := []entry{{"shares", shares}, {"sweep", listed(decided.Sweep)}, {"fetches", fetches}}
-	// Each role's jobs are a matrix of their own, so what follows one role's
-	// jobs waits for no other role's. A role without jobs has an empty one.
+	entries := []entry{{"shares", shares}}
+	matrix := func(name string, jobs []cijobs.Job) {
+		parts, byPart := []string{}, map[string]cijobs.Job{}
+		for _, job := range jobs {
+			parts = append(parts, job.Part)
+			byPart[job.Part] = job
+		}
+		entries = append(entries, entry{name + "-parts", parts}, entry{name + "-jobs", byPart})
+	}
 	for _, host := range cijobs.Roles() {
-		own := []cijobs.Job{}
+		var own []cijobs.Job
 		for _, job := range decided.Jobs {
 			if job.Role == host {
 				own = append(own, job)
 			}
 		}
-		if host == role.MacOS && (len(own) > 1 || len(own) == 1 && own[0].Name != host) {
-			return fmt.Errorf("expected one combined %s assignment or none", host)
+		system := cirun.System(host)
+		switch {
+		case host == role.Linux:
+			matrix(system, own)
+		case len(own) == 0:
+			entries = append(entries, entry{system, nil})
+		case len(own) == 1:
+			entries = append(entries, entry{system, own[0]})
+		default:
+			return fmt.Errorf("the plan gives %s %d jobs, and it has one machine", system, len(own))
 		}
-		entries = append(entries, entry{"jobs-" + host, own})
 	}
+	matrix("reproduce", decided.Reproduce)
 	for _, entry := range entries {
 		text.WriteString(entry.name + "=")
 		if err := json.NewEncoder(&text).Encode(entry.value); err != nil {
 			return err
 		}
-	}
-	for _, host := range cijobs.Roles() {
-		if host == role.Linux {
-			own := []cijobs.Job{}
-			for _, job := range decided.Reproduce {
-				if job.Role == host {
-					own = append(own, job)
-				}
-			}
-			text.WriteString(cijobs.ReproduceJob(host) + "=")
-			if err := json.NewEncoder(&text).Encode(own); err != nil {
-				return err
-			}
-			continue
-		}
-		tasks := ""
-		for _, job := range decided.Reproduce {
-			if job.Role == host {
-				tasks = job.Tasks
-			}
-		}
-		text.WriteString(cijobs.ReproduceJob(host) + "=" + tasks + "\n")
 	}
 	text.WriteString("producers=")
 	if err := pack(&text, producers(decided.Jobs)); err != nil {

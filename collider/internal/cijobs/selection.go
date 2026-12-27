@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -50,7 +51,9 @@ func Select(catalog []task.Task, results []plan.Result, hosts map[string]string)
 // reads no such task runs in the Linux role's main job, whose runners cost
 // least. Each miss is assigned once, whichever tasks read it.
 func (s *Selection) Divide() ([]Job, error) {
-	return s.divide("", func(t task.Task) bool { return s.planned[t.Name] != plan.StateHit })
+	return s.divide(func(owner task.Task) (string, string) {
+		return cirun.System(owner.Role), purpose(owner)
+	}, func(t task.Task) bool { return s.planned[t.Name] != plan.StateHit })
 }
 
 // Sweep names every product the store holds that claims to follow its key,
@@ -59,12 +62,14 @@ func (s *Selection) Divide() ([]Job, error) {
 // too, exposing inputs their keys do not name. A task with no stored
 // product has nothing to compare.
 func (s *Selection) Sweep() ([]Job, error) {
-	return s.divide("reproduce-", func(t task.Task) bool { return s.planned[t.Name] == plan.StateHit })
+	return s.divide(func(owner task.Task) (string, string) {
+		return reproduce, strings.TrimSpace(cirun.System(owner.Role) + " " + purpose(owner))
+	}, func(t task.Task) bool { return s.planned[t.Name] == plan.StateHit })
 }
 
-// divide gathers the hosted tasks include accepts into one job for each
-// role and group, named prefix and then both.
-func (s *Selection) divide(prefix string, include func(task.Task) bool) ([]Job, error) {
+// divide gathers the hosted tasks include accepts into jobs. named gives the
+// workflow job of the task that places one, and its part of that job.
+func (s *Selection) divide(named func(owner task.Task) (job, part string), include func(task.Task) bool) ([]Job, error) {
 	jobs := make(map[string]*Job)
 	var order []string
 	for _, t := range s.catalog {
@@ -82,11 +87,12 @@ func (s *Selection) divide(prefix string, include func(task.Task) bool) ([]Job, 
 		if !ok {
 			return nil, fmt.Errorf("%s: no hosted runner runs it", t.Name)
 		}
-		name := jobName(prefix, owner)
+		workflow, part := named(owner)
+		name := cirun.Named(workflow, part)
 		job, ok := jobs[name]
 		if !ok {
 			job = &Job{
-				Name: name, Role: owner.Role, Runner: runner,
+				Name: name, Part: part, Role: owner.Role, Runner: runner,
 			}
 			jobs[name] = job
 			order = append(order, name)
@@ -100,14 +106,18 @@ func (s *Selection) divide(prefix string, include func(task.Task) bool) ([]Job, 
 	return out, nil
 }
 
-// jobName names the job that runs owner's role and group, after prefix.
-func jobName(prefix string, owner task.Task) string {
-	name := prefix + owner.Role
-	// Only Linux still splits product work across hosted machines.
-	if owner.Role == role.Linux && owner.Group != "" {
-		name += "-" + owner.Group
+// purpose is what the job that runs owner does among its role's, and empty
+// for a role with one job. Only Linux splits its work across machines, by
+// build group. What no group claims is the SDK's packages, what only they
+// read, and the portable tasks.
+func purpose(owner task.Task) string {
+	switch {
+	case owner.Role != role.Linux:
+		return ""
+	case owner.Group == "":
+		return "sdk"
 	}
-	return name
+	return owner.Group
 }
 
 // reads are the named task and everything it reads, however deep.
@@ -195,7 +205,7 @@ func (s *Selection) Reproduce(releases []string, proven map[string]bool) ([]Job,
 		}
 		at := slices.IndexFunc(jobs, func(job Job) bool { return job.Name == name })
 		if at < 0 {
-			at, jobs = len(jobs), append(jobs, Job{Name: name, Role: owner, Runner: runner})
+			at, jobs = len(jobs), append(jobs, Job{Name: name, Part: cirun.System(owner), Role: owner, Runner: runner})
 		}
 		jobs[at].Tasks = strings.TrimSpace(jobs[at].Tasks + " " + t.Name)
 	}
@@ -241,8 +251,12 @@ func (s *Selection) Work(releases []string, proven map[string]bool) (Work, error
 	return work, nil
 }
 
+// reproduce is the workflow job that repeats products, in a qualification
+// and in a sweep.
+const reproduce = "reproduce"
+
 // ReproduceJob names the job that repeats what a role's releases read.
-func ReproduceJob(host string) string { return "reproduce-" + host }
+func ReproduceJob(host string) string { return cirun.Named(reproduce, cirun.System(host)) }
 
 // home is the task whose role and group t runs with: t itself, or for a
 // portable task its first need that resolves to a role. A portable task
@@ -282,9 +296,6 @@ const (
 	HygieneGate = "hygiene"
 )
 
-// RoleGate names the job that tests Collider on a role's runner.
-func RoleGate(name string) string { return "collider (" + Runners[name] + ")" }
-
 // A Release is something the catalog publishes outside the product store,
 // with the closed list of what it requires, which follows from the targets
 // the release is for.
@@ -317,9 +328,9 @@ func (s *Selection) Releases(releases []string) ([]Release, error) {
 		if len(targets) == 0 {
 			return nil, fmt.Errorf("%s is released for no target", name)
 		}
-		decision := Release{Name: name, Targets: targets, Gates: []string{PlanGate, HygieneGate, RoleGate(role.Linux)}}
+		decision := Release{Name: name, Targets: targets, Gates: []string{PlanGate, HygieneGate, cirun.CheckJob(role.Linux)}}
 		for _, target := range targets {
-			if gate := RoleGate(s.hosts[target]); !slices.Contains(decision.Gates, gate) {
+			if gate := cirun.CheckJob(s.hosts[target]); !slices.Contains(decision.Gates, gate) {
 				decision.Gates = append(decision.Gates, gate)
 			}
 		}

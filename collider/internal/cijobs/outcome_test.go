@@ -14,7 +14,7 @@ import (
 func TestAnOutcomeTellsFailuresFromMissingMachines(t *testing.T) {
 	// The job that asks is running and the one after it waits.
 	green := []cirun.Conclusion{
-		{Name: "plan", Result: "success"}, {Name: "linux-x86_64-tests", Result: "success"}, {Name: "deliver", Result: "skipped"},
+		{Name: "plan", Result: "success"}, {Name: "linux (tests)", Result: "success"}, {Name: "deliver", Result: "skipped"},
 		{Name: "verdict", Result: "in_progress"}, {Name: "join", Result: "queued"},
 	}
 
@@ -32,26 +32,26 @@ func TestAnOutcomeTellsFailuresFromMissingMachines(t *testing.T) {
 	}
 
 	red := []cirun.Conclusion{
-		{Name: "plan", Result: "success"}, {Name: "linux-x86_64-tests", Result: "failure"}, {Name: "hygiene", Result: "cancelled"},
-		{Name: "macos-arm64", Result: cirun.Unstarted}, {Name: "verdict", Result: "in_progress"},
+		{Name: "plan", Result: "success"}, {Name: "linux (tests)", Result: "failure"}, {Name: "hygiene", Result: "cancelled"},
+		{Name: "macos", Result: cirun.Unstarted}, {Name: "verdict", Result: "in_progress"},
 	}
 	failed := Conclude(red)
-	if failed.Complete || !slices.Equal(failed.Unsuccessful, []string{"linux-x86_64-tests", "hygiene"}) || !slices.Equal(failed.Unstarted, []string{"macos-arm64"}) {
+	if failed.Complete || !slices.Equal(failed.Unsuccessful, []string{"linux (tests)", "hygiene"}) || !slices.Equal(failed.Unstarted, []string{"macos"}) {
 		t.Fatalf("an attempt with failures and no Mac is %+v", failed)
 	}
 	report.Reset()
 	failed.Report(&report)
 	for _, want := range []string{
-		"- unsuccessful: linux-x86_64-tests\n", "- unsuccessful: hygiene\n",
-		"- no machine: macos-arm64 never started", "| linux-x86_64-tests | failure |",
+		"- unsuccessful: linux (tests)\n", "- unsuccessful: hygiene\n",
+		"- no machine: macos never started", "| linux (tests) | failure |",
 	} {
 		if !strings.Contains(report.String(), want) {
 			t.Errorf("the report lacks %q:\n%s", want, report.String())
 		}
 	}
 
-	waited := Conclude(append(slices.Clone(green), cirun.Conclusion{Name: "macos-arm64", Result: cirun.Unstarted}))
-	if waited.Complete || len(waited.Unsuccessful) != 0 || !slices.Equal(waited.Unstarted, []string{"macos-arm64"}) {
+	waited := Conclude(append(slices.Clone(green), cirun.Conclusion{Name: "macos", Result: cirun.Unstarted}))
+	if waited.Complete || len(waited.Unsuccessful) != 0 || !slices.Equal(waited.Unstarted, []string{"macos"}) {
 		t.Fatalf("an attempt without a machine is %+v", waited)
 	}
 }

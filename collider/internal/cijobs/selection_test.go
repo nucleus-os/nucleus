@@ -115,7 +115,7 @@ func TestAPortableTaskRunsWhereItsInputsAre(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if owner := assigned(t, jobs); owner["report"] != "macos-arm64" || owner["listing"] != "linux-x86_64" || owner["digest"] != "linux-x86_64-tests" {
+	if owner := assigned(t, jobs); owner["report"] != "macos" || owner["listing"] != "linux (sdk)" || owner["digest"] != "linux (tests)" {
 		t.Fatalf("the portable tasks run in %+v", jobs)
 	}
 }
@@ -206,8 +206,8 @@ func TestARunRepeatsWhatAReleaseReusesWithoutARecord(t *testing.T) {
 	}
 	owner := assigned(t, jobs)
 	for name, job := range map[string]string{
-		"generate": "reproduce-macos-arm64", "library.macos": "reproduce-macos-arm64", "slice.macos": "reproduce-macos-arm64", "release": "reproduce-macos-arm64",
-		"tool": "reproduce-linux-x86_64", "library.linux": "reproduce-linux-x86_64", "slice.linux": "reproduce-linux-x86_64",
+		"generate": "reproduce (macos)", "library.macos": "reproduce (macos)", "slice.macos": "reproduce (macos)", "release": "reproduce (macos)",
+		"tool": "reproduce (linux)", "library.linux": "reproduce (linux)", "slice.linux": "reproduce (linux)",
 	} {
 		if owner[name] != job {
 			t.Errorf("%s repeats in %q, want %s", name, owner[name], job)
@@ -225,7 +225,7 @@ func TestARunRepeatsWhatAReleaseReusesWithoutARecord(t *testing.T) {
 	if jobs, err = selection.Reproduce([]string{"release"}, proven); err != nil {
 		t.Fatal(err)
 	}
-	if owner = assigned(t, jobs); len(owner) != 1 || owner["library.linux"] != "reproduce-linux-x86_64" {
+	if owner = assigned(t, jobs); len(owner) != 1 || owner["library.linux"] != "reproduce (linux)" {
 		t.Fatalf("one unrecorded product repeats %v", owner)
 	}
 	proven["library.linux"] = true
@@ -274,21 +274,21 @@ func TestAReleaseRequiresWhatItsTargetsDo(t *testing.T) {
 		{
 			Name:    "package.linux",
 			Targets: []string{catalog.LinuxTarget},
-			Gates:   []string{"plan", "hygiene", "collider (ubuntu-26.04)"},
+			Gates:   []string{"plan", "hygiene", "linux (collider tests)"},
 			Checks:  []string{"generate", "generated-check", "tool", "library.linux", "tests.linux", "slice.linux", "package.linux"},
 			Inputs:  []string{"generate", "tool", "library.linux", "slice.linux", "package.linux"},
 		},
 		{
 			Name:    "package.macos",
 			Targets: []string{catalog.MacOSTarget},
-			Gates:   []string{"plan", "hygiene", "collider (ubuntu-26.04)", "collider (xcode-27)"},
+			Gates:   []string{"plan", "hygiene", "linux (collider tests)", "macos (collider tests)"},
 			Checks:  []string{"generate", "generated-check", "library.macos", "tests.macos", "slice.macos", "package.macos"},
 			Inputs:  []string{"generate", "library.macos", "slice.macos", "package.macos"},
 		},
 		{
 			Name:    "release",
 			Targets: []string{catalog.LinuxTarget, catalog.MacOSTarget},
-			Gates:   []string{"plan", "hygiene", "collider (ubuntu-26.04)", "collider (xcode-27)"},
+			Gates:   []string{"plan", "hygiene", "linux (collider tests)", "macos (collider tests)"},
 			Checks: []string{"generate", "generated-check", "tool", "library.linux", "tests.linux", "slice.linux", "library.macos", "tests.macos", "slice.macos",
 				"release", "package.linux", "package.macos"},
 			Inputs: []string{"generate", "tool", "library.linux", "slice.linux", "library.macos", "slice.macos", "release"},

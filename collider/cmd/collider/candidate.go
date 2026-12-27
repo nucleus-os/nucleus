@@ -11,14 +11,25 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
-// No release or comparison may use a PR, a sweep, or a delivery identity.
-// The dispatch is tied to the main commit Actions resolved at its start.
-func verificationIdentity(event string) error {
+// The runs of protected main that say what stands behind a release: a push
+// that tested the revision, and the dispatch that qualifies what it tested.
+// Each has its own workflow, and neither can be a pull request, a sweep or a
+// delivery.
+type protectedRun struct{ workflow, event string }
+
+var (
+	testingPush        = protectedRun{"ci.yml", "push"}
+	qualifyingDispatch = protectedRun{"qualify.yml", "workflow_dispatch"}
+)
+
+// require fails in any other run. A run is tied to the main commit Actions
+// resolved at its start.
+func (run protectedRun) require() error {
 	const repository = "nucleus-os/nucleus"
 	if os.Getenv("GITHUB_REPOSITORY") != repository || os.Getenv("GITHUB_REF") != "refs/heads/main" ||
-		os.Getenv("GITHUB_WORKFLOW_REF") != repository+"/.github/workflows/ci.yml@refs/heads/main" ||
-		os.Getenv("GITHUB_EVENT_NAME") != event || !commitName.MatchString(os.Getenv("GITHUB_SHA")) {
-		return fmt.Errorf("requires protected verification on main (%s)", event)
+		os.Getenv("GITHUB_WORKFLOW_REF") != repository+"/.github/workflows/"+run.workflow+"@refs/heads/main" ||
+		os.Getenv("GITHUB_EVENT_NAME") != run.event || !commitName.MatchString(os.Getenv("GITHUB_SHA")) {
+		return fmt.Errorf("requires %s on protected main (%s)", run.workflow, run.event)
 	}
 	return nil
 }
@@ -54,7 +65,7 @@ func (h *hostedRun) evidence(records map[string]string) func(string) (cijobs.Evi
 // Read both records again at close. Neither a new push nor a later attempt
 // may silently change what the reproduction runners compared.
 func (h *hostedRun) candidate(ctx context.Context, digest string, releases []cijobs.Release, records map[string]string) (map[string]cijobs.Qualification, error) {
-	if err := verificationIdentity("workflow_dispatch"); err != nil {
+	if err := qualifyingDispatch.require(); err != nil {
 		return nil, err
 	}
 	revision := os.Getenv("GITHUB_SHA")

@@ -172,7 +172,7 @@ Flags:
 
 ## `collider ci jobs`
 
-Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. A reproduction job also repeats a product a release reuses when the store records no reproduction of it. Releases lists each release with the closed list of what it requires, the gates, checks and inputs that follow from its targets, and fetches the releases each role retrieves in a sweep. With --github-output, also write the step outputs shares, sweep, fetches, producers and keys, and for each role its jobs and the tasks its reproduction job repeats. With --inventory, protected main records the plan in the product store as an inventory of the attempt: opened, by a push's plan before any job publishes, or swept, by a sweep whose jobs all succeeded.
+Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. A reproduction job also repeats a product a release reuses when the store records no reproduction of it. Releases lists each release with the closed list of what it requires, the gates, checks and inputs that follow from its targets, and fetches the releases each role retrieves in a sweep. With --github-output, also write the step outputs a workflow makes its jobs from: shares, producers and keys, each role's jobs, and the jobs that repeat products. With --qualify, the qualification workflow plans only those. With --inventory, protected main records the plan in the product store as an inventory of the attempt: opened, by a push's plan before any job publishes, or swept, by a sweep whose jobs all succeeded.
 
 Usage: `collider ci jobs [flags]`
 
@@ -237,7 +237,7 @@ Flags:
 
 ## `collider ci verdict`
 
-Read how the attempt's jobs ended, plan every hosted task again, and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives. With --record, a protected push signs the tested candidate and its closed inventory. With --qualify, a protected dispatch requires the original gates, exact products and every independent reproduction before recording qualification. A missing machine leaves its work untested.
+Read how the attempt's jobs ended, plan every hosted task again, and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives. With --record, a protected push signs the tested candidate and its closed inventory. With --qualify, the qualification workflow requires the original gates, exact products and every independent reproduction before recording qualification. A missing machine leaves its work untested.
 
 With --results, the attempt publishes nothing, as a pull request's: the results its jobs kept stand for products the store lacks, nothing is repeated, and a release that meets the rest has passed, which qualifies nothing.
 

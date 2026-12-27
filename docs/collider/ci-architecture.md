@@ -35,9 +35,8 @@ one version is promoted from them.
   render node, and the `gpu-drm` and `session-kms` lanes also the test seat
   `collider setup --install` adds. They run by hand.
 
-The [Linux role workflow](../../.github/workflows/linux-role.yml) prepares
-the role once the plan leaves it running, as two caches a job
-[restores](../../.github/actions/linux-role/action.yml).
+The `linux (prepare)` job prepares the role once for a run, as two caches
+its other jobs [restore](../../.github/actions/linux-role/action.yml).
 
 - **The fetched files** are every file the environment's trees are
   assembled from, under the key of `linux-environment.lock.json`, whose
@@ -116,21 +115,37 @@ publishes CLI releases.
 A Markdown-only change starts no run. Each branch or pull request has one
 concurrency group, and a new push cancels the run in flight.
 
-Protected verification is a push or qualification dispatch on `refs/heads/main` of
+Protected verification is a push to `refs/heads/main` of
 `nucleus-os/nucleus` running `ci.yml` from that ref. `plan` decides that
 once and every job that publishes or records asks it. Only a protected
-run's `plan`, product, reproduction and `verdict` jobs get a token that
-writes the product store and an OIDC token that signs proofs; the proof
-binds each product and record to that workflow and ref, and every reader
-verifies it. The jobs stay in `ci.yml` itself: a reusable workflow signs
-under its own identity, which no reader accepts.
+run's `plan`, product and `verdict` jobs get a token that writes the
+product store and an OIDC token that signs proofs; the proof binds each
+product and record to that workflow and ref, and every reader verifies it.
+
+Each workflow that signs has an identity of its own, and a
+[reader](../../collider/internal/product/verify.go) accepts from it only
+the records that are its own. The signing jobs stay in those files: a
+reusable workflow signs under its own identity, which no reader accepts.
+
+| Workflow | What readers accept from it |
+| --- | --- |
+| `ci.yml` | Products, tested candidates, and an attempt's opened and closed inventories |
+| `qualify.yml` | Reproduction records, qualifications and its own closed inventory |
+| `reproduce.yml` | The swept inventory |
+| `deliver.yml` | Promotions |
+
+`ci.yml` signed reproductions, qualifications and promotions before those
+had workflows of their own. Those records stay valid, and Collider writes
+no new one there.
+
+[Qualification](#qualification) is `qualify.yml` dispatched on the same
+ref. It grants no product and no candidate, so it can only complete what a
+push already tested.
 
 A [delivery](#delivery) is `deliver.yml` dispatched on the same ref. Its
-job that reads a version back signs under that workflow's identity, and
-readers accept it for a promotion alone.
+job that reads a version back signs the promotion.
 It grants no product and no qualification, so a delivery can only hand on
-what verification recorded. `ci.yml` signed promotions
-before deliveries had a workflow of their own, and they stay valid. The
+what verification and qualification recorded. The
 publisher job holds the SDK repository's credential and no store or
 signing credential. The one job that may write to this repository tags the
 released revision and runs no code of it. No job starts a workflow.
@@ -164,6 +179,26 @@ for pull requests.
 
 ## Jobs
 
+A job is a machine. A push requests one more only for another operating
+system, to keep untrusted work apart from a credential, for evidence that
+must come from an independent machine, or to finish sooner. Join two jobs
+only where machines are scarce or the second finishes nothing sooner. The
+systems therefore differ on purpose:
+
+| System | Jobs of a push | Why |
+| --- | --- | --- |
+| Linux | `linux (sdk)`, `linux (tests)`, `linux (android)`, `linux (tracy)` and one for each sanitizer, beside `linux (prepare)` and `linux (collider tests)` | Machines are plentiful. In [one full run](https://github.com/nucleus-os/nucleus/actions/runs/52061811034) six product jobs held 2,774 s of work and the longest took 593 s. |
+| macOS | `macos` | GitHub often has no Mac to give, so one machine runs the products and then Collider's tests. |
+| Windows | `windows` and `windows (collider tests)` | In that run the product job took 739 s and Collider's tests another 337 s, which would have made one Windows job the last to finish. |
+
+A job is named for its system and what it does there, and a system's only
+job by the system alone. One name serves GitHub's list, the job's run
+records, its registry share, the waits of other jobs and the gates of a
+release, so Collider [makes it in one place](../../collider/internal/cirun/names.go).
+The jobs of a matrix take their name from their matrix value and have no
+`name` in the workflow: GitHub shows a name written as an expression
+unexpanded when the job is skipped.
+
 GitHub Actions schedules work across machines and Collider schedules it
 within one. The product jobs name no task: `plan` gives each its
 selection. A job that cannot produce a task it names records the failure
@@ -185,17 +220,12 @@ digest derives its key once that input arrives. The plan can limit
 publication to an opened inventory but cannot grant signing authority.
 The projection leaves current job placement and gate names intact.
 
-When changing placement, update the job and step pairs in
-[`cirun`](../../collider/internal/cirun/coverage.go), release gates in
-[`cijobs`](../../collider/internal/cijobs/selection.go), registry shares,
-producer monitoring, results and trace artifact names together. Preserve
+When changing placement, change the workflow's job and matrix values with
+the names Collider makes, and check the steps that
+[check history](../../collider/internal/cirun/coverage.go) reads. Preserve
 the attempt number across failure records and the verdict. Keep each
 task's key, result, log and blocked dependents available if another task
 on the same runner fails.
-
-Request fresh comparisons only on explicit protected qualification.
-This trades a possible later mismatch and runner wait for fewer
-allocations on revisions that never ship. A sweep cannot qualify a build.
 
 On ordinary runs the Mac requests one Xcode machine after planning, even
 when the plan fails or has no product misses. Collider verifies that the
@@ -212,8 +242,6 @@ disabled while the check runs. The runner streams only Collider sandbox
 reports to a read-only file. This lets the test match a real kernel
 denial to its random report tag without access to the unified log store.
 No product step follows the check.
-Linux and Windows still allocate independent check jobs. Explicit
-reproduction uses fresh machines.
 
 - Collider checks run the Go suite and check the launcher on each selected
   role. Linux and macOS enable the race detector. Windows gives the C
@@ -229,7 +257,7 @@ reproduction uses fresh machines.
   job reports the disk it leaves free. Reuse compiled packages.
   Force a fresh test run with `-count=1` because Git reads checkout
   inputs and the compiler and editor run outside the Go test process.
-- `linux-role` supplies the prepared role to CI and reproduction.
+- `linux (prepare)` supplies the prepared role to the run's Linux jobs.
   It has read-only repository access and needs no signing identity.
 - `hygiene` runs `tools/check-hygiene.sh` over the whole tree on the Linux
   role with `collider toolchain swift-format`, the pinned Swift tree's, so
@@ -242,9 +270,9 @@ reproduction uses fresh machines.
 - `plan` runs `collider ci jobs`: it derives every key without building and
   assigns each unresolved task to one job by role and build group.
   Every job resolves its selected tasks and verifies their prerequisites.
-  Unrelated hits in the same group need no further lookups. Each role's
-  jobs are a matrix of their own, and an empty one skips that role's
-  product jobs. The Linux role's preparation, `hygiene` and each role's
+  Unrelated hits in the same group need no further lookups. A system
+  without work has no product job, and the Mac's still tests Collider.
+  The Linux role's preparation, `hygiene` and each role's
   Collider check read nothing of the plan: they start beside it and run
   even when it fails. Plan against declared toolchains even
   on a runner missing those tools. Pass the key map as gzip JSON encoded in
@@ -253,18 +281,12 @@ reproduction uses fresh machines.
   `hosted-plan` artifact. A protected plan records itself in the store as
   the attempt's opened [inventory](#release-qualification) before any job
   publishes, and fails when it cannot.
-- The product jobs are those matrices, named as the plan names them. Each
+- The product jobs are `macos`, `windows` and the parts of `linux`. Each
   starts at once, executes its own tasks, and awaits every other job's
   products: on the store in a protected run, through the run's artifacts in
   a pull request. Each must derive the keys `plan` derived, so roles that
   disagree on a task's inputs fail at that task with both keys. A protected
   job publishes what it executes.
-- During qualification the Linux, macOS and Windows reproduction jobs
-  receive only the selected packages' inputs without a verified match.
-  On a fresh runner, each compares all outputs at a separate checkout
-  path, signs only matches and preserves differences. An interrupted
-  run leaves matches reusable by product digest and key. A warm selection
-  requests no reproduction runner. Hardware tasks cannot enter the graph.
 - `verdict` runs `collider ci verdict` once every job above has ended,
   however it ended, on protected main and on a pull request alike. It says
   how each job ended, a failure apart from a job no machine ever took, and
@@ -272,36 +294,30 @@ reproduction uses fresh machines.
   [closed requirements](#release-qualification). It fails when a job or a
   release failed, and a missing machine fails nothing. Its record is the
   `verdict` artifact and the job's summary. On protected main it also
-  signs the push candidate or the dispatch's completed qualifications
-  and records the attempt's closed inventory. A pull request publishes
+  signs the tested candidate and records the attempt's closed inventory.
+  A pull request publishes
   nothing, so its product jobs keep their results as artifacts, and
   `verdict` reads those beside what the store already held.
 - `join` joins the packages of the platforms that passed and resolves the
   result as an [application does](#release-qualification). It runs more code
   than `verdict` and holds no credential that writes.
 
-Keep macOS product builds and tests on one Xcode runner. Split a role
-into more jobs only where independent work saves more elapsed time than
-the added setup and product transfers cost, and keep portable work off
-the Mac runner where its inputs and consumers allow. A test-only
-miss still selects just the outstanding work. The independent Collider
-check and the published SDK's resolution check retain their own environments.
-Windows uses one product runner for the release tests and the SDK. Collider's action queue charges slots, estimated memory
+Split a system into more jobs only where independent work saves more
+elapsed time than the added setup and product transfers cost, and keep
+portable work off the Mac where its inputs and consumers allow. A test-only
+miss still selects just the outstanding work. Collider's action queue charges slots, estimated memory
 and transient disk together. It reserves 2 GiB of available memory and
 5 GiB of free disk at startup. NucleusUI whole-module compiles share a
 single heavy slot. Two simultaneous variants once
 ran for over eleven minutes against about two minutes for one compile.
 Independent light actions can still proceed.
 
-The Windows launcher check owns a separate read-only runner. The toolchain
-installer and tests run with runner privileges. Combine them with the
-publisher only once a restricted account can run both without access to
-workflow commands, signing or package credentials. Linux checks provision
-their own isolated roots pending the combined disk trial.
+Collider's Windows and Linux tests hold no credential. The Windows
+toolchain installer and tests run with runner privileges, so they could
+share a publisher's machine only under a restricted account without access
+to workflow commands, signing or package credentials, as the Mac's do.
 The [build role placement plan](ci-build-role-placement-plan.md) tracks
 portable work and measures how Mac provisioning affects independent jobs.
-The [role execution plan](ci-role-execution-plan.md) evaluates one build
-runner per OS. Candidate qualification runs separately.
 
 Assemble the development runtime in the job building its framework
 trees. The runtime inherits the configuration's group. A runtime-only
@@ -324,14 +340,40 @@ jobs still build the benchmark programs, so that machine fetches them.
 The counts of work that hold on any machine are tests in the suites of the
 modules that do the work.
 
+### Qualification
+
+A push shows that a revision's packages pass their checks. Qualification
+shows that another machine builds the same bytes. Request it only for a
+revision that is to be released: a mismatch can then appear later than the
+push that caused it, and revisions that never ship cost no machines. A
+sweep cannot qualify a build.
+
+Take the candidate digest from `collider ci undelivered` and start
+[`qualify.yml`](../../.github/workflows/qualify.yml):
+
+```sh
+gh workflow run qualify.yml --ref main -f candidate=DIGEST
+```
+
+The dispatch requires the signed candidate at the main SHA resolved when it
+starts. No push cancels or retargets the run, and a replacement candidate
+at the same revision requires a new selection.
+
+- `plan` verifies the candidate and selects its packages' inputs that have
+  no verified comparison. It holds no credential.
+- `reproduce (linux)`, `reproduce (macos)` and `reproduce (windows)` each
+  rebuild their system's share on a fresh runner at a separate checkout
+  path, compare all outputs, sign only matches and preserve differences. A
+  system with nothing left to compare requests no machine, and an
+  interrupted run leaves its matches reusable by product digest and key.
+  Every product they compare exists already, so none waits for a build.
+- `verdict` judges each package on the candidate's original checks and the
+  comparisons recorded so far, and signs the qualification of each that
+  lacks nothing.
+
 ### Delivery
 
-A push to `main` tests the SDK. Before delivery, take the candidate digest
-from `collider ci undelivered` and run
-`gh workflow run ci.yml --ref main -f candidate=DIGEST`. The dispatch
-requires the signed candidate at the main SHA resolved when it starts.
-A new push cannot cancel or retarget this run. A replacement candidate
-at the same revision requires a new selection. Wait for qualification,
+Wait for [qualification](#qualification),
 then review the qualified revision and changes before starting
 `.github/workflows/deliver.yml`:
 

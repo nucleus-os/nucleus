@@ -1,0 +1,141 @@
+name: SDK qualification
+
+# Qualifies the packages a push to main tested, before they are released:
+#
+#   gh workflow run qualify.yml --ref main -f candidate=DIGEST
+#
+# The candidate is the signed record of that push's checks, which the push's
+# verdict names. Every product it names exists already. What the packages
+# read and no run has repeated yet is rebuilt here, on another machine and at
+# another path, and each output that matches is recorded. A package whose
+# every input has such a record is qualified. No version is published:
+# deliver.yml does that, from the qualified packages.
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Digest of the signed candidate of main's newest revision
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CANDIDATE: ${{ inputs.candidate }}
+
+jobs:
+  # Verifies the candidate against main's revision and the product store, and
+  # divides the comparisons it still lacks among one machine of each system.
+  plan:
+    if: >-
+      github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/qualify.yml@refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      keys: ${{ steps.plan.outputs.keys }}
+      reproduce-parts: ${{ steps.plan.outputs.reproduce-parts }}
+      reproduce-jobs: ${{ steps.plan.outputs.reproduce-jobs }}
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/planning
+      - name: Plan the comparisons the candidate lacks
+        id: plan
+        run: tools/collider ci jobs --github-output --qualify "$CANDIDATE" > "$RUNNER_TEMP/plan.json"
+      - name: Keep the plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: hosted-plan
+          path: ${{ runner.temp }}/plan.json
+          if-no-files-found: error
+          retention-days: 90
+
+  # Each system rebuilds its share from stored inputs and signs a record for
+  # every output that is the stored one, byte for byte. The matrix holds only
+  # each part's name, so GitHub names the job by it, as Collider does.
+  reproduce:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.reproduce-parts != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.reproduce-parts) }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    runs-on: ${{ fromJSON(needs.plan.outputs.reproduce-jobs)[matrix.part].runner }}
+    timeout-minutes: 150
+    env:
+      NAME: ${{ fromJSON(needs.plan.outputs.reproduce-jobs)[matrix.part].name }}
+    steps:
+      # The actions and the role's scripts run from the workspace.
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check out the revision where no job built it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: reproduction
+          persist-credentials: false
+      - name: Rebuild and compare this system's share
+        uses: ./.github/actions/products
+        with:
+          name: ${{ env.NAME }}
+          mode: reproduce
+          tasks: ${{ fromJSON(needs.plan.outputs.reproduce-jobs)[matrix.part].tasks }}
+          keys: ${{ needs.plan.outputs.keys }}
+          directory: reproduction
+          await: 5m
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Keep the reproduction results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ runner.temp }}/results.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Judges each package the candidate passed against its original checks and
+  # the comparisons recorded so far, and signs the qualification of each that
+  # lacks nothing. A system without a machine leaves its packages untested
+  # and holds back no other's.
+  verdict:
+    needs: [plan, reproduce]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+      id-token: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/planning
+      - name: Judge each package and record what qualified
+        env:
+          COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/collider ci verdict --qualify "$CANDIDATE" > "$RUNNER_TEMP/verdict.json"
+      - name: Keep the verdict
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: verdict-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verdict.json
+          if-no-files-found: error
+          retention-days: 90

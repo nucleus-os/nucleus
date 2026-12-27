@@ -5,27 +5,39 @@ import (
 	"testing"
 )
 
-func TestQualificationIdentity(t *testing.T) {
-	t.Setenv("GITHUB_REPOSITORY", "nucleus-os/nucleus")
-	t.Setenv("GITHUB_REF", "refs/heads/main")
-	t.Setenv("GITHUB_WORKFLOW_REF", "nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main")
-	t.Setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
-	t.Setenv("GITHUB_SHA", strings.Repeat("a", 40))
-	if err := verificationIdentity("workflow_dispatch"); err != nil {
-		t.Fatal(err)
-	}
-	for key, value := range map[string]string{
-		"GITHUB_REPOSITORY":   "fork/nucleus",
-		"GITHUB_REF":          "refs/heads/topic",
-		"GITHUB_WORKFLOW_REF": "nucleus-os/nucleus/.github/workflows/deliver.yml@refs/heads/main",
-		"GITHUB_EVENT_NAME":   "pull_request",
-		"GITHUB_SHA":          "main",
+// A push records what it tested and a dispatch of the qualification workflow
+// what it qualified. Neither runs as the other, or as anything else.
+func TestAProtectedRunIsItsOwnWorkflowOnMain(t *testing.T) {
+	const workflows = "nucleus-os/nucleus/.github/workflows/"
+	for run, others := range map[protectedRun][]string{
+		testingPush:        {"qualify.yml", "reproduce.yml", "deliver.yml"},
+		qualifyingDispatch: {"ci.yml", "reproduce.yml", "deliver.yml"},
 	} {
-		t.Run(key, func(t *testing.T) {
-			t.Setenv(key, value)
-			if verificationIdentity("workflow_dispatch") == nil {
-				t.Fatal("accepted", value)
+		t.Run(run.workflow, func(t *testing.T) {
+			t.Setenv("GITHUB_REPOSITORY", "nucleus-os/nucleus")
+			t.Setenv("GITHUB_REF", "refs/heads/main")
+			t.Setenv("GITHUB_WORKFLOW_REF", workflows+run.workflow+"@refs/heads/main")
+			t.Setenv("GITHUB_EVENT_NAME", run.event)
+			t.Setenv("GITHUB_SHA", strings.Repeat("a", 40))
+			if err := run.require(); err != nil {
+				t.Fatal(err)
 			}
+			refuse := func(name, value string) {
+				t.Run(name+"="+value, func(t *testing.T) {
+					t.Setenv(name, value)
+					if run.require() == nil {
+						t.Error("accepted")
+					}
+				})
+			}
+			for _, other := range others {
+				refuse("GITHUB_WORKFLOW_REF", workflows+other+"@refs/heads/main")
+			}
+			refuse("GITHUB_WORKFLOW_REF", workflows+run.workflow+"@refs/heads/topic")
+			refuse("GITHUB_REPOSITORY", "fork/nucleus")
+			refuse("GITHUB_REF", "refs/heads/topic")
+			refuse("GITHUB_EVENT_NAME", "pull_request")
+			refuse("GITHUB_SHA", "main")
 		})
 	}
 }

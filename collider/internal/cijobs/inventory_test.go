@@ -134,8 +134,8 @@ func TestAnInventoryListsEveryHostedTaskAndCountsEachObjectOnce(t *testing.T) {
 
 	// The stages recorded for an attempt say how it stands.
 	failed, waited := closed, closed
-	failed.Unsuccessful = []string{"linux-x86_64-tests"}
-	waited.Unstarted = []string{"macos-arm64"}
+	failed.Unsuccessful = []string{"linux (tests)"}
+	waited.Unstarted = []string{"macos"}
 	for index, recorded := range []struct {
 		opened, closed, swept *Inventory
 		running               bool

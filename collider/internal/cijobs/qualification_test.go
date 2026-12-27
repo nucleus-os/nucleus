@@ -43,8 +43,8 @@ func TestAnAttemptThatPublishesNothingIsJudgedByItsResults(t *testing.T) {
 		}
 		jobs := []cirun.Conclusion{
 			{Name: "plan", Result: "success"}, {Name: "hygiene", Result: "success"},
-			{Name: "collider (ubuntu-26.04)", Result: "success"}, {Name: "collider (xcode-27)", Result: "success"},
-			{Name: "linux-x86_64", Result: "success"}, {Name: "linux-x86_64-tests", Result: "success"}, {Name: "macos-arm64", Result: macOS},
+			{Name: "linux (collider tests)", Result: "success"}, {Name: "macos (collider tests)", Result: "success"},
+			{Name: "linux (sdk)", Result: "success"}, {Name: "linux (tests)", Result: "success"}, {Name: "macos", Result: macOS},
 		}
 		verdicts := map[string]Verdict{}
 		for _, release := range releases {
@@ -159,8 +159,8 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 	}
 	green := []cirun.Conclusion{
 		{Name: "plan", Result: "success"}, {Name: "hygiene", Result: "success"},
-		{Name: "collider (ubuntu-26.04)", Result: "success"}, {Name: "collider (xcode-27)", Result: "success"},
-		{Name: "linux-x86_64-tests", Result: "success"}, {Name: "macos-arm64", Result: "success"},
+		{Name: "linux (collider tests)", Result: "success"}, {Name: "macos (collider tests)", Result: "success"},
+		{Name: "linux (tests)", Result: "success"}, {Name: "macos", Result: "success"},
 	}
 
 	all := judge(evidenceExcept(), green)
@@ -202,11 +202,11 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 	if failed["package.linux"].Qualification == nil {
 		t.Fatalf("the Linux package is blocked by the Mac: %v", failed["package.linux"].Missing)
 	}
-	missing(failed["package.macos"], "gate collider (xcode-27) ended as failure",
+	missing(failed["package.macos"], "gate macos (collider tests) ended as failure",
 		"library.macos has no product under the key this revision derives",
 		"tests.macos has no product under the key this revision derives",
 		"package.macos has no product under the key this revision derives")
-	missing(failed["release"], "gate collider (xcode-27) ended as failure",
+	missing(failed["release"], "gate macos (collider tests) ended as failure",
 		"release has no product under the key this revision derives")
 	if len(failed["package.macos"].Missing) != 5 {
 		t.Errorf("the Mac package misses %q", failed["package.macos"].Missing)
@@ -232,14 +232,14 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 		}
 		return ended
 	}
-	absent := judge(evidenceExcept(macOnly...), unavailable("macos-arm64", "collider (xcode-27)"))
+	absent := judge(evidenceExcept(macOnly...), unavailable("macos", "macos (collider tests)"))
 	stands(absent, StandingQualified, StandingUntested, StandingUntested)
-	missing(absent["package.macos"], "gate collider (xcode-27) had no machine")
+	missing(absent["package.macos"], "gate macos (collider tests) had no machine")
 	// A failure stands however much else had no machine.
-	collided := unavailable("macos-arm64")
+	collided := unavailable("macos")
 	collided[3].Result = "failure"
 	stands(judge(evidenceExcept(macOnly...), collided), StandingQualified, StandingFailed, StandingFailed)
-	stands(judge(evidenceExcept(append([]string{"tests.linux"}, macOnly...)...), unavailable("macos-arm64")),
+	stands(judge(evidenceExcept(append([]string{"tests.linux"}, macOnly...)...), unavailable("macos")),
 		StandingFailed, StandingUntested, StandingFailed)
 	// The products can be there and only their repetition lack a machine.
 	halved := func(name string) (Evidence, bool) {
@@ -249,9 +249,9 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 		}
 		return evidence, found
 	}
-	stands(judge(halved, append(slices.Clone(green), cirun.Conclusion{Name: "reproduce-macos-arm64", Result: cirun.Unstarted})),
+	stands(judge(halved, append(slices.Clone(green), cirun.Conclusion{Name: "reproduce (macos)", Result: cirun.Unstarted})),
 		StandingQualified, StandingUntested, StandingUntested)
-	stands(judge(halved, append(slices.Clone(green), cirun.Conclusion{Name: "reproduce-macos-arm64", Result: "failure"})),
+	stands(judge(halved, append(slices.Clone(green), cirun.Conclusion{Name: "reproduce (macos)", Result: "failure"})),
 		StandingQualified, StandingFailed, StandingFailed)
 
 	// A required check that failed has no product, and blocks what requires
@@ -282,7 +282,7 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 	// release that requires it, whatever the store holds from other runs.
 	cancelled := judge(evidenceExcept(), []cirun.Conclusion{green[0], {Name: "hygiene", Result: "cancelled"}, green[2]})
 	missing(cancelled["package.linux"], "gate hygiene ended as cancelled")
-	missing(cancelled["package.macos"], "gate hygiene ended as cancelled", "gate collider (xcode-27) did not run")
+	missing(cancelled["package.macos"], "gate hygiene ended as cancelled", "gate macos (collider tests) did not run")
 
 	var report strings.Builder
 	recorded := failed["package.linux"]
@@ -292,7 +292,7 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 		"## Platforms at bbbbbbbbbbbb\n",
 		"- **package.linux** (linux-x86_64): qualified, recorded as sha256:recorded. 5 inputs reproduced, 2 other checks, 3 gates.\n",
 		"- **package.macos** (macos-arm64): failed. 5 requirements lack evidence.\n",
-		"  - gate collider (xcode-27) ended as failure\n",
+		"  - gate macos (collider tests) ended as failure\n",
 		"): untested, for want of a machine. ",
 	} {
 		if !strings.Contains(report.String(), want) {

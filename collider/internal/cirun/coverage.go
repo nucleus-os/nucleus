@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
 // Coverage only describes full checks on a successful protected push.
@@ -95,9 +97,9 @@ func CheckCoverage(ctx context.Context, client *http.Client, workspace string) (
 	// establish coverage, even if a subset ran under the same job name.
 	for _, check := range []struct{ job, step string }{
 		{"hygiene", "Check the tree's hygiene"},
-		{"collider (ubuntu-26.04)", "Test Collider and its launcher"},
-		{"macos-arm64", "Test Collider and its launcher"},
-		{"collider (windows-2025-vs2026)", "Test Collider and its launcher"},
+		{CheckJob(role.Linux), checkStep},
+		{System(role.MacOS), checkStep},
+		{CheckJob(role.Windows), checkStep},
 	} {
 		ok := false
 		for _, j := range jobs.Jobs {

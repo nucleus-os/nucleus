@@ -5,30 +5,26 @@ separate tested and qualified records. Phase 3 combines the Mac check
 and products on one runner. The isolated race suite and launcher passed
 on the hosted Mac. The Mac memory reserve remains unverified under load
 as recorded in the [role trials](collider-build-qualification.md#role-trials).
-Phase 4 has one Windows product runner and a separate launcher check.
-The full replay passes under contention since its libraries compile
-without the Swift driver, so the launcher check can join that runner.
-Phase 5 has a passing [two-runner Linux replay](https://github.com/nucleus-os/nucleus/actions/runs/51707351827).
-The [single-runner replay](collider-build-qualification.md#role-trials)
-now reproduces the whole role with 33.6 GiB of disk to spare, so capacity
-no longer requires a second runner. Time does: allowing for machine speed,
-one runner costs about what two do and takes close to twice as long. Keep
-two runners for the full replay. Ordinary pushes keep their placement
-until one runner is measured on their workloads.
+Phase 4 is decided: Windows keeps one product runner and a separate
+runner for Collider's tests. The full replay passes under contention since
+its libraries compile without the Swift driver. Phase 5 is decided: Linux
+keeps its split. Phase 6 remains.
 
 ## Goal
 
-Request one standard hosted **build runner per OS** on ordinary pushes
-and pull requests. Let GitHub Actions place the work and Collider schedule
-the task graph within each machine. A role can have several targets.
-Linux owns Android and Web alongside native Linux. Keep planning, verdict
-and read-only assembly independent of the build roles. Count those Linux
-allocations separately and in the total cost of a run.
+Request the machines that make a push finish soonest, and no other. An
+earlier form of this plan sought one build runner per OS. The trials showed
+that one Linux machine has the capacity and takes several times as long,
+so consolidate only where machines are scarce, which is the Mac. The
+[rule for a job](ci-architecture.md#jobs) and the reason for each system's
+split are in CI architecture.
 
-Use the same role contract across operating systems. Allow an extra
-allocation for a demonstrated isolation requirement or a measured
-capacity limit. Keep the reason, owner and condition for removing each
-exception in [CI architecture](ci-architecture.md#jobs).
+Let GitHub Actions place the work and Collider schedule the task graph
+within each machine. A role can have several targets. Linux owns Android
+and Web alongside native Linux. Keep planning, verdict and read-only
+assembly independent of the build roles. Count those Linux allocations
+separately and in the total cost of a run. Use the same role contract
+across operating systems.
 
 The [placement plan](ci-build-role-placement-plan.md) decides which host
 can produce a task. This plan decides how tasks on that host share a
@@ -125,7 +121,8 @@ Implement the following together.
    to fresh hosted runners of their owning roles. Rebuild from verified
    inputs at a different path with empty local caches. Compare every output,
    preserve both copies on mismatch and record only verified matches.
-3. Keep signing under the [protected verification identity](ci-architecture.md#jobs).
+3. Sign under the [qualification workflow's identity](ci-architecture.md#events-and-trust),
+   which readers accept for nothing a push records.
    Review event, ref, source revision and workflow identity checks before
    enabling any new trigger. Reject arbitrary refs, contributor artifacts,
    a changed candidate and evidence mixed across revisions. Leave delivery
@@ -145,6 +142,10 @@ failed role check. [Explicit qualification](https://github.com/nucleus-os/nucleu
 needed zero fresh comparisons and recorded exactly those four targets.
 The missing Mac result could not enter the qualification.
 
+Qualification has since moved from a dispatch of `ci.yml` to
+[`qualify.yml`](../../.github/workflows/qualify.yml), so an ordinary run
+lists no job that only a release needs.
+
 **Gate.** Record the decision in CI architecture. Exercise a warm candidate
 requiring zero comparisons, a missing record, mismatched bytes, a lost
 runner, retry, expired inputs and a newer push during qualification. Prove
@@ -155,7 +156,8 @@ independently of ordinary pushes.
 ## Phase 3 — Run the shared contract on macOS
 
 Implement the role invocation in Collider and a thin workflow adapter.
-Keep signing jobs in `ci.yml`. Select Xcode once. Run the Go race suite,
+Keep each signing job in the workflow file whose identity readers accept
+for its records. Select Xcode once. Run the Go race suite,
 launcher and role comparison alongside independent setup where safe,
 then the selected native work and packaging. Keep
 the Go race cache separate.
@@ -199,7 +201,14 @@ stalled in the SDK driver even with the two NucleusUI compiles serialized.
 [Swift compiler execution](swift-compiler-execution-plan.md) has since
 taken the libraries off the driver, and the
 [replay under contention](collider-build-qualification.md#role-trials)
-reproduces the whole role. Combine the launcher check with it next.
+reproduces the whole role.
+
+**Decision.** Keep Collider's Windows tests on a runner of their own.
+Windows machines are not scarce, and in
+[a full run](https://github.com/nucleus-os/nucleus/actions/runs/52061811034)
+the tests' 337 s after the products' 739 s would have made Windows the last
+system to finish. They also run with runner privileges, which would have to
+be taken from them beside a signing job.
 
 **Gate.** Verify progress under contention and cancellation, identical
 products, full test coverage and the Phase 1 budgets. If the combined
@@ -219,6 +228,16 @@ Compare one runner with the existing split on the Phase 1 workloads,
 including all sanitizer rebuilds and cold Android and Web packaging.
 If a budget fails, isolate the limiting resource and trial the smallest
 additional allocation. Count setup and transfers on both sides.
+
+**Decision.** Keep the split. The
+[single-runner replay](collider-build-qualification.md#role-trials)
+reproduces the whole role with 33.6 GiB of disk to spare, so capacity
+allows one machine. Time does not. Against a passing
+[two-runner replay](https://github.com/nucleus-os/nucleus/actions/runs/51707351827)
+and allowing for machine speed, one costs about what two do and takes close
+to twice as long. On an ordinary push the six product jobs of
+[a full run](https://github.com/nucleus-os/nucleus/actions/runs/52061811034)
+held 2,774 s of work, and the longest took 593 s.
 
 **Gate.** Adopt the smallest measured configuration that meets the
 budgets and preserves independent platform results. Record any remaining

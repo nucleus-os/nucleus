@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 )
 
@@ -28,7 +29,7 @@ func (s *Selection) Executions(jobs []Job, keys map[string]string, publish bool)
 	for _, name := range Roles() {
 		hosts[name] = len(out)
 		out = append(out, Execution{
-			Host: Host{Role: name, Runner: Runners[name]}, Check: RoleGate(name),
+			Host: Host{Role: name, Runner: Runners[name]}, Check: cirun.CheckJob(name),
 			Publish: publish, Tasks: []string{}, Imports: map[string]string{},
 		})
 	}

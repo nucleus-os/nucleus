@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -40,7 +41,7 @@ func TestRoleReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, host := range got {
-		if host.Publish || host.Check != RoleGate(host.Role) {
+		if host.Publish || host.Check != cirun.CheckJob(host.Role) {
 			t.Fatal(host)
 		}
 		switch host.Role {

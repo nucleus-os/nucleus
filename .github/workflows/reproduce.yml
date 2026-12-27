@@ -2,9 +2,10 @@ name: Reproduce products
 
 # A sweep: every hosted product the store holds at this revision is rebuilt
 # from stored inputs, in a checkout in another directory than any job built
-# it in, and each output must match the stored, verified product. Explicit qualification compares
-# selected release inputs. A sweep covers older products too. Collider
-# divides the sweep as it divides a build. Each task fails on its own: a job
+# it in, and each output must match the stored, verified product. qualify.yml
+# compares what one candidate's packages read. A sweep covers every product,
+# older ones too. Collider divides the sweep as it divides a build, and each
+# job is named for its part. Each task fails on its own: a job
 # keeps both copies of every output that differed with its run records, and
 # goes on to rebuild that task's consumers from the stored product.
 #
@@ -35,15 +36,27 @@ permissions:
   packages: read
 
 jobs:
-  linux-role:
-    uses: ./.github/workflows/linux-role.yml
+  linux-prepare:
+    name: linux (prepare)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-role
+        with:
+          prepare-only: 'true'
 
   plan:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
-      sweep: ${{ steps.scope.outputs.sweep }}
-      fetches: ${{ steps.plan.outputs.fetches }}
+      reproduce-parts: ${{ steps.scope.outputs.reproduce-parts }}
+      reproduce-jobs: ${{ steps.scope.outputs.reproduce-jobs }}
+      fetch-parts: ${{ steps.scope.outputs.fetch-parts }}
+      fetch-jobs: ${{ steps.scope.outputs.fetch-jobs }}
       keys: ${{ steps.plan.outputs.keys }}
     steps:
       - name: Check out the revision
@@ -60,7 +73,7 @@ jobs:
         env:
           TRIAL: ${{ inputs.trial || 'all' }}
         run: |
-          matrix=$(jq -ce --arg role "$TRIAL" '
+          selected=$(jq -ce --arg role "$TRIAL" '
             if $role == "all" then (.sweep // [])
             # These jobs select their own frameworks.
             elif $role == "windows-frontend" or $role == "windows-warm" then []
@@ -73,17 +86,26 @@ jobs:
               else [($jobs[0] | .tasks = ($ui | join(" ")))] end
             elif $role == "linux-pair" then
               [.sweep[] | select(.role == "linux-x86_64")] |
-              group_by(.name | test("-(tests|tracy|android)$")) |
+              group_by(.part | IN("linux tests", "linux tracy", "linux android")) |
               if length != 2 then error("expected two Linux allocations")
               else map(.[0] as $first | ($first + {tasks: (map(.tasks) | join(" "))})) end
             else [.sweep[] | select(.role == $role)] as $jobs |
               if ($jobs | length) == 0 then error("no stored products for " + $role)
-              else [($jobs[0] | .name = ("reproduce-" + $role) |
+              else ($role | split("-")[0]) as $system |
+                [($jobs[0] | .name = "reproduce (\($system))" | .part = $system |
                 .tasks = ($jobs | map(.tasks) | join(" ")))] end
             end' "$RUNNER_TEMP/plan.json")
-          printf 'sweep=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+          # Each matrix holds only its parts, and a part names its job. What
+          # a part does is beside it, as Collider writes its own matrices.
+          jq -r --argjson selected "$selected" '
+            [(.fetches // [])[] | .part = (.role | split("-")[0])] as $fetches |
+            def matrix($name; $jobs):
+              "\($name)-parts=\($jobs | map(.part) | tojson)",
+              "\($name)-jobs=\($jobs | INDEX(.part) | tojson)";
+            matrix("reproduce"; $selected), matrix("fetch"; $fetches)
+          ' "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
           if [ "$TRIAL" != all ]; then
-            jq -r '.[] | "Replaying \(.tasks | split(" ") | length) products on \(.name)."' <<< "$matrix" >> "$GITHUB_STEP_SUMMARY"
+            jq -r '.[] | "Replaying \(.tasks | split(" ") | length) products on \(.name)."' <<< "$selected" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           # What each role fetches, and the tasks the store holds no product
@@ -109,17 +131,18 @@ jobs:
           retention-days: 90
 
   reproduce:
-    needs: [plan, linux-role]
+    needs: [plan, linux-prepare]
     if: >-
-      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.sweep != '[]' &&
-      needs.linux-role.result == 'success'
-    name: ${{ matrix.name }}
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.reproduce-parts != '[]' &&
+      needs.linux-prepare.result == 'success'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.sweep) }}
-    runs-on: ${{ matrix.runner }}
+        part: ${{ fromJSON(needs.plan.outputs.reproduce-parts) }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.reproduce-jobs)[matrix.part].runner }}
     timeout-minutes: 150
+    env:
+      NAME: ${{ fromJSON(needs.plan.outputs.reproduce-jobs)[matrix.part].name }}
     steps:
       # The actions and the role's scripts run from the workspace.
       - name: Check out the revision
@@ -136,9 +159,9 @@ jobs:
       - name: Rebuild and compare this job's tasks
         uses: ./.github/actions/products
         with:
-          name: ${{ matrix.name }}
+          name: ${{ env.NAME }}
           mode: reproduce
-          tasks: ${{ matrix.tasks }}
+          tasks: ${{ fromJSON(needs.plan.outputs.reproduce-jobs)[matrix.part].tasks }}
           keys: ${{ needs.plan.outputs.keys }}
           directory: reproduction
           await: 5m
@@ -146,7 +169,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: ${{ matrix.name }}
+          name: ${{ env.NAME }}
           path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
           retention-days: 14
@@ -247,16 +270,15 @@ jobs:
   # does not verify and a download that does not match its digest each fail
   # here, with no rebuild to hide them.
   fetch:
-    needs: [plan, linux-role]
+    needs: [plan, linux-prepare]
     if: >-
-      !cancelled() && (!inputs.trial || inputs.trial == 'all') && needs.plan.result == 'success' && needs.plan.outputs.fetches != '[]' &&
-      needs.linux-role.result == 'success'
-    name: fetch (${{ matrix.runner }})
+      !cancelled() && (!inputs.trial || inputs.trial == 'all') && needs.plan.result == 'success' && needs.plan.outputs.fetch-parts != '[]' &&
+      needs.linux-prepare.result == 'success'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.fetches) }}
-    runs-on: ${{ matrix.runner }}
+        part: ${{ fromJSON(needs.plan.outputs.fetch-parts) }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.fetch-jobs)[matrix.part].runner }}
     timeout-minutes: 30
     steps:
       - name: Check out the revision
@@ -274,8 +296,8 @@ jobs:
       - name: Retrieve only the attested releases from this plan
         env:
           KEYS: ${{ needs.plan.outputs.keys }}
-          ROLE: ${{ matrix.role }}
-          RELEASES: ${{ matrix.releases }}
+          ROLE: ${{ fromJSON(needs.plan.outputs.fetch-jobs)[matrix.part].role }}
+          RELEASES: ${{ fromJSON(needs.plan.outputs.fetch-jobs)[matrix.part].releases }}
         run: |
           printf '%s' "$KEYS" | base64 --decode | gzip -dc > "$RUNNER_TEMP/keys.json"
           mkdir "$RUNNER_TEMP/fetched"
@@ -309,7 +331,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: fetch-${{ matrix.role }}
+          name: fetch (${{ matrix.part }})
           path: ${{ runner.temp }}/fetched
           if-no-files-found: ignore
           retention-days: 14
@@ -365,7 +387,7 @@ jobs:
       !cancelled() && (!inputs.trial || inputs.trial == 'all') && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
       github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/reproduce.yml@refs/heads/main' &&
       needs.plan.result == 'success' && needs.reproduce.result == 'success' &&
-      (needs.fetch.result == 'success' || (needs.fetch.result == 'skipped' && needs.plan.outputs.fetches == '[]'))
+      (needs.fetch.result == 'success' || (needs.fetch.result == 'skipped' && needs.plan.outputs.fetch-parts == '[]'))
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:

@@ -32,7 +32,7 @@ temporary path.
    and outstanding comparisons for a read-only inquiry. For a requested
    release, verify the waiting revision is current main and select its
    exact `waiting.candidate` digest with
-   `gh workflow run ci.yml --ref main -f candidate=DIGEST`. Watch that
+   `gh workflow run qualify.yml --ref main -f candidate=DIGEST`. Watch that
    run, retry missing runners and investigate any mismatches. An expired
    or replaced candidate requires fresh push evidence. Check
    `collider ci undelivered` again and require the requested revision.
@@ -57,8 +57,8 @@ gh run watch RUN --exit-status
 
 The run joins the qualified packages, resolves the result, then publishes
 one version, reads it back and tags the revision `sdk-VERSION`. It needs
-only Linux machines: CI already built and ran an application against each
-platform's package on the tested push.
+only Linux machines: CI already checked each platform's package on the
+tested push, and its qualification rebuilt it on another machine.
 
 Leaving a platform out is the user's decision. It is only for one that no
 machine was there to test, never for one that failed:

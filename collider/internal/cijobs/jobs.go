@@ -18,7 +18,10 @@ var Runners = map[string]string{role.Linux: "ubuntu-26.04", role.MacOS: "xcode-2
 // group. Every job of a run starts at once; a job awaits the products of
 // other jobs it reads.
 type Job struct {
+	// Name is the job's name in the run, and Part the value that names it
+	// in its workflow's matrix, empty for a job that is in none.
 	Name              string `json:"name"`
+	Part              string `json:"part"`
 	Role              string `json:"role"`
 	Runner            string `json:"runner"`
 	Tasks             string `json:"tasks"`

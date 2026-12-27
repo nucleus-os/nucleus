@@ -60,7 +60,7 @@ func verdictCommand() *cobra.Command {
 			"that check the revision must have succeeded in this attempt, every " +
 			"required task must have a product in the protected store under the key " +
 			"this revision derives. With --record, a protected push signs the tested " +
-			"candidate and its closed inventory. With --qualify, a protected dispatch " +
+			"candidate and its closed inventory. With --qualify, the qualification workflow " +
 			"requires the original gates, exact products and every independent reproduction " +
 			"before recording qualification. A missing machine leaves its work untested.\n\n" +
 			"With --results, the attempt publishes nothing, as a pull request's: the " +
@@ -76,7 +76,7 @@ func verdictCommand() *cobra.Command {
 				return err
 			}
 			if record {
-				if err := verificationIdentity("push"); err != nil {
+				if err := testingPush.require(); err != nil {
 					return err
 				}
 			}
@@ -104,7 +104,11 @@ func verdictCommand() *cobra.Command {
 			}
 			var recorder *recorder
 			if record || candidate != "" {
-				if recorder, err = newRecorder(hosted.options.Verifier, product.NewSigner); err != nil {
+				signing := product.NewSigner
+				if candidate != "" {
+					signing = product.NewQualificationSigner
+				}
+				if recorder, err = newRecorder(hosted.options.Verifier, signing); err != nil {
 					return err
 				}
 			}

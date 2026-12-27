@@ -23,7 +23,7 @@ runs:
     - id: role
       shell: bash
       env:
-        HOST: ${{ hashFiles('collider/roles.json', 'tools/install-linux-role-packages.sh', '.github/workflows/linux-role.yml', '.github/actions/linux-role/action.yml') }}
+        HOST: ${{ hashFiles('collider/roles.json', 'tools/install-linux-role-packages.sh', '.github/actions/linux-role/action.yml') }}
         # The lock pins every file a tree is assembled from.
         PINS: ${{ hashFiles('collider/toolchain/linux-environment.lock.json') }}
         TREES: ${{ inputs.trees }}

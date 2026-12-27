@@ -124,7 +124,8 @@ type recorder struct {
 // newRecorder prepares writing with the job's registry credentials and
 // signing with its OIDC identity. signing is the workflow whose proofs
 // verifier must accept for the record: product.NewSigner for verification,
-// NewSweepSigner for a sweep and NewDeliverySigner for a delivery.
+// NewQualificationSigner for a qualification, NewSweepSigner for a sweep and
+// NewDeliverySigner for a delivery.
 func newRecorder(verifier *product.Verifier, signing func(*product.Verifier, string) (*product.Signer, error)) (*recorder, error) {
 	repository, err := witnessRepository(productStore)
 	if err != nil {

@@ -90,5 +90,5 @@ func Qualified(ctx context.Context, target oras.ReadOnlyTarget, release, revisio
 // Qualified returns the evidence of protected main's record that release
 // qualified at revision, with the manifest that holds it.
 func (v *Verifier) Qualified(ctx context.Context, target oras.ReadOnlyTarget, release, revision string) ([]byte, oci.Descriptor, bool, error) {
-	return Qualified(ctx, target, release, revision, v.checkBundle)
+	return Qualified(ctx, target, release, revision, v.checkQualified)
 }

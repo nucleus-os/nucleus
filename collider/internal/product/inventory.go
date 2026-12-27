@@ -117,11 +117,15 @@ func Inventory(ctx context.Context, target oras.ReadOnlyTarget, stage Stage,
 
 // Inventory returns the listing protected main recorded for a stage of a
 // run's attempt. A sweep runs under its own workflow, so its inventory
-// carries that workflow's proof and no other stage accepts it.
+// carries that workflow's proof and no other stage accepts it. A push and a
+// qualification each close their own attempt.
 func (v *Verifier) Inventory(ctx context.Context, target oras.ReadOnlyTarget, stage Stage) ([]byte, Stage, oci.Descriptor, bool, error) {
 	check := v.checkBundle
-	if stage.Stage == Swept {
+	switch stage.Stage {
+	case Swept:
 		check = v.checkSweepBundle
+	case Closed:
+		check = v.checkQualified
 	}
 	return Inventory(ctx, target, stage, check)
 }

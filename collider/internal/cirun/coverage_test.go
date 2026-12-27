@@ -95,9 +95,9 @@ func TestCheckCoverage(t *testing.T) {
 							"steps": []map[string]string{{"name": step, "conclusion": result}},
 						}
 					}
-					mac := job("macos-arm64", "Test Collider and its launcher", "success")
-					linux := job("collider (ubuntu-26.04)", "Test Collider and its launcher", "success")
-					windows := job("collider (windows-2025-vs2026)", "Test Collider and its launcher", "success")
+					mac := job("macos", "Test Collider and its launcher", "success")
+					linux := job("linux (collider tests)", "Test Collider and its launcher", "success")
+					windows := job("windows (collider tests)", "Test Collider and its launcher", "success")
 					hygiene := job("hygiene", "Check the tree's hygiene", "success")
 					switch scenario {
 					case "skipped":
@@ -105,7 +105,7 @@ func TestCheckCoverage(t *testing.T) {
 					case "skipped step":
 						hygiene = job("hygiene", "Check the tree's hygiene", "skipped")
 					case "subset":
-						linux = job("collider (ubuntu-26.04)", "Test the catalog", "success")
+						linux = job("linux (collider tests)", "Test the catalog", "success")
 					case "wrong revision":
 						mac["head_sha"] = strings.Repeat("b", 40)
 					}

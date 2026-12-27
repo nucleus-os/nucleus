@@ -2231,21 +2231,19 @@ Changing an input of a released task names that task and its consumers
 again, and a product published by a run that stopped before reproducing it
 is named by the next plan.
 
-A reproduction job runs beside the product jobs that build what it
-repeats. The [planner test](../../collider/internal/plan/resolve_test.go)
-holds its rules against a store that publishes a product only after the
-reproduction has executed its task: equal bytes are recorded as
-reproduced, other bytes fail that task and keep both copies while its
+A [qualification](ci-architecture.md#qualification) compares products a
+push already published. The [planner test](../../collider/internal/plan/resolve_test.go)
+holds the rules of a comparison against a store that publishes a product
+only after the reproduction has executed its task: equal bytes are recorded
+as reproduced, other bytes fail that task and keep both copies while its
 consumers repeat against the published product, a product no job
 publishes within the wait fails the task and blocks its consumers, and
-without a wait a missing product is refused before anything executes. On
-a protected run that rebuilds a release input, read the reproduction
-job's start against its role's product jobs, and in its run record the
-`await` span each repeated task spent between its execution and its
-comparison: the job should end with the last publication it read, not
-after a second build. A reproduction whose role's builders have no runner
-yet waits out its limit on a runner of its own; read that case from the
-same spans before changing the limit.
+without a wait a missing product is refused before anything executes.
+
+Only the qualification workflow signs a record or a qualification. The
+[identity test](../../collider/internal/product/identity_test.go) signs each
+kind of record as each workflow of protected main and holds which of them a
+reader accepts, those a push signed before included.
 
 [Run 50016215382](https://github.com/nucleus-os/nucleus/actions/runs/50016215382)
 signed the first protected reproductions: `reproduce-macos-arm64` repeated

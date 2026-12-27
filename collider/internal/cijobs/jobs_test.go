@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
@@ -101,9 +102,9 @@ func TestJobsDivideTheGraphAndRunOnlyWhatHasWork(t *testing.T) {
 	}
 	got := byName(jobs)
 	want := map[string]Job{
-		"linux-x86_64":       {Name: "linux-x86_64", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux slice.linux consumer.linux"},
-		"linux-x86_64-tests": {Name: "linux-x86_64-tests", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "tests.linux"},
-		"macos-arm64":        {Name: "macos-arm64", Role: role.MacOS, Runner: "xcode-27", Tasks: "release"},
+		"linux (sdk)":   {Name: "linux (sdk)", Part: "sdk", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux slice.linux consumer.linux"},
+		"linux (tests)": {Name: "linux (tests)", Part: "tests", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "tests.linux"},
+		"macos":         {Name: "macos", Role: role.MacOS, Runner: "xcode-27", Tasks: "release"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", jobs)
@@ -152,8 +153,8 @@ func TestReproductionRepeatsWhatTheRunBuildsOfTheRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Job{
-		{Name: "reproduce-linux-x86_64", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux slice.linux"},
-		{Name: "reproduce-macos-arm64", Role: role.MacOS, Runner: "xcode-27", Tasks: "library.macos docs.macos release"},
+		{Name: "reproduce (linux)", Part: "linux", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux slice.linux"},
+		{Name: "reproduce (macos)", Part: "macos", Role: role.MacOS, Runner: "xcode-27", Tasks: "library.macos docs.macos release"},
 	}
 	if !slices.Equal(jobs, want) {
 		t.Fatalf("got %+v, want %+v", jobs, want)
@@ -203,9 +204,9 @@ func TestASweepRepeatsEveryStoredProductThatFollowsItsKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Job{
-		{Name: "reproduce-linux-x86_64", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux"},
-		{Name: "reproduce-linux-x86_64-tests", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "library.linux lane.linux"},
-		{Name: "reproduce-macos-arm64", Role: role.MacOS, Runner: "xcode-27", Tasks: "library.macos"},
+		{Name: "reproduce (linux sdk)", Part: "linux sdk", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux"},
+		{Name: "reproduce (linux tests)", Part: "linux tests", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "library.linux lane.linux"},
+		{Name: "reproduce (macos)", Part: "macos", Role: role.MacOS, Runner: "xcode-27", Tasks: "library.macos"},
 	}
 	if !slices.Equal(jobs, want) {
 		t.Fatalf("got %+v, want %+v", jobs, want)
@@ -239,7 +240,7 @@ func TestTheReleaseDividesIntoReproductions(t *testing.T) {
 	}
 	placed := map[string]bool{}
 	for _, job := range jobs {
-		if Runners[job.Role] != job.Runner || job.Name != "reproduce-"+job.Role {
+		if Runners[job.Role] != job.Runner || job.Name != ReproduceJob(job.Role) {
 			t.Fatalf("job %+v", job)
 		}
 		for name := range strings.FieldsSeq(job.Tasks) {
@@ -295,12 +296,12 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"framework.NucleusUI.sdk.windows-x86_64", "sdk.slice.windows", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64"} {
-		if owners[name] != role.Windows {
-			t.Errorf("%s belongs to %s, want the Windows role", name, owners[name])
+		if owners[name] != "windows" {
+			t.Errorf("%s belongs to %s, want the Windows job", name, owners[name])
 		}
 	}
-	if got := owners["framework.NucleusUI.release.windows-x86_64"]; got != role.Windows {
-		t.Errorf("Windows release NucleusUI belongs to %s, want the Windows role", got)
+	if got := owners["framework.NucleusUI.release.windows-x86_64"]; got != "windows" {
+		t.Errorf("Windows release NucleusUI belongs to %s, want the Windows job", got)
 	}
 }
 
@@ -320,7 +321,7 @@ func TestTheCatalogDividesIntoASweep(t *testing.T) {
 	}
 	placed := make(map[string]bool)
 	for _, job := range jobs {
-		if Runners[job.Role] != job.Runner || !strings.HasPrefix(job.Name, "reproduce-"+job.Role) {
+		if Runners[job.Role] != job.Runner || !strings.HasPrefix(job.Name, "reproduce ("+cirun.System(job.Role)) {
 			t.Fatalf("job %+v", job)
 		}
 		for name := range strings.FieldsSeq(job.Tasks) {

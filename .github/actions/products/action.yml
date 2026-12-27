@@ -41,8 +41,9 @@ inputs:
 runs:
   using: composite
   steps:
+    # A push's Mac job selects it itself, for its own checks too.
     - name: Select the declared Xcode
-      if: runner.os == 'macOS' && (inputs.mode == 'reproduce' || inputs.name != 'macos-arm64')
+      if: runner.os == 'macOS' && inputs.mode == 'reproduce'
       uses: ./.github/actions/select-xcode
     - uses: ./.github/actions/go-cache
       with:

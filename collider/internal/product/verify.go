@@ -32,13 +32,20 @@ var (
 
 type Verifier struct {
 	sigstore *verify.Verifier
+	// identity is the verification workflow on protected main. It signs
+	// what a push builds and the evidence that it was tested.
 	identity verify.CertificateIdentity
+	// qualifier is the qualification workflow on protected main. It signs
+	// only what a tested revision still owes a release: that a product was
+	// built twice alike, that a release met every requirement, and the closed
+	// inventory of the attempt that found so.
+	qualifier verify.CertificateIdentity
 	// sweeper is the sweep workflow on protected main. It signs only the
 	// inventory of what it rebuilt, and nothing a build reuses.
 	sweeper verify.CertificateIdentity
 	// deliverer is the delivery workflow on protected main. It signs only
-	// what became of a package the verification workflow qualified: that it
-	// is public, that an application used it and that a version names it.
+	// what became of a package protected main qualified: that it is public,
+	// that an application used it and that a version names it.
 	deliverer verify.CertificateIdentity
 }
 
@@ -61,11 +68,21 @@ func NewVerifier(trustedRootPath string) (*Verifier, error) {
 	if err != nil {
 		return nil, err
 	}
+	return newVerifier(trusted)
+}
+
+// newVerifier accepts what this repository's workflows signed on protected
+// main under trusted, each only for the records that are its own.
+func newVerifier(trusted root.TrustedMaterial) (*Verifier, error) {
 	verifier, err := verify.NewVerifier(trusted, verify.WithObserverTimestamps(1), verify.WithTransparencyLog(1))
 	if err != nil {
 		return nil, err
 	}
 	identity, err := workflowIdentity("ci.yml")
+	if err != nil {
+		return nil, err
+	}
+	qualifier, err := workflowIdentity("qualify.yml")
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +94,7 @@ func NewVerifier(trustedRootPath string) (*Verifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Verifier{sigstore: verifier, identity: identity, sweeper: sweeper, deliverer: deliverer}, nil
+	return &Verifier{sigstore: verifier, identity: identity, qualifier: qualifier, sweeper: sweeper, deliverer: deliverer}, nil
 }
 
 // Resolve authenticates a product by its registry reference.
@@ -124,7 +141,28 @@ func (v *Verifier) checkDeliveryBundle(data []byte, subject digest.Digest) error
 // versions it once published itself, and they stay the record of what
 // stands behind each.
 func (v *Verifier) checkDelivered(data []byte, subject digest.Digest) error {
-	err := v.checkDeliveryBundle(data, subject)
+	return v.checkOwn(v.checkDeliveryBundle, data, subject)
+}
+
+// checkQualificationBundle accepts the qualification workflow's proof of
+// subject.
+func (v *Verifier) checkQualificationBundle(data []byte, subject digest.Digest) error {
+	_, err := v.checkBundleOf(v.qualifier, data, subject)
+	return err
+}
+
+// checkQualified accepts the proof of a record of a qualification. The
+// qualification workflow signs them. The verification workflow signed those
+// it once made itself: the products they compared have not changed, so a
+// release still stands on them.
+func (v *Verifier) checkQualified(data []byte, subject digest.Digest) error {
+	return v.checkOwn(v.checkQualificationBundle, data, subject)
+}
+
+// checkOwn accepts the proof own does, or the verification workflow's, which
+// signed the record before its workflow was apart. It reports own's reason.
+func (v *Verifier) checkOwn(own func([]byte, digest.Digest) error, data []byte, subject digest.Digest) error {
+	err := own(data, subject)
 	if err == nil || v.checkBundle(data, subject) == nil {
 		return nil
 	}

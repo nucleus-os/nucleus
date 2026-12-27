@@ -11,7 +11,7 @@ import (
 func TestCombinedRoleReportsBothOutcomes(t *testing.T) {
 	for _, result := range []string{"success", "failure", "skipped", Unstarted} {
 		t.Run(result, func(t *testing.T) {
-			combined := map[string]any{"name": "macos-arm64", "run_id": 42, "run_attempt": 2,
+			combined := map[string]any{"name": "macos", "run_id": 42, "run_attempt": 2,
 				"status": "completed", "conclusion": "failure", "runner_id": 7,
 				"steps": []any{map[string]string{"name": "Test Collider and its launcher", "conclusion": result}}}
 			if result == Unstarted {
@@ -25,7 +25,7 @@ func TestCombinedRoleReportsBothOutcomes(t *testing.T) {
 			API = server.URL
 			defer func() { API = old }()
 			got, err := Conclusions(t.Context(), server.Client(), 42, 2)
-			if err != nil || len(got) != 2 || got[1] != (Conclusion{"collider (xcode-27)", result}) || got[0].Result == "success" {
+			if err != nil || len(got) != 2 || got[1] != (Conclusion{"macos (collider tests)", result}) || got[0].Result == "success" {
 				t.Fatalf("outcomes %v: %v", got, err)
 			}
 		})
@@ -45,11 +45,11 @@ func TestConclusionsListEveryJobOfTheAttempt(t *testing.T) {
 			return map[string]any{"name": name, "status": status, "conclusion": conclusion, "run_id": 42, "run_attempt": 2}
 		}
 		// GitHub had no runner for one job, and one was cancelled on its own.
-		waited, stopped := job("reproduce-macos-arm64", "completed", "cancelled"), job("hygiene", "completed", "cancelled")
+		waited, stopped := job("reproduce (macos)", "completed", "cancelled"), job("hygiene", "completed", "cancelled")
 		waited["runner_id"], waited["steps"] = 0, []string{}
 		stopped["runner_id"], stopped["steps"] = 7, []string{"checkout"}
 		json.NewEncoder(w).Encode(map[string]any{"total_count": total, "jobs": []map[string]any{
-			job("plan", "completed", "success"), job("macos-arm64", "completed", "failure"), waited, stopped, job("outcome", "in_progress", ""),
+			job("plan", "completed", "success"), job("macos", "completed", "failure"), waited, stopped, job("outcome", "in_progress", ""),
 		}})
 	}))
 	defer server.Close()
@@ -57,7 +57,7 @@ func TestConclusionsListEveryJobOfTheAttempt(t *testing.T) {
 	API = server.URL
 	defer func() { API = old }()
 	got, err := Conclusions(t.Context(), server.Client(), 42, 2)
-	want := []Conclusion{{"plan", "success"}, {"macos-arm64", "failure"}, {"reproduce-macos-arm64", Unstarted}, {"hygiene", "cancelled"}, {"outcome", "in_progress"}}
+	want := []Conclusion{{"plan", "success"}, {"macos", "failure"}, {"reproduce (macos)", Unstarted}, {"hygiene", "cancelled"}, {"outcome", "in_progress"}}
 	if err != nil || len(got) != len(want) {
 		t.Fatalf("listed %v: %v", got, err)
 	}

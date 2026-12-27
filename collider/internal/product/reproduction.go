@@ -79,5 +79,5 @@ func Reproduced(ctx context.Context, target oras.ReadOnlyTarget, m Metadata, che
 // Reproduced returns the digest of protected main's record that the product
 // m names was reproduced, and no digest when there is none.
 func (v *Verifier) Reproduced(ctx context.Context, target oras.ReadOnlyTarget, m Metadata) (digest.Digest, error) {
-	return Reproduced(ctx, target, m, v.checkBundle)
+	return Reproduced(ctx, target, m, v.checkQualified)
 }

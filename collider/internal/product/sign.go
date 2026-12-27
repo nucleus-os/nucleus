@@ -55,6 +55,14 @@ func NewSigner(verifier *Verifier, token string) (*Signer, error) {
 	return newSigner(verifier.checkBundle, token)
 }
 
+// NewQualificationSigner prepares signing in a job of the qualification
+// workflow, whose proofs verifier must accept as the qualification's on
+// protected main. A qualification signs the reproductions it made, what it
+// qualified and its attempt's closed inventory, and no product.
+func NewQualificationSigner(verifier *Verifier, token string) (*Signer, error) {
+	return newSigner(verifier.checkQualificationBundle, token)
+}
+
 // NewSweepSigner prepares signing in a job of the sweep workflow, whose
 // proofs verifier must accept as the sweep's on protected main. The sweep
 // signs the inventory of what it rebuilt and nothing a build reuses.

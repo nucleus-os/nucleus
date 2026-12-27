@@ -532,10 +532,9 @@ and the following work independent of each other.
 3. Follow [CI build role placement](collider/ci-build-role-placement-plan.md)
    to reduce dependence on hosted Mac capacity, starting with Vulkan
    generation. Keep selective check execution under contributor CI.
-4. Follow [CI role execution](collider/ci-role-execution-plan.md) to
-   consolidate ordinary builds on one hosted runner per OS where qualified.
-   Decide when to reproduce release inputs before the macOS trial, then
-   verify Windows and Linux resource limits.
+4. Follow [CI role execution](collider/ci-role-execution-plan.md) to retire
+   the coordination its decided phases left unused. Each system's jobs
+   follow the [rule for a job](collider/ci-architecture.md#jobs).
 5. Follow [Swift compiler execution](collider/swift-compiler-execution-plan.md)
    to qualify direct frontend actions on Windows, then across targets.
    Measure earlier module availability, reuse and incremental builds
