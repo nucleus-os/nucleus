@@ -146,7 +146,7 @@ verification below.
     in order across applications and the desktop.
     - **Phase 1** is complete: applications and the desktop share preparation
       and [frame identity](graphics/render-benchmarking.md#frame-attribution).
-    - **Phase 2** separates execution and retirement from Skia.
+    - **Phase 2** is complete: execution and retirement are separate from Skia.
     - **Phase 3** gives Vulkan and Metal ownership of composition and
       output conversion in tests. Check [what Graphite saves](graphics/graphite-composition-audit.md)
       with ready images and changing application paint before adding effects.

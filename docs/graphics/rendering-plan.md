@@ -1,7 +1,7 @@
 # Shared rendering and presentation
 
-Status: active. Phase 1 is complete.
-[Phase 2](#phase-2--separate-the-renderer-from-skia) is under way.
+Status: active. Phases 1 and 2 are complete.
+[Phase 3](#phase-3--own-submission-and-native-output) is next.
 The [Vulkan comparison](native-render-qualification.md#composition-encoders)
 is a test fixture. Production still composes through Graphite. The
 [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
@@ -97,7 +97,7 @@ that submitted nothing from one whose report is missing or contradicted.
 
 ## Phase 2 — Separate the renderer from Skia
 
-Active. [FrameExecution](../../frameworks/rendering/Sources/FrameExecution/PreparedFrame.swift)
+Complete. [FrameExecution](../../frameworks/rendering/Sources/FrameExecution/PreparedFrame.swift)
 holds the prepared frame, its staleness, the output and image ledgers,
 frame records, output color and the presenter's contract. It also owns
 [admission](../../frameworks/rendering/Sources/FrameExecution/FrameAdmission.swift),
@@ -150,9 +150,10 @@ spares brief pauses the cost of drawing it again. The memory budget and
 the order in which paintings and shadows give way remain assumptions.
 The measured drags come nowhere near the budget.
 
-The Linux and macOS hosts pass their suites and the Android host builds.
-The phase stays open until hosted CI has built the Windows host, which
-neither development machine compiles.
+The Linux and macOS hosts pass their suites. The Android host builds, and
+hosted CI built the Windows host at `b601e57da`. Behavior when other
+programs fill a GPU's memory, integrated GPUs, power and HDR remain
+unmeasured. The tests simulate running out.
 
 **Exit.** A device-free test realizes the same plan with admitted,
 evicted, rejected and stale resources. Replay, reuse and reconstruction
@@ -183,12 +184,13 @@ desktop fixture and its GPL implementation outside the SDK.
    ownership, layout, waits, signals and lifetime. Keep conversion native
    throughout. Exercise Linux applications and Android swapchains before
    relying on a Linux display-specific capability. Preserve the Android
-   device minimum.
-3. **Complete Metal and compare both backends.** Carry the same contract
-   through Metal command buffers and drawable lifetimes. Choose binding
-   and memory strategies on each device. Run the
+   device minimum. Then run the
    [comparison before effects](native-render-qualification.md#native-composition-before-effects)
-   for both ready content and fresh paint.
+   on Vulkan for both ready content and fresh paint. Metal inherits this
+   design, so settle its regressions first.
+3. **Complete Metal and compare it too.** Carry the same contract
+   through Metal command buffers and drawable lifetimes. Choose binding
+   and memory strategies on each device. Run the same comparison there.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
