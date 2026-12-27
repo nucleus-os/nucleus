@@ -50,17 +50,30 @@ import Testing
     /// target lacks `lacking`.
     private static func graph(
         _ plan: FramePlan = plan(), repair: Region? = nil, lacking: Region? = nil,
-        converts: Bool = false, pointer: RegionRect? = nil, servesCopies: Bool = false,
+        converts: Bool = false, pointer: RegionRect? = nil, copies: [FrameGraph.Copy] = [],
         isCover: Bool = false
     ) -> FrameGraph {
         FrameGraph(
             .init(
                 .replayed(FrameComposition(plan, output: output, repair: repair)),
                 range: converts ? .extended : .standard,
-                route: .composed(repair: lacking, converts: converts, servesCopies: servesCopies),
+                route: .composed(repair: lacking, converts: converts, copies: copies),
                 target: output, pointer: pointer, isCover: isCover),
             of: plan)
     }
+
+    /// One copy into a buffer that lacks a corner and the pointer, one
+    /// shrunk and read back, and one of a part, enlarged, with the pointer.
+    private static let copies = [
+        FrameGraph.Copy(
+            id: 7, source: output, width: 100, height: 80,
+            repair: Region(rectangles: [RegionRect(x: 0, y: 0, width: 10, height: 10), pointer]),
+            pointer: pointer),
+        FrameGraph.Copy(id: 8, source: output, width: 50, height: 40, readsBack: true),
+        FrameGraph.Copy(
+            id: 9, source: RegionRect(x: 30, y: 20, width: 20, height: 20), width: 60, height: 60,
+            pointer: pointer),
+    ]
 
     private static func direct(
         repair: Region? = nil, pointer: RegionRect? = nil, isCover: Bool = false
@@ -108,11 +121,11 @@ import Testing
                 #expect(direct.storage[.composition] == nil)
                 for lacking in repairs {
                     for (converts, copies) in [
-                        (false, false), (false, true), (true, false), (true, true),
+                        (false, []), (false, Self.copies), (true, []), (true, Self.copies),
                     ] {
                         let graph = Self.graph(
                             repair: repair, lacking: lacking, converts: converts, pointer: pointer,
-                            servesCopies: copies)
+                            copies: copies)
                         #expect(graph.violation == nil, "\(graph)")
                     }
                 }
@@ -140,11 +153,12 @@ import Testing
     /// Each write makes the image's next version, a filter samples the one
     /// before it, and the display and the copies read the last.
     @Test func eachPassReadsTheVersionBeforeIt() throws {
-        let graph = Self.graph(servesCopies: true)
+        let graph = Self.graph(
+            copies: [FrameGraph.Copy(id: 7, source: Self.output, width: 100, height: 80)])
         #expect(
             graph.passes.map(\.write.version) == [
                 Version(.composition, 1), Version(.composition, 2), Version(.composition, 3),
-                Version(.composition, 4), Version(.target, 1), Version(.copies, 1),
+                Version(.composition, 4), Version(.target, 1), Version(.copy(7), 1),
             ])
         #expect(graph.passes[0].reads.isEmpty)
         let whole = Region(Self.output)
@@ -172,9 +186,184 @@ import Testing
         let painting = Self.texture(.paint, 2)
         #expect(graph.passes[1].contents == [client, painting])
         #expect(graph.passes[3].contents == [client])
-        #expect(graph.lastReader(of: client) == 3)
-        #expect(graph.lastReader(of: painting) == 1)
+        #expect(graph.lastReader(of: client) == .pass(3))
+        #expect(graph.lastReader(of: painting) == .pass(1))
         #expect(graph.clientSurfaceIDs == [1])
+    }
+
+    /// Each copy is its own image, with what it lacks, what it samples of the
+    /// composition and the pointer it shows.
+    @Test func eachCopyNamesWhatItTakes() throws {
+        let graph = Self.graph(converts: true, copies: Self.copies)
+        #expect(graph.violation == nil)
+        let composed = Version(.composition, 4)
+        func passes(_ copy: UInt64) -> [FrameGraph.Pass] {
+            graph.passes.filter { $0.write.version.resource == .copy(copy) }
+        }
+        func rect(_ x: Int32, _ y: Int32, _ width: Int32, _ height: Int32) -> Region {
+            Region(RegionRect(x: x, y: y, width: width, height: height))
+        }
+
+        // The first draws only what it lacks, pixel for pixel.
+        let lacking = try #require(Self.copies[0].repair)
+        let pointer = Region(Self.pointer)
+        #expect(passes(7).map(\.work) == [.copy, .blendPointer])
+        #expect(passes(7)[0].reads == [.init(composed, lacking, .sample)])
+        #expect(passes(7)[0].write.region == lacking)
+        #expect(
+            passes(7)[1].reads == [
+                .init(Version(.copyPointer(7), 0), pointer, .sample),
+                .init(Version(.copy(7), 1), pointer, .blend),
+            ])
+        #expect(
+            graph.storage[.copy(7)]?.held
+                == Region(Self.copies[0].bounds).subtracting(lacking))
+
+        // The second is shrunk, into an image made for its readback.
+        #expect(passes(8).map(\.work) == [.scale])
+        #expect(passes(8)[0].reads == [.init(composed, Region(Self.output), .sample)])
+        #expect(passes(8)[0].write.region == rect(0, 0, 50, 40))
+        #expect(graph.storage[.copy(8)]?.isTransient == true)
+        #expect(graph.storage[.copy(8)]?.range == .standard)
+
+        // The third shows a fifth of the width, with the part of the pointer
+        // that lies there. The composition is sampled inside its source alone.
+        #expect(passes(9).map(\.work) == [.scale, .blendPointer])
+        #expect(passes(9)[0].reads == [.init(composed, rect(30, 20, 20, 20), .sample)])
+        #expect(passes(9)[1].write.region == rect(30, 30, 30, 30))
+        #expect(
+            passes(9)[1].reads == [
+                .init(Version(.copyPointer(9), 0), rect(40, 30, 10, 10), .sample),
+                .init(Version(.copy(9), 1), rect(30, 30, 30, 30), .blend),
+            ])
+        #expect(graph.storage[.copy(9)]?.range == nil)
+        #expect(graph.storage[.copy(9)]?.isTransient == false)
+
+        // The filter's samples and the image to read back, in their formats.
+        #expect(graph.intermediateBytes == 32 * 32 * 8 + 50 * 40 * 4)
+        #expect(graph.lastReader(of: composed) == graph.passes.count - 2)
+    }
+
+    /// Copies outside a frame read what the output shows, or a client's own
+    /// buffer, and a scene drawn only for them ends with them.
+    @Test func copiesNeedNoFrame() {
+        let shown = FrameGraph(Self.copies, of: .composition(Self.output, .extended))
+        #expect(shown.violation == nil)
+        #expect(shown.passes.count == 5)
+        #expect(shown.lastReader(of: Version(.composition, 0)) == 3)
+
+        let buffer = PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: 3))
+        let client = FrameGraph(Self.copies, of: .client(buffer))
+        #expect(client.violation == nil)
+        #expect(client.clientSurfaceIDs == [3])
+        #expect(client.storage[.composition] == nil)
+        #expect(client.lastReader(of: .texture(buffer)) == .pass(3))
+        #expect(FrameGraph([], of: .client(buffer)).violation == nil)
+
+        let plan = Self.plan()
+        let scene = FrameGraph(
+            FrameComposition(plan, output: Self.output, repair: nil), of: plan, for: Self.copies)
+        #expect(scene.violation == nil)
+        #expect(scene.storage[.composition]?.root == nil)
+        #expect(scene.storage[.target] == nil)
+        #expect(scene.intermediateBytes == (100 * 80 + 32 * 32 + 50 * 40) * 4)
+    }
+
+    /// What a copy samples holds every pixel that bilinear filtering takes
+    /// for it, and what shows a rectangle holds every pixel that does.
+    @Test func aCopySamplesWithinItsSource() {
+        let sizes: [Int32] = [1, 2, 3, 7, 10, 23]
+        for from in sizes {
+            for to in sizes {
+                let copy = FrameGraph.Copy(
+                    id: 1, source: RegionRect(x: 5, y: 0, width: from, height: 1), width: to,
+                    height: 1)
+                /// The texels under pixel `x` of the copy.
+                func texels(_ x: Int32) -> ClosedRange<Int32> {
+                    let center = (Double(x) + 0.5) * Double(from) / Double(to) - 0.5
+                    let first = Int32(center.rounded(.down))
+                    let last = Int32(center.rounded(.up))
+                    return min(max(first, 0), from - 1)...min(max(last, 0), from - 1)
+                }
+                for start in 0..<to {
+                    for end in (start + 1)...to {
+                        let area = RegionRect(x: start, y: 0, width: end - start, height: 1)
+                        let samples = copy.samples(for: Region(area))
+                        #expect(samples.subtracting(Region(copy.source)).isEmpty)
+                        for texel in texels(start).lowerBound...texels(end - 1).upperBound {
+                            #expect(
+                                samples.contains(x: Double(5 + texel) + 0.5, y: 0.5),
+                                "\(start)..<\(end) of \(to) from \(from) misses \(texel)")
+                        }
+                    }
+                }
+                for start in 0..<from {
+                    let texel = RegionRect(x: 5 + start, y: 0, width: 1, height: 1)
+                    let shown = copy.pixels(showing: texel).map { Region($0) } ?? Region()
+                    for x in 0..<to {
+                        let left = Double(x) * Double(from) / Double(to)
+                        let right = Double(x + 1) * Double(from) / Double(to)
+                        guard left < Double(start + 1), right > Double(start) else { continue }
+                        #expect(shown.contains(x: Double(x) + 0.5, y: 0.5))
+                    }
+                }
+            }
+        }
+        let copy = FrameGraph.Copy(id: 1, source: Self.pointer, width: 16, height: 16)
+        #expect(copy.pixels(showing: RegionRect(x: 0, y: 0, width: 40, height: 30)) == nil)
+    }
+
+    /// A painting's images are read where its commands are drawn: by the pass
+    /// that draws it in place, or by what makes its texture.
+    @Test func paintingsNameTheImagesTheyDraw() throws {
+        func painting(_ images: [UInt64], size: Float) -> PaintContentStore.Content {
+            .init(
+                commands: images.enumerated().map {
+                    PaintCommand(
+                        kind: .image, x: Float($0) * 10, w: 10, h: 10, imageHandle: $1)
+                }, width: size, height: 10)
+        }
+        let paints = [
+            PaintContentHandle(raw: 2): painting([31, 30], size: 40),
+            PaintContentHandle(raw: 3): painting([32, 30], size: 40),
+        ]
+        var plan = FramePlan(FrameInfo(width: 100, height: 80))
+        for (index, paint) in [UInt64(2), 3, 2].enumerated() {
+            plan.appendTextureQuad(
+                TextureQuad(
+                    layerId: paint, role: .paint, texture: PlanTextureHandle(raw: paint),
+                    dst: PlanRect(x: 10, y: Float(index) * 20, w: 40, h: 10),
+                    // A painting that names a source is drawn from a texture.
+                    src: paint == 3 ? PlanRect(x: 0, y: 0, w: 40, h: 10) : PlanRect(), alpha: 1))
+        }
+        let composition = FrameComposition(
+            plan, output: Self.output, repair: nil, paints: paints)
+        #expect(composition.violation(in: plan) == nil)
+        let graph = FrameGraph(
+            .init(
+                .replayed(composition), range: .standard, route: .direct, target: Self.output),
+            of: plan)
+        #expect(graph.violation == nil)
+        #expect(graph.images == [30, 31, 32])
+        let texture = Self.texture(.paint, 3)
+        #expect(graph.passes[1].contents == [.image(30), .image(31), texture])
+        #expect(graph.producers.map(\.samples) == [[.image(30), .image(32)]])
+        #expect(graph.lastReader(of: .image(30)) == .pass(1))
+        #expect(graph.lastReader(of: .image(31)) == .pass(1))
+        // Its texture outlives it; the image is done with once that is made.
+        #expect(graph.lastReader(of: .image(32)) == .production(0))
+        #expect(graph.lastReader(of: texture) == .pass(1))
+
+        // An image that nothing imports is missed wherever it is read.
+        func violation(images: [UInt64]) -> FrameGraph.Violation? {
+            FrameGraph(
+                imports: graph.imports, images: images, producers: graph.producers,
+                storage: graph.storage, passes: graph.passes
+            ).violation
+        }
+        #expect(violation(images: [30, 31]) == .missingContent(.production(0), .image(32)))
+        #expect(violation(images: [30, 32]) == .missingContent(.pass(1), .image(31)))
+        #expect(violation(images: [30, 31, 32, 33]) == .unusedContent(.image(33)))
     }
 
     /// The stationary stack is rebuilt only where its image lacks it, before
@@ -198,7 +387,7 @@ import Testing
             return FrameGraph(
                 .init(
                     .retained(group), range: .standard,
-                    route: .composed(repair: Self.inner, converts: false, servesCopies: false),
+                    route: .composed(repair: Self.inner, converts: false, copies: []),
                     target: Self.output),
                 of: plan)
         }
@@ -266,6 +455,91 @@ import Testing
         #expect(passes[2].reads.map(\.version.resource) == [.composition])
         #expect(passes[3].reads.map(\.version) == [Version(.pointerBlend, 2)])
         #expect(passes[2].write.region.intersection(passes[3].write.region).isEmpty)
+    }
+
+    /// A repair can touch the pointer in places far apart. The passes keep to
+    /// those, and the image they blend in still spans them.
+    @Test func aFragmentedPointerRepairCountsItsWholeImage() {
+        let large = RegionRect(x: 20, y: 10, width: 64, height: 64)
+        let corners = Region(rectangles: [
+            RegionRect(x: 20, y: 10, width: 1, height: 1),
+            RegionRect(x: 83, y: 73, width: 1, height: 1),
+        ])
+        let graph = Self.graph(
+            Self.plan(glass: false), repair: corners, lacking: corners, converts: true,
+            pointer: large)
+        #expect(graph.violation == nil)
+        #expect(graph.storage[.pointerBlend]?.bounds == large)
+        #expect(graph.intermediateBytes == 64 * 64 * 8)
+        let passes = Self.output(of: graph)
+        #expect(passes.map(\.work) == [.copy, .blendPointer, .convert])
+        #expect(passes.allSatisfy { $0.write.region == corners })
+        #expect(passes.allSatisfy { $0.reads.allSatisfy { $0.region == corners } })
+    }
+
+    /// A write counts only where its own pixels reach a display, a copy or a
+    /// later frame, not where a later write replaces them first.
+    @Test func overwrittenPixelsAreNotLive() {
+        let whole = Region(Self.output)
+        let left = Region(RegionRect(x: 0, y: 0, width: 50, height: 80))
+        let right = whole.subtracting(left)
+        let pointer = Region(Self.pointer)
+        func graph(
+            _ writes: [(image: FrameGraph.Resource, region: Region, blends: Bool)],
+            shown: Region? = nil
+        ) -> FrameGraph {
+            var numbers: [FrameGraph.Resource: Int] = [:]
+            var passes = writes.map { write in
+                let made = numbers[write.image, default: 0]
+                numbers[write.image] = made + 1
+                return FrameGraph.Pass(
+                    .scene(.clear(write.region)),
+                    reads: write.blends
+                        ? [.init(Version(write.image, made), write.region, .blend)] : [],
+                    write: .init(Version(write.image, made + 1), write.region))
+            }
+            if let made = numbers[.composition] {
+                passes.append(
+                    .init(
+                        .copy,
+                        reads: [.init(Version(.composition, made), shown ?? whole, .sample)],
+                        write: .init(Version(.target, 1), shown ?? whole)))
+            }
+            return FrameGraph(
+                storage: [
+                    .composition: .init(bounds: Self.output),
+                    .target: .init(bounds: Self.output, root: shown ?? whole),
+                ], passes: passes)
+        }
+        // The same image twice, whole: only its last version is read.
+        let twice = graph([(.composition, whole, false), (.composition, whole, false)])
+        #expect(twice.live == [Region(), whole, whole])
+        #expect(twice.violation == .unusedWrite(pass: 0))
+        // A root is no excuse for a write that never reaches it.
+        let rooted = graph([(.target, whole, false), (.target, whole, false)])
+        #expect(rooted.live == [Region(), whole])
+        #expect(rooted.violation == .unusedWrite(pass: 0))
+
+        // What a later write leaves alone, or blends over, still counts.
+        let partly = graph([(.composition, whole, false), (.composition, left, false)])
+        #expect(partly.live == [right, left, whole])
+        #expect(partly.violation == nil)
+        let under = graph([(.composition, whole, false), (.composition, whole, true)])
+        #expect(under.live == [whole, whole, whole])
+        #expect(under.violation == nil)
+
+        // A pass that only a dead one reads is dead too, and the first named.
+        let chain = graph(
+            [
+                (.composition, left, false), (.composition, left, true),
+                (.composition, whole, false),
+            ])
+        #expect(chain.live == [Region(), Region(), whole, whole])
+        #expect(chain.violation == .unusedWrite(pass: 0))
+        // Nothing asks for the rest of an image shown in part.
+        let shown = graph([(.composition, whole, false)], shown: pointer)
+        #expect(shown.live == [pointer, pointer])
+        #expect(shown.violation == nil)
     }
 
     /// A pass that replaces pixels waits for those still reading them.
@@ -355,7 +629,7 @@ import Testing
         #expect(
             violation([
                 pass(.scene(.draw([])), [], .composition, 1, whole, contents: [.texture(client)])
-            ]) == .missingContent(pass: 0, .texture(client)))
+            ]) == .missingContent(.pass(0), .texture(client)))
         #expect(
             violation([present], imports: [client]) == .unusedContent(.texture(client)))
     }

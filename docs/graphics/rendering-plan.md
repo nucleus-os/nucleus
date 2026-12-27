@@ -53,8 +53,10 @@ Keep an independent full redraw as the pixel control.
 One [frame graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
 holds every pass of a recording, from the retained group through the
 scene, its filters, the pointer and conversion to the display plane and
-copies. Each pass names the
+each copy. Each pass names the
 [versions it reads and makes](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+Paintings name the decoded images they draw. Validation follows each
+write to the display, copy or later frame that needs it.
 The driver settles what every image lacks before it builds the graph and
 records nothing the graph omits. Preserve the distinction between a
 logical pass and the physical passes that implement it.

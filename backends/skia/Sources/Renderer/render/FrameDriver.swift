@@ -153,7 +153,18 @@ func elapsedNanoseconds(
     let scene: FrameGraph.Scene
     /// Every pass of the recording.
     let graph: FrameGraph
+    /// The copies whose passes could not all be drawn. What the recording
+    /// holds of them is worth nothing.
+    let failedCopies: Set<UInt64>
     let attachments: FrameAttachments?
+}
+
+/// The destination of a copy, what is drawn into it, and the pointer over
+/// that.
+@safe struct FrameCopyTarget {
+    let copy: FrameGraph.Copy
+    let surface: nucleus.skia.Surface
+    let cursor: OutputCursor?
 }
 
 /// Owns the per-frame GPU state — the Graphite context + recorder, the texture
@@ -248,17 +259,6 @@ func elapsedNanoseconds(
         accumulators.removeAll()
         retainedGroup.discard()
         directStates.removeAll()
-    }
-
-    /// Draw `cursor` over a copy of `source` scaled into `surface`, in the
-    /// recording being made; see `CursorTexture.draw`.
-    func drawCursor(
-        _ cursor: OutputCursor, onto surface: nucleus.skia.Surface, source: FrameCopyRegion?,
-        sourceWidth: Int32, sourceHeight: Int32
-    ) -> Bool {
-        unsafe cursorTexture.draw(
-            cursor, onto: surface, source: source,
-            sourceWidth: sourceWidth, sourceHeight: sourceHeight)
     }
 
     // MARK: - Recordings
@@ -583,49 +583,120 @@ func elapsedNanoseconds(
 
     // MARK: - Recording
 
-    /// Draw `draft` into an offscreen image the size of its target, over
-    /// transparency, resolving its resources as a frame does. Returns the
-    /// image and the client surfaces whose pending acquires its submission
-    /// must wait on; nil when no surface could be made.
-    func renderOffscreen(
-        _ draft: FrameDraft, resolver: any FrameResourceResolver
-    ) -> (image: nucleus.skia.Image, acquiredSurfaceIDs: [UInt64])? {
-        let target = draft.target
+    /// Draw `draft` over transparency into an image of its own the size of its
+    /// target, resolving its resources as a frame does, and `copies` from
+    /// that. Returns the copies that could not be drawn and the client
+    /// surfaces whose pending acquires the submission must wait on; nil when
+    /// no image could be made.
+    func drawOffscreen(
+        _ draft: FrameDraft, resolver: any FrameResourceResolver, copies: [FrameCopyTarget]
+    ) -> (failedCopies: Set<UInt64>, acquiredSurfaceIDs: [UInt64])? {
         // Drafted without a history, it composes everything.
         let composition = draft.repair.composition
-        let acquired = composition.clientSurfaceIDs.filter {
-            resolver.hasPendingAcquire(forClientSurfaceID: $0)
-        }
+        let graph = FrameGraph(composition, of: draft.plan, for: copies.map(\.copy))
         let resources = resolveTextures(
-            composition, of: draft.plan, content: draft.content, target: target,
+            composition, of: draft.plan, content: draft.content, target: draft.target,
             resolver: resolver)
         let surface = unsafe recorder.makeOffscreenSurface(
-            Int32(clamping: target.pixelSize.width), Int32(clamping: target.pixelSize.height),
-            .standard)
+            composition.output.width, composition.output.height, .standard)
         guard unsafe surface.isValid() else { return nil }
         var transparent = nucleus.skia.Color()
         transparent.a = 0
-        _ = unsafe FramePlanRenderer.draw(
-            composition, of: draft.plan, onto: surface, background: transparent,
-            resources: resources)
-        return unsafe (surface.imageView(), acquired)
+        var copying = CopyWork(copies)
+        for pass in graph.passes {
+            if case .scene(let part) = pass.work {
+                _ = unsafe FramePlanRenderer.draw(
+                    part, of: composition, in: draft.plan, onto: surface, background: transparent,
+                    resources: resources)
+            } else {
+                unsafe serve(pass, from: surface.imageView(), with: &copying)
+            }
+        }
+        return (
+            copying.failed,
+            graph.clientSurfaceIDs.filter { resolver.hasPendingAcquire(forClientSurfaceID: $0) }
+        )
     }
 
-    /// Draw `frame` into `scanout`, a surface over the target acquired for it.
-    /// `resolver` finds the textures its content names among those the
-    /// renderer holds, all before anything is drawn. `copying` draws the
-    /// copies the frame serves into the same recording, knowing what the frame
-    /// changed.
+    /// Draw `copies` of `image`, which is what an output already shows.
+    /// Returns those that could not be drawn.
+    func draw(
+        _ copies: [FrameCopyTarget], of shown: FrameGraph.Shown, from image: nucleus.skia.Image
+    ) -> Set<UInt64> {
+        var copying = CopyWork(copies)
+        for pass in FrameGraph(copies.map(\.copy), of: shown).passes {
+            unsafe serve(pass, from: image, with: &copying)
+        }
+        return copying.failed
+    }
+
+    /// The copies a recording draws, by name, and those it could not.
+    @safe private struct CopyWork {
+        let targets: [UInt64: FrameCopyTarget]
+        var failed: Set<UInt64> = []
+
+        init(_ copies: [FrameCopyTarget]) {
+            targets = copies.reduce(into: [:]) { $0[$1.copy.id] = $1 }
+        }
+    }
+
+    /// Record a pass that draws a copy of `image`. One that fails costs its
+    /// copy the passes after it, and no other copy anything.
+    private func serve(
+        _ pass: FrameGraph.Pass, from image: nucleus.skia.Image, with copying: inout CopyWork
+    ) {
+        guard case .copy(let id) = pass.write.version.resource, let target = copying.targets[id]
+        else { preconditionFailure("no copy takes \(pass.work)") }
+        if copying.failed.contains(id) { return }
+        let source = target.copy.source
+        let surface = unsafe target.surface
+        let drawn = unsafe clipped(surface, to: pass.write.region) {
+            switch pass.work {
+            case .copy, .scale:
+                let whole = RegionRect(
+                    x: 0, y: 0, width: unsafe image.width(), height: unsafe image.height())
+                return unsafe FramePlanRenderer.present(
+                    image,
+                    source: source == whole ? nil : FramePlanRenderer.rectF(PlanRect(source)),
+                    onto: surface)
+            case .blendPointer:
+                guard let cursor = target.cursor else { return false }
+                return unsafe cursorTexture.draw(cursor, onto: surface, showing: source)
+            default: preconditionFailure("no pass does \(pass.work) into a copy")
+            }
+        }
+        if !drawn { copying.failed.insert(id) }
+    }
+
+    /// Run `body` once for each part of `region`, with `surface` drawing
+    /// inside that alone. Returns whether it drew every time.
+    private func clipped(
+        _ surface: nucleus.skia.Surface, to region: Region, _ body: () -> Bool
+    ) -> Bool {
+        let whole = RegionRect(
+            x: 0, y: 0, width: unsafe surface.width(), height: unsafe surface.height())
+        return region.rectangles.allSatisfy { rect in
+            if rect == whole { return body() }
+            return unsafe FramePlanRenderer.clipped(surface.getCanvas(), to: rect, body)
+        }
+    }
+
+    /// Draw `frame` into `scanout`, a surface over the target acquired for it,
+    /// and `copies` of it into theirs. `resolver` finds the textures its
+    /// content names among those the renderer holds, all before anything is
+    /// drawn.
     ///
     /// Returns nil, having discarded what it recorded, when the frame cannot
-    /// be drawn, or was prepared for more than the composition still holds.
+    /// be drawn, or was prepared for more than the composition still holds. A
+    /// copy that cannot be drawn never costs the frame.
     func encode(
         _ frame: PreparedFrame,
         into scanout: nucleus.skia.Surface,
         resolver: any FrameResourceResolver,
         finalPassTarget: FinalPassHistory.Target? = nil,
-        copying: ((nucleus.skia.Image, _ damage: [FrameCopyRegion]?) -> Void)? = nil
+        copies: [FrameCopyTarget] = []
     ) -> EncodedFrame? {
+        precondition(copies.isEmpty || !frame.isDirect, "a frame with copies keeps a composition")
         let clock = ContinuousClock()
         let started = clock.now
         var phaseStart = started
@@ -710,7 +781,7 @@ func elapsedNanoseconds(
                     ? .direct
                     : .composed(
                         repair: repair, converts: frame.colorPipeline != nil,
-                        servesCopies: unsafe copying != nil),
+                        copies: copies.map(\.copy)),
                 target: RegionRect(
                     x: 0, y: 0, width: unsafe scanout.width(), height: unsafe scanout.height()),
                 pointer: frame.cursor.image.map {
@@ -745,20 +816,11 @@ func elapsedNanoseconds(
             resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }
 
-        // Copies of the composed frame draw in the same recording, knowing
-        // what the frame changed.
-        let changed: [FrameCopyRegion]? =
-            damage.full
-            ? nil
-            : damage.presented.rectangles.map {
-                FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-            }
         var work = unsafe GraphWork(
             frame: frame, scene: scene, target: scanout, composition: accumulator,
             retained: scene.group == nil ? nil : retained?.image, resources: resources,
-            retainedResources: inputs)
-        let executed = unsafe execute(
-            graph, with: &work, serveCopies: { unsafe copying?($0, changed) })
+            retainedResources: inputs, copies: CopyWork(copies))
+        let executed = execute(graph, with: &work)
         let executionEnd = clock.now
         guard executed else {
             discardRecording()
@@ -792,7 +854,7 @@ func elapsedNanoseconds(
             outputID: target.outputId, layers: plan.drawn,
             changed: damage.full ? nil : damage.presented, written: repair,
             finalPassTarget: finalPassTarget, scene: scene, graph: graph,
-            attachments: attachments)
+            failedCopies: work.copies.failed, attachments: attachments)
     }
 
     /// The images and textures a frame's graph names, and what its passes did.
@@ -806,6 +868,7 @@ func elapsedNanoseconds(
         let retained: OutputAccumulator?
         var resources: FrameResources
         let retainedResources: FrameResources
+        var copies: CopyWork
         var pointerBlend: nucleus.skia.Surface?
         var drawn = 0
         var backdropDraws = 0
@@ -852,25 +915,12 @@ func elapsedNanoseconds(
         return true
     }
 
-    /// Record `graph`'s passes. Returns whether all of them drew; the
+    /// Record `graph`'s passes. Returns whether all but its copies' drew; the
     /// recording is worth nothing otherwise.
-    private func execute(
-        _ graph: FrameGraph, with work: inout GraphWork,
-        serveCopies: (nucleus.skia.Image) -> Void
-    ) -> Bool {
+    private func execute(_ graph: FrameGraph, with work: inout GraphWork) -> Bool {
         let frame = work.frame
         let composition = work.composition
         let target = unsafe work.target
-        func clipped(
-            _ surface: nucleus.skia.Surface, to region: Region, _ body: () -> Bool
-        ) -> Bool {
-            let whole = RegionRect(
-                x: 0, y: 0, width: unsafe surface.width(), height: unsafe surface.height())
-            return region.rectangles.allSatisfy { rect in
-                if rect == whole { return body() }
-                return unsafe FramePlanRenderer.clipped(surface.getCanvas(), to: rect, body)
-            }
-        }
         if Trace.enabled, frame.convertsThroughFinalPass {
             Trace.plot(
                 "swift.nucleus.renderer.final_pass_pixels",
@@ -896,32 +946,27 @@ func elapsedNanoseconds(
                     area.width, area.height, range.surfaceRange)
                 guard unsafe surface.isValid() else { return false }
                 unsafe work.pointerBlend = surface
-                var source = nucleus.skia.RectF()
-                source.x = Float(area.x)
-                source.y = Float(area.y)
-                source.width = Float(area.width)
-                source.height = Float(area.height)
-                drawn = unsafe composition.present(onto: surface, source: source)
+                drawn = unsafe clipped(surface, to: region.translated(x: -area.x, y: -area.y)) {
+                    unsafe composition.present(
+                        onto: surface, source: FramePlanRenderer.rectF(PlanRect(area)))
+                }
             case (.blendPointer, .pointerBlend):
                 guard let image = frame.cursor.image, let blend = unsafe work.pointerBlend,
                     let area = graph.storage[.pointerBlend]?.bounds
                 else { return false }
-                drawn = unsafe drawCursor(
-                    image, onto: blend,
-                    source: FrameCopyRegion(
-                        x: area.x, y: area.y, width: area.width, height: area.height),
-                    sourceWidth: target.width(), sourceHeight: target.height())
+                drawn = unsafe clipped(blend, to: region.translated(x: -area.x, y: -area.y)) {
+                    unsafe cursorTexture.draw(image, onto: blend, showing: area)
+                }
             case (.copy, .target):
                 guard let composition else { return false }
                 drawn = unsafe clipped(target, to: region) {
                     unsafe composition.present(onto: target)
                 }
             case (.blendPointer, .target):
-                guard let image = frame.cursor.image else { return false }
+                guard let image = frame.cursor.image, let area = graph.storage[.target]?.bounds
+                else { return false }
                 drawn = unsafe clipped(target, to: region) {
-                    unsafe drawCursor(
-                        image, onto: target, source: nil, sourceWidth: target.width(),
-                        sourceHeight: target.height())
+                    unsafe cursorTexture.draw(image, onto: target, showing: area)
                 }
             case (.convert, .target):
                 guard let pipeline = frame.colorPipeline else { return false }
@@ -940,11 +985,11 @@ func elapsedNanoseconds(
                         composition.presentationImage(), onto: target, outputID: frame.outputID,
                         pipeline: pipeline, repair: region)
                 }
-            case (.copy, .copies):
+            case (_, .copy):
                 // Nothing later in the recording writes the composition, and
                 // no later recording runs before this one.
                 guard let composition else { return false }
-                unsafe serveCopies(composition.presentationImage())
+                unsafe serve(pass, from: composition.presentationImage(), with: &work.copies)
                 drawn = true
             default:
                 preconditionFailure("no pass does \(pass.work) into \(resource)")

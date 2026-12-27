@@ -118,6 +118,13 @@ package struct Region: Equatable, Sendable {
         Self.combine(self, other, where: { $0 && $1 })
     }
 
+    package func translated(x: Int32, y: Int32) -> Region {
+        Region(
+            rectangles: rectangles.map {
+                RegionRect(x: $0.x + x, y: $0.y + y, width: $0.width, height: $0.height)
+            })
+    }
+
     /// Coverage of at most `count` disjoint rectangles that holds this one,
     /// joining neighbors where that adds the fewest pixels. For damage, where
     /// drawing more than changed is valid.

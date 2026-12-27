@@ -66,7 +66,9 @@ extension RenderCore {
             request: FrameCopyRequest(
                 outputID: request.outputID, width: request.width, height: request.height,
                 destination: request.destination),
-            completion: { outcome in if submission.submitted { completion(outcome) } })
+            report: FrameCopyReport { outcome in
+                if submission.submitted { completion(outcome) }
+            })
         var target = RenderTargetAssembly.make(
             OutputTargetMetadata(
                 outputId: request.outputID,
@@ -96,14 +98,16 @@ extension RenderCore {
         guard submitPendingClientUploads(for: clients) else { return false }
         finishPipelineWarmup()
         guard
-            let drawn = unsafe driver.renderOffscreen(
+            let ready = readyFrameCopy(
+                copy, from: draft.repair.composition.output, showing: nil, driver: driver)
+        else { return false }
+        guard
+            let drawn = driver.drawOffscreen(
                 draft,
                 resolver: RenderCoreFrameResourceResolver(
-                    owner: self, lease: publication.scene.lease))
-        else { return false }
-        let recorded = unsafe drawFrameCopies(
-            [copy], from: drawn.image, showing: nil, driver: driver)
-        guard !recorded.isEmpty else {
+                    owner: self, lease: publication.scene.lease), copies: [ready.target]),
+            drawn.failedCopies.isEmpty
+        else {
             // The drawing samples client surfaces under acquires only this
             // submission would have waited on, so no later recording may
             // carry it.
@@ -117,7 +121,7 @@ extension RenderCore {
         }
         guard let submitted, acceptGraphiteSubmission(submitted) else { return false }
         lastSubmittedSerial = serial
-        showFrameCopies(trackFrameCopies(recorded, serial: serial))
+        showFrameCopies(trackFrameCopies([ready], failed: [], serial: serial))
         submission.submitted = true
         return inFlightFrameCopies[id] != nil
     }

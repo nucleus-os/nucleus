@@ -79,8 +79,16 @@ package protocol FrameResourceResolver: AnyObject {
         var resources = FrameResources()
         resources.headroom = target.headroom
         resources.scale = target.fractionalScale
-        var resolvedPaintImages: [UInt64: nucleus.skia.Image] = unsafe [:]
-        var attemptedPaintImages: Set<UInt64> = []
+        // Every decoded image a painting draws, looked up once. One still
+        // decoding is missing, and draws nothing.
+        var decoded: [UInt64: nucleus.skia.Image] = unsafe [:]
+        for handle in composition.images {
+            unsafe decoded[handle] = unsafe resolver.paintImage(
+                for: handle, outputID: target.outputId)
+        }
+        func images(_ handles: [UInt64]) -> [UInt64: nucleus.skia.Image] {
+            unsafe handles.reduce(into: [:]) { unsafe $0[$1] = unsafe decoded[$1] }
+        }
         for case .draw(let pieces) in composition.passes {
             var last: Int?
             for piece in pieces where piece.inPlace && piece.operation != last {
@@ -94,10 +102,7 @@ package protocol FrameResourceResolver: AnyObject {
                     continue
                 }
                 resources.paintings[paint] = unsafe FrameResources.Painting(
-                    content: content,
-                    images: Self.resolvePaintImages(
-                        content.imageDependencies, outputID: target.outputId, resolver: resolver,
-                        attempted: &attemptedPaintImages, resolved: &resolvedPaintImages))
+                    content: content, images: images(composition.images(inPlace: paint)))
             }
         }
         for production in composition.producers {
@@ -112,14 +117,8 @@ package protocol FrameResourceResolver: AnyObject {
             let handle = request.reference.handle
             guard let content = paints[PaintContentHandle(raw: handle.raw)] else { continue }
 
-            let paintImages = unsafe Self.resolvePaintImages(
-                content.imageDependencies,
-                outputID: target.outputId,
-                resolver: resolver,
-                attempted: &attemptedPaintImages,
-                resolved: &resolvedPaintImages)
-
-            var imageDependencies = dependencies(content.imageDependencies)
+            let paintImages = unsafe images(request.images)
+            var imageDependencies = dependencies(request.images)
             if unsafe paintImages.values.contains(where: { unsafe $0.hasGainmap() }) {
                 imageDependencies.headroom = target.headroom
             }
@@ -149,30 +148,6 @@ package protocol FrameResourceResolver: AnyObject {
         unsafe Self.resolveImports(
             composition.imports, resolver: resolver, into: &resources.textures)
         return resources
-    }
-
-    static func resolvePaintImages(
-        _ handles: [UInt64],
-        outputID: UInt64,
-        resolver: any FrameResourceResolver,
-        attempted: inout Set<UInt64>,
-        resolved: inout [UInt64: nucleus.skia.Image]
-    ) -> [UInt64: nucleus.skia.Image] {
-        var images: [UInt64: nucleus.skia.Image] = unsafe [:]
-        unsafe images.reserveCapacity(handles.count)
-        for handle in handles {
-            if attempted.insert(handle).inserted,
-                let image = unsafe resolver.paintImage(
-                    for: handle,
-                    outputID: outputID)
-            {
-                unsafe resolved[handle] = unsafe image
-            }
-            if let image = unsafe resolved[handle] {
-                unsafe images[handle] = unsafe image
-            }
-        }
-        return unsafe images
     }
 
     private func shadow(_ material: ShadowMaterial, outputID: UInt64) -> nucleus.skia.Image? {

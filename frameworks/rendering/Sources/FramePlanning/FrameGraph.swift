@@ -1,19 +1,21 @@
 package import NucleusGraphics
 package import RenderModel
 
-/// All that one frame's recording draws, in order: its stationary stack, its
+/// All that one recording draws, in order: a frame's stationary stack, its
 /// scene, and the passes that take the scene to the display and to copies.
 ///
 /// It is a value: it names what a pass works on and holds none of it, so it
 /// can be checked without a GPU. A pass is a step of the frame, not of a GPU:
-/// an encoder may join several, or take more than one for a filter. Every
-/// region is in the output's pixels.
+/// an encoder may join several, or take more than one for a filter. It draws
+/// no pixel the pass does not name. Every region is in the output's pixels,
+/// but for a copy's, which are in its own.
 package struct FrameGraph: Sendable {
-    /// An image the passes write, or the pointer they blend.
+    /// An image the passes write, or a pointer they blend.
     package enum Resource: Hashable, Sendable {
         /// The stationary stack under a moving foreground.
         case retained
-        /// The output's retained composition, which never holds the pointer.
+        /// The image that shows the scene without the pointer: the one the
+        /// output keeps, or one made to be copied from.
         case composition
         /// The pointer's own picture, which no pass writes.
         case pointer
@@ -21,8 +23,11 @@ package struct FrameGraph: Sendable {
         case pointerBlend
         /// The image a display plane is given.
         case target
-        /// The destinations of the copies the frame serves.
-        case copies
+        /// The destination of the copy with this name.
+        case copy(UInt64)
+        /// The picture of the pointer that copy shows, which can be another
+        /// than the display's. No pass writes it.
+        case copyPointer(UInt64)
     }
 
     /// What a resource holds between two writes. A write makes the next
@@ -60,7 +65,8 @@ package struct FrameGraph: Sendable {
     package struct Write: Sendable, Equatable {
         /// The version it makes.
         package let version: Version
-        /// Holds every pixel the pass changes.
+        /// Holds every pixel the pass changes. What the pass does not read of
+        /// them to blend over, it replaces.
         package let region: Region
 
         package init(_ version: Version, _ region: Region) {
@@ -74,6 +80,8 @@ package struct FrameGraph: Sendable {
         case scene(FrameComposition.Pass)
         /// Copy pixels as they are.
         case copy
+        /// Stretch pixels over the destination, filtering between them.
+        case scale
         /// Blend the pointer over what the destination holds.
         case blendPointer
         /// Convert composed colors into the display's.
@@ -82,8 +90,8 @@ package struct FrameGraph: Sendable {
 
     package struct Pass: Sendable, Equatable {
         package let work: Work
-        /// The paintings, shadows and imported images it samples, each once.
-        /// None of them changes while the passes run.
+        /// The paintings, shadows and images it samples, each once. None of
+        /// them changes while the passes run.
         package let contents: [FrameComposition.Content]
         package let reads: [Read]
         package let write: Write
@@ -98,12 +106,21 @@ package struct FrameGraph: Sendable {
         }
     }
 
+    /// A step of the recording. All that is made for the passes comes before
+    /// the first of them.
+    package enum Step: Hashable, Comparable, Sendable {
+        case production(Int)
+        case pass(Int)
+    }
+
     /// What a resource is to the whole frame, whichever pass uses it.
     package struct Storage: Sendable, Equatable {
         /// The pixels it has.
         package var bounds: RegionRect
         /// The colors it must keep; nil where its owner chose its format.
         package var range: ContentRange?
+        /// Whether it is made for this recording alone.
+        package var isTransient: Bool
         /// Where it shows this frame before any pass runs.
         package var held: Region
         /// Where it must show this frame once all have run, because a
@@ -112,13 +129,88 @@ package struct FrameGraph: Sendable {
         package var root: Region?
 
         package init(
-            bounds: RegionRect, range: ContentRange? = nil, held: Region = Region(),
-            root: Region? = nil
+            bounds: RegionRect, range: ContentRange? = nil, isTransient: Bool = false,
+            held: Region = Region(), root: Region? = nil
         ) {
             self.bounds = bounds
             self.range = range
+            self.isTransient = isTransient
             self.held = held
             self.root = root
+        }
+    }
+
+    /// Someone besides the display who is given what the output shows.
+    package struct Copy: Sendable, Equatable {
+        /// Its owner's name for it.
+        package var id: UInt64
+        /// The output's pixels it shows, stretched over all of it.
+        package var source: RegionRect
+        package var width: Int32
+        package var height: Int32
+        /// What its destination lacks, in its own pixels; nil for all of it.
+        package var repair: Region?
+        /// Where the output's pixels show the pointer drawn over the copy.
+        package var pointer: RegionRect?
+        /// Whether it is drawn into an image made for it, which the GPU then
+        /// reads back, rather than into its owner's.
+        package var readsBack: Bool
+
+        package init(
+            id: UInt64, source: RegionRect, width: Int32, height: Int32, repair: Region? = nil,
+            pointer: RegionRect? = nil, readsBack: Bool = false
+        ) {
+            self.id = id
+            self.source = source
+            self.width = width
+            self.height = height
+            self.repair = repair
+            self.pointer = pointer
+            self.readsBack = readsBack
+        }
+
+        package var bounds: RegionRect { RegionRect(x: 0, y: 0, width: width, height: height) }
+
+        package var isScaled: Bool { source.width != width || source.height != height }
+
+        /// The copy's pixels that show any of `area`, which is in the
+        /// output's; nil when none does.
+        package func pixels(showing area: RegionRect) -> RegionRect? {
+            guard let shown = area.intersection(source) else { return nil }
+            let x = Self.map(
+                shown.x - source.x, shown.width, from: source.width, to: width, margin: 0)
+            let y = Self.map(
+                shown.y - source.y, shown.height, from: source.height, to: height, margin: 0)
+            return RegionRect(x: x.start, y: y.start, width: x.length, height: y.length)
+        }
+
+        /// The output's pixels that drawing `region` of the copy samples.
+        /// Where the copy is scaled, a pixel takes in its neighbors too.
+        package func samples(for region: Region) -> Region {
+            Region(
+                rectangles: region.rectangles.map { area in
+                    let x = Self.map(
+                        area.x, area.width, from: width, to: source.width,
+                        margin: width == source.width ? 0 : 1)
+                    let y = Self.map(
+                        area.y, area.height, from: height, to: source.height,
+                        margin: height == source.height ? 0 : 1)
+                    return RegionRect(
+                        x: source.x + x.start, y: source.y + y.start, width: x.length,
+                        height: y.length)
+                })
+        }
+
+        /// The part of an axis `to` long that `length` pixels from `start` on
+        /// one `from` long cover, rounded outward and grown by `margin`.
+        private static func map(
+            _ start: Int32, _ length: Int32, from: Int32, to: Int32, margin: Int64
+        ) -> (start: Int32, length: Int32) {
+            let from = Int64(from)
+            let end = Int64(start) + Int64(length)
+            let first = max(Int64(start) * Int64(to) / from - margin, 0)
+            let last = min((end * Int64(to) + from - 1) / from + margin, Int64(to))
+            return (Int32(first), Int32(last - first))
         }
     }
 
@@ -146,10 +238,11 @@ package struct FrameGraph: Sendable {
         /// The scene is drawn into the target itself, and no composition is
         /// kept.
         case direct
-        /// The scene is drawn into the composition, which goes to the target.
-        /// `repair` is what the target lacks; nil for all of it, whatever it
-        /// holds. `converts` has composed colors converted for the display.
-        case composed(repair: Region?, converts: Bool, servesCopies: Bool)
+        /// The scene is drawn into the composition, which goes to the target
+        /// and to each of `copies`. `repair` is what the target lacks; nil
+        /// for all of it, whatever it holds. `converts` has composed colors
+        /// converted for the display.
+        case composed(repair: Region?, converts: Bool, copies: [Copy])
     }
 
     /// What a frame draws, once the images it draws into are known.
@@ -180,19 +273,30 @@ package struct FrameGraph: Sendable {
         }
     }
 
+    /// What an output shows between frames.
+    package enum Shown: Sendable {
+        /// Its composition, which has these pixels and holds this range.
+        case composition(RegionRect, ContentRange)
+        /// A client's own buffer.
+        case client(PlanTextureReference)
+    }
+
     /// The images others made that the passes sample, in the order they first
     /// do.
     package let imports: [PlanTextureReference]
+    /// The decoded images that paintings draw, in place or into textures.
+    package let images: [UInt64]
     /// What is made before the first pass, for the passes to sample.
     package let producers: [FrameComposition.Producer]
     package let storage: [Resource: Storage]
     package let passes: [Pass]
 
     package init(
-        imports: [PlanTextureReference] = [], producers: [FrameComposition.Producer] = [],
-        storage: [Resource: Storage], passes: [Pass]
+        imports: [PlanTextureReference] = [], images: [UInt64] = [],
+        producers: [FrameComposition.Producer] = [], storage: [Resource: Storage], passes: [Pass]
     ) {
         self.imports = imports
+        self.images = images
         self.producers = producers
         self.storage = storage
         self.passes = passes
@@ -203,7 +307,7 @@ package struct FrameGraph: Sendable {
     package init(_ request: Request, of plan: FramePlan) {
         let scene = request.scene.composition
         let target = Region(request.target)
-        var builder = Builder(plan: plan)
+        var builder = Builder()
         /// Where an image shows the frame before anything is drawn, given
         /// what it lacks.
         func held(_ image: Region, lacking: Region?) -> Region {
@@ -213,7 +317,7 @@ package struct FrameGraph: Sendable {
         if let group = request.scene.group {
             builder.storage[.retained] = Storage(
                 bounds: scene.output, range: request.range, held: group.held, root: group.valid)
-            builder.draw(group.materialize, into: .retained)
+            builder.draw(group.materialize, of: plan, into: .retained)
         }
         switch request.route {
         case .direct:
@@ -221,9 +325,9 @@ package struct FrameGraph: Sendable {
             builder.storage[.target] = Storage(
                 bounds: request.target, held: held(target, lacking: scene.repair),
                 root: request.isCover ? repair : target)
-            builder.draw(scene, into: .target)
+            builder.draw(scene, of: plan, into: .target)
             builder.blend(request.pointer, over: .target, within: repair)
-        case .composed(let lacking, let converts, let servesCopies):
+        case .composed(let lacking, let converts, let copies):
             let composed = Region(scene.output)
             let repair = lacking.map { $0.intersection(target) } ?? target
             builder.storage[.composition] = Storage(
@@ -233,13 +337,15 @@ package struct FrameGraph: Sendable {
             builder.storage[.target] = Storage(
                 bounds: request.target, held: held(target, lacking: lacking),
                 root: request.isCover ? repair : target)
-            builder.draw(scene, into: .composition)
+            builder.draw(scene, of: plan, into: .composition)
             if converts {
                 // The pointer blends in the composition's colors, before they
-                // are converted, and only where the target is written.
+                // are converted, and only where the target is written. Its
+                // image is one rectangle, however the repair cuts it.
                 let pointer = request.pointer.map { Region($0).intersection(repair) } ?? Region()
                 if let bounds = pointer.bounds {
-                    builder.storage[.pointerBlend] = Storage(bounds: bounds, range: request.range)
+                    builder.storage[.pointerBlend] = Storage(
+                        bounds: bounds, range: request.range, isTransient: true)
                     builder.add(.copy, from: .composition, to: .pointerBlend, pointer)
                     builder.blend(request.pointer, over: .pointerBlend, within: pointer)
                 }
@@ -250,24 +356,47 @@ package struct FrameGraph: Sendable {
                 builder.add(.copy, from: .composition, to: .target, repair)
                 builder.blend(request.pointer, over: .target, within: repair)
             }
-            if servesCopies {
-                builder.storage[.copies] = Storage(bounds: scene.output, root: composed)
-                builder.add(.copy, from: .composition, to: .copies, composed)
-            }
+            for copy in copies { builder.serve(copy, from: nil) }
         }
         self.init(
-            imports: request.scene.imports, producers: request.scene.producers,
+            imports: request.scene.imports, images: request.scene.images,
+            producers: request.scene.producers, storage: builder.storage, passes: builder.passes)
+    }
+
+    /// The passes that draw `scene` into an image of its own, which only
+    /// `copies` read.
+    package init(_ scene: FrameComposition, of plan: FramePlan, for copies: [Copy]) {
+        var builder = Builder()
+        builder.storage[.composition] = Storage(
+            bounds: scene.output, range: .standard, isTransient: true)
+        builder.draw(scene, of: plan, into: .composition)
+        for copy in copies { builder.serve(copy, from: nil) }
+        self.init(
+            imports: scene.imports, images: scene.images, producers: scene.producers,
+            storage: builder.storage, passes: builder.passes)
+    }
+
+    /// The passes that take `copies` of what an output already shows.
+    package init(_ copies: [Copy], of shown: Shown) {
+        var builder = Builder()
+        var client: PlanTextureReference?
+        switch shown {
+        case .composition(let bounds, let range):
+            builder.storage[.composition] = Storage(
+                bounds: bounds, range: range, held: Region(bounds), root: Region(bounds))
+        case .client(let buffer): client = buffer
+        }
+        for copy in copies { builder.serve(copy, from: client) }
+        self.init(
+            imports: client.map { builder.passes.isEmpty ? [] : [$0] } ?? [],
             storage: builder.storage, passes: builder.passes)
     }
 
     /// Collects passes, numbering each version as it is written.
     private struct Builder {
-        let plan: FramePlan
         var storage: [Resource: Storage] = [:]
         var passes: [Pass] = []
         private var written: [Resource: Int] = [:]
-
-        init(plan: FramePlan) { self.plan = plan }
 
         /// Add a pass that writes `region` of `image`, unless that is empty.
         mutating func add(
@@ -305,7 +434,40 @@ package struct FrameGraph: Sendable {
                 to: image, region)
         }
 
-        mutating func draw(_ scene: FrameComposition, into image: Resource) {
+        /// Draw what `copy` lacks from the composition, or from a client's
+        /// buffer, and its pointer over that.
+        mutating func serve(_ copy: Copy, from client: PlanTextureReference?) {
+            let image = Resource.copy(copy.id)
+            let whole = Region(copy.bounds)
+            let region = copy.repair.map { $0.intersection(whole) } ?? whole
+            storage[image] = Storage(
+                bounds: copy.bounds, range: copy.readsBack ? .standard : nil,
+                isTransient: copy.readsBack, held: whole.subtracting(region), root: whole)
+            add(
+                copy.isScaled ? .scale : .copy, contents: client.map { [.texture($0)] } ?? [],
+                reading: client == nil
+                    ? [(.composition, copy.samples(for: region), .sample)] : [],
+                to: image, region)
+            guard let pointer = copy.pointer, let shown = copy.pixels(showing: pointer) else {
+                return
+            }
+            let blended = region.intersection(Region(shown))
+            if blended.isEmpty { return }
+            let picture = Resource.copyPointer(copy.id)
+            storage[picture] = Storage(bounds: pointer, held: Region(pointer))
+            add(
+                .blendPointer,
+                reading: [
+                    (
+                        picture, copy.samples(for: blended).intersection(Region(pointer)),
+                        .sample
+                    ), (image, blended, .blend),
+                ], to: image, blended)
+        }
+
+        mutating func draw(
+            _ scene: FrameComposition, of plan: FramePlan, into image: Resource
+        ) {
             for (index, pass) in scene.passes.enumerated() {
                 switch pass {
                 case .clear(let region):
@@ -316,7 +478,7 @@ package struct FrameGraph: Sendable {
                     // A scene starts with a draw only where its first
                     // operation replaces every pixel of the repair.
                     add(
-                        .scene(pass), contents: plan.contents(of: pieces),
+                        .scene(pass), contents: scene.contents(of: pieces, in: plan),
                         reading: index == 0 ? [] : [(image, scene.area, .blend)], to: image,
                         scene.area)
                 case .backdrop(let filter):
@@ -336,21 +498,20 @@ package struct FrameGraph: Sendable {
         imports.compactMap { $0.role == .content ? $0.handle.raw : nil }
     }
 
-    /// What the passes set aside for this frame alone, in the format of the
-    /// image it comes from. A filter counts what it samples of the image it
-    /// draws into.
+    /// What is set aside for this recording alone: the images made for it, at
+    /// their whole size, and what each filter samples of the image it draws
+    /// into, in that image's format.
     package var intermediateBytes: UInt64 {
-        passes.reduce(0) { bytes, pass in
-            let image = pass.write.version.resource
-            let pixels: UInt64
-            if case .scene(.backdrop(let filter)) = pass.work {
-                pixels = filter.reads.pixelCount
-            } else if pass.work == .copy, image == .pointerBlend {
-                pixels = pass.write.region.pixelCount
-            } else {
-                return bytes
-            }
-            return bytes + pixels * (storage[image]?.range ?? .standard).bytesPerPixel
+        func bytes(_ pixels: UInt64, _ range: ContentRange?) -> UInt64 {
+            pixels * (range ?? .standard).bytesPerPixel
+        }
+        let images = storage.values.reduce(UInt64(0)) {
+            $1.isTransient ? $0 + bytes($1.bounds.pixelCount, $1.range) : $0
+        }
+        return passes.reduce(images) {
+            guard case .scene(.backdrop(let filter)) = $1.work else { return $0 }
+            return $0
+                + bytes(filter.reads.pixelCount, storage[$1.write.version.resource]?.range)
         }
     }
 
@@ -362,9 +523,10 @@ package struct FrameGraph: Sendable {
         passes.lastIndex { $0.reads.contains { $0.version == version } }
     }
 
-    /// The last pass that samples `content`, after which its use can end.
-    package func lastReader(of content: FrameComposition.Content) -> Int? {
-        passes.lastIndex { $0.contents.contains(content) }
+    /// The last step that samples `content`, after which its use can end.
+    package func lastReader(of content: FrameComposition.Content) -> Step? {
+        passes.lastIndex { $0.contents.contains(content) }.map(Step.pass)
+            ?? producers.lastIndex { $0.samples.contains(content) }.map(Step.production)
     }
 
     /// The passes that must come before the one at `index`, in order: those
@@ -380,12 +542,36 @@ package struct FrameGraph: Sendable {
         }
     }
 
+    /// The pixels of each pass's write that reach a root, by themselves or
+    /// through a later pass that reads them. Those that a later write
+    /// replaces first do not. A pass with none could be left out.
+    package var live: [Region] {
+        var needed = storage.compactMapValues(\.root)
+        var live = [Region](repeating: Region(), count: passes.count)
+        for index in passes.indices.reversed() {
+            let pass = passes[index]
+            let image = pass.write.version.resource
+            guard let wanted = needed[image] else { continue }
+            let pixels = pass.write.region.intersection(wanted)
+            if pixels.isEmpty { continue }
+            live[index] = pixels
+            needed[image] = wanted.subtracting(pass.write.region)
+            for read in pass.reads {
+                // A pixel is blended over itself alone, but any pixel of a
+                // sampled region can show in any that is written.
+                needed[read.version.resource, default: Region()].formUnion(
+                    read.access == .blend ? read.region.intersection(pixels) : read.region)
+            }
+        }
+        return live
+    }
+
     // MARK: - Validity
 
     package enum Violation: Error, Equatable {
-        /// A pass samples content nothing makes or imports.
-        case missingContent(pass: Int, FrameComposition.Content)
-        /// Content is made or imported that no pass samples.
+        /// A step samples content nothing makes or imports.
+        case missingContent(Step, FrameComposition.Content)
+        /// Content is made or imported that no step samples.
         case unusedContent(FrameComposition.Content)
         /// A pass names a resource the frame has no storage for.
         case unknownResource(pass: Int, Resource)
@@ -400,22 +586,36 @@ package struct FrameGraph: Sendable {
         /// A pass writes something other than the scene into an image that
         /// later frames build on.
         case foreignWrite(pass: Int, Resource)
-        /// A pass writes pixels nothing reads or shows.
-        case unusedWrite(pass: Int)
         /// A resource ends without the frame where it is needed.
         case incompleteRoot(Resource)
+        /// Nothing a pass writes reaches a root.
+        case unusedWrite(pass: Int)
     }
 
     /// The first rule the passes break.
     package var violation: Violation? {
+        var available =
+            imports.map(FrameComposition.Content.texture)
+            + images.map(FrameComposition.Content.image)
+        var unused = Set(available)
+        for (index, producer) in producers.enumerated() {
+            for content in producer.samples {
+                guard available.contains(content) else {
+                    return .missingContent(.production(index), content)
+                }
+                unused.remove(content)
+            }
+        }
+        for producer in producers {
+            available.append(producer.content)
+            unused.insert(producer.content)
+        }
         var latest: [Resource: Int] = [:]
         var held = storage.mapValues(\.held)
-        let available = imports.map(FrameComposition.Content.texture) + producers.map(\.content)
-        var unused = Set(available)
         for (index, pass) in passes.enumerated() {
             for content in pass.contents {
                 guard available.contains(content) else {
-                    return .missingContent(pass: index, content)
+                    return .missingContent(.pass(index), content)
                 }
                 unused.remove(content)
             }
@@ -448,57 +648,53 @@ package struct FrameGraph: Sendable {
                 return .foreignWrite(pass: index, made.resource)
             default: break
             }
-            let isRead = passes[(index + 1)...].contains { later in
-                later.reads.contains {
-                    $0.version.resource == made.resource
-                        && !$0.region.intersection(region).isEmpty
-                }
-            }
-            if image.root == nil, !isRead { return .unusedWrite(pass: index) }
             latest[made.resource] = made.number
             held[made.resource]?.formUnion(region)
         }
-        for resource in [Resource.retained, .composition, .target, .copies] {
-            guard let root = storage[resource]?.root else { continue }
+        for (resource, image) in storage {
+            guard let root = image.root else { continue }
             if !root.subtracting(held[resource] ?? Region()).isEmpty {
                 return .incompleteRoot(resource)
             }
         }
+        if let dead = live.firstIndex(where: \.isEmpty) { return .unusedWrite(pass: dead) }
         return available.first { unused.contains($0) }.map(Violation.unusedContent)
     }
+}
+
+/// What `below` and `above` list, each once, with `below` first.
+private func joined<Element, Key: Equatable>(
+    _ below: [Element]?, _ above: [Element], by key: (Element) -> Key
+) -> [Element] {
+    guard let below, !below.isEmpty else { return above }
+    let known = below.map(key)
+    return below + above.filter { !known.contains(key($0)) }
 }
 
 extension FrameGraph.Scene {
     /// Everything its passes import, each once, in the order they first do.
     fileprivate var imports: [PlanTextureReference] {
-        guard let below = group?.materialize.imports, !below.isEmpty else {
-            return composition.imports
-        }
-        return below + composition.imports.filter { !below.contains($0) }
+        joined(group?.materialize.imports, composition.imports) { $0 }
     }
 
-    /// Everything made for its passes, each once.
+    fileprivate var images: [UInt64] {
+        joined(group?.materialize.images, composition.images) { $0 }
+    }
+
     fileprivate var producers: [FrameComposition.Producer] {
-        guard let below = group?.materialize.producers, !below.isEmpty else {
-            return composition.producers
-        }
-        return below
-            + composition.producers.filter { above in
-                !below.contains { $0.content == above.content }
-            }
+        joined(group?.materialize.producers, composition.producers, by: \.content)
     }
 }
 
-extension FramePlan {
+extension FrameComposition {
     /// What drawing `pieces` samples, each once and in order.
-    fileprivate func contents(of pieces: [FrameComposition.Piece]) -> [FrameComposition.Content] {
-        var contents: [FrameComposition.Content] = []
-        var known: Set<FrameComposition.Content> = []
+    fileprivate func contents(of pieces: [Piece], in plan: FramePlan) -> [Content] {
+        var contents: [Content] = []
+        var known: Set<Content> = []
         var last: Int?
         for piece in pieces where piece.operation != last {
             last = piece.operation
-            if piece.inPlace { continue }
-            ops[piece.operation].forEachContent {
+            forEachContent(of: piece, in: plan) {
                 if known.insert($0).inserted { contents.append($0) }
             }
         }

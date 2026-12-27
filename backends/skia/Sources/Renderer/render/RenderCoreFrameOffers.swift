@@ -83,6 +83,8 @@ struct ComposedFrame {
 
 /// A client buffer scanned out in place of a composed frame.
 @safe struct DirectFrame {
+    /// Whose buffer it is; nil where something lies over it.
+    let clientSurfaceID: UInt64?
     // A later commit may retag the same allocation with another
     // color space. Preserve this output's accepted view.
     let image: nucleus.skia.Image?
@@ -91,13 +93,15 @@ struct ComposedFrame {
     /// buffer is all the output shows.
     let cover: ShownCover?
 
-    init(image: nucleus.skia.Image?, source: ScanoutSource?) {
+    init(clientSurfaceID: UInt64, image: nucleus.skia.Image?, source: ScanoutSource?) {
+        self.clientSurfaceID = clientSurfaceID
         unsafe self.image = image
         self.source = source
         cover = nil
     }
 
     init(_ cover: ShownCover) {
+        clientSurfaceID = nil
         unsafe image = nil
         source = nil
         self.cover = cover

@@ -429,6 +429,9 @@ package struct FramePaintRequest: Sendable {
     /// The most whole pixels a quad shows the painting over; nil where each
     /// lies between pixels.
     package var extent: PixelSize?
+    /// The decoded images the painting's commands draw. Only a composition
+    /// given the painting knows them.
+    package var images: [UInt64] = []
 }
 
 extension TextureQuad {

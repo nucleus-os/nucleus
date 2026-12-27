@@ -96,10 +96,11 @@ extension RenderCore {
         // The GPU refuses a target that cannot honour its submission contract
         // before anything is recorded, so a DRM target without its exportable
         // signal never degrades into an ordinary or CPU-synchronous submit.
+        func failCopies() { for copy in copies { copy.report.send(.failed) } }
         guard let surface = unsafe gpu.makeSurface(for: target, recorder: driver.recorder),
             unsafe surface.isValid()
         else {
-            for copy in copies { copy.completion(.failed) }
+            failCopies()
             return nil
         }
         let targetWrapNs = elapsedNanoseconds(phaseStarted, telemetryClock.now)
@@ -111,7 +112,7 @@ extension RenderCore {
         // is dropped, and its output keeps its damage for another.
         guard submitPendingClientUploads(for: prepared.plan.resourceSummary.clientSurfaceIDs)
         else {
-            for copy in copies { copy.completion(.failed) }
+            failCopies()
             return nil
         }
         // A warm-up still compiling (just after the context came up, before
@@ -119,32 +120,26 @@ extension RenderCore {
         // pipelines rather than compiling them one by one.
         finishPipelineWarmup()
         let pipelinesBefore = unsafe driver.context.onDemandPipelineCount()
-        var recordedCopies: [RecordedFrameCopy] = []
-        var copiedDamage: [FrameCopyRegion]?
-        func failCopies() {
-            // Nothing was submitted, so nothing reads the copies' surfaces.
-            if recordedCopies.isEmpty {
-                for copy in copies { copy.completion(.failed) }
+        // The copies' destinations are made first, so that what the frame draws
+        // is settled before any of it is.
+        var damage: [FrameCopyRegion]?
+        if !copies.isEmpty, !prepared.damage.full {
+            damage = prepared.damage.presented.rectangles.map {
+                FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
             }
-            for copy in recordedCopies { copy.completion(.failed) }
         }
+        // After a scanned-out frame, the composition's damage does not say
+        // what changed.
+        let shown = FrameCopySource(
+            frame: shownFrame(outputID: outputID) &+ 1,
+            changed: directFrames[outputID] == nil ? damage : nil)
+        let ready = readyFrameCopies(
+            copies, from: prepared.composition.output, showing: shown, driver: driver)
         guard
             var encoded = unsafe driver.encode(
                 prepared, into: surface,
                 resolver: RenderCoreFrameResourceResolver(owner: self, lease: prepared.lease),
-                finalPassTarget: finalPassTarget,
-                copying: copies.isEmpty
-                    ? nil
-                    : { composed, damage in
-                        copiedDamage = damage
-                        // After a scanned-out frame, the composition's
-                        // damage does not say what changed.
-                        let shown = FrameCopySource(
-                            frame: self.shownFrame(outputID: outputID) &+ 1,
-                            changed: self.directFrames[outputID] == nil ? damage : nil)
-                        recordedCopies = unsafe self.drawFrameCopies(
-                            copies, from: composed, showing: shown, driver: driver)
-                    })
+                finalPassTarget: finalPassTarget, copies: ready.map(\.target))
         else {
             failCopies()
             return nil
@@ -193,8 +188,8 @@ extension RenderCore {
                 contributions: contributions,
                 acquiredClientSurfaceIDs: encoded.acquiredSurfaceIDs,
                 changed: encoded.changed, written: encoded.written, cover: prepared.cover),
-            copies: trackFrameCopies(recordedCopies, serial: serial),
-            damage: copiedDamage, referencedCommitInstants: referenced)
+            copies: trackFrameCopies(ready, failed: encoded.failedCopies, serial: serial),
+            damage: damage, referencedCommitInstants: referenced)
         return (composed, telemetry)
     }
 
@@ -475,7 +470,9 @@ extension RenderCore {
                     .clientSurface(taken.clientSurfaceID))
                 beginOffer(
                     offer, binding: binding,
-                    direct: unsafe DirectFrame(image: image, source: taken.source),
+                    direct: unsafe DirectFrame(
+                        clientSurfaceID: taken.clientSurfaceID, image: image,
+                        source: taken.source),
                     publication: publication, resourceGeneration: resourceGeneration)
                 return .reported(answered(offer, taken.answer, telemetry: nil))
             }

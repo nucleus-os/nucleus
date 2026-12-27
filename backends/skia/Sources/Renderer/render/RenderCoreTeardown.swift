@@ -55,10 +55,10 @@ extension RenderCore {
         let waiting = takeWaitingFrameCopies()
         let inFlight = Array(inFlightFrameCopies.values)
         inFlightFrameCopies.removeAll()
-        for copy in waiting { copy.completion(.failed) }
+        for copy in waiting { copy.report.send(.failed) }
         for copy in inFlight {
             copy.releaseSurface()
-            copy.completion?(.failed)
+            copy.report.send(.failed)
         }
         isStalled = false
     }

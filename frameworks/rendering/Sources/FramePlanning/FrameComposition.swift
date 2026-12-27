@@ -7,11 +7,13 @@ package import RenderModel
 /// It is a value, decided before a target is acquired, and names operations by
 /// their place in the plan it was made from.
 package struct FrameComposition: Sendable {
-    /// Something an operation samples.
+    /// Something an operation or a painting samples.
     package enum Content: Hashable, Sendable {
         case texture(PlanTextureReference)
         /// The shadow drawn for a layer.
         case shadow(layer: UInt64)
+        /// A decoded image that a painting's commands draw.
+        case image(UInt64)
     }
 
     /// Content the frame draws for itself, unless an earlier one left it.
@@ -23,6 +25,14 @@ package struct FrameComposition: Sendable {
             switch self {
             case .paint(let request): .texture(request.reference)
             case .shadow(let material): .shadow(layer: material.layerId)
+            }
+        }
+
+        /// What drawing it samples in turn.
+        package var samples: [Content] {
+            switch self {
+            case .paint(let request): request.images.map(Content.image)
+            case .shadow: []
             }
         }
     }
@@ -117,8 +127,9 @@ package struct FrameComposition: Sendable {
             write = missing.rectangleCount > FrameDamage.maximumRectangles ? repair : missing
             let combined = valid.union(repair)
             self.valid = combined.rectangleCount > FrameDamage.maximumRectangles ? repair : combined
+            // No painting is part of a stationary prefix.
             materialize = FrameComposition(
-                plan, output: output, repair: write, operations: 0..<prefix.end)
+                plan, output: output, repair: write, paints: [:], operations: 0..<prefix.end)
             foreground = FrameComposition(
                 plan, output: output, repair: read, paints: paints,
                 operations: prefix.end..<plan.ops.count)
@@ -161,6 +172,11 @@ package struct FrameComposition: Sendable {
     package let repair: Region?
     /// Content others made, in the order it is first drawn.
     package let imports: [PlanTextureReference]
+    /// The decoded images its paintings draw, in place or into textures, each
+    /// once and in the order they are first needed.
+    package let images: [UInt64]
+    /// Those that each painting drawn in place draws.
+    private let imagesInPlace: [PaintContentHandle: [UInt64]]
     /// The appearances actually read, before deduplicating their imports.
     package let clientOperations: Set<Int>
     package let producers: [Producer]
@@ -171,12 +187,15 @@ package struct FrameComposition: Sendable {
 
     package init(
         output: RegionRect, repair: Region?, imports: [PlanTextureReference],
-        producers: [Producer], passes: [Pass], clientOperations: Set<Int> = [],
+        producers: [Producer], passes: [Pass], images: [UInt64] = [],
+        imagesInPlace: [PaintContentHandle: [UInt64]] = [:], clientOperations: Set<Int> = [],
         coveredPixelCount: UInt64 = 0
     ) {
         self.output = output
         self.repair = repair
         self.imports = imports
+        self.images = images
+        self.imagesInPlace = imagesInPlace
         self.clientOperations = clientOperations
         self.producers = producers
         self.passes = passes
@@ -186,9 +205,24 @@ package struct FrameComposition: Sendable {
     /// Every pixel the passes write.
     package var area: Region { repair ?? Region(output) }
 
+    /// The decoded images that the painting `handle` draws where it is drawn
+    /// in place.
+    package func images(inPlace handle: PaintContentHandle) -> [UInt64] {
+        imagesInPlace[handle] ?? []
+    }
+
+    /// Visit what drawing `piece` samples: what its operation shows, or for a
+    /// painting drawn in place, the images its commands draw.
+    func forEachContent(of piece: Piece, in plan: FramePlan, _ visit: (Content) -> Void) {
+        let op = plan.ops[piece.operation]
+        guard piece.inPlace else { return op.forEachContent(visit) }
+        guard case .textureQuad(let quad) = op, let handle = quad.texture else { return }
+        for image in images(inPlace: PaintContentHandle(raw: handle.raw)) { visit(.image(image)) }
+    }
+
     /// What `plan` must draw to show `output`, where the composition already
     /// shows it everywhere but in `repair`. `paints` are the paintings the plan
-    /// names; one not among them is drawn through a texture.
+    /// names; one not among them draws nothing.
     package init(
         _ plan: FramePlan, output: RegionRect, repair: Region?,
         paints: [PaintContentHandle: PaintContentStore.Content] = [:]
@@ -209,7 +243,7 @@ package struct FrameComposition: Sendable {
 
     private init(
         _ plan: FramePlan, output: RegionRect, repair: Region?,
-        paints: [PaintContentHandle: PaintContentStore.Content] = [:], operations: Range<Int>
+        paints: [PaintContentHandle: PaintContentStore.Content], operations: Range<Int>
     ) {
         let whole = Region(output)
         let repair = repair.map { $0.intersection(whole) }
@@ -273,6 +307,14 @@ package struct FrameComposition: Sendable {
             passes.append(.clear(started))
         }
         var known: Set<Content> = []
+        var images: [UInt64] = []
+        var imagesInPlace: [PaintContentHandle: [UInt64]] = [:]
+        /// The images `painting` draws, which the frame then needs.
+        func needImages(of painting: PaintContentHandle) -> [UInt64] {
+            let drawn = paints[painting]?.imageDependencies ?? []
+            for image in drawn where known.insert(.image(image)).inserted { images.append(image) }
+            return drawn
+        }
         var covered: UInt64 = 0
         var run: [Piece] = []
         func endRun() {
@@ -289,10 +331,14 @@ package struct FrameComposition: Sendable {
             }
             covered += use.covered
             var inPlace = false
-            if case .textureQuad(let quad) = op, quad.role == .paint, let handle = quad.texture,
-                let painting = paints[PaintContentHandle(raw: handle.raw)]?.direct
+            if case .textureQuad(let quad) = op, quad.role == .paint,
+                let handle = quad.texture.map({ PaintContentHandle(raw: $0.raw) }),
+                let painting = paints[handle]?.direct, quad.draws(painting)
             {
-                inPlace = quad.draws(painting)
+                inPlace = true
+                if imagesInPlace[handle] == nil {
+                    imagesInPlace[handle] = needImages(of: handle)
+                }
             }
             Self.append(
                 use.operation, of: plan, visible: use.visible, inPlace: inPlace, to: &run)
@@ -323,7 +369,8 @@ package struct FrameComposition: Sendable {
                             FramePaintRequest(
                                 layerID: quad.layerId, reference: reference,
                                 localDamage: quad.localPaintDamage, shown: shown,
-                                extent: quad.paintExtent)))
+                                extent: quad.paintExtent,
+                                images: needImages(of: PaintContentHandle(raw: handle.raw)))))
                 } else {
                     imports.append(reference)
                 }
@@ -343,7 +390,8 @@ package struct FrameComposition: Sendable {
         endRun()
         self.init(
             output: output, repair: repair, imports: imports, producers: producers, passes: passes,
-            clientOperations: clientOperations, coveredPixelCount: covered)
+            images: images, imagesInPlace: imagesInPlace, clientOperations: clientOperations,
+            coveredPixelCount: covered)
     }
 
     /// The client surfaces the frame samples, in the order it first draws them.
@@ -397,7 +445,9 @@ package struct FrameComposition: Sendable {
         case misplacedFilter(Int)
         /// An operation samples content nothing makes or imports.
         case missingContent(Int, Content)
-        /// Content is made or imported that no operation samples.
+        /// Something is made from content nothing imports.
+        case missingSource(of: Content, Content)
+        /// Content is made or imported that nothing samples.
         case unusedContent(Content)
         /// A backdrop samples pixels that hold the last frame, finished,
         /// instead of what lies under it in this one.
@@ -410,9 +460,20 @@ package struct FrameComposition: Sendable {
         var last = -1
         /// What the operation being drawn has covered.
         var drawn = Region()
-        var available = Set(imports.map(Content.texture))
-        for producer in producers { available.insert(producer.content) }
+        var available = Set(imports.map(Content.texture)).union(images.map(Content.image))
         var unused = available
+        for producer in producers {
+            for source in producer.samples {
+                guard available.contains(source) else {
+                    return .missingSource(of: producer.content, source)
+                }
+                unused.remove(source)
+            }
+        }
+        for producer in producers {
+            available.insert(producer.content)
+            unused.insert(producer.content)
+        }
         let area = area
         for pass in passes {
             switch pass {
@@ -426,12 +487,12 @@ package struct FrameComposition: Sendable {
                         guard index > last else { return .unorderedDraw(index) }
                         last = index
                         drawn = Region()
-                        for content in plan.ops[index].content where !piece.inPlace {
-                            guard available.contains(content) else {
-                                return .missingContent(index, content)
-                            }
+                        var missing: Content?
+                        forEachContent(of: piece, in: plan) { content in
+                            if !available.contains(content) { missing = missing ?? content }
                             unused.remove(content)
                         }
+                        if let missing { return .missingContent(index, missing) }
                     }
                     let part = Region(piece.area)
                     guard let footprint = plan.ops[index].footprint,
@@ -532,13 +593,6 @@ extension PlanOp {
             return region.rectangles.allSatisfy { opaque.intersection($0) == $0 }
         case .textureQuad, .shadowQuad, .backdrop: return false
         }
-    }
-
-    /// What drawing the operation samples.
-    package var content: [FrameComposition.Content] {
-        var content: [FrameComposition.Content] = []
-        forEachContent { content.append($0) }
-        return content
     }
 
     /// Visit what drawing the operation samples, without making a list of it.

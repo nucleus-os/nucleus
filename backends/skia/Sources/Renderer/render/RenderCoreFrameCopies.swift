@@ -1,13 +1,36 @@
+internal import FramePlanning
 package import NucleusRendering
 import NucleusDiagnostics
+internal import NucleusGraphics
+import RenderModel
 import SkiaGraphiteBridge
 import Tracy
+
+/// The consumer of one copy, whichever stage the copy is at. It hears one
+/// outcome: a later one, or any after it is cancelled, reaches nobody.
+final class FrameCopyReport {
+    private var consumer: ((FrameCopyOutcome) -> Void)?
+
+    init(_ consumer: @escaping (FrameCopyOutcome) -> Void) { self.consumer = consumer }
+
+    /// Whether an outcome would still reach the consumer.
+    var isAwaited: Bool { consumer != nil }
+
+    func send(_ outcome: FrameCopyOutcome) {
+        // The consumer can end other copies, or ask about this one.
+        let consumer = consumer
+        self.consumer = nil
+        consumer?(outcome)
+    }
+
+    func cancel() { consumer = nil }
+}
 
 /// A copy that is not drawn yet.
 struct PendingFrameCopy<Target> {
     let id: UInt64
     var request: FrameCopyRequest<Target>
-    let completion: (FrameCopyOutcome) -> Void
+    let report: FrameCopyReport
 }
 
 extension Array {
@@ -43,22 +66,19 @@ extension Array {
     let height: Int
     /// When the wait for the GPU began: the display's decision is none of it.
     var startedAt: ContinuousClock.Instant
-    /// Nil once the copy reported its outcome or its consumer cancelled it.
-    var completion: ((FrameCopyOutcome) -> Void)?
+    let report: FrameCopyReport
 
-    init(
-        id: UInt64, stage: Stage, surface: nucleus.skia.Surface, backing: AnyObject?,
-        width: Int, height: Int, startedAt: ContinuousClock.Instant,
-        completion: @escaping (FrameCopyOutcome) -> Void
-    ) {
-        self.id = id
-        self.stage = stage
-        unsafe self.surface = unsafe surface
-        self.backing = backing
-        self.width = width
-        self.height = height
+    /// `copy`, whose recording was submitted at `serial`.
+    init(_ copy: ReadyFrameCopy, serial: UInt64, startedAt: ContinuousClock.Instant) {
+        let work = copy.target.copy
+        id = work.id
+        stage = .offered(serial: serial, readsBack: work.readsBack, memory: copy.memory)
+        unsafe surface = copy.target.surface
+        backing = copy.backing
+        width = Int(work.width)
+        height = Int(work.height)
         self.startedAt = startedAt
-        self.completion = completion
+        report = copy.report
     }
 
     /// Whether the copy waits for its frame's display rather than the GPU.
@@ -75,16 +95,15 @@ extension Array {
     deinit { releaseSurface() }
 }
 
-/// A copy drawn into a recording that has not been submitted yet.
-@safe struct RecordedFrameCopy {
-    let id: UInt64
-    let surface: nucleus.skia.Surface
+/// A copy whose destination can be drawn into, by a recording that has not
+/// been submitted yet.
+struct ReadyFrameCopy {
+    let target: FrameCopyTarget
     let backing: AnyObject?
     let memory: FrameCopyMemory?
-    let readsBack: Bool
-    let width: Int
-    let height: Int
-    let completion: (FrameCopyOutcome) -> Void
+    let report: FrameCopyReport
+
+    var id: UInt64 { target.copy.id }
 }
 
 extension RenderCore {
@@ -127,7 +146,7 @@ extension RenderCore {
             return false
         }
         pendingFrameCopies[request.outputID, default: []].append(
-            PendingFrameCopy(id: id, request: request, completion: completion))
+            PendingFrameCopy(id: id, request: request, report: FrameCopyReport(completion)))
         publishCaptureQueueTelemetry()
         return true
     }
@@ -149,7 +168,8 @@ extension RenderCore {
             rejectCapture()
             return false
         }
-        let copy = PendingFrameCopy(id: id, request: request, completion: completion)
+        let copy = PendingFrameCopy(
+            id: id, request: request, report: FrameCopyReport(completion))
         if offeredFrames[outputID]?.composed != nil, directFrames[outputID] == nil {
             offeredFrames[outputID]?.shownFrameCopies.append(copy)
         } else {
@@ -172,7 +192,7 @@ extension RenderCore {
             offeredFrames[outputID]?.shownFrameCopies.removeAll { $0.id == id }
             offeredFrames[outputID]?.directCopies.removeAll { $0.id == id }
         }
-        inFlightFrameCopies[id]?.completion = nil
+        inFlightFrameCopies[id]?.report.cancel()
     }
 
     /// Make the waiting copy `id` take its output's next frame, changed or
@@ -245,84 +265,65 @@ extension RenderCore {
 
     /// Fail `outputID`'s waiting copies: the output is gone.
     func failFrameCopies(outputID: UInt64) {
-        for copy in takeFrameCopies(outputID, nil) { copy.completion(.failed) }
+        for copy in takeFrameCopies(outputID, nil) { copy.report.send(.failed) }
     }
 
     // MARK: - Recording
 
-    /// Draw each copy of `source` into its destination in the recording
-    /// `driver` is making. A destination that holds an earlier frame of
-    /// `shown` gets only what it lacks. Copies whose destination cannot be
-    /// made fail at once.
-    func drawFrameCopies(
-        _ copies: [PendingFrameCopy<GPU.FrameTarget>], from source: nucleus.skia.Image,
+    /// Make the destination of `copy`, for the recording `driver` is making to
+    /// fill from an image of `bounds`. One that holds an earlier frame of
+    /// `shown` gets only what it lacks. Nil when the destination cannot be
+    /// made or the image does not hold all that the copy shows.
+    func readyFrameCopy(
+        _ copy: PendingFrameCopy<GPU.FrameTarget>, from bounds: RegionRect,
         showing shown: FrameCopySource?, driver: FrameDriver
-    ) -> [RecordedFrameCopy] {
-        let recorder = unsafe driver.recorder
-        guard unsafe source.isValid() else {
-            for copy in copies { copy.completion(.failed) }
-            return []
+    ) -> ReadyFrameCopy? {
+        let request = copy.request
+        let source =
+            request.source.map {
+                RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+            } ?? bounds
+        guard !source.isEmpty, source.intersection(bounds) == source else { return nil }
+        var backing: AnyObject?
+        var memory: FrameCopyMemory?
+        var readsBack = true
+        switch request.destination {
+        case .target(_, let retaining):
+            backing = retaining
+            readsBack = false
+        case .memory(let mapped):
+            guard mapped.stride >= Int(request.width) * 4, mapped.height >= Int(request.height)
+            else { return nil }
+            memory = mapped
+        case .pixels:
+            break
         }
-        var recorded: [RecordedFrameCopy] = []
-        for copy in copies {
-            let request = copy.request
-            var backing: AnyObject?
-            var memory: FrameCopyMemory?
-            var readsBack = true
-            switch request.destination {
-            case .target(_, let retaining):
-                backing = retaining
-                readsBack = false
-            case .memory(let mapped):
-                guard mapped.stride >= Int(request.width) * 4, mapped.height >= Int(request.height)
-                else {
-                    copy.completion(.failed)
-                    continue
-                }
-                memory = mapped
-            case .pixels:
-                break
-            }
-            guard let surface = unsafe copySurface(for: request, recorder: recorder),
-                unsafe surface.isValid()
-            else {
-                copy.completion(.failed)
-                continue
-            }
-            var region: nucleus.skia.RectF?
-            if let source = request.source {
-                var rect = nucleus.skia.RectF()
-                rect.x = Float(source.x)
-                rect.y = Float(source.y)
-                rect.width = Float(source.width)
-                rect.height = Float(source.height)
-                region = rect
-            }
-            func draw() -> Bool {
-                guard unsafe FramePlanRenderer.present(source, source: region, onto: surface)
-                else { return false }
-                guard let cursor = request.cursor else { return true }
-                return unsafe driver.drawCursor(
-                    cursor, onto: surface, source: request.source,
-                    sourceWidth: source.width(), sourceHeight: source.height())
-            }
-            let drawn =
-                if let repair = request.repair(copying: shown) {
-                    repair.rectangles.allSatisfy {
-                        unsafe FramePlanRenderer.clipped(surface.getCanvas(), to: $0, draw)
-                    }
-                } else { draw() }
-            guard drawn else {
-                copy.completion(.failed)
-                continue
-            }
-            unsafe recorded.append(
-                RecordedFrameCopy(
-                    id: copy.id, surface: surface, backing: backing, memory: memory,
-                    readsBack: readsBack, width: Int(request.width),
-                    height: Int(request.height), completion: copy.completion))
+        guard let surface = unsafe copySurface(for: request, recorder: driver.recorder),
+            unsafe surface.isValid(),
+            unsafe surface.width() == request.width && surface.height() == request.height
+        else { return nil }
+        return unsafe ReadyFrameCopy(
+            target: FrameCopyTarget(
+                copy: FrameGraph.Copy(
+                    id: copy.id, source: source, width: request.width, height: request.height,
+                    repair: request.repair(copying: shown),
+                    pointer: request.cursor.map {
+                        RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                    }, readsBack: readsBack),
+                surface: surface, cursor: request.cursor),
+            backing: backing, memory: memory, report: copy.report)
+    }
+
+    /// `readyFrameCopy` for each of `copies`. Those it cannot make fail.
+    func readyFrameCopies(
+        _ copies: [PendingFrameCopy<GPU.FrameTarget>], from bounds: RegionRect,
+        showing shown: FrameCopySource?, driver: FrameDriver
+    ) -> [ReadyFrameCopy] {
+        copies.compactMap { copy in
+            let ready = readyFrameCopy(copy, from: bounds, showing: shown, driver: driver)
+            if ready == nil { copy.report.send(.failed) }
+            return ready
         }
-        return recorded
     }
 
     /// The surface a copy draws into: its target, or for memory and pixels an
@@ -341,20 +342,22 @@ extension RenderCore {
 
     /// Hold copies whose recording was submitted at `serial`, until
     /// `showFrameCopies` or `abandonFrameCopies` says whether what they hold
-    /// was shown. Returns their ids.
-    func trackFrameCopies(_ copies: [RecordedFrameCopy], serial: UInt64) -> [UInt64] {
+    /// was shown. Those in `failed` were not drawn in full: they fail now, and
+    /// the GPU may still write their destinations. Returns the others' ids.
+    func trackFrameCopies(
+        _ copies: [ReadyFrameCopy], failed: Set<UInt64>, serial: UInt64
+    ) -> [UInt64] {
         let startedAt = telemetryClock.now
         for copy in copies {
-            let serial = unsafe copy.readsBack ? serial : handOver(copy.surface) ?? serial
-            inFlightFrameCopies[copy.id] = unsafe InFlightFrameCopy(
-                id: copy.id,
-                stage: .offered(serial: serial, readsBack: copy.readsBack, memory: copy.memory),
-                surface: copy.surface, backing: copy.backing,
-                width: copy.width, height: copy.height, startedAt: startedAt,
-                completion: copy.completion)
+            let serial =
+                unsafe copy.target.copy.readsBack
+                ? serial : handOver(copy.target.surface) ?? serial
+            inFlightFrameCopies[copy.id] = InFlightFrameCopy(
+                copy, serial: serial, startedAt: startedAt)
         }
+        abandonFrameCopies(copies.map(\.id).filter(failed.contains))
         publishCaptureQueueTelemetry()
-        return copies.map(\.id)
+        return copies.map(\.id).filter { !failed.contains($0) }
     }
 
     /// Give a copy's drawn target to the client that reads it. Returns the
@@ -381,14 +384,14 @@ extension RenderCore {
             else { continue }
             copy.startedAt = startedAt
             // Nobody reads a cancelled copy, which only waits for the GPU.
-            guard readsBack, copy.completion != nil, let surface = unsafe copy.surface else {
+            guard readsBack, copy.report.isAwaited, let surface = unsafe copy.surface else {
                 copy.stage = .target(serial: serial)
                 continue
             }
             let readback = unsafe context.beginSurfaceReadbackBGRA(surface)
             guard unsafe readback.isValid() else {
                 inFlightFrameCopies[id] = nil
-                copy.completion?(.failed)
+                copy.report.send(.failed)
                 continue
             }
             copy.stage = unsafe .readback(readback, memory: memory)
@@ -408,9 +411,7 @@ extension RenderCore {
             else { continue }
             copy.startedAt = startedAt
             copy.stage = .target(serial: serial)
-            let completion = copy.completion
-            copy.completion = nil
-            completion?(.failed)
+            copy.report.send(.failed)
         }
         capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
     }
@@ -421,10 +422,8 @@ extension RenderCore {
     /// image.
     func copyShownFrame(_ copies: [PendingFrameCopy<GPU.FrameTarget>], outputID: UInt64) {
         guard !copies.isEmpty else { return }
-        guard let driver = frameDriver else {
-            for copy in copies { copy.completion(.failed) }
-            return
-        }
+        func fail() { for copy in copies { copy.report.send(.failed) } }
+        guard let driver = frameDriver else { return fail() }
         let direct = directFrames[outputID]
         if direct?.cover != nil {
             // No one image holds what the output shows. A frame with copies
@@ -432,12 +431,22 @@ extension RenderCore {
             restoreFrameCopies(copies, outputID: outputID)
             return
         }
-        let image: nucleus.skia.Image?
+        let image: nucleus.skia.Image
+        let shown: FrameGraph.Shown
         if let direct {
-            unsafe image = direct.source == nil ? nil : direct.image
+            guard direct.source != nil, let buffer = unsafe direct.image,
+                let id = direct.clientSurfaceID
+            else { return fail() }
+            unsafe image = buffer
+            shown = .client(
+                PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: id)))
         } else if let accumulator = driver.accumulator(for: outputID), !accumulator.needsFullRedraw
         {
             unsafe image = accumulator.presentationImage()
+            shown = .composition(
+                RegionRect(
+                    x: 0, y: 0, width: accumulator.state.width, height: accumulator.state.height),
+                accumulator.state.range)
         } else if driver.drawsDirectly(outputID) {
             // Only the display's images hold what it shows. The next frame
             // keeps a composition for the copies.
@@ -446,16 +455,18 @@ extension RenderCore {
         } else {
             // A rejected offer may already have overwritten the last
             // composed image. Never deliver those unaccepted pixels.
-            unsafe image = nil
+            return fail()
         }
-        guard let source = unsafe image else {
-            for copy in copies { copy.completion(.failed) }
-            return
-        }
-        let recorded = unsafe drawFrameCopies(
-            copies, from: source,
+        guard unsafe image.isValid() else { return fail() }
+        let ready = unsafe readyFrameCopies(
+            copies, from: RegionRect(x: 0, y: 0, width: image.width(), height: image.height()),
             showing: FrameCopySource(frame: shownFrame(outputID: outputID)), driver: driver)
-        guard !recorded.isEmpty else { return }
+        guard !ready.isEmpty else { return }
+        let failed = unsafe driver.draw(ready.map(\.target), of: shown, from: image)
+        guard failed.count < ready.count else {
+            driver.discardRecording()
+            return fail()
+        }
         let serial = allocateSubmissionSerial()
         let result = unsafe driver.submitRecording { recording in
             if let source = direct?.source {
@@ -464,13 +475,10 @@ extension RenderCore {
             return unsafe gpu.submitOffscreen(
                 recording, waitingOnClientSurfaces: [], submissionSerial: serial)
         }
-        guard let result, acceptGraphiteSubmission(result) else {
-            for copy in recorded { copy.completion(.failed) }
-            return
-        }
+        guard let result, acceptGraphiteSubmission(result) else { return fail() }
         // A client import replaced from now on retires after this copy.
         lastSubmittedSerial = serial
-        showFrameCopies(trackFrameCopies(recorded, serial: serial))
+        showFrameCopies(trackFrameCopies(ready, failed: failed, serial: serial))
     }
 
     // MARK: - Completion
@@ -483,7 +491,7 @@ extension RenderCore {
             madeProgress = true
             plotFrameCopyLatency(copy)
             copy.releaseSurface()
-            copy.completion?(written ? .copied(nil) : .failed)
+            copy.report.send(written ? .copied(nil) : .failed)
         }
         for copy in Array(inFlightFrameCopies.values) {
             switch copy.stage {
@@ -495,7 +503,7 @@ extension RenderCore {
                 madeProgress = true
                 plotFrameCopyLatency(copy)
                 copy.releaseSurface()
-                copy.completion?(.copied(nil))
+                copy.report.send(.copied(nil))
             case .readback(let readback, let memory):
                 guard unsafe readback.isComplete() else { continue }
                 madeProgress = true
@@ -503,13 +511,13 @@ extension RenderCore {
                     readback: readback, width: copy.width, height: copy.height)
                 // The readback holds the rows; the surface is no longer read.
                 copy.releaseSurface()
-                if let memory, copy.completion != nil {
+                if let memory, copy.report.isAwaited {
                     copy.stage = .writing(pixels)
                     frameCopyWriter.write(pixels, into: memory, id: copy.id)
                 } else {
                     inFlightFrameCopies[copy.id] = nil
                     plotFrameCopyLatency(copy)
-                    copy.completion?(.copied(pixels))
+                    copy.report.send(.copied(pixels))
                 }
             case .writing:
                 continue

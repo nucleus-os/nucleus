@@ -73,13 +73,13 @@ extension FrameDriver {
     func render(
         _ frame: PreparedFrame, into surface: nucleus.skia.Surface,
         resolver: any FrameResourceResolver, finalPassTarget: FinalPassHistory.Target? = nil,
-        copying: ((nucleus.skia.Image, [FrameCopyRegion]?) -> Void)? = nil,
+        copies: [FrameCopyTarget] = [],
         submit: (nucleus.skia.Recording, [UInt64]) -> nucleus.skia.SubmissionResult
     ) -> (encoded: EncodedFrame, submitted: Bool)? {
         guard
             var encoded = unsafe encode(
                 frame, into: surface, resolver: resolver, finalPassTarget: finalPassTarget,
-                copying: copying)
+                copies: copies)
         else {
             return nil
         }
@@ -229,30 +229,6 @@ extension FrameDriver {
         #expect(resolvedIsEmpty)
     }
 
-    @Test @MainActor
-    func missingPaintImageIsResolvedOnceAcrossPaintRequests() {
-        let resolver = TestFrameResourceResolver()
-        var attempted: Set<UInt64> = []
-        var resolved: [UInt64: nucleus.skia.Image] = unsafe [:]
-
-        _ = unsafe FrameTexturePass.resolvePaintImages(
-            [88, 99],
-            outputID: 1,
-            resolver: resolver,
-            attempted: &attempted,
-            resolved: &resolved)
-        _ = unsafe FrameTexturePass.resolvePaintImages(
-            [88],
-            outputID: 1,
-            resolver: resolver,
-            attempted: &attempted,
-            resolved: &resolved)
-
-        #expect(resolver.paintImageCalls == [88, 99])
-        let resolvedIsEmpty = unsafe resolved.isEmpty
-        #expect(resolvedIsEmpty)
-    }
-
     static func layer(
         _ id: UInt64,
         kind: RenderModel.LayerKind = .container,
@@ -359,6 +335,10 @@ extension FrameDriver {
                 "first end-to-end frame failed")
             resolveCalls += resolver.textureCalls.count
             #expect(result.submitted)
+            // The frame looks up what its graph names: the image a painting
+            // draws no less than what its passes sample.
+            #expect(result.encoded.graph.images == [88])
+            #expect(resolver.paintImageCalls == [88])
             _ = driver.producer.drainStats()
 
             // A second frame reuses the persistent accumulator (no re-create).

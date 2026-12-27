@@ -1246,13 +1246,30 @@ orders every pass of one recording: the group image, the scene and its
 filters, then the pointer, the conversion, the display's image and copies.
 Each write makes the image's next version, which keeps the last one's
 pixels outside the written region. A pass reads the newest version and
-names the paintings, shadows and imported images it samples. Each image
+names the paintings, shadows and imported images it samples. A painting
+names the decoded images its commands draw, whether a pass draws it in
+place or its texture is made first. Each image
 states its bounds, the color range it must hold, where it shows the frame
 beforehand, and where a display, a copy or a later frame needs it
 afterwards. Dependencies and last readers follow from the versions.
+Walking back from those needs gives the pixels of each write that reach
+one. A write that a later one replaces first reaches none, and a graph
+that holds such a pass is invalid. An encoder draws no pixel outside the
+region its pass names.
 A frame drawn into the display's image writes no composition. One drawn
 over a scanned-out client relies on nothing either image held and leaves
 neither whole.
+
+Each copy has an image, a repair and passes of its own. It names the
+output's pixels it shows, those it samples to scale them, and the pointer
+drawn over it. The same passes copy a frame as it is composed, what an
+output already shows, and layers drawn for the copy alone. The renderer
+makes every destination before the graph, so a copy that cannot be made
+never enters it. A copy that cannot be drawn fails without costing the
+frame, and its destination stays alive until the GPU is done with it.
+[One report](../../backends/skia/Sources/Renderer/render/RenderCoreFrameCopies.swift)
+follows a copy from request to retirement and gives its consumer one
+outcome, or none once cancelled.
 
 The driver settles what the composition and the acquired image lack
 before it resolves a resource or records a pass. The acquired image can

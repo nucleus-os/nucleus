@@ -39,15 +39,11 @@ import SkiaGraphiteBridge
         pixels = []
     }
 
-    /// Draw `cursor`, positioned in output pixels, over a copy of `source`
-    /// scaled into `surface`. A nil `source` is the whole output, of
-    /// `sourceWidth` by `sourceHeight` pixels.
+    /// Draw `cursor`, positioned in output pixels, over `surface`, all of which
+    /// shows `region` of the output.
     mutating func draw(
-        _ cursor: OutputCursor, onto surface: nucleus.skia.Surface, source: FrameCopyRegion?,
-        sourceWidth: Int32, sourceHeight: Int32
+        _ cursor: OutputCursor, onto surface: nucleus.skia.Surface, showing region: RegionRect
     ) -> Bool {
-        let region =
-            source ?? FrameCopyRegion(x: 0, y: 0, width: sourceWidth, height: sourceHeight)
         guard region.width > 0, region.height > 0, let image = unsafe texture(for: cursor)
         else { return false }
         let scaleX = Float(unsafe surface.width()) / Float(region.width)

@@ -195,6 +195,88 @@ import Testing
         #expect(core.everyOutputShows(core.adoptedRevision))
     }
 
+    /// How a frame that takes copies ends.
+    enum CopiedFrame: CaseIterable {
+        case shown, refused
+        /// Refused, with no copy among its own that could be drawn.
+        case refusedWithoutCopies
+    }
+
+    /// A frame draws each of its copies into a destination of its own. One
+    /// that cannot be drawn costs neither the frame nor the others, and each
+    /// hears one outcome, whichever way the frame ends.
+    @Test(arguments: CopiedFrame.allCases)
+    func gpuDRM_everyCopyOfAFrameHearsOneOutcome(_ ending: CopiedFrame) throws {
+        let lane = try makeLane()
+        let core = lane.core
+        let display = ConvertingPresenter(lane.presenter, converts: false)
+        var outcomes: [UInt64: [[UInt8]?]] = [:]
+        func copy(
+            _ id: UInt64, of source: FrameCopyRegion? = nil, size: Int32,
+            cursor: OutputCursor? = nil
+        ) throws {
+            let request = FrameCopyRequest<VulkanFrameTarget>(
+                outputID: 1, source: source, width: size, height: size, destination: .pixels,
+                cursor: cursor)
+            try requireTrue(
+                core.requestFrameCopy(id, request) { outcome in
+                    var pixels: [UInt8]?
+                    if case .copied(let copied) = outcome { pixels = copied?.bytes() }
+                    outcomes[id, default: []].append(pixels)
+                }, "copy \(id) was refused")
+        }
+        func pointer(_ size: Int32, pixels: Int) -> OutputCursor {
+            OutputCursor(
+                pixels: [UInt8](repeating: 255, count: pixels * 4), width: size, height: size,
+                x: 12, y: 12, generation: 1)
+        }
+        // One shows more than the output has. The other's pointer lacks pixels.
+        try copy(1, of: FrameCopyRegion(x: 48, y: 0, width: 32, height: 32), size: 32)
+        try copy(2, size: 64, cursor: pointer(4, pixels: 3))
+        var drawable: [UInt64] = []
+        if ending != .refusedWithoutCopies {
+            try copy(3, size: 64)
+            try copy(4, size: 32)
+            try copy(
+                5, of: FrameCopyRegion(x: 8, y: 8, width: 16, height: 16), size: 32,
+                cursor: pointer(4, pixels: 16))
+            drawable = [3, 4, 5]
+        }
+        if ending != .shown {
+            unsafe core.gpu.graphiteContext.failNextInsertion(.invalidRecording)
+        }
+        #expect(lane.scene.renderReady(backend: display) == (ending == .shown))
+        core.waitForGpuIdle()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while outcomes.count < 2 + drawable.count, ContinuousClock.now < deadline {
+            core.pollCaptureWork()
+        }
+        core.pollCaptureWork()
+
+        #expect(outcomes.count == 2 + drawable.count)
+        for (id, heard) in outcomes { #expect(heard.count == 1, "copy \(id) heard \(heard.count)") }
+        #expect(outcomes[1] == [nil])
+        #expect(outcomes[2] == [nil])
+        #expect(core.inFlightFrameCopies.isEmpty)
+        guard ending == .shown else {
+            for id in drawable { #expect(outcomes[id] == [nil]) }
+            return
+        }
+        /// The red of copy `id` at each of `places`.
+        func red(_ id: UInt64, width: Int, at places: [(x: Int, y: Int)]) throws -> [UInt8] {
+            let pixels = try requireValue(outcomes[id]?.first ?? nil, "copy \(id) failed")
+            return places.map { pixels[($0.y * width + $0.x) * 4 + 2] }
+        }
+        // The window is gray from 8 to 40. Only the last copy asked for the
+        // pointer, which covers 12 to 16 and is shown twice its size.
+        #expect(
+            try red(3, width: 64, at: [(4, 20), (13, 13), (30, 20), (50, 20)]) == [0, 90, 90, 0])
+        #expect(
+            try red(4, width: 32, at: [(2, 10), (7, 7), (15, 10), (25, 10)]) == [0, 90, 90, 0])
+        #expect(
+            try red(5, width: 32, at: [(2, 2), (12, 12), (20, 12), (30, 30)]) == [90, 255, 90, 90])
+    }
+
     /// A display that converts the colors itself skips a revision that changes
     /// nothing it shows, as one the renderer converts for does.
     @Test(arguments: [false, true])

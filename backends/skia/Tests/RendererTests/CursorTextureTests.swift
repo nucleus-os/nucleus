@@ -1,5 +1,6 @@
 internal import NucleusRendering
 import FramePlanning
+import RenderModel
 import SkiaGraphiteBridge
 import Testing
 
@@ -10,6 +11,9 @@ import Testing
     private final class Uploads {
         var pixels: [[UInt8]] = []
     }
+
+    /// All of an output the size of the surfaces drawn into.
+    private static let output = RegionRect(x: 0, y: 0, width: 8, height: 8)
 
     /// A texture whose uploads are recorded and answered with an opaque red
     /// image of the uploaded size, which needs no GPU.
@@ -51,8 +55,7 @@ import Testing
         let image: [UInt8] = [10, 20, 30, 255, 1, 2, 3, 4]
         for x in Int32(0)..<4 {
             let drawn = unsafe texture.draw(
-                cursor(image, width: 2, height: 1, x: x), onto: surface, source: nil,
-                sourceWidth: 8, sourceHeight: 8)
+                cursor(image, width: 2, height: 1, x: x), onto: surface, showing: Self.output)
             #expect(drawn)
         }
         // Premultiplied BGRA reaches the upload as premultiplied RGBA.
@@ -61,8 +64,7 @@ import Testing
         // The same pixels in other storage are the same image.
         let copy = Array(image[...])
         let again = unsafe texture.draw(
-            cursor(copy, width: 2, height: 1), onto: surface, source: nil,
-            sourceWidth: 8, sourceHeight: 8)
+            cursor(copy, width: 2, height: 1), onto: surface, showing: Self.output)
         #expect(again)
         #expect(uploads.pixels.count == 1)
     }
@@ -79,8 +81,7 @@ import Testing
             cursor([255, 0, 0, 255, 0, 255, 0, 255], width: 1, height: 2),
         ]
         for draw in draws {
-            let drawn = unsafe texture.draw(
-                draw, onto: surface, source: nil, sourceWidth: 8, sourceHeight: 8)
+            let drawn = unsafe texture.draw(draw, onto: surface, showing: Self.output)
             #expect(drawn)
         }
         #expect(
@@ -98,8 +99,7 @@ import Testing
         let surface = unsafe nucleus.skia.makeRasterSurface(8, 8)
         let image = cursor([9, 9, 9, 255], width: 1, height: 1)
         for _ in 0..<2 {
-            let drawn = unsafe texture.draw(
-                image, onto: surface, source: nil, sourceWidth: 8, sourceHeight: 8)
+            let drawn = unsafe texture.draw(image, onto: surface, showing: Self.output)
             #expect(drawn)
             texture.discard()
         }
@@ -115,8 +115,7 @@ import Testing
             cursor([], width: 0, height: 0),
             cursor([1, 2, 3, 255], width: -1, height: 1),
         ] {
-            let drawn = unsafe texture.draw(
-                refused, onto: surface, source: nil, sourceWidth: 8, sourceHeight: 8)
+            let drawn = unsafe texture.draw(refused, onto: surface, showing: Self.output)
             #expect(!drawn)
         }
         #expect(uploads.pixels.isEmpty)
@@ -131,8 +130,7 @@ import Testing
             [UInt8](repeating: 255, count: 16), width: 2, height: 2, x: 3, y: 4)
 
         let whole = unsafe nucleus.skia.makeRasterSurface(8, 8)
-        let drawnWhole = unsafe texture.draw(
-            pointer, onto: whole, source: nil, sourceWidth: 8, sourceHeight: 8)
+        let drawnWhole = unsafe texture.draw(pointer, onto: whole, showing: Self.output)
         #expect(drawnWhole)
         var expected = [UInt8](repeating: 0, count: 64)
         for y in 4..<6 { for x in 3..<5 { expected[y * 8 + x] = 255 } }
@@ -142,8 +140,7 @@ import Testing
         // A 4 by 4 region from (2, 2), shown twice its size.
         let scaled = unsafe nucleus.skia.makeRasterSurface(8, 8)
         let drawnScaled = unsafe texture.draw(
-            pointer, onto: scaled, source: FrameCopyRegion(x: 2, y: 2, width: 4, height: 4),
-            sourceWidth: 8, sourceHeight: 8)
+            pointer, onto: scaled, showing: RegionRect(x: 2, y: 2, width: 4, height: 4))
         #expect(drawnScaled)
         expected = [UInt8](repeating: 0, count: 64)
         for y in 4..<8 { for x in 2..<6 { expected[y * 8 + x] = 255 } }

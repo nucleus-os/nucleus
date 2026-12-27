@@ -418,11 +418,14 @@ import Testing
                         driver.render(
                             frame, into: surface, resolver: resolver,
                             finalPassTarget: slot.map { history.target(for: slots[$0]) },
-                            copying: isCopied
-                                ? { composed, _ in
-                                    _ = unsafe FramePlanRenderer.present(
-                                        composed, source: nil, onto: copy)
-                                } : nil
+                            copies: isCopied
+                                ? [
+                                    FrameCopyTarget(
+                                        copy: FrameGraph.Copy(
+                                            id: 1, source: frame.composition.output,
+                                            width: copy.width(), height: copy.height()),
+                                        surface: copy, cursor: nil)
+                                ] : []
                         ) { recording, _ in
                             unsafe context.submitAsync(recording, serial)
                         }, "frame \(serial) failed")
