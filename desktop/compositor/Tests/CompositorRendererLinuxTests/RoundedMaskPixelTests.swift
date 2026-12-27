@@ -36,8 +36,9 @@ import Testing
     /// shape. For a client's image the two differ on the left corners, which
     /// the edge is far from. A fill comes out the same.
     ///
-    /// The native renderer has to end this. The known issue then stops
-    /// occurring, which fails the test until the exception is removed.
+    /// The native renderer draws all of these the same way, which
+    /// `FrameRendererTests` checks without an exception. This one goes with
+    /// Graphite's composition.
     @Test(arguments: Cut.allCases, Content.allCases)
     func gpuHeadless_aCornerIsTheSameHoweverItsDrawIsCut(_ cut: Cut, _ content: Content) throws {
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
@@ -133,7 +134,7 @@ import Testing
     /// A parent with a rounded mask, content that ends inside the mask's right
     /// corners, and above them a translucent layer at the upper left corner or
     /// an opaque one over all but the left corners.
-    private static func scene(_ cut: Cut, _ content: Content) -> Transaction {
+    static func scene(_ cut: Cut, _ content: Content) -> Transaction {
         let parent = FrameDriverTests.layer(1, x: 8, y: 8, w: 48, h: 48)
         var mask = LayerPropertyUpdate(nodeId: 1)
         let radius = Float(Self.radius)

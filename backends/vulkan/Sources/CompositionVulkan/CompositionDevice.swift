@@ -8,6 +8,8 @@ package enum CompositionError: Error, Equatable, Sendable {
     case missingCommands
     /// The device has no room for an allocation, and may later.
     case outOfMemory
+    /// The device has no images of that size, however much memory there is.
+    case unsupportedSize
     /// Every use of the device fails from here on.
     case deviceLost
     /// A call failed with this `VkResult`.
@@ -76,6 +78,20 @@ extension VulkanDeviceLifetime {
             throw .deviceLost
         default: throw .failed(command, Int32(truncatingIfNeeded: result.rawValue))
         }
+    }
+
+    /// The longest side of an image that can be sampled and drawn into.
+    func longestImageSide() throws(CompositionError) -> Int32 {
+        guard let getProperties = unsafe instance.dispatch.vkGetPhysicalDeviceProperties
+        else { throw .missingCommands }
+        var properties = VkPhysicalDeviceProperties()
+        unsafe getProperties(physicalDevice, &properties)
+        let limits = properties.limits
+        return Int32(
+            clamping: min(
+                limits.maxImageDimension2D, limits.maxFramebufferWidth,
+                limits.maxFramebufferHeight, limits.maxViewportDimensions.0,
+                limits.maxViewportDimensions.1))
     }
 
     /// The first memory type among `allowed` that has all of `flags`: a driver

@@ -59,9 +59,13 @@ package import VulkanC
     private let unused: CompositionImage
     private let noise: CompositionImage
 
+    /// The longest side an image can have.
+    let longestSide: Int32
+
     private var slots: [FrameSlot] = []
+    /// The serials of the last submission, and of the last known to have
+    /// completed; 0 before the first.
     private var submitted: UInt64 = 0
-    /// The last submission known to have completed.
     package private(set) var completed: UInt64 = 0
 
     private var uploads: [Upload] = []
@@ -76,7 +80,7 @@ package import VulkanC
 
     /// Pixels to copy into an image before the next frame draws.
     private struct Upload {
-        let image: CompositionImage
+        var image: CompositionImage
         let bytes: [UInt8]
     }
 
@@ -99,6 +103,7 @@ package import VulkanC
     {
         self.device = device
         commands = try CompositionCommands(device.dispatch)
+        longestSide = try device.longestImageSide()
         let sampler = try Sampler(device)
         let images = try ImageBindings(device, sampler: sampler, count: 1)
         let tables = try ImageBindings(device, sampler: sampler, count: 4)
@@ -135,45 +140,64 @@ package import VulkanC
     package var pipelineCache: [UInt8] { pipelines.cacheData() }
 
     /// A new image, which holds nothing until a frame draws into it.
+    /// `isScratch` says that nothing it holds outlasts the submission that draws
+    /// it, though a later one may draw into it again.
     package func makeImage(
-        width: Int32, height: Int32, format: VkFormat,
-        usage: VK.ImageUsageFlags = [.colorAttachmentBit, .sampledBit]
+        width: Int32, height: Int32, format: VkFormat, isScratch: Bool = false
     ) throws(CompositionError) -> CompositionImage {
-        let image = try CompositionImage(
-            device, width: width, height: height, format: format, usage: usage, bindings: images)
-        counted.allocations += 1
-        return image
+        try makeImage(
+            width: width, height: height, format: format,
+            usage: [.colorAttachmentBit, .sampledBit], ignoresAlpha: false, isScratch: isScratch)
     }
 
     /// A new image of `pixels`, whose rows follow each other. The next frame
     /// carries them to the device.
     package func makeImage(
-        width: Int32, height: Int32, format: VkFormat, pixels: [UInt8]
+        width: Int32, height: Int32, format: VkFormat, ignoresAlpha: Bool = false,
+        pixels: [UInt8]
     ) throws(CompositionError) -> CompositionImage {
         let image = try makeImage(
-            width: width, height: height, format: format, usage: [.sampledBit, .transferDstBit])
+            width: width, height: height, format: format, usage: [.sampledBit, .transferDstBit],
+            ignoresAlpha: ignoresAlpha, isScratch: false)
         uploads.append(Upload(image: image, bytes: pixels))
         return image
     }
 
-    /// Draw into or sample `image`, which `owner` keeps and `use` was the last
-    /// use of. `isSampled` says whether it may be sampled.
-    package func adopt(
-        _ image: VkBorrowed<VK.Image>, of owner: AnyObject, width: Int32, height: Int32,
-        format: VkFormat, use: ImageUse, isSampled: Bool
+    private func makeImage(
+        width: Int32, height: Int32, format: VkFormat, usage: VK.ImageUsageFlags,
+        ignoresAlpha: Bool, isScratch: Bool
     ) throws(CompositionError) -> CompositionImage {
-        try CompositionImage(
-            image, of: owner, bytes: 0, on: device, width: width, height: height, format: format,
-            use: use, bindings: isSampled ? images : nil)
+        guard width > 0, height > 0, width <= longestSide, height <= longestSide
+        else { throw .unsupportedSize }
+        let image = try CompositionImage(
+            device, width: width, height: height, format: format, usage: usage,
+            ignoresAlpha: ignoresAlpha, isScratch: isScratch, bindings: images)
+        counted.allocations += 1
+        return image
     }
 
-    /// What `pipeline` converts an output's composition with.
-    package func makeConversion(_ pipeline: OutputColorPipeline)
-        throws(CompositionError) -> OutputConversion
-    {
+    /// Draw into or sample `image`, which `owner` keeps and `use` was the last
+    /// use of. `isSampled` says whether it may be sampled, and `ignoresAlpha`
+    /// whether all of it counts as opaque, whatever its format's alpha holds;
+    /// nothing is drawn into it then.
+    package func adopt(
+        _ image: VkBorrowed<VK.Image>, of owner: AnyObject, width: Int32, height: Int32,
+        format: VkFormat, use: ImageUse, isSampled: Bool, ignoresAlpha: Bool = false
+    ) throws(CompositionError) -> CompositionImage {
+        try CompositionImage(
+            image, of: owner, on: device, width: width, height: height, format: format, use: use,
+            ignoresAlpha: ignoresAlpha, bindings: isSampled ? images : nil)
+    }
+
+    /// What `parameters`, whose tables are `tables`, convert an output's
+    /// composition with.
+    package func makeConversion(
+        _ parameters: FinalPassParameters, _ tables: FinalPassParameters.Tables
+    ) throws(CompositionError) -> OutputConversion {
         var made: [Upload] = []
-        let conversion = try OutputConversion(pipeline, noise: noise, bindings: tables) {
-            table throws(CompositionError) in
+        let conversion = try OutputConversion(
+            parameters, tables, noise: noise, bindings: self.tables
+        ) { table throws(CompositionError) in
             guard table.size > 0 else { return unused }
             let upload = try Self.upload(table, device, images)
             made.append(upload)
@@ -207,10 +231,11 @@ package import VulkanC
         for slot in slots where slot.value <= value { slot.retained.removeAll() }
     }
 
-    /// Wait until submission `value` completes.
-    package func wait(for value: UInt64) throws(CompositionError) {
+    /// Wait until the submission of `serial` completes.
+    package func wait(for serial: UInt64) throws(CompositionError) {
+        precondition(serial <= submitted, "nothing was submitted as \(serial)")
         let result = unsafe withUnsafePointer(to: Optional(timeline.handle.raw)) { semaphore in
-            withUnsafePointer(to: value) { value in
+            withUnsafePointer(to: serial) { value in
                 var info = unsafe VkSemaphoreWaitInfo()
                 unsafe info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO
                 unsafe info.semaphoreCount = 1
@@ -225,8 +250,8 @@ package import VulkanC
 
     // MARK: - Drawing
 
-    /// Draw `draws` and submit them. Returns the submission's number, which
-    /// `completed` reaches when the GPU is done with it.
+    /// Draw `draws` and submit them as `serial`, which is higher than any
+    /// before it. `completed` reaches it when the GPU is done.
     ///
     /// `image` gives the image a batch samples, or a run draws into as
     /// `.image`. `conversion` is what a converting pass reads. `handoffs` say
@@ -235,16 +260,19 @@ package import VulkanC
     ///
     /// When this throws, the device was given nothing, and every image is as it
     /// was.
-    @discardableResult
     package func submit(
-        _ draws: FrameDraws, conversion: OutputConversion? = nil,
+        _ draws: FrameDraws, as serial: UInt64, conversion: OutputConversion? = nil,
         waits: [SemaphorePoint] = [], signals: [SemaphorePoint] = [],
         handoffs: [(image: CompositionImage, use: ImageUse)] = [],
         retaining retained: [AnyObject] = [],
         image: (FrameDraws.Source) -> CompositionImage?
-    ) throws(CompositionError) -> UInt64 {
+    ) throws(CompositionError) {
+        precondition(serial > submitted, "submissions follow their serials")
         guard !device.isLost else { throw .deviceLost }
         defer { forget() }
+        // Nobody can draw with an image that only its upload still keeps.
+        for index in uploads.indices.reversed()
+        where isKnownUniquelyReferenced(&uploads[index].image) { uploads.remove(at: index) }
         try resolve(draws, conversion, image)
         let slot = try idleSlot()
         let placement = try place(draws, in: slot)
@@ -254,14 +282,14 @@ package import VulkanC
                 record(recording, draws, conversion, handoffs, slot, placement)
             }
             try device.check(recorded, .vkEndCommandBuffer)
-            try submit(slot, waits, signals)
+            try submit(slot, as: serial, waits, signals)
         } catch {
             for (image, use) in journal.reversed() { image.use = use }
             counted = before
             throw error
         }
-        submitted += 1
-        slot.value = submitted
+        submitted = serial
+        slot.value = serial
         slot.retained += targets
         slot.retained += batches.lazy.compactMap(\.image)
         slot.retained += uploads.lazy.map(\.image)
@@ -270,7 +298,6 @@ package import VulkanC
         if let conversion { slot.retained.append(conversion) }
         uploads.removeAll()
         counted.submissions += 1
-        return submitted
     }
 
     private func forget() {
@@ -286,6 +313,7 @@ package import VulkanC
     ) throws(CompositionError) {
         for run in draws.runs {
             guard let target = image(.image(run.image)) else { throw .missingImage }
+            precondition(!target.ignoresAlpha, "an image that only samples is drawn into")
             let area = run.area
             precondition(
                 area.x >= 0 && area.y >= 0 && area.x + area.width <= target.width
@@ -349,7 +377,8 @@ package import VulkanC
     }
 
     private func submit(
-        _ slot: FrameSlot, _ waits: [SemaphorePoint], _ signals: [SemaphorePoint]
+        _ slot: FrameSlot, as serial: UInt64, _ waits: [SemaphorePoint],
+        _ signals: [SemaphorePoint]
     ) throws(CompositionError) {
         func info(_ point: SemaphorePoint) -> VkSemaphoreSubmitInfo {
             unsafe VkSemaphoreSubmitInfo(
@@ -357,7 +386,7 @@ package import VulkanC
                 deviceIndex: 0)
         }
         let done = SemaphorePoint(
-            timeline.handle, value: submitted + 1, stages: .allCommandsBit)
+            timeline.handle, value: serial, stages: .allCommandsBit)
         let waits = unsafe waits.map(info)
         let signals = unsafe (signals + [done]).map(info)
         let buffers = unsafe [
@@ -406,9 +435,12 @@ package import VulkanC
             if converts, let conversion {
                 for table in conversion.tables { move(table, to: .sampled) }
             }
+            // What is beside the area stays, unless it is an earlier
+            // submission's scratch.
             let isWhole =
                 run.area.width == target.width && run.area.height == target.height
-            move(target, to: .drawn, discarding: isWhole && run.load != .keep)
+            let isStale = target.isScratch && !journal.contains { $0.image === target }
+            move(target, to: .drawn, discarding: run.load != .keep && (isWhole || isStale))
             flushBarriers(recording)
             begin(recording, run, target)
             var constants = converts ? conversion?.constants ?? .init() : .init()

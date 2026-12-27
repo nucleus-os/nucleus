@@ -176,19 +176,23 @@ package struct FrameDraws: Sendable {
                 written.formUnion(pass.write.region)
                 end += 1
             }
-            // From here on in the image's own pixels. The scene is drawn into
-            // images that begin where the output does.
-            guard let bounds = graph.storage[image]?.bounds else {
+            guard let storage = graph.storage[image] else {
                 preconditionFailure("no image \(image) to draw into")
             }
-            written = written.translated(x: -bounds.x, y: -bounds.y)
+            if isReplaced, let box = written.bounds, written.rectangles != [box] {
+                let holes = Region(box).subtracting(written)
+                isReplaced = holes.intersection(storage.held).isEmpty
+            }
+            // From here on in the image's own pixels. The scene is drawn into
+            // images that begin where the output does.
+            written = written.translated(x: -storage.bounds.x, y: -storage.bounds.y)
             guard let area = written.bounds else {
                 start = end
                 continue
             }
             needsBreak = true
             let first = batches.count
-            var load: Load = isReplaced && written.rectangles == [area] ? .discard : .keep
+            var load: Load = isReplaced ? .discard : .keep
             for pass in graph.passes[start..<end] {
                 switch pass.work {
                 case .scene(let part):

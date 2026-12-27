@@ -1,3 +1,5 @@
+import NucleusGraphics
+
 /// What a shader takes `FinalPassParameters` as, the same for every device: a
 /// number for the encoding, and images for the tables.
 extension FinalPassParameters {
@@ -34,6 +36,26 @@ extension FinalPassParameters {
         package static let noise = Table(
             width: BlueNoise.size, height: BlueNoise.size, size: BlueNoise.size,
             rgba: BlueNoise.thresholds.flatMap { [$0, $0, $0, 1] })
+
+        /// What its image takes.
+        package var bytes: UInt64 { UInt64(halves.count) * 2 }
+    }
+
+    /// The tables one set of parameters looks values up in. `Table.unused`
+    /// stands in for one it does not have.
+    package struct Tables: Sendable {
+        /// The tone curves in a row.
+        package let curve: Table
+        /// The cube, with red along each row, a row for each green, and blue
+        /// in successive blocks.
+        package let cube: Table
+        /// The gamma ramp in a row.
+        package let ramp: Table
+
+        /// What the images of those it has take.
+        package var bytes: UInt64 {
+            [curve, cube, ramp].reduce(0) { $1.size > 0 ? $0 + $1.bytes : $0 }
+        }
     }
 
     /// The encoding's number, and the one value it takes: the power of a gamma
@@ -49,16 +71,19 @@ extension FinalPassParameters {
         }
     }
 
-    /// The tone curves in a row; nil for another encoding.
-    package var curveTable: Table? {
-        guard case .toneCurves(let curves) = encoding else { return nil }
-        return Table(row: curves)
+    /// Lays the tables out anew, so keep what it returns.
+    package func makeTables() -> Tables {
+        var curve = Table.unused
+        var cube = Table.unused
+        switch encoding {
+        case .toneCurves(let curves): curve = Table(row: curves)
+        case .cube(let lut): cube = Self.table(of: lut)
+        case .sRGB, .gamma, .perceptualQuantizer, .hybridLogGamma: break
+        }
+        return Tables(curve: curve, cube: cube, ramp: ramp.map(Table.init(row:)) ?? .unused)
     }
 
-    /// The cube, with red along each row, a row for each green, and blue in
-    /// successive blocks; nil for another encoding.
-    package var cubeTable: Table? {
-        guard case .cube(let lut) = encoding else { return nil }
+    private static func table(of lut: OutputColorLUT) -> Table {
         let size = lut.size
         var rgba = [Float](repeating: 1, count: size * size * size * 4)
         for b in 0..<size {
@@ -74,7 +99,4 @@ extension FinalPassParameters {
         }
         return Table(width: size * size, height: size, size: size, rgba: rgba)
     }
-
-    /// The gamma ramp in a row; nil without one.
-    package var rampTable: Table? { ramp.map(Table.init(row:)) }
 }

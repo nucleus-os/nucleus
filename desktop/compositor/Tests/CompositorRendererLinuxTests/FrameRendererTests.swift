@@ -1,0 +1,468 @@
+import NucleusGraphics
+internal import NucleusRendering
+import RenderModel
+import RendererVulkan
+import Testing
+import Vulkan
+import VulkanC
+
+@testable import CompositionVulkan
+@testable import FrameExecution
+@testable import FramePlanning
+
+/// Frames the native renderer draws hold what drawing every operation of the
+/// scene alone gives, to the byte: however they are repaired, wherever their
+/// scene is drawn, and whatever was refused or gave way before.
+@MainActor
+@Suite struct FrameRendererTests {
+    /// Run `body` with a device whose validation finds nothing wrong.
+    private func withFrames(
+        _ scene: Transaction, side: UInt32, scale: Double = 1,
+        limits: ImageStorage.Limits = .init(deviceBytes: 0, stackSaving: 1),
+        _ body: @MainActor (NativeFrames) throws -> Void
+    ) throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "Native frames", labelPasses: true
+        ) { gpu, context, recorder in
+            let report = try requireValue(gpu.instance.validation, "no Vulkan validation")
+            let frames = try unsafe NativeFrames(
+                gpu, context, recorder, showing: scene, side: side, scale: scale, limits: limits)
+            try body(frames)
+            #expect(report.errorCount == 0)
+        }
+    }
+
+    private static func arrow(_ x: Int32, _ y: Int32, side: Int32 = 12) -> OutputCursor {
+        OutputCursor(
+            pixels: [[UInt8]](repeating: [16, 96, 32, 128], count: Int(side * side))
+                .flatMap { $0 },
+            width: side, height: side, x: x, y: y, generation: 1)
+    }
+
+    // MARK: - What a frame shows
+
+    @Test(arguments: 1...12 as ClosedRange<UInt64>)
+    func gpuHeadless_aRepairedFrameShowsWhatARedrawDoes(seed: UInt64) throws {
+        try compareWithRedraws(seed: seed, steps: 40, isDirect: false)
+    }
+
+    /// The display's images take the scene themselves until a copy or a
+    /// conversion needs a composition, which then stays a while.
+    @Test(arguments: 1...6 as ClosedRange<UInt64>)
+    func gpuHeadless_aFrameDrawnIntoTheDisplaysImageShowsWhatARedrawDoes(seed: UInt64) throws {
+        try compareWithRedraws(seed: seed, steps: 170, isDirect: true)
+    }
+
+    private func compareWithRedraws(seed: UInt64, steps: Int, isDirect: Bool) throws {
+        let copied = 12
+        let converted = 82..<88
+        try withFrames(
+            RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
+        ) { frames in
+            try frames.edit(RepairPixelTests.showBackdrops(false))
+            frames.isDirect = isDirect
+            let half = frames.output.width / 2
+            // The images one display cycles through, and those of two copies:
+            // one that takes only what changed, and a scaled one with a
+            // pointer of its own.
+            let images = [
+                try frames.makeImage(), try frames.makeImage(), try frames.makeImage(),
+            ]
+            let whole = try frames.makeImage()
+            let scaled = try frames.makeImage(width: half, height: half)
+            let history = FinalPassHistory()
+            frames.pipeline = !isDirect && seed % 2 == 0 ? FinalPassTests.sRGB8 : nil
+            var random = RepairPixelTests.Random(state: seed)
+            // When the system runs short of memory, apart from the edits.
+            var pressure = RepairPixelTests.Random(state: seed + 100)
+            var client = RepairPixelTests.ClientImage()
+            try frames.commit(client.rgba)
+            var sizes: [UInt64: Bounds] = [:]
+            var holdsCopy = false
+            var direct = 0
+            var reused = 0
+            var disjoint = 0
+            var blended = 0
+            for step in 0..<steps {
+                if isDirect {
+                    frames.pipeline = converted.contains(step) ? FinalPassTests.sRGB8 : nil
+                }
+                if step > 0 {
+                    let edit =
+                        step % 3 == 0
+                        ? RepairPixelTests.editCells(
+                            &client, sizes: sizes, step: step, &random)
+                        : RepairPixelTests.edit(
+                            step, &random, backdrops: false, scalesMasks: true)
+                    if step % 3 == 0 { try frames.commit(client.rgba) }
+                    for update in edit.propertyUpdates {
+                        if let bounds = update.bounds { sizes[update.nodeId] = bounds }
+                    }
+                    try frames.edit(edit)
+                }
+                let cursor =
+                    random.next(4) == 0
+                    ? nil : Self.arrow(Int32(random.next(170)) - 10, Int32(random.next(170)) - 10)
+                let isCopied = !isDirect || step == copied
+                let frame = try frames.prepare(cursor: cursor, isCopied: isCopied)
+                let copies = [
+                    FrameRenderer.CopyTarget(
+                        .init(
+                            id: 1, source: frames.output, width: frames.output.width,
+                            height: frames.output.height,
+                            repair: holdsCopy && !frame.damage.full ? frame.damage.repair : nil),
+                        into: whole),
+                    FrameRenderer.CopyTarget(
+                        .init(
+                            id: 2, source: frames.output, width: half, height: half,
+                            pointer: cursor.map {
+                                RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                            }), into: scaled, cursor: cursor),
+                ]
+                let slot = Int(random.next(3))
+                let rendered = try frames.render(
+                    frame, into: images[slot], history: history, copies: isCopied ? copies : [])
+                #expect(rendered.failedCopies.isEmpty)
+                holdsCopy = isCopied
+                if frame.isDirect { direct += 1 }
+                if rendered.written != nil { reused += 1 }
+                if frame.damage.repair.rectangleCount > 1 { disjoint += 1 }
+                if rendered.graph.storage[.pointerBlend] != nil { blended += 1 }
+
+                let name = "seed \(seed) step \(step), \(frame.isDirect ? "direct" : "kept")"
+                let shown = try frames.converted(frames.redraw(with: cursor))
+                guard try frames.compare(images[slot], shown, name) else { return }
+                if isCopied {
+                    let redrawn = try frames.redraw()
+                    guard try frames.compare(whole, redrawn, "\(name), copied") else { return }
+                    let expected = try frames.makeImage(width: half, height: half)
+                    try frames.scale(redrawn, copies[1].copy, into: expected, cursor)
+                    guard try frames.compare(scaled, expected, "\(name), scaled") else { return }
+                }
+                let isAccepted = random.next(10) != 0
+                frames.answer(isAccepted: isAccepted)
+                if !isAccepted { holdsCopy = false }
+                if pressure.next(8) == 0 {
+                    // Every submission has finished, so all that can be made
+                    // again goes. The next repair must not show that.
+                    try frames.finish()
+                    frames.renderer.relieveMemory()
+                }
+            }
+            #expect(reused > 10, "only \(reused) frames repaired an image shown before")
+            #expect(disjoint > 5, "only \(disjoint) frames repaired separate areas")
+            #expect(isDirect ? direct > 20 : direct == 0, "\(direct) frames were drawn directly")
+            if frames.pipeline != nil || isDirect { #expect(blended > 0) }
+        }
+    }
+
+    /// A stack that lies still beneath a moving window is drawn once, and
+    /// again only when its client changes, its output shows something else or
+    /// its image gave way.
+    @Test(arguments: [false, true])
+    func gpuHeadless_aRetainedStackShowsWhatARedrawDoes(converts: Bool) throws {
+        var scene = Transaction(contextId: compositorContextId)
+        var base = FrameDriverTests.layer(1, x: 0, y: 0, w: 64, h: 64)
+        base.initialContent = .external(ClientSurfaceID(raw: RepairPixelTests.client))
+        var middle = FrameDriverTests.layer(2, x: 0, y: 0, w: 64, h: 64)
+        middle.visualStyle = VisualStyle(backgroundColor: Color(0.2, 0.4, 0.6, 0.4))
+        var window = FrameDriverTests.layer(3, x: 4, y: 8, w: 24, h: 28)
+        window.visualStyle = VisualStyle(backgroundColor: Color(0.8, 0.2, 0.4, 0.6))
+        scene.created = [base, middle, window]
+        scene.inserted = (1...3).map { LayerInserted(nodeId: $0, parentId: 0, index: .max) }
+        try withFrames(scene, side: 64) { frames in
+            var client = RepairPixelTests.ClientImage()
+            try frames.commit(client.rgba)
+            frames.pipeline = converts ? FinalPassTests.sRGB8 : nil
+            let image = try frames.makeImage()
+            let history = FinalPassHistory()
+            for step in 0...10 {
+                if step > 0 {
+                    let x: Float = step.isMultiple(of: 2) ? 12 : 8
+                    try frames.edit(Self.moving(3, to: Point2D(x: x, y: 8)))
+                }
+                if step == 4 {
+                    client.shades[4 * 16 + 4] = 200
+                    try frames.commit(client.rgba)
+                }
+                if step == 9 {
+                    try frames.finish()
+                    frames.renderer.relieveMemory()
+                }
+                let rendered = try frames.render(
+                    frames.prepare(), into: image, history: history)
+                frames.answer(isAccepted: step != 6)
+                let shown = try frames.converted(frames.redraw())
+                guard try frames.compare(image, shown, "step \(step)") else { return }
+                // The first frame has no stack to keep, and neither has the
+                // one after a refusal.
+                guard step != 0, step != 7 else {
+                    #expect(rendered.scene.group == nil)
+                    continue
+                }
+                let group = try requireValue(rendered.scene.group, "no stack in step \(step)")
+                switch step {
+                case 1, 4, 8, 9: #expect(group.write == group.read, "step \(step)")
+                case 2: #expect(!group.write.isEmpty && group.write != group.read)
+                default: #expect(group.write.isEmpty, "step \(step)")
+                }
+            }
+        }
+    }
+
+    /// How much of a pixel a rounded mask covers depends on where the pixel
+    /// lies and on the mask alone, whatever is cut from what it masks.
+    @Test(arguments: RoundedMaskPixelTests.Cut.allCases, RoundedMaskPixelTests.Content.allCases)
+    func gpuHeadless_aCornerIsTheSameHoweverItsDrawIsCut(
+        _ cut: RoundedMaskPixelTests.Cut, _ content: RoundedMaskPixelTests.Content
+    ) throws {
+        try withFrames(RoundedMaskPixelTests.scene(cut, content), side: 64) { frames in
+            frames.isDirect = true
+            try frames.commit(
+                [[UInt8]](repeating: [200, 120, 40, 255], count: 16 * 16).flatMap { $0 })
+            let image = try frames.makeImage()
+            let history = FinalPassHistory()
+            _ = try frames.render(frames.prepare(), into: image, history: history)
+            frames.answer()
+            #expect(try frames.compare(image, frames.redraw(), "whole"))
+            if cut == .repair {
+                try frames.edit(Self.moving(3, to: Point2D(x: 10, y: 8)))
+                let rendered = try frames.render(frames.prepare(), into: image, history: history)
+                #expect(rendered.written != nil)
+                #expect(try frames.compare(image, frames.redraw(), "repaired"))
+            }
+        }
+    }
+
+    private static func moving(_ layer: UInt64, to position: Point2D) -> Transaction {
+        var update = LayerPropertyUpdate(nodeId: layer)
+        update.position = position
+        var change = Transaction(contextId: compositorContextId)
+        change.propertyUpdates = [update]
+        return change
+    }
+
+    // MARK: - Between frames
+
+    /// A copy taken once a frame is shown is of that frame, and so is one of a
+    /// client's buffer. A layer drawn by itself has nothing beneath it.
+    @Test func gpuHeadless_copiesShowWhatTheyAreTakenOf() throws {
+        try withFrames(
+            RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
+        ) { frames in
+            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            func copy(_ bounds: RegionRect) -> FrameGraph.Copy {
+                .init(id: 1, source: bounds, width: bounds.width, height: bounds.height)
+            }
+            let renderer = frames.renderer
+            let copied = try frames.makeImage()
+            #expect(throws: FrameRenderer.Failure.unavailable) {
+                try renderer.copy(
+                    [.init(copy(frames.output), into: copied)], of: .output(1),
+                    as: frames.nextSerial(), inputs: frames.inputs)
+            }
+            _ = try frames.render(frames.prepare(), into: frames.makeImage())
+            frames.answer()
+            #expect(
+                try renderer.copy(
+                    [.init(copy(frames.output), into: copied)], of: .output(1),
+                    as: frames.nextSerial(), inputs: frames.inputs) == [])
+            #expect(try frames.compare(copied, frames.redraw(), "shown"))
+
+            let alone = try frames.makeImage()
+            #expect(
+                try renderer.renderOffscreen(
+                    frames.draft(isWhole: true), as: frames.nextSerial(),
+                    copies: [.init(copy(frames.output), into: alone)], inputs: frames.inputs) == []
+            )
+            #expect(try frames.compare(alone, frames.redraw(over: (0, 0, 0, 0)), "alone"))
+
+            guard case .texture(let client) = NativeFrames.client else { return }
+            let buffer = try requireValue(frames.inputs.images[NativeFrames.client], "no client")
+            let taken = try frames.makeImage(width: 16, height: 16)
+            let bounds = RegionRect(x: 0, y: 0, width: 16, height: 16)
+            #expect(
+                try renderer.copy(
+                    [.init(copy(bounds), into: taken)], of: .client(client),
+                    as: frames.nextSerial(), inputs: frames.inputs) == [])
+            #expect(try frames.compare(taken, buffer, "a client's"))
+        }
+    }
+
+    // MARK: - What it takes
+
+    /// From the second time on, a frame makes, uploads and binds nothing new,
+    /// though its pointer blends into an image of its own.
+    @Test func gpuHeadless_aRepeatedFrameMakesNothing() throws {
+        try withFrames(
+            RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
+        ) { frames in
+            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            frames.pipeline = FinalPassTests.sRGB8
+            let image = try frames.makeImage()
+            let history = FinalPassHistory()
+            @MainActor
+            func frame(_ x: Int32) throws -> Composer.Work {
+                let copy = FrameGraph.Copy(id: 1, source: frames.output, width: 80, height: 80)
+                _ = try frames.render(
+                    frames.prepare(cursor: Self.arrow(x, 40), isCopied: true), into: image,
+                    history: history, copies: [.init(copy, into: copied)])
+                frames.answer()
+                try frames.finish()
+                return frames.composer.work
+            }
+            let copied = try frames.makeImage(width: 80, height: 80)
+            _ = try frame(20)
+            let before = try frame(24)
+            let after = try frame(28)
+            #expect(after.allocations == before.allocations)
+            #expect(after.uploads == before.uploads)
+            #expect(after.pipelines == before.pipelines)
+            #expect(after.descriptorWrites == before.descriptorWrites)
+            // The pointer's image, the display's and the copy's.
+            #expect(after.passes - before.passes == 3)
+
+            // What no frame used for a while is let go of, and made again.
+            for _ in 0..<CompositionRetention.heldFrames {
+                _ = try frames.render(frames.prepare(), into: image, history: history)
+                frames.answer()
+                try frames.finish()
+            }
+            #expect(frames.renderer.stores.storage.bytes(of: .pointer) == 0)
+            #expect(frames.renderer.stores.storage.bytes(of: .scratch) == 0)
+            _ = try frame(32)
+            #expect(frames.composer.work.allocations == after.allocations + 2)
+            #expect(
+                try frames.compare(
+                    image, frames.converted(frames.redraw(with: Self.arrow(32, 40))), "again"))
+        }
+    }
+
+    /// Where an image finds no room, nothing of the frame is submitted. A copy
+    /// that lacks its pointer is left out, and costs the frame nothing.
+    @Test func gpuHeadless_whatFindsNoRoomIsLeftWhole() throws {
+        let side = RepairPixelTests.side
+        let composition = UInt64(side) * UInt64(side) * 8
+        // Room for a composition of extended range, its conversion and a
+        // pointer, but not for what the pointer blends into.
+        let limit = composition + 4096
+        try withFrames(
+            RepairPixelTests.scene(), side: side, scale: 1.25,
+            limits: .init(budget: limit, ceiling: limit)
+        ) { frames in
+            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            frames.pipeline = FinalPassTests.sRGB8
+            let image = try frames.makeImage()
+            let history = FinalPassHistory()
+            _ = try frames.render(frames.prepare(), into: image, history: history)
+            frames.answer()
+            let work = frames.composer.work
+            #expect(throws: FrameRenderer.Failure.unavailable) {
+                try frames.render(
+                    frames.prepare(cursor: Self.arrow(40, 40)), into: image, history: history)
+            }
+            #expect(frames.composer.work.submissions == work.submissions)
+            #expect(frames.renderer.stores.storage.shortages == 1)
+
+            // The next frame trusts nothing the refused one touched, and a
+            // pointer larger than the room left takes only its copy along.
+            let copied = [try frames.makeImage(), try frames.makeImage()]
+            let copies = [1, 2].map { (id: UInt64) in
+                let cursor = id == 2 ? Self.arrow(40, 40, side: 40) : nil
+                return FrameRenderer.CopyTarget(
+                    .init(
+                        id: id, source: frames.output, width: Int32(side), height: Int32(side),
+                        pointer: cursor.map {
+                            RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                        }), into: copied[Int(id) - 1], cursor: cursor)
+            }
+            let frame = try frames.prepare(isCopied: true)
+            #expect(frame.damage.full)
+            let rendered = try frames.render(
+                frame, into: image, history: history, copies: copies)
+            #expect(rendered.failedCopies == [2])
+            let redrawn = try frames.redraw()
+            #expect(try frames.compare(image, frames.converted(redrawn), "shown"))
+            #expect(try frames.compare(copied[0], redrawn, "copied"))
+        }
+    }
+
+    /// Nothing samples a client before its producer is done, and no image is
+    /// kept of it until then.
+    @Test func gpuHeadless_aFrameWaitsForTheClientsItShows() throws {
+        try withFrames(
+            RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
+        ) { frames in
+            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            let image = try frames.makeImage()
+            // What was uploaded for it is not what the frame waits for.
+            _ = try frames.render(frames.prepare(), into: image)
+            frames.answer()
+            try frames.finish()
+
+            final class Producer {
+                let timeline: VkOwned<VK.Semaphore>
+                init(_ gpu: VulkanDeviceLifetime) throws { timeline = try gpu.createTimeline() }
+            }
+            let id = UInt64(RepairPixelTests.client)
+            let producer = try Producer(frames.gpu)
+            frames.inputs.acquires[id] = ClientAcquire(
+                .init(producer.timeline.handle, value: 1, stages: .fragmentShaderBit),
+                of: producer)
+            let rendered = try frames.render(frames.prepare(isWhole: true), into: image)
+            #expect(rendered.clients.sampled == [id])
+            #expect(rendered.clients.acquired == [id])
+            #expect(rendered.scene.group == nil)
+            try frames.composer.retire()
+            #expect(frames.composer.completed == frames.serial - 1)
+            var info = unsafe VkSemaphoreSignalInfo()
+            unsafe info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO
+            unsafe info.semaphore = producer.timeline.handle.raw
+            unsafe info.value = 1
+            #expect(unsafe vkSignalSemaphore(frames.gpu.handle, &info) == VK_SUCCESS)
+            try frames.finish()
+            #expect(frames.composer.completed == frames.serial)
+            frames.inputs.acquires = [:]
+            #expect(try frames.compare(image, frames.redraw(), "acquired"))
+        }
+    }
+
+    /// Work the native renderer does not draw yet is refused by name, before
+    /// anything of it is submitted.
+    @Test func gpuHeadless_aBackdropIsRefused() throws {
+        try withFrames(
+            RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
+        ) { frames in
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            let image = try frames.makeImage()
+            #expect(throws: FrameRenderer.Failure.refused(.backdrop)) {
+                try frames.render(frames.prepare(), into: image)
+            }
+            #expect(image.use == .untouched)
+            #expect(frames.composer.work.submissions == 0)
+        }
+    }
+
+    /// Once the device is lost, a frame says so, and nothing waits for it.
+    @Test func gpuHeadless_aLostDeviceEndsEveryFrame() throws {
+        try withFrames(
+            RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
+        ) { frames in
+            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            let image = try frames.makeImage()
+            _ = try frames.render(frames.prepare(), into: image)
+            frames.answer()
+            try frames.finish()
+            frames.gpu.markLost()
+            #expect(throws: FrameRenderer.Failure.device(.deviceLost)) {
+                try frames.render(frames.prepare(isWhole: true), into: image)
+            }
+            #expect(frames.renderer.stores.compositions.history(of: 1).isIntact == false)
+        }
+    }
+}

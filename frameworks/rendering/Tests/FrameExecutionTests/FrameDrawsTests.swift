@@ -200,6 +200,22 @@ import Testing
         #expect(split.draws.quads.prefix(2).allSatisfy { $0.color == ground })
     }
 
+    /// An image made for one recording holds nothing before it, so what a cut
+    /// leaves out of it is not worth loading.
+    @Test func whatNothingHoldsIsNeverLoaded() throws {
+        let corners = Region(rectangles: [
+            RegionRect(x: 40, y: 40, width: 6, height: 6),
+            RegionRect(x: 60, y: 60, width: 6, height: 6),
+        ])
+        let (draws, _) = try Self.draws(
+            Self.plan(Self.window(1, 0, 0)), repair: corners,
+            route: .composed(repair: corners, converts: true, copies: []),
+            pointer: RegionRect(x: 44, y: 44, width: 18, height: 18))
+        #expect(draws.runs.map(\.image) == [.composition, .pointerBlend, .target])
+        #expect(draws.runs.map(\.load) == [.keep, .discard, .keep])
+        #expect(draws.runs[1].area == RegionRect(x: 0, y: 0, width: 18, height: 18))
+    }
+
     @Test func aColorOverEverythingIsClearedToAndNotDrawn() throws {
         var plan = FramePlan()
         plan.appendFillQuad(FillQuad(dst: PlanRect(Self.output), color: (0, 1, 0, 1)))

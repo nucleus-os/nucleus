@@ -515,6 +515,38 @@ The [Slang program](../../backends/vulkan/Shaders/composition.slang)
 belongs to the composer. Regenerate its embedded SPIR-V with
 `collider generate composition-shaders`.
 
+##### Native frames
+
+The [frame tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameRendererTests.swift)
+take the [frame renderer](../../backends/vulkan/Sources/CompositionVulkan/FrameRenderer.swift)
+through whole sequences. Their control lowers the scene again and draws
+each operation whole, alone and in order. It uses the same composer and
+lowering, so it judges what the planner, repair and stores decide. The
+encoder comparison above judges how an operation is drawn. Require zero
+validation errors, one submission for each frame, and that:
+
+- Random edits, fractional scales, scaled masks, pointers, refused frames
+  and images that give way leave every display image and both copies equal
+  to the control, byte for byte. Cover display images that take the scene
+  directly and those that need conversion.
+- A retained stack is drawn once, then again only where its content
+  changed or its image is no longer valid.
+- A rounded corner is the same however its draw is cut, for fills and
+  client images.
+- A repeated frame with a moved pointer and a copy allocates, uploads and
+  binds nothing new. Images unused for the retention period go.
+- A frame that finds no room submits nothing, and the next one is whole. A
+  copy without room for its pointer fails alone.
+- A frame waits for its clients' acquires and keeps no stack meanwhile.
+- A backdrop is refused by name until Phase 5, and a lost device fails the
+  frame.
+
+The scenes leave out backdrops. Paintings and shadows are ready images.
+
+```sh
+collider test gpu-headless.linux-x86_64 --filter FrameRendererTests
+```
+
 Use the RenderDoc environment above. For Nsight use the
 [capture setup](#nsight-graphics-captures) and one case per invocation.
 

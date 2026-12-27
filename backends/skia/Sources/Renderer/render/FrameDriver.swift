@@ -21,10 +21,7 @@ import Glibc
 /// encodes another.
 @safe struct EncodedFrame {
     let recording: nucleus.skia.Recording
-    /// The client surfaces whose acquire the submission must wait on.
-    let acquiredSurfaceIDs: [UInt64]
-    let referencedSurfaceIDs: [UInt64]
-    let contributions: [FrameContribution]
+    let clients: FrameClients
     let opsDrawn: Int
     let backdropDraws: Int
     var timings: RenderFrameTimings
@@ -544,33 +541,12 @@ import Glibc
             target: RegionRect(
                 x: 0, y: 0, width: unsafe scanout.width(), height: unsafe scanout.height()),
             copies: copies.map(\.copy))
-        let contributions = plan.clientDraws.compactMap { draw -> FrameContribution? in
-            let view = draw.view
-            let reference = PlanTextureReference(
-                role: .content, handle: PlanTextureHandle(raw: view.clientSurfaceID))
-            if composition.clientOperations.contains(draw.operation),
-                unsafe resources.textures[reference] != nil
-            {
-                return view
-            }
-            if scene.group?.materialize.clientOperations.contains(draw.operation) == true,
-                unsafe inputs.textures[reference] != nil
-            {
-                return view
-            }
-            // The composition still shows what an earlier frame drew of it.
-            guard unsafe resolver.texture(for: reference) != nil else { return nil }
-            var result = view
-            result.path = .retained
-            return result
-        }
-        // Only the ordered resource set needs deduplication. Each
-        // appearance survives independently for visibility and timing.
-        let sampled = Set(contributions.filter { $0.path == .sampled }.map(\.clientSurfaceID))
-        let referencedSurfaceIDs = graph.clientSurfaceIDs.filter(sampled.contains)
-        let acquiredSurfaceIDs = referencedSurfaceIDs.filter {
-            resolver.hasPendingAcquire(forClientSurfaceID: $0)
-        }
+        let clients = drawing.clients(
+            of: frame, in: graph,
+            hasImage: {
+                unsafe resources.textures[$0] != nil || inputs.textures[$0] != nil
+                    || resolver.texture(for: $0) != nil
+            }, hasPendingAcquire: { resolver.hasPendingAcquire(forClientSurfaceID: $0) })
 
         var work = unsafe GraphWork(
             frame: frame, drawing: drawing, target: scanout, resources: resources,
@@ -605,9 +581,8 @@ import Glibc
         timings.frameSnapNs = elapsedNanoseconds(phaseStart, finished)
         timings.totalNs = elapsedNanoseconds(started, finished)
         return unsafe EncodedFrame(
-            recording: recording, acquiredSurfaceIDs: acquiredSurfaceIDs,
-            referencedSurfaceIDs: referencedSurfaceIDs, contributions: contributions,
-            opsDrawn: work.drawn, backdropDraws: work.backdropDraws, timings: timings,
+            recording: recording, clients: clients, opsDrawn: work.drawn,
+            backdropDraws: work.backdropDraws, timings: timings,
             changed: damage.full ? nil : damage.presented, drawing: drawing, graph: graph,
             failedCopies: work.copies.failed, attachments: attachments)
     }
@@ -767,7 +742,7 @@ import Glibc
         let started = clock.now
         // Submission is pure C++ beneath the backend: no Swift callback fires
         // from Graphite.
-        let result = unsafe submit(encoded.recording, encoded.acquiredSurfaceIDs)
+        let result = unsafe submit(encoded.recording, encoded.clients.acquired)
         encoded.timings.submitNs = elapsedNanoseconds(started, clock.now)
         settleRecording(submitted: result.isOk() ? serial : nil, drawing: encoded.drawing)
         encoded.timings.totalNs &+= elapsedNanoseconds(started, clock.now)

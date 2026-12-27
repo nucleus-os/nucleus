@@ -201,22 +201,32 @@ It fills its command storage, binds and draws. Pipelines, views,
 descriptor sets and tables are made once and found again. The
 [encoder comparison](native-render-qualification.md#composition-encoders)
 checks its pixels against Graphite, a sampled reference and itself under
-repair. What remains is a driver over the frame stores that takes the
-composer through pointer, copies, retained destinations, the image budget
-and device loss, and the rounded corner cases on it.
+repair.
+
+The [frame renderer](../../backends/vulkan/Sources/CompositionVulkan/FrameRenderer.swift)
+drives the composer over the frame stores. It takes each prepared frame
+through direct, retained and converted destinations, the pointer, copies
+and client acquires, within the image budget. Its
+[randomized frames](native-render-qualification.md#native-frames) equal a
+redraw that draws every operation alone, byte for byte. A refused frame
+submits nothing, and a lost device ends every later one. What remains is
+work that crosses the device's boundary: external fences, foreign queue
+ownership, and display and swapchain targets.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
 no repair, cover or content edge changes a corner. This ends Graphite's
 [choice between two](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 [Two known failures](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift)
-reproduce it for client images, one for a repair and one for a cover.
+reproduce it for client images, one for a repair and one for a cover. The
+Vulkan renderer draws both cases without an exception. Graphite keeps its
+own until it stops composing.
 
 **Exit.** Ready content reaches a converted target in one composition
 submission and eligible direct presentation needs none. New paint
 orders before its reader without a synchronous host wait, a boundary
-copy or a second composition submission. The rounded corner cases pass with
-their exception removed. Check external fences, partial
+copy or a second composition submission. The rounded corner cases pass on
+each native renderer without an exception. Check external fences, partial
 failure, readback, surface replacement and device loss. Inspect actual
 commands and pixels with the [native controls](native-render-qualification.md#execution-and-effect-checks).
 Resolve regressions in the base path before adding effects. Keep the

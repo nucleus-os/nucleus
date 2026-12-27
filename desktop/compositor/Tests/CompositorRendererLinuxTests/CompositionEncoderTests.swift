@@ -286,11 +286,12 @@ import VulkanC
                 width: Self.output.width, height: Self.output.height,
                 format: VK_FORMAT_B8G8R8A8_UNORM)
             func frame() throws -> Composer.Work {
-                let value = try composer.submit(draws) {
+                let serial = comparison.nextSerial()
+                try composer.submit(draws, as: serial) {
                     $0 == .image(.target) ? target : comparison.image($0)
                 }
-                try composer.wait(for: value)
-                #expect(composer.completed == value)
+                try composer.wait(for: serial)
+                #expect(composer.completed == serial)
                 return composer.work
             }
             _ = try frame()
@@ -322,7 +323,7 @@ import VulkanC
             for test in Self.exact + Self.filtered {
                 let draws = try comparison.draws(
                     EncoderComparison.graph(test.plan), of: test.plan)
-                try composer.submit(draws) {
+                try composer.submit(draws, as: comparison.nextSerial()) {
                     $0 == .image(.target) ? target : comparison.image($0)
                 }
             }
@@ -349,12 +350,15 @@ import VulkanC
                 format: VK_FORMAT_B8G8R8A8_UNORM)
             let work = composer.work
             #expect(throws: CompositionError.missingImage) {
-                try composer.submit(draws) { $0 == .image(.target) ? target : nil }
+                try composer.submit(draws, as: comparison.nextSerial()) {
+                    $0 == .image(.target) ? target : nil
+                }
             }
             #expect(target.use == .untouched)
             #expect(composer.work.submissions == work.submissions)
             #expect(composer.work.draws == work.draws)
-            try composer.submit(draws) {
+            // The serial it was tried under is never used again.
+            try composer.submit(draws, as: comparison.nextSerial()) {
                 $0 == .image(.target) ? target : comparison.image($0)
             }
             #expect(target.use == .drawn)

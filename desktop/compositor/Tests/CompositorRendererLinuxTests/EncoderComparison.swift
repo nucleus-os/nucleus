@@ -167,9 +167,15 @@ import VulkanC
     /// Draw `plan` into `image` and leave it for `use`.
     func submit(_ plan: FramePlan, into image: CompositionImage, handoff use: ImageUse) throws {
         let draws = try draws(Self.graph(plan), of: plan)
-        try composer.submit(draws, handoffs: [(image, use)]) {
+        try composer.submit(draws, as: nextSerial(), handoffs: [(image, use)]) {
             $0 == .image(.target) ? image : self.image($0)
         }
+    }
+
+    /// For the next submission, of either encoder.
+    func nextSerial() -> UInt64 {
+        serial += 1
+        return serial
     }
 
     private func drawNative(
@@ -178,11 +184,14 @@ import VulkanC
     ) throws {
         var conversion: OutputConversion?
         if case .converted(let pipeline) = route {
-            conversion = try composer.makeConversion(pipeline)
+            let parameters = FinalPassParameters(pipeline)
+            conversion = try composer.makeConversion(parameters, parameters.makeTables())
         }
         let draws = try draws(
             Self.graph(plan, repair: repair, converts: conversion != nil), of: plan)
-        try composer.submit(draws, conversion: conversion, handoffs: [(target, Self.shared)]) {
+        try composer.submit(
+            draws, as: nextSerial(), conversion: conversion, handoffs: [(target, Self.shared)]
+        ) {
             switch $0 {
             case .image(.composition): composed
             case .image(.target): target
@@ -217,7 +226,7 @@ import VulkanC
                 composed.imageView(), onto: shown, outputID: 1, pipeline: pipeline, repair: repair)
             try requireTrue(converted == true, "color conversion failed")
         }
-        serial += 1
+        let serial = nextSerial()
         let recording = unsafe recorder.snapRecording()
         try requireTrue(
             unsafe submitGraphiteAndWait(context: context, recording: recording, serial: serial),

@@ -162,4 +162,44 @@ package struct FrameDrawing<Surface> {
                 }, isCover: frame.cover != nil),
             of: frame.plan)
     }
+
+    /// What `frame` shows of its clients when `graph`, which this gave for it,
+    /// draws it. `hasImage` says whether the device has an image of a client's
+    /// content, and `hasPendingAcquire` whether that waits for its producer.
+    package func clients(
+        of frame: PreparedFrame, in graph: FrameGraph, hasImage: (PlanTextureReference) -> Bool,
+        hasPendingAcquire: (UInt64) -> Bool
+    ) -> FrameClients {
+        let composed = scene.composition.clientOperations
+        let stacked = scene.group?.materialize.clientOperations ?? []
+        let contributions = frame.plan.clientDraws.compactMap { draw -> FrameContribution? in
+            var view = draw.view
+            let content = PlanTextureHandle(raw: view.clientSurfaceID)
+            guard hasImage(PlanTextureReference(role: .content, handle: content)) else {
+                return nil
+            }
+            if !composed.contains(draw.operation), !stacked.contains(draw.operation) {
+                // An image still shows what an earlier frame drew of it.
+                view.path = .retained
+            }
+            return view
+        }
+        // A client can appear more than once, each time with a view and a
+        // time of its own. It is sampled as one image.
+        let drawn = Set(contributions.lazy.filter { $0.path == .sampled }.map(\.clientSurfaceID))
+        let sampled = graph.clientSurfaceIDs.filter(drawn.contains)
+        return FrameClients(
+            contributions: contributions, sampled: sampled,
+            acquired: sampled.filter(hasPendingAcquire))
+    }
+}
+
+/// What a frame shows of its clients.
+package struct FrameClients: Sendable {
+    /// Each appearance, in the order of the plan.
+    package let contributions: [FrameContribution]
+    /// The surfaces the recording samples, in the order it first does.
+    package let sampled: [UInt64]
+    /// Those of them whose producers the submission has to wait for.
+    package let acquired: [UInt64]
 }

@@ -61,8 +61,12 @@ package struct ImageUse: Equatable, Sendable {
     package let width: Int32
     package let height: Int32
     package let format: VkFormat
-    /// What it takes of the device's memory; 0 for one that belongs to another.
-    package let bytes: UInt64
+    /// Whether every pixel counts as opaque, whatever its alpha holds: a client
+    /// can leave anything in the unused bits of its format. Such an image is
+    /// only ever sampled.
+    package let ignoresAlpha: Bool
+    /// Whether nothing it holds outlasts the submission that draws it.
+    package let isScratch: Bool
     /// The last use a submitted frame made of it.
     package internal(set) var use: ImageUse
     /// Whose image it is: an `OwnedImage`, or whoever lent it.
@@ -71,27 +75,29 @@ package struct ImageUse: Equatable, Sendable {
     /// A new image, which holds nothing yet.
     convenience init(
         _ device: VulkanDeviceLifetime, width: Int32, height: Int32, format: VkFormat,
-        usage: VK.ImageUsageFlags, bindings: ImageBindings
+        usage: VK.ImageUsageFlags, ignoresAlpha: Bool = false, isScratch: Bool = false,
+        bindings: ImageBindings
     ) throws(CompositionError) {
         let owned = try OwnedImage(
             device, width: width, height: height, format: format, usage: usage)
         try self.init(
-            owned.image.borrowed, of: owned, bytes: owned.bytes, on: device, width: width,
-            height: height, format: format, use: .untouched,
+            owned.image.borrowed, of: owned, on: device, width: width, height: height,
+            format: format, use: .untouched, ignoresAlpha: ignoresAlpha, isScratch: isScratch,
             bindings: usage.contains(.sampledBit) ? bindings : nil)
     }
 
     /// `image`, which `owner` keeps and `use` was the last use of.
     init(
-        _ image: VkBorrowed<VK.Image>, of owner: AnyObject, bytes: UInt64,
-        on device: VulkanDeviceLifetime, width: Int32, height: Int32, format: VkFormat,
-        use: ImageUse, bindings: ImageBindings?
+        _ image: VkBorrowed<VK.Image>, of owner: AnyObject, on device: VulkanDeviceLifetime,
+        width: Int32, height: Int32, format: VkFormat, use: ImageUse, ignoresAlpha: Bool = false,
+        isScratch: Bool = false, bindings: ImageBindings?
     ) throws(CompositionError) {
         precondition(image.belongs(to: device), "an image of another device")
         var info = unsafe VkImageViewCreateInfo()
         unsafe info.image = image.handle.raw
         unsafe info.viewType = VK_IMAGE_VIEW_TYPE_2D
         unsafe info.format = format
+        if ignoresAlpha { unsafe info.components.a = VK_COMPONENT_SWIZZLE_ONE }
         unsafe info.subresourceRange = Self.range
         guard let view = unsafe device.createImageView(info: info) else { throw .outOfMemory }
         binding = try bindings?.bind([view.handle])
@@ -100,7 +106,8 @@ package struct ImageUse: Equatable, Sendable {
         self.width = width
         self.height = height
         self.format = format
-        self.bytes = bytes
+        self.ignoresAlpha = ignoresAlpha
+        self.isScratch = isScratch
         self.use = use
         self.owner = owner
     }
@@ -115,7 +122,6 @@ package struct ImageUse: Equatable, Sendable {
 /// An image and the memory that is its alone.
 @safe private final class OwnedImage {
     let image: VkOwned<VK.Image>
-    let bytes: UInt64
     private let memory: VkOwned<VK.DeviceMemory>
 
     init(
@@ -133,10 +139,8 @@ package struct ImageUse: Equatable, Sendable {
         unsafe info.tiling = VK_IMAGE_TILING_OPTIMAL
         unsafe info.usage = usage.rawValue
         guard let image = unsafe device.createImage(info: info) else { throw .outOfMemory }
-        let bytes = try device.memoryRequirements(of: image).size
         memory = try device.allocateMemory(for: image)
         self.image = image
-        self.bytes = bytes
     }
 }
 #endif

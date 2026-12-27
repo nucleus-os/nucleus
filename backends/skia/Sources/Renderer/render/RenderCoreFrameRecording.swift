@@ -135,10 +135,10 @@ extension RenderCore {
                 recording, into: target, surface: surface,
                 waitingOnClientSurfaces: acquiredSurfaceIDs, submissionSerial: serial)
         }
-        let commits = admission.commits(of: encoded.referencedSurfaceIDs)
+        let commits = admission.commits(of: encoded.clients.sampled)
         var telemetry = telemetry(
             of: prepared, encoded: encoded, serial: serial,
-            commitAges: encoded.referencedSurfaceIDs.compactMap { commits[$0] }.map {
+            commitAges: encoded.clients.sampled.compactMap { commits[$0] }.map {
                 elapsedNanoseconds($0, renderStarted)
             })
         telemetry.targetWrapNs = targetWrapNs
@@ -166,7 +166,7 @@ extension RenderCore {
         admission.noteSubmission(outputID: outputID, as: identity)
         // What each texture held when the recording read it. An upload still
         // waiting, or refused, leaves a surface's earlier content there.
-        let contributions = encoded.contributions.map { contribution in
+        let contributions = encoded.clients.contributions.map { contribution in
             var contribution = contribution
             contribution.content = clientContents[contribution.clientSurfaceID]
             return contribution
@@ -176,7 +176,7 @@ extension RenderCore {
                 offer: FrameOffer(
                     outputID: outputID, serial: serial, revision: prepared.generations.scene),
                 submission: identity, contributions: contributions,
-                acquiredClientSurfaceIDs: encoded.acquiredSurfaceIDs,
+                acquiredClientSurfaceIDs: encoded.clients.acquired,
                 changed: encoded.changed, written: encoded.written, cover: prepared.cover),
             copies: trackFrameCopies(ready, failed: encoded.failedCopies, serial: serial),
             damage: damage, commits: commits)
@@ -195,7 +195,7 @@ extension RenderCore {
         telemetry.outputID = prepared.outputID
         telemetry.frameSerial = serial
         telemetry.operationCount = UInt64(prepared.plan.ops.count)
-        telemetry.referencedSurfaceCount = UInt64(encoded.referencedSurfaceIDs.count)
+        telemetry.referencedSurfaceCount = UInt64(encoded.clients.sampled.count)
         let prefix = encoded.scene.group?.materialize
         telemetry.drawnOperationCount = UInt64(
             composition.drawnOperationCount + (prefix?.drawnOperationCount ?? 0))

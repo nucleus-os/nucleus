@@ -22,9 +22,9 @@ import Vulkan
 /// out nothing, so both are held against it as well.
 @MainActor
 @Suite struct RepairPixelTests {
-    private nonisolated static let side: UInt32 = 160
+    nonisolated static let side: UInt32 = 160
     private static let layers: ClosedRange<UInt64> = 1...14
-    private nonisolated static let client: UInt32 = 5
+    nonisolated static let client: UInt32 = 5
 
     /// What a repaired frame has to get right at least now and then for a run
     /// to say anything of it.
@@ -67,7 +67,7 @@ import Vulkan
         return found
     }
 
-    private struct Random {
+    struct Random {
         var state: UInt64
         mutating func next(_ bound: UInt64) -> UInt64 {
             state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
@@ -129,7 +129,7 @@ import Vulkan
 
     /// Fills, shadows, paintings, client content, two kinds of blur and nested
     /// layers, overlapping one another.
-    private static func scene() -> Transaction {
+    static func scene() -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
         for id in layers {
             var layer = LayerCreated(
@@ -180,7 +180,7 @@ import Vulkan
 
     /// The client's 16×16 image. Every pixel has a color of its own row and
     /// column, and each edit gives one cell a new shade.
-    private struct ClientImage {
+    struct ClientImage {
         var shades = [UInt8](repeating: 40, count: 16 * 16)
         var revision: UInt64 = 1
 
@@ -194,7 +194,7 @@ import Vulkan
     /// Give two opposite cells of the client's image a new shade. Every layer
     /// showing it hears where they are at its own size, with the neighbors
     /// that filtering blends in.
-    private static func editCells(
+    static func editCells(
         _ image: inout ClientImage, sizes: [UInt64: Bounds], step: Int, _ random: inout Random
     ) -> Transaction {
         let x = Int(random.next(4))
@@ -221,7 +221,7 @@ import Vulkan
     private static func isBackdrop(_ layer: UInt64) -> Bool { layer % 4 == 0 }
 
     /// Put the blurred layers into the scene, or take them out.
-    private static func showBackdrops(_ shown: Bool) -> Transaction {
+    static func showBackdrops(_ shown: Bool) -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
         for id in layers.filter(isBackdrop) {
             if shown {
@@ -234,8 +234,9 @@ import Vulkan
         return transaction
     }
 
-    private static func edit(
-        _ step: Int, _ random: inout Random, backdrops: Bool = true
+    /// `scalesMasks` has the layers of `unscaled` scale too.
+    static func edit(
+        _ step: Int, _ random: inout Random, backdrops: Bool = true, scalesMasks: Bool = false
     ) -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
         var id = 1 + random.next(UInt64(layers.count))
@@ -258,7 +259,7 @@ import Vulkan
             update.clip = .some(
                 random.next(4) == 0
                     ? nil : clip(length(16), length(16), 6 + length(40), 6 + length(34)))
-        case 5 where !unscaled.contains(id):
+        case 5 where scalesMasks || !unscaled.contains(id):
             let scale = 0.7 + Float(random.next(12)) / 20
             update.transform = .scale(scale, scale, 1)
         default:
@@ -502,7 +503,7 @@ import Vulkan
                         }
                         if acquiring.contains(step) {
                             #expect(group == nil)
-                            #expect(encoded.acquiredSurfaceIDs == [UInt64(Self.client)])
+                            #expect(encoded.clients.acquired == [UInt64(Self.client)])
                         } else if step == 0 || step == 8 {
                             #expect(group == nil)
                         } else {
@@ -511,8 +512,8 @@ import Vulkan
                                 #expect(!work.write.isEmpty && work.write != work.read)
                             } else if [3, 6, 7, 10, recovered].contains(step) {
                                 #expect(work.write.isEmpty)
-                                let clients = encoded.referencedSurfaceIDs
-                                let paths = encoded.contributions.map(\.path)
+                                let clients = encoded.clients.sampled
+                                let paths = encoded.clients.contributions.map(\.path)
                                 if repeatClient {
                                     #expect(clients == [UInt64(Self.client)])
                                     #expect(paths == [.retained, .sampled])

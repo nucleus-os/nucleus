@@ -107,12 +107,13 @@ import SkiaGraphiteBridge
             return (cached.parameters, cached.tables)
         }
         let parameters = FinalPassParameters(pipeline)
-        func table(_ table: FinalPassParameters.Table?) -> Table? {
-            guard let table else { return unused }
+        func table(_ table: FinalPassParameters.Table) -> Table? {
+            guard table.size > 0 else { return unused }
             return unsafe Self.table(recorder, storage, table)
         }
-        guard let curve = table(parameters.curveTable), let cube = table(parameters.cubeTable),
-            let ramp = table(parameters.rampTable)
+        let tables = parameters.makeTables()
+        guard let curve = table(tables.curve), let cube = table(tables.cube),
+            let ramp = table(tables.ramp)
         else { return nil }
         let made = Tables(curve: curve, cube: cube, ramp: ramp)
         outputs[outputID] = (pipeline, parameters, made)
@@ -126,7 +127,7 @@ import SkiaGraphiteBridge
         let raster = nucleus.skia.makeRasterImageRGBAHalf(
             Int32(table.width), Int32(table.height), table.halves.span)
         let made = unsafe storage.make(
-            .table, bytes: UInt64(table.halves.count) * 2, need: .required
+            .table, bytes: table.bytes, need: .required
         ) { unsafe recorder.texture(of: raster) }
         guard case .made(let (image, lease)) = unsafe made else { return nil }
         return unsafe Table(
