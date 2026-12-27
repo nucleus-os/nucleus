@@ -129,7 +129,7 @@ reusable workflow signs under its own identity, which no reader accepts.
 
 | Workflow | What readers accept from it |
 | --- | --- |
-| `ci.yml` | Products, tested candidates, and an attempt's opened and closed inventories |
+| `ci.yml` | Products, tested candidates, the [record of Collider's tests](#selecting-colliders-tests), and an attempt's opened and closed inventories |
 | `qualify.yml` | Reproduction records, qualifications and its own closed inventory |
 | `reproduce.yml` | The swept inventory |
 | `deliver.yml` | Promotions |
@@ -309,16 +309,19 @@ No product step follows the check.
 
 Split a system into more jobs only where independent work saves more
 elapsed time than the added setup and product transfers cost, and keep
-portable work off the Mac where its inputs and consumers allow. A test-only
-miss still selects just the outstanding work. Collider's action queue charges slots, estimated memory
-and transient disk together. It reserves 2 GiB of available memory and
+portable work off the Mac where its inputs and consumers allow. One machine
+holds all of Linux's work, at about the cost of two and close to
+[twice the time](collider-build-qualification.md#role-trials). A test-only
+miss still selects just the outstanding work. Collider's action queue
+charges slots, estimated memory and transient disk together. It reserves 2 GiB of available memory and
 5 GiB of free disk at startup. NucleusUI whole-module compiles share a
 single heavy slot. Two simultaneous variants once
 ran for over eleven minutes against about two minutes for one compile.
 Independent light actions can still proceed.
 
-Collider's Windows and Linux tests hold no credential. The Windows
-toolchain installer and tests run with runner privileges, so they could
+GitHub grants permissions to a job, so leaving a token out of one step
+isolates nothing. Collider's Windows and Linux tests hold no credential.
+The Windows toolchain installer and tests run with runner privileges, so they could
 share a publisher's machine only under a restricted account without access
 to workflow commands, signing or package credentials, as the Mac's do.
 The [build role placement plan](ci-build-role-placement-plan.md) tracks
@@ -348,7 +351,11 @@ modules that do the work.
 ### Qualification
 
 A push shows that a revision's packages pass their checks. Qualification
-shows that another machine builds the same bytes. Request it only for a
+shows that another machine builds the same bytes, which equal inputs alone
+do not establish: a compiler can
+[answer one input in two ways](collider-build-qualification.md#linux-compiler-reproduction).
+A second checkout on the machine that built them is no independent
+evidence. Request it only for a
 revision that is to be released: a mismatch can then appear later than the
 push that caused it, and revisions that never ship cost no machines. A
 sweep cannot qualify a build.

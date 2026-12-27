@@ -1857,7 +1857,7 @@ revision selects no product job. Compare runner assignment and the first
 executed step with job creation before changing workflow dependencies.
 GitHub can give a job a start timestamp even when no runner acquired it.
 
-For the [role execution baseline](ci-role-execution-plan.md), sample
+To judge a change to a system's [jobs](ci-architecture.md#jobs), sample
 the [protected push runs](../../.github/workflows/ci.yml) with all job
 attempts. Count assigned `xcode-27` runners and annotation-confirmed
 acquisition failures. Report other unassigned jobs separately. Group by
@@ -2101,9 +2101,12 @@ The Mac consumer trace recorded 82,720 KiB free plus speculative at
 its minimum across seven samples, with 39,655,980 KiB of disk free.
 Even its first sample recorded only 123,232 KiB available on the
 7 GiB VM. This fails the 2 GiB trial reserve before the check starts.
-Keep checks and products sequential. Measure reclaimable memory and
-swap on a matched cold run before concluding that the host has
-headroom. On the same revision the Windows SDK job recorded six samples
+Keep checks and products sequential. The Mac's headroom under a cold build
+is unmeasured, since the samples leave out the memory macOS could reclaim.
+Measure that and swap if a Mac job is killed or stalls for memory, or
+before running its checks beside its products.
+
+On the same revision the Windows SDK job recorded six samples
 with at least 12,519,080 KiB available and 15,597,392 KiB free disk.
 It ran both consumer configurations but neither NucleusUI compile.
 

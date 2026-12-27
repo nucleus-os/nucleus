@@ -27,8 +27,8 @@ Use one model for local builds, editors, hosted builds and reproduction.
 Keep the [task and key contract](collider-architecture.md#tasks-and-keys),
 [framework rules](collider-architecture.md#frameworks) and
 [execution policy](collider-architecture.md#execution) in force throughout.
-The [role plan](ci-role-execution-plan.md) owns runner placement within a
-role. Hold its allocation fixed while comparing compilers. The
+[CI architecture](ci-architecture.md#jobs) owns each system's jobs. Hold
+them fixed while comparing compilers. The
 [deployment plan](native-swift-deployment-plan.md) owns optimization and
 resilience policy. Qualify a change in either independently.
 

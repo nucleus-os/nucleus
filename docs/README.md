@@ -531,16 +531,13 @@ and the following work independent of each other.
 3. Follow [CI build role placement](collider/ci-build-role-placement-plan.md)
    to reduce dependence on hosted Mac capacity, starting with Vulkan
    generation. Keep selective check execution under contributor CI.
-4. Follow [CI role execution](collider/ci-role-execution-plan.md) to retire
-   the coordination its decided phases left unused. Each system's jobs
-   follow the [rule for a job](collider/ci-architecture.md#jobs).
-5. Follow [Swift compiler execution](collider/swift-compiler-execution-plan.md)
+4. Follow [Swift compiler execution](collider/swift-compiler-execution-plan.md)
    to qualify direct frontend actions on Windows, then across targets.
    Measure earlier module availability, reuse and incremental builds
    separately. Keep generator placement independent.
-6. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
+5. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
    Phase 2 brings the `nitro-ui/` workspace.
-7. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
+6. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
 

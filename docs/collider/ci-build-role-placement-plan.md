@@ -16,10 +16,9 @@ measure occupied Mac runner minutes, and identify which results wait for
 Mac provisioning. Moving a generator out of a job that still runs saves
 work but may save no provisioning requests.
 
-[CI role execution](ci-role-execution-plan.md) owns runner consolidation
-and the timing of release reproduction. Share the baseline with that
-plan. Compare placement changes with the runner arrangement held fixed
-so the two plans count each removed request once.
+[CI architecture](ci-architecture.md#jobs) owns each system's jobs and when
+a release is reproduced. Compare placement changes with those held fixed,
+against the [recorded baseline](collider-build-qualification.md#role-replay-baseline).
 
 Preserve [CI trust and qualification](ci-architecture.md), including
 reproduction, protected publication and fresh external consumers. Keep
