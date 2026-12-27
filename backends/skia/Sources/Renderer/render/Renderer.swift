@@ -202,24 +202,13 @@ struct RenderResult {
         }
     }
 
-    /// Where a painting's texture of `width` by `height` lies to show it over
-    /// `whole`. Two places can show one painting over a pixel more or less, and
-    /// share the larger texture: the smaller cuts its last pixel off.
-    private static func held(by whole: PlanRect, width: Int32, height: Int32) -> PlanRect {
-        guard let pixels = whole.wholePixels, 0...1 ~= width - pixels.width,
-            0...1 ~= height - pixels.height
-        else { return whole }
-        return PlanRect(
-            x: Float(pixels.x), y: Float(pixels.y), w: Float(width), h: Float(height))
-    }
-
     /// Draw a large painting's tiles where `quad` lies. Each fills whole pixels
     /// up to its neighbors', so no seam shows, faded or between pixels.
     static func draw(
         _ tiles: FrameResources.Tiles, as quad: TextureQuad, onto canvas: nucleus.skia.Canvas
     ) -> Int {
-        let shown = quad.mapping.destination
-        let whole = held(by: shown, width: tiles.width, height: tiles.height)
+        let placed = quad.placing(width: tiles.width, height: tiles.height)
+        let whole = placed.mapping.destination
         let sx = whole.w / Float(tiles.width)
         let sy = whole.h / Float(tiles.height)
         var paint = nucleus.skia.Paint()
@@ -227,7 +216,7 @@ struct RenderResult {
         paint.blend = blend(quad.blendMode)
         unsafe canvas.save()
         defer { unsafe canvas.restore() }
-        if quad.unclippedPaintDestination != nil || whole != shown {
+        if placed.isCut {
             unsafe canvas.clipRect(rectF(quad.dst), false)
         }
         if let mask = quad.maskRRect {
@@ -404,14 +393,8 @@ struct RenderResult {
             // An application that only draws at whole scales is shrunk on a
             // display between two of them, and any window is in an animation.
             paint.averagesWhenShrunk = quad.role == .content
-            let mapping = quad.mapping
-            let shown = mapping.destination
-            var destination = shown
-            if quad.role == .paint, mapping.source == nil {
-                destination = unsafe held(
-                    by: shown, width: image.width(), height: image.height())
-            }
-            let cut = quad.unclippedPaintDestination != nil || destination != shown
+            let (mapping, cut) = unsafe quad.placing(width: image.width(), height: image.height())
+            let destination = mapping.destination
             let clipped = cut || quad.maskRRect != nil || mapping.transform != .none
             if clipped { unsafe canvas.save() }
             if cut {

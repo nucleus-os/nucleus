@@ -1,0 +1,413 @@
+import NucleusGraphics
+import RenderModel
+import Testing
+
+@testable import FrameExecution
+@testable import FramePlanning
+
+@Suite struct FrameDrawsTests {
+    private static let output = RegionRect(x: 0, y: 0, width: 200, height: 120)
+    private static let ground: Float4 = (0.25, 0.5, 0.75, 1)
+    /// Every image is 100 by 80, but for the painting, which is a pixel larger
+    /// than the place it shows in.
+    private static let image = FrameDraws.ImageSize(width: 100, height: 80)
+
+    private static func client(_ raw: UInt64) -> FrameComposition.Content {
+        .texture(.init(role: .content, handle: .init(raw: raw)))
+    }
+
+    private static func window(
+        _ raw: UInt64, _ x: Float, _ y: Float, w: Float = 60, h: Float = 40,
+        src: PlanRect? = PlanRect(x: 10, y: 20, w: 60, h: 40),
+        transform: BufferTransform = .none, alpha: Float = 0.5, mask: RRectMask? = nil,
+        opaque: PlanRect? = nil
+    ) -> TextureQuad {
+        TextureQuad(
+            role: .content, texture: .init(raw: raw), dst: PlanRect(x: x, y: y, w: w, h: h),
+            src: src, transform: transform, alpha: alpha, maskRRect: mask, opaqueRect: opaque)
+    }
+
+    private static func plan(_ quads: TextureQuad...) -> FramePlan {
+        var plan = FramePlan()
+        for quad in quads { plan.appendTextureQuad(quad) }
+        return plan
+    }
+
+    /// The draws of a frame that shows `plan` by `route`, into an image that
+    /// lacks `repair`, and the run that draws the scene.
+    private static func draws(
+        _ plan: FramePlan, repair: Region? = nil, route: FrameGraph.Route = .direct,
+        pointer: RegionRect? = nil, copies: [FrameGraph.Copy] = [],
+        missing: Set<FrameComposition.Content> = [], size: FrameDraws.ImageSize = image
+    ) throws -> (draws: FrameDraws, run: FrameDraws.Run) {
+        let graph = FrameGraph(
+            .init(
+                .replayed(FrameComposition(plan, output: output, repair: repair)),
+                range: .standard, route: route, target: output, pointer: pointer),
+            of: plan)
+        #expect(graph.violation == nil)
+        var draws = FrameDraws()
+        try draws.draw(graph, of: plan, over: ground, copies: copies) {
+            missing.contains($0) ? nil : size
+        }
+        return (draws, try #require(draws.runs.first))
+    }
+
+    /// Where `quad` reads its image at the center of pixel (x, y).
+    private static func texel(
+        _ quad: FrameDraws.Quad, _ x: Float, _ y: Float
+    ) -> SIMD2<Float> {
+        let at = SIMD4(x + 0.5, y + 0.5, 1, 0)
+        return SIMD2((quad.column * at).sum(), (quad.row * at).sum())
+    }
+
+    // MARK: - Batches
+
+    @Test func consecutiveDrawsOfOneImageTakeOneBatchAndOthersKeepTheirOrder() throws {
+        var plan = Self.plan(Self.window(1, 0, 0), Self.window(1, 20, 10))
+        plan.appendFillQuad(FillQuad(dst: PlanRect(x: 5, y: 5, w: 9, h: 9), color: (1, 0, 0, 0.5)))
+        plan.appendTextureQuad(Self.window(1, 30, 20))
+        #expect(try Self.draws(plan).draws.batches.map(\.count) == [4])
+
+        // Sorted by image, the second of these would show above the third.
+        let stacked = Self.plan(
+            Self.window(1, 0, 0), Self.window(2, 10, 10), Self.window(1, 20, 20))
+        let batches = try Self.draws(stacked).draws.batches
+        #expect(batches.map(\.source) == [1, 2, 1].map { .content(Self.client($0)) })
+        #expect(batches.map(\.first) == [0, 1, 2])
+    }
+
+    @Test func aColorGoesWithWhicheverImageFollowsIt() throws {
+        var plan = FramePlan()
+        for x in 0..<3 {
+            plan.appendFillQuad(
+                FillQuad(dst: PlanRect(x: Float(x), y: 0, w: 9, h: 9), color: (1, 0, 0, 0.5)))
+        }
+        plan.appendTextureQuad(Self.window(1, 0, 0))
+        let batches = try Self.draws(plan).draws.batches
+        #expect(batches.map(\.count) == [4])
+        #expect(batches.first?.source == .content(Self.client(1)))
+    }
+
+    /// An opaque piece reads nothing beneath it, and what its image claims to
+    /// hide cannot show through whatever it holds.
+    @Test func onlyWhatHidesEverythingReplacesWhatItCovers() throws {
+        let rect = PlanRect(x: 20, y: 20, w: 60, h: 40)
+        func replaces(_ quad: TextureQuad) throws -> [Bool] {
+            try Self.draws(Self.plan(quad)).draws.batches.map(\.replaces)
+        }
+        #expect(try replaces(Self.window(1, 20, 20, alpha: 1, opaque: rect)) == [true])
+        #expect(try replaces(Self.window(1, 20, 20, alpha: 0.5, opaque: rect)) == [false])
+        #expect(try replaces(Self.window(1, 20, 20, alpha: 1)) == [false])
+        // The corners show what is beneath, and they are part of the piece.
+        let inside = PlanRect(x: 29, y: 21, w: 42, h: 38)
+        let mask = RRectMask(rect: rect, radii: (8, 8, 8, 8))
+        #expect(
+            try replaces(Self.window(1, 20, 20, alpha: 1, mask: mask, opaque: inside)) == [false])
+    }
+
+    // MARK: - From the composition on
+
+    /// Consecutive passes into one image are one run, whatever they do, and no
+    /// batch reaches from one run into the next.
+    @Test func eachImageIsWrittenInOneRun() throws {
+        let pointer = RegionRect(x: 190, y: 100, width: 16, height: 16)
+        let whole = FrameGraph.Copy(id: 7, source: Self.output, width: 200, height: 120)
+        let (draws, _) = try Self.draws(
+            Self.plan(Self.window(1, 0, 0)),
+            route: .composed(repair: nil, converts: true, copies: [whole]), pointer: pointer,
+            copies: [whole])
+        #expect(draws.runs.map(\.image) == [.composition, .pointerBlend, .target, .copy(7)])
+        #expect(
+            draws.runs.map(\.load)
+                == [.clear(SIMD4(0.25, 0.5, 0.75, 1)), .discard, .discard, .discard])
+        #expect(draws.runs.map(\.batches.count) == [1, 2, 2, 1])
+        #expect(
+            draws.batches.map(\.program) == [.quad, .quad, .quad, .convert, .convert, .quad])
+        #expect(
+            draws.batches.dropFirst().map(\.source)
+                == [.composition, .pointer, .composition, .pointerBlend, .composition].map {
+                    .image($0)
+                })
+        #expect(draws.batches.map(\.replaces) == [false, true, false, true, true, true])
+
+        // The pointer's image starts where the pointer does, and the display
+        // cuts it off.
+        let blend = try #require(draws.runs.first { $0.image == .pointerBlend })
+        #expect(blend.area == RegionRect(x: 0, y: 0, width: 10, height: 16))
+        let copied = draws.quads[draws.batches[blend.batches.lowerBound].first]
+        #expect(copied.area == SIMD4(0, 0, 10, 16))
+        #expect(Self.texel(copied, 3, 4) == SIMD2(193.5, 104.5))
+        let converted = try #require(
+            draws.batches.first { $0.source == .image(.pointerBlend) })
+        let quad = draws.quads[converted.first]
+        #expect(quad.area == SIMD4(190, 100, 200, 116))
+        #expect(Self.texel(quad, 193, 104) == SIMD2(3.5, 4.5))
+    }
+
+    /// The pointer lies over a composition that already holds what is beneath.
+    @Test func aPointerDrawnStraightOverTheSceneSharesItsRun() throws {
+        let pointer = RegionRect(x: 50, y: 40, width: 16, height: 16)
+        let (draws, run) = try Self.draws(Self.plan(Self.window(1, 0, 0)), pointer: pointer)
+        #expect(draws.runs == [run])
+        #expect(draws.batches.map(\.source).last == .image(.pointer))
+        let quad = try #require(draws.quads.last)
+        #expect(quad.features == [.image, .exact])
+        #expect(Self.texel(quad, 50, 40) == SIMD2(0.5, 0.5))
+    }
+
+    /// A copy of a part reads nothing beside it, where its edges filter too.
+    @Test func aScaledCopyStaysInsideThePartItShows() throws {
+        let copy = FrameGraph.Copy(
+            id: 9, source: RegionRect(x: 30, y: 20, width: 20, height: 20), width: 60, height: 60,
+            pointer: RegionRect(x: 45, y: 35, width: 16, height: 16))
+        let (draws, _) = try Self.draws(
+            Self.plan(Self.window(1, 0, 0)),
+            route: .composed(repair: nil, converts: false, copies: [copy]), copies: [copy])
+        let run = try #require(draws.runs.first { $0.image == .copy(9) })
+        #expect(run.load == .discard)
+        let batches = draws.batches[run.batches]
+        #expect(batches.map(\.source) == [.image(.composition), .image(.copyPointer(9))])
+        let scene = draws.quads[try #require(batches.first).first]
+        #expect(scene.texels == SIMD4(30.5, 20.5, 49.5, 39.5))
+        #expect(scene.features == .image)
+        #expect(Self.texel(scene, 1, 1) == SIMD2(30.5, 20.5))
+        let pointer = draws.quads[try #require(batches.last).first]
+        #expect(pointer.area == SIMD4(45, 45, 60, 60))
+        #expect(Self.texel(pointer, 46, 46) == SIMD2(0.5, 0.5))
+    }
+
+    // MARK: - What the image holds before
+
+    @Test func aRepairWithHolesKeepsWhatLiesInThem() throws {
+        let plan = Self.plan(Self.window(1, 0, 0))
+        let whole = try Self.draws(plan)
+        let ground = SIMD4<Float>(0.25, 0.5, 0.75, 1)
+        #expect(whole.run.load == .clear(ground))
+        #expect(whole.run.area == Self.output)
+        #expect(whole.draws.quads.count == 1)
+
+        let islands = Region(rectangles: [
+            RegionRect(x: 0, y: 0, width: 10, height: 10),
+            RegionRect(x: 100, y: 80, width: 10, height: 10),
+        ])
+        let split = try Self.draws(plan, repair: islands)
+        #expect(split.run.load == .keep)
+        #expect(split.run.area == RegionRect(x: 0, y: 0, width: 110, height: 90))
+        // Both islands are drawn from the background up, in one draw.
+        #expect(split.draws.batches.first?.replaces == true)
+        #expect(split.draws.batches.first?.count == 2)
+        #expect(split.draws.quads.prefix(2).allSatisfy { $0.color == ground })
+    }
+
+    @Test func aColorOverEverythingIsClearedToAndNotDrawn() throws {
+        var plan = FramePlan()
+        plan.appendFillQuad(FillQuad(dst: PlanRect(Self.output), color: (0, 1, 0, 1)))
+        plan.appendTextureQuad(Self.window(1, 0, 0))
+        let whole = try Self.draws(plan)
+        #expect(whole.run.load == .clear(SIMD4(0, 1, 0, 1)))
+        #expect(whole.draws.quads.count == 1)
+        let islands = Region(rectangles: [
+            RegionRect(x: 0, y: 0, width: 10, height: 10),
+            RegionRect(x: 100, y: 80, width: 10, height: 10),
+        ])
+        #expect(try Self.draws(plan, repair: islands).run.load == .keep)
+    }
+
+    /// The planner leaves out what a window hides, so where the window has no
+    /// image the background shows, and never what the image held before.
+    @Test func aMissingImageShowsTheBackgroundWhereItWouldHideOthers() throws {
+        let ground = SIMD4<Float>(0.25, 0.5, 0.75, 1)
+        let cover = Self.window(
+            1, 0, 0, w: 200, h: 120, alpha: 1, opaque: PlanRect(Self.output))
+        #expect(try Self.draws(Self.plan(cover)).run.load == .discard)
+        let missing = try Self.draws(Self.plan(cover), missing: [Self.client(1)])
+        #expect(missing.run.load == .clear(ground))
+        #expect(missing.draws.quads.isEmpty)
+
+        let islands = Region(rectangles: [
+            RegionRect(x: 0, y: 0, width: 10, height: 10),
+            RegionRect(x: 100, y: 80, width: 10, height: 10),
+        ])
+        let split = try Self.draws(
+            Self.plan(cover), repair: islands, missing: [Self.client(1)])
+        #expect(split.run.load == .keep)
+        #expect(split.draws.quads.allSatisfy { $0.color == ground })
+        #expect(split.draws.batches.map(\.replaces) == [true])
+        // What shows through it anyway is drawn beneath it.
+        let glass = try Self.draws(
+            Self.plan(Self.window(1, 0, 0)), missing: [Self.client(1)])
+        #expect(glass.draws.quads.isEmpty)
+    }
+
+    /// The stack covers all that the foreground is drawn over, so nothing the
+    /// image held is loaded or cleared first.
+    @Test func aRestoredStackReplacesWhatTheImageHeld() throws {
+        var plan = FramePlan(FrameInfo(width: 200, height: 120))
+        plan.beginAppearance(of: 1)
+        plan.appendTextureQuad(Self.window(1, 0, 0))
+        plan.beginAppearance(of: 2)
+        plan.appendTextureQuad(Self.window(2, 30, 30))
+        plan.cullOccludedOps()
+        let below = try #require(
+            plan.stationaryPrefix(since: plan.drawn.filter { $0.key.layer == 1 }))
+        let group = FrameComposition.Group(
+            below, of: plan, output: Self.output, repair: Region(Self.output), valid: Region(),
+            paints: [:])
+        let graph = FrameGraph(
+            .init(
+                .retained(group), range: .standard, route: .direct, target: Self.output), of: plan)
+        var draws = FrameDraws()
+        try draws.draw(graph, of: plan, over: Self.ground) { _ in Self.image }
+        #expect(draws.runs.map(\.image) == [.retained, .target])
+        #expect(draws.runs.map(\.load) == [.clear(SIMD4(0.25, 0.5, 0.75, 1)), .discard])
+        let batches = draws.batches[draws.runs[1].batches]
+        #expect(batches.map(\.source) == [.image(.retained), .content(Self.client(2))])
+        #expect(batches.map(\.replaces) == [true, false])
+        let restored = draws.quads[try #require(batches.first).first]
+        #expect(Self.texel(restored, 12, 34) == SIMD2(12.5, 34.5))
+    }
+
+    // MARK: - Where an image is read
+
+    @Test(arguments: (0..<8).map { BufferTransform(rawValue: $0)! })
+    func everyPixelReadsWhatTheClientStoredForIt(_ transform: BufferTransform) throws {
+        // The client stored a picture of 60 by 40 from (10, 20) on.
+        let stored =
+            transform.swapsAxes
+            ? PlanRect(x: 10, y: 20, w: 40, h: 60) : PlanRect(x: 10, y: 20, w: 60, h: 40)
+        let plan = Self.plan(Self.window(1, 30, 50, src: stored, transform: transform))
+        let quad = try #require(
+            try Self.draws(plan, size: .init(width: 80, height: 90)).draws.quads.first)
+        #expect(quad.features.contains(.exact))
+        for (x, y) in [(0, 0), (59, 0), (0, 39), (59, 39), (17, 5)] {
+            let there = transform.apply(
+                x: Double(x) + 0.5, y: Double(y) + 0.5, width: 60, height: 40)
+            #expect(
+                Self.texel(quad, 30 + Float(x), 50 + Float(y))
+                    == SIMD2(10 + Float(there.x), 20 + Float(there.y)))
+        }
+    }
+
+    @Test func aCutChangesNothingButTheArea() throws {
+        let mask = RRectMask(rect: PlanRect(x: 10.5, y: 8, w: 90, h: 70), radii: (9, 9, 9, 9))
+        let plan = Self.plan(Self.window(1, 10.5, 8.25, w: 91.5, h: 61, mask: mask))
+        let whole = try #require(try Self.draws(plan).draws.quads.first)
+        #expect(whole.features == [.image, .edges, .mask])
+        #expect(whole.area == SIMD4(10, 8, 102, 70))
+        let repair = Region(rectangles: [
+            RegionRect(x: 12, y: 9, width: 7, height: 5),
+            RegionRect(x: 90, y: 60, width: 30, height: 30),
+        ])
+        let cut = try Self.draws(plan, repair: repair).draws.quads.filter {
+            $0.features.contains(.image)
+        }
+        #expect(cut.map(\.area) == [SIMD4(12, 9, 19, 14), SIMD4(90, 60, 102, 70)])
+        for var piece in cut {
+            piece.area = whole.area
+            #expect(piece == whole)
+        }
+    }
+
+    @Test func onlyWholePixelsShownOneForOneAreReadUnfiltered() throws {
+        func features(_ quad: TextureQuad) throws -> FrameDraws.Features {
+            try #require(try Self.draws(Self.plan(quad)).draws.quads.first).features
+        }
+        #expect(try features(Self.window(1, 4, 4)) == [.image, .exact])
+        // An edge just off a pixel's takes in a pixel the source has none for.
+        #expect(try features(Self.window(1, 4.005, 4)) == [.image, .edges])
+        #expect(try features(Self.window(1, 4, 4, w: 61)) == .image)
+        #expect(
+            try features(Self.window(1, 4, 4, src: PlanRect(x: 10.005, y: 20, w: 60, h: 40)))
+                == .image)
+    }
+
+    /// Linear filtering takes in two pixels of an axis, so it reads all of an
+    /// image that shrinks by less than a pixel.
+    @Test func aClientShrunkByMoreThanAPixelIsAveraged() throws {
+        func program(_ quad: TextureQuad) throws -> FrameDraws.Program {
+            try #require(try Self.draws(Self.plan(quad)).draws.batches.first).program
+        }
+        #expect(try program(Self.window(1, 0, 0, w: 59, h: 39)) == .quad)
+        #expect(try program(Self.window(1, 0, 0, w: 58, h: 40)) == .shrunk)
+        #expect(try program(Self.window(1, 0, 0, w: 90, h: 60)) == .quad)
+        // A quarter turn stores what is shown across in the image's rows.
+        #expect(try program(Self.window(1, 0, 0, w: 40, h: 60, transform: .quarter)) == .quad)
+        #expect(try program(Self.window(1, 0, 0, transform: .quarter)) == .shrunk)
+        var painting = Self.window(1, 0, 0, w: 30, h: 20)
+        painting.role = .paint
+        #expect(try program(painting) == .quad)
+    }
+
+    @Test func aSharedPaintingStopsWhereItsPlaceDoes() throws {
+        let painting = TextureQuad(
+            role: .paint, texture: .init(raw: 4), dst: PlanRect(x: 7, y: 9, w: 99, h: 80),
+            src: nil, alpha: 1)
+        let quad = try #require(try Self.draws(Self.plan(painting)).draws.quads.first)
+        #expect(quad.area == SIMD4(7, 9, 106, 89))
+        #expect(Self.texel(quad, 7, 9) == SIMD2(0.5, 0.5))
+        #expect(Self.texel(quad, 105, 88) == SIMD2(98.5, 79.5))
+        #expect(quad.features == [.image, .exact])
+    }
+
+    @Test func readsStayInsideTheSourceAndTheImage() throws {
+        func texels(_ source: PlanRect) throws -> SIMD4<Float> {
+            let quad = Self.window(1, 0, 0, src: source)
+            return try #require(try Self.draws(Self.plan(quad)).draws.quads.first).texels
+        }
+        #expect(try texels(PlanRect(x: 10, y: 20, w: 60, h: 40)) == SIMD4(10.5, 20.5, 69.5, 59.5))
+        #expect(try texels(PlanRect(x: 90, y: 20, w: 30, h: 40)) == SIMD4(90.5, 20.5, 99.5, 59.5))
+        // All that shows of it is less than a pixel, and it reads no other.
+        #expect(try texels(PlanRect(x: 3.25, y: 0, w: 0.5, h: 80)) == SIMD4(3.5, 0.5, 3.5, 79.5))
+    }
+
+    // MARK: - Shapes
+
+    @Test func aStyleCarriesItsBordersAndCornersPremultiplied() throws {
+        var plan = FramePlan()
+        plan.appendVisualStyle(
+            VisualStyleQuad(
+                dst: PlanRect(x: 10, y: 10, w: 40, h: 20), backgroundColor: (1, 0.5, 0, 0.5),
+                borderWidths: (2, 0, -1, 90), borderTopColor: (1, 1, 1, 1),
+                borderRightColor: (0, 0, 0, 0), borderBottomColor: (0, 0, 0, 0),
+                borderLeftColor: (0, 1, 0, 0.5), cornerRadii: (20, 20, 0, 0), alpha: 0.5))
+        let drawn = try Self.draws(plan).draws
+        let style = try #require(drawn.styled.first)
+        #expect(style.background == SIMD4(0.25, 0.125, 0, 0.25))
+        #expect(style.top == SIMD4(repeating: 0.5))
+        #expect(style.left == SIMD4(0, 0.25, 0, 0.25))
+        #expect(style.widths == SIMD4(2, 0, 0, 40))
+        #expect(style.radii == SIMD4(20, 20, 0, 0))
+        #expect(
+            drawn.batches == [
+                .init(program: .styled, replaces: false, source: nil, first: 0, count: 1)
+            ])
+    }
+
+    /// CSS shrinks all the corners together until none overlap.
+    @Test func cornersThatOverlapShrinkTogether() throws {
+        let mask = RRectMask(rect: PlanRect(x: 0, y: 0, w: 60, h: 40), radii: (60, 20, 0, 20))
+        let quad = try #require(
+            try Self.draws(Self.plan(Self.window(1, 0, 0, mask: mask))).draws.quads.first)
+        #expect(quad.radii == SIMD4(30, 10, 0, 10))
+    }
+
+    // MARK: - What it refuses
+
+    @Test func workItCannotDrawIsRefusedByName() {
+        var replacement = Self.plan()
+        replacement.appendFillQuad(
+            FillQuad(
+                dst: PlanRect(x: 0.5, y: 0, w: 10, h: 10), color: (1, 1, 1, 0.5), blendMode: .src))
+        #expect(throws: FrameDraws.Refusal.partialReplacement) {
+            try Self.draws(replacement)
+        }
+        var backdrop = Self.plan(Self.window(1, 0, 0))
+        backdrop.appendBackdropExecSpec(
+            ExecSpec(
+                clearBlurSigma: 2, layerId: 9, groupId: 9,
+                region: PlanRect(x: 10, y: 10, w: 20, h: 20), shape: .rect((10, 10, 20, 20)),
+                mask: .none, materialSigma: 2))
+        #expect(throws: FrameDraws.Refusal.backdrop) { try Self.draws(backdrop) }
+    }
+}

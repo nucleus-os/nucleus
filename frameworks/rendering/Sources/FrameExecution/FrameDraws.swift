@@ -1,0 +1,582 @@
+package import FramePlanning
+internal import NucleusGraphics
+package import RenderModel
+
+/// The draws of a frame's passes as a device's own encoder takes them: records
+/// to copy into a buffer, batches of them in drawing order, and runs of
+/// batches that write one image.
+///
+/// The planner has decided what shows and in which pieces, and the graph in
+/// which passes. This says how each is drawn, the same for every device. All
+/// that a pixel comes out as follows from its operation, so the records of an
+/// operation's pieces differ in their area alone.
+package struct FrameDraws: Sendable {
+    /// What a device's shaders do with a record.
+    package enum Program: Hashable, Sendable, CaseIterable {
+        /// A color, or an image filtered between its nearest pixels.
+        case quad
+        /// An image shrunk by more than a pixel, averaged so that none of its
+        /// pixels is skipped.
+        case shrunk
+        /// A rounded rectangle with a background and borders.
+        case styled
+        /// Composed colors converted into the display's.
+        case convert
+    }
+
+    /// Why a frame cannot be drawn this way.
+    package enum Refusal: Error, Equatable, Sendable {
+        /// A backdrop filters what lies beneath it.
+        case backdrop
+        /// A painting's commands are to be drawn among the operations.
+        case paintingInPlace
+        /// Something translucent replaces pixels it covers in part, which
+        /// blending cannot express.
+        case partialReplacement
+    }
+
+    /// What a batch samples.
+    package enum Source: Hashable, Sendable {
+        case content(FrameComposition.Content)
+        case image(FrameGraph.Resource)
+    }
+
+    package struct ImageSize: Equatable, Sendable {
+        package let width: Int32
+        package let height: Int32
+
+        package init(width: Int32, height: Int32) {
+            self.width = width
+            self.height = height
+        }
+    }
+
+    /// What a quad's record asks of its shader beyond a color.
+    package struct Features: OptionSet, Sendable {
+        package let rawValue: UInt32
+
+        package init(rawValue: UInt32) { self.rawValue = rawValue }
+
+        /// Read an image, and scale it by the color.
+        package static let image = Features(rawValue: 1)
+        /// Each pixel shows one of the image's own, so nothing is filtered.
+        package static let exact = Features(rawValue: 2)
+        /// An edge crosses pixels, which it covers in part.
+        package static let edges = Features(rawValue: 4)
+        /// A rounded mask may cut a pixel.
+        package static let mask = Features(rawValue: 8)
+    }
+
+    /// One instance of any program but `styled`. Rectangles are left, top,
+    /// right and bottom in the pixels of the image drawn into; corners go from
+    /// the top left clockwise. The shaders read it as it lies here.
+    package struct Quad: BitwiseCopyable, Equatable, Sendable {
+        /// The whole pixels to draw.
+        package var area = SIMD4<Float>()
+        package var edges = SIMD4<Float>()
+        package var mask = SIMD4<Float>()
+        package var radii = SIMD4<Float>()
+        /// Premultiplied.
+        package var color: SIMD4<Float>
+        /// The centers of the outermost image pixels to read.
+        package var texels = SIMD4<Float>()
+        /// The image's column at a pixel (x, y) is the dot product of this and
+        /// (x, y, 1). The last component holds the `Features`.
+        package var column = SIMD4<Float>()
+        /// The same for its row.
+        package var row = SIMD4<Float>()
+
+        package var features: Features {
+            get { Features(rawValue: UInt32(column.w)) }
+            set { column.w = Float(newValue.rawValue) }
+        }
+    }
+
+    /// One instance of `Program.styled`, laid out like a `Quad`.
+    package struct Styled: BitwiseCopyable, Equatable, Sendable {
+        package var area = SIMD4<Float>()
+        package var rect: SIMD4<Float>
+        package var radii: SIMD4<Float>
+        /// Of the top, right, bottom and left border.
+        package var widths: SIMD4<Float>
+        package var background: SIMD4<Float>
+        package var top: SIMD4<Float>
+        package var right: SIMD4<Float>
+        package var bottom: SIMD4<Float>
+        package var left: SIMD4<Float>
+    }
+
+    /// Consecutive records one draw takes.
+    package struct Batch: Equatable, Sendable {
+        package let program: Program
+        /// Whether it replaces what it covers. It blends over that otherwise.
+        package let replaces: Bool
+        /// Nil while nothing in it reads an image.
+        package fileprivate(set) var source: Source?
+        /// Counted among the records of its kind.
+        package let first: Int
+        package fileprivate(set) var count: Int
+    }
+
+    /// What becomes of what an image holds in a run's area.
+    package enum Load: Equatable, Sendable {
+        /// Some of it stays.
+        case keep
+        /// All of it is drawn over.
+        case discard
+        case clear(SIMD4<Float>)
+    }
+
+    /// Consecutive passes that write one image, which a device can draw
+    /// without letting go of it in between.
+    package struct Run: Equatable, Sendable {
+        package let image: FrameGraph.Resource
+        /// The box around all it draws.
+        package let area: RegionRect
+        package let load: Load
+        package let batches: Range<Int>
+    }
+
+    package private(set) var quads: [Quad] = []
+    package private(set) var styled: [Styled] = []
+    package private(set) var batches: [Batch] = []
+    package private(set) var runs: [Run] = []
+    /// Whether the next record cannot go with the last batch.
+    private var needsBreak = true
+
+    package init() {}
+
+    /// Replace the draws with those of `graph`, which draws `plan` over
+    /// `background` and serves `copies`. `size` is that of the image that shows
+    /// some content; where it is nil nothing shows it, and nothing is drawn of
+    /// it.
+    package mutating func draw(
+        _ graph: FrameGraph, of plan: FramePlan, over background: Float4,
+        copies: [FrameGraph.Copy] = [], size: (FrameComposition.Content) -> ImageSize?
+    ) throws(Refusal) {
+        quads.removeAll(keepingCapacity: true)
+        styled.removeAll(keepingCapacity: true)
+        batches.removeAll(keepingCapacity: true)
+        runs.removeAll(keepingCapacity: true)
+        let ground = Self.premultiplied(background)
+        var start = 0
+        while start < graph.passes.count {
+            let image = graph.passes[start].write.version.resource
+            var end = start
+            var written = Region()
+            // Where nothing replaces what the image held before something is
+            // blended over it, and in the holes of what is written, it stays.
+            var isReplaced = true
+            while end < graph.passes.count, graph.passes[end].write.version.resource == image {
+                let pass = graph.passes[end]
+                for read in pass.reads where read.version.resource == image {
+                    if read.access == .sample { throw .backdrop }
+                    isReplaced = isReplaced && read.region.subtracting(written).isEmpty
+                }
+                written.formUnion(pass.write.region)
+                end += 1
+            }
+            // From here on in the image's own pixels. The scene is drawn into
+            // images that begin where the output does.
+            guard let bounds = graph.storage[image]?.bounds else {
+                preconditionFailure("no image \(image) to draw into")
+            }
+            written = written.translated(x: -bounds.x, y: -bounds.y)
+            guard let area = written.bounds else {
+                start = end
+                continue
+            }
+            needsBreak = true
+            let first = batches.count
+            var load: Load = isReplaced && written.rectangles == [area] ? .discard : .keep
+            for pass in graph.passes[start..<end] {
+                switch pass.work {
+                case .scene(let part):
+                    try draw(
+                        part, of: plan, bounds: graph.storage, over: ground, within: area,
+                        after: first, load: &load, size: size)
+                case .copy, .scale, .convert, .blendPointer:
+                    drawImage(of: pass, in: graph, copies: copies, over: ground, size: size)
+                }
+            }
+            runs.append(Run(image: image, area: area, load: load, batches: first..<batches.count))
+            start = end
+        }
+    }
+
+    // MARK: - The scene
+
+    private mutating func draw(
+        _ pass: FrameComposition.Pass, of plan: FramePlan,
+        bounds: [FrameGraph.Resource: FrameGraph.Storage], over ground: SIMD4<Float>,
+        within area: RegionRect, after first: Int, load: inout Load,
+        size: (FrameComposition.Content) -> ImageSize?
+    ) throws(Refusal) {
+        switch pass {
+        case .clear(let region):
+            if load == .discard {
+                load = .clear(ground)
+            } else {
+                fill(region, with: ground)
+            }
+        case .restore(let region):
+            guard let stack = bounds[.retained]?.bounds else {
+                preconditionFailure("a frame restores no stack")
+            }
+            let whole = PlanRect(w: Float(stack.width), h: Float(stack.height))
+            var quad = Quad(color: SIMD4(repeating: 1))
+            _ = Self.setImage(
+                SourceMapping(source: whole, destination: PlanRect(stack)), of: stack.size,
+                for: &quad)
+            for rect in region.rectangles {
+                quad.area = Self.edges(rect)
+                append(quad, by: .quad, replaces: true, source: .image(.retained))
+            }
+        case .draw(let pieces):
+            var operation: (index: Int, draw: Draw?)?
+            for piece in pieces {
+                if piece.inPlace { throw .paintingInPlace }
+                let op = plan.ops[piece.operation]
+                let draw: Draw?
+                if let texel = piece.texel {
+                    draw = try Self.draw(op, texel: texel, size: size)
+                } else if let operation, operation.index == piece.operation {
+                    draw = operation.draw
+                } else {
+                    // The planner leaves out what an operation hides, so one
+                    // that cannot be drawn shows the background there.
+                    draw =
+                        try Self.draw(op, texel: nil, size: size)
+                        ?? op.opaqueArea.map {
+                            .quad(Quad(color: ground), .quad, nil, clip: $0, opaque: $0)
+                        }
+                    operation = (piece.operation, draw)
+                }
+                guard let draw else { continue }
+                // Under something that hides everything nothing is cleared, and
+                // a color that does is what to clear to.
+                if load != .keep, batches.count == first, piece.area == area,
+                    draw.isHiding(area)
+                {
+                    if case .quad(let quad, _, nil, clip: _, opaque: _) = draw {
+                        load = .clear(quad.color)
+                        continue
+                    }
+                    load = .discard
+                }
+                append(draw, in: piece.area)
+            }
+        case .backdrop: throw .backdrop
+        }
+    }
+
+    /// How one operation is drawn wherever it shows.
+    private enum Draw {
+        /// `clip` holds the pixels to stop at. `opaque` holds those it covers
+        /// with nothing showing through.
+        case quad(Quad, Program, Source?, clip: RegionRect?, opaque: RegionRect?)
+        case styled(Styled, opaque: RegionRect?)
+
+        /// Whether nothing beneath shows in any pixel of `area`.
+        func isHiding(_ area: RegionRect) -> Bool {
+            switch self {
+            case .quad(_, _, _, clip: _, let opaque), .styled(_, let opaque):
+                opaque?.intersection(area) == area
+            }
+        }
+    }
+
+    /// Nil when there is no image of what `op` shows. `texel` is the one pixel
+    /// of it to show everywhere.
+    private static func draw(
+        _ op: PlanOp, texel: PlanRect?, size: (FrameComposition.Content) -> ImageSize?
+    ) throws(Refusal) -> Draw? {
+        switch op {
+        case .fillQuad(let fill):
+            var quad = Quad(color: premultiplied(fill.color))
+            setEdges(fill.dst, of: &quad)
+            setMask(fill.maskRRect, of: &quad)
+            let opaque = try opaqueArea(
+                of: op, replacing: fill.blendMode == .src, by: quad, isOpaque: fill.color.3 == 1)
+            return .quad(quad, .quad, nil, clip: nil, opaque: opaque)
+        case .textureQuad(let shown):
+            guard let handle = shown.texture else { return nil }
+            let content = FrameComposition.Content.texture(
+                PlanTextureReference(role: shown.role, handle: handle))
+            guard let size = size(content) else { return nil }
+            let (mapping, isCut) = shown.placing(width: size.width, height: size.height)
+            var quad = Quad(color: SIMD4(repeating: unit(shown.alpha)))
+            guard let shrinks = setImage(mapping, of: size, for: &quad) else { return nil }
+            let clip = isCut ? shown.dst.centeredRect : nil
+            if isCut, clip == nil { return nil }
+            setEdges(mapping.destination, of: &quad)
+            setMask(shown.maskRRect, of: &quad)
+            let opaque = try opaqueArea(
+                of: op, replacing: shown.blendMode == .src, by: quad, isOpaque: false)
+            return .quad(
+                quad, shrinks && shown.role == .content ? .shrunk : .quad, .content(content),
+                clip: clip, opaque: opaque)
+        case .shadowQuad(let shadow):
+            let content: FrameComposition.Content
+            if let texture = shadow.texture {
+                content = .texture(PlanTextureReference(role: .shadow, handle: texture))
+            } else if let material = shadow.material {
+                content = .shadow(layer: material.layerId)
+            } else {
+                return nil
+            }
+            guard let size = size(content) else { return nil }
+            var quad = Quad(color: SIMD4(repeating: unit(shadow.alpha)))
+            if let texel {
+                quad.texels = texels(texel, in: size)
+                quad.column.z = texel.x + texel.w / 2
+                quad.row.z = texel.y + texel.h / 2
+                quad.features = [.image, .exact]
+            } else {
+                guard setImage(shadow.mapping, of: size, for: &quad) != nil else { return nil }
+                setEdges(shadow.dst, of: &quad)
+            }
+            return .quad(quad, .quad, .content(content), clip: nil, opaque: nil)
+        case .visualStyle(let style):
+            guard style.dst.w > 0, style.dst.h > 0, style.alpha > 0 else { return nil }
+            func faded(_ color: Float4) -> SIMD4<Float> {
+                premultiplied((color.0, color.1, color.2, color.3 * style.alpha))
+            }
+            let widths = style.borderWidths
+            let rect = style.dst
+            return .styled(
+                Styled(
+                    rect: edges(rect), radii: fitted(style.cornerRadii, to: rect),
+                    widths: SIMD4(
+                        min(max(widths.0, 0), rect.h), min(max(widths.1, 0), rect.w),
+                        min(max(widths.2, 0), rect.h), min(max(widths.3, 0), rect.w)),
+                    background: faded(style.backgroundColor), top: faded(style.borderTopColor),
+                    right: faded(style.borderRightColor), bottom: faded(style.borderBottomColor),
+                    left: faded(style.borderLeftColor)), opaque: op.opaqueArea)
+        case .backdrop: throw .backdrop
+        }
+    }
+
+    /// The pixels where `quad`, which draws `op`, takes nothing from what lies
+    /// beneath: those it hides, or all of them where it is to replace them.
+    private static func opaqueArea(
+        of op: PlanOp, replacing: Bool, by quad: Quad, isOpaque: Bool
+    ) throws(Refusal) -> RegionRect? {
+        guard replacing, !isOpaque else { return op.opaqueArea }
+        guard quad.features.isDisjoint(with: [.edges, .mask]) else { throw .partialReplacement }
+        return op.footprint
+    }
+
+    // MARK: - From the composition on
+
+    /// Draw a pass that takes one image into another, or `ground` where there
+    /// is no image to take.
+    private mutating func drawImage(
+        of pass: FrameGraph.Pass, in graph: FrameGraph, copies: [FrameGraph.Copy],
+        over ground: SIMD4<Float>, size: (FrameComposition.Content) -> ImageSize?
+    ) {
+        let image = pass.write.version.resource
+        guard let target = graph.storage[image]?.bounds else {
+            preconditionFailure("no image \(image) to draw into")
+        }
+        let blends = pass.work == .blendPointer
+        let source: Source
+        let extent: ImageSize
+        /// The output's pixels the source shows, all told.
+        let shown: RegionRect
+        if let read = pass.reads.first(where: { $0.access == .sample }) {
+            guard let bounds = graph.storage[read.version.resource]?.bounds else {
+                preconditionFailure("no image \(read.version.resource) to read")
+            }
+            source = .image(read.version.resource)
+            extent = bounds.size
+            shown = bounds
+        } else if let content = pass.contents.first {
+            guard let size = size(content), size.width > 0, size.height > 0 else {
+                return fill(pass.write.region, with: ground)
+            }
+            source = .content(content)
+            extent = size
+            shown = RegionRect(x: 0, y: 0, width: size.width, height: size.height)
+        } else {
+            preconditionFailure("\(pass.work) reads nothing")
+        }
+        // Where the output's pixels lie in the image drawn into.
+        var origin = SIMD2(Float(target.x), Float(target.y))
+        var scale = SIMD2<Float>(1, 1)
+        /// The output's pixels to take. A scaled copy filters between those it
+        /// shows, and reads none beside them.
+        var taken = shown
+        if case .copy(let id) = image {
+            guard let copy = copies.first(where: { $0.id == id }) else {
+                preconditionFailure("no copy \(id)")
+            }
+            origin = SIMD2(Float(copy.source.x), Float(copy.source.y))
+            scale = SIMD2(
+                Float(copy.width) / Float(copy.source.width),
+                Float(copy.height) / Float(copy.source.height))
+            if !blends { taken = copy.source }
+        }
+        let destination = PlanRect(
+            x: (Float(taken.x) - origin.x) * scale.x, y: (Float(taken.y) - origin.y) * scale.y,
+            w: Float(taken.width) * scale.x, h: Float(taken.height) * scale.y)
+        let held = PlanRect(
+            x: Float(taken.x - shown.x), y: Float(taken.y - shown.y), w: Float(taken.width),
+            h: Float(taken.height))
+        var quad = Quad(color: SIMD4(repeating: 1))
+        _ = Self.setImage(
+            SourceMapping(source: held, destination: destination), of: extent, for: &quad)
+        if blends { Self.setEdges(destination, of: &quad) }
+        for rect in pass.write.region.translated(x: -target.x, y: -target.y).rectangles {
+            quad.area = Self.edges(rect)
+            append(
+                quad, by: pass.work == .convert ? .convert : .quad, replaces: !blends,
+                source: source)
+        }
+    }
+
+    // MARK: - Records
+
+    private mutating func fill(_ region: Region, with color: SIMD4<Float>) {
+        for rect in region.rectangles {
+            append(
+                Quad(area: Self.edges(rect), color: color), by: .quad, replaces: true, source: nil)
+        }
+    }
+
+    private mutating func append(_ draw: Draw, in area: RegionRect) {
+        switch draw {
+        case .quad(var quad, let program, let source, let clip, opaque: _):
+            guard let area = clip.map({ $0.intersection(area) }) ?? area else { return }
+            quad.area = Self.edges(area)
+            append(quad, by: program, replaces: draw.isHiding(area), source: source)
+        case .styled(var record, opaque: _):
+            record.area = Self.edges(area)
+            join(.styled, replaces: draw.isHiding(area), source: nil, at: styled.count)
+            styled.append(record)
+        }
+    }
+
+    private mutating func append(
+        _ quad: Quad, by program: Program, replaces: Bool, source: Source?
+    ) {
+        join(program, replaces: replaces, source: source, at: quads.count)
+        quads.append(quad)
+    }
+
+    /// Count the next record, which is number `index` of its kind, in the last
+    /// batch if one draw can take both, and in a new one otherwise. Order
+    /// stays, whichever images repeat. A color reads no image, so it goes with
+    /// any.
+    private mutating func join(
+        _ program: Program, replaces: Bool, source: Source?, at index: Int
+    ) {
+        if !needsBreak, let last = batches.last, last.program == program,
+            last.replaces == replaces,
+            last.source == source || last.source == nil || source == nil
+        {
+            batches[batches.count - 1].source = last.source ?? source
+            batches[batches.count - 1].count += 1
+        } else {
+            batches.append(
+                Batch(program: program, replaces: replaces, source: source, first: index, count: 1))
+        }
+        needsBreak = false
+    }
+
+    /// Read `size` pixels of image as `mapping` lays them. Returns whether that
+    /// shrinks them by more than a pixel, or nil when nothing of them shows.
+    private static func setImage(
+        _ mapping: SourceMapping, of size: ImageSize, for quad: inout Quad
+    ) -> Bool? {
+        let whole = PlanRect(w: Float(size.width), h: Float(size.height))
+        let source = mapping.source ?? whole
+        let shown = mapping.destination
+        guard source.w > 0, source.h > 0, shown.w > 0, shown.h > 0 else { return nil }
+        // Where the destination's corners lie in the source, each taken as a
+        // unit square. Between them it is linear.
+        let transform = mapping.transform
+        func corner(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
+            transform.apply(x: x, y: y, width: 1, height: 1)
+        }
+        let origin = corner(0, 0)
+        let right = corner(1, 0)
+        let down = corner(0, 1)
+        func line(
+            _ start: Double, _ x: Double, _ y: Double, from: Float, over length: Float
+        ) -> SIMD4<Float> {
+            let perX = (x - start) * Double(length) / Double(shown.w)
+            let perY = (y - start) * Double(length) / Double(shown.h)
+            let offset = perX * Double(shown.x) + perY * Double(shown.y)
+            let at = Double(from) + start * Double(length) - offset
+            return SIMD4(Float(perX), Float(perY), Float(at), 0)
+        }
+        quad.column = line(origin.x, right.x, down.x, from: source.x, over: source.w)
+        quad.row = line(origin.y, right.y, down.y, from: source.y, over: source.h)
+        quad.texels = texels(source, in: size)
+        let stored =
+            transform.swapsAxes ? SIMD2(shown.h, shown.w) : SIMD2(shown.w, shown.h)
+        let isExact =
+            source.exactPixels != nil && shown.exactPixels != nil
+            && stored == SIMD2(source.w, source.h)
+        quad.features = isExact ? [.image, .exact] : .image
+        return source.w - stored.x > 1 || source.h - stored.y > 1
+    }
+
+    private static func setEdges(_ rect: PlanRect, of quad: inout Quad) {
+        guard rect.exactPixels == nil else { return }
+        quad.edges = edges(rect)
+        quad.features.insert(.edges)
+    }
+
+    private static func setMask(_ mask: RRectMask?, of quad: inout Quad) {
+        guard let mask else { return }
+        quad.mask = edges(mask.rect)
+        quad.radii = fitted(mask.radii, to: mask.rect)
+        quad.features.insert(.mask)
+    }
+
+    // MARK: - Values
+
+    private static func unit(_ value: Float) -> Float { min(max(value, 0), 1) }
+
+    private static func premultiplied(_ color: Float4) -> SIMD4<Float> {
+        let alpha = unit(color.3)
+        return SIMD4(color.0 * alpha, color.1 * alpha, color.2 * alpha, alpha)
+    }
+
+    private static func edges(_ rect: PlanRect) -> SIMD4<Float> {
+        SIMD4(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h)
+    }
+
+    private static func edges(_ rect: RegionRect) -> SIMD4<Float> { edges(PlanRect(rect)) }
+
+    /// The centers of the outermost pixels of `source` that an image of `size`
+    /// has. A source narrower than a pixel has only its own center.
+    private static func texels(_ source: PlanRect, in size: ImageSize) -> SIMD4<Float> {
+        let left = max(source.x, 0)
+        let top = max(source.y, 0)
+        let right = min(source.x + source.w, Float(size.width))
+        let bottom = min(source.y + source.h, Float(size.height))
+        let x = min(0.5, (right - left) / 2)
+        let y = min(0.5, (bottom - top) / 2)
+        return SIMD4(left + x, top + y, right - x, bottom - y)
+    }
+
+    /// `radii` scaled down together until those of no side overlap.
+    private static func fitted(_ radii: Float4, to rect: PlanRect) -> SIMD4<Float> {
+        let corners = SIMD4(max(radii.0, 0), max(radii.1, 0), max(radii.2, 0), max(radii.3, 0))
+        var scale: Float = 1
+        for (length, sum) in [
+            (rect.w, corners.x + corners.y), (rect.w, corners.w + corners.z),
+            (rect.h, corners.x + corners.w), (rect.h, corners.y + corners.z),
+        ] where sum > length {
+            scale = min(scale, max(length, 0) / sum)
+        }
+        return corners * scale
+    }
+}
+
+extension RegionRect {
+    fileprivate var size: FrameDraws.ImageSize { .init(width: width, height: height) }
+}

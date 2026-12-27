@@ -853,7 +853,7 @@ extension PlanOp {
     }
 
     /// The whole pixels the operation covers with nothing showing through.
-    var opaqueArea: RegionRect? {
+    package var opaqueArea: RegionRect? {
         let rect: PlanRect? =
             switch self {
             case .textureQuad(let quad): quad.alpha == 1 ? quad.opaqueRect : nil
@@ -887,6 +887,13 @@ extension PlanRect {
         RegionRect(
             x0: x.rounded(.down), y0: y.rounded(.down), x1: (x + w).rounded(.up),
             y1: (y + h).rounded(.up))
+    }
+
+    /// The whole pixels whose centers the rectangle holds; nil when it holds
+    /// none.
+    package var centeredRect: RegionRect? {
+        func edge(_ value: Float) -> Float { (value + 0.5).rounded(.down) }
+        return RegionRect(x0: edge(x), y0: edge(y), x1: edge(x + w), y1: edge(y + h))
     }
 
     /// The pixels the rectangle covers exactly, but for float error; nil when

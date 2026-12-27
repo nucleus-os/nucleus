@@ -12,15 +12,15 @@ import CRT
 /// threshold's pixels are as far apart as they can be, which is what makes
 /// dithering with it invisible as a pattern. Made once, by Ulichney's
 /// void-and-cluster method with a Gaussian filter, from a fixed seed.
-enum BlueNoise {
-    static let size = 64
+package enum BlueNoise {
+    package static let size = 64
 
     /// Each pixel's rank in `0..<size²`, rows top to bottom.
     static let ranks: [UInt16] = generate()
 
-    /// The ranks as 16-bit thresholds, for an `R16` or 8-bit-per-channel
-    /// texture: rank `k` is `(k + 0.5) / size²` of the range.
-    static var thresholds: [Float] {
+    /// The ranks as thresholds, for a texture of one channel: rank `k` is
+    /// `(k + 0.5) / size²` of the range.
+    package static var thresholds: [Float] {
         let count = Float(size * size)
         return ranks.map { (Float($0) + 0.5) / count }
     }
