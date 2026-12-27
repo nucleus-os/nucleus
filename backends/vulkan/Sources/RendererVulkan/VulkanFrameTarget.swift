@@ -63,9 +63,9 @@ package enum FrameTargetKind {
     package let waitSemaphore: VkBorrowed<VK.Semaphore>?
     package let signalSemaphore: VkBorrowed<VK.Semaphore>?
     #if os(Linux)
-    // The presenter can retire a Wayland pool before Graphite reports the
-    // submission complete. Keep the actual Vulkan owners with the borrow.
-    var clientBacking: (image: GbmRenderTarget, signal: RenderCompletionSemaphore)?
+    /// The owners of a window's buffer and of `signalSemaphore`. The presenter
+    /// can retire a Wayland pool before the submission is known to be complete.
+    package internal(set) var backing: FrameTargetBacking?
     #endif
 
     package func belongs(to device: VulkanDeviceLifetime) -> Bool {

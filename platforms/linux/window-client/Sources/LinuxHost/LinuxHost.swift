@@ -32,7 +32,7 @@ internal import NucleusWindowClientHost
 import WindowClientInput
 import WindowClientPasteboard
 import WindowClientProcessC
-import WindowClientRender
+internal import WindowClientRender
 import WindowClientRuntime
 import NucleusWindowClientWayland
 

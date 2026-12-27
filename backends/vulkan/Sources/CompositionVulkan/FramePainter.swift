@@ -15,6 +15,9 @@ package import RenderModel
 /// use by no submission when it is drawn into. The painter keeps those it draws
 /// into or reads until the device is done with them.
 package protocol FramePainter: AnyObject {
+    /// Find `pictures`, which the paintings to be drawn next draw.
+    func gather(_ pictures: [UInt64])
+
     /// What `pictures`, which a painting draws, are now, where they are shown
     /// at `headroom`.
     func dependencies(on pictures: [UInt64], headroom: Float) -> PaintImageDependencies
@@ -31,8 +34,12 @@ package protocol FramePainter: AnyObject {
     /// Record what covers `image` with `shadow`.
     func draw(_ shadow: ShadowKey, into image: CompositionImage) throws(CompositionError)
 
+    /// Whether anything is recorded that fills an image frames sample. That
+    /// can have been between frames, for a picture that was decoded.
+    var hasRecorded: Bool { get }
+
     /// Submit all that was recorded as `serial`, which is higher than any
-    /// before it, and leave each image drawn into as frames sample it. When
+    /// before it, and leave each image it fills as frames sample it. When
     /// this throws, nothing that was recorded can be counted on.
     func submit(as serial: UInt64) throws(CompositionError)
 

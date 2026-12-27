@@ -15,8 +15,10 @@ import SkiaGraphiteBridge
 /// recording that is never submitted takes the upload with it, so its owner
 /// discards the texture whenever it discards a recording.
 @safe struct CursorTexture {
+    typealias Upload = (nucleus.skia.RasterImage) -> MadeImage<nucleus.skia.Image>
+
     private let storage: ImageStorage
-    private let upload: ImageResourceManager.UploadOperation
+    private let upload: Upload
     private var pixels: [UInt8] = []
     private var width: Int32 = 0
     private var height: Int32 = 0
@@ -25,7 +27,7 @@ import SkiaGraphiteBridge
     private var hold: ImageStorage.Hold?
 
     /// `upload` fills a texture in the recording being made.
-    init(storage: ImageStorage, upload: @escaping ImageResourceManager.UploadOperation) {
+    init(storage: ImageStorage, upload: @escaping Upload) {
         self.storage = storage
         unsafe self.upload = upload
     }

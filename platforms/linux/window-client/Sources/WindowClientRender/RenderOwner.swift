@@ -137,7 +137,7 @@ final class RenderMailbox: AsyncRenderWakeSink {
 
     func start(
         device: UInt64, validation: Bool, resources: SwiftResourceHost,
-        finished: @escaping @Sendable () -> Void
+        composer: WindowComposer?, finished: @escaping @Sendable () -> Void
     ) async -> RenderStartup? {
         await withCheckedContinuation { continuation in
             let entry = Entry { [self] in
@@ -145,7 +145,7 @@ final class RenderMailbox: AsyncRenderWakeSink {
                 guard
                     let renderer = RenderOwner(
                         mainDevice: device, enableValidation: validation,
-                        resourceHost: resources, mailbox: self)
+                        resourceHost: resources, composer: composer, mailbox: self)
                 else {
                     continuation.resume(returning: nil)
                     return
@@ -199,7 +199,7 @@ private final class RenderOwner {
 
     init?(
         mainDevice: UInt64, enableValidation: Bool, resourceHost: SwiftResourceHost,
-        mailbox: RenderMailbox
+        composer: WindowComposer?, mailbox: RenderMailbox
     ) {
         guard let drmDevice = DrmDeviceLifetime(renderNodeOf: mainDevice),
             let renderNode = drmDevice.deviceID, let gbm = GbmDevice(drmDevice)
@@ -220,7 +220,8 @@ private final class RenderOwner {
                         getProperties: getProperties)
                 },
                 resourceHost: resourceHost,
-                asyncRenderWakeSink: mailbox
+                asyncRenderWakeSink: mailbox,
+                makeComposer: composer?.make
             )
         else { return nil }
 

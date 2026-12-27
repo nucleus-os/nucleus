@@ -41,7 +41,9 @@ extension RenderCore {
                 copies: (pendingFrameCopies[outputID] ?? [])
                     .filter { $0.request.lockGeneration <= publication.scene.lockGeneration }
                     .map(\.id),
-                cursor: cursor, scansOut: scansOut)
+                cursor: cursor, scansOut: scansOut,
+                // Only Graphite draws text among what surrounds it.
+                drawsTextInPlace: composer == nil)
         }
     }
 
@@ -110,8 +112,8 @@ extension RenderCore {
 
     /// Let go of what is cached to draw layers the scene dropped.
     func evict(_ dropped: DroppedLayers) {
-        guard let paintings = frameDriver?.stores.paintings else { return }
-        for id in dropped.layers { paintings.release(layer: id) }
-        for id in dropped.shadows { paintings.releaseShadows(ofLayer: id) }
+        guard let kept = frameDriver?.kept else { return }
+        for id in dropped.layers { kept.release(layer: id) }
+        for id in dropped.shadows { kept.releaseShadows(ofLayer: id) }
     }
 }

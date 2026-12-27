@@ -111,6 +111,7 @@ extension RenderCore {
     package func detachOutputGeometry(outputID: UInt64) {
         withdrawFrame(outputID: outputID)
         admission.detach(outputID: outputID)
+        composer?.forget(output: outputID)
         frameDriver?.forget(output: outputID)
         outputsLackingRoom.remove(outputID)
         scannedOutBuffers[outputID] = nil

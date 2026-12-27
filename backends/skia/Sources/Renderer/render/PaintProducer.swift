@@ -8,8 +8,14 @@ import SkiaGraphiteBridge
 /// backing for submitted uses after its last owner lets go.
 @safe package struct SampledImage {
     let image: nucleus.skia.Image
+    /// What a `FrameComposer` samples the same pixels through; nil for an image
+    /// that only Graphite can draw.
+    package let native: AnyObject?
 
-    package init(_ image: nucleus.skia.Image) { unsafe self.image = image }
+    package init(_ image: nucleus.skia.Image, native: AnyObject? = nil) {
+        unsafe self.image = image
+        self.native = native
+    }
 }
 
 /// What paintings draw besides their commands.
@@ -42,8 +48,8 @@ import SkiaGraphiteBridge
     }
 
     /// Have `handle` draw `picture`, or nothing.
-    package mutating func show(_ picture: nucleus.skia.Image?, for handle: UInt64) {
-        unsafe pictures[handle] = unsafe picture
+    package mutating func show(_ picture: SampledImage?, for handle: UInt64) {
+        unsafe pictures[handle] = unsafe picture?.image
     }
 
     func effect(_ handle: UInt64) -> nucleus.skia.RuntimeEffect? {

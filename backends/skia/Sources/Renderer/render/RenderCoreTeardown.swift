@@ -30,13 +30,12 @@ extension RenderCore {
         // What this run compiled, warm-up and frames alike, is there for the
         // next run.
         unsafe frameDriver?.context.syncPipelineData()
-        frameDriver?.shutdown()
         for pending in pendingClientUploads.values { pending.upload.receipt.resolve(.refused) }
         pendingClientUploads.removeAll()
         clientUploadStats.pendingBytes = 0
         clientContents.removeAll()
         outputAcquisitionCount = 0
-        frameDriver = nil
+        dropRenderer()
         for releaseID in gpu.releaseAllClientResources() {
             onSurfaceReleaseSync?(releaseID)
         }
@@ -73,13 +72,14 @@ extension RenderCore {
         }
     }
 
-    /// Poll Graphite's completion callbacks without blocking. Platform backends
+    /// Ask, without blocking, what the device finished. Platform backends
     /// use the same serial authority to retire objects from submissions that never
     /// reached their normal presentation-completion path.
     package func pollCompletedSubmissionSerial() -> UInt64 {
-        let completed = submissions.finished(
-            through: frameDriver?.pollCompletedSubmissionSerial())
-        frameDriver?.stores.storage.finished(through: completed)
+        var reported = frameDriver?.pollCompletedSubmissionSerial()
+        if let composer, let graphite = reported { reported = composer.finished(through: graphite) }
+        let completed = submissions.finished(through: reported)
+        frameDriver?.storage.finished(through: completed)
         recordFinished(through: completed)
         return completed
     }
@@ -91,6 +91,7 @@ extension RenderCore {
     package func relieveMemory() {
         guard gpu.sharesSystemMemory else { return }
         _ = pollCompletedSubmissionSerial()
+        composer?.relieveMemory()
         frameDriver?.relieveMemory()
     }
 
@@ -109,7 +110,7 @@ extension RenderCore {
     package func waitForGpuIdle() {
         gpu.waitForIdle()
         submissions.drained()
-        frameDriver?.stores.storage.finished(through: lastSubmittedSerial)
+        frameDriver?.storage.finished(through: lastSubmittedSerial)
         // A lost device stops waiting for work it never finished.
         if gpu.isDeviceLost {
             admission.frames.abandon()

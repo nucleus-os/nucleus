@@ -16,7 +16,7 @@ import NucleusDiagnostics
 internal import NucleusUI
 internal import NucleusWindowClientContracts
 internal import NucleusWindowClientHost
-import WindowClientRender
+internal import WindowClientRender
 import NucleusWindowClientWayland
 import WaylandClientDispatch
 

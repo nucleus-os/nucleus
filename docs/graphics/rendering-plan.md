@@ -236,7 +236,27 @@ barrier of the composer's. A frame with nothing new to paint submits once.
 Images go back to a [pool](../../backends/vulkan/Sources/CompositionVulkan/PaintSurfaces.swift)
 within the image budget once nothing shows or reads them, so changing content
 allocates none. [Painted frames](native-render-qualification.md#painted-frames)
-hold this to a redraw. Linux applications, Android swapchains and the
+hold this to a redraw.
+
+Linux applications run on it from their own host. A render core draws its
+frames through a [frame composer](../../backends/skia/Sources/Renderer/render/FrameComposer.swift)
+when it is given one, and Graphite then draws only what frames sample. The
+[Vulkan one](../../backends/vulkan/Sources/PaintingVulkan/VulkanFrameComposer.swift)
+drives the frame renderer, under the same serials, image budget, admission
+and recovery. Decoded pictures go into images that paintings and frames both
+sample. Window buffers and the buffers clients lend are adopted once and
+then found again. Assembly chooses the composer, and today only the
+fixtures of the [window tests](native-render-qualification.md#native-windows)
+do. Until these are native too, a window that needs one is not drawn, or
+its copy is refused by name:
+
+- pixels that a client leaves in memory, YCbCr buffers, and client colors
+  other than premultiplied sRGB;
+- pictures with a gain map, and snapshots;
+- copies of a window, which the application launch check takes;
+- materials, which are [Phase 5](#phase-5--implement-material-filtering).
+
+The pipeline cache is not kept between runs yet. Android swapchains and the
 comparison remain.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the

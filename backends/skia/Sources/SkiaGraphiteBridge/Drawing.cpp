@@ -1296,6 +1296,19 @@ Image Surface::imageCopy(int32_t x, int32_t y, int32_t w, int32_t h) const noexc
     });
 }
 
+bool Surface::write(const RasterImage &image) const noexcept {
+    return interopOr(false, [&] {
+        const RasterImage::Impl *source = GraphiteInternalAccess::get(image);
+        SkPixmap pixels;
+        if (!isValid() || !source || !source->image || source->gainmap ||
+            source->image->width() != width() || source->image->height() != height() ||
+            !source->image->peekPixels(&pixels)) return false;
+        // The surface's own call does not say whether it could.
+        return impl_->surface->getCanvas()->writePixels(
+            pixels.info(), pixels.addr(), pixels.rowBytes(), 0, 0);
+    });
+}
+
 Surface::Surface(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 bool Surface::isValid() const noexcept { return impl_ && impl_->surface != nullptr; }
 int32_t Surface::width() const noexcept { return isValid() ? impl_->surface->width() : 0; }

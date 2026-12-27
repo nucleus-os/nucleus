@@ -1,7 +1,7 @@
-internal import FrameExecution
+package import FrameExecution
 internal import FramePlanning
 import NucleusDiagnostics
-internal import NucleusGraphics
+package import NucleusGraphics
 internal import NucleusRendering
 internal import RenderModel
 import SkiaGraphiteBridge
@@ -25,8 +25,6 @@ import Glibc
     let opsDrawn: Int
     let backdropDraws: Int
     var timings: RenderFrameTimings
-    /// What differs from the frame before; nil when all of it may.
-    let changed: Region?
     /// The images that took part, and what each lacked.
     fileprivate let drawing: FrameDrawing<CompositionSurface>
     /// Every pass of the recording.
@@ -40,6 +38,13 @@ import Glibc
     var written: Region? { drawing.written }
     /// How the scene was drawn, over what the image it was drawn into lacked.
     var scene: FrameGraph.Scene { drawing.scene }
+
+    var drawn: DrawnFrame {
+        DrawnFrame(
+            scene: scene, graph: graph, clients: clients, written: written,
+            failedCopies: failedCopies, backdropDraws: backdropDraws, timings: timings,
+            attachments: attachments)
+    }
 }
 
 /// What a copy is drawn into that the renderer reads back, and its place.
@@ -67,15 +72,24 @@ import Glibc
 /// or `discardRecording`, and tells every owner of recorded content what
 /// became of it: a texture whose recording is discarded was never filled, so
 /// its owner forgets it and fills another.
-@safe final class FrameDriver {
+///
+/// Where a `FrameComposer` draws the frames, the driver only holds their
+/// content, and draws offscreen what is no frame.
+@safe package final class FrameDriver {
     let resourceHost: SwiftResourceHost
     let context: nucleus.skia.GraphiteContext
     private let timesPasses: Bool
     /// Records draws, uploads and surfaces. Only the driver snaps it.
-    let recorder: nucleus.skia.Recorder
+    package let recorder: nucleus.skia.Recorder
     /// What is kept from frame to frame, and the bound on it. What Graphite
     /// keeps for its own use has a budget of its own.
     let stores: FrameStores<CompositionSurface, SampledImage>
+    /// What is kept of the frames that displays are given: `stores`, or a
+    /// composer's.
+    private(set) var kept: any FrameKeeper
+    /// The images that the recording being made fills, and that a composer
+    /// samples once it is submitted.
+    private var sampledNext: [nucleus.skia.Surface] = unsafe []
     let clients = ClientImages()
     let snapshots: SnapshotImages
     /// The `snapshots` that nothing shows any more. They belong to this
@@ -108,10 +122,11 @@ import Glibc
         unsafe self.recorder = unsafe recorder
         let stores = FrameStores<CompositionSurface, SampledImage>(limits: limits)
         self.stores = stores
+        self.kept = stores
         self.snapshots = SnapshotImages(storage: stores.storage)
-        self.imageResources = unsafe ImageResourceManager(
+        self.imageResources = ImageResourceManager(
             decodeQueue: ImageDecodeQueue(wakeSink: wakeSink), storage: stores.storage,
-            uploadOperation: { unsafe recorder.texture(of: $0) })
+            uploadOperation: { unsafe recorder.texture(of: $0).map { unsafe SampledImage($0) } })
         self.cursorTexture = unsafe CursorTexture(
             storage: stores.storage, upload: { unsafe recorder.texture(of: $0) })
         // Pass timestamps change the command stream. Ordinary system traces
@@ -140,6 +155,56 @@ import Glibc
         cursorTexture.discard()
     }
 
+    // MARK: - For a composer
+
+    /// Have `composer` draw the frames that displays are given.
+    func compose<Composer: FrameComposer>(with composer: Composer) {
+        precondition(composer.kept.storage === storage, "one bound on what a device holds")
+        kept = composer.kept
+        imageResources.uploadOperation = { [weak composer] in
+            composer?.upload($0) ?? .unavailable
+        }
+    }
+
+    /// The bound on all that is kept in the context.
+    package var storage: ImageStorage { stores.storage }
+
+    /// What the paintings of `content` draw, but for their pictures.
+    package func paintSources(of content: FrameContent) -> PaintSources {
+        PaintSources(
+            effects: content.effects, compiled: compiledEffects,
+            versions: imageResources.dependencies, range: paintRange)
+    }
+
+    /// The recording being made fills the Vulkan image that `surface` wraps.
+    /// Its submission leaves that as fragment shaders sample it.
+    package func leaveSampled(_ surface: nucleus.skia.Surface) {
+        unsafe sampledNext.append(surface)
+    }
+
+    /// Whether the recording being made fills anything that is sampled next.
+    package var fillsSampledImages: Bool { unsafe !sampledNext.isEmpty }
+
+    /// Submit, as `serial`, everything recorded since the last recording for a
+    /// composer to sample. Nil when Graphite could not make a recording of it.
+    /// Settling `storage` is left to the composer.
+    package func submitContent(as serial: UInt64) -> nucleus.skia.SubmissionResult? {
+        guard let recording = unsafe snapRecording() else {
+            settleContent(isSubmitted: false)
+            return nil
+        }
+        let result = unsafe context.submitAsync(recording, serial)
+        settleContent(isSubmitted: result.isOk())
+        return result
+    }
+
+    /// Drop everything recorded since the last recording. Settling `storage` is
+    /// left to the composer.
+    package func discardContent() {
+        _ = unsafe recorder.snapRecording()
+        settleContent(isSubmitted: false)
+    }
+
     // MARK: - Recordings
 
     /// Make everything recorded since the last recording into one and give
@@ -163,10 +228,16 @@ import Glibc
     /// buffers and textures it draws through here, and says no more than that
     /// it could not. Nil is therefore taken for a lack of memory.
     private func finishRecording() -> nucleus.skia.Recording? {
-        let recording = unsafe recorder.snapRecording()
-        if unsafe recording.isValid() { return unsafe recording }
+        if let recording = unsafe snapRecording() { return unsafe recording }
         stores.storage.deviceRefused()
         return nil
+    }
+
+    private func snapRecording() -> nucleus.skia.Recording? {
+        let recording = unsafe recorder.snapRecording()
+        guard unsafe recording.isValid() else { return nil }
+        let isHandedOver = unsafe sampledNext.allSatisfy { unsafe recording.leaveSampled($0) }
+        return unsafe isHandedOver ? recording : nil
     }
 
     /// Drop everything recorded since the last recording: it draws into a
@@ -186,13 +257,7 @@ import Glibc
     private func settleRecording(
         submitted serial: UInt64?, drawing: FrameDrawing<CompositionSurface>? = nil
     ) {
-        if serial != nil {
-            imageResources.recordingSubmitted()
-        } else {
-            imageResources.recordingDiscarded()
-            finalPass = nil
-            cursorTexture.discard()
-        }
+        settleContent(isSubmitted: serial != nil)
         // A device out of memory gets back what gives way, which Graphite
         // would otherwise keep for reuse.
         let isFull = stores.storage.deviceIsFull
@@ -200,7 +265,19 @@ import Glibc
         if isFull { freeUnusedResources() }
     }
 
-    private func freeUnusedResources() {
+    private func settleContent(isSubmitted: Bool) {
+        unsafe sampledNext.removeAll(keepingCapacity: true)
+        if isSubmitted {
+            imageResources.recordingSubmitted()
+        } else {
+            imageResources.recordingDiscarded()
+            finalPass = nil
+            cursorTexture.discard()
+        }
+    }
+
+    /// Let go of what Graphite keeps for reuse.
+    package func freeUnusedResources() {
         unsafe recorder.freeUnusedResources()
         unsafe context.freeUnusedResources()
     }
@@ -222,8 +299,8 @@ import Glibc
         handle: UInt64,
         source: ImageSource,
         outputID: UInt64
-    ) -> nucleus.skia.Image? {
-        unsafe imageResources.image(
+    ) -> SampledImage? {
+        imageResources.picture(
             handle: handle,
             source: source,
             outputID: outputID)
@@ -260,7 +337,7 @@ import Glibc
 
     /// Poll Graphite's internal submission completion and return the newest
     /// frame serial whose GPU-finished callback has run. This never waits.
-    func pollCompletedSubmissionSerial() -> UInt64 {
+    package func pollCompletedSubmissionSerial() -> UInt64 {
         unsafe context.pollCompletedSubmissionSerial()
     }
 
@@ -296,9 +373,7 @@ import Glibc
     ) -> FrameResources? {
         unsafe FrameTexturePass(recorder: recorder, paintings: stores.paintings).resolve(
             composition, of: plan, paints: content.paints, target: target, resolver: resolver,
-            sources: PaintSources(
-                effects: content.effects, compiled: compiledEffects,
-                versions: imageResources.dependencies, range: paintRange))
+            sources: paintSources(of: content))
     }
 
     // MARK: - Preparation
@@ -308,9 +383,7 @@ import Glibc
     func updateImages(of scene: CompiledScene) {
         let mutations = resourceHost.images.takeMutations()
         imageResources.apply(mutations)
-        for id in scene.affected(by: mutations) {
-            stores.paintings.releasePaintings(ofLayer: id)
-        }
+        for id in scene.affected(by: mutations) { kept.releasePaintings(ofLayer: id) }
     }
 
     // MARK: - Recording
@@ -467,7 +540,6 @@ import Glibc
         var phaseStart = started
         let plan = frame.plan
         let target = frame.target
-        let damage = frame.damage
         var timings = RenderFrameTimings()
         timings.planNs = frame.planNs
         timings.damageNs = frame.damageNs
@@ -557,8 +629,8 @@ import Glibc
         return unsafe EncodedFrame(
             recording: recording, clients: clients, opsDrawn: work.drawn,
             backdropDraws: work.backdropDraws, timings: timings,
-            changed: damage.full ? nil : damage.presented, drawing: drawing, graph: graph,
-            failedCopies: work.copies.failed, attachments: attachments)
+            drawing: drawing, graph: graph, failedCopies: work.copies.failed,
+            attachments: attachments)
     }
 
     /// The images and textures a frame's graph names, and what its passes did.
@@ -725,9 +797,11 @@ import Glibc
 }
 
 extension FrameDriver: HeldContent {
-    func imageRevision(outputID: UInt64) -> UInt64 { imageResources.outputRevision(outputID) }
+    package func imageRevision(outputID: UInt64) -> UInt64 {
+        imageResources.outputRevision(outputID)
+    }
 
-    func clientGenerations(_ clientSurfaceIDs: some Sequence<UInt64>) -> [UInt64: UInt64?] {
+    package func clientGenerations(_ clientSurfaceIDs: some Sequence<UInt64>) -> [UInt64: UInt64?] {
         clientSurfaceIDs.reduce(into: [:]) {
             $0.updateValue(clients.revision(of: $1), forKey: $1)
         }
@@ -735,7 +809,7 @@ extension FrameDriver: HeldContent {
 
     /// A layer's own colors, its client surfaces, its paint content and the
     /// images that draws, which are known once decoded.
-    func contentRange(of draft: FrameDraft) -> ContentRange {
+    package func contentRange(of draft: FrameDraft) -> ContentRange {
         let extended =
             draft.plan.needsExtendedRange
             || draft.plan.resourceSummary.clientSurfaceIDs.contains {
@@ -745,7 +819,7 @@ extension FrameDriver: HeldContent {
         return extended ? .extended : .standard
     }
 
-    func compositionHistory(outputID: UInt64) -> CompositionHistory {
-        stores.compositions.history(of: outputID)
+    package func compositionHistory(outputID: UInt64) -> CompositionHistory {
+        kept.history(of: outputID)
     }
 }

@@ -1,4 +1,6 @@
 import NucleusDiagnostics
+internal import NucleusRendering
+internal import RenderModel
 import SkiaGraphiteBridge
 
 extension RenderCore {
@@ -11,6 +13,35 @@ extension RenderCore {
         _ = unsafe frameDriver?.recorder.warmBackdropScratch()
     }
     #endif
+
+    /// What draws in `gpu`'s Graphite context: a driver and, with
+    /// `makeComposer`, the composer over it. Nil when either cannot be made.
+    static func makeRenderer(
+        on gpu: GPU, resourceHost: SwiftResourceHost, wakeSink: any AsyncRenderWakeSink,
+        makeComposer: ComposerMaker?
+    ) -> (driver: FrameDriver, composer: (any FrameComposer<GPU.FrameTarget>)?)? {
+        guard
+            let driver = unsafe FrameDriver(
+                context: gpu.graphiteContext, resourceHost: resourceHost, wakeSink: wakeSink,
+                limits: .init(deviceBytes: gpu.memoryBytes))
+        else { return nil }
+        guard let makeComposer else { return (driver, nil) }
+        guard let composer = makeComposer(gpu, driver) else {
+            NucleusLogger(subsystem: "render-bringup").error("no composer for the render device")
+            driver.shutdown()
+            return nil
+        }
+        driver.compose(with: composer)
+        return (driver, composer)
+    }
+
+    /// Let go of everything that draws. The queue is idle or lost.
+    func dropRenderer() {
+        composer?.shutdown()
+        composer = nil
+        frameDriver?.shutdown()
+        frameDriver = nil
+    }
 
     @discardableResult
     func recreateGraphiteRenderer() -> Bool {
@@ -31,8 +62,7 @@ extension RenderCore {
         withdrawEveryFrame()
         // Only the context that drew a copy can give it to its reader.
         abandonFrameCopies(drawnFrameCopies.map(\.id))
-        frameDriver?.shutdown()
-        frameDriver = nil
+        dropRenderer()
         snapshots.releaseAll()
         // The queue is idle, so every submission has completed, and what
         // they retired goes now.
@@ -42,14 +72,13 @@ extension RenderCore {
         submissions.contextReplaced()
 
         guard gpu.recreateGraphiteContext(),
-            let driver = unsafe FrameDriver(
-                context: context,
-                resourceHost: resourceHost,
-                wakeSink: asyncRenderWakeSink,
-                limits: .init(deviceBytes: gpu.memoryBytes))
+            let (driver, composer) = Self.makeRenderer(
+                on: gpu, resourceHost: resourceHost, wakeSink: asyncRenderWakeSink,
+                makeComposer: makeComposer)
         else {
             return false
         }
+        self.composer = composer
         frameDriver = driver
         restoreClientSurfaces(into: driver)
         #if os(Linux)
@@ -106,20 +135,20 @@ extension RenderCore {
     /// rest goes with that device once its last user lets go. The content
     /// it showed is the owner's to register again. Every output is drawn in
     /// full next, as after a context replacement. Returns false, leaving the
-    /// core stopped, when Graphite cannot record on the replacement.
+    /// core stopped, when nothing can draw on the replacement.
     package func replaceLostDevice(with replacement: GPU) -> Bool {
         precondition(isDeviceLost, "only a lost device is replaced")
         guard
-            let driver = unsafe FrameDriver(
-                context: replacement.graphiteContext, resourceHost: resourceHost,
-                wakeSink: asyncRenderWakeSink,
-                limits: .init(deviceBytes: replacement.memoryBytes))
+            let (driver, composer) = Self.makeRenderer(
+                on: replacement, resourceHost: resourceHost, wakeSink: asyncRenderWakeSink,
+                makeComposer: makeComposer)
         else { return false }
         // The lost device's queue was waited on, so nothing it was given runs.
         for releaseID in gpu.releaseResources(completedThrough: .max) {
             onSurfaceReleaseSync?(releaseID)
         }
         gpu = replacement
+        self.composer = composer
         frameDriver = driver
         submissions.contextReplaced()
         #if os(Linux)
@@ -158,8 +187,7 @@ extension RenderCore {
         waitForGpuIdle()
         withdrawEveryFrame()
         failFrameCopies()
-        frameDriver?.shutdown()
-        frameDriver = nil
+        dropRenderer()
         snapshots.releaseAll()
         onDeviceLost?()
     }

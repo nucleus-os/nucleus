@@ -99,28 +99,37 @@ func requireTrue(
 
 func keepAlive<T: ~Copyable>(_ value: borrowing T) {}
 
-/// A render core on the GPU whose render node `drm` opened. The caller owns it.
-func makeRenderCore(
-    on drm: DrmDeviceLifetime, applicationName: String, enableValidation: Bool = false,
-    resourceHost: SwiftResourceHost
-) throws -> RenderCore<VulkanRenderGPU> {
+/// What brings up the GPU whose render node `drm` opened.
+func makeBootstrap(
+    on drm: DrmDeviceLifetime, applicationName: String, enableValidation: Bool = false
+) throws -> (VulkanBootstrap, VulkanPresentationQualification) {
     let identity = try ScanoutBufferTests.renderNodeIdentity(drm.fileDescriptor)
     let bootstrap = try requireValue(
         VulkanBootstrap.create(
             applicationName: applicationName, pipelineCache: nil, presentation: .dmaBuf,
             enableValidation: enableValidation),
         "Vulkan bootstrap failed")
+    return (
+        bootstrap,
+        unsafe .platformProbe { getProperties, physicalDevice, _ in
+            unsafe ScanoutBufferTests.physicalDevice(
+                physicalDevice, belongsToRenderNode: identity, getProperties: getProperties)
+        }
+    )
+}
+
+/// A render core on the GPU whose render node `drm` opened. The caller owns it.
+func makeRenderCore(
+    on drm: DrmDeviceLifetime, applicationName: String, enableValidation: Bool = false,
+    resourceHost: SwiftResourceHost,
+    makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = nil
+) throws -> RenderCore<VulkanRenderGPU> {
+    let (bootstrap, qualification) = try makeBootstrap(
+        on: drm, applicationName: applicationName, enableValidation: enableValidation)
     return try requireValue(
-        unsafe RenderCore<VulkanRenderGPU>.create(
-            bootstrap: bootstrap,
-            qualification: .platformProbe { getProperties, physicalDevice, _ in
-                unsafe ScanoutBufferTests.physicalDevice(
-                    physicalDevice,
-                    belongsToRenderNode: identity,
-                    getProperties: getProperties)
-            },
-            resourceHost: resourceHost,
-            asyncRenderWakeSink: RendererTestWakeSink()),
+        RenderCore<VulkanRenderGPU>.create(
+            bootstrap: bootstrap, qualification: qualification, resourceHost: resourceHost,
+            asyncRenderWakeSink: RendererTestWakeSink(), makeComposer: makeComposer),
         "no Vulkan render core on the provisioned render node")
 }
 

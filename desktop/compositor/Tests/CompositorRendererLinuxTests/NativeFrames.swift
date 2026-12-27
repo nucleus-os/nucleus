@@ -11,6 +11,7 @@ import VulkanC
 @testable import CompositionVulkan
 @testable import FrameExecution
 @testable import FramePlanning
+@testable import Renderer
 
 extension Composer.Work {
     /// What was counted after `earlier`, by name.
@@ -80,6 +81,7 @@ final class HeldProducer {
         let report = try requireValue(gpu.instance.validation, "no Vulkan validation")
         let frames = try unsafe NativeFrames(
             gpu, context, recorder, showing: scene, side: side, scale: scale, limits: limits)
+        defer { for driver in frames.drivers { driver.shutdown() } }
         try body(frames)
         return report
     }
@@ -125,6 +127,8 @@ final class HeldProducer {
     private var shadows: [ShadowKey: CompositionImage] = [:]
     let context: nucleus.skia.GraphiteContext
     let recorder: nucleus.skia.Recorder
+    /// What each painter records with. The first one's bound is the renderer's.
+    let drivers: [FrameDriver]
 
     init(
         _ gpu: VulkanDeviceLifetime, _ context: nucleus.skia.GraphiteContext,
@@ -135,9 +139,16 @@ final class HeldProducer {
         unsafe self.context = context
         unsafe self.recorder = recorder
         self.scale = scale
-        painter = try unsafe GraphitePainter(context, on: gpu)
-        redrawer = try unsafe GraphitePainter(context, on: gpu)
-        renderer = try FrameRenderer(gpu, painter: painter, limits: limits)
+        func makeDriver() throws -> FrameDriver {
+            try requireValue(
+                unsafe FrameDriver(
+                    context: context, resourceHost: SwiftResourceHost(),
+                    wakeSink: RendererTestWakeSink(), limits: limits), "no frame driver")
+        }
+        drivers = [try makeDriver(), try makeDriver()]
+        painter = GraphitePainter(drivers[0], on: gpu)
+        redrawer = GraphitePainter(drivers[1], on: gpu)
+        renderer = try FrameRenderer(gpu, painter: painter, storage: drivers[0].storage)
         try requireTrue(renderer.composer.labelPasses(), "no Vulkan capture labels")
         (target, output) = Self.output(side, scale)
         try store.ingest(scene).get()

@@ -1,0 +1,496 @@
+internal import DmaBufLayout
+import Drm
+import FrameExecution
+import FramePlanning
+import Gbm
+import Glibc
+import NucleusDmaBuf
+import NucleusGraphics
+internal import NucleusRendering
+import PaintingVulkan
+import RenderModel
+import SkiaGraphiteBridge
+import Testing
+import Vulkan
+import VulkanC
+import WindowClientRender
+
+@testable import CompositorRendererLinux
+@testable import Renderer
+@testable import RendererVulkan
+
+/// A window whose frames the native renderer draws shows what it would from
+/// Graphite: its paintings, its pictures and the buffers its views are lent.
+/// Its host is told the same of each frame and of each buffer, whatever fails.
+@MainActor
+@Suite(.serialized) struct NativeWindowTests {
+    /// The buffers a window is drawn into, in turn, as its presenter has them.
+    /// Its compositor has each in between.
+    private final class Buffers: PresentationBackend {
+        final class Buffer {
+            let image: GbmRenderTarget
+            let done: RenderCompletionSemaphore
+            var holdsFrame = false
+
+            init(_ image: GbmRenderTarget, _ done: RenderCompletionSemaphore) {
+                self.image = image
+                self.done = done
+            }
+        }
+
+        private let pool: [Buffer]
+        private let history = FinalPassHistory()
+        private var turn = 0
+        private var current: Buffer { pool[turn] }
+        /// The one with the frame shown last.
+        private(set) var shown: Buffer?
+        /// What the last frame wrote into it; nil for all of it.
+        private(set) var written: Region?
+        /// How often the images that the last frame shared with others changed
+        /// hands for it. Each came from its other holder and went back, but
+        /// for a buffer that was drawn whole: nobody has to hand over what is
+        /// not kept.
+        private(set) var handovers = 0
+
+        init(_ gpu: VulkanRenderGPU, on drm: DrmDeviceLifetime) throws {
+            let gbm = try requireValue(GbmDevice(drm), "no GBM device")
+            let modifiers = gpu.renderTargetDmaBufFormats
+                .filter { $0.format == DrmFourcc.argb8888 }.map(\.modifier)
+            pool = try (0..<3).map { _ in
+                Buffer(
+                    try requireValue(
+                        GbmRenderTarget(
+                            device: gpu.device, gbm: gbm, width: UInt32(side),
+                            height: UInt32(side), drmFormat: DrmFourcc.argb8888,
+                            modifiers: modifiers), "no buffer"),
+                    try requireValue(
+                        RenderCompletionSemaphore(device: gpu.device), "no semaphore"))
+            }
+        }
+
+        func presentableOutputIDs() -> [UInt64] { [1] }
+        func isReadyToPresent(_ outputID: UInt64) -> Bool { true }
+        func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
+        func holdsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool {
+            contentRange == .standard
+        }
+        func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
+            current.image.frameTarget(signaling: current.done, holdingFrame: current.holdsFrame)
+        }
+        func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target? {
+            history.target(for: current)
+        }
+        func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
+            guard let fence = current.done.exportSyncFile() else { return false }
+            defer { close(fence) }
+            var readable = pollfd(fd: fence, events: Int16(POLLIN), revents: 0)
+            guard unsafe poll(&readable, 1, 5_000) == 1 else { return false }
+            current.holdsFrame = true
+            return true
+        }
+        func present(_ frame: RecordedFrame) -> PresentationAnswer {
+            (shown, written) = (current, frame.written)
+            let sampled = Set(
+                frame.contributions.filter { $0.path == .sampled }.map(\.clientSurfaceID))
+            handovers = (frame.written == nil ? 1 : 2) + 2 * sampled.count
+            turn = (turn + 1) % pool.count
+            return .accepted
+        }
+        func didPresentFrame() {}
+    }
+
+    /// A window's renderer and what it shows.
+    @MainActor private final class Window {
+        let node: ExternalImageDmaBufTests.NodeCore
+        let images: WindowClientExternalImages
+        let log = ReleaseLog()
+        private(set) var buffers: Buffers
+        let surface: UInt64
+        private(set) var picture: UInt64 = 0
+        /// The buffers lent to it, and what draws each.
+        private var lent: [(ScanoutBuffer, DrmRenderSync)] = []
+        var core: RenderCore<VulkanRenderGPU> { node.core }
+        private var host: SwiftResourceHost { node.scene.store.resourceHost }
+
+        init(isNative: Bool) throws {
+            node = try ExternalImageDmaBufTests.NodeCore(
+                applicationName: "Native windows", enableValidation: true,
+                makeComposer: isNative ? { VulkanFrameComposer($0, $1) } : nil)
+            images = WindowClientExternalImages(core: node.core, renderDevice: node.renderDevice)
+            buffers = try Buffers(node.core.gpu, on: node.drm)
+            surface = images.makeSurface()
+            node.core.onSurfaceReleaseSync = { [weak images] in images?.surfaceReleased($0) }
+            core.attachOutputGeometry(
+                outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / 1.5,
+                logicalHeight: Double(side) / 1.5, pixelWidth: UInt32(side),
+                pixelHeight: UInt32(side), fractionalScale: 1.5)
+            try build()
+        }
+
+        func close() {
+            core.waitForGpuIdle()
+            core.shutdownRenderResources()
+            images.invalidate()
+        }
+
+        /// A background, two paintings with a picture in them, a lent buffer, and
+        /// a rounded plate that throws a shadow over all of them. Only Graphite
+        /// can draw the second painting, for its curve.
+        private func build() throws {
+            picture = host.images.register(
+                ImageSource(
+                    content: .raw(
+                        RawPixelBuffer(
+                            width: 8, height: 8, order: .rgba, isPremultiplied: true,
+                            pixels: (0..<64).flatMap { [UInt8($0 * 3), 40, 90, 255] }))))
+            func layer(_ id: UInt64, _ x: Float, _ y: Float, _ side: Float) -> LayerCreated {
+                FrameDriverTests.layer(id, x: x, y: y, w: side, h: side)
+            }
+            var ground = layer(1, 0, 0, 96)
+            ground.visualStyle = VisualStyle(backgroundColor: Color(0.1, 0.2, 0.3, 1))
+            var painting = layer(2, 6, 5, 32)
+            painting.initialContent = .paint(try paint(0, withCurve: false))
+            var sketch = layer(5, 4, 54, 32)
+            sketch.initialContent = .paint(try paint(0, withCurve: true))
+            var view = layer(3, 46, 8, 32)
+            view.initialContent = .external(ClientSurfaceID(raw: UInt32(surface)))
+            var plate = layer(4, 30, 30, 36)
+            plate.visualStyle = VisualStyle(
+                backgroundColor: Color(0.7, 0.4, 0.2, 0.8),
+                shadow: LayerShadow(
+                    offsetX: 2, offsetY: 3, blurRadius: 5, color: Color(r: 0, g: 0, b: 0, a: 0.6)))
+            var transaction = Transaction(contextId: compositorContextId)
+            transaction.created = [ground, painting, sketch, view, plate]
+            transaction.inserted = transaction.created.enumerated().map {
+                LayerInserted(nodeId: $1.nodeId, parentId: 0, index: UInt32($0))
+            }
+            var corners = LayerPropertyUpdate(nodeId: 4)
+            corners.cornerRadii = (9, 9, 9, 9)
+            transaction.propertyUpdates = [corners]
+            try node.scene.store.ingest(transaction).get()
+        }
+
+        private func paint(_ step: Int, withCurve: Bool) throws -> PaintContentHandle {
+            var payload: [UInt8] = []
+            var commands = [
+                PaintCommand(
+                    kind: .roundedRect, x: 0, y: 0, w: 32, h: 32, radius: 6,
+                    color: Color(0.6, 0.4, 0.2, 1)),
+                PaintCommand(kind: .image, x: 3, y: 3, w: 16, h: 16, imageHandle: picture),
+                PaintCommand(
+                    kind: .rect, x: Float(3 + step * 5 % 20), y: 22, w: 6, h: 6,
+                    color: Color(1, 1, 1, 1)),
+            ]
+            if withCurve {
+                let curve = try requireValue(
+                    PaintPayload.append(
+                        to: &payload, verbs: [.move, .cubic], points: [4, 26, 12, 4, 20, 30, 28, 6]),
+                    "no curve")
+                commands.append(
+                    PaintCommand(
+                        kind: .path, x: 2, y: 2, w: 28, h: 28, strokeWidth: 2.5,
+                        color: Color(r: 0.2, g: 0.6, b: 0.8, a: 0.9),
+                        payloadOffset: curve.offset, payloadLength: curve.length, stroke: true))
+            }
+            return host.paintContents.register(commands, payload: payload, width: 32, height: 32)
+        }
+
+        func edit(_ update: LayerPropertyUpdate) throws {
+            var transaction = Transaction(contextId: compositorContextId)
+            transaction.propertyUpdates = [update]
+            try node.scene.store.ingest(transaction).get()
+        }
+
+        /// Have its paintings show the white square elsewhere.
+        func repaint(_ step: Int) throws {
+            for (layer, withCurve) in [(UInt64(2), false), (5, true)] {
+                var update = LayerPropertyUpdate(nodeId: layer)
+                update.content = .paint(try paint(step, withCurve: withCurve))
+                try edit(update)
+            }
+        }
+
+        /// Lend its view another buffer, left of `color` and right of black,
+        /// whose drawing it has to wait for.
+        func lend(_ color: nucleus.skia.Color, named name: String) throws {
+            let buffer = try requireValue(
+                ScanoutBuffer.allocate(
+                    gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 32, height: 32,
+                    modifiers: node.renderableAdvertisedModifiers(images),
+                    usage: .renderableOnly, device: core.gpu.device, keepDmaBufFdForKms: true),
+                "no buffer for the view")
+            var black = nucleus.skia.Color()
+            black.a = 1
+            let ready = try ExternalImageDmaBufTests().paint(
+                buffer, width: 32, height: 32, color: color, right: black, core: core)
+            lent.append((buffer, ready))
+            let isShown = images.present(
+                DmaBufImageFrame.Parts(
+                    fd: buffer.keptDmaBufFd,
+                    format: DmaBufFormat(fourcc: buffer.drmFormat, modifier: buffer.modifier),
+                    planes: buffer.planes.map { ($0.offset, $0.stride) }, width: 32, height: 32
+                ).frame(acquireFence: ready.fence?.fileDescriptor, log.handler(name)),
+                on: surface)
+            try requireTrue(isShown, "the view refused its buffer")
+            try damageView()
+        }
+
+        func damageView() throws {
+            var update = LayerPropertyUpdate(nodeId: 3)
+            update.content = .external(ClientSurfaceID(raw: UInt32(surface)))
+            update.contentDamage = [RenderRect(x: 0, y: 0, w: 32, h: 32)]
+            try edit(update)
+        }
+
+        /// Have the view show pixels that its client left in memory.
+        func upload(_ value: UInt8) throws {
+            let staging = try requireValue(
+                core.makeClientStaging(byteCount: 32 * 32 * 4), "the renderer stages no images")
+            let mapped = unsafe mmap(
+                nil, staging.byteCount, PROT_READ | PROT_WRITE, MAP_SHARED, staging.descriptor, 0)
+            try requireTrue(unsafe mapped != MAP_FAILED, "could not map the staging")
+            let bytes = unsafe UnsafeMutableRawBufferPointer(
+                start: mapped, count: staging.byteCount)
+            for index in 0..<staging.byteCount { unsafe bytes[index] = value }
+            unsafe munmap(mapped, staging.byteCount)
+            let upload = try requireValue(
+                ClientUpload(
+                    staging: staging, width: 32, height: 32, stride: 32 * 4,
+                    format: .premultipliedBGRA, rows: nil, lease: nil,
+                    receipt: ClientUploadReceipt()), "could not describe the upload")
+            try requireTrue(
+                core.registerClientUpload(clientSurfaceID: surface, upload: upload),
+                "the renderer refused the upload")
+            try damageView()
+        }
+
+        /// Ask for the scene's next frame as it is now.
+        func show() throws -> OutputRenderOutcome {
+            let published = try requireValue(node.scene.publish(), "no room for the scene")
+            var outcome: OutputRenderOutcome?
+            core.renderReady(backend: buffers, adopted: published) { outcome = $0.outcome }
+            core.waitForGpuIdle()
+            core.releaseRetiredGpuResources()
+            return try requireValue(outcome, "the window has no report")
+        }
+
+        /// Show frames until the last has nothing new, and its picture is in.
+        func settle() throws {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            while try show() != .unchanged
+                || core.frameDriver?.imageResidency(handle: picture) != .resident
+            {
+                try requireTrue(ContinuousClock.now < deadline, "the window never settled")
+            }
+        }
+
+        /// Its pixels, read from the buffer as its compositor reads it.
+        func pixels() throws -> [UInt8] {
+            let image = try requireValue(buffers.shown, "nothing was shown").image
+            let gpu = core.gpu
+            guard
+                let imported = importDmaBufImage(
+                    device: gpu.device,
+                    descriptor: DmaBufImageDescriptor(
+                        fd: dup(image.fileDescriptor), width: image.width, height: image.height,
+                        drmFormat: image.drmFormat, modifier: image.modifier,
+                        planes: image.planes, use: .renderTarget))
+            else { throw VulkanLaneTestFailure.requirement("the buffer did not import") }
+            let read = VkOwnedImageBox(consuming: imported)
+            defer { withExtendedLifetime(read) {} }
+            let recorder = unsafe gpu.graphiteContext.makeRecorder()
+            let surface = unsafe ScanoutSurface.wrap(
+                recorder: recorder,
+                params: ScanoutImageParams(
+                    image: read.borrowed.handle.raw, memory: nil, allocSize: 0,
+                    width: Int32(image.width), height: Int32(image.height),
+                    format: vulkanFormatForDrm(image.drmFormat),
+                    tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+                    initialLayout: VK_IMAGE_LAYOUT_GENERAL,
+                    usageFlags: DmaBufImageUse.renderTarget.usage,
+                    queueFamilyIndex: VK_QUEUE_FAMILY_FOREIGN_EXT, hasAlpha: true))
+            defer { core.waitForGpuIdle() }
+            return try requireValue(
+                unsafe readGraphiteSurfaceRGBA(context: gpu.graphiteContext, surface: surface),
+                "no readback")
+        }
+
+        /// Bring up another device in place of the one it lost.
+        func replaceDevice() throws {
+            let (bootstrap, qualification) = try makeBootstrap(
+                on: node.drm, applicationName: "Native windows", enableValidation: true)
+            try requireTrue(
+                core.replaceLostDevice(bootstrap: bootstrap, qualification: qualification),
+                "no device replaced the lost one")
+            buffers = try Buffers(core.gpu, on: node.drm)
+        }
+
+        func expectNoValidationErrors() throws {
+            #expect(try #require(core.gpu.device.instance.validation).errorCount == 0)
+        }
+    }
+
+    private nonisolated static let side: Int32 = 144
+
+    /// The BGRA pixel at (`x`, `y`) points, in order red, green, blue, alpha.
+    private static func pixel(_ pixels: [UInt8], _ x: Double, _ y: Double) -> [UInt8] {
+        let at = (Int(y * 1.5) * Int(side) + Int(x * 1.5)) * 4
+        return Array(pixels[at..<(at + 4)])
+    }
+
+    /// How many pixels of two windows differ by more than `tolerance`, and by
+    /// how much at most.
+    private static func difference(
+        _ one: [UInt8], _ other: [UInt8], beyond tolerance: Int
+    ) -> (count: Int, largest: Int, first: String) {
+        var (count, largest, first) = (0, 0, "")
+        for at in stride(from: 0, to: one.count, by: 4) {
+            let most = (at..<(at + 4)).map { abs(Int(one[$0]) - Int(other[$0])) }.max() ?? 0
+            guard most > tolerance else { continue }
+            if count == 0 {
+                first =
+                    "(\(at / 4 % Int(side)), \(at / 4 / Int(side))) \(one[at..<(at + 4)]) "
+                    + "and \(other[at..<(at + 4)])"
+            }
+            count += 1
+            largest = max(largest, most)
+        }
+        return (count, largest, first)
+    }
+
+    private static func color(_ r: Float, _ g: Float, _ b: Float) -> nucleus.skia.Color {
+        nucleus.skia.Color(r: r, g: g, b: b, a: 1)
+    }
+
+    /// The same edits reach two windows, one from each renderer. Each of their
+    /// frames looks the same, repairs its buffer alike, and lets go of the
+    /// buffers that the frames after it no longer show. The native renderer
+    /// takes every buffer from its holder and gives it back, which neither
+    /// pixels nor validation would show it leaving out.
+    @Test func gpuDRM_aWindowLooksTheSameFromEitherRenderer() throws {
+        let windows = try [Window(isNative: false), Window(isNative: true)]
+        defer { for window in windows { window.close() } }
+        let composer = try requireValue(
+            windows[1].core.composer as? VulkanFrameComposer, "no native renderer")
+        var repaired = 0
+        for step in 0..<14 {
+            var shown: [[UInt8]] = []
+            var before = composer.work
+            for window in windows {
+                if step.isMultiple(of: 4) {
+                    try window.lend(
+                        Self.color(0.1, Float(4 + step) / 20, 0.6), named: "buffer \(step)")
+                }
+                if step % 3 != 2 {
+                    try window.repaint(step)
+                } else {
+                    var move = LayerPropertyUpdate(nodeId: 4)
+                    move.position = Point2D(x: 28 + Float(step) * 1.25, y: 30 - Float(step) / 3)
+                    try window.edit(move)
+                }
+                if step == 0 {
+                    try window.settle()
+                } else {
+                    #expect(try window.show() == .submitted)
+                }
+                shown.append(try window.pixels())
+            }
+            #expect(windows[0].buffers.written == windows[1].buffers.written, "step \(step)")
+            if windows[1].buffers.written != nil { repaired += 1 }
+            let difference = Self.difference(shown[0], shown[1], beyond: 2)
+            #expect(
+                difference.count == 0,
+                "step \(step): \(difference.count) pixels differ, by \(difference.largest) at most: \(difference.first)"
+            )
+            #expect(windows[0].log.released == windows[1].log.released, "step \(step)")
+            // The first step takes several frames.
+            if step > 0 {
+                #expect(composer.work.submissions - before.submissions == 1, "step \(step)")
+                #expect(
+                    composer.work.handovers - before.handovers == windows[1].buffers.handovers,
+                    "step \(step)")
+            }
+            before = composer.work
+        }
+        #expect(repaired > 6, "only \(repaired) frames kept what a buffer held")
+        #expect(windows[1].log.released == ["buffer 0", "buffer 4", "buffer 8"])
+        for window in windows { try window.expectNoValidationErrors() }
+    }
+
+    /// Pixels a client left in memory have no image the native renderer can
+    /// sample yet. A frame that shows them is not drawn without them: the
+    /// window keeps the frame before, and the next one it can draw is whole.
+    @Test func gpuDRM_aWindowIsNotDrawnWithoutWhatItsComposerCannotSample() throws {
+        let window = try Window(isNative: true)
+        defer { window.close() }
+        try window.lend(Self.color(0.2, 0.8, 0.2), named: "first")
+        try window.settle()
+        let before = try window.pixels()
+        #expect(Self.pixel(before, 50, 12) == [51, 204, 51, 255])
+
+        try window.upload(200)
+        #expect(try window.show() == .failed(.recording))
+        #expect(try window.pixels() == before)
+        try window.repaint(2)
+        #expect(try window.show() == .failed(.recording))
+
+        try window.lend(Self.color(0.2, 0.2, 0.8), named: "second")
+        #expect(window.core.gpu.hasPendingAcquire(forClientSurface: window.surface))
+        #expect(try window.show() == .submitted)
+        #expect(!window.core.gpu.hasPendingAcquire(forClientSurface: window.surface))
+        let after = try window.pixels()
+        #expect(Self.pixel(after, 50, 12) == [51, 51, 204, 255])
+        // The white square moved while no frame could show it.
+        #expect(Self.pixel(after, 22, 30) == [255, 255, 255, 255])
+        try window.expectNoValidationErrors()
+    }
+
+    /// What a window's renderer can lose on the way to its next frame.
+    enum Loss: CaseIterable { case submission, context, device }
+
+    /// Whatever a frame loses, it shows nothing. A later one shows the scene as
+    /// it is by then, from the renderer or the device that took over, as if
+    /// drawn for the first time. Nothing keeps what was lost.
+    @Test(arguments: Loss.allCases)
+    func gpuDRM_aWindowIsDrawnAgainAfter(_ loss: Loss) throws {
+        let window = try Window(isNative: true)
+        defer { window.close() }
+        try window.lend(Self.color(0.2, 0.6, 0.4), named: "lent")
+        try window.settle()
+        let driver = ObjectIdentifier(try requireValue(window.core.frameDriver, "no renderer"))
+        weak let composer = window.core.composer as? VulkanFrameComposer
+        #expect(composer != nil)
+
+        // Graphite draws the painting with a curve, before the frame.
+        try window.repaint(1)
+        let context = unsafe window.core.gpu.graphiteContext
+        switch loss {
+        case .submission: unsafe context.failInsertion(.invalidRecording, 0)
+        case .context: unsafe context.failInsertion(.addCommandsFailed, 0)
+        case .device: unsafe context.loseDevice()
+        }
+        #expect(try window.show() != .submitted)
+        #expect(window.core.isDeviceLost == (loss == .device))
+        if loss == .device {
+            try window.expectNoValidationErrors()
+            try window.replaceDevice()
+            // Its clients lend their buffers to the device that shows them.
+            try window.lend(Self.color(0.2, 0.6, 0.4), named: "lent again")
+        }
+        try window.settle()
+        let after = ObjectIdentifier(try requireValue(window.core.frameDriver, "no renderer"))
+        #expect((after == driver) == (loss == .submission))
+        #expect((composer != nil) == (loss == .submission))
+
+        let fresh = try Window(isNative: true)
+        defer { fresh.close() }
+        try fresh.repaint(1)
+        try fresh.lend(Self.color(0.2, 0.6, 0.4), named: "lent")
+        try fresh.settle()
+        let shown = try window.pixels()
+        #expect(try shown == fresh.pixels())
+        #expect(Self.pixel(shown, 16, 30) == [255, 255, 255, 255])
+        try window.expectNoValidationErrors()
+        try fresh.expectNoValidationErrors()
+    }
+}

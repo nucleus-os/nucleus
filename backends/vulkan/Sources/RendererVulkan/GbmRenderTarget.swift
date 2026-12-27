@@ -8,7 +8,7 @@ import Glibc
 /// An imported image and its allocation live together through both GPU
 /// completion and release by the compositor.
 @safe package final class GbmRenderTarget {
-    private let image: VkOwnedImageBox
+    package let shared: SharedImage
     private let storage: GbmBuffer
     private let queueFamily: UInt32
     package let width: UInt32
@@ -38,7 +38,9 @@ import Glibc
             modifier: storage.modifier, planes: planes, use: .renderTarget)
         guard let imported = importDmaBufImage(device: device, descriptor: descriptor)
         else { return nil }
-        image = VkOwnedImageBox(consuming: imported)
+        shared = SharedImage(
+            VkOwnedImageBox(consuming: imported), width: width, height: height,
+            format: vulkanFormatForDrm(drmFormat), ignoresAlpha: false)
         self.storage = storage
         self.width = width
         self.height = height
@@ -59,10 +61,10 @@ import Glibc
         -> VulkanFrameTarget
     {
         var target = VulkanFrameTarget(
-            image: image.borrowed,
-            width: Int32(width),
-            height: Int32(height),
-            format: vulkanFormatForDrm(drmFormat),
+            image: shared.image.borrowed,
+            width: shared.width,
+            height: shared.height,
+            format: shared.format,
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: holdingFrame ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
@@ -71,7 +73,7 @@ import Glibc
             kind: .clientBackingStore,
             measureGPU: measureGPU,
             signalSemaphore: completion.semaphore)
-        target.clientBacking = (self, completion)
+        target.backing = FrameTargetBacking(self, completion)
         return target
     }
 
@@ -85,11 +87,11 @@ import Glibc
     )
         -> VulkanFrameTarget
     {
-        VulkanFrameTarget(
-            image: image.borrowed,
-            width: Int32(width),
-            height: Int32(height),
-            format: vulkanFormatForDrm(drmFormat),
+        var target = VulkanFrameTarget(
+            image: shared.image.borrowed,
+            width: shared.width,
+            height: shared.height,
+            format: shared.format,
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: holdingFrame
                 ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
@@ -99,9 +101,11 @@ import Glibc
             kind: .copySource,
             measureGPU: measureGPU,
             signalSemaphore: rendered.semaphore)
+        target.backing = FrameTargetBacking(self, rendered)
+        return target
     }
 
     /// The image a copy reads the frame from.
-    package var copySource: VkOwnedImageBox { image }
+    package var copySource: VkOwnedImageBox { shared.image }
 }
 #endif

@@ -5,16 +5,27 @@ import NucleusGraphics
 package import NucleusRendering
 package import RenderModel
 package import Vulkan
-import VulkanC
+package import VulkanC
 
 /// Finds the images that others lend a frame.
 package protocol FrameInputs: AnyObject {
     /// The image that shows `content`, a client's or a decoded picture; nil
-    /// while nothing does.
-    func image(of content: FrameComposition.Content) -> CompositionImage?
+    /// while nothing does. Throws when something does that the composer cannot
+    /// sample.
+    func image(
+        of content: FrameComposition.Content
+    ) throws(UnsupportedContent) -> CompositionImage?
     /// What a submission that samples the client surface has to wait for; nil
     /// once its producer is done.
     func acquire(ofClientSurfaceID id: UInt64) -> Composer.SemaphorePoint?
+}
+
+/// Content that the composer has no way to sample. A frame that shows some is
+/// not drawn, rather than drawn without it.
+package struct UnsupportedContent: Error, Equatable {
+    package let what: String
+
+    package init(_ what: String) { self.what = what }
 }
 
 /// Draws what the shared owners prepared with one device's composer. A frame,
@@ -75,6 +86,7 @@ package final class FrameRenderer {
         /// prepared anew can be drawn.
         case unavailable
         case refused(FrameDraws.Refusal)
+        case unsupported(UnsupportedContent)
         case device(CompositionError)
     }
 
@@ -116,18 +128,20 @@ package final class FrameRenderer {
     /// Why the device could not make an image, where that was no lack of
     /// memory.
     private var fault: CompositionError?
+    /// What the submission would have to sample, and cannot.
+    private var unsupported: UnsupportedContent?
 
     private typealias Contents = PaintedImages<CompositionImage>
 
-    /// `painter` draws on `device`'s queue, for this alone. `limits` bound the
-    /// images it makes. `cachedPipelines` is what `Composer.pipelineCache` held
-    /// in an earlier run.
+    /// `painter` draws on `device`'s queue, for this alone. `storage` bounds the
+    /// images it makes, among others of the device. `cachedPipelines` is what
+    /// `Composer.pipelineCache` held in an earlier run.
     package init(
-        _ device: VulkanDeviceLifetime, painter: any FramePainter, limits: ImageStorage.Limits,
+        _ device: VulkanDeviceLifetime, painter: any FramePainter, storage: ImageStorage,
         cachedPipelines: [UInt8] = []
     ) throws(CompositionError) {
         composer = try Composer(device, cachedPipelines: cachedPipelines)
-        stores = FrameStores(limits: limits)
+        stores = FrameStores(storage: storage)
         self.painter = painter
         surfaces = PaintSurfaces(in: stores.storage)
     }
@@ -182,7 +196,7 @@ package final class FrameRenderer {
         let clients = drawing.clients(
             of: frame, in: graph,
             hasImage: {
-                contents[.texture($0)] != nil || inputs.image(of: .texture($0)) != nil
+                contents[.texture($0)] != nil || (try? inputs.image(of: .texture($0))) != nil
             }, hasPendingAcquire: isPending)
 
         work.images[.composition] = drawing.composition
@@ -283,6 +297,23 @@ package final class FrameRenderer {
 
     // MARK: - Painting
 
+    /// Whatever `fill` makes of a new image that it has the painter fill between
+    /// frames, for paintings to read and frames to sample. The next submission
+    /// carries it.
+    package func makePicture<Picture>(
+        width: Int32, height: Int32, format: VkFormat,
+        fill: (CompositionImage) throws(CompositionError) -> Picture
+    ) -> MadeImage<Picture> {
+        made { () throws(CompositionError) in
+            let image = try composer.makePaintedImage(
+                width: width, height: height, format: format)
+            let picture = try fill(image)
+            // No frame samples it before a submission that filled it.
+            image.use = .sampled
+            return picture
+        }
+    }
+
     /// Has the painter draw what a frame lacks into images of the composer's.
     private struct Painting: ContentPainter {
         let renderer: FrameRenderer
@@ -346,6 +377,7 @@ package final class FrameRenderer {
         _ composition: FrameComposition, of plan: FramePlan, content: FrameContent,
         target: RenderTarget, _ inputs: some FrameInputs
     ) -> Resolution {
+        painter.gather(composition.images)
         guard
             let drawn = stores.paintings.images(
                 for: composition, of: plan, paints: content.paints, target: target,
@@ -364,14 +396,20 @@ package final class FrameRenderer {
     private func lend(
         _ content: FrameComposition.Content, from inputs: some FrameInputs
     ) -> Bool {
-        guard let image = inputs.image(of: content) else { return false }
-        contents[content] = Contents.Shown(image, width: image.width, height: image.height)
-        return true
+        do throws(UnsupportedContent) {
+            guard let image = try inputs.image(of: content) else { return false }
+            contents[content] = Contents.Shown(image, width: image.width, height: image.height)
+            return true
+        } catch {
+            unsupported = error
+            return false
+        }
     }
 
     // MARK: - Submitting
 
     private func begin() throws(Failure) {
+        (fault, unsupported) = (nil, nil)
         do throws(CompositionError) { try retire() } catch { throw discarded(.device(error)) }
     }
 
@@ -418,6 +456,7 @@ package final class FrameRenderer {
             lend(.texture(reference), from: inputs)
         }
         for image in graph.images { lend(.image(image), from: inputs) }
+        if let unsupported { throw discarded(.unsupported(unsupported)) }
         do throws(FrameDraws.Refusal) {
             try draws.draw(
                 graph, of: plan, paints: work.paints, scale: work.scale, over: background,
@@ -433,7 +472,7 @@ package final class FrameRenderer {
         }
         var paintedAs: UInt64?
         do throws(CompositionError) {
-            if !painted.isEmpty {
+            if painter.hasRecorded {
                 try painter.submit(as: serial)
                 paintedAs = serial
                 // The frame follows on the same queue, and waits for nothing
@@ -466,10 +505,8 @@ package final class FrameRenderer {
     /// No frame was submitted. The device has what the painter drew for it all
     /// the same where that was `painted`. Returns why.
     private func discarded(_ failure: Failure, painted serial: UInt64? = nil) -> Failure {
-        if !painted.isEmpty {
-            painter.discard()
-            painted.removeAll(keepingCapacity: true)
-        }
+        if painter.hasRecorded { painter.discard() }
+        painted.removeAll(keepingCapacity: true)
         settle(submitted: nil, painted: serial)
         return fault.take().map(Failure.device) ?? failure
     }

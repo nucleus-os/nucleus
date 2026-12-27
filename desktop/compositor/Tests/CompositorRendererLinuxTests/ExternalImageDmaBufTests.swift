@@ -55,7 +55,10 @@ private final class CopyLog {
         let scene: ScenePublisher<VulkanRenderGPU>
         var core: RenderCore<VulkanRenderGPU> { scene.core }
 
-        init(applicationName: String, enableValidation: Bool = false) throws {
+        init(
+            applicationName: String, enableValidation: Bool = false,
+            makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = nil
+        ) throws {
             let renderPath = try requireProvisionedDrmRenderNode()
             guard let drm = DrmDeviceLifetime(openingNode: renderPath) else {
                 throw VulkanLaneTestFailure.requirement(
@@ -74,7 +77,7 @@ private final class CopyLog {
             renderDevice = UInt64(deviceStat.st_rdev)
             let core = try makeRenderCore(
                 on: drm, applicationName: applicationName, enableValidation: enableValidation,
-                resourceHost: resourceHost)
+                resourceHost: resourceHost, makeComposer: makeComposer)
             scene = ScenePublisher(
                 store: RetainedTreeStore(resourceHost: resourceHost), core: core,
                 wake: IgnoredWakeSink())
@@ -1527,7 +1530,7 @@ private final class CopyLog {
 
 extension DmaBufImageFrame {
     /// A single-plane buffer's frame fields, reusable across presentations.
-    fileprivate struct Parts {
+    struct Parts {
         var fd: Int32
         var format: DmaBufFormat
         var planes: [(offset: UInt32, stride: UInt32)]

@@ -25,11 +25,11 @@ package enum RenderImageResidency: Sendable, Equatable {
 /// cannot make, fails.
 @safe final class ImageResourceManager {
     typealias UploadOperation =
-        (nucleus.skia.RasterImage) -> MadeImage<nucleus.skia.Image>
+        (nucleus.skia.RasterImage) -> MadeImage<SampledImage>
 
-    /// Owns a resident Graphite image until replacement or renderer teardown.
-    @safe private struct Record {
-        var resident: nucleus.skia.Image?
+    /// Owns a resident image until replacement or renderer teardown.
+    private struct Record {
+        var resident: SampledImage?
         /// The storage of `resident`.
         var lease: ImageStorage.Lease?
         /// Whether the resident image is half-float extended sRGB.
@@ -50,7 +50,8 @@ package enum RenderImageResidency: Sendable, Equatable {
     // Handles only. The existing ledger owns each source. Replacement
     // and eviction remove the handle before changing its generation.
     private var waiting: [UInt64] = []
-    private let uploadOperation: UploadOperation
+    /// Has the recording being made fill an image with a decoded one.
+    var uploadOperation: UploadOperation
     private var records: [UInt64: Record] = [:]
     private var deferredCompletions: [ImageDecodeCompletion] = []
     /// The decodes whose uploads no submitted recording carries yet, oldest
@@ -74,7 +75,7 @@ package enum RenderImageResidency: Sendable, Equatable {
     ) {
         self.decodeQueue = decodeQueue
         self.storage = storage
-        unsafe self.uploadOperation = uploadOperation
+        self.uploadOperation = uploadOperation
     }
 
     var completionToFrameDemandNanoseconds: UInt64? {
@@ -130,7 +131,7 @@ package enum RenderImageResidency: Sendable, Equatable {
     ) -> Bool {
         guard ledger.registerNew(handle: handle, source: source)
         else { return false }
-        unsafe records[handle] = Record(resident: nil)
+        records[handle] = Record(resident: nil)
         return true
     }
 
@@ -144,7 +145,7 @@ package enum RenderImageResidency: Sendable, Equatable {
 
     private func dropResident(_ handle: UInt64) {
         if let lease = records[handle]?.lease.take() { storage.release(lease) }
-        unsafe records[handle]?.resident = nil
+        records[handle]?.resident = nil
     }
 
     @discardableResult
@@ -158,11 +159,22 @@ package enum RenderImageResidency: Sendable, Equatable {
         return ledger.replace(handle, with: source) != nil
     }
 
+    /// Graphite's image of a picture; see `picture`.
     func image(
         handle: UInt64,
         source: ImageSource,
         outputID: UInt64
     ) -> nucleus.skia.Image? {
+        unsafe picture(handle: handle, source: source, outputID: outputID)?.image
+    }
+
+    /// The picture behind `handle`, for the recording being made to read. One
+    /// not decoded yet is, for `outputID` to draw once it is there.
+    func picture(
+        handle: UInt64,
+        source: ImageSource,
+        outputID: UInt64
+    ) -> SampledImage? {
         if ledger.phase(for: handle) == nil {
             guard registerNew(handle: handle, source: source)
             else { return nil }
@@ -205,11 +217,10 @@ package enum RenderImageResidency: Sendable, Equatable {
         case .decoding, .failed:
             return nil
         case .ready:
-            guard let resident = unsafe records[handle]?.resident,
-                unsafe resident.isValid()
+            guard let resident = records[handle]?.resident, unsafe resident.image.isValid()
             else { return nil }
             if let lease = records[handle]?.lease { storage.read(lease) }
-            return unsafe resident
+            return resident
         }
     }
 
@@ -274,13 +285,13 @@ package enum RenderImageResidency: Sendable, Equatable {
                 consumed += 1
                 let adoption = Trace.beginZone("renderer.image_adoption")
                 defer { adoption.end() }
-                let made = unsafe storage.make(
+                let made = storage.make(
                     .picture, bytes: UInt64(clamping: bytes), need: .required
-                ) { unsafe uploadOperation(decoded.image) }
-                switch unsafe made {
+                ) { uploadOperation(decoded.image) }
+                switch made {
                 case .made(let (resident, lease)):
                     dropResident(completion.handle)
-                    unsafe records[completion.handle]?.resident = resident
+                    records[completion.handle]?.resident = resident
                     records[completion.handle]?.lease = lease
                     records[completion.handle]?.isExtendedRange =
                         decoded.image.isExtendedRange()

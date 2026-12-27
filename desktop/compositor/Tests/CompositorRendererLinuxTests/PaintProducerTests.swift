@@ -82,7 +82,7 @@ import VulkanC
             let picture = unsafe recorder.makeTextureImage(
                 nucleus.skia.makeRasterImageRGBA(2, 2, checker.span))
             var sources = PaintSources()
-            unsafe sources.show(picture, for: 77)
+            sources.show(unsafe SampledImage(picture), for: 77)
             let producer = unsafe PaintProducer(recorder: recorder, sources: sources)
             let images = PaintedImages<SampledImage>(
                 storage: ImageStorage(limits: .init(deviceBytes: 0)))

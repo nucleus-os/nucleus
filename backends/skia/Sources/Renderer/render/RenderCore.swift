@@ -48,9 +48,17 @@ import Tracy
     let asyncRenderWakeSink: any AsyncRenderWakeSink
 
     var context: nucleus.skia.GraphiteContext { unsafe gpu.graphiteContext }
+    /// Makes what draws the frames on a device, over the driver that holds
+    /// their content; nil when it cannot.
+    package typealias ComposerMaker =
+        (GPU, FrameDriver) -> (any FrameComposer<GPU.FrameTarget>)?
+    /// Makes the composer of every driver; nil where Graphite draws the frames.
+    let makeComposer: ComposerMaker?
     var frameDriver: FrameDriver? {
         didSet { admission.contextChanged() }
     }
+    /// What draws the frames with `frameDriver`'s content, if not Graphite.
+    var composer: (any FrameComposer<GPU.FrameTarget>)?
     /// Which frame each output takes, and what became of it.
     let admission = FrameAdmission()
     /// The serials work is submitted under, and which the device finished.
@@ -187,23 +195,25 @@ import Tracy
     /// after it stopped using it.
     package var onDeviceLost: (() -> Void)?
 
-    /// Bring the core up over `gpu`'s Graphite context. Returns nil when
-    /// Graphite cannot record on it.
+    /// Bring the core up over `gpu`'s Graphite context, with frames drawn by
+    /// what `makeComposer` makes, or by Graphite. Returns nil when either
+    /// cannot draw on it.
     package init?(
         gpu: GPU,
         resourceHost: SwiftResourceHost,
-        asyncRenderWakeSink: any AsyncRenderWakeSink
+        asyncRenderWakeSink: any AsyncRenderWakeSink,
+        makeComposer: ComposerMaker? = nil
     ) {
         guard
-            let driver = unsafe FrameDriver(
-                context: gpu.graphiteContext,
-                resourceHost: resourceHost,
-                wakeSink: asyncRenderWakeSink,
-                limits: .init(deviceBytes: gpu.memoryBytes))
+            let renderer = Self.makeRenderer(
+                on: gpu, resourceHost: resourceHost, wakeSink: asyncRenderWakeSink,
+                makeComposer: makeComposer)
         else { return nil }
         self.gpu = gpu
         self.asyncRenderWakeSink = asyncRenderWakeSink
-        self.frameDriver = driver
+        self.makeComposer = makeComposer
+        self.composer = renderer.composer
+        self.frameDriver = renderer.driver
         self.pipelineWarmup = unsafe PipelineWarmup(context: gpu.graphiteContext)
         self.resourceHost = resourceHost
         self.snapshots = resourceHost.snapshots

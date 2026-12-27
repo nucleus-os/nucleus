@@ -685,6 +685,9 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         idle.append(submission.slot)
     }
 
+    /// Whether `clientSurfaceID` shows a texture that transfers fill.
+    func fills(_ clientSurfaceID: UInt64) -> Bool { textures[clientSurfaceID] != nil }
+
     /// Retire `clientSurfaceID`'s texture at `serial`, the last submission
     /// that may sample it.
     func release(clientSurface clientSurfaceID: UInt64, at serial: UInt64) {

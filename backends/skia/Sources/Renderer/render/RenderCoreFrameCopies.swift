@@ -131,6 +131,8 @@ extension RenderCore {
                 "the device stalled"
             } else if frameDriver == nil {
                 "no frame driver"
+            } else if composer != nil {
+                "only Graphite draws copies"
             } else if admission.target(outputID: request.outputID) == nil {
                 "no such output"
             } else if request.width <= 0 || request.height <= 0 {
@@ -167,8 +169,9 @@ extension RenderCore {
         completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
         let outputID = request.outputID
-        guard !isStalled, frameDriver != nil, admission.target(outputID: outputID) != nil,
-            request.width > 0, request.height > 0, takesFrameCopies
+        guard !isStalled, frameDriver != nil, composer == nil,
+            admission.target(outputID: outputID) != nil, request.width > 0, request.height > 0,
+            takesFrameCopies
         else {
             rejectCapture()
             return false

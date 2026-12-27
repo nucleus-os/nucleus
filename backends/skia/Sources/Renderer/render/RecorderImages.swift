@@ -1,4 +1,4 @@
-internal import FrameExecution
+package import FrameExecution
 internal import NucleusGraphics
 import SkiaGraphiteBridge
 
@@ -16,7 +16,7 @@ extension nucleus.skia.Recorder {
     }
 
     /// A texture that the recording being made fills with `raster`.
-    func texture(of raster: nucleus.skia.RasterImage) -> MadeImage<nucleus.skia.Image> {
+    package func texture(of raster: nucleus.skia.RasterImage) -> MadeImage<nucleus.skia.Image> {
         guard raster.isValid(), unsafe isTextureSize(raster.width(), raster.height())
         else { return unsafe .unsupported }
         let image = unsafe makeTextureImage(raster)

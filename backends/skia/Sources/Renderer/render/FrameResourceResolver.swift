@@ -1,14 +1,15 @@
 internal import FramePlanning
+internal import NucleusGraphics
 internal import RenderModel
 import SkiaGraphiteBridge
 
 /// The single resource-resolution owner installed by `RenderCore`.
 ///
 /// It borrows the core so the core remains the lifetime root. Every lookup runs
-/// before `FrameDriver` draws anything.
+/// before a frame's first pass is drawn.
 final class RenderCoreFrameResourceResolver<
     GPU: RenderDevice & GraphiteDrawing
->: FrameResourceResolver {
+>: FrameResourceResolver, ComposerSource {
     unowned let owner: RenderCore<GPU>
 
     private let lease: SnapshotLease?
@@ -27,16 +28,22 @@ final class RenderCoreFrameResourceResolver<
         for handle: UInt64,
         outputID: UInt64
     ) -> nucleus.skia.Image? {
+        unsafe picture(handle, outputID: outputID)?.image
+    }
+
+    func picture(_ handle: UInt64, outputID: UInt64) -> SampledImage? {
         guard let driver = owner.frameDriver,
             let source = lease?.images[handle]
         else {
             return nil
         }
-        return unsafe driver.decodedImage(
+        return driver.decodedImage(
             handle: handle,
             source: source,
             outputID: outputID)
     }
+
+    func color(ofClientSurface id: UInt64) -> SurfaceColor { owner.clientSurfaceColor(id) }
 
     func texture(
         for reference: PlanTextureReference

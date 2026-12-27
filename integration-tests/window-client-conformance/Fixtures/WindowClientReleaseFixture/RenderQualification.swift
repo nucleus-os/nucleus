@@ -59,10 +59,7 @@ private final class Receiver: NucleusDesktopSeatDelegate {
 
 @MainActor
 func qualifyRendering(layer: Bool, still: Bool) async -> Int32 {
-    guard let wake = NucleusDesktopRenderWakeSink(),
-        let host = await NucleusDesktopHost(
-            configuration: .init(enableVulkanValidation: true),
-            asyncRenderWakeSink: wake),
+    guard let host = await makeHost(),
         let seat = NucleusDesktopSeat(client: host.wayland)
     else { fail("startup") }
     let renderer = host.renderer
@@ -199,9 +196,7 @@ func qualifyRendering(layer: Bool, still: Bool) async -> Int32 {
 /// last frame up until told to end.
 @MainActor
 func presentSparseEdits() async -> Int32 {
-    guard let wake = NucleusDesktopRenderWakeSink(),
-        let host = await NucleusDesktopHost(
-            configuration: .init(enableVulkanValidation: true), asyncRenderWakeSink: wake),
+    guard let host = await makeHost(),
         let window = try? host.createWindow(
             configuration: .init(title: "Sparse edits", applicationID: "org.nucleus.sparse"))
     else { fail("startup") }

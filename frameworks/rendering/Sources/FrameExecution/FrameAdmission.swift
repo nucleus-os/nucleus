@@ -345,11 +345,15 @@ package final class FrameAdmission {
         package var cursor: CursorComposition
         /// Whether the display may show a client's buffer under the frame.
         package var scansOut: Bool
+        /// See `FramePlanRequest.drawsTextInPlace`.
+        package var drawsTextInPlace: Bool
 
         package init(
             scene: CompiledView, resourceHost: SwiftResourceHost, nextContentGeneration: UInt64,
-            copies: [UInt64], cursor: CursorComposition, scansOut: Bool
+            copies: [UInt64], cursor: CursorComposition, scansOut: Bool,
+            drawsTextInPlace: Bool = true
         ) {
+            self.drawsTextInPlace = drawsTextInPlace
             self.scene = scene
             self.resourceHost = resourceHost
             self.nextContentGeneration = nextContentGeneration
@@ -391,7 +395,8 @@ package final class FrameAdmission {
                 height: target.pixelSize.height, scale: target.scale,
                 fullDamage: isWhole || due?.isWhole == true || pending.fullRepair || owed),
             publicationNs: publication.elapsedNs,
-            history: content.compositionHistory(outputID: outputID), cursor: facts.cursor)
+            history: content.compositionHistory(outputID: outputID), cursor: facts.cursor,
+            drawsTextInPlace: facts.drawsTextInPlace)
         // Compiling the scene can have changed the images it draws since the
         // frame was due.
         ledger.offer(

@@ -2,6 +2,7 @@ import NucleusGraphics
 internal import NucleusRendering
 import NucleusTypography
 import RenderModel
+import Renderer
 import RendererVulkan
 import SkiaGraphiteBridge
 import Testing
@@ -46,8 +47,9 @@ import Vulkan
                 unsafe submitGraphiteAndWait(
                     context: frames.context, recording: frames.recorder.snapRecording(),
                     serial: frames.nextSerial()), "no picture")
-            unsafe frames.painter.sources.show(picture, for: Self.picture)
-            unsafe frames.redrawer.sources.show(picture, for: Self.picture)
+            let shown = unsafe SampledImage(picture)
+            frames.painter.sources.show(shown, for: Self.picture)
+            frames.redrawer.sources.show(shown, for: Self.picture)
         }
 
         func words(_ x: Float, _ y: Float) -> PaintCommand {

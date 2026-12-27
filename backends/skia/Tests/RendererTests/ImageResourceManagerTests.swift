@@ -76,9 +76,9 @@ import Testing
                 decodeCount.withLock { $0 += 1 }
                 return .failure(.unsupportedFormat)
             })
-        let manager = unsafe ImageResourceManager(
+        let manager = ImageResourceManager(
             decodeQueue: queue,
-            uploadOperation: { _ in unsafe .unsupported })
+            uploadOperation: { _ in .unsupported })
         defer { manager.shutdown() }
         let corrupt = ImageSource(
             content: .encoded(bytes: [1, 2, 3]),
@@ -119,11 +119,11 @@ import Testing
         let uploads = Lock(0)
         let storage = ImageStorage(limits: .init(budget: 8, ceiling: 8))
         let resident = unsafe residentImage()
-        let manager = unsafe ImageResourceManager(
+        let manager = ImageResourceManager(
             decodeQueue: ImageDecodeQueue(wakeSink: TestWakeSink()), storage: storage,
             uploadOperation: { _ in
                 uploads.withLock { $0 += 1 }
-                return unsafe .made(resident)
+                return unsafe .made(SampledImage(resident))
             })
         defer { manager.shutdown() }
         for (handle, side) in [(11 as UInt64, 2), (12, 1)] {
@@ -187,8 +187,9 @@ import Testing
         }
         let storage = ImageStorage(limits: .init(budget: 4, ceiling: 4))
         let image = unsafe residentImage()
-        let manager = unsafe ImageResourceManager(
-            decodeQueue: queue, storage: storage, uploadOperation: { _ in unsafe .made(image) })
+        let manager = ImageResourceManager(
+            decodeQueue: queue, storage: storage,
+            uploadOperation: { _ in unsafe .made(SampledImage(image)) })
         defer { manager.shutdown() }
         let other = try #require(storage.admit(.composition, bytes: 4, need: .required))
 
@@ -253,9 +254,9 @@ import Testing
                     : ImageDecodeQueue.decode(source)
             })
         let image = unsafe residentImage()
-        let manager = unsafe ImageResourceManager(
+        let manager = ImageResourceManager(
             decodeQueue: queue,
-            uploadOperation: { _ in unsafe .made(image) })
+            uploadOperation: { _ in unsafe .made(SampledImage(image)) })
         defer { manager.shutdown() }
 
         _ = unsafe manager.image(handle: 12, source: valid, outputID: 1)
@@ -297,9 +298,9 @@ import Testing
                 return ImageDecodeQueue.decode(source)
             })
         let image = unsafe residentImage()
-        let manager = unsafe ImageResourceManager(
+        let manager = ImageResourceManager(
             decodeQueue: queue,
-            uploadOperation: { _ in unsafe .made(image) })
+            uploadOperation: { _ in unsafe .made(SampledImage(image)) })
         defer {
             gate.release.signal()
             manager.shutdown()
@@ -335,9 +336,9 @@ import Testing
                 return ImageDecodeQueue.decode(source)
             })
         let image = unsafe residentImage()
-        let manager = unsafe ImageResourceManager(
+        let manager = ImageResourceManager(
             decodeQueue: queue,
-            uploadOperation: { _ in unsafe .made(image) })
+            uploadOperation: { _ in unsafe .made(SampledImage(image)) })
         defer {
             gate.release.signal()
             manager.shutdown()
@@ -363,10 +364,10 @@ import Testing
                 reads.withLock { $0.append(source) }
                 return ImageDecodeQueue.decode(source)
             })
-        let manager = unsafe ImageResourceManager(
+        let manager = ImageResourceManager(
             decodeQueue: queue,
             uploadOperation: { _ in
-                unsafe .made(nucleus.skia.makeRasterSurface(2, 2).snapshotImage())
+                unsafe .made(SampledImage(nucleus.skia.makeRasterSurface(2, 2).snapshotImage()))
             })
         defer { manager.shutdown() }
         var producer = [UInt8](repeating: 0x80, count: 16)
@@ -393,7 +394,7 @@ import Testing
     @Test func aRawBufferReachesTheUploadAsPremultipliedRGBA() {
         let uploaded = Lock<[UInt8]>([])
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink(), workerCount: 1)
-        let manager = unsafe ImageResourceManager(
+        let manager = ImageResourceManager(
             decodeQueue: queue,
             uploadOperation: { raster in
                 var pixels = [UInt8](repeating: 0xAA, count: 24)
@@ -402,7 +403,8 @@ import Testing
                     raster.width() == 2 && raster.height() == 3
                     && raster.readPixelsRGBA(&span, 8)
                 uploaded.withLock { $0 = read ? pixels : [] }
-                return unsafe .made(nucleus.skia.makeRasterSurface(2, 3).snapshotImage())
+                return unsafe .made(
+                    SampledImage(nucleus.skia.makeRasterSurface(2, 3).snapshotImage()))
             })
         defer { manager.shutdown() }
         let source = ImageSource(
@@ -426,8 +428,8 @@ import Testing
 
     @Test func excessDemandFailsOnceAndEvictedWaitersNeverDecode() throws {
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink()) { _ in .failure(.decodeFailure) }
-        let manager = unsafe ImageResourceManager(
-            decodeQueue: queue, uploadOperation: { _ in unsafe .unsupported })
+        let manager = ImageResourceManager(
+            decodeQueue: queue, uploadOperation: { _ in .unsupported })
         defer { manager.shutdown() }
         let source = ImageSource(path: "", maxWidth: 8192, maxHeight: 4096)
         let last = UInt64(ImageDecodeQueue.Limits.maximumJobs + 2)
@@ -456,8 +458,8 @@ import Testing
                         RawPixelBuffer(width: 1, height: 1, order: .rgba, pixels: [0, 0, 0, 255]))))
         }
         let image = unsafe residentImage()
-        let manager = unsafe ImageResourceManager(
-            decodeQueue: queue, uploadOperation: { _ in unsafe .made(image) })
+        let manager = ImageResourceManager(
+            decodeQueue: queue, uploadOperation: { _ in unsafe .made(SampledImage(image)) })
         defer { manager.shutdown() }
         // Reserve two maximum half-float outputs without allocating them.
         let large = ImageSource(path: "", maxWidth: 8192, maxHeight: 4096)
@@ -493,11 +495,11 @@ import Testing
                 return ImageDecodeQueue.decode(source)
             })
         let image = unsafe residentImage()
-        let manager = unsafe ImageResourceManager(
+        let manager = ImageResourceManager(
             decodeQueue: queue,
             uploadOperation: { _ in
                 uploadCount.withLock { $0 += 1 }
-                return unsafe .made(image)
+                return unsafe .made(SampledImage(image))
             })
         defer { manager.shutdown() }
 
@@ -547,7 +549,7 @@ import Testing
         storage: ImageStorage = ImageStorage(limits: .init(deviceBytes: 0))
     ) -> ImageResourceManager {
         let image = unsafe residentImage()
-        return unsafe ImageResourceManager(
+        return ImageResourceManager(
             decodeQueue: ImageDecodeQueue(
                 wakeSink: wake, workerCount: 1,
                 decodeOperation: { source in
@@ -558,7 +560,7 @@ import Testing
             storage: storage,
             uploadOperation: { _ in
                 uploads.withLock { $0 += 1 }
-                return unsafe .made(image)
+                return unsafe .made(SampledImage(image))
             })
     }
 
@@ -671,7 +673,7 @@ import Testing
         let image = unsafe residentImage()
         // One worker decodes in order and publishes each completion before
         // it starts the next decode.
-        let manager = unsafe ImageResourceManager(
+        let manager = ImageResourceManager(
             decodeQueue: ImageDecodeQueue(
                 wakeSink: TestWakeSink(), workerCount: 1,
                 decodeOperation: { source in
@@ -684,7 +686,7 @@ import Testing
                 }),
             uploadOperation: { _ in
                 uploads.withLock { $0 += 1 }
-                return unsafe .made(image)
+                return unsafe .made(SampledImage(image))
             })
         defer {
             gate.release.signal()

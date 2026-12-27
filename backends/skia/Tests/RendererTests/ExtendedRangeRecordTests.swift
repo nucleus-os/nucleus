@@ -84,8 +84,8 @@ import Testing
     @Test func aWideGamutImageIsRecordedAsExtendedRange() {
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink())
         let resident = unsafe nucleus.skia.makeRasterSurface(1, 1).snapshotImage()
-        let manager = unsafe ImageResourceManager(
-            decodeQueue: queue, uploadOperation: { _ in unsafe .made(resident) })
+        let manager = ImageResourceManager(
+            decodeQueue: queue, uploadOperation: { _ in unsafe .made(SampledImage(resident)) })
         defer { manager.shutdown() }
         let pixels = TestPNG.solid(width: 4, height: 4, 230, 40, 30)
         let untagged = ImageSource(
@@ -117,8 +117,8 @@ import Testing
     @Test func aGainMappedImageIsRecordedAsExtendedRange() {
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink())
         let resident = unsafe nucleus.skia.makeRasterSurface(1, 1).snapshotImage()
-        let manager = unsafe ImageResourceManager(
-            decodeQueue: queue, uploadOperation: { _ in unsafe .made(resident) })
+        let manager = ImageResourceManager(
+            decodeQueue: queue, uploadOperation: { _ in unsafe .made(SampledImage(resident)) })
         defer { manager.shutdown() }
         let ultraHDR = ImageSource(
             content: .encoded(

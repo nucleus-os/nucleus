@@ -9,7 +9,9 @@
 // display headroom above one is reported once per change, as
 // `headroom <value> window <name>`. With `NUCLEUS_FIXTURE_LATE_VIEW` set its
 // window draws once and goes idle until a task adds the reporting view, named
-// `late`, after printing `adding late view`. With `--list` it shows a list of
+// `late`, after printing `adding late view`. With `NUCLEUS_FIXTURE_CONTENT`
+// set its window shows text, an image, curves and shadows, and prints
+// `content rests` once nothing in it moves. With `--list` it shows a list of
 // 10,000 rows and reports each time it comes to rest. With `--spring` a click
 // starts a spring and then stops the application for half a second. With
 // `--two-pictures` it goes fullscreen and draws two pictures in turn, one each
@@ -18,7 +20,6 @@
 import Foundation
 import Nucleus
 
-@main
 struct LinuxHostFixtureApp: App {
     var body: some Scene {
         WindowGroup("Linux host fixture") {
@@ -32,6 +33,8 @@ struct LinuxHostFixtureApp: App {
                 ScrollingList(options: .init(arguments: CommandLine.arguments))
             } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_LATE_VIEW"] != nil {
                 LateContentView()
+            } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_CONTENT"] != nil {
+                ContentView()
             } else {
                 FixtureRootView(name: "first")
             }

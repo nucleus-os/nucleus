@@ -590,6 +590,43 @@ filtering reach past that, so a moved shape could leave a faint edge behind.
 The [damage rule](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
 now adds both margins.
 
+##### Native windows
+
+The [window tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/NativeWindowTests.swift)
+give the same edits to two render cores, one that Graphite draws for and one
+with the native composer. Each draws into three GBM buffers in turn, as a
+window's presenter has them. Read each buffer through a second import.
+Require zero validation errors, and that:
+
+- Pictures, curves, a shadowed plate and client buffers that arrive with new
+  fences look the same in both, within 2 of 255. Both write the same
+  pixels of each buffer and let go of the same client buffers after each
+  frame.
+- Each native frame is one submission of the composer's. It takes and gives
+  back every client buffer it samples, takes the window's buffer unless it
+  draws all of it, and gives that back.
+- A window that shows what the composer cannot sample gets no frame, and
+  keeps the one before. The first frame it can draw is whole.
+- After a refused submission, a failed context or a lost device, a later
+  frame equals that of a window that lost nothing. A composer that was
+  replaced is freed.
+
+The [application tests](../../integration-tests/window-client-conformance/Tests/LinuxHostIntegrationTests/LinuxHostPresentationTests.swift)
+run fixture processes with either renderer against a test compositor. Require
+the same of both for stalls of the interface and of the GPU, animations that
+change nothing, repaired buffers, extended range, a window that fills a
+Display P3 output, and surfaces released in any order. Each process says when
+it draws natively, so that a run cannot pass on the wrong renderer. One window
+shows text, a picture, a curve over a gradient and a shadowed card. Its
+settled pixels agree within 2 of 255.
+
+```sh
+collider test gpu-drm.linux-x86_64 --filter 'NativeWindowTests|LinuxHostPresentationTests'
+```
+
+These runs judge correctness only. Nothing here measures speed, and the
+composer reports no GPU time yet.
+
 ##### Recorded commands
 
 Use the RenderDoc environment above. For Nsight use the

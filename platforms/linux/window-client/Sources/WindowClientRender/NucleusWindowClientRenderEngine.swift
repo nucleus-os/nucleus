@@ -229,7 +229,7 @@ package final class WindowRenderShutdown {
     package init?(
         connection: NucleusDesktopConnection, enableValidation: Bool = false,
         store: RetainedTreeStore, resourceHost: SwiftResourceHost,
-        asyncRenderWakeSink: any AsyncRenderWakeSink
+        asyncRenderWakeSink: any AsyncRenderWakeSink, composer: WindowComposer? = nil
     ) async {
         guard SkiaTextLayoutBackend.install(in: textSystem), connection.dmaBuf != nil,
             let device = connection.dmaBufMainDevice, device != 0
@@ -243,7 +243,7 @@ package final class WindowRenderShutdown {
         guard
             let startup = await mailbox.start(
                 device: device, validation: enableValidation,
-                resources: resourceHost,
+                resources: resourceHost, composer: composer,
                 finished: {
                     Task { @MainActor in
                         images.invalidate(); termination.finish()

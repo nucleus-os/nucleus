@@ -1,0 +1,113 @@
+package import FrameExecution
+package import FramePlanning
+package import NucleusGraphics
+package import RenderModel
+import SkiaGraphiteBridge
+
+/// Draws an output's frames and submits them itself, with the content a
+/// `FrameDriver` holds. Graphite then draws only what frames sample: paintings,
+/// shadows and pictures.
+///
+/// One composer belongs to one driver, whose context submits to the same queue
+/// under the same serials. It goes before the driver does.
+package protocol FrameComposer<Target>: AnyObject {
+    /// The display's image, with what is waited for and signaled around it.
+    associatedtype Target
+
+    /// The images it keeps, within the driver's `storage`.
+    var kept: any FrameKeeper { get }
+
+    /// Have the recording being made fill an image that paintings and frames
+    /// both sample with `raster`.
+    func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage>
+
+    /// Draw `frame` into `target` and submit it as `serial`, which is higher
+    /// than any before it. `history` knows what the target holds; without it,
+    /// all of that is drawn. When this throws, the display was given nothing.
+    func render(
+        _ frame: PreparedFrame, as serial: UInt64, into target: Target,
+        history: FinalPassHistory.Target?, showing source: any ComposerSource
+    ) throws(ComposerFailure) -> DrawnFrame
+
+    /// The newest serial through which all work is finished, where Graphite's
+    /// own is through `graphite`.
+    func finished(through graphite: UInt64) -> UInt64
+
+    /// Let go of what is kept for `output`, which is gone.
+    func forget(output: UInt64)
+
+    /// The system is short of memory: let go of all that can be made again and
+    /// that nothing reads.
+    func relieveMemory()
+
+    /// Let go of everything. The context is about to go.
+    func shutdown()
+}
+
+/// What the renderer knows of the content a composer finds on its device.
+package protocol ComposerSource: AnyObject {
+    /// The decoded picture behind `handle`, for a frame of `outputID` to draw;
+    /// nil until there is one.
+    func picture(_ handle: UInt64, outputID: UInt64) -> SampledImage?
+
+    /// The colors a client surface's content holds.
+    func color(ofClientSurface id: UInt64) -> SurfaceColor
+}
+
+/// Why a frame was not drawn.
+package struct ComposerFailure: Error {
+    package enum Reason: Equatable, Sendable {
+        /// There is no room or no memory for an image it needs, for now.
+        case exhausted
+        /// It was prepared for more than is still kept. One prepared anew can
+        /// be drawn.
+        case outdated
+        /// It holds something the composer has no way to draw.
+        case unsupported(String)
+        /// The device or the Graphite context failed.
+        case device(String)
+    }
+
+    package let reason: Reason
+    /// Whether the queue may have taken the paintings that were drawn for it.
+    package let isPainted: Bool
+    /// Whether Graphite can go on.
+    package let isContextUsable: Bool
+
+    package init(_ reason: Reason, isPainted: Bool, isContextUsable: Bool = true) {
+        self.reason = reason
+        self.isPainted = isPainted
+        self.isContextUsable = isContextUsable
+    }
+}
+
+/// How a frame was drawn.
+package struct DrawnFrame {
+    /// How the scene was drawn, over what the image it was drawn into lacked.
+    package var scene: FrameGraph.Scene
+    /// Every pass of the frame.
+    package var graph: FrameGraph
+    package var clients: FrameClients
+    /// What was written into the target; nil when it was drawn whole.
+    package var written: Region?
+    /// The copies that were not drawn in full. What they hold is worth nothing.
+    package var failedCopies: Set<UInt64>
+    package var backdropDraws: Int
+    package var timings: RenderFrameTimings
+    package var attachments: FrameAttachments?
+
+    package init(
+        scene: FrameGraph.Scene, graph: FrameGraph, clients: FrameClients, written: Region?,
+        failedCopies: Set<UInt64> = [], backdropDraws: Int = 0,
+        timings: RenderFrameTimings = RenderFrameTimings(), attachments: FrameAttachments? = nil
+    ) {
+        self.scene = scene
+        self.graph = graph
+        self.clients = clients
+        self.written = written
+        self.failedCopies = failedCopies
+        self.backdropDraws = backdropDraws
+        self.timings = timings
+        self.attachments = attachments
+    }
+}

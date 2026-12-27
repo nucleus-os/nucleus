@@ -32,7 +32,8 @@ import Testing
 
         func paintImage(for handle: UInt64, outputID: UInt64) -> nucleus.skia.Image? {
             guard let source = imageSources[handle] else { return nil }
-            return unsafe driver.decodedImage(handle: handle, source: source, outputID: outputID)
+            return unsafe driver.decodedImage(
+                handle: handle, source: source, outputID: outputID)?.image
         }
 
         func texture(for reference: PlanTextureReference) -> nucleus.skia.Image? { nil }

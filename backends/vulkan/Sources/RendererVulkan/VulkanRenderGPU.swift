@@ -137,17 +137,15 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// A device-local import can outlive one use, but must never hold a
     /// client buffer, its release authority or a previous frame's wait.
     @safe private final class ClientStorage: ClientImport {
-        let image: VkOwned<VK.Image>
+        let shared: SharedImage
         weak var buffer: AnyObject?
         let client: UInt64
-        /// The buffer's size and layout, which never change.
-        let width: UInt32
-        let height: UInt32
+        /// The buffer's layout, which never changes.
         let layout: DmaBufFormatModifier
         /// How `sampled` decodes a YCbCr buffer. Attachments that declare
         /// another encoding while one holds this import have their own.
         var encoding = YCbCrEncoding.undeclared
-        /// The recorder's image of `image`, wrapped for the first attachment
+        /// The recorder's image of `shared`, wrapped for the first attachment
         /// in a context and sampled by every later one. Graphite tracks the
         /// image's layout and queue family in it, so attachments that share
         /// the import share it too: two would each acquire the image from the
@@ -158,11 +156,14 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             _ image: consuming VkOwned<VK.Image>, buffer: AnyObject?, client: UInt64,
             width: UInt32, height: UInt32, layout: DmaBufFormatModifier
         ) {
-            self.image = image
+            // A format without alpha leaves those bits to the client, so the
+            // image samples as opaque whatever they hold.
+            shared = SharedImage(
+                VkOwnedImageBox(consuming: image), width: width, height: height,
+                format: vulkanFormatForDrm(layout.format),
+                ignoresAlpha: !DrmFourcc.hasAlpha(layout.format))
             self.buffer = buffer
             self.client = client
-            self.width = width
-            self.height = height
             self.layout = layout
         }
 
@@ -261,8 +262,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     private var retiredSurfaceImages: [RetiredSurfaceImage] = []
     // A compositor release and a Vulkan submission completion are distinct
     // lifetime boundaries. Retain only the device resources, not the window.
-    private var submittedBackings:
-        [(serial: UInt64, image: GbmRenderTarget, signal: RenderCompletionSemaphore)] = []
+    private var submittedBackings: [(serial: UInt64, backing: FrameTargetBacking)] = []
     private var retiredClientAcquireSemaphores:
         [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
     /// The transfers of staged client images into their textures, made with
@@ -473,14 +473,12 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             // The compositor can sample or scan out the exclusive DMA-BUF.
             // Release ownership before signaling the exported sync file.
             // A reuse that keeps the pixels acquires it back from there.
-            if let backing = target.clientBacking {
+            if let backing = target.backing {
                 result = unsafe graphiteContext.submitTransitioningTarget(
                     surface, recording, waits.span, signal,
                     VK.bits(VK_IMAGE_LAYOUT_GENERAL), VK_QUEUE_FAMILY_FOREIGN_EXT,
                     submissionSerial, target.measureGPU)
-                if result.isOk() {
-                    submittedBackings.append((submissionSerial, backing.image, backing.signal))
-                }
+                if result.isOk() { submittedBackings.append((submissionSerial, backing)) }
                 break
             }
             #endif
@@ -558,6 +556,33 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                 retiredClientAcquireSemaphores.append((serial, semaphore))
             }
         }
+    }
+
+    // MARK: - For a composer
+
+    /// What `clientSurfaceID` shows, for a composer to sample; nil when it
+    /// shows nothing.
+    package func composerClient(_ clientSurfaceID: UInt64) -> ComposerClient? {
+        guard let storage = importedSurfaceImages[clientSurfaceID]?.storage else {
+            return clientTransfers?.fills(clientSurfaceID) == true
+                ? .graphite("a client's memory") : nil
+        }
+        return DrmFourcc.isYCbCr(storage.layout.format)
+            ? .graphite("YCbCr content") : .lent(storage.shared)
+    }
+
+    /// The semaphore that the next submission to sample `clientSurfaceID` waits
+    /// for, and what keeps it.
+    package func composerAcquire(
+        _ clientSurfaceID: UInt64
+    ) -> (semaphore: VK.Semaphore, owner: AnyObject)? {
+        importedSurfaceImages[clientSurfaceID]?.acquire.map { ($0.semaphore, $0) }
+    }
+
+    /// A composer's submission of `serial` waited for those semaphores of
+    /// `clientSurfaceIDs`.
+    package func composerDidAcquire(_ clientSurfaceIDs: [UInt64], at serial: UInt64) {
+        retireClientAcquires(clientSurfaceIDs, at: serial)
     }
 
     // MARK: - Client surfaces
@@ -696,9 +721,9 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     ) -> nucleus.skia.Image? {
         if let sampled = unsafe storage.sampled { return unsafe sampled }
         let params = unsafe ScanoutImageParams(
-            image: storage.image.handle.raw, memory: nil, allocSize: 0,
-            width: Int32(storage.width), height: Int32(storage.height),
-            format: vulkanFormatForDrm(storage.layout.format),
+            image: storage.shared.image.borrowed.handle.raw, memory: nil, allocSize: 0,
+            width: storage.shared.width, height: storage.shared.height,
+            format: storage.shared.format,
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_GENERAL,
             usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: VK_QUEUE_FAMILY_FOREIGN_EXT,
@@ -714,9 +739,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             unsafe sampling.chromaFilter = VK.bits(ycbcr.chromaFilter)
             unsafe sampling.formatFeatures = ycbcr.features
         } else {
-            // A format without alpha leaves those bits to the client, so the
-            // image samples as opaque whatever they hold.
-            unsafe sampling.alphaUndefined = !DrmFourcc.hasAlpha(storage.layout.format)
+            unsafe sampling.alphaUndefined = storage.shared.ignoresAlpha
         }
         let wrapped = unsafe recorder.wrapBackendImage(sampling)
         clientImports.wraps &+= 1
@@ -1023,8 +1046,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             guard let image = unsafe sampledImage(of: storage, recorder: recorder) else { continue }
             unsafe wraps.append(
                 ClientSurfaceWrap(
-                    clientSurfaceID: id, image: image, width: Int32(storage.width),
-                    height: Int32(storage.height)))
+                    clientSurfaceID: id, image: image, width: storage.shared.width,
+                    height: storage.shared.height))
         }
         return wraps
     }

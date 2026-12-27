@@ -794,6 +794,11 @@ public:
     Image imageView() const noexcept;
     Image imageCopy() const noexcept;
     Image imageCopy(int32_t x, int32_t y, int32_t width, int32_t height) const noexcept;
+    /// Replace all of the surface with the pixels of `image`, which has its
+    /// size and no gain map. A Graphite recorder uploads them, in order with
+    /// what is drawn, and has read them when this returns. Returns false when
+    /// nothing was recorded.
+    bool write(const RasterImage &image) const noexcept;
     /// Read the surface's pixels as tightly-packed (or `rowBytes`-strided)
     /// RGBA8888 premultiplied. Valid for CPU raster surfaces; a GPU-backed
     /// surface uses `GraphiteContext::beginSurfaceReadbackRGBA` instead.

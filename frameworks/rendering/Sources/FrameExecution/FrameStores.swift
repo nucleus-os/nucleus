@@ -20,8 +20,13 @@ package final class FrameStores<Surface, Sampled> {
     package let compositions: CompositionStore<Surface>
     package let retainedGroup: RetainedGroup<Surface>
 
-    package init(limits: ImageStorage.Limits) {
-        storage = ImageStorage(limits: limits)
+    package convenience init(limits: ImageStorage.Limits) {
+        self.init(storage: ImageStorage(limits: limits))
+    }
+
+    /// `storage` can bound other images of the same device as well.
+    package init(storage: ImageStorage) {
+        self.storage = storage
         paintings = PaintedImages(storage: storage)
         compositions = CompositionStore(storage: storage)
         retainedGroup = RetainedGroup(storage: storage)
@@ -131,6 +136,53 @@ package final class FrameStores<Surface, Sampled> {
         paintings.removeAll()
         compositions.removeAll()
         retainedGroup.discard()
+    }
+}
+
+/// What becomes of the images a device context keeps, whatever images those
+/// are: all that anyone but the one who draws with them asks of
+/// `FrameStores`.
+package protocol FrameKeeper: AnyObject {
+    var storage: ImageStorage { get }
+
+    /// What `output`'s composition holds for its next frame to build on.
+    func history(of output: UInt64) -> CompositionHistory
+    /// `frame` draws nothing new, so the output shows it already.
+    func adoptUnchanged(_ frame: PreparedFrame)
+    func accept(_ output: UInt64)
+    func refuse(_ output: UInt64)
+    func forget(_ output: UInt64)
+    /// Nothing the stationary stack holds may be shown any more.
+    func discardRetained()
+
+    /// What was painted since this was last asked.
+    func takePaintWork() -> PaintWork
+    /// Let go of all that was drawn for a layer that is gone.
+    func release(layer: UInt64)
+    func releasePaintings(ofLayer layer: UInt64)
+    func releaseShadows(ofLayer layer: UInt64)
+    func removeAll()
+}
+
+extension FrameStores: FrameKeeper {
+    package func history(of output: UInt64) -> CompositionHistory {
+        compositions.history(of: output)
+    }
+
+    package func adoptUnchanged(_ frame: PreparedFrame) { compositions.adoptUnchanged(frame) }
+
+    package func discardRetained() { retainedGroup.discard() }
+
+    package func takePaintWork() -> PaintWork { paintings.takeWork() }
+
+    package func release(layer: UInt64) { paintings.release(layer: layer) }
+
+    package func releasePaintings(ofLayer layer: UInt64) {
+        paintings.releasePaintings(ofLayer: layer)
+    }
+
+    package func releaseShadows(ofLayer layer: UInt64) {
+        paintings.releaseShadows(ofLayer: layer)
     }
 }
 
