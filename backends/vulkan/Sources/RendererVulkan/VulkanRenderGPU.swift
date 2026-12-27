@@ -1062,6 +1062,11 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
 
     package var memoryBytes: UInt64 { device.localMemoryBytes }
 
+    /// Vulkan promises 4096, and exceeding what the driver says is undefined.
+    package var memoryAllocations: UInt32 {
+        device.properties?.limits.maxMemoryAllocationCount ?? 4096
+    }
+
     package var sharesSystemMemory: Bool { device.sharesSystemMemory }
 
     /// Whether Skia, or any of this device's own submissions, transfers,
@@ -1101,14 +1106,19 @@ extension VulkanDeviceLifetime {
         }
     }
 
-    /// An integrated GPU, and a software one, has no memory of its own.
-    fileprivate var sharesSystemMemory: Bool {
+    fileprivate var properties: VkPhysicalDeviceProperties? {
         guard let getProperties = unsafe instance.dispatch.vkGetPhysicalDeviceProperties
-        else { return false }
+        else { return nil }
         var properties = VkPhysicalDeviceProperties()
         unsafe getProperties(physicalDevice, &properties)
-        return properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
-            || properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU
+        return properties
+    }
+
+    /// An integrated GPU, and a software one, has no memory of its own.
+    fileprivate var sharesSystemMemory: Bool {
+        guard let type = properties?.deviceType else { return false }
+        return type == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+            || type == VK_PHYSICAL_DEVICE_TYPE_CPU
     }
 
     /// Build a Graphite context over the device, which the context retains for

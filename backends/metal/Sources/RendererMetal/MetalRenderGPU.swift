@@ -113,6 +113,8 @@ package final class MetalRenderGPU:
 
     package var memoryBytes: UInt64 { device.recommendedMaxWorkingSetSize }
 
+    package var memoryAllocations: UInt32 { .max }
+
     package var sharesSystemMemory: Bool { device.hasUnifiedMemory }
 
     /// The façade descriptor for a borrowed texture. The façade never retains

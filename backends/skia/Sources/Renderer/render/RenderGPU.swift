@@ -32,6 +32,10 @@ package protocol RenderDevice: AnyObject {
     /// program on it; 0 when it does not say.
     var memoryBytes: UInt64 { get }
 
+    /// How many allocations of it one program may have at once; the largest
+    /// number where only their bytes count.
+    var memoryAllocations: UInt32 { get }
+
     /// Whether that memory is the system's, so that an image the device lets
     /// go of leaves more of it for other programs.
     var sharesSystemMemory: Bool { get }

@@ -130,6 +130,8 @@ package typealias D3D12ClientImage = D3D12LentImage
         unsafe dawn.__d3d12DeviceUnsafe().flatMap { unsafe D3D12Device.memoryBudget(of: $0) } ?? 0
     }
 
+    package var memoryAllocations: UInt32 { .max }
+
     package var sharesSystemMemory: Bool {
         unsafe dawn.__d3d12DeviceUnsafe().map { unsafe D3D12Device.sharesSystemMemory($0) }
             ?? false

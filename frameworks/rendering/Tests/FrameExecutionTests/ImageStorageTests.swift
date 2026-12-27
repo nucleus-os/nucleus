@@ -276,6 +276,42 @@ import Testing
         #expect(storage.isShort && keep(0) == nil)
     }
 
+    /// A device has only so many allocations, so there are only so many images,
+    /// with those it still reads, however little memory they take.
+    @Test func thereAreOnlySoManyImages() throws {
+        let storage = ImageStorage(limits: .init(budget: 100, ceiling: 200, images: 3))
+        let evicted = Evicted()
+        func admit(_ name: String, _ use: ImageStorage.Use = .painting) -> ImageStorage.Lease? {
+            storage.admit(use, bytes: 1, need: .required) { _ in evicted.names.append(name) }
+        }
+        let first = try #require(admit("a"))
+        _ = try #require(admit("b"))
+        _ = try #require(admit("c", .snapshot))
+        // The recording being made needs all three.
+        #expect(admit("d") == nil)
+        #expect(storage.isShort && storage.refusals == 1 && evicted.names.isEmpty)
+        run(storage, 1)
+        storage.read(first)
+        _ = try #require(admit("d"))
+        #expect(evicted.names == ["b"] && storage.takenImages == 3)
+
+        // One that was let go of counts until the device has finished with it.
+        storage.release(first)
+        #expect(storage.takenImages == 3 && admit("e") == nil)
+        run(storage, 2)
+        #expect(storage.takenImages == 2)
+        _ = try #require(admit("e"))
+        #expect(evicted.names == ["b"])
+
+        // Nor is a spare one kept beyond them.
+        var recordings: UInt64 = 2
+        while storage.isShort {
+            recordings += 1
+            run(storage, recordings)
+        }
+        #expect(storage.keep(.spare, bytes: 1) { _ in } == nil)
+    }
+
     @Test func aHoldGoesWithItsLastOwner() throws {
         let storage = ledger()
         var hold: ImageStorage.Hold? = ImageStorage.Hold(
@@ -295,5 +331,7 @@ import Testing
             #expect(limits.ceiling >= limits.budget)
             #expect(limits.ceiling <= max(gigabytes << 29, 256 << 20))
         }
+        // The fewest allocations that Vulkan lets a device have.
+        #expect(ImageStorage.Limits(deviceBytes: 0, allocations: 4096).images == 2048)
     }
 }

@@ -23,7 +23,7 @@ extension RenderCore {
         guard
             let driver = unsafe FrameDriver(
                 context: gpu.graphiteContext, resourceHost: resourceHost, wakeSink: wakeSink,
-                limits: .init(deviceBytes: gpu.memoryBytes))
+                limits: .init(deviceBytes: gpu.memoryBytes, allocations: gpu.memoryAllocations))
         else { return nil }
         guard let makeComposer else { return (driver, nil) }
         guard let composer = makeComposer(gpu, driver) else {

@@ -67,26 +67,37 @@ package final class ImageStorage {
         package var budget: UInt64
         /// What they may take at all.
         package var ceiling: UInt64
+        /// How many there may be at once, however small: each can take one of
+        /// the few allocations a device has.
+        package var images: Int
         /// The pixels an image of the stationary stack has to spare a frame,
         /// beyond the copy it is read with. A frame that adds to the image
         /// needs another pass, however little it adds, which costs a GPU at
         /// its idle clock about as much as drawing a million pixels.
         package var stackSaving: UInt64
 
-        package init(budget: UInt64, ceiling: UInt64, stackSaving: UInt64 = 1 << 20) {
+        package init(
+            budget: UInt64, ceiling: UInt64, images: Int = .max, stackSaving: UInt64 = 1 << 20
+        ) {
             precondition(budget <= ceiling, "the budget lies within the ceiling")
+            precondition(images > 0, "a renderer has images")
             self.budget = budget
             self.ceiling = ceiling
+            self.images = images
             self.stackSaving = stackSaving
         }
 
         /// For a device with `bytes` of memory of its own, which other
-        /// programs and the images clients lend use as well.
-        package init(deviceBytes bytes: UInt64, stackSaving: UInt64 = 1 << 20) {
+        /// programs and the images clients lend use as well. A program may make
+        /// `allocations` of it at once. Half of them are left to clients'
+        /// images, buffers and what a painter keeps for itself.
+        package init(
+            deviceBytes bytes: UInt64, allocations: UInt32 = .max, stackSaving: UInt64 = 1 << 20
+        ) {
             let ceiling = max(bytes / 2, 256 << 20)
             self.init(
                 budget: min(max(bytes / 8, 256 << 20), 1 << 30, ceiling), ceiling: ceiling,
-                stackSaving: stackSaving)
+                images: max(Int(allocations / 2), 1), stackSaving: stackSaving)
         }
     }
 
@@ -170,6 +181,9 @@ package final class ImageStorage {
 
     package var takenBytes: UInt64 { heldBytes + retiringBytes }
 
+    /// How many images there are, with those the device may still read.
+    package var takenImages: Int { held.count + retiring.count }
+
     package func bytes(of use: Use) -> UInt64 {
         held.values.reduce(0) { $0 + ($1.use == use ? $1.bytes : 0) }
             + retiring.reduce(0) { $0 + ($1.use == use ? $1.bytes : 0) }
@@ -184,17 +198,22 @@ package final class ImageStorage {
     package func admit(
         _ use: Use, bytes: UInt64, need: Need, evict: @escaping (Lease) -> Void = { _ in }
     ) -> Lease? {
-        if bytes > limits.budget || takenBytes > limits.budget - bytes {
+        if bytes > limits.budget || takenBytes > limits.budget - bytes
+            || takenImages >= limits.images
+        {
             let idle = idleImages()
             let most = need == .required ? limits.ceiling : limits.budget
             guard bytes <= most,
-                takenBytes - idle.reduce(0, { $0 + $1.bytes }) <= most - bytes
+                takenBytes - idle.reduce(0, { $0 + $1.bytes }) <= most - bytes,
+                takenImages - idle.count < limits.images
             else {
                 refusals += 1
                 if need == .required, bytes <= most { runShort() }
                 return nil
             }
-            makeRoom(within: limits.budget > bytes ? limits.budget - bytes : 0, from: idle)
+            makeRoom(
+                within: limits.budget > bytes ? limits.budget - bytes : 0,
+                images: limits.images - 1, from: idle)
         }
         let lease = hold(use, bytes: bytes, evict: evict)
         recorded.insert(lease.id)
@@ -207,7 +226,8 @@ package final class ImageStorage {
     package func keep(
         _ use: Use, bytes: UInt64, evict: @escaping (Lease) -> Void
     ) -> Lease? {
-        guard !isShort, bytes <= limits.budget, takenBytes <= limits.budget - bytes
+        guard !isShort, bytes <= limits.budget, takenBytes <= limits.budget - bytes,
+            takenImages < limits.images
         else { return nil }
         return hold(use, bytes: bytes, evict: evict)
     }
@@ -265,7 +285,8 @@ package final class ImageStorage {
 
     /// The recording being made reads the image.
     package func read(_ lease: Lease) {
-        guard var image = held[lease.id] else { return }
+        // Many paintings lie on one page, and each reads it.
+        guard !recorded.contains(lease.id), var image = held[lease.id] else { return }
         reads += 1
         image.readAt = reads
         image.worth = worth(of: image.use)
@@ -326,7 +347,7 @@ package final class ImageStorage {
 
     /// The system is short of memory: every image that can be drawn again and
     /// that nothing reads gives way.
-    package func relieve() { makeRoom(within: 0, from: idleImages()) }
+    package func relieve() { makeRoom(within: 0, images: 0, from: idleImages()) }
 
     private struct Idle {
         let id: UInt64
@@ -346,11 +367,12 @@ package final class ImageStorage {
         }
     }
 
-    /// Have images of `idle` give way until no more than `most` is taken.
-    private func makeRoom(within most: UInt64, from idle: [Idle]) {
-        guard takenBytes > most else { return }
+    /// Have images of `idle` give way until no more than `most` bytes and
+    /// `images` images are taken.
+    private func makeRoom(within most: UInt64, images: Int, from idle: [Idle]) {
+        guard takenBytes > most || takenImages > images else { return }
         for image in idle.sorted(by: { ($0.worth, $0.readAt) < ($1.worth, $1.readAt) }) {
-            guard takenBytes > most else { return }
+            guard takenBytes > most || takenImages > images else { return }
             guard let given = held.removeValue(forKey: image.id) else { continue }
             heldBytes -= image.bytes
             floor = max(floor, image.worth)
