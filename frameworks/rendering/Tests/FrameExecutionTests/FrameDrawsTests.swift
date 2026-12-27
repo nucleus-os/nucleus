@@ -203,6 +203,43 @@ import Testing
         #expect(Self.texel(pointer, 46, 46) == SIMD2(0.5, 0.5))
     }
 
+    /// The color that fills the display is what it is cleared to, also where the
+    /// planner leaves some of it out beneath something else. A color above it is
+    /// drawn, and so is a picture that hides everything.
+    @Test func whatFillsTheDisplayIsClearedToAndNotDrawn() throws {
+        func background(_ color: Float4) -> VisualStyleQuad {
+            VisualStyleQuad(
+                dst: PlanRect(Self.output), backgroundColor: color, borderWidths: (0, 0, 0, 0),
+                borderTopColor: (0, 0, 0, 0), borderRightColor: (0, 0, 0, 0),
+                borderBottomColor: (0, 0, 0, 0), borderLeftColor: (0, 0, 0, 0),
+                cornerRadii: (0, 0, 0, 0), alpha: 1)
+        }
+        var plan = FramePlan()
+        plan.appendVisualStyle(background((0, 1, 0, 1)))
+        plan.appendFillQuad(
+            FillQuad(dst: PlanRect(x: 20, y: 30, w: 8, h: 8), color: (1, 0, 0, 1)))
+        let filled = try Self.draws(plan)
+        #expect(filled.run.load == .clear(SIMD4(0, 1, 0, 1)))
+        #expect(filled.draws.quads.map(\.area) == [SIMD4(20, 30, 28, 38)])
+        #expect(filled.draws.styled.isEmpty)
+        // Elsewhere the image keeps what it holds.
+        let part = try Self.draws(
+            plan,
+            repair: Region(rectangles: [
+                RegionRect(x: 0, y: 0, width: 24, height: 34),
+                RegionRect(x: 100, y: 80, width: 10, height: 10),
+            ]))
+        #expect(part.run.load == .keep)
+        #expect(part.draws.styled.isEmpty && part.draws.quads.last?.color == SIMD4(1, 0, 0, 1))
+        #expect(part.draws.quads.count > 2)
+
+        plan = FramePlan()
+        plan.appendVisualStyle(background((0, 1, 0, 0.5)))
+        let faint = try Self.draws(plan)
+        #expect(faint.run.load == .clear(SIMD4(0.25, 0.5, 0.75, 1)))
+        #expect(faint.draws.quads.map(\.color) == [SIMD4(0, 0.5, 0, 0.5)])
+    }
+
     // MARK: - What the image holds before
 
     @Test func aRepairWithHolesKeepsWhatLiesInThem() throws {
@@ -399,6 +436,33 @@ import Testing
         #expect(quad.features == [.image, .exact])
     }
 
+    /// A painting on a page shows as it would from an image of its own, never
+    /// reads what lies beside it, and shares a batch with others there.
+    @Test(arguments: [Float(0), 0.25])
+    func paintingsOnAPageTakeOneBatch(_ offset: Float) throws {
+        func label(_ raw: UInt64, _ y: Float) -> TextureQuad {
+            TextureQuad(
+                role: .paint, texture: .init(raw: raw),
+                dst: PlanRect(x: 5 + offset, y: y + offset, w: 100, h: 30), src: nil, alpha: 0.5,
+                maskRRect: nil)
+        }
+        let plan = Self.plan(label(4, 10), label(5, 60))
+        let alone = try Self.draws(plan, shown: .init(width: 100, height: 30)).draws
+        #expect(alone.batches.count == 2)
+        let place = FrameDraws.Place(page: 9, x: 40, y: 72)
+        let paged = try Self.draws(
+            plan, shown: .init(width: 100, height: 30, place: place)
+        ).draws
+        #expect(paged.batches.map(\.source) == [.page(9)])
+        #expect(paged.batches.map(\.count) == [2])
+        for (own, shared) in zip(alone.quads, paged.quads) {
+            #expect(shared.area == own.area && shared.features == own.features)
+            #expect(shared.texels == own.texels + SIMD4(40, 72, 40, 72))
+            #expect(
+                Self.texel(shared, 30, 20) == Self.texel(own, 30, 20) + SIMD2(40, 72))
+        }
+    }
+
     /// Each tile reads the pixels it would of one large image, up to a seam
     /// they share out between them, and only the painting's own edges and mask
     /// cut it.
@@ -510,6 +574,35 @@ import Testing
             drawn.batches == [
                 .init(program: .styled, replaces: false, source: nil, first: 0, count: 1)
             ])
+    }
+
+    /// A background without a border that shows is the color it is, in the batch
+    /// of whatever is beside it.
+    @Test func aStyleWithoutABorderIsAColor() throws {
+        func draws(_ radius: Float, x: Float = 10, border: Float4) throws -> FrameDraws {
+            var plan = FramePlan()
+            plan.appendVisualStyle(
+                VisualStyleQuad(
+                    dst: PlanRect(x: x, y: 10, w: 40, h: 20), backgroundColor: (1, 0.5, 0, 0.5),
+                    borderWidths: (border.3 > 0 ? 0 : 3, 0, 0, 0), borderTopColor: border,
+                    borderRightColor: border, borderBottomColor: border, borderLeftColor: border,
+                    cornerRadii: (radius, radius, radius, radius), alpha: 0.5))
+            plan.appendTextureQuad(Self.window(1, 80, 0))
+            return try Self.draws(plan).draws
+        }
+        for border in [(1, 1, 1, 1), (1, 1, 1, 0)] as [Float4] {
+            let square = try draws(0, border: border)
+            #expect(square.styled.isEmpty && square.batches.map(\.count) == [2])
+            #expect(square.quads.first?.color == SIMD4(0.25, 0.125, 0, 0.25))
+            #expect(square.quads.first?.features == [])
+            let between = try #require(try draws(0, x: 10.5, border: border).quads.first)
+            #expect(between.features == .edges && between.edges == SIMD4(10.5, 10, 50.5, 30))
+            let round = try draws(6, border: border)
+            #expect(round.styled.isEmpty && round.batches.map(\.count) == [2])
+            #expect(round.quads.first?.features == .mask)
+            #expect(round.quads.first?.mask == SIMD4(10, 10, 50, 30))
+            #expect(round.quads.first?.radii == SIMD4(repeating: 6))
+        }
     }
 
     /// CSS shrinks all the corners together until none overlap.

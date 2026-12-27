@@ -91,6 +91,7 @@ import SkiaGraphiteBridge
     package func image(
         of production: PaintProduction, as drawing: PaintedImages<SampledImage>.Drawing
     ) -> MadeImage<SampledImage> {
+        precondition(drawing.place == nil, "Graphite draws text among a frame's operations")
         let held = drawing.key.held
         return unsafe image(width: held.width, height: held.height, range: drawing.key.range) {
             unsafe Self.draw(
@@ -126,22 +127,59 @@ import SkiaGraphiteBridge
         on canvas: nucleus.skia.Canvas
     ) {
         let held = key.held
-        let scale = Float(production.scale)
         unsafe canvas.save()
         defer { unsafe canvas.restore() }
         unsafe repaint(canvas, over: previous, width: held.width, height: held.height) {
             canvas, damage in
-            if key.area != nil {
-                let place: [Float] = [1, 0, -Float(held.x), 0, 1, -Float(held.y), 0, 0, 1]
-                unsafe canvas.concat(place.span)
-            }
-            if let headroom = key.pictures.headroom { unsafe canvas.setHeadroom(headroom) }
-            unsafe PaintRasterizer.draw(
-                commands: production.commands(for: key, within: damage),
-                payload: production.content.payload, onto: canvas, scaleX: scale, scaleY: scale,
-                edges: production.edges, resolveImage: { unsafe sources.pictures[$0] },
-                resolveEffect: { sources.effect($0) })
+            unsafe rasterize(
+                production, as: key, within: damage, movedBy: (-held.x, -held.y), from: sources,
+                on: canvas)
         }
+    }
+
+    /// Cover `area` of `canvas`, a page, with all of `production`, and leave the
+    /// rest. What `area` holds goes first, unless it `isClear`.
+    package static func draw(
+        _ production: PaintProduction, as key: PaintKey, at area: RegionRect, isClear: Bool,
+        from sources: PaintSources, on canvas: nucleus.skia.Canvas
+    ) {
+        unsafe canvas.save()
+        defer { unsafe canvas.restore() }
+        let bounds = nucleus.skia.RectF(
+            x: Float(area.x), y: Float(area.y), width: Float(area.width),
+            height: Float(area.height))
+        unsafe canvas.clipRect(bounds, false)
+        if !isClear { unsafe canvas.drawRect(bounds, clearing) }
+        unsafe rasterize(
+            production, as: key, within: nil, movedBy: (area.x, area.y), from: sources,
+            on: canvas)
+    }
+
+    private static func rasterize(
+        _ production: PaintProduction, as key: PaintKey, within damage: PlanRect?,
+        movedBy offset: (x: Int32, y: Int32), from sources: PaintSources,
+        on canvas: nucleus.skia.Canvas
+    ) {
+        if offset != (0, 0) {
+            let place: [Float] = [1, 0, Float(offset.x), 0, 1, Float(offset.y), 0, 0, 1]
+            unsafe canvas.concat(place.span)
+        }
+        if let headroom = key.pictures.headroom { unsafe canvas.setHeadroom(headroom) }
+        let scale = Float(production.scale)
+        unsafe PaintRasterizer.draw(
+            commands: production.commands(for: key, within: damage),
+            payload: production.content.payload, onto: canvas, scaleX: scale, scaleY: scale,
+            edges: production.edges, resolveImage: { unsafe sources.pictures[$0] },
+            resolveEffect: { sources.effect($0) })
+    }
+
+    /// Leaves nothing where it draws.
+    private static var clearing: nucleus.skia.Paint {
+        var paint = nucleus.skia.Paint()
+        paint.color.a = 0
+        paint.alpha = 1
+        paint.blend = .src
+        return paint
     }
 
     /// Draw all of `canvas`, whatever it held, or `previous` with its damage
@@ -165,11 +203,7 @@ import SkiaGraphiteBridge
         unsafe canvas.save()
         let damage = FramePlanRenderer.rectF(previous.damage)
         unsafe canvas.clipRect(damage, false)
-        var paint = nucleus.skia.Paint()
-        paint.color = clear
-        paint.alpha = 1
-        paint.blend = .src
-        unsafe canvas.drawRect(damage, paint)
+        unsafe canvas.drawRect(damage, clearing)
         unsafe draw(canvas, previous.damage)
         unsafe canvas.restore()
     }

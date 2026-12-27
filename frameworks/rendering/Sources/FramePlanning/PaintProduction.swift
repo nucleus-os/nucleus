@@ -10,6 +10,9 @@ package struct PaintProduction {
     package let revision: UInt64
     package let content: PaintContentStore.Content
     package let scale: Double
+    /// The whole pixels the painting is shown over; nil where it lies between
+    /// them.
+    package let extent: PixelSize?
     package let width: Int32
     package let height: Int32
     package let localDamage: PaintDamage?
@@ -22,6 +25,7 @@ package struct PaintProduction {
         self.revision = revision
         self.content = content
         self.scale = scale
+        self.extent = extent
         self.localDamage = localDamage
         func pixels(_ shown: UInt32?, _ length: Float) -> Int32 {
             if let shown = shown.flatMap(Int32.init(exactly:)),

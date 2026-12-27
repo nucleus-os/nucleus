@@ -84,6 +84,106 @@ import Testing
             })
     }
 
+    /// Paintings on pages, whose pixels hold the layer and revision that drew
+    /// them. Like a device, it draws in the order it is given recordings, and
+    /// clears a place only where it is told to.
+    private final class PageBench {
+        final class Page {
+            let side: Int32
+            /// Whether others can lie on it too.
+            let isShared: Bool
+            var pixels: [UInt64]
+
+            init(side: Int32, isShared: Bool) {
+                self.side = side
+                self.isShared = isShared
+                pixels = Array(repeating: 0, count: Int(side) * Int(side))
+            }
+
+            /// Every value inside `area`.
+            func values(_ area: RegionRect) -> Set<UInt64> {
+                Set(
+                    (area.y..<area.y + area.height).flatMap { y in
+                        pixels[Int(y * side + area.x)..<Int(y * side + area.x + area.width)]
+                    })
+            }
+        }
+
+        /// Where a painting shows, and how it was asked for.
+        struct Shown {
+            let page: Page
+            let area: RegionRect
+            /// Nil in an image of its own.
+            let number: UInt64?
+            let mark: UInt64
+        }
+
+        let storage: ImageStorage
+        let images: PaintedImages<Page>
+        private(set) var serial: UInt64 = 0
+        private var recording: [() -> Void] = []
+
+        init(budget: UInt64 = 1 << 30) {
+            storage = ImageStorage(limits: .init(budget: budget, ceiling: budget))
+            images = PaintedImages(storage: storage, sharesPages: true)
+        }
+
+        func settle(submitted: Bool = true) {
+            if submitted {
+                for draw in recording { draw() }
+                serial += 1
+            }
+            recording.removeAll()
+            images.settle(submitted: submitted)
+            storage.settle(submitted: submitted ? serial : nil)
+        }
+
+        func finish() { storage.finished(through: serial) }
+
+        /// Nil when there is no room for it now.
+        func paint(
+            _ revision: UInt64, layer: UInt64, width: Float = 60, height: Float = 20,
+            commands: [PaintCommand] = [], output: UInt64 = 1, changed: RenderRect? = nil
+        ) -> Shown? {
+            let mark = layer << 32 | revision
+            let production = PaintProduction(
+                layerID: layer, revision: revision,
+                content: .init(commands: commands, width: width, height: height), scale: 1,
+                localDamage: changed.map {
+                    PaintDamage(rect: $0, paintings: [PaintContentHandle(raw: revision - 1)])
+                })
+            let outcome = images.paint(production, range: .standard, outputID: output) { drawing in
+                // It would be taken for an image of this painting alone.
+                if let previous = drawing.previous { #expect(!previous.image.isShared) }
+                let held = drawing.key.held
+                let place = drawing.place
+                let area =
+                    place?.area
+                    ?? RegionRect(x: 0, y: 0, width: held.width, height: held.height)
+                // An image of its own is square here as well.
+                let page =
+                    place?.page
+                    ?? Page(
+                        side: place?.side ?? max(held.width, held.height), isShared: place != nil)
+                recording.append {
+                    if place?.isClear == true { #expect(page.values(area) == [0]) }
+                    for y in area.y..<area.y + area.height {
+                        for x in area.x..<area.x + area.width {
+                            page.pixels[Int(y * page.side + x)] = mark
+                        }
+                    }
+                }
+                return .made(page)
+            }
+            guard case .drawn(let parts) = outcome, let part = parts.first else { return nil }
+            return Shown(
+                page: part.image,
+                area: RegionRect(
+                    x: part.place?.x ?? 0, y: part.place?.y ?? 0, width: production.width,
+                    height: production.height), number: part.place?.page, mark: mark)
+        }
+    }
+
     private static func shadow(_ sigma: Float) -> ShadowKey {
         ShadowKey(
             ShadowMaterial(
@@ -161,6 +261,50 @@ import Testing
                 == PlanRect(x: 3, y: 5, w: 4, h: 4))
         #expect(painting.pixels(damagedBy: RenderRect(x: 0, y: 0, w: 8, h: 8)) == nil)
         #expect(painting.pixels(damagedBy: RenderRect(x: 9, y: 0, w: 1, h: 1)) == nil)
+    }
+
+    /// A painting asked for as before is found without its content. Whatever
+    /// else its pixels follow from has it looked at anew.
+    @Test func onlyWhatIsAskedForAsBeforeIsUnchanged() throws {
+        let bench = Bench()
+        let asked = FramePaintRequest(
+            layerID: 1, reference: .init(role: .content, handle: .init(raw: 7)),
+            extent: PixelSize(width: 8, height: 8))
+        func found(
+            _ request: FramePaintRequest, scale: Double = 1, output: UInt64 = 1
+        ) -> Pixels? {
+            bench.images.unchanged(request, scale: scale, outputID: output)?.parts.first?.image
+        }
+        #expect(found(asked) == nil)
+        let content = PaintContentStore.Content(commands: [], payload: [], width: 8, height: 8)
+        let drawn = try #require(bench.paint(asked.production(content: content, scale: 1)))
+        #expect(found(asked) == drawn.first)
+
+        var other = asked
+        other.reference.handle = .init(raw: 8)
+        #expect(found(other) == nil)
+        other = asked
+        other.layerID = 2
+        #expect(found(other) == nil)
+        other = asked
+        other.extent = nil
+        #expect(found(other) == nil)
+        other = asked
+        other.images = [3]
+        #expect(found(other) == nil)
+        #expect(found(asked, scale: 2) == nil)
+        #expect(found(asked, output: 2) == nil)
+
+        // Finding it reads it: it stays while the recording does.
+        bench.settle()
+        bench.finish()
+        #expect(found(asked) != nil)
+        bench.storage.relieve()
+        #expect(found(asked) == drawn.first)
+        bench.settle()
+        bench.finish()
+        bench.storage.relieve()
+        #expect(found(asked) == nil && bench.images.count == 0)
     }
 
     @Test func eachOutputKeepsTheScaleItDraws() throws {
@@ -411,6 +555,194 @@ import Testing
         bench.settle()
         bench.finish()
         #expect(bench.storage.takenBytes == 0)
+    }
+
+    // MARK: - Pages
+
+    /// Many small texts take one image between them. What is large, or draws a
+    /// path, keeps an image of its own.
+    @Test func smallPaintingsShareAPage() throws {
+        let bench = PageBench()
+        let shown = try (1...20).map { try #require(bench.paint(1, layer: $0)) }
+        #expect(Set(shown.map(\.number)) == [1])
+        #expect(bench.storage.takenBytes == 256 * 256 * 4)
+        #expect(
+            shown.reduce(into: Region()) { $0.formUnion(Region($1.area)) }.pixelCount
+                == 20 * 60 * 20)
+        let path = [PaintCommand(kind: .path, x: 0, y: 0, w: 8, h: 8)]
+        #expect(try #require(bench.paint(1, layer: 21, commands: path)).number == nil)
+        #expect(try #require(bench.paint(1, layer: 22, width: 1100)).number == nil)
+        #expect(try #require(bench.paint(1, layer: 23, width: 600, height: 300)).number == nil)
+        bench.settle()
+        for painting in shown {
+            #expect(painting.page.values(painting.area) == [painting.mark])
+        }
+        // Each page is larger than the last, as far as that goes.
+        let tall = try (30..<60).map {
+            try #require(bench.paint(1, layer: $0, width: 500, height: 200))
+        }
+        #expect(Set(tall.map(\.page.side)) == [512, 1024, 2048])
+    }
+
+    /// A painting that no longer shares a page is drawn whole, however little of
+    /// it changed: the page holds others too. After that, its changes alone are.
+    @Test func whatLeavesAPageIsDrawnWhole() throws {
+        let bench = PageBench()
+        let corner = RenderRect(x: 0, y: 0, w: 8, h: 8)
+        let path = [PaintCommand(kind: .path, x: 0, y: 0, w: 8, h: 8)]
+        for layer in 1...3 as ClosedRange<UInt64> { _ = bench.paint(1, layer: layer) }
+        bench.settle()
+        _ = bench.images.takeWork()
+        let own = try #require(bench.paint(2, layer: 2, commands: path, changed: corner))
+        #expect(own.number == nil)
+        #expect(bench.images.takeWork() == PaintWork(whole: 1))
+        _ = try #require(bench.paint(3, layer: 2, commands: path, changed: corner))
+        #expect(bench.images.takeWork() == PaintWork(partial: 1))
+    }
+
+    /// The recording being made can still show what a painting replaces, so its
+    /// place is drawn into only in the next one.
+    @Test func aPlaceIsGivenAwayAfterTheRecordingThatReadsIt() throws {
+        let bench = PageBench()
+        let kept = try #require(bench.paint(1, layer: 1))
+        bench.settle()
+        let old = try #require(bench.paint(1, layer: 2))
+        let new = try #require(bench.paint(2, layer: 2))
+        let other = try #require(bench.paint(1, layer: 3))
+        #expect(new.area.intersection(old.area) == nil)
+        #expect(other.area.intersection(old.area) == nil)
+        bench.settle()
+        let next = try #require(bench.paint(1, layer: 4))
+        #expect(next.area == old.area && next.page === old.page)
+        bench.settle()
+        for painting in [kept, new, other, next] {
+            #expect(painting.page === kept.page)
+            #expect(painting.page.values(painting.area) == [painting.mark])
+        }
+    }
+
+    /// A page goes when nothing is left on it, one painting among others does
+    /// not take it along, and one that gives way takes all it holds.
+    @Test func aPageGoesWithTheLastPaintingOnIt() throws {
+        let bench = PageBench()
+        for layer in 1...3 as ClosedRange<UInt64> { _ = bench.paint(1, layer: layer) }
+        bench.settle()
+        bench.finish()
+        bench.images.release(layer: 1)
+        bench.images.release(layer: 2)
+        #expect(bench.storage.takenBytes == 256 * 256 * 4)
+        bench.images.release(layer: 3)
+        #expect(bench.images.count == 0 && bench.storage.takenBytes == 0)
+
+        for layer in 1...3 as ClosedRange<UInt64> { _ = bench.paint(1, layer: layer) }
+        // Nothing of a page made in vain is there.
+        bench.settle(submitted: false)
+        #expect(bench.images.count == 0 && bench.storage.takenBytes == 0)
+
+        for layer in 1...3 as ClosedRange<UInt64> { _ = bench.paint(1, layer: layer) }
+        bench.settle()
+        bench.finish()
+        bench.storage.relieve()
+        #expect(bench.images.count == 0 && bench.storage.takenBytes == 0)
+        // Memory that is short goes to what is needed, not to a whole page.
+        let small = PageBench(budget: 60 * 60 * 4)
+        #expect(try #require(small.paint(1, layer: 1)).number == nil)
+    }
+
+    /// Little is left on a page that a scene scrolled away from. What is moves
+    /// to an older one, and the page goes.
+    @Test func whatIsLeftOnASparsePageMovesToAnOlderOne() throws {
+        let bench = PageBench()
+        // The first page holds 40 of these, and the second the rest.
+        let count: UInt64 = 60
+        for layer in 1...count { _ = try #require(bench.paint(1, layer: layer)) }
+        bench.settle()
+        let last = try #require(bench.paint(1, layer: count))
+        #expect(last.number == 2)
+        for layer in 2..<count { bench.images.release(layer: layer) }
+        bench.settle()
+        _ = bench.images.takeWork()
+        _ = try #require(bench.paint(1, layer: 1))
+        let moved = try #require(bench.paint(1, layer: count))
+        #expect(moved.number == 1)
+        #expect(bench.images.takeWork() == PaintWork(whole: 1))
+        bench.settle()
+        bench.finish()
+        #expect(moved.page.values(moved.area) == [moved.mark])
+        #expect(bench.storage.takenBytes == 256 * 256 * 4)
+        #expect(try #require(bench.paint(1, layer: count)).area == moved.area)
+        #expect(bench.images.takeWork() == PaintWork())
+    }
+
+    /// Whatever goes and comes, every painting a submitted recording showed is
+    /// there, whole, and nothing else was drawn over it.
+    @Test(arguments: 0..<6) func pagesHoldTheirPaintings(seed: UInt64) throws {
+        var random = Generator(state: seed &* 0x9E37_79B9_7F4A_7C15 | 1)
+        let bench = PageBench(budget: seed.isMultiple(of: 2) ? 1 << 30 : 500 << 10)
+        var revisions = Array(repeating: UInt64(1), count: 80)
+        for _ in 0..<150 {
+            var shown: [PageBench.Shown] = []
+            // A window of the layers shows, as in a list that scrolls.
+            let first = Int.random(in: 0..<60, using: &random)
+            for layer in first..<first + 20 {
+                if Int.random(in: 0..<4, using: &random) == 0 { revisions[layer] += 1 }
+                // Sizes follow from the layer and the revision.
+                let size = UInt64(layer) &* 31 &+ revisions[layer] &* 17
+                let painting = bench.paint(
+                    revisions[layer], layer: UInt64(layer + 1), width: Float(10 + size % 90),
+                    height: Float(8 + size % 23))
+                if let painting { shown.append(painting) }
+            }
+            for layer in revisions.indices where !(first..<first + 20).contains(layer) {
+                if Int.random(in: 0..<3, using: &random) == 0 {
+                    bench.images.release(layer: UInt64(layer + 1))
+                }
+            }
+            let isSubmitted = Int.random(in: 0..<5, using: &random) != 0
+            bench.settle(submitted: isSubmitted)
+            if isSubmitted {
+                for painting in shown {
+                    #expect(painting.page.values(painting.area) == [painting.mark])
+                }
+            }
+            if Bool.random(using: &random) { bench.finish() }
+            if Int.random(in: 0..<12, using: &random) == 0 { bench.storage.relieve() }
+        }
+        bench.images.removeAll()
+        bench.settle()
+        bench.finish()
+        #expect(bench.storage.takenBytes == 0)
+    }
+
+    @Test(arguments: 0..<6) func shelvesGiveEachPlaceToOne(seed: UInt64) throws {
+        var random = Generator(state: seed &* 0x9E37_79B9_7F4A_7C15 | 1)
+        var shelves = PageShelves(side: 256)
+        var placed: [RegionRect] = []
+        var refused = 0
+        for _ in 0..<3000 {
+            if !placed.isEmpty, Int.random(in: 0..<100, using: &random) < 45 {
+                shelves.vacate(placed.remove(at: Int.random(in: placed.indices, using: &random)))
+            } else {
+                let width = Int32.random(in: 1...90, using: &random)
+                let height = Int32.random(in: 1...40, using: &random)
+                guard let area = shelves.place(width: width, height: height) else {
+                    refused += 1
+                    continue
+                }
+                #expect(area.width == width && area.height == height)
+                #expect(area.x >= 0 && area.x + width <= 256)
+                #expect(area.y >= 0 && area.y + height <= 256)
+                #expect(!placed.contains { $0.intersection(area) != nil })
+                placed.append(area)
+            }
+            #expect(shelves.taken == placed.reduce(0) { $0 + $1.pixelCount })
+        }
+        #expect(refused > 0)
+        // What is all given back is one place again.
+        for area in placed { shelves.vacate(area) }
+        #expect(shelves.taken == 0)
+        #expect(shelves.place(width: 256, height: 256) != nil)
+        #expect(shelves.place(width: 257, height: 1) == nil)
     }
 
     private struct Generator: RandomNumberGenerator {

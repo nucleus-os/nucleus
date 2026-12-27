@@ -87,11 +87,11 @@ package protocol FrameResourceResolver: AnyObject {
             unsafe sources.pictures[handle] = unsafe resolver.paintImage(
                 for: handle, outputID: target.outputId)
         }
-        guard
-            let drawn = unsafe paintings.images(
-                for: composition, of: plan, paints: paints, target: target,
-                by: PaintProducer(recorder: recorder, sources: sources))
-        else { return nil }
+        var drawn: [FrameComposition.Content: PaintedImages<SampledImage>.Shown] = [:]
+        let found = unsafe paintings.resolve(
+            composition, of: plan, paints: paints, target: target,
+            by: PaintProducer(recorder: recorder, sources: sources), into: &drawn)
+        if found == .refused { return nil }
         for (content, shown) in drawn {
             switch content {
             case .shadow(let layer):

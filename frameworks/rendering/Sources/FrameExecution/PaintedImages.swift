@@ -48,6 +48,13 @@ package struct PaintKey: Hashable, Sendable {
             && range == previous.range && area == previous.area
     }
 
+    /// Whether this is all or some of what `painting` is.
+    func isPart(of painting: PaintKey) -> Bool {
+        layerID == painting.layerID && showsSame(as: painting)
+            && width == painting.width && height == painting.height && scale == painting.scale
+            && range == painting.range
+    }
+
     /// Whether this is of the same drawing as `other`, at any scale.
     func showsSame(as other: PaintKey) -> Bool {
         revision == other.revision && pictures == other.pictures
@@ -119,8 +126,9 @@ package struct PaintWork: Equatable, Sendable {
 /// submitted: one whose recording is discarded leaves the store, and so does
 /// one that gave way to others. Its content is drawn again when next needed.
 ///
-/// Every drawing gets an image of its own. Even a partial one draws into a new
-/// image, so queued readers keep sampling the old.
+/// Every drawing gets an image of its own, or its own place on a page that
+/// small paintings share. Even a partial one draws into a new image, so queued
+/// readers keep sampling the old.
 package final class PaintedImages<Image> {
     /// What to draw of a painting.
     package struct Drawing {
@@ -129,12 +137,32 @@ package final class PaintedImages<Image> {
         /// `damage`, which is in the new image's own pixels. Nil when all of
         /// it is to be drawn.
         package let previous: (image: Image, damage: PlanRect)?
+        /// Where on a page all of it is to be drawn; nil for an image of its
+        /// own.
+        package let place: PaintPlace<Image>?
+
+        init(
+            key: PaintKey, previous: (image: Image, damage: PlanRect)? = nil,
+            place: PaintPlace<Image>? = nil
+        ) {
+            self.key = key
+            self.previous = previous
+            self.place = place
+        }
     }
 
     /// An image of a painting, or of the tile of it that it holds.
     package struct Part {
         package let image: Image
         package let tile: PaintProduction.Tile?
+        /// Where it lies in the image; nil when it is all of that.
+        package let place: FrameDraws.Place?
+
+        init(image: Image, tile: PaintProduction.Tile? = nil, place: FrameDraws.Place? = nil) {
+            self.image = image
+            self.tile = tile
+            self.place = place
+        }
     }
 
     /// What came of asking for an image.
@@ -146,34 +174,116 @@ package final class PaintedImages<Image> {
         case refused
     }
 
+    /// A painting, or a tile of one, that is drawn.
     private struct Entry {
+        /// Its image can pass on to the next painting.
+        var key: PaintKey
+        let image: Image
+        /// The image's, which all that lies on a page has in common.
+        let lease: ImageStorage.Lease
+        /// Where on which page it lies; nil in an image of its own.
+        var spot: (page: UInt64, area: RegionRect)?
+        /// Whether a submitted recording drew it.
+        var isDrawn = false
+
+        var place: FrameDraws.Place? {
+            spot.map { .init(page: $0.page, x: $0.area.x, y: $0.area.y) }
+        }
+    }
+
+    /// What there is of one layer's painting. A frame asks for that of every
+    /// layer it shows. Of most it is one image, or one for each scale, and those
+    /// are found by looking through them. A large painting has many tiles, and
+    /// each is found by the pixels it holds.
+    private struct Layer {
+        private(set) var whole: [Entry] = []
+        private(set) var tiles: [RegionRect: [Entry]] = [:]
+        /// What cannot be made. The device is not asked again before the
+        /// content changes.
+        var failed: Set<PaintKey> = []
+        /// What each output last drew of it. An image that no output draws any
+        /// longer goes.
+        var shown: [Showing] = []
+        /// Whether it is among the `undrawnLayers`.
+        var isUndrawn = false
+
+        var isEmpty: Bool {
+            whole.isEmpty && tiles.isEmpty && failed.isEmpty && shown.isEmpty
+        }
+
+        var count: Int { tiles.values.reduce(whole.count) { $0 + $1.count } }
+
+        /// The images that hold `area` of a painting, or all of it for nil.
+        func entries(of area: RegionRect?) -> [Entry] {
+            guard let area else { return whole }
+            return tiles[area] ?? []
+        }
+
+        mutating func update(_ area: RegionRect?, _ change: (inout [Entry]) -> Void) {
+            guard let area else { return change(&whole) }
+            change(&tiles[area, default: []])
+            if tiles[area]?.isEmpty == true { tiles[area] = nil }
+        }
+
+        /// Give `body` every entry, and keep those it returns true for.
+        mutating func filter(_ body: (inout Entry) -> Bool) {
+            func filter(_ entries: inout [Entry]) {
+                var kept = 0
+                for index in entries.indices {
+                    guard body(&entries[index]) else { continue }
+                    if kept != index { entries.swapAt(kept, index) }
+                    kept += 1
+                }
+                entries.removeSubrange(kept...)
+            }
+            filter(&whole)
+            for area in Array(tiles.keys) { update(area, filter) }
+        }
+    }
+
+    /// What an output drew of a layer.
+    private struct Showing: Equatable {
+        let output: UInt64
+        /// The painting, without regard to what of it an image holds.
+        let painting: PaintKey
+        /// The pixels each image holds; nil for one that holds all.
+        let tiles: Set<RegionRect>?
+        /// The pixels it was asked to fill, which a key does not tell.
+        let extent: PixelSize?
+
+        func contains(_ key: PaintKey) -> Bool {
+            guard key.isPart(of: painting) else { return false }
+            guard let area = key.area else { return tiles == nil }
+            return tiles?.contains(area) == true
+        }
+    }
+
+    private struct Shadow {
         let image: Image
         let lease: ImageStorage.Lease
     }
 
     private let storage: ImageStorage
-    private var paintings: [PaintKey: Entry] = [:]
-    /// Whose image each lease holds now: an image can pass from one painting
-    /// to the next.
-    private var keysByLease: [ImageStorage.Lease: PaintKey] = [:]
-    private var keysByLayer: [UInt64: Set<PaintKey>] = [:]
-    /// The images no submitted recording has drawn yet.
-    private var undrawnPaintings: Set<ImageStorage.Lease> = []
+    private var layers: [UInt64: Layer] = [:]
+    /// The pages that small paintings share; nil where none do.
+    private var pages: PaintPages<Image>?
+    /// The layers with something that no submitted recording has drawn yet.
+    private var undrawnLayers: [UInt64] = []
     private var undrawnShadows: Set<ShadowKey> = []
-    /// What cannot be made. The device is not asked again before the content
-    /// changes.
-    private var failed: Set<PaintKey> = []
-    /// The images each output last drew of each layer. One that no output
-    /// draws any longer goes.
-    private var shownByLayer: [UInt64: [UInt64: Set<PaintKey>]] = [:]
     /// Layers and outputs that cast the same shadow share its image.
-    private var shadows: [ShadowKey: Entry] = [:]
+    private var shadows: [ShadowKey: Shadow] = [:]
     private var shadowsByLayer: [UInt64: [UInt64: ShadowKey]] = [:]
     private var work = PaintWork()
 
-    package init(storage: ImageStorage) { self.storage = storage }
+    /// Small paintings share pages where `sharesPages`, which whoever draws them
+    /// then has to know about.
+    package init(storage: ImageStorage, sharesPages: Bool = false) {
+        self.storage = storage
+        pages = sharesPages ? PaintPages() : nil
+    }
 
-    package var count: Int { paintings.count + shadows.count }
+    /// How many paintings and shadows there are.
+    package var count: Int { layers.values.reduce(shadows.count) { $0 + $1.count } }
 
     package func takeWork() -> PaintWork {
         defer { work = PaintWork() }
@@ -181,6 +291,31 @@ package final class PaintedImages<Image> {
     }
 
     // MARK: - Paintings
+
+    /// What `outputID` last drew the layer from, where `request` asks for the
+    /// same and one image holds it. The recording being made reads that.
+    ///
+    /// Nearly all that a frame shows is as it was, so this looks at no more of
+    /// it than its revision. A picture that a painting draws can change beneath
+    /// it, so one with pictures is always looked at whole.
+    package func unchanged(
+        _ request: FramePaintRequest, scale: Double, outputID: UInt64
+    ) -> Shown? {
+        guard request.images.isEmpty, let layer = layers[request.layerID],
+            let showing = layer.shown.first(where: { $0.output == outputID }),
+            showing.extent == request.extent, showing.tiles == nil
+        else { return nil }
+        let painting = showing.painting
+        guard painting.revision == request.reference.handle.raw, painting.scale == scale,
+            Int(painting.width) * Int(painting.height) <= PaintProduction.maximumWholePixels,
+            let entry = layer.whole.first(where: { $0.key == painting })
+        else { return nil }
+        if let spot = entry.spot, pages?.isSparse(spot.page) == true { return nil }
+        storage.read(entry.lease)
+        return Shown(
+            width: painting.width, height: painting.height,
+            parts: [Part(image: entry.image, place: entry.place)])
+    }
 
     /// The images `outputID` draws `production` from: one, or those of a large
     /// painting's tiles that hold `shown`. `draw` makes each that is missing.
@@ -193,38 +328,47 @@ package final class PaintedImages<Image> {
         let damage = production.localDamage.flatMap { since in
             production.pixels(damagedBy: since.rect).map { (pixels: $0, since: since) }
         }
-        var keys: Set<PaintKey> = []
+        let tiles = production.tiles(showing: shown)
+        let painting = PaintKey(
+            layerID: production.layerID, revision: production.revision, pictures: pictures,
+            width: production.width, height: production.height, scale: production.scale,
+            range: range)
         var parts: [Part] = []
-        for tile in production.tiles(showing: shown)?.map(Optional.some) ?? [nil] {
-            let key = PaintKey(
-                layerID: production.layerID, revision: production.revision, pictures: pictures,
-                width: production.width, height: production.height, scale: production.scale,
-                range: range, area: tile?.held)
-            keys.insert(key)
-            switch image(of: key, damage: damage, draw: draw) {
-            case .drawn(let image): parts.append(Part(image: image, tile: tile))
+        for index in 0..<(tiles?.count ?? 1) {
+            let tile = tiles?[index]
+            var key = painting
+            key.area = tile?.held
+            let shares = production.content.isPlain && PaintPages<Image>.takes(key)
+            switch entry(of: key, damage: damage, shares: shares, draw: draw) {
+            case .drawn(let entry):
+                parts.append(Part(image: entry.image, tile: tile, place: entry.place))
             case .failed: break
             case .refused: return .refused
             }
         }
-        show(keys, layerID: production.layerID, outputID: outputID)
+        // Where none of it shows, the output keeps what it had.
+        if tiles?.isEmpty != true {
+            show(
+                Showing(
+                    output: outputID, painting: painting, tiles: tiles.map { Set($0.map(\.held)) },
+                    extent: production.extent))
+        }
         return .drawn(parts)
     }
 
-    private func image(
-        of key: PaintKey, damage: (pixels: PlanRect, since: PaintDamage)?,
+    private func entry(
+        of key: PaintKey, damage: (pixels: PlanRect, since: PaintDamage)?, shares: Bool,
         draw: (Drawing) -> MadeImage<Image>
-    ) -> Outcome<Image> {
-        if let entry = paintings[key] {
+    ) -> Outcome<Entry> {
+        let entries = layers[key.layerID]?.entries(of: key.area) ?? []
+        if let entry = entries.first(where: { $0.key == key }) {
             storage.read(entry.lease)
-            return .drawn(entry.image)
+            return .drawn(movedOffSparsePage(entry, draw: draw) ?? entry)
         }
-        if failed.contains(key) { return .failed }
+        if layers[key.layerID]?.failed.contains(key) == true { return .failed }
 
         let previous = damage.flatMap { damage in
-            keysByLayer[key.layerID]?.first {
-                key.canPreservePixels(from: $0, damage: damage.since)
-            }
+            entries.firstIndex { key.canPreservePixels(from: $0.key, damage: damage.since) }
         }
         let local = damage.flatMap { damage -> PlanRect? in
             let held = key.held
@@ -235,95 +379,204 @@ package final class PaintedImages<Image> {
             guard right > left, bottom > top else { return nil }
             return PlanRect(x: left, y: top, w: right - left, h: bottom - top)
         }
-        if let previous, local == nil, let entry = forget(previous) {
+        if let previous, local == nil {
             // Nothing in this tile changed: its image is the new painting's
             // too.
-            storage.read(entry.lease)
-            hold(entry, as: key)
-            return .drawn(entry.image)
+            storage.read(entries[previous].lease)
+            layers[key.layerID]?.update(key.area) { $0[previous].key = key }
+            return .drawn(entries[previous])
         }
+        if shares, let outcome = drawOnPage(key, draw: draw) { return outcome }
         // Drawing over an older image saves work, but takes room for both.
         // While that is short, the older one gives way to the new. Otherwise
-        // it is read before anything gives way, so that it does not.
-        let old = storage.isShort ? nil : previous.flatMap { paintings[$0] }
+        // it is read before anything gives way, so that it does not. On a page
+        // the older one lies among others, and is too small to save much.
+        let old =
+            storage.isShort
+            ? nil : previous.map { entries[$0] }.flatMap { $0.spot == nil ? $0 : nil }
         if let old { storage.read(old.lease) }
         let kept = old.flatMap { old in local.map { (image: old.image, damage: $0) } }
         let made = storage.make(
             .painting, bytes: key.bytes, need: .required,
-            evict: { [weak self] lease in
-                if let self, let key = keysByLease[lease] { _ = forget(key) }
+            evict: { [weak self, layer = key.layerID, area = key.area] in
+                self?.forget($0, ofLayer: layer, holding: area)
             }
         ) { draw(Drawing(key: key, previous: kept)) }
         switch made {
         case .made(let made):
-            if kept == nil { work.whole += 1 } else { work.partial += 1 }
-            hold(Entry(image: made.image, lease: made.lease), as: key)
-            undrawnPaintings.insert(made.lease)
-            return .drawn(made.image)
+            let entry = Entry(key: key, image: made.image, lease: made.lease)
+            hold(entry, isWhole: kept == nil)
+            return .drawn(entry)
         case .unsupported:
-            failed.insert(key)
+            layers[key.layerID, default: Layer()].failed.insert(key)
             return .failed
         case .unavailable: return .refused
         }
     }
 
-    private func hold(_ entry: Entry, as key: PaintKey) {
-        paintings[key] = entry
-        keysByLease[entry.lease] = key
-        keysByLayer[key.layerID, default: []].insert(key)
-    }
-
-    /// Drop what is known of `key`, leaving its lease to the caller.
-    private func forget(_ key: PaintKey) -> Entry? {
-        guard let entry = paintings.removeValue(forKey: key) else { return nil }
-        keysByLease[entry.lease] = nil
-        keysByLayer[key.layerID]?.remove(key)
-        if keysByLayer[key.layerID]?.isEmpty == true { keysByLayer[key.layerID] = nil }
-        return entry
-    }
-
-    private func release(_ keys: some Sequence<PaintKey>) {
-        for key in keys {
-            guard let entry = forget(key) else { continue }
-            undrawnPaintings.remove(entry.lease)
-            storage.release(entry.lease)
+    /// The recording being made draws `entry`.
+    private func hold(_ entry: Entry, isWhole: Bool = true) {
+        if isWhole { work.whole += 1 } else { work.partial += 1 }
+        let layerID = entry.key.layerID
+        layers[layerID, default: Layer()].update(entry.key.area) { $0.append(entry) }
+        if layers[layerID]?.isUndrawn == false {
+            layers[layerID]?.isUndrawn = true
+            undrawnLayers.append(layerID)
         }
     }
 
-    /// `outputID` draws the layer from `keys`, the images of one painting. A
-    /// revision replaces the layer's content, so no image of an older one is
-    /// reachable, whatever its scale. Of this one, each output keeps what it
-    /// draws.
-    private func show(_ keys: Set<PaintKey>, layerID: UInt64, outputID: UInt64) {
-        guard let key = keys.first else { return }
-        release((keysByLayer[layerID] ?? []).filter { !$0.showsSame(as: key) })
-        failed = failed.filter { $0.layerID != layerID || $0.showsSame(as: key) }
-        shownByLayer[layerID, default: [:]][outputID] = keys
-        releaseUnshown(layerID: layerID)
+    /// The image of `lease` gave way with what it holds, `area` of the layer's
+    /// painting.
+    private func forget(
+        _ lease: ImageStorage.Lease, ofLayer layerID: UInt64, holding area: RegionRect?
+    ) {
+        layers[layerID]?.update(area) { $0.removeAll { $0.lease == lease } }
+        if layers[layerID]?.isEmpty == true { layers[layerID] = nil }
     }
 
-    private func releaseUnshown(layerID: UInt64) {
-        let shown = shownByLayer[layerID] ?? [:]
+    /// Let go of the layer's paintings that `goes` picks.
+    private func release(ofLayer layerID: UInt64, where goes: (Entry) -> Bool) {
+        layers[layerID]?.filter { entry in
+            guard goes(entry) else { return true }
+            vacate(entry)
+            return false
+        }
+        if layers[layerID]?.isEmpty == true { layers[layerID] = nil }
+    }
+
+    private func vacate(_ entry: Entry) {
+        guard let spot = entry.spot else { return storage.release(entry.lease) }
+        if let lease = pages?.vacate(spot.area, of: spot.page) { storage.release(lease) }
+    }
+
+    // MARK: - Pages
+
+    /// The page of that number, which a painting the recording shows lies on.
+    package func page(_ number: UInt64) -> Image? { pages?.image(of: number) }
+
+    /// Draw all of `key` on a page that has room, or on a new one. Nil when it
+    /// takes an image of its own instead.
+    private func drawOnPage(
+        _ key: PaintKey, draw: (Drawing) -> MadeImage<Image>
+    ) -> Outcome<Entry>? {
+        guard pages != nil else { return nil }
+        if let (page, area) = pages?.place(key) {
+            return drawOnPage(key, page, area, draw: draw)
+        }
+        // A page takes more room than there may be.
+        guard !storage.isShort, let new = pages?.newPage(for: key) else { return nil }
+        let bytes = imageBytes(new.shelves.side, new.shelves.side, key.range)
+        let made = storage.make(
+            .painting, bytes: bytes, need: .optional,
+            evict: { [weak self] in self?.forget(page: $0) }
+        ) {
+            draw(
+                Drawing(
+                    key: key,
+                    place: PaintPlace(
+                        page: nil, side: new.shelves.side, area: new.area, isClear: true)))
+        }
+        guard case .made(let made) = made,
+            let page = pages?.add(made.image, new.shelves, range: key.range, lease: made.lease)
+        else { return nil }
+        let entry = Entry(
+            key: key, image: made.image, lease: made.lease,
+            spot: (page: page.number, area: new.area))
+        hold(entry)
+        return .drawn(entry)
+    }
+
+    /// The page of `lease` gave way with every painting on it.
+    private func forget(page lease: ImageStorage.Lease) {
+        for layer in Array(layers.keys) { forget(lease, ofLayer: layer, holding: nil) }
+        pages?.remove(lease)
+    }
+
+    private func drawOnPage(
+        _ key: PaintKey, _ page: PaintPages<Image>.Page, _ area: RegionRect,
+        draw: (Drawing) -> MadeImage<Image>
+    ) -> Outcome<Entry> {
+        storage.read(page.lease)
+        let entry = Entry(
+            key: key, image: page.image, lease: page.lease,
+            spot: (page: page.number, area: area))
+        switch draw(Drawing(key: key, place: pages?.start(at: area, of: page))) {
+        case .made:
+            hold(entry)
+            return .drawn(entry)
+        case .unsupported:
+            vacate(entry)
+            layers[key.layerID, default: Layer()].failed.insert(key)
+            return .failed
+        case .unavailable:
+            vacate(entry)
+            storage.deviceRefused()
+            return .refused
+        }
+    }
+
+    /// A page that has emptied is let go of once what is left there was drawn
+    /// on an older one.
+    private func movedOffSparsePage(
+        _ entry: Entry, draw: (Drawing) -> MadeImage<Image>
+    ) -> Entry? {
+        guard let spot = entry.spot, pages?.isSparse(spot.page) == true,
+            let (page, area) = pages?.place(entry.key, before: spot.page),
+            case .drawn(let moved) = drawOnPage(entry.key, page, area, draw: draw)
+        else { return nil }
+        release(ofLayer: entry.key.layerID) { $0.key == entry.key && $0.lease == entry.lease }
+        return moved
+    }
+
+    /// An output draws the layer from the images of one painting. A revision
+    /// replaces the layer's content, so no image of an older one is reachable,
+    /// whatever its scale. Of this one, each output keeps what it draws.
+    private func show(_ showing: Showing) {
+        let painting = showing.painting
+        let layerID = painting.layerID
+        if let index = layers[layerID]?.shown.firstIndex(where: { $0.output == showing.output }) {
+            // Most often it shows what it did.
+            if layers[layerID]?.shown[index] == showing { return }
+            layers[layerID]?.shown[index] = showing
+        } else {
+            layers[layerID, default: Layer()].shown.append(showing)
+        }
+        if let failed = layers[layerID]?.failed, !failed.isEmpty {
+            layers[layerID]?.failed = failed.filter { $0.showsSame(as: painting) }
+        }
+        releaseUnshown(layerID: layerID, of: painting)
+    }
+
+    /// Let go of the layer's paintings that no output shows, and of those that
+    /// show anything but `latest`.
+    private func releaseUnshown(layerID: UInt64, of latest: PaintKey? = nil) {
+        guard let shown = layers[layerID]?.shown else { return }
         if shown.isEmpty { return releasePaintings(ofLayer: layerID) }
-        release(
-            (keysByLayer[layerID] ?? []).filter { key in
-                !shown.values.contains { $0.contains(key) }
-            })
+        release(ofLayer: layerID) { entry in
+            latest.map { !entry.key.showsSame(as: $0) } == true
+                || !shown.contains { $0.contains(entry.key) }
+        }
     }
 
     /// `outputID` draws the layer's commands where they are shown, and samples
     /// no image of it.
     package func drawsInPlace(layerID: UInt64, outputID: UInt64) {
         work.inPlace += 1
-        guard shownByLayer[layerID]?.removeValue(forKey: outputID) != nil else { return }
+        dropShown(layerID: layerID, outputID: outputID)
+    }
+
+    private func dropShown(layerID: UInt64, outputID: UInt64) {
+        guard let index = layers[layerID]?.shown.firstIndex(where: { $0.output == outputID })
+        else { return }
+        layers[layerID]?.shown.remove(at: index)
         releaseUnshown(layerID: layerID)
     }
 
     /// Let go of the layer's paintings: a picture they show has changed.
     package func releasePaintings(ofLayer layerID: UInt64) {
-        shownByLayer[layerID] = nil
-        release(keysByLayer[layerID] ?? [])
-        failed = failed.filter { $0.layerID != layerID }
+        guard let layer = layers.removeValue(forKey: layerID) else { return }
+        for entry in layer.whole { vacate(entry) }
+        for entries in layer.tiles.values { for entry in entries { vacate(entry) } }
     }
 
     // MARK: - Shadows
@@ -344,7 +597,7 @@ package final class PaintedImages<Image> {
                 evict: { [weak self] _ in self?.shadows[key] = nil }, draw)
             switch made {
             case .made(let made):
-                shadows[key] = Entry(image: made.image, lease: made.lease)
+                shadows[key] = Shadow(image: made.image, lease: made.lease)
                 image = made.image
             case .unsupported: return .failed
             case .unavailable: return .refused
@@ -390,35 +643,43 @@ package final class PaintedImages<Image> {
             if shadowsByLayer[layer]?.isEmpty == true { shadowsByLayer[layer] = nil }
             releaseUncast(key)
         }
-        for layer in Array(shownByLayer.keys)
-        where shownByLayer[layer]?.removeValue(forKey: outputID) != nil {
-            releaseUnshown(layerID: layer)
-        }
+        for layer in Array(layers.keys) { dropShown(layerID: layer, outputID: outputID) }
     }
 
     /// What became of the recording that drew what was made since the last
     /// one. The content an image replaced went when it was made, so one that
     /// was never drawn is next drawn whole.
     package func settle(submitted: Bool) {
-        if !submitted {
-            release(undrawnPaintings.compactMap { keysByLease[$0] })
-            for key in undrawnShadows { releaseShadow(key) }
+        for layer in undrawnLayers {
+            layers[layer]?.isUndrawn = false
+            guard submitted else {
+                release(ofLayer: layer) { !$0.isDrawn }
+                continue
+            }
+            layers[layer]?.filter { entry in
+                entry.isDrawn = true
+                return true
+            }
         }
-        undrawnPaintings.removeAll(keepingCapacity: true)
+        if !submitted { for key in undrawnShadows { releaseShadow(key) } }
+        pages?.settle()
+        undrawnLayers.removeAll(keepingCapacity: true)
         undrawnShadows.removeAll(keepingCapacity: true)
     }
 
     /// The device's context is gone, with every image made in it.
     package func removeAll() {
-        for entry in paintings.values { storage.release(entry.lease) }
-        for entry in shadows.values { storage.release(entry.lease) }
-        paintings.removeAll()
-        keysByLease.removeAll()
-        undrawnPaintings.removeAll()
+        for layer in layers.values {
+            for entry in layer.whole { storage.release(entry.lease) }
+            for entries in layer.tiles.values {
+                for entry in entries { storage.release(entry.lease) }
+            }
+        }
+        for shadow in shadows.values { storage.release(shadow.lease) }
+        layers.removeAll()
+        pages?.removeAll()
+        undrawnLayers.removeAll()
         undrawnShadows.removeAll()
-        keysByLayer.removeAll()
-        failed.removeAll()
-        shownByLayer.removeAll()
         shadows.removeAll()
         shadowsByLayer.removeAll()
     }

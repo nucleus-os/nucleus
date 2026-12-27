@@ -12,8 +12,9 @@ package import RenderModel
 /// order of the two is all that a frame waits by.
 ///
 /// Every image it is given has `CompositionImage.paintedUsage`, and is still in
-/// use by no submission when it is drawn into. The painter keeps those it draws
-/// into or reads until the device is done with them.
+/// use by no submission when it is drawn into. Only a page can be: a submission
+/// before may sample it, which drawing there has to wait for. The painter keeps
+/// the images it draws into or reads until the device is done with them.
 package protocol FramePainter: AnyObject {
     /// Find `pictures`, which the paintings to be drawn next draw.
     func gather(_ pictures: [UInt64])
@@ -26,6 +27,8 @@ package protocol FramePainter: AnyObject {
     func range(of content: PaintContentStore.Content) -> ContentRange
 
     /// Record what covers `image` with what `drawing` asks for of `production`.
+    /// Where `drawing` has a place, `image` is its page, and all of the page
+    /// outside the place stays as it is.
     func draw(
         _ production: PaintProduction, as drawing: PaintedImages<CompositionImage>.Drawing,
         into image: CompositionImage
@@ -44,8 +47,9 @@ package protocol FramePainter: AnyObject {
     /// be counted on.
     func submit(as serial: UInt64, isTimed: Bool) throws(CompositionError)
 
-    /// The images that work the queue has filled or read, and that no frame has
-    /// taken over since. The `use` of each is the last one of that work.
+    /// The images that work the queue has filled or read, that no frame has
+    /// taken over since, and that something still holds: being among them keeps
+    /// none. The `use` of each is the last one of that work.
     func filled() -> [CompositionImage]
 
     /// The queue has a frame that leaves all of `filled()` to be sampled.

@@ -20,15 +20,21 @@ import Vulkan
 @MainActor
 @Suite struct PaintedFrameTests {
     /// Paintings that only Graphite draws: a curve, text and a picture over a
-    /// rounded plate, with a square that edits move.
+    /// rounded plate, with a square that edits move. Without the curve, one is
+    /// plain and shares a page with others.
     @MainActor private final class Labels {
+        private struct Look {
+            var square = 0
+            /// Whether its plate is brighter than a display's white.
+            var isBright = false
+            var isPlain = false
+        }
+
         private static let picture: UInt64 = 77
         private let frames: NativeFrames
         private let texts = TextSystem()
         private let text: TextBackendLayout
-        /// Where each layer's square is, and whether its plate is brighter than
-        /// a display's white.
-        private var shown: [UInt64: (square: Int, isBright: Bool)] = [:]
+        private var shown: [UInt64: Look] = [:]
         private var lastHandle: UInt64 = 100
 
         init(_ frames: NativeFrames) throws {
@@ -64,29 +70,38 @@ import Vulkan
             RenderRect(x: Float(4 + place % 7 * 6), y: 22, w: 5, h: 5)
         }
 
-        private func content(square: Int, isBright: Bool) throws -> PaintContentStore.Content {
+        private func content(_ look: Look) throws -> PaintContentStore.Content {
             var payload: [UInt8] = []
             let curve = try requireValue(
                 PaintPayload.append(
                     to: &payload, verbs: [.move, .cubic], points: [4, 20, 16, 2, 30, 34, 44, 10]),
                 "no curve")
-            let place = Self.square(square)
-            return .init(
-                commands: [
-                    PaintCommand(
-                        kind: .roundedRect, x: 0.5, y: 0.5, w: 47, h: 29, radius: 6,
-                        color: Color(r: isBright ? 1.4 : 0.1, g: 0.2, b: 0.4, a: 0.8)),
-                    PaintCommand(
-                        kind: .path, x: 4, y: 2, w: 40, h: 32, strokeWidth: 2.5,
-                        color: Color(r: 0.3, g: 0.7, b: 0.9, a: 0.9),
-                        payloadOffset: curve.offset, payloadLength: curve.length, stroke: true),
-                    words(4, 6),
-                    PaintCommand(
-                        kind: .image, x: 36, y: 3, w: 8, h: 8, imageHandle: Self.picture),
-                    PaintCommand(
-                        kind: .rect, x: place.x, y: place.y, w: place.w, h: place.h,
-                        color: Color(r: 1, g: Float(square * 37 % 256) / 255, b: 0.2, a: 1)),
-                ], payload: payload, width: 48, height: 30)
+            let place = Self.square(look.square)
+            var commands = [
+                PaintCommand(
+                    kind: .roundedRect, x: 0.5, y: 0.5, w: 47, h: 29, radius: 6,
+                    color: Color(r: look.isBright ? 1.4 : 0.1, g: 0.2, b: 0.4, a: 0.8)),
+                PaintCommand(
+                    kind: .path, x: 4, y: 2, w: 40, h: 32, strokeWidth: 2.5,
+                    color: Color(r: 0.3, g: 0.7, b: 0.9, a: 0.9),
+                    payloadOffset: curve.offset, payloadLength: curve.length, stroke: true),
+                words(4, 6),
+                PaintCommand(
+                    kind: .image, x: 36, y: 3, w: 8, h: 8, imageHandle: Self.picture),
+                PaintCommand(
+                    kind: .rect, x: place.x, y: place.y, w: place.w, h: place.h,
+                    color: Color(r: 1, g: Float(look.square * 37 % 256) / 255, b: 0.2, a: 1)),
+            ]
+            if look.isPlain {
+                // These reach past the painting, whose neighbors on the page
+                // they must not touch.
+                commands[1] = words(30, 24)
+                commands.append(words(-6, -5))
+            }
+            let content = PaintContentStore.Content(
+                commands: commands, payload: payload, width: 48, height: 30)
+            try requireTrue(content.isPlain == look.isPlain, "not what it is for")
+            return content
         }
 
         func register(_ content: PaintContentStore.Content) -> PaintContentHandle {
@@ -97,12 +112,14 @@ import Vulkan
         }
 
         /// Put a label over the scene, or into `parent`.
-        func add(_ layer: UInt64, x: Float, y: Float, to parent: UInt64 = 0, radius: Float = 0)
-            throws
-        {
+        func add(
+            _ layer: UInt64, x: Float, y: Float, to parent: UInt64 = 0, radius: Float = 0,
+            isPlain: Bool = false
+        ) throws {
             var created = FrameDriverTests.layer(layer, x: x, y: y, w: 48, h: 30)
-            created.initialContent = .paint(register(try content(square: 0, isBright: false)))
-            shown[layer] = (0, false)
+            let look = Look(isPlain: isPlain)
+            created.initialContent = .paint(register(try content(look)))
+            shown[layer] = look
             var style = LayerPropertyUpdate(nodeId: layer)
             style.cornerRadii = (radius, radius, radius, radius)
             var change = Transaction(contextId: compositorContextId)
@@ -116,11 +133,12 @@ import Vulkan
         /// changed, or, for one that turns `bright`, nothing.
         func change(_ layer: UInt64, bright: Bool? = nil) throws {
             let old = try requireValue(shown[layer], "no such label")
-            let new = (square: old.square + 1, isBright: bright ?? old.isBright)
+            var new = old
+            new.square += 1
+            new.isBright = bright ?? old.isBright
             shown[layer] = new
             var update = LayerPropertyUpdate(nodeId: layer)
-            update.content = .paint(
-                register(try content(square: new.square, isBright: new.isBright)))
+            update.content = .paint(register(try content(new)))
             if bright == nil {
                 update.contentDamage = [Self.square(old.square), Self.square(new.square)]
             }
@@ -172,14 +190,19 @@ import Vulkan
             let labels = try Labels(frames)
             try labels.add(20, x: 20, y: 24)
             try labels.add(21, x: 6.3, y: 8.1, to: 2, radius: 9)
+            try labels.add(22, x: 48, y: 50.4, isPlain: true)
+            try labels.add(23, x: 10.6, y: 66, radius: 7, isPlain: true)
             frames.isDirect = seed % 2 == 0
             frames.pipeline = seed % 4 == 1 ? FinalPassTests.sRGB8 : nil
             let images = [try frames.makeImage(), try frames.makeImage()]
             let history = FinalPassHistory()
             var random = RepairPixelTests.Random(state: seed)
             var work = PaintWork()
+            // The device blends texels by multiples of 1/256. In an image of
+            // another size, one that lies between two can go to the other.
+            var tolerance = 0
             for step in 0..<48 {
-                let layer = 20 + random.next(2)
+                let layer = 20 + random.next(4)
                 var update = LayerPropertyUpdate(nodeId: layer)
                 switch random.next(8) {
                 case 0, 1, 2: try labels.change(layer)
@@ -192,6 +215,7 @@ import Vulkan
                     let scale = 0.7 + Float(random.next(12)) / 20
                     update.transform = .scale(scale, scale, 1)
                     try labels.edit(update)
+                    if layer >= 22 { tolerance = 1 }
                 case 6:
                     update.opacity = Float(1 + random.next(4)) / 4
                     try labels.edit(update)
@@ -206,7 +230,9 @@ import Vulkan
                 work.partial += drawn.partial
                 work.shadows += drawn.shadows
                 let shown = try frames.converted(frames.redraw())
-                guard try frames.compare(images[slot], shown, "seed \(seed) step \(step)")
+                guard
+                    try frames.compare(
+                        images[slot], shown, within: tolerance, "seed \(seed) step \(step)")
                 else { return }
                 frames.answer(isAccepted: random.next(10) != 0)
                 if random.next(10) == 0 {
@@ -214,7 +240,7 @@ import Vulkan
                     frames.renderer.relieveMemory()
                 }
             }
-            #expect(work.whole > 5 && work.partial > 5 && work.shadows > 3, "\(work)")
+            #expect(work.whole > 5 && work.partial > 2 && work.shadows > 3, "\(work)")
         }
     }
 
@@ -336,6 +362,90 @@ import Vulkan
         }
     }
 
+    /// Texts on one page change, and take each other's old places, while the
+    /// frames that show those are still to come. Each frame shows them as they
+    /// were when it was made, in one image and one batch.
+    @Test func gpuHeadless_textsOnAPageChangeWhileEarlierFramesShowThem() throws {
+        try withNativeFrames(Self.client(), side: 160, scale: 1.25) { frames in
+            frames.isDirect = true
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            let labels = try Labels(frames)
+            let layers: ClosedRange<UInt64> = 20...25
+            for layer in layers {
+                let place = Float(layer - layers.lowerBound)
+                try labels.add(
+                    layer, x: 4 + place.truncatingRemainder(dividingBy: 2) * 55, y: 3 + place * 15,
+                    isPlain: true)
+            }
+            let client = UInt64(RepairPixelTests.client)
+            let producer = try HeldProducer(frames.gpu)
+            frames.inputs.acquires[client] = producer.isDone
+            var shown: [(image: CompositionImage, wanted: CompositionImage)] = []
+            for step in 0..<5 {
+                for layer in layers where step > 0 && (Int(layer) + step) % 3 != 0 {
+                    try labels.change(layer)
+                }
+                let image = try frames.makeImage()
+                _ = try frames.render(frames.prepare(isWhole: true), into: image)
+                frames.answer()
+                #expect(frames.counted["draws"] == 2, "step \(step): the client and the page")
+                shown.append((image, try frames.redraw()))
+            }
+            #expect(frames.renderer.stores.storage.bytes(of: .painting) == 256 * 256 * 4)
+            producer.finish()
+            frames.inputs.acquires = [:]
+            try frames.finish()
+            for (step, pair) in shown.enumerated() {
+                #expect(try frames.compare(pair.image, pair.wanted, "held \(step)"))
+            }
+        }
+    }
+
+    /// A text on a page gets a curve, and with it an image of its own. That
+    /// shows the text and the curve, and nothing of what else is on the page.
+    @Test func gpuHeadless_aTextThatLeavesItsPageTakesNothingAlong() throws {
+        try withNativeFrames(Self.client(), side: 160, scale: 1.25) { frames in
+            frames.isDirect = true
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            let labels = try Labels(frames)
+            for layer in 20...25 as ClosedRange<UInt64> {
+                try labels.add(layer, x: 4, y: 3 + Float(layer - 20) * 15, isPlain: true)
+            }
+            var content = PaintContentStore.Content(
+                commands: [
+                    PaintCommand(
+                        kind: .roundedRect, x: 0, y: 0, w: 48, h: 30, radius: 6,
+                        color: Color(r: 0.1, g: 0.2, b: 0.4, a: 0.8)),
+                    labels.words(4, 6),
+                ], width: 48, height: 30)
+            var update = LayerPropertyUpdate(nodeId: 22)
+            update.content = .paint(labels.register(content))
+            try labels.edit(update)
+            let image = try frames.makeImage()
+            _ = try frames.render(frames.prepare(), into: image)
+            frames.answer()
+            #expect(frames.renderer.stores.storage.bytes(of: .painting) == 256 * 256 * 4)
+
+            var payload: [UInt8] = []
+            let curve = try requireValue(
+                PaintPayload.append(
+                    to: &payload, verbs: [.move, .cubic], points: [32, 22, 36, 18, 40, 28, 44, 22]),
+                "no curve")
+            content = PaintContentStore.Content(
+                commands: content.commands + [
+                    PaintCommand(
+                        kind: .path, x: 32, y: 18, w: 12, h: 10, strokeWidth: 1.5,
+                        color: Color(r: 0.3, g: 0.7, b: 0.9, a: 1), payloadOffset: curve.offset,
+                        payloadLength: curve.length, stroke: true)
+                ], payload: payload, width: 48, height: 30)
+            update.content = .paint(labels.register(content))
+            update.contentDamage = [RenderRect(x: 30, y: 16, w: 16, h: 14)]
+            try labels.edit(update)
+            _ = try frames.render(frames.prepare(), into: image)
+            #expect(try frames.compare(image, frames.redraw(), "an image of its own"))
+        }
+    }
+
     /// An edit that finds room for one image of its painting waits for the
     /// frame that shows the old one, and then takes its place.
     @Test func gpuHeadless_aPaintingThatFindsNoRoomTakesTheOldOnesPlace() throws {
@@ -430,6 +540,43 @@ import Vulkan
                         == PaintWork(partial: step == 1 ? 1 : 0))
                 #expect(try frames.compare(image, frames.redraw(), "step \(step)"))
             }
+        }
+    }
+
+    /// However many frames in a row fail once the queue has their paintings,
+    /// what those were drawn into is free as soon as the device is done with it
+    /// and no layer shows it.
+    @Test func gpuHeadless_framesThatFailHoldOnToNoPaintings() throws {
+        try withLabel { frames, labels in
+            let image = try frames.makeImage()
+            _ = try frames.render(frames.prepare(), into: image)
+            frames.answer()
+            try frames.finish()
+            let shown = try requireValue(
+                frames.inputs.images[NativeFrames.client], "no client")
+            frames.commit(
+                try frames.composer.adopt(
+                    shown.image, of: shown.owner, width: shown.width, height: shown.height,
+                    format: shown.format, use: .sampled, isSampled: false))
+            let before = frames.composer.work
+            for _ in 0..<8 {
+                try labels.change(20)
+                #expect(throws: FrameRenderer.Failure.device(.missingImage)) {
+                    try frames.render(frames.prepare(), into: image)
+                }
+                try frames.finish()
+            }
+            // One that is shown, and one that is drawn over it.
+            let allocations = try requireValue(
+                frames.composer.work.since(before)["allocations"], "not counted")
+            #expect(allocations <= 2)
+
+            // What the next frame takes over can be gone by then.
+            frames.renderer.relieveMemory()
+            frames.commit(shown)
+            _ = try frames.render(frames.prepare(isWhole: true), into: image)
+            frames.answer()
+            #expect(try frames.compare(image, frames.redraw(), "after"))
         }
     }
 

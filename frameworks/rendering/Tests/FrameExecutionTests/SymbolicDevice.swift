@@ -20,15 +20,23 @@ import Testing
     /// What an operation samples.
     private enum Source {
         case none
-        case image(Image)
+        /// The pixels of an image that lie in the rectangle.
+        case image(Image, RegionRect)
         /// A painting's commands, drawn where they show.
         case commands(PaintContentStore.Content)
+
+        /// All of `image`.
+        static func image(_ image: Image) -> Source {
+            .image(
+                image,
+                RegionRect(x: 0, y: 0, width: image.format.width, height: image.format.height))
+        }
     }
 
     /// What a composition samples, found before any of it is drawn.
     private struct Sources {
         var clients: [PlanTextureReference: Image] = [:]
-        var paintings: [PlanTextureReference: Image] = [:]
+        var paintings: [PlanTextureReference: Source] = [:]
         var shadows: [UInt64: Image] = [:]
         var commands: [PaintContentHandle: PaintContentStore.Content] = [:]
     }
@@ -54,6 +62,9 @@ import Testing
     var lacksStack = false
     /// Other programs hold all of the device's memory: it makes no image.
     var isFull = false
+
+    /// How many paintings were given a place on a page.
+    private(set) var paintedOnPages = 0
 
     /// What the recording being made draws, in order.
     private var recording: [() -> Void] = []
@@ -233,11 +244,11 @@ import Testing
 
     /// Nil when no room is left for something `composition` samples.
     private func resolve(_ composition: FrameComposition, of frame: PreparedFrame) -> Sources? {
-        guard
-            let drawn = bench.content.stores.paintings.images(
-                for: composition, of: frame.plan, paints: frame.content.paints,
-                target: frame.target, by: Painter(device: self))
-        else { return nil }
+        var drawn: [FrameComposition.Content: PaintedImages<Image>.Shown] = [:]
+        let found = bench.content.stores.paintings.resolve(
+            composition, of: frame.plan, paints: frame.content.paints, target: frame.target,
+            by: Painter(device: self), into: &drawn)
+        if found == .refused { return nil }
         var sources = Sources(commands: frame.content.paints)
         for reference in composition.imports {
             sources.clients[reference] = clients[reference.handle.raw]
@@ -247,7 +258,12 @@ import Testing
             switch content {
             case .shadow(let layer): sources.shadows[layer] = shown.parts.first?.image
             case .texture(let reference):
-                sources.paintings[reference] = shown.parts.first?.image
+                sources.paintings[reference] = shown.parts.first.map { part in
+                    guard let place = shown.layout.place else { return .image(part.image) }
+                    let area = RegionRect(
+                        x: place.x, y: place.y, width: shown.width, height: shown.height)
+                    return .image(part.image, area)
+                }
             case .image: preconditionFailure("a decoded image is not drawn")
             }
         }
@@ -267,14 +283,22 @@ import Testing
         func image(
             of production: PaintProduction, as drawing: PaintedImages<Image>.Drawing
         ) -> MadeImage<Image> {
-            device.make(
-                CompositionFormat(
-                    width: production.width, height: production.height, range: .standard)
-            ) { image in
+            func draw(into image: Image) {
+                if drawing.place != nil { device.paintedOnPages += 1 }
                 device.recording.append {
                     SymbolicDevice.paint(production, drawing, into: image)
                 }
             }
+            if let page = drawing.place?.page {
+                if device.isFull { return .unavailable }
+                draw(into: page)
+                return .made(page)
+            }
+            return device.make(
+                CompositionFormat(
+                    width: drawing.place?.side ?? production.width,
+                    height: drawing.place?.side ?? production.height, range: .standard),
+                draw: draw)
         }
 
         func image(of shadow: ShadowKey) -> MadeImage<Image> {
@@ -292,11 +316,11 @@ import Testing
             if inPlace, let content = sources.commands[PaintContentHandle(raw: handle.raw)] {
                 return .commands(content)
             }
-            let image = sources.clients[reference] ?? sources.paintings[reference]
-            return image.map(Source.image) ?? .none
+            return sources.clients[reference].map { .image($0) }
+                ?? sources.paintings[reference] ?? .none
         case .shadowQuad(let quad):
             let image = quad.material.flatMap { sources.shadows[$0.layerId] }
-            return image.map(Source.image) ?? .none
+            return image.map { .image($0) } ?? .none
         case .fillQuad, .visualStyle, .backdrop: return .none
         }
     }
@@ -466,10 +490,11 @@ import Testing
         case .commands(let content):
             let parts = parts(of: PlanRect(x: 0, y: 0, w: content.width, h: content.height))
             return strokes(of: content.commands, columns: parts.columns, rows: parts.rows)
-        case .image(let image):
+        case .image(let image, let held):
             let whole =
                 mapping.source
-                ?? PlanRect(x: 0, y: 0, w: Float(image.format.width), h: Float(image.format.height))
+                ?? PlanRect(x: 0, y: 0, w: Float(held.width), h: Float(held.height))
+            let first = Int(held.y) * Int(image.format.width) + Int(held.x)
             let parts = parts(of: whole)
             let columns = parts.columns.map { $0.texels(from: whole.x, whole.w) }
             let texels = image.symbols
@@ -481,7 +506,7 @@ import Testing
                     var symbol: UInt64 = 0
                     for y in rows {
                         for x in column {
-                            symbol = mix(symbol, texels[y * Int(image.format.width) + x])
+                            symbol = mix(symbol, texels[first + y * Int(image.format.width) + x])
                         }
                     }
                     samples.append(symbol)
@@ -541,8 +566,9 @@ import Testing
         return symbols
     }
 
-    /// Draw a painting's image: all of it, or what changed over the image of
-    /// the painting before.
+    /// Draw a painting: all of its image, or what changed over the image of the
+    /// painting before, or its place on a page. A new page is noise except
+    /// where something is drawn, as nothing else there may ever be read.
     private static func paint(
         _ production: PaintProduction, _ drawing: PaintedImages<Image>.Drawing, into image: Image
     ) {
@@ -552,7 +578,13 @@ import Testing
         }
         let drawn = strokes(
             of: production.commands(for: drawing.key, within: drawing.previous?.damage),
-            columns: spans(image.format.width), rows: spans(image.format.height))
+            columns: spans(production.width), rows: spans(production.height))
+        if let area = drawing.place?.area {
+            for (index, symbol) in zip(indices(of: area, in: image), drawn) {
+                image.symbols[index] = symbol
+            }
+            return
+        }
         guard let previous = drawing.previous else {
             image.symbols = drawn
             return
@@ -622,7 +654,7 @@ import Testing
         case .textureQuad(let quad):
             let handle = try #require(quad.texture)
             guard quad.role == .paint else {
-                return (quad.dst, clients[handle.raw].map(Source.image) ?? .none)
+                return (quad.dst, clients[handle.raw].map { .image($0) } ?? .none)
             }
             let content = try #require(
                 bench.store.resourceHost.paintContents.content(PaintContentHandle(raw: handle.raw)))

@@ -65,10 +65,13 @@ import Testing
 
         /// Frames are drawn into the display's images where `isDirect`, as far
         /// as they can be.
-        init(seed: UInt64, isDirect: Bool, limits: ImageStorage.Limits) throws {
+        init(
+            seed: UInt64, isDirect: Bool, limits: ImageStorage.Limits, sharesPages: Bool = false
+        ) throws {
             self.isDirect = isDirect
             random = Random(state: seed)
-            bench = try FrameBench(side: 64, scale: 1.25, limits: limits)
+            bench = try FrameBench(
+                side: 64, scale: 1.25, limits: limits, sharesPages: sharesPages)
             device = SymbolicDevice(bench)
             device.commit(Self.client, cells, width: 16)
             for id in Self.paintedLayers {
@@ -382,16 +385,20 @@ import Testing
 
     /// Every image can be drawn again, finds no room or goes out of date at
     /// any time, with frames still in the device's queue.
-    @Test(arguments: [false, true], 1...4 as ClosedRange<UInt64>)
+    @Test(arguments: [false, true], 1...8 as ClosedRange<UInt64>)
     func aFrameShowsItsSceneWhateverItsImagesDo(isDirect: Bool, seed: UInt64) throws {
         // Half of the runs have room to keep the stationary stack. The others
-        // hold little more than one frame draws.
+        // hold little more than one frame draws. Half of each draw paintings
+        // on a page, and have room for one as well.
         let isTight = seed.isMultiple(of: 2)
+        let sharesPages = seed > 4
+        let page: UInt64 = sharesPages ? 256 : 0
         let lane = try Lane(
             seed: seed, isDirect: isDirect,
             limits: isTight
-                ? .init(budget: 44 << 10, ceiling: 50 << 10, stackSaving: 1)
-                : .init(budget: 90 << 10, ceiling: 120 << 10, stackSaving: 1))
+                ? .init(budget: (page + 44) << 10, ceiling: (page + 50) << 10, stackSaving: 1)
+                : .init(budget: (page + 90) << 10, ceiling: (page + 120) << 10, stackSaving: 1),
+            sharesPages: sharesPages)
         for _ in 0..<120 { try lane.step() }
         // The stores run short from the first denial on, and keep little.
         for _ in 0..<40 { try lane.step(denies: true) }
@@ -405,8 +412,10 @@ import Testing
         #expect(met.held > 0)
         #expect(met.locked > 0)
         #expect(met.stale.count > 2)
+        #expect((lane.device.paintedOnPages > 0) == sharesPages)
         if isTight {
-            #expect(met.refused > 0)
+            // Where a page gives way, there is room for everything else.
+            #expect(sharesPages || met.refused > 0)
         } else {
             #expect(met.stacked > met.reused && met.reused > 0)
         }

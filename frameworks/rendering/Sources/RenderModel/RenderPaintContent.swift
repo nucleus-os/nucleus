@@ -53,6 +53,10 @@ package final class PaintContentStore: Sendable {
             content.direct = nil
             return content
         }
+        /// Whether it is few commands, none of which draws a path, blurs, or
+        /// reads what lies beneath it. Such a drawing can be drawn along with
+        /// others, at no cost to them.
+        package let isPlain: Bool
         /// What owns the resources the commands name by handle: whoever holds
         /// the content can draw them.
         private let resources: [any AnyObject & Sendable]
@@ -63,6 +67,13 @@ package final class PaintContentStore: Sendable {
         ) {
             self.resources = resources
             direct = DirectPainting(commands, width: width, height: height)
+            isPlain =
+                commands.count <= DirectPainting.maximumCommands
+                && commands.allSatisfy { command in
+                    command.kind != .path && command.kind != .clipPath
+                        && command.blend == .srcOver && command.shading != .effect
+                        && command.blurSigma == 0
+                }
             self.commands = commands
             replay = PaintReplayIndex(commands, payload: payload)
             self.imageDependencies = Array(

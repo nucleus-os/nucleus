@@ -467,6 +467,7 @@ final class HeldProducer {
         ) { wanted in
             switch wanted {
             case .content(let sampled, tile: _): content ?? inputs.image(of: sampled)
+            case .page: nil
             case .image(let resource):
                 source != nil && resource == .composition ? source : image
             }
@@ -495,16 +496,19 @@ final class HeldProducer {
     }
 
     /// Record an issue where `image` shows other than `wanted`, and say where.
-    /// Returns whether they are the same to the byte.
+    /// Returns whether they are the same to the byte, or no byte is more than
+    /// `tolerance` off.
     func compare(
-        _ image: CompositionImage, _ wanted: CompositionImage, _ name: String,
-        sourceLocation: SourceLocation = #_sourceLocation
+        _ image: CompositionImage, _ wanted: CompositionImage, within tolerance: Int = 0,
+        _ name: String, sourceLocation: SourceLocation = #_sourceLocation
     ) throws -> Bool {
         let shown = try pixels(of: image)
         let expected = try pixels(of: wanted)
         guard shown != expected else { return true }
-        let wrong = shown.indices.filter { shown[$0] != expected[$0] }
-        let first = wrong[0]
+        let wrong = shown.indices.filter {
+            abs(Int(shown[$0]) - Int(expected[$0])) > tolerance
+        }
+        guard let first = wrong.first else { return true }
         let (x, y) = (Int32(first / 4) % image.width, Int32(first / 4) / image.width)
         let largest = wrong.map { abs(Int(shown[$0]) - Int(expected[$0])) }.max() ?? 0
         let pixels = Set(wrong.map { $0 / 4 }).sorted().prefix(8).map { at in

@@ -16,7 +16,8 @@ package protocol ContentPainter<Image> {
     /// The colors that `content` and its pictures hold.
     func range(of content: PaintContentStore.Content) -> ContentRange
 
-    /// Draw what `drawing` asks for of `production`.
+    /// Draw what `drawing` asks for of `production`, into an image of its own or
+    /// where it says on a page. Returns whichever image that is.
     func image(
         of production: PaintProduction, as drawing: PaintedImages<Image>.Drawing
     ) -> MadeImage<Image>
@@ -41,28 +42,37 @@ extension PaintedImages {
 
         /// Content that `image`, of its own size, holds all of.
         package init(_ image: Image, width: Int32, height: Int32) {
-            self.init(width: width, height: height, parts: [Part(image: image, tile: nil)])
+            self.init(width: width, height: height, parts: [Part(image: image)])
         }
 
         /// What there is to draw from.
         package var layout: FrameDraws.Shown {
-            .init(width: width, height: height, tiles: parts.compactMap(\.tile))
+            .init(
+                width: width, height: height, tiles: parts.compactMap(\.tile),
+                place: parts.first?.place)
         }
     }
 
-    /// The images of every painting and shadow that `composition` samples,
-    /// where `painter` draws those that are missing. The recording being made
-    /// reads them all. A painting of `paints` that is drawn in place needs
-    /// none, and lets go of what it had.
-    ///
-    /// What cannot be made is left out, and the frame shows nothing there. Nil
-    /// when no memory is left for something: the composition cannot be drawn
-    /// now.
-    package func images(
-        for composition: FrameComposition, of plan: FramePlan,
+    /// Whether what a composition samples is there.
+    package enum Resolution {
+        case complete
+        /// The frame shows nothing where some of it lies.
+        case partial
+        /// No memory is left for some of it: the composition cannot be drawn
+        /// now.
+        case refused
+    }
+
+    /// Add to `images` those of every painting and shadow that `composition`
+    /// samples, where `painter` draws those that are missing. The recording
+    /// being made reads them all. A painting of `paints` that is drawn in place
+    /// needs none, and lets go of what it had. What cannot be made is left out.
+    package func resolve(
+        _ composition: FrameComposition, of plan: FramePlan,
         paints: [PaintContentHandle: PaintContentStore.Content], target: RenderTarget,
-        by painter: some ContentPainter<Image>
-    ) -> [FrameComposition.Content: Shown]? {
+        by painter: some ContentPainter<Image>,
+        into images: inout [FrameComposition.Content: Shown]
+    ) -> Resolution {
         let output = target.outputId
         for case .draw(let pieces) in composition.passes {
             var last: Int?
@@ -72,12 +82,15 @@ extension PaintedImages {
                 drawsInPlace(layerID: quad.layerId, outputID: output)
             }
         }
-        var images: [FrameComposition.Content: Shown] = [:]
+        var times = ProducerTimes()
+        defer { times.plot() }
+        images.reserveCapacity(images.count + composition.producers.count)
+        var isComplete = true
         for producer in composition.producers {
             let shown: Outcome<Shown>
             switch producer {
             case .shadow(let material):
-                shown = Self.timed(hit: Trace.shadowHit, miss: Trace.shadowMiss) { drew in
+                shown = times.shadows.time { drew in
                     let key = ShadowKey(material)
                     return shadow(key, layerID: material.layerId, outputID: output) {
                         drew = true
@@ -86,8 +99,13 @@ extension PaintedImages {
                 }
             case .paint(let request):
                 let handle = PaintContentHandle(raw: request.reference.handle.raw)
-                guard let content = paints[handle] else { continue }
-                shown = Self.timed(hit: Trace.paintHit, miss: Trace.paintMiss) { drew in
+                shown = times.paintings.time { drew in
+                    if let same = unchanged(
+                        request, scale: target.fractionalScale, outputID: output)
+                    {
+                        return .drawn(same)
+                    }
+                    guard let content = paints[handle] else { return .failed }
                     let production = request.production(
                         content: content, scale: target.fractionalScale)
                     return paint(
@@ -104,26 +122,46 @@ extension PaintedImages {
                 }
             }
             switch shown {
-            case .drawn(let shown):
-                if !shown.parts.isEmpty { images[producer.content] = shown }
-            case .failed: break
-            case .refused: return nil
+            case .drawn(let shown) where !shown.parts.isEmpty: images[producer.content] = shown
+            case .drawn, .failed: isComplete = false
+            case .refused: return .refused
             }
         }
-        return images
+        return isComplete ? .complete : .partial
+    }
+}
+
+/// How long finding and drawing the content of one composition took, while a
+/// trace is recorded. Reporting each of a thousand labels would take longer
+/// than finding it.
+private struct ProducerTimes {
+    struct Time {
+        /// Of what was there, and of what had to be drawn.
+        private(set) var hit: UInt64 = 0
+        private(set) var miss: UInt64 = 0
+
+        mutating func time<Result>(_ body: (inout Bool) -> Result) -> Result {
+            var drew = false
+            guard Trace.enabled else { return body(&drew) }
+            let start = ContinuousClock.now
+            let result = body(&drew)
+            let elapsed = elapsedNanoseconds(start, .now)
+            if drew { miss += elapsed } else { hit += elapsed }
+            return result
+        }
+
+        func plot(hit hitName: String, miss missName: String) {
+            if hit > 0 { Trace.plot(hitName, hit) }
+            if miss > 0 { Trace.plot(missName, miss) }
+        }
     }
 
-    /// Run `body` and, while tracing, plot how long it took under `miss` when
-    /// it drew something, and under `hit` otherwise.
-    private static func timed<Result>(
-        hit: String, miss: String, _ body: (inout Bool) -> Result
-    ) -> Result {
-        var drew = false
-        guard Trace.enabled else { return body(&drew) }
-        let start = ContinuousClock.now
-        let result = body(&drew)
-        Trace.plot(drew ? miss : hit, elapsedNanoseconds(start, .now))
-        return result
+    var paintings = Time()
+    var shadows = Time()
+
+    func plot() {
+        paintings.plot(hit: "swift.producer.paint.hit_ns", miss: "swift.producer.paint.miss_ns")
+        shadows.plot(hit: "swift.producer.shadow.hit_ns", miss: "swift.producer.shadow.miss_ns")
     }
 }
 
@@ -137,11 +175,4 @@ extension PaintedImages.Outcome {
         case .refused: .refused
         }
     }
-}
-
-extension Trace {
-    fileprivate static let paintHit = "swift.producer.paint.hit_ns"
-    fileprivate static let paintMiss = "swift.producer.paint.miss_ns"
-    fileprivate static let shadowHit = "swift.producer.shadow.hit_ns"
-    fileprivate static let shadowMiss = "swift.producer.shadow.miss_ns"
 }

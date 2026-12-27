@@ -21,7 +21,7 @@ package struct FrameDraws: Sendable {
         /// A rectangle, stroke or image that is turned, or whose edge is not
         /// that of the pixels a `quad` covers.
         case shape
-        /// A rounded rectangle with a background and borders.
+        /// A rounded rectangle with a border, and a background within.
         case styled
         /// Composed colors converted into the display's.
         case convert
@@ -43,7 +43,22 @@ package struct FrameDraws: Sendable {
         /// `tile` counts among those that `Shown` names, and is 0 where one
         /// image holds everything.
         case content(FrameComposition.Content, tile: Int = 0)
+        /// The page of that number, whichever of its paintings are shown.
+        case page(UInt64)
         case image(FrameGraph.Resource)
+    }
+
+    /// Where all of a painting lies on a page it shares with others.
+    package struct Place: Equatable, Sendable {
+        package let page: UInt64
+        package let x: Int32
+        package let y: Int32
+
+        package init(page: UInt64, x: Int32, y: Int32) {
+            self.page = page
+            self.x = x
+            self.y = y
+        }
     }
 
     package struct ImageSize: Equatable, Sendable {
@@ -56,17 +71,22 @@ package struct FrameDraws: Sendable {
         }
     }
 
-    /// What shows some content: one image of all its pixels, or an image for
-    /// each of the tiles of a large painting that are there.
+    /// What shows some content: one image of all its pixels, an image for each
+    /// of the tiles of a large painting that are there, or a place on a page.
     package struct Shown: Equatable, Sendable {
         /// The pixels of all of it.
         package let size: ImageSize
         /// Empty where one image holds everything.
         package let tiles: [PaintProduction.Tile]
+        /// Nil where the image holds nothing else.
+        package let place: Place?
 
-        package init(width: Int32, height: Int32, tiles: [PaintProduction.Tile] = []) {
+        package init(
+            width: Int32, height: Int32, tiles: [PaintProduction.Tile] = [], place: Place? = nil
+        ) {
             size = ImageSize(width: width, height: height)
             self.tiles = tiles
+            self.place = place
         }
     }
 
@@ -132,6 +152,12 @@ package struct FrameDraws: Sendable {
         package var right: SIMD4<Float>
         package var bottom: SIMD4<Float>
         package var left: SIMD4<Float>
+
+        /// Whether any side has a width and a color.
+        var showsBorder: Bool {
+            widths.x > 0 && top.w > 0 || widths.y > 0 && right.w > 0
+                || widths.z > 0 && bottom.w > 0 || widths.w > 0 && left.w > 0
+        }
     }
 
     /// Consecutive records one draw takes.
@@ -296,17 +322,17 @@ package struct FrameDraws: Sendable {
                         }
                     }
                 }
-                for draw in operation {
+                for (index, draw) in operation.enumerated() {
                     // Under something that hides everything nothing is cleared,
-                    // and a color that does is what to clear to.
-                    if load != .keep, batches.count == first, piece.area == area,
-                        draw.isHiding(area)
-                    {
+                    // and a color that does is what to clear to. Where the
+                    // planner leaves some of that out, something else hides it.
+                    if load != .keep, batches.count == first, draw.isHiding(area) {
                         if case .quad(let quad, _, nil, clip: _, opaque: _) = draw {
                             load = .clear(quad.color)
+                            operation.removeFirst(index + 1)
                             continue
                         }
-                        load = .discard
+                        if piece.area == area { load = .discard }
                     }
                     append(draw, in: piece.area)
                 }
@@ -362,6 +388,16 @@ package struct FrameDraws: Sendable {
             ) throws(Refusal) {
                 var quad = Quad(color: SIMD4(repeating: unit(texture.alpha)))
                 guard let shrinks = setImage(mapping, of: size, for: &quad) else { return }
+                var source = Source.content(content, tile: tile)
+                if let place = shown.place {
+                    // The texels to stay within are the painting's own, so
+                    // nothing beside it on the page is ever read.
+                    let (x, y) = (Float(place.x), Float(place.y))
+                    quad.texels += SIMD4(x, y, x, y)
+                    quad.column.z += x
+                    quad.row.z += y
+                    source = .page(place.page)
+                }
                 setEdges(edges, of: &quad)
                 setMask(texture.maskRRect, of: &quad)
                 var opaque = try opaqueArea(
@@ -369,8 +405,8 @@ package struct FrameDraws: Sendable {
                 if let clip { opaque = opaque?.intersection(clip) }
                 draws.append(
                     .quad(
-                        quad, shrinks && texture.role == .content ? .shrunk : .quad,
-                        .content(content, tile: tile), clip: clip, opaque: opaque))
+                        quad, shrinks && texture.role == .content ? .shrunk : .quad, source,
+                        clip: clip, opaque: opaque))
             }
             guard !shown.tiles.isEmpty else {
                 try append(mapping, of: size, tile: 0, clip: clip, edges: mapping.destination)
@@ -415,17 +451,29 @@ package struct FrameDraws: Sendable {
             }
             let widths = style.borderWidths
             let rect = style.dst
-            draws.append(
-                .styled(
-                    Styled(
-                        rect: edges(rect), radii: fitted(style.cornerRadii, to: rect),
-                        widths: SIMD4(
-                            min(max(widths.0, 0), rect.h), min(max(widths.1, 0), rect.w),
-                            min(max(widths.2, 0), rect.h), min(max(widths.3, 0), rect.w)),
-                        background: faded(style.backgroundColor),
-                        top: faded(style.borderTopColor), right: faded(style.borderRightColor),
-                        bottom: faded(style.borderBottomColor), left: faded(style.borderLeftColor)),
-                    opaque: op.opaqueArea))
+            let styled = Styled(
+                rect: edges(rect), radii: fitted(style.cornerRadii, to: rect),
+                widths: SIMD4(
+                    min(max(widths.0, 0), rect.h), min(max(widths.1, 0), rect.w),
+                    min(max(widths.2, 0), rect.h), min(max(widths.3, 0), rect.w)),
+                background: faded(style.backgroundColor),
+                top: faded(style.borderTopColor), right: faded(style.borderRightColor),
+                bottom: faded(style.borderBottomColor), left: faded(style.borderLeftColor))
+            guard !styled.showsBorder else {
+                draws.append(.styled(styled, opaque: op.opaqueArea))
+                return
+            }
+            // Most backgrounds have no border, and some fill the display. Those
+            // of a window can lie beneath all it shows, so none of them pays
+            // for what a border takes.
+            guard styled.background.w > 0 else { return }
+            var quad = Quad(color: styled.background)
+            if styled.radii == SIMD4() {
+                setEdges(rect, of: &quad)
+            } else {
+                setMask(RRectMask(rect: rect, radii: style.cornerRadii), of: &quad)
+            }
+            draws.append(.quad(quad, .quad, nil, clip: nil, opaque: op.opaqueArea))
         case .backdrop: throw .backdrop
         }
     }

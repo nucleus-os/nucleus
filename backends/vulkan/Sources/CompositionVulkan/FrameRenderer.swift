@@ -101,6 +101,11 @@ package final class FrameRenderer {
         package let failedCopies: Set<UInt64>
         /// The images its passes drew into, by `CompositionImage.id`.
         package let attachments: FrameAttachments
+        /// How long the CPU took to settle how it is drawn (`accumulatorNs`),
+        /// find and paint what it samples, give the queue the paintings
+        /// (`frameSnapNs`), lay out its draws (`compositeNs`), and record and
+        /// submit them.
+        package let timings: RenderFrameTimings
     }
 
     package let composer: Composer
@@ -125,6 +130,9 @@ package final class FrameRenderer {
     // A submission's own, kept for their storage.
     private var draws = FrameDraws()
     private var contents: [FrameComposition.Content: Contents.Shown] = [:]
+    /// How long the CPU took over each part of it.
+    private var timings = RenderFrameTimings()
+    private let clock = ContinuousClock()
     /// Why the device could not make an image, where that was no lack of
     /// memory.
     private var fault: CompositionError?
@@ -141,7 +149,7 @@ package final class FrameRenderer {
         cachedPipelines: [UInt8] = []
     ) throws(CompositionError) {
         composer = try Composer(device, cachedPipelines: cachedPipelines)
-        stores = FrameStores(storage: storage)
+        stores = FrameStores(storage: storage, sharesPages: true)
         self.painter = painter
         surfaces = PaintSurfaces(in: stores.storage)
     }
@@ -176,6 +184,7 @@ package final class FrameRenderer {
     ) throws(Failure) -> Rendered {
         precondition(copies.isEmpty || !frame.isDirect, "a frame with copies keeps a composition")
         try begin()
+        let started = clock.now
         let isPending = { (id: UInt64) in inputs.acquire(ofClientSurfaceID: id) != nil }
         let begun = stores.begin(frame, into: history, hasPendingAcquire: isPending) { format in
             made { () throws(CompositionError) in
@@ -185,6 +194,8 @@ package final class FrameRenderer {
             }
         }
         guard var drawing = begun else { throw discarded(.unavailable) }
+        let settled = clock.now
+        timings.accumulatorNs = elapsedNanoseconds(started, settled)
         // A stationary stack that lacks something must not be kept.
         if let group = drawing.scene.group,
             resolve(
@@ -198,6 +209,7 @@ package final class FrameRenderer {
                 drawing.scene.composition, of: frame.plan, content: frame.content,
                 target: frame.target, inputs) != .refused
         else { throw discarded(.unavailable) }
+        timings.resolveNs = elapsedNanoseconds(settled, clock.now)
         var (work, failed) = ready(copies)
         let graph = drawing.graph(
             of: frame,
@@ -241,7 +253,7 @@ package final class FrameRenderer {
             attachments: FrameAttachments(
                 composition: drawing.composition?.id ?? 0, target: target.image.id,
                 pointerBlend: work.images[.pointerBlend]?.id ?? 0,
-                retained: drawing.retained?.id ?? 0))
+                retained: drawing.retained?.id ?? 0), timings: timings)
     }
 
     /// Draw `draft` over transparency and `copies` of that, and submit them as
@@ -341,9 +353,16 @@ package final class FrameRenderer {
         func image(
             of production: PaintProduction, as drawing: Contents.Drawing
         ) -> MadeImage<CompositionImage> {
+            if let page = drawing.place?.page {
+                return renderer.outcome { () throws(CompositionError) in
+                    try renderer.painter.draw(production, as: drawing, into: page)
+                    return page
+                }
+            }
             let held = drawing.key.held
             let size = CompositionFormat(
-                width: held.width, height: held.height, range: drawing.key.range)
+                width: drawing.place?.side ?? held.width,
+                height: drawing.place?.side ?? held.height, range: drawing.key.range)
             return renderer.paint(size) { image throws(CompositionError) in
                 try renderer.painter.draw(production, as: drawing, into: image)
             }
@@ -373,32 +392,20 @@ package final class FrameRenderer {
         }
     }
 
-    /// Whether the images of what a composition samples are there.
-    private enum Resolution {
-        case complete
-        /// The frame shows nothing where some of it lies.
-        case partial
-        /// No memory is left for some of it now.
-        case refused
-    }
-
     /// Find the images of all that `composition` samples, and have the painter
     /// draw those of its paintings and shadows that are missing.
     private func resolve(
         _ composition: FrameComposition, of plan: FramePlan, content: FrameContent,
         target: RenderTarget, _ inputs: some FrameInputs
-    ) -> Resolution {
+    ) -> Contents.Resolution {
         painter.gather(composition.images)
-        guard
-            let drawn = stores.paintings.images(
-                for: composition, of: plan, paints: content.paints, target: target,
-                by: Painting(renderer: self))
-        else { return .refused }
-        contents.merge(drawn) { _, last in last }
-        var isComplete = composition.producers.allSatisfy { drawn[$0.content] != nil }
-        for reference in composition.imports
-        where !lend(.texture(reference), from: inputs) { isComplete = false }
-        return isComplete ? .complete : .partial
+        var found = stores.paintings.resolve(
+            composition, of: plan, paints: content.paints, target: target,
+            by: Painting(renderer: self), into: &contents)
+        for reference in composition.imports where !lend(.texture(reference), from: inputs) {
+            if found == .complete { found = .partial }
+        }
+        return found
     }
 
     /// Have the submission sample what `inputs` has of `content`. Returns
@@ -421,6 +428,7 @@ package final class FrameRenderer {
 
     private func begin() throws(Failure) {
         (fault, unsupported) = (nil, nil)
+        timings = RenderFrameTimings()
         do throws(CompositionError) { try retire() } catch { throw discarded(.device(error)) }
     }
 
@@ -469,12 +477,15 @@ package final class FrameRenderer {
         }
         for image in graph.images { lend(.image(image), from: inputs) }
         if let unsupported { throw discarded(.unsupported(unsupported)) }
+        let started = clock.now
         do throws(FrameDraws.Refusal) {
             try draws.draw(
                 graph, of: plan, paints: work.paints, scale: work.scale, over: background,
                 copies: work.copies
             ) { contents[$0]?.layout }
         } catch { throw discarded(.refused(error)) }
+        let laidOut = clock.now
+        timings.compositeNs = elapsedNanoseconds(started, laidOut)
         var waits = work.waits
         for id in graph.clientSurfaceIDs {
             guard contents[.texture(.init(role: .content, handle: .init(raw: id)))] != nil,
@@ -488,6 +499,9 @@ package final class FrameRenderer {
                 try painter.submit(as: serial, isTimed: work.isTimed)
                 paintedAs = serial
             }
+            let submitted = clock.now
+            timings.frameSnapNs = elapsedNanoseconds(laidOut, submitted)
+            defer { timings.submitNs = elapsedNanoseconds(submitted, clock.now) }
             let painted = painter.filled()
             let timing: Composer.Timing = paintedAs == nil ? .whole : .afterPaintings
             try composer.submit(
@@ -499,6 +513,7 @@ package final class FrameRenderer {
                     contents[content].flatMap {
                         $0.parts.indices.contains(tile) ? $0.parts[tile].image : nil
                     }
+                case .page(let number): stores.paintings.page(number)
                 case .image(let image): work.images[image]
                 }
             }

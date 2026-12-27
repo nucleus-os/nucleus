@@ -28,12 +28,17 @@ import Testing
         var storage: ImageStorage { stores.storage }
         var compositions: CompositionStore<Image> { stores.compositions }
 
-        init(limits: ImageStorage.Limits) { stores = FrameStores(limits: limits) }
+        private let sharesPages: Bool
+
+        init(limits: ImageStorage.Limits, sharesPages: Bool) {
+            self.sharesPages = sharesPages
+            stores = FrameStores(limits: limits, sharesPages: sharesPages)
+        }
 
         /// The context is gone, and a new one starts with nothing.
         func loseContext() {
             stores.removeAll()
-            stores = FrameStores(limits: storage.limits)
+            stores = FrameStores(limits: storage.limits, sharesPages: sharesPages)
         }
 
         func imageRevision(outputID: UInt64) -> UInt64 { images[outputID] ?? 0 }
@@ -66,12 +71,14 @@ import Testing
 
     /// A client's surface, a translucent layer over all of it and a small
     /// translucent one that moves, on `outputs` of `side` pixels, `scale` to a
-    /// point, whose images take no more than `limits`.
+    /// point, whose images take no more than `limits`. Small paintings share
+    /// pages where `sharesPages`.
     init(
         outputs: [UInt64] = [1], side: UInt32 = 64, scale: Double = 1,
-        limits: ImageStorage.Limits = .init(deviceBytes: 0, stackSaving: 1)
+        limits: ImageStorage.Limits = .init(deviceBytes: 0, stackSaving: 1),
+        sharesPages: Bool = false
     ) throws {
-        content = Content(limits: limits)
+        content = Content(limits: limits, sharesPages: sharesPages)
         var setup = Transaction(contextId: compositorContextId)
         let extent = Float(side)
         var base = Self.layer(1, w: extent, h: extent)

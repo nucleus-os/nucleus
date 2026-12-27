@@ -106,7 +106,7 @@ import VulkanC
         }
         if painter.submitted == serial { shared.append(serial) }
         gpu.composerDidAcquire(drawn.clients.acquired, at: serial)
-        var timings = RenderFrameTimings()
+        var timings = drawn.timings
         timings.planNs = frame.planNs
         timings.damageNs = frame.damageNs
         timings.resourceSummaryNs = frame.plan.resourceSummaryConstructionNs

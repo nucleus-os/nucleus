@@ -1,0 +1,239 @@
+internal import FramePlanning
+internal import NucleusGraphics
+package import RenderModel
+
+/// Where on a page, an image that small paintings share, one of them goes.
+package struct PaintPlace<Image> {
+    /// Nil while the page is still to be made. It then holds nothing outside
+    /// `area`, and has to be clear there.
+    package let page: Image?
+    /// The pixels of each side of the page.
+    package let side: Int32
+    /// The painting's pixels on it, which nothing else lies in.
+    package let area: RegionRect
+    /// Whether nothing was drawn there since the page was made.
+    package let isClear: Bool
+}
+
+/// The pages of one device. An interface has many small texts, and a page
+/// spares each an image, a pass to draw it and a batch to show it.
+///
+/// What leaves a page can still be read by the recording being made, so its
+/// place is given away only after that. An earlier recording reads the place
+/// before a later one draws there, as both run on one queue.
+struct PaintPages<Image> {
+    struct Page {
+        let number: UInt64
+        let image: Image
+        let lease: ImageStorage.Lease
+        let range: ContentRange
+        fileprivate var shelves: PageShelves
+        fileprivate var count = 1
+        fileprivate var vacated: [RegionRect] = []
+        fileprivate var isNew = true
+    }
+
+    /// The most pixels a painting on a page has, and the longest it is. A
+    /// larger one costs little more by itself.
+    private static var mostPixels: UInt64 { 1 << 17 }
+    private static var longest: Int32 { 1024 }
+    private static var smallestSide: Int32 { 256 }
+    private static var largestSide: Int32 { 2048 }
+
+    /// Oldest first. A painting goes to the first that has room, so later ones
+    /// empty.
+    private var pages: [Page] = []
+    private var made: UInt64 = 0
+
+    func image(of number: UInt64) -> Image? { pages.first { $0.number == number }?.image }
+
+    static func takes(_ key: PaintKey) -> Bool {
+        let held = key.held
+        return key.area == nil && held.width > 0 && held.height > 0
+            && max(held.width, held.height) <= longest && held.pixelCount <= mostPixels
+    }
+
+    /// A place for `key` on one of the pages, before page `number` when that is
+    /// given.
+    mutating func place(_ key: PaintKey, before number: UInt64? = nil) -> (Page, RegionRect)? {
+        for index in pages.indices {
+            if pages[index].number == number { return nil }
+            guard pages[index].range == key.range,
+                let area = pages[index].shelves.place(
+                    width: key.held.width, height: key.held.height)
+            else { continue }
+            pages[index].count += 1
+            return (pages[index], area)
+        }
+        return nil
+    }
+
+    /// What drawing into `area` of `page` starts from.
+    func start(at area: RegionRect, of page: Page) -> PaintPlace<Image> {
+        PaintPlace(
+            page: page.image, side: page.shelves.side, area: area, isClear: page.isNew)
+    }
+
+    /// The page to be made for `key`, and its place there. Each is larger than
+    /// the last, so that there are few, and small ones where there is little.
+    func newPage(for key: PaintKey) -> (shelves: PageShelves, area: RegionRect) {
+        var side = max(Self.smallestSide, key.held.width, key.held.height)
+        if let last = pages.last(where: { $0.range == key.range }) {
+            side = max(side, min(last.shelves.side * 2, Self.largestSide))
+        }
+        side = Int32(UInt32(side).nextPowerOfTwo)
+        var shelves = PageShelves(side: side)
+        guard let area = shelves.place(width: key.held.width, height: key.held.height)
+        else { preconditionFailure("a page too small for its first painting") }
+        return (shelves, area)
+    }
+
+    mutating func add(
+        _ image: Image, _ shelves: PageShelves, range: ContentRange, lease: ImageStorage.Lease
+    ) -> Page {
+        made += 1
+        let page = Page(
+            number: made, image: image, lease: lease, range: range, shelves: shelves)
+        pages.append(page)
+        return page
+    }
+
+    /// Whether so little is left on page `number` that what is there had better
+    /// go to another.
+    func isSparse(_ number: UInt64) -> Bool {
+        guard let page = pages.first(where: { $0.number == number }), !page.isNew
+        else { return false }
+        let side = UInt64(page.shelves.side)
+        return page.shelves.taken * 8 < side * side
+    }
+
+    /// A painting leaves `area` of page `number`. Returns the page's lease when
+    /// that was the last, and the page is gone.
+    mutating func vacate(_ area: RegionRect, of number: UInt64) -> ImageStorage.Lease? {
+        guard let index = pages.firstIndex(where: { $0.number == number }) else { return nil }
+        pages[index].count -= 1
+        guard pages[index].count > 0 else { return pages.remove(at: index).lease }
+        pages[index].vacated.append(area)
+        return nil
+    }
+
+    /// The page gave way with all it held.
+    mutating func remove(_ lease: ImageStorage.Lease) {
+        pages.removeAll { $0.lease == lease }
+    }
+
+    /// The recording being made was submitted, or came to nothing.
+    mutating func settle() {
+        for index in pages.indices {
+            for area in pages[index].vacated { pages[index].shelves.vacate(area) }
+            pages[index].vacated.removeAll(keepingCapacity: true)
+            pages[index].isNew = false
+        }
+    }
+
+    mutating func removeAll() { pages.removeAll() }
+}
+
+/// Lays rectangles out on a square, in shelves of about their height. Text
+/// comes in few heights, so little is lost.
+struct PageShelves {
+    private struct Shelf {
+        var top: Int32
+        var height: Int32
+        /// The free parts, left to right, none of which touch.
+        var free: [Range<Int32>]
+    }
+
+    let side: Int32
+    /// Top to bottom, without a gap. No two empty ones are neighbors.
+    private var shelves: [Shelf] = []
+    /// The pixels that are given out.
+    private(set) var taken: UInt64 = 0
+
+    init(side: Int32) { self.side = side }
+
+    private var end: Int32 { shelves.last.map { $0.top + $0.height } ?? 0 }
+
+    private func isEmpty(_ shelf: Shelf) -> Bool { shelf.free == [0..<side] }
+
+    mutating func place(width: Int32, height: Int32) -> RegionRect? {
+        guard width > 0, height > 0, width <= side, height <= side else { return nil }
+        let tall = min((height + 7) & ~7, side)
+        var spare: Int?
+        for index in shelves.indices where shelves[index].height >= tall {
+            if isEmpty(shelves[index]) {
+                spare = spare ?? index
+            } else if shelves[index].height == tall,
+                let area = take(width: width, height: height, on: index)
+            {
+                return area
+            }
+        }
+        if let spare {
+            let shelf = shelves[spare]
+            if shelf.height > tall {
+                shelves[spare].height = tall
+                shelves.insert(
+                    Shelf(top: shelf.top + tall, height: shelf.height - tall, free: shelf.free),
+                    at: spare + 1)
+            }
+            return take(width: width, height: height, on: spare)
+        }
+        guard end + tall <= side else { return nil }
+        shelves.append(Shelf(top: end, height: tall, free: [0..<side]))
+        return take(width: width, height: height, on: shelves.count - 1)
+    }
+
+    private mutating func take(width: Int32, height: Int32, on index: Int) -> RegionRect? {
+        guard let part = shelves[index].free.firstIndex(where: { $0.count >= width })
+        else { return nil }
+        let range = shelves[index].free[part]
+        if range.count == width {
+            shelves[index].free.remove(at: part)
+        } else {
+            shelves[index].free[part] = (range.lowerBound + width)..<range.upperBound
+        }
+        let area = RegionRect(
+            x: range.lowerBound, y: shelves[index].top, width: width, height: height)
+        taken += area.pixelCount
+        return area
+    }
+
+    /// Give back `area`, as `place` returned it.
+    mutating func vacate(_ area: RegionRect) {
+        guard let index = shelves.firstIndex(where: { $0.top == area.y }) else {
+            preconditionFailure("nothing was placed at \(area)")
+        }
+        taken -= area.pixelCount
+        var range = area.x..<(area.x + area.width)
+        var free = shelves[index].free
+        var part = free.firstIndex { $0.lowerBound >= range.upperBound } ?? free.count
+        if part < free.count, free[part].lowerBound == range.upperBound {
+            range = range.lowerBound..<free.remove(at: part).upperBound
+        }
+        if part > 0, free[part - 1].upperBound == range.lowerBound {
+            part -= 1
+            range = free.remove(at: part).lowerBound..<range.upperBound
+        }
+        free.insert(range, at: part)
+        shelves[index].free = free
+        guard isEmpty(shelves[index]) else { return }
+        // Empty shelves join, and what is empty below the last is no shelf.
+        var first = index
+        if index + 1 < shelves.count, isEmpty(shelves[index + 1]) {
+            shelves[index].height += shelves.remove(at: index + 1).height
+        }
+        if index > 0, isEmpty(shelves[index - 1]) {
+            shelves[index - 1].height += shelves.remove(at: index).height
+            first = index - 1
+        }
+        if first == shelves.count - 1 { shelves.removeLast() }
+    }
+}
+
+extension UInt32 {
+    /// The lowest power of two that is no less.
+    fileprivate var nextPowerOfTwo: UInt32 {
+        self <= 1 ? 1 : 1 << (32 - (self - 1).leadingZeroBitCount)
+    }
+}
