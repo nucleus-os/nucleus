@@ -98,6 +98,7 @@
 #include "src/gpu/graphite/vk/VulkanTexture.h"
 #include "src/gpu/vk/VulkanInterface.h"
 #include "src/gpu/vk/vulkanmemoryallocator/VulkanAMDMemoryAllocator.h"
+#include "MemoryAccess.hpp"
 #include "PassTimer.hpp"
 #endif
 #if defined(_WIN32)
@@ -336,6 +337,7 @@ skgpu::VulkanGetProc makeVulkanGetProc() {
     return [](const char *name, VkInstance instance, VkDevice device) -> PFN_vkVoidFunction {
         if (device != VK_NULL_HANDLE) {
             if (const auto timed = PassTimer::replacement(name)) return timed;
+            if (const auto guarded = MemoryAccess::replacement(name)) return guarded;
             return vkGetDeviceProcAddr(device, name);
         }
         return vkGetInstanceProcAddr(instance, name);
@@ -2221,8 +2223,9 @@ GraphiteContext makeGraphiteVulkanContext(
     impl->physicalDevice = physicalDevice;
     impl->device = device;
     impl->queueFamily = descriptor.graphicsQueueIndex;
-    // Before Skia asks for the entry points the timer stands in for.
+    // Before Skia asks for the entry points these stand in for.
     PassTimer::resolveDriver(instance);
+    MemoryAccess::resolveDriver(instance);
 
     impl->extensions.init(
         getProc, instance, physicalDevice,

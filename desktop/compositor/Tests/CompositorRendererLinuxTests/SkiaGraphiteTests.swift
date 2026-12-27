@@ -1,4 +1,7 @@
+import Dispatch
+import RendererVulkan
 import SkiaGraphiteBridge
+import Synchronization
 import Testing
 import Vulkan
 import VulkanC
@@ -195,6 +198,51 @@ import VulkanC
             try requireTrue(
                 vocabularySubmitted,
                 "Graphite draw-vocabulary submission did not complete")
+        }
+    }
+
+    /// Each thread draws on a recorder of its own, as the pipeline warm-up
+    /// does beside the renderer. Their buffers share the context's memory
+    /// blocks, and Vulkan lets nothing use a block while one of them maps it.
+    /// A block stays mapped once it has been used a few times, so each round
+    /// starts with a new context.
+    @Test func gpuHeadless_recordersOnSeveralThreadsShareMemory() throws {
+        @safe struct Shared: @unchecked Sendable {
+            let context: nucleus.skia.GraphiteContext
+
+            /// Record one draw. Returns whether it was recorded.
+            func record() -> Bool {
+                let recorder = unsafe context.makeRecorder()
+                let surface = unsafe recorder.makeOffscreenSurface(64, 64, .standard)
+                guard unsafe surface.isValid() else { return false }
+                var paint = nucleus.skia.Paint()
+                paint.color.a = 0.5
+                var rect = nucleus.skia.RectF()
+                rect.width = 32
+                rect.height = 32
+                unsafe surface.getCanvas().drawRect(rect, paint)
+                return unsafe recorder.snapRecording().isValid()
+            }
+        }
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "NucleusSkiaGraphiteTests",
+            labelPasses: true
+        ) { gpu, _, _ in
+            let validation = try requireValue(gpu.instance.validation, "no Vulkan validation")
+            for _ in 0..<32 {
+                let context = unsafe gpu.makeGraphiteContext(
+                    contract: VkRequirements.contract(for: .headless), pipelineCachePath: nil)
+                try requireTrue(unsafe context.isValid(), "could not create a context")
+                let shared = unsafe Shared(context: context)
+                let recorded = Atomic(0)
+                DispatchQueue.concurrentPerform(iterations: 4) { _ in
+                    for _ in 0..<8 where shared.record() {
+                        recorded.add(1, ordering: .relaxed)
+                    }
+                }
+                #expect(recorded.load(ordering: .relaxed) == 32)
+            }
+            #expect(validation.errorCount == 0)
         }
     }
 
