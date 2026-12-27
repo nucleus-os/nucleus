@@ -16,7 +16,9 @@
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -39,6 +41,14 @@ public:
     /// The entry points Graphite is given in place of the driver's. Null for
     /// every other name.
     static PFN_vkVoidFunction replacement(const char *name) {
+        if (driverCreate.load() && driverDestroy.load()) {
+            if (std::strcmp(name, "vkCreateFramebuffer") == 0) {
+                return reinterpret_cast<PFN_vkVoidFunction>(&createFramebuffer);
+            }
+            if (std::strcmp(name, "vkDestroyFramebuffer") == 0) {
+                return reinterpret_cast<PFN_vkVoidFunction>(&destroyFramebuffer);
+            }
+        }
         if (std::strcmp(name, "vkCmdBeginRenderPass") == 0 && driverBegin.load()) {
             return reinterpret_cast<PFN_vkVoidFunction>(&beginRenderPass);
         }
@@ -48,9 +58,13 @@ public:
         return nullptr;
     }
 
-    /// Find what the replacements call. The instance's entry points dispatch
-    /// on the command buffer, so one pair serves every device.
+    /// The loader dispatches on the device or command buffer passed to
+    /// each entry point.
     static void resolveDriver(VkInstance instance) {
+        driverCreate.store(reinterpret_cast<PFN_vkCreateFramebuffer>(
+            vkGetInstanceProcAddr(instance, "vkCreateFramebuffer")));
+        driverDestroy.store(reinterpret_cast<PFN_vkDestroyFramebuffer>(
+            vkGetInstanceProcAddr(instance, "vkDestroyFramebuffer")));
         driverBegin.store(reinterpret_cast<PFN_vkCmdBeginRenderPass>(
             vkGetInstanceProcAddr(instance, "vkCmdBeginRenderPass")));
         driverEnd.store(reinterpret_cast<PFN_vkCmdEndRenderPass>(
@@ -132,6 +146,13 @@ public:
         return result;
     }
 
+    struct Binding {
+        VkImageView view = VK_NULL_HANDLE;
+        FrameAttachment role = FrameAttachment::unknown;
+        uint64_t resource = 0;
+    };
+    using Bindings = std::array<Binding, 4>;
+
     /// Owned by one Graphite context. Submissions without a completion
     /// token still have distinct recordings in a capture.
     struct Context {
@@ -158,8 +179,10 @@ public:
     /// planned draws or split one into many passes.
     class Recording {
     public:
-        Recording(Context &context, uint64_t serial, PassTimer *timer, uint32_t slot)
+        Recording(Context &context, uint64_t serial, PassTimer *timer, uint32_t slot,
+                  VkDevice device, const Bindings *bindings)
             : context_(context), timer_(timer), slot_(slot), previous_(current),
+              device_(device), bindings_(bindings),
               report_{context.id, ++context.recording, serial} {
             current = this;
         }
@@ -167,16 +190,21 @@ public:
         Recording(const Recording &) = delete;
         Recording &operator=(const Recording &) = delete;
 
-        void begin(VkCommandBuffer commands, VkExtent2D area) {
+        void begin(VkCommandBuffer commands, const VkRenderPassBeginInfo &info) {
+            const auto area = info.renderArea.extent;
+            const auto binding = bindings_ ? lookup(device_, info.framebuffer, *bindings_) : Binding{};
             ++report_.pass;
+            report_.attachment = binding.role;
+            report_.resource = binding.resource;
             report_.width = area.width;
             report_.height = area.height;
             if (context_.begin) {
-                char name[160];
+                char name[224];
                 std::snprintf(name, sizeof(name),
                     "Nucleus context=%" PRIu64 " recording=%" PRIu64 " serial=%" PRIu64
-                    " pass=%u %ux%u", report_.context, report_.recording, report_.serial,
-                    report_.pass, area.width, area.height);
+                    " pass=%u %ux%u attachment=%s resource=%" PRIu64,
+                    report_.context, report_.recording, report_.serial,
+                    report_.pass, area.width, area.height, roleName(binding.role), binding.resource);
                 VkDebugUtilsLabelEXT label{};
                 label.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
                 label.pLabelName = name;
@@ -195,10 +223,78 @@ public:
         PassTimer *timer_;
         uint32_t slot_;
         Recording *previous_;
+        VkDevice device_;
+        const Bindings *bindings_;
         RenderPassTime report_;
     };
 
 private:
+    static const char *roleName(FrameAttachment role) {
+        switch (role) {
+            case FrameAttachment::composition: return "composition";
+            case FrameAttachment::target: return "target";
+            case FrameAttachment::pointerBlend: return "pointer_blend";
+            case FrameAttachment::retained: return "retained";
+            default: return "unknown";
+        }
+    }
+
+    // Graphite caches framebuffers across recordings. Keep just their
+    // immutable views, never a role, which belongs to one recording.
+    // Destruction may run outside insertion. Forget the handles before
+    // the driver can recycle them. No GPU resource is retained here.
+    using Views = std::array<VkImageView, 3>;
+    static inline std::mutex viewMutex;
+    static inline std::map<std::pair<VkDevice, VkFramebuffer>, Views> views;
+    static inline std::atomic<bool> hasViews{false};
+
+    static Binding lookup(VkDevice device, VkFramebuffer framebuffer, const Bindings &bindings) {
+        std::lock_guard guard(viewMutex);
+        auto found = views.find({device, framebuffer});
+        if (found == views.end()) return {};
+        Binding result;
+        for (const auto &entry : bindings) {
+            if (!entry.view) continue;
+            for (auto view : found->second) {
+                if (view != entry.view) continue;
+                if (result.view) return {}; // ambiguous
+                result = entry;
+            }
+        }
+        return result;
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL createFramebuffer(
+        VkDevice device, const VkFramebufferCreateInfo *info,
+        const VkAllocationCallbacks *allocator, VkFramebuffer *out) {
+        const auto result = driverCreate.load(std::memory_order_relaxed)(device, info, allocator, out);
+        if (result == VK_SUCCESS && current &&
+            !(info->flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT) &&
+            info->pAttachments && info->attachmentCount <= Views{}.size()) {
+            Views attachments{};
+            for (uint32_t i = 0; i < info->attachmentCount; ++i) {
+                attachments[i] = info->pAttachments[i];
+            }
+            // Diagnostics must never turn a successful creation into a failure.
+            interopVoid([&] {
+                std::lock_guard guard(viewMutex);
+                views.emplace(std::make_pair(device, *out), attachments);
+                hasViews.store(true, std::memory_order_release);
+            });
+        }
+        return result;
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL destroyFramebuffer(
+        VkDevice device, VkFramebuffer framebuffer, const VkAllocationCallbacks *allocator) {
+        if (hasViews.load(std::memory_order_acquire)) {
+            std::lock_guard guard(viewMutex);
+            views.erase({device, framebuffer});
+            hasViews.store(!views.empty(), std::memory_order_release);
+        }
+        driverDestroy.load(std::memory_order_relaxed)(device, framebuffer, allocator);
+    }
+
     struct Slot {
         std::atomic<bool> claimed{false};
         uint32_t begun = 0;
@@ -241,7 +337,7 @@ private:
     static VKAPI_ATTR void VKAPI_CALL beginRenderPass(
         VkCommandBuffer commands, const VkRenderPassBeginInfo *info, VkSubpassContents contents) {
         // A query pool resets only outside a render pass.
-        if (current) current->begin(commands, info->renderArea.extent);
+        if (current) current->begin(commands, *info);
         driverBegin.load(std::memory_order_relaxed)(commands, info, contents);
     }
 
@@ -250,6 +346,8 @@ private:
         if (current) current->end(commands);
     }
 
+    static inline std::atomic<PFN_vkCreateFramebuffer> driverCreate{nullptr};
+    static inline std::atomic<PFN_vkDestroyFramebuffer> driverDestroy{nullptr};
     static inline std::atomic<PFN_vkCmdBeginRenderPass> driverBegin{nullptr};
     static inline std::atomic<PFN_vkCmdEndRenderPass> driverEnd{nullptr};
     static inline thread_local Recording *current = nullptr;

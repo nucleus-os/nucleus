@@ -115,6 +115,11 @@ struct AccumulatorState: Equatable {
     /// The accumulator's canvas — scene composition draws here.
     var canvas: nucleus.skia.Canvas { unsafe surface.getCanvas() }
 
+    func bind(_ role: nucleus.skia.FrameAttachment, to recording: nucleus.skia.Recording) -> UInt64
+    {
+        unsafe recording.bindAttachment(role, surface)
+    }
+
     /// Draw `composition`'s passes, which bring the surface up to `plan`.
     func composite(
         _ composition: FrameComposition, of plan: FramePlan, background: nucleus.skia.Color,

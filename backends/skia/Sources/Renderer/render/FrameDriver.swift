@@ -56,12 +56,23 @@ package struct RenderPassTime: Sendable, Equatable {
     package let recording: UInt64
     package let serial: UInt64
     package let pass: UInt32
+    package let resource: UInt64
     package var width: UInt32
     package var height: UInt32
     package var elapsedNs: UInt64
 }
 
+/// Surface lifetimes bound to the frame's destinations when observing
+/// Vulkan passes. Zero means no binding. Copies have independent owners.
+package struct FrameAttachments: Sendable, Equatable {
+    package var composition: UInt64 = 0
+    package var target: UInt64 = 0
+    package var pointerBlend: UInt64 = 0
+    package var retained: UInt64 = 0
+}
+
 package struct RenderFrameTelemetry: Sendable, Equatable {
+    package var attachments: FrameAttachments?
     package var vulkanContextID: UInt64 = 0
     package var outputID: UInt64 = 0
     package var frameSerial: UInt64 = 0
@@ -145,6 +156,7 @@ func elapsedNanoseconds(
     let group: FrameComposition.Group?
     /// The passes that took the composition to its target and copies.
     let graph: FrameGraph
+    let attachments: FrameAttachments?
 }
 
 /// Owns the per-frame GPU state — the Graphite context + recorder, the texture
@@ -391,7 +403,7 @@ func elapsedNanoseconds(
         return times.prefix(Int(count)).map {
             RenderPassTime(
                 context: $0.context, recording: $0.recording, serial: $0.serial, pass: $0.pass,
-                width: $0.width, height: $0.height, elapsedNs: $0.elapsedNs)
+                resource: $0.resource, width: $0.width, height: $0.height, elapsedNs: $0.elapsedNs)
         }
     }
 
@@ -779,8 +791,9 @@ func elapsedNanoseconds(
             : damage.presented.rectangles.map {
                 FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
             }
+        var blend: (surface: nucleus.skia.Surface, area: RegionRect)?
         presented = unsafe execute(
-            graph, composition: accumulator, target: scanout, frame: frame,
+            graph, composition: accumulator, target: scanout, frame: frame, blend: &blend,
             serveCopies: { unsafe copying?($0, changed) })
         timings.blitNs = elapsedNanoseconds(phaseStart, clock.now)
         guard presented else {
@@ -790,6 +803,16 @@ func elapsedNanoseconds(
 
         phaseStart = clock.now
         let recording = unsafe recorder.snapRecording()
+        var attachments: FrameAttachments?
+        if unsafe context.observesRenderPasses() {
+            attachments = unsafe FrameAttachments(
+                composition: accumulator?.bind(.composition, to: recording) ?? 0,
+                target: recording.bindAttachment(.target, scanout),
+                pointerBlend: blend.map {
+                    unsafe recording.bindAttachment(.pointerBlend, $0.surface)
+                } ?? 0,
+                retained: group?.image.bind(.retained, to: recording) ?? 0)
+        }
         let finished = clock.now
         timings.frameSnapNs = elapsedNanoseconds(phaseStart, finished)
         timings.totalNs = elapsedNanoseconds(started, finished)
@@ -800,17 +823,16 @@ func elapsedNanoseconds(
             outputID: target.outputId, layers: plan.drawn,
             changed: damage.full ? nil : damage.presented, written: repair,
             finalPassTarget: finalPassTarget, composition: composition, group: group?.work,
-            graph: graph)
+            graph: graph, attachments: attachments)
     }
 
     /// Record `graph`'s passes. Returns whether all of them drew; the
     /// recording is worth nothing otherwise.
     private func execute(
         _ graph: FrameGraph, composition: OutputAccumulator?, target: nucleus.skia.Surface,
-        frame: PreparedFrame, serveCopies: (nucleus.skia.Image) -> Void
+        frame: PreparedFrame, blend: inout (surface: nucleus.skia.Surface, area: RegionRect)?,
+        serveCopies: (nucleus.skia.Image) -> Void
     ) -> Bool {
-        // The pixels blended with the pointer, and where they lie.
-        var blend: (surface: nucleus.skia.Surface, area: RegionRect)?
         func clipped(
             _ surface: nucleus.skia.Surface, to region: Region, _ body: () -> Bool
         ) -> Bool {

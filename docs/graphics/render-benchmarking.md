@@ -446,17 +446,26 @@ response. Using the last flip would have reported 107.145 ms.
   evidence. Never place an inferred GPU interval against a fence signal.
 - Request `--trace-passes` to inspect actual Vulkan passes. Each
   `renderer.vulkan.pass` carries its context, recording, submission serial,
-  one-based pass index, extent and elapsed nanoseconds in one instant.
+  one-based pass index, resource, extent and elapsed nanoseconds in one instant.
   `reported_ns` dates the observation. Keep durations off the CPU timeline.
   Join `nucleus_passes` to `nucleus_gpu` on `upid`, `context`, `serial`,
   `output`, `generation` and `submission`. Order by `pass`. Check
   `nucleus_pass_reports` for incomplete, inconsistent or duplicate sets
   excluded from the join. More than 64 passes or eight occupied timing
   slots suppress the set. Copies and barriers may sit outside every pass.
+- Read `nucleus_passes.attachment` for the Vulkan destination.
+  `renderer.attachments` binds surface IDs to `composition`, `target`,
+  `pointer_blend` and `retained` for the submission. The inspector joins
+  `nucleus_attachments` by process, context, serial and resource. A
+  surface can change roles. A missing or ambiguous match leaves the
+  attachment null and preserves the pass. A binding alone proves no
+  write. A cache hit can sample the retained image without rendering to it.
 - RenderDoc and Nsight fixtures enable Vulkan debug labels without
   requesting timestamp queries. Inspect the commands inside each
   `Nucleus context=… recording=… serial=… pass=…` region. Serial zero
-  identifies work without a submission receipt. Use attachment contents
+  identifies work without a submission receipt. The label includes the
+  destination and process-local surface number. `unknown` with resource
+  zero covers unbound images including backend scratch. Use attachment contents
   and dependencies to establish what a pass drew. Graphite can split or
   merge planned work. Dimensions and order alone cannot identify its role.
   Compare workloads across captures, never IDs from different processes.

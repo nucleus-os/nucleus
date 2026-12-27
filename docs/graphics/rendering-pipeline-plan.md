@@ -1254,10 +1254,15 @@ each run. Compare distributions across runs, never individual frame IDs.
    process identity and excluded duplicate and gapped pass sets.
    [RenderDoc replay](native-render-qualification.md#renderdoc-captures)
    verified labels and extents across 163 passes of the backdrop and
-   departure fixtures. A planned pass may split or merge during encoding. Bind
-   planned resources to actual attachments before assigning pass roles.
-   Verify actual attachment
-   contents and dependencies in RenderDoc and execution in Nsight.
+   departure fixtures. A planned pass may split or merge during encoding.
+   The encoder now binds the retained group, composition, pointer blend
+   and display target by Vulkan image view. A 20-submission test swapped
+   roles on equal-sized targets. A synthetic trace kept ambiguous and
+   missing bindings unattributed. Replaying the six departure captures
+   identified twelve composition passes and six display passes. The
+   eighteen scratch passes stayed unclassified. Replaying the retained
+   stack confirmed the extra write only on rebuild and equal pixels on
+   reuse. Check execution in Nsight when comparing encoders.
    Compare native Vulkan composition with Graphite
    on the same prepared work and allocations. Include a simple blend,
    overlapping windows, shadows, bar blur and color conversion. Count

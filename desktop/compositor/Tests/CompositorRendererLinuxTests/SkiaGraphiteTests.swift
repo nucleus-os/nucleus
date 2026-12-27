@@ -329,20 +329,36 @@ import VulkanC
             let contextID = unsafe context.vulkanContextID()
             #expect(contextID != 0)
             var recordings: Set<UInt64> = []
+            var surfaces: [nucleus.skia.Surface] = unsafe []
+            for size in sizes {
+                let surface = unsafe recorder.makeOffscreenSurface(
+                    size.width, size.height, .standard)
+                try requireTrue(unsafe surface.isValid(), "no surface")
+                unsafe surfaces.append(surface)
+            }
+            var prior: [UInt64] = []
             func passes(of serial: UInt64, timed: Bool = true) throws -> [[UInt32]] {
-                var surfaces: [nucleus.skia.Surface] = unsafe []
-                for (index, size) in sizes.enumerated() {
-                    let surface = unsafe recorder.makeOffscreenSurface(
-                        size.width, size.height, .standard)
-                    try requireTrue(unsafe surface.isValid(), "no surface")
+                for index in sizes.indices {
                     var color = nucleus.skia.Color()
-                    color.g = Float(index) / 3
+                    color.g = Float(index + Int(serial % 2)) / 3
                     color.a = 1
-                    unsafe surface.getCanvas().clear(color)
-                    unsafe surfaces.append(surface)
+                    unsafe surfaces[index].getCanvas().clear(color)
                 }
+                let recording = unsafe recorder.snapRecording()
+                // Reuse the same framebuffers, reversing the roles of the
+                // equal-sized surfaces. Leave the middle surface unbound.
+                let roles: [nucleus.skia.FrameAttachment] =
+                    serial.isMultiple(of: 2)
+                    ? [.composition, .unknown, .target] : [.target, .unknown, .composition]
+                let resources = sizes.indices.map { i -> UInt64 in
+                    if i == 1 { return 0 }
+                    return unsafe recording.bindAttachment(roles[i], surfaces[i])
+                }
+                #expect(Set(resources).count == 3)
+                if !prior.isEmpty { #expect(resources == prior) }
+                prior = resources
                 let result = unsafe context.submitWithSemaphores(
-                    recorder.snapRecording(), waits.span, 0, serial, timed)
+                    recording, waits.span, 0, serial, timed)
                 try requireTrue(result.isOk(), "submission \(serial) failed")
                 try requireTrue(
                     unsafe waitForGraphiteSerial(context: context, serial: serial),
@@ -360,6 +376,10 @@ import VulkanC
                         #expect(pass.recording == first.recording)
                         #expect(pass.serial == serial)
                         #expect(pass.pass == UInt32(index + 1))
+                        if resources.indices.contains(index) {
+                            #expect(pass.resource == resources[index])
+                            #expect(pass.attachment.rawValue == roles[index].rawValue)
+                        }
                     }
                 }
                 return drawn.map { [$0.width, $0.height] }

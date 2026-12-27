@@ -55,6 +55,7 @@ struct Recorder::Impl {
 struct Surface::Impl {
     std::shared_ptr<Recorder::Impl> recorder;
     sk_sp<SkSurface> surface;
+    uint64_t resource = 0;
 };
 
 struct Canvas::Impl {

@@ -215,6 +215,7 @@ extension RenderCore {
             composition.drawnOperationCount + (prefix?.drawnOperationCount ?? 0))
         if Trace.enabled {
             telemetry.vulkanContextID = unsafe context.vulkanContextID()
+            telemetry.attachments = encoded.attachments
             let coverage = composition.coverage(in: prepared.plan)
             let extra = prefix?.coverage(in: prepared.plan)
             telemetry.clearPixels = coverage.clear + (extra?.clear ?? 0)

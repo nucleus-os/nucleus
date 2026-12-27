@@ -808,6 +808,11 @@ private:
 /// headless, the same property `makeRuntimeShader` already has.
 Surface makeRasterSurface(int32_t width, int32_t height) noexcept;
 
+/// Named frame destinations. A pass can also write a backend-owned image.
+enum class FrameAttachment : uint32_t {
+    unknown, composition, target, pointerBlend, retained
+};
+
 /// An immutable recorded sequence of GPU work, produced by `Recorder::snap`.
 class Recording {
 public:
@@ -815,6 +820,9 @@ public:
     NUCLEUS_SKIA_OWNED_VALUE(Recording)
     explicit Recording(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
+    /// Associate an encoded destination with this recording before insertion.
+    /// The resource number identifies a surface lifetime within the process.
+    uint64_t bindAttachment(FrameAttachment role, const Surface &surface) const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;
@@ -1035,6 +1043,8 @@ struct RenderPassTime {
     uint32_t width = 0;
     uint32_t height = 0;
     uint64_t elapsedNs = 0;
+    FrameAttachment attachment = FrameAttachment::unknown;
+    uint64_t resource = 0;
 };
 
 /// The Graphite context bound to a borrowed render device: a Swift-owned
@@ -1155,6 +1165,7 @@ public:
     /// Add command-buffer labels for a capture. Requires an instance with
     /// VK_EXT_debug_utils enabled. Does not request timestamp queries.
     bool labelRenderPasses() const noexcept;
+    bool observesRenderPasses() const noexcept;
     /// Process-local identity shared by captures and submission reports.
     uint64_t vulkanContextID() const noexcept;
     /// Write the passes of `submissionSerial`, in the order they were drawn,

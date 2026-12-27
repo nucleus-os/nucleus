@@ -1239,6 +1239,15 @@ one-to-one correspondence with a Vulkan pass. Keep elapsed query results
 on the [completion report](../graphics/render-benchmarking.md#frame-inspector)
 until an independent clock reference establishes execution times.
 
+At snap the renderer binds the frame's composition, display target,
+pointer blend and retained group to their instantiated Vulkan attachment
+views when observing passes. A resource number follows a surface over
+its lifetime. Its role belongs to the recording. The bridge remembers
+only a framebuffer's immutable views until destruction. At pass begin
+exactly one matching view identifies the destination. Unobserved,
+ambiguous and backend-private targets stay unknown. These bindings
+neither own images nor establish what a shader sampled.
+
 The [output accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
 stays on one Graphite recorder. After composition, presentation samples
 its backing directly with `SkSurfaces::AsImage`. Record the read into a

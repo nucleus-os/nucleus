@@ -455,6 +455,23 @@ The reference and optimized images matched byte for byte. Two successive
 512×16 passes of the first reference wrote different scratch images.
 An extent cannot identify a resource or a pass.
 
+Capture the retained stack and a full replay of the same scene at
+first use and reuse. Run the reporter on the printed directory.
+
+```sh
+collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuHeadless_retainedStackMatchesReplay
+python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings
+```
+
+Follow the bound image from the retained write into composition, then
+into the output conversion and display readback. The foreground draws
+after the retained sample. On reuse, require the scene to sample an
+image outside the frame's render and copy destinations. Compare the
+sampled FP16 pixels in the intersection of the repairs. RenderDoc 1.47
+on the RTX 4090 confirmed three passes on rebuild and two on reuse.
+All 672 shared pixels matched byte for byte. Both displayed images
+matched full replay exactly.
+
 Compare the half-alpha green in the client
 ARGB capture with blue at (2, 2) and opaque green at (30, 30) in the
 XRGB composition. The second capture starts after the client buffer
@@ -490,6 +507,8 @@ the readback command buffers from the work counts.
   Follow the cursor-free copy to the retained scene. Check every copied
   pixel against that scene and check that the scene itself changed only
   inside repair, even when the display image needed a full redraw.
+  On the first visible pointer during output conversion, follow the
+  composition through the separate pointer blend into the display.
 
 Use `--bindings` to trace fragment texture inputs and color outputs.
 Fail a draw that samples its own color attachment. Use `--passes` for

@@ -94,6 +94,8 @@
 #include "include/gpu/vk/VulkanExtensions.h"
 #include "include/gpu/vk/VulkanMemoryAllocator.h"
 #include "include/gpu/vk/VulkanTypes.h"
+#include "src/gpu/graphite/Surface_Graphite.h"
+#include "src/gpu/graphite/vk/VulkanTexture.h"
 #include "src/gpu/vk/VulkanInterface.h"
 #include "src/gpu/vk/vulkanmemoryallocator/VulkanAMDMemoryAllocator.h"
 #include "PassTimer.hpp"
@@ -395,6 +397,15 @@ struct GraphiteContext::Impl {
 #endif
 };
 
+struct Recording::Impl {
+    // Keep the recorder and its device alive past the recording.
+    std::shared_ptr<Recorder::Impl> recorder;
+    std::unique_ptr<skgpu::graphite::Recording> recording;
+#if !defined(__APPLE__)
+    std::unique_ptr<PassTimer::Bindings> bindings;
+#endif
+};
+
 #if !defined(__APPLE__)
 namespace {
 
@@ -441,7 +452,8 @@ SubmissionResult lostSubmission() {
 /// failure happens here and finishes the attached completion once, as Skia
 /// would.
 SubmissionResult insert(
-    GraphiteContext::Impl &impl, skgpu::graphite::InsertRecordingInfo &info) {
+    GraphiteContext::Impl &impl, skgpu::graphite::InsertRecordingInfo &info,
+    const Recording::Impl &recording) {
     // A recording that is never inserted finishes its completion here, once,
     // as Skia finishes one it refuses.
     auto finishFailed = [&] {
@@ -473,7 +485,8 @@ SubmissionResult insert(
     const auto *token = static_cast<SubmissionCompletionToken *>(info.fFinishedContext);
     if (impl.passes.begin || (token && token->passTimer)) {
         timing.emplace(impl.passes, token ? token->serial : 0,
-                       token ? token->passTimer.get() : nullptr, token ? token->passSlot : 0);
+                       token ? token->passTimer.get() : nullptr, token ? token->passSlot : 0,
+                       impl.device, recording.bindings.get());
     }
 #endif
     return insertionResult(impl.context->insertRecording(info));
@@ -521,13 +534,6 @@ std::shared_ptr<DawnDevice::Impl> Recorder::Impl::dawn() const { return context-
 
 struct ColorSpace::Impl {
     sk_sp<SkColorSpace> space;
-};
-
-struct Recording::Impl {
-    // The recorder the recording was snapped from, which keeps the context and
-    // the device alive. Declared first, so it is destroyed after the recording.
-    std::shared_ptr<Recorder::Impl> recorder;
-    std::unique_ptr<skgpu::graphite::Recording> recording;
 };
 
 // MARK: - Image
@@ -1570,6 +1576,36 @@ Recording Recorder::snapRecording() const noexcept {
     });
 }
 
+uint64_t Recording::bindAttachment(FrameAttachment role, const Surface &surface) const noexcept {
+#if defined(__APPLE__)
+    return 0;
+#else
+    return interopOr(uint64_t{0}, [&]() -> uint64_t {
+        if (!isValid() || role == FrameAttachment::unknown || role > FrameAttachment::retained) return 0;
+        auto *source = GraphiteInternalAccess::get(surface);
+        if (!source || !source->surface || !source->recorder ||
+            source->recorder->context != impl_->recorder->context) return 0;
+        auto &context = *impl_->recorder->context;
+        if (!context.device || (!context.passes.begin && !context.submissionCompletion->passTimer)) return 0;
+        // Snap has instantiated normal targets. Never instantiate a lazy
+        // proxy for diagnostics. Only the Vulkan backend has VulkanTexture.
+        auto *base = asSB(source->surface.get());
+        if (base->type() != SkSurface_Base::Type::kGraphite) return 0;
+        auto *proxy = static_cast<skgpu::graphite::Surface *>(base)->target().proxy();
+        if (!proxy || proxy->textureInfo().backend() != skgpu::BackendApi::kVulkan ||
+            !proxy->isInstantiated()) return 0;
+        auto *texture = static_cast<const skgpu::graphite::VulkanTexture *>(proxy->texture());
+        auto *view = texture->getImageView(skgpu::graphite::VulkanImageView::Usage::kAttachment);
+        if (!view) return 0;
+        if (!impl_->bindings) impl_->bindings = std::make_unique<PassTimer::Bindings>();
+        static std::atomic<uint64_t> next{1};
+        if (!source->resource) source->resource = next.fetch_add(1, std::memory_order_relaxed);
+        (*impl_->bindings)[static_cast<uint32_t>(role) - 1] = {view->imageView(), role, source->resource};
+        return source->resource;
+    });
+#endif
+}
+
 // MARK: - GraphiteContext
 
 GraphiteContext::GraphiteContext(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
@@ -1658,7 +1694,7 @@ SubmissionResult GraphiteContext::submitAsync(
     info.fRecording = rec->recording.get();
     attachSubmissionCompletion(
         info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
-    auto result = insert(*impl_, info);
+    auto result = insert(*impl_, info, *rec);
     if (!result.isOk()) return result;
 #if !defined(__APPLE__)
     returnLentImages(*impl_);
@@ -1721,7 +1757,7 @@ SubmissionResult GraphiteContext::submitWaitingOnEvents(
     info.fWaitSemaphores = semaphores.data();
     attachSubmissionCompletion(
         info, impl_->submissionCompletion, submissionSerial, false);
-    auto result = insert(*impl_, info);
+    auto result = insert(*impl_, info, *rec);
     if (!result.isOk()) return result;
     return submitInserted(
         *impl_, std::move(result), "Graphite rejected the queued event submission");
@@ -1771,7 +1807,7 @@ SubmissionResult GraphiteContext::submitWithSemaphores(
     }
     attachSubmissionCompletion(
         info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
-    auto result = insert(*impl_, info);
+    auto result = insert(*impl_, info, *rec);
     if (!result.isOk()) return result;
     returnLentImages(*impl_);
     return submitInserted(
@@ -1838,7 +1874,7 @@ SubmissionResult GraphiteContext::submitTransitioningTarget(
     attachSubmissionCompletion(
         info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
 
-    auto result = insert(*impl_, info);
+    auto result = insert(*impl_, info, *rec);
     if (!result.isOk()) return result;
     returnLentImages(*impl_);
     // Async: do NOT sync to CPU — the image's consumer orders against the
@@ -1884,6 +1920,14 @@ uint64_t GraphiteContext::vulkanContextID() const noexcept {
     return 0;
 #else
     return impl_ && impl_->device ? impl_->passes.id : 0;
+#endif
+}
+
+bool GraphiteContext::observesRenderPasses() const noexcept {
+#if defined(__APPLE__)
+    return false;
+#else
+    return impl_ && (impl_->passes.begin || impl_->submissionCompletion->passTimer);
 #endif
 }
 

@@ -28,6 +28,13 @@ extension RenderFrameTelemetry {
             ("clear_pixels", clearPixels), ("draw_pixels", drawPixels),
             ("skipped_draw_pixels", skippedDrawPixels), ("passes", passCount),
             ("intermediate_bytes", intermediateBytes))
+        if let attachments {
+            Trace.report(
+                track: "Composition", "renderer.attachments",
+                ("context", vulkanContextID), ("serial", frameSerial),
+                ("composition", attachments.composition), ("target", attachments.target),
+                ("pointer_blend", attachments.pointerBlend), ("retained", attachments.retained))
+        }
         if groupReadPixels > 0 {
             Trace.report(
                 track: "Composition", "renderer.retained",
@@ -107,7 +114,7 @@ extension RenderFrameTelemetry {
                 ("context", pass.context), ("recording", pass.recording),
                 ("pass", UInt64(pass.pass)), ("passes", UInt64(cost.passes.count)),
                 ("width", UInt64(pass.width)), ("height", UInt64(pass.height)),
-                ("elapsed_ns", pass.elapsedNs))
+                ("resource", pass.resource), ("elapsed_ns", pass.elapsedNs))
         }
 
         guard flip.time.isVblank else { return }

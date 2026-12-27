@@ -192,7 +192,7 @@ import Testing
                 pixelSize: .init(width: 64, height: 64), fractionalScale: 1))
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "Retained stack"
-        ) { _, context, _ in
+        ) { device, context, _ in
             func makeDriver() throws -> FrameDriver {
                 try requireValue(
                     unsafe FrameDriver(
@@ -248,18 +248,31 @@ import Testing
                         generations: FrameGenerations(
                             lock: step >= 5 ? 1 : 0, clients: [UInt64(Self.client): revision]))
                     let surface = unsafe driver.recorder.makeOffscreenSurface(64, 64, .standard)
-                    let result = try unsafe requireValue(
-                        driver.render(frame, into: surface, resolver: resolver) { recording, _ in
-                            unsafe context.submitAsync(recording, serial)
-                        }, "recording failed")
-                    try requireTrue(result.submitted, "submission failed")
-                    try requireTrue(
-                        unsafe waitForGraphiteSerial(context: context, serial: serial),
-                        "submission did not retire")
-                    let pixels = try requireValue(
-                        unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                        "no readback")
-                    let group = result.encoded.group
+                    let variant = whole ? "whole" : "partial"
+                    let name =
+                        convert && !repeatClient && (step == 1 || step == 3)
+                        ? "repair-stack-\(step)-\(variant)" : nil
+                    let (encoded, pixels) = try VulkanFrameCapture.record(name, device: device) {
+                        let result = try unsafe requireValue(
+                            driver.render(frame, into: surface, resolver: resolver) {
+                                recording, _ in
+                                unsafe context.submitAsync(recording, serial)
+                            }, "recording failed")
+                        try requireTrue(result.submitted, "submission failed")
+                        try requireTrue(
+                            unsafe waitForGraphiteSerial(context: context, serial: serial),
+                            "submission did not retire")
+                        let pixels = try requireValue(
+                            unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
+                            "no readback")
+                        if let name {
+                            try VulkanFrameCapture.save(
+                                name, shown: pixels, repair: frame.damage.repair,
+                                written: result.encoded.written)
+                        }
+                        return (result.encoded, pixels)
+                    }
+                    let group = encoded.group
                     if whole {
                         expected = pixels
                         #expect(group == nil)
@@ -267,7 +280,7 @@ import Testing
                         try requireTrue(pixels == expected, "step \(step) differs from full replay")
                         if acquiring.contains(step) {
                             #expect(group == nil)
-                            #expect(result.encoded.acquiredSurfaceIDs == [UInt64(Self.client)])
+                            #expect(encoded.acquiredSurfaceIDs == [UInt64(Self.client)])
                         } else if step == 0 || step == 8 {
                             #expect(group == nil)
                         } else {
@@ -276,8 +289,8 @@ import Testing
                                 #expect(!work.write.isEmpty && work.write != work.read)
                             } else if [3, 6, 7, 10, recovered].contains(step) {
                                 #expect(work.write.isEmpty)
-                                let clients = result.encoded.referencedSurfaceIDs
-                                let paths = result.encoded.contributions.map(\.path)
+                                let clients = encoded.referencedSurfaceIDs
+                                let paths = encoded.contributions.map(\.path)
                                 if repeatClient {
                                     #expect(clients == [UInt64(Self.client)])
                                     #expect(paths == [.retained, .sampled])
@@ -355,6 +368,7 @@ import Testing
             // can reuse the display image as well as the composition.
             var captureStep: Int?
             var capturedReuse = false
+            var pointerStep: Int?
             /// Draw a frame whole, or repair the display's image `slot`.
             func pixels(
                 _ driver: FrameDriver, _ snapshot: RenderSnapshot, image: ClientImage,
@@ -387,9 +401,18 @@ import Testing
                 {
                     captureStep = step
                 }
-                let path = isDirect ? "direct" : "composed"
+                // Conversion blends the pointer into its own image. Record
+                // the same visible pointer on both paths through the scene.
+                if VulkanFrameCapture.enabled, seed == 1, isDirect, slot != nil,
+                    pointerStep == nil, frame.convertsThroughFinalPass, cursor.image != nil
+                {
+                    pointerStep = step
+                }
+                let path = pointerStep == step ? "pointer" : isDirect ? "direct" : "composed"
                 let variant = slot == nil ? "whole" : "partial"
-                let name = captureStep == step ? "repair-\(path)-\(step)-\(variant)" : nil
+                let name =
+                    captureStep == step || pointerStep == step
+                    ? "repair-\(path)-\(step)-\(variant)" : nil
                 return try VulkanFrameCapture.record(name, device: device) {
                     let result = try unsafe requireValue(
                         driver.render(
@@ -504,7 +527,10 @@ import Testing
                     return
                 }
             }
-            if VulkanFrameCapture.enabled && seed == 1 { #expect(capturedReuse) }
+            if VulkanFrameCapture.enabled && seed == 1 {
+                #expect(capturedReuse)
+                if isDirect { #expect(pointerStep != nil) }
+            }
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(partial > 20, "only \(partial) frames were repaired in part")
             #expect(sparse > 5, "only \(sparse) client edits were repaired as separate areas")

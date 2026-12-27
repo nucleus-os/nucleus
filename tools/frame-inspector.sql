@@ -338,7 +338,7 @@ SELECT t.upid,s.ts AS reported_ns,s.name,s.arg_set_id,
        extract_arg(s.arg_set_id,'debug.generation') AS generation,
        extract_arg(s.arg_set_id,'debug.submission') AS submission
 FROM slice s JOIN process_track t ON t.id=s.track_id
-WHERE s.dur=0 AND s.name IN ('renderer.composition','renderer.retained',
+WHERE s.dur=0 AND s.name IN ('renderer.composition','renderer.retained','renderer.attachments',
                              'renderer.presented','renderer.vulkan.pass');
 
 CREATE PERFETTO TABLE nucleus_compositions AS
@@ -491,12 +491,28 @@ SELECT f.upid,f.output,f.generation,f.submission,f.serial,f.flip_ns,f.ready_marg
 FROM reports g JOIN nucleus_frames f USING(upid,output,generation,submission,serial)
 WHERE g.reports=1 AND f.direct=0 AND f.serial>0;
 
+-- Bind roles per submission. Surface IDs can recur with a different role.
+-- Keep missing or ambiguous bindings out of the attribution.
+CREATE PERFETTO TABLE nucleus_attachments AS
+WITH bindings AS (
+  SELECT upid,context,serial,arg_set_id FROM nucleus_reports
+  WHERE name='renderer.attachments'
+  GROUP BY upid,context,serial HAVING count(*)=1
+), surfaces AS (
+  SELECT upid,context,serial,substr(a.key,7) AS attachment,a.int_value AS resource
+  FROM bindings b JOIN args a USING(arg_set_id)
+  WHERE a.key IN ('debug.composition','debug.target','debug.pointer_blend','debug.retained')
+    AND a.int_value>0
+)
+SELECT * FROM surfaces GROUP BY upid,context,serial,resource HAVING count(*)=1;
+
 -- These instants date the reports. The queries measure duration only.
 -- A recording identifies actual Vulkan passes even when Graphite splits
 -- or merges the scene's draws. Never infer a pass role from its extent.
 CREATE PERFETTO TABLE nucleus_pass_reports AS
 SELECT s.upid,s.reported_ns,s.output,s.generation,s.submission,s.serial,s.context,
        extract_arg(s.arg_set_id,'debug.recording') AS recording,
+       nullif(extract_arg(s.arg_set_id,'debug.resource'),0) AS resource,
        extract_arg(s.arg_set_id,'debug.pass') AS pass,
        extract_arg(s.arg_set_id,'debug.passes') AS passes,
        extract_arg(s.arg_set_id,'debug.width') AS width,
@@ -517,7 +533,9 @@ WITH complete AS (
      AND count(*)=sum(CASE WHEN context>0 AND recording>0 AND serial>0 AND passes BETWEEN 1 AND 64
                         AND width>0 AND height>0 AND pass_ns>=0 THEN 1 ELSE 0 END)
 )
-SELECT p.* FROM nucleus_pass_reports p JOIN complete USING(upid,output,generation,submission);
+SELECT p.*,a.attachment FROM nucleus_pass_reports p
+JOIN complete USING(upid,output,generation,submission)
+LEFT JOIN nucleus_attachments a USING(upid,context,serial,resource);
 
 -- A client upload may retire after a later frame begins. The tracing
 -- callback reports the sequence of the first image in the submission.
