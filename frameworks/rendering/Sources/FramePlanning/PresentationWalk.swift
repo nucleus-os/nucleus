@@ -51,6 +51,21 @@ package enum PresentationWalk {
         rootLayerIDs: [UInt64]? = nil,
         lockContexts: Set<ContextID>? = nil, sampleTime: (() -> UInt64)? = nil
     ) -> FramePlan {
+        var plan = lower(
+            tree: tree, compiled: compiled, damage: damage, target: target, frame: frame,
+            rootContexts: rootContexts, rootLayerIDs: rootLayerIDs, lockContexts: lockContexts)
+        plan.cullOccludedOps(sampleTime: sampleTime)
+        return plan
+    }
+
+    /// Every operation the layers of `tree` draw on `target`, in order and
+    /// before any is left out for lying outside it or under another.
+    static func lower(
+        tree: LayerTree, compiled: CompiledView? = nil, damage: [UInt64: DamageState]? = nil,
+        target: RenderTarget, frame: FrameInfo,
+        rootContexts: [ContextID] = [compositorContextId],
+        rootLayerIDs: [UInt64]? = nil, lockContexts: Set<ContextID>? = nil
+    ) -> FramePlan {
         var frame = frame
         frame.width = target.pixelSize.width
         frame.height = target.pixelSize.height
@@ -71,7 +86,6 @@ package enum PresentationWalk {
             }
             _ = contextStack.popLast()
         }
-        plan.cullOccludedOps(sampleTime: sampleTime)
         return plan
     }
 

@@ -1,6 +1,7 @@
 # Shared rendering and presentation
 
-Status: active. Start with [Phase 1](#phase-1--share-frame-preparation-and-identity).
+Status: active. Phase 1 is complete. Continue with
+[Phase 2](#phase-2--separate-the-renderer-from-skia).
 The [Vulkan comparison](native-render-qualification.md#composition-encoders)
 is a test fixture. Production still composes through Graphite. The
 [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
@@ -41,14 +42,16 @@ needs a specific unresolved question.
 
 ## Phase 1 — Share frame preparation and identity
 
-[FrameComposition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
+Complete. [FrameComposition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
 lists each draw's clipped pieces, which keep the original source mapping.
 One record defines what a backdrop reads and writes.
 [Graphite drawing](../../backends/skia/Sources/Renderer/render/Renderer.swift),
 the [Vulkan fixture](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VulkanComposition.swift),
 coverage accounting and validation all use
 [those decisions](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
-Keep an independent full redraw as the pixel control.
+Only the planner decides what shows: no encoder consults coverage. Keep the
+[independent full redraw](../../desktop/compositor/Tests/CompositorRendererLinuxTests/WholeRedraw.swift)
+as the pixel control. It draws every operation whole and in order.
 
 One [frame graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
 holds every pass of a recording, from the retained group through the
@@ -73,12 +76,19 @@ assuming one frame per input or a shared process clock. Apply the
 [attribution checks](render-benchmarking.md#frame-attribution) to every
 subsequent phase.
 
-**Exit.** One application frame and one compositor frame can be inspected
-from revision to outcome, including rejected and unobserved work.
-Randomized incremental preparation agrees with full replay for fractional
-clips, repeated content, disjoint repair, nested reads and destination
-rotation. No encoder repeats visibility planning. Tracing off preserves
-work, order, queue depth and outcome.
+**Evidence.** The [attempt tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/PreparedFrameTests.swift)
+follow accepted, unchanged, blocked, refused, withdrawn, failed and lost
+frames from revision to outcome. In a trace of the Linux host's fixture
+application, the inspector followed 43 frames from their revision through
+the device to the compositor's answer, beside 41 attempts that had
+nothing new to submit. A [device-free model](../../frameworks/rendering/Tests/FramePlanningTests/FrameCompositionTests.swift)
+and [18 random runs](native-render-qualification.md#paired-painting-and-repair)
+on the RTX 4090 hold repaired frames against the full redraw. Each run
+must meet fractional edges, repeated content, disjoint repair and nested
+reads while three display images rotate. Both suites fail once a partly
+covered pixel counts as opaque or a blur forgets its halo. The same
+literal passes, work, serials and outcomes hold in a lane run with and
+without a trace.
 
 ## Phase 2 — Separate the renderer from Skia
 
@@ -118,6 +128,9 @@ clips, opacity, blending, repair, pointer, copies and output conversion
 under the device owner. Implement in the reusable backend from the
 shared contract. Keep the desktop fixture and its GPL implementation
 outside the SDK. Exercise direct and retained destinations.
+Take a rounded mask's coverage from the mask and the pixel alone, so that
+no repair, cover or content edge changes a corner. This ends Graphite's
+[choice between two](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 Add Graphite-produced images with explicit format, queue ownership,
 layouts, waits, signals and lifetime. Account for any producer submission
 the library requires. Eliminate the observed return to Graphite for final

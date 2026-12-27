@@ -144,8 +144,9 @@ verification below.
     arbitrates through are complete. Preserve their rules. Follow
     [shared rendering and presentation](graphics/rendering-plan.md)
     in order across applications and the desktop.
-    - **Phases 1–2** share preparation and [frame identity](graphics/render-benchmarking.md#frame-attribution),
-      then separate execution and retirement from Skia.
+    - **Phase 1** is complete: applications and the desktop share preparation
+      and [frame identity](graphics/render-benchmarking.md#frame-attribution).
+    - **Phase 2** separates execution and retirement from Skia.
     - **Phases 3–6** give Vulkan and Metal ownership of composition and
       output conversion. Implement [coverage shadows](graphics/rendering-architecture.md#shadows),
       [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials)

@@ -389,7 +389,7 @@ for frame in backdrop-full-2 backdrop-cold-5
 do
     collider test gpu-headless.linux-x86_64 --filter gpuHeadless_fractionalBackdropScratchPreservesPixels --nsight "$frame"
 done
-collider test gpu-headless.linux-x86_64 --filter RepairPixelTests --nsight repair-composed-9-partial
+collider test gpu-headless.linux-x86_64 --filter RepairPixelTests --nsight repair-composed-6-partial
 ```
 
 Open the captures offline in Nsight Graphics. With the native
@@ -567,6 +567,11 @@ the readback command buffers from the work counts.
   inside repair, even when the display image needed a full redraw.
   On the first visible pointer during output conversion, follow the
   composition through the separate pointer blend into the display.
+  Every run also compares with a
+  [redraw](../../desktop/compositor/Tests/CompositorRendererLinuxTests/WholeRedraw.swift)
+  that culls, cuts and keeps nothing, since a planner's mistake shows alike
+  in both of its own frames. Fill the scene with whole 8-bit levels: a
+  color halfway between two rounds by where its draw is cut.
 
 Use `--bindings` to trace fragment texture inputs and color outputs.
 Fail a draw that samples its own color attachment. Use `--passes` for

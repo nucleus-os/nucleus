@@ -242,6 +242,22 @@ extension FrameDriver {
             bounds: Bounds(w: w, h: h))
     }
 
+    /// What each pass of `graph` does, in order.
+    private nonisolated static func order(of graph: FrameGraph) -> [String] {
+        graph.passes.map { pass in
+            switch pass.work {
+            case .scene(.clear): "clear"
+            case .scene(.restore): "restore"
+            case .scene(.draw(let pieces)): "draw \(pieces.map(\.operation))"
+            case .scene(.backdrop(let filter)): "filter \(filter.operation)"
+            case .copy: "copy"
+            case .scale: "scale"
+            case .blendPointer: "pointer"
+            case .convert: "convert"
+            }
+        }
+    }
+
     @Test @MainActor
     func gpuHeadless_endToEndFrame() throws {
         // Build a tree: a backdrop root with an external-content child + a paint
@@ -339,6 +355,11 @@ extension FrameDriver {
             // draws no less than what its passes sample.
             #expect(result.encoded.graph.images == [88])
             #expect(resolver.paintImageCalls == [88])
+            // The same in a process that records a trace.
+            #expect(
+                Self.order(of: result.encoded.graph) == [
+                    "clear", "filter 0", "draw [1, 2]", "copy",
+                ])
             _ = driver.producer.drainStats()
 
             // A second frame reuses the persistent accumulator (no re-create).

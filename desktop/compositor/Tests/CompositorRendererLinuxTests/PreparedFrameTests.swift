@@ -368,7 +368,10 @@ import Testing
     }
 
     /// A frame that is recorded draws the same work, takes the same serial and
-    /// comes to the same outcome as one that is not.
+    /// comes to the same outcome as one that is not. Whether a process traces
+    /// is settled as it starts, so the frames are written out here: a lane run
+    /// with `--trace` has to draw them too. One serial a frame leaves nothing
+    /// else in the GPU's queue.
     @Test func gpuDRM_recordingAFrameChangesNothingOfIt() throws {
         func frames(recorded: Bool) throws -> [[UInt64]] {
             let lane = try makeLane()
@@ -395,7 +398,15 @@ import Testing
             return drawn
         }
         let plain = try frames(recorded: false)
-        #expect(plain.map(\.first) == [1, 1, 0, 1])
+        // Submitted, serial, the frame's serial, passes, operations, those
+        // drawn, damaged pixels, intermediate bytes and textures.
+        let wanted: [[UInt64]] = [
+            [1, 1, 1, 3, 1, 1, 4096, 0, 1],
+            [1, 2, 2, 3, 1, 1, 1408, 0, 1],
+            [0, 2, 0, 0, 0, 0, 0, 0, 0],
+            [1, 3, 3, 3, 1, 1, 1216, 0, 1],
+        ]
+        #expect(plain == wanted)
         #expect(try frames(recorded: true) == plain)
     }
 

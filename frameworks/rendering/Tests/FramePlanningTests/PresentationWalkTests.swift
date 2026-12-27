@@ -31,6 +31,46 @@ import Testing
         }
     }
 
+    /// A rounded window at rest ends where its mask does and samples all of its
+    /// buffer and nothing past it, to the bit: content the least short of its
+    /// mask draws the rounded edge another way.
+    @Test(arguments: [1.25, 1.5, 1.75, 4.0 / 3.0])
+    func anAlignedWindowFillsItsRoundedMask(scale: Double) throws {
+        let target = RenderTarget(
+            outputId: 1, logicalRect: LogicalRect(x: 0, y: 0, width: 2000, height: 2000),
+            pixelSize: PixelSize(
+                width: UInt32((2000 * scale).rounded()), height: UInt32((2000 * scale).rounded())),
+            scale: 1, fractionalScale: scale, overlayUsableArea: UsableArea())
+        var tree = LayerTree()
+        var create = Transaction(contextId: compositorContextId)
+        for index in 0..<64 {
+            let id = UInt64(index + 1)
+            let size = Bounds(w: Float(40 + index * 7), h: Float(33 + index * 5))
+            var window = Self.layer(
+                id, x: Float(index * 23) + 0.25, y: Float(index * 17) + 0.5, w: size.w, h: size.h)
+            window.initialContent = .external(ClientSurfaceID(raw: 5))
+            create.created.append(window)
+            create.inserted.append(LayerInserted(nodeId: id, parentId: 0, index: .max))
+            var style = LayerPropertyUpdate(nodeId: id)
+            style.clip = .some(
+                RenderClip(
+                    rect: (0, 0, size.w, size.h), radii: (12, 12, 12, 12), antiAlias: true,
+                    transform: .identity))
+            style.contentSample = ContentSample(
+                sourceSurfaceId: 5, srcSize: (16, 16), logicalSize: size,
+                opaqueFullSurface: false)
+            create.propertyUpdates.append(style)
+        }
+        Self.apply(create, to: &tree)
+        let plan = PresentationWalk.buildFramePlan(
+            tree: tree, target: target, frame: FrameInfo(outputId: 1))
+        #expect(plan.ops.count == 64)
+        for case .textureQuad(let quad) in plan.ops {
+            #expect(quad.maskRRect?.rect == quad.dst)
+            #expect(quad.src == PlanRect(x: 0, y: 0, w: 16, h: 16))
+        }
+    }
+
     @Test func shadowTransformsReuseLocalPixelsWhileResizingChangesThem() throws {
         var tree = LayerTree()
         var layer = Self.layer(1, x: 40, y: 40, w: 80, h: 64)

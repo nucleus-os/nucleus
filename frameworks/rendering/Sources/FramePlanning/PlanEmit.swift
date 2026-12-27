@@ -73,7 +73,7 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
     let srcOffsetX = visible.x - rendered.x
     let srcOffsetY = visible.y - rendered.y
 
-    let contentMask = roundedClipMask(target, input.clip)
+    var contentMask = roundedClipMask(target, input.clip)
 
     var dst = PlanRect(
         x: Float(logicalToTargetPhysicalX(target, visible.x)),
@@ -88,6 +88,10 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
         dst.y = dst.y.rounded()
         dst.w = right - dst.x
         dst.h = bottom - dst.y
+        // A mask along the same pixels loses the same error. The least of it
+        // leaves the content short of its mask, which draws a rounded edge
+        // otherwise than where the two meet.
+        contentMask?.rect.settleEdges()
     }
 
     let opaqueRect: PlanRect?
@@ -114,15 +118,19 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
             x: srcOffsetX * srcPxPerLogicalX, y: srcOffsetY * srcPxPerLogicalY,
             width: visible.width * srcPxPerLogicalX, height: visible.height * srcPxPerLogicalY),
         width: uprightW, height: uprightH)
+    var source = PlanRect(
+        x: Float(content.srcOriginX + src.x), y: Float(content.srcOriginY + src.y),
+        w: Float(src.width), h: Float(src.height))
+    // An encoder draws only what samples the buffer, so a source the least
+    // past its edge would leave the content short of `dst`.
+    source.settleEdges()
 
     return TextureQuad(
         layerId: input.layerId,
         role: content.role,
         texture: content.texture,
         dst: dst,
-        src: PlanRect(
-            x: Float(content.srcOriginX + src.x), y: Float(content.srcOriginY + src.y),
-            w: Float(src.width), h: Float(src.height)),
+        src: source,
         transform: transform,
         alpha: input.combinedOpacity,
         maskRRect: contentMask,

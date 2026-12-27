@@ -378,15 +378,19 @@ import Testing
             state ^= state << 17
             return state % bound
         }
+        /// Some lie on whole pixels, and most have edges inside one.
         func area() -> PlanRect {
-            Self.rect(
-                Float(next(90)), Float(next(90)), Float(4 + next(50)), Float(4 + next(50)))
+            let steps: UInt64 = next(3) == 0 ? 1 : 4
+            func length(_ bound: UInt64) -> Float { Float(next(bound * steps)) / Float(steps) }
+            return Self.rect(length(90), length(90), 4 + length(50), 4 + length(50))
         }
         for _ in 0..<40 {
             var plan = FramePlan(FrameInfo(width: 100, height: 100))
             for raw in 1...(4 + next(8)) {
                 switch next(5) {
-                case 0: plan.appendBackdropExecSpec(Self.backdrop(area()))
+                case 0:
+                    plan.appendBackdropExecSpec(
+                        Self.backdrop(area(), sigma: next(2) == 0 ? 1.5 : nil))
                 case 1, 2:
                     plan.appendTextureQuad(Self.texture(.content, raw, area(), opaque: true))
                 default: plan.appendTextureQuad(Self.texture(.paint, raw, area()))
@@ -416,49 +420,77 @@ import Testing
                 case .backdrop(let filter): [(filter.operation, filter.writes)]
                 }
             }
-            let all = plan.ops.indices.compactMap { index in
-                plan.ops[index].footprint?.intersection(Self.output).map { (index, $0) }
-            }
-            let wrong = Self.pixels(in: repair).filter {
+            let all = plan.ops.indices.map { Drawn(operation: $0, area: nil) }
+            let phase = SIMD2(Int32(next(3)), Int32(next(3)))
+            let wrong = Self.pixels(in: repair, from: phase).filter {
                 Self.look(plan, kept, at: $0) != Self.look(plan, all, at: $0)
             }
             #expect(wrong.isEmpty, "\(wrong.count) pixels differ of \(repair.rectangles)")
         }
     }
 
-    private static func pixels(in region: Region) -> [SIMD2<Int32>] {
+    /// Every third pixel of each rectangle, across and down, from `phase` on.
+    private static func pixels(
+        in region: Region, from phase: SIMD2<Int32>
+    ) -> [SIMD2<Int32>] {
         region.rectangles.flatMap { rect in
-            stride(from: rect.y, to: rect.y + rect.height, by: 3).flatMap { y in
-                stride(from: rect.x, to: rect.x + rect.width, by: 3).map { SIMD2($0, y) }
+            stride(from: rect.y + phase.y, to: rect.y + rect.height, by: 3).flatMap { y in
+                stride(from: rect.x + phase.x, to: rect.x + rect.width, by: 3).map {
+                    SIMD2($0, y)
+                }
             }
         }
     }
 
-    private typealias Drawn = (operation: Int, area: RegionRect)
+    /// An operation, and the pixels it was cut to; nil where it was not.
+    private typealias Drawn = (operation: Int, area: RegionRect?)
 
     /// What drawing `operations` leaves at `pixel`: everything blended there
     /// since the last opaque draw. A backdrop also takes in the far corners
     /// of what it samples, as its blur does.
+    ///
+    /// Where an operation lies follows from its own edges alone, and never
+    /// from how the planner rounds them.
     private static func look(
         _ plan: FramePlan, _ operations: [Drawn], at pixel: SIMD2<Int32>
     ) -> [Int] {
+        let low = SIMD2<Float>(pixel)
+        let high = low + 1
+        func touches(_ rect: PlanRect) -> Bool {
+            rect.x < high.x && rect.y < high.y && rect.x + rect.w > low.x
+                && rect.y + rect.h > low.y
+        }
+        func fills(_ rect: PlanRect) -> Bool {
+            rect.x <= low.x && rect.y <= low.y && rect.x + rect.w >= high.x
+                && rect.y + rect.h >= high.y
+        }
         var layers: [Int] = []
         for (place, (index, area)) in operations.enumerated() {
-            guard let covered = plan.ops[index].footprint,
-                area.intersection(
-                    RegionRect(x: pixel.x, y: pixel.y, width: 1, height: 1)) != nil
-            else { continue }
-            if plan.ops[index].opaqueArea != nil { layers.removeAll() }
-            if case .backdrop = plan.ops[index] {
-                let right = min(covered.x + covered.width, output.width) - 1
-                let bottom = min(covered.y + covered.height, output.height) - 1
+            if let area, !touches(PlanRect(area)) { continue }
+            switch plan.ops[index] {
+            case .textureQuad(let quad):
+                guard touches(quad.dst) else { continue }
+                if let opaque = quad.opaqueRect, fills(opaque) { layers.removeAll() }
+            case .backdrop(let spec):
+                guard touches(spec.region) else { continue }
+                // A clear blur reads three deviations around its region.
+                let halo = spec.clearBlurSigma.map { (3 * $0).rounded(.up) } ?? 0
+                let first = SIMD2(spec.region.x - halo, spec.region.y - halo)
+                let last = SIMD2(
+                    spec.region.x + spec.region.w + halo, spec.region.y + spec.region.h + halo)
+                let left = max(Int32(first.x.rounded(.down)), 0)
+                let top = max(Int32(first.y.rounded(.down)), 0)
+                let right = min(Int32(last.x.rounded(.up)), output.width) - 1
+                let bottom = min(Int32(last.y.rounded(.up)), output.height) - 1
                 for corner in [
-                    SIMD2(covered.x, covered.y), SIMD2(right, covered.y),
-                    SIMD2(covered.x, bottom), SIMD2(right, bottom),
+                    SIMD2(left, top), SIMD2(right, top), SIMD2(left, bottom),
+                    SIMD2(right, bottom),
                 ] {
                     layers += look(plan, Array(operations[..<place]), at: corner)
                     layers.append(-1)
                 }
+            case .fillQuad, .visualStyle, .shadowQuad:
+                preconditionFailure("these plans hold textures and backdrops")
             }
             layers.append(index)
         }

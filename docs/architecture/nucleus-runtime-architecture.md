@@ -1214,6 +1214,16 @@ draw is a solid fill or style background that covers the entire repair
 unconditionally. Keep the clear for external images even with opaque
 coverage, since a texture lookup can fail.
 
+Graphite antialiases a rounded mask as a shape where the draw covers all
+of it, and in the shader otherwise. The two were up to 17 of 255 levels
+apart on a corner. A cut can change which applies, so a repair could
+leave a corner unlike the whole frame's. The
+[lowering](../../frameworks/rendering/Sources/FramePlanning/PlanEmit.swift)
+therefore clears float error from the mask of a layer at rest and from
+every client's source rectangle: the least shortfall in either keeps the
+content from covering its mask. Content that does end inside a rounded
+mask, such as a child across its parent's corner, can still differ this way.
+
 For a partial repair of a retained output, the planner can split off
 unchanged bottom draws. Require at least two operations whose combined
 clipped area exceeds the area of the repair. Stop at the first changed

@@ -1,4 +1,4 @@
-import FramePlanning
+@testable import FramePlanning
 import NucleusGraphics
 internal import NucleusRendering
 import RenderModel
@@ -9,16 +9,61 @@ import Testing
 
 /// Frames repaired one after another, into display images reused in any order,
 /// hold what drawing each frame whole gives, and so do their copies, which
-/// leave the pointer out. That stands through moves, reorders, fades, new
-/// client content, backdrops over backdrops, a pointer that comes and goes,
+/// leave the pointer out. That stands through moves, reorders, fades, clips
+/// that end inside a pixel, new client content, backdrops over backdrops, a
+/// stack of layers kept from frame to frame, a pointer that comes and goes,
 /// color conversion and frames the display refuses. Frames drawn into the
 /// display's images themselves hold it too, also as the output changes to an
 /// image of its own and back.
+///
+/// A whole frame still leaves out what it finds covered. `WholeRedraw` leaves
+/// out nothing, so both are held against it as well.
 @MainActor
 @Suite struct RepairPixelTests {
     private nonisolated static let side: UInt32 = 160
-    private static let layers: ClosedRange<UInt64> = 1...12
+    private static let layers: ClosedRange<UInt64> = 1...14
     private nonisolated static let client: UInt32 = 5
+
+    /// What a repaired frame has to get right at least now and then for a run
+    /// to say anything of it.
+    private enum Situation: CaseIterable {
+        /// A drawn texture ends inside a pixel.
+        case fractionalEdge
+        /// Several layers draw the client's image.
+        case repeatedContent
+        case disjointRepair
+        /// A backdrop samples what another drew.
+        case nestedRead
+    }
+
+    private nonisolated static func situations(
+        of frame: PreparedFrame, drawn encoded: EncodedFrame
+    ) -> Set<Situation> {
+        var found: Set<Situation> = []
+        let composition = encoded.scene.composition
+        var filtered = Region()
+        for pass in composition.passes {
+            switch pass {
+            case .clear, .restore: break
+            case .backdrop(let filter):
+                if !filtered.intersection(Region(filter.reads)).isEmpty {
+                    found.insert(.nestedRead)
+                }
+                filtered.formUnion(Region(filter.writes))
+            case .draw(let pieces):
+                for piece in pieces {
+                    if case .textureQuad(let quad) = frame.plan.ops[piece.operation],
+                        quad.dst.exactPixels == nil
+                    {
+                        found.insert(.fractionalEdge)
+                    }
+                }
+            }
+        }
+        if composition.clientOperations.count > 1 { found.insert(.repeatedContent) }
+        if frame.damage.repair.rectangleCount > 1 { found.insert(.disjointRepair) }
+        return found
+    }
 
     private struct Random {
         var state: UInt64
@@ -26,6 +71,38 @@ import Testing
             state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             return (state >> 33) % bound
         }
+    }
+
+    /// The painting `layer` shows, if it has one. Two share the first.
+    private static func painting(of layer: UInt64) -> PaintContentHandle {
+        PaintContentHandle(raw: layer == 14 ? 6 : layer)
+    }
+
+    /// Layers with rounded masks, and the parent of one. Without a scale their
+    /// content fills its mask over whole pixels, as a window's does at rest.
+    /// Where content ends short of a rounded mask, Graphite antialiases the
+    /// mask one of two ways, depending on where else the draw is cut.
+    private static let unscaled: Set<UInt64> = [2, 7, 10]
+
+    private static func clip(
+        _ x: Float, _ y: Float, _ w: Float, _ h: Float, radius: Float = 0
+    ) -> RenderClip {
+        RenderClip(
+            rect: (x, y, w, h), radii: (radius, radius, radius, radius), antiAlias: radius > 0,
+            transform: .identity)
+    }
+
+    /// A color of whole levels. Halfway between two, where a fill is cut
+    /// decides which it takes, and what blends over it can add another level.
+    private static func color(_ r: UInt8, _ g: UInt8, _ b: UInt8, _ a: UInt8) -> Color {
+        Color(r: Float(r) / 255, g: Float(g) / 255, b: Float(b) / 255, a: Float(a) / 255)
+    }
+
+    /// The client's whole image, which hides what lies under it, at `size`.
+    private static func sample(over size: Bounds) -> ContentSample {
+        ContentSample(
+            sourceSurfaceId: UInt64(client), srcSize: (16, 16), logicalSize: size,
+            opaqueFullSurface: true)
     }
 
     /// Paintings of layers 6 and 10: one that fades by its commands, and one
@@ -66,19 +143,29 @@ import Testing
                     shape: .rect((0, 0, 46, 40)))
             case 1:
                 layer.visualStyle = VisualStyle(
-                    backgroundColor: Color(r: Float(id) / 12, g: 0.7, b: 0.2, a: 0.8),
+                    backgroundColor: color(UInt8(id * 19), 179, 51, 204),
                     shadow: LayerShadow(
                         offsetX: 3, offsetY: 4, blurRadius: 6,
                         color: Color(r: 0, g: 0, b: 0, a: 0.6)))
                 style.cornerRadii = (6, 2, 9, 4)
-            case 2 where paintings[PaintContentHandle(raw: id)] != nil:
-                layer.initialContent = .paint(PaintContentHandle(raw: id))
+            case 2 where paintings[painting(of: id)] != nil:
+                layer.initialContent = .paint(painting(of: id))
                 if id == 10 { style.cornerRadii = (12, 12, 12, 12) }
             case 2:
                 layer.visualStyle = VisualStyle(
-                    backgroundColor: Color(r: 0.9, g: Float(id) / 14, b: 0.3, a: 1))
+                    backgroundColor: color(230, UInt8(id * 18), 77, 255))
             default:
                 layer.initialContent = .external(ClientSurfaceID(raw: client))
+                style.contentSample = sample(over: layer.bounds)
+            }
+            switch id {
+            // Their children show through these too.
+            case 2: style.clip = .some(clip(1.3, 2.1, 38.4, 33.7))
+            case 3:
+                style.clip = .some(clip(2.7, 0.6, 40.2, 36.9))
+                style.transform = .scale(0.85, 0.85, 1)
+            case 7: style.clip = .some(clip(0, 0, 46, 40, radius: 8))
+            default: break
             }
             transaction.created.append(layer)
             transaction.inserted.append(
@@ -92,6 +179,7 @@ import Testing
     /// column, and each edit gives one cell a new shade.
     private struct ClientImage {
         var shades = [UInt8](repeating: 40, count: 16 * 16)
+        var revision: UInt64 = 1
 
         var rgba: [UInt8] {
             shades.enumerated().flatMap { index, shade in
@@ -110,6 +198,7 @@ import Testing
         let y = Int(random.next(4))
         let cells = [(x, y), (15 - x, 15 - y)]
         for (x, y) in cells { image.shades[y * 16 + x] = UInt8(60 + step % 64 * 3) }
+        image.revision += 1
         var transaction = Transaction(contextId: compositorContextId)
         transaction.propertyUpdates = ([3, 7, 11] as [UInt64]).map { layer in
             let size = sizes[layer] ?? Bounds(w: 46, h: 40)
@@ -146,10 +235,10 @@ import Testing
         _ step: Int, _ random: inout Random, backdrops: Bool = true
     ) -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
-        var id = 1 + random.next(12)
+        var id = 1 + random.next(UInt64(layers.count))
         if !backdrops, isBackdrop(id) { id -= 1 }
         var update = LayerPropertyUpdate(nodeId: id)
-        switch random.next(5) {
+        switch random.next(7) {
         case 0, 1:
             update.position = Point2D(
                 x: Float(random.next(560)) / 4 - 10, y: Float(random.next(560)) / 4 - 10)
@@ -161,8 +250,18 @@ import Testing
                     nodeId: id, parentId: id > 9 ? id - 8 : 0,
                     index: random.next(2) == 0 ? 0 : .max)
             ]
+        case 4 where id != 7:
+            func length(_ bound: UInt64) -> Float { Float(random.next(bound * 10)) / 10 }
+            update.clip = .some(
+                random.next(4) == 0
+                    ? nil : clip(length(16), length(16), 6 + length(40), 6 + length(34)))
+        case 5 where !unscaled.contains(id):
+            let scale = 0.7 + Float(random.next(12)) / 20
+            update.transform = .scale(scale, scale, 1)
         default:
-            update.bounds = Bounds(w: Float(8 + random.next(60)), h: Float(8 + random.next(50)))
+            let size = Bounds(w: Float(8 + random.next(60)), h: Float(8 + random.next(50)))
+            update.bounds = size
+            if id % 4 == 3 { update.contentSample = sample(over: size) }
         }
         transaction.propertyUpdates = [update]
         return transaction
@@ -192,7 +291,7 @@ import Testing
                 pixelSize: .init(width: 64, height: 64), fractionalScale: 1))
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "Retained stack"
-        ) { device, context, _ in
+        ) { device, context, recorder in
             func makeDriver() throws -> FrameDriver {
                 try requireValue(
                     unsafe FrameDriver(
@@ -201,9 +300,11 @@ import Testing
             }
             let cached = try makeDriver()
             let replay = try makeDriver()
+            let reference = unsafe WholeRedraw(context: context, recorder: recorder)
             defer {
                 cached.shutdown()
                 replay.shutdown()
+                reference.shutdown()
             }
             var serial: UInt64 = 0
             // Repeat the reversal while the client has pending acquires.
@@ -220,6 +321,13 @@ import Testing
                 }
                 let snapshot = try requireValue(store.publish(), "no scene")
                 store.markPresented()
+                let revision: UInt64 = step >= 4 ? 2 : 1
+                // Change the client beneath the foreground inside the known
+                // repair. Only the resource generation exposes this
+                // dependency to the stationary stack.
+                var rgba = [[UInt8]](repeating: [80, 40, 70, 255], count: 64 * 64).flatMap { $0 }
+                rgba[(16 * 64 + 16) * 4] = UInt8(revision * 80)
+                let decoded = nucleus.skia.makeRasterImageRGBA(64, 64, rgba.span)
                 var expected: [UInt8] = []
                 for driver in [replay, cached] {
                     serial += 1
@@ -228,15 +336,6 @@ import Testing
                     if acquiring.contains(step) {
                         resolver.pendingAcquires.insert(UInt64(Self.client))
                     }
-                    let revision: UInt64 = step >= 4 ? 2 : 1
-                    // Change the client beneath the foreground inside the
-                    // known repair. Only the resource generation exposes
-                    // this dependency to the stationary stack.
-                    var rgba = [[UInt8]](repeating: [80, 40, 70, 255], count: 64 * 64).flatMap {
-                        $0
-                    }
-                    rgba[(16 * 64 + 16) * 4] = UInt8(revision * 80)
-                    let decoded = nucleus.skia.makeRasterImageRGBA(64, 64, rgba.span)
                     unsafe resolver.textures[
                         .init(role: .content, handle: .init(raw: UInt64(Self.client)))] =
                         unsafe driver.recorder.makeTextureImage(decoded)
@@ -278,6 +377,14 @@ import Testing
                         #expect(group == nil)
                     } else {
                         try requireTrue(pixels == expected, "step \(step) differs from full replay")
+                        // Converted colors have only the replay to match.
+                        if !convert {
+                            serial += 1
+                            let redrawn = try reference.pixels(
+                                of: snapshot, on: target, clients: [Self.client: decoded],
+                                serial: serial)
+                            try requireTrue(pixels == redrawn, "step \(step) differs from a redraw")
+                        }
                         if acquiring.contains(step) {
                             #expect(group == nil)
                             #expect(encoded.acquiredSurfaceIDs == [UInt64(Self.client)])
@@ -339,7 +446,7 @@ import Testing
                 pixelSize: .init(width: Self.side, height: Self.side), fractionalScale: 1.25))
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "RepairPixelTests"
-        ) { device, context, _ in
+        ) { device, context, recorder in
             func makeDriver() throws -> FrameDriver {
                 try requireValue(
                     unsafe FrameDriver(
@@ -350,6 +457,8 @@ import Testing
             defer { repairing.shutdown() }
             let whole = try makeDriver()
             defer { whole.shutdown() }
+            let reference = unsafe WholeRedraw(context: context, recorder: recorder)
+            defer { reference.shutdown() }
             func makeSurface(_ driver: FrameDriver) -> nucleus.skia.Surface {
                 unsafe driver.recorder.makeOffscreenSurface(
                     Int32(Self.side), Int32(Self.side), .standard)
@@ -369,22 +478,32 @@ import Testing
             var captureStep: Int?
             var capturedReuse = false
             var pointerStep: Int?
+            let clientReference = PlanTextureReference(
+                role: .content, handle: PlanTextureHandle(raw: UInt64(Self.client)))
+            /// Draw the scene's operations alone, all of them and no pointer.
+            func redraw(_ snapshot: RenderSnapshot, image: ClientImage) throws -> [UInt8] {
+                serial += 1
+                let source = image.rgba
+                let decoded = nucleus.skia.makeRasterImageRGBA(16, 16, source.span)
+                return try reference.pixels(
+                    of: snapshot, on: target,
+                    in: PreparedFrame.compositionRange(of: .standard, through: pipeline),
+                    paintings: Self.paintings, clients: [Self.client: decoded], serial: serial)
+            }
             /// Draw a frame whole, or repair the display's image `slot`.
             func pixels(
                 _ driver: FrameDriver, _ snapshot: RenderSnapshot, image: ClientImage,
                 cursor: CursorComposition, slot: Int?, isCopied: Bool, step: Int
             ) throws -> (
                 shown: [UInt8], copied: [UInt8], damage: FrameDamage, written: Region?,
-                isDirect: Bool
+                isDirect: Bool, situations: Set<Situation>
             ) {
                 serial += 1
                 let source = image.rgba
                 let resolver = TestFrameResourceResolver()
                 resolver.paintContents = Self.paintings
                 let decoded = nucleus.skia.makeRasterImageRGBA(16, 16, source.span)
-                unsafe resolver.textures[
-                    PlanTextureReference(
-                        role: .content, handle: PlanTextureHandle(raw: UInt64(Self.client)))] =
+                unsafe resolver.textures[clientReference] =
                     unsafe driver.recorder.makeTextureImage(decoded)
                 let surface = unsafe slot.map { unsafe images[$0] } ?? wholeImage
                 let copy = unsafe slot == nil ? copies.whole : copies.repairing
@@ -394,7 +513,8 @@ import Testing
                         frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: slot == nil)),
                     content: resolver, colorPipeline: pipeline, cursor: cursor,
                     copies: isCopied ? [1] : [],
-                    targetHoldsComposition: isDirect && slot != nil)
+                    targetHoldsComposition: isDirect && slot != nil,
+                    generations: FrameGenerations(clients: [UInt64(Self.client): image.revision]))
                 if VulkanFrameCapture.enabled, seed == 1, !capturedReuse, slot != nil,
                     step > 0, step % 3 == 0, !frame.damage.full,
                     frame.damage.repair.rectangleCount > 1, frame.isDirect == isDirect
@@ -446,7 +566,10 @@ import Testing
                             name, shown: shown, copied: copied, repair: frame.damage.repair,
                             written: result.encoded.written)
                     }
-                    return (shown, copied, frame.damage, result.encoded.written, frame.isDirect)
+                    return (
+                        shown, copied, frame.damage, result.encoded.written, frame.isDirect,
+                        Self.situations(of: frame, drawn: result.encoded)
+                    )
                 }
             }
 
@@ -456,6 +579,7 @@ import Testing
             var sparse = 0
             var partial = 0
             var reused = 0
+            var situations: [Situation: Int] = [:]
             var direct: [Bool] = []
             var pointer: OutputCursor?
             let arrow = [[UInt8]](repeating: [16, 96, 32, 128], count: 12 * 12).flatMap { $0 }
@@ -504,28 +628,52 @@ import Testing
                     pointer = next
                 }
                 if repaired.written != nil { reused += 1 }
-                if !repaired.damage.full { partial += 1 }
+                if !repaired.damage.full {
+                    partial += 1
+                    for situation in repaired.situations { situations[situation, default: 0] += 1 }
+                }
                 if step % 3 == 0, !repaired.damage.full,
                     repaired.damage.repair.rectangleCount > 1
                 {
                     sparse += 1
                 }
-                for (name, actual, wanted) in [
-                    ("shown", repaired.shown, expected.shown),
-                    ("copied", repaired.copied, expected.copied),
-                ] where actual != wanted {
+                let redrawn = try redraw(snapshot, image: image)
+                // Converted colors have only the whole frame to match, and the
+                // redraw has no pointer to compare where one shows.
+                var pairs = [
+                    ("shown", repaired.shown, expected.shown, OutputCursor?.none),
+                    ("copied", repaired.copied, expected.copied, nil),
+                ]
+                if isCopied { pairs.append(("copied, redrawn", repaired.copied, redrawn, nil)) }
+                if pipeline == nil {
+                    pairs.append(("shown, redrawn", repaired.shown, redrawn, next))
+                }
+                for (name, actual, wanted, hidden) in pairs where actual != wanted {
                     let wrong = zip(actual, wanted).enumerated().filter {
                         abs(Int($0.element.0) - Int($0.element.1)) > 1
-                    }.map(\.offset)
+                    }.map(\.offset).filter { offset in
+                        guard let hidden else { return true }
+                        let x = Int32(offset / 4 % Int(Self.side)) - hidden.x
+                        let y = Int32(offset / 4 / Int(Self.side)) - hidden.y
+                        return !(0..<hidden.width).contains(x)
+                            || !(0..<hidden.height).contains(y)
+                    }
                     guard let first = wrong.first else { continue }
                     let pixel = first / 4
+                    let at = RegionRect(
+                        x: Int32(pixel % Int(Self.side)), y: Int32(pixel / Int(Self.side)),
+                        width: 1, height: 1)
+                    // What drew there, in order, to find the draw at fault.
+                    let drawn = PresentationWalk.lower(
+                        tree: snapshot.tree, target: target, frame: FrameInfo(outputId: 1)
+                    ).ops.filter { $0.footprint?.intersection(at) != nil }
                     Issue.record(
                         """
                         seed \(seed) step \(step), \(repaired.isDirect ? "direct" : "kept"): \
                         \(wrong.count) \(name) channels differ, first \
                         at (\(pixel % Int(Self.side)), \(pixel / Int(Self.side))): \
                         \(actual[first]) for \(wanted[first]); repaired \
-                        \(repaired.damage.repair.rectangles)
+                        \(repaired.damage.repair.rectangles), drawn by \(drawn)
                         """)
                     return
                 }
@@ -537,6 +685,9 @@ import Testing
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(partial > 20, "only \(partial) frames were repaired in part")
             #expect(sparse > 5, "only \(sparse) client edits were repaired as separate areas")
+            for situation in Situation.allCases {
+                #expect(situations[situation] != nil, "no frame repaired in part had \(situation)")
+            }
             guard isDirect else {
                 #expect(!direct.contains(true), "a display that cannot hold the scene was given it")
                 return

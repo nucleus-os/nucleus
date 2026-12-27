@@ -894,6 +894,21 @@ extension PlanRect {
     package var exactPixels: RegionRect? {
         wholePixels.flatMap { PlanRect($0) == self ? $0 : nil }
     }
+
+    /// Put each edge that float error left beside a whole pixel on it. The
+    /// others stay where they are.
+    mutating func settleEdges() {
+        func settled(_ edge: Float) -> Float {
+            let whole = edge.rounded()
+            return abs(whole - edge) < 0.01 ? whole : edge
+        }
+        let right = settled(x + w)
+        let bottom = settled(y + h)
+        x = settled(x)
+        y = settled(y)
+        w = right - x
+        h = bottom - y
+    }
 }
 
 extension RegionRect {
