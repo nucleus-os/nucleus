@@ -137,6 +137,7 @@ extension VK.Pipeline: VulkanDeviceChild {}
 extension VK.PipelineLayout: VulkanDeviceChild {}
 extension VK.DescriptorPool: VulkanDeviceChild {}
 extension VK.DescriptorSetLayout: VulkanDeviceChild {}
+extension VK.QueryPool: VulkanDeviceChild {}
 
 /// A non-owning identity. The presenter or submission holds the resource
 /// owner separately until the last consumer has finished.

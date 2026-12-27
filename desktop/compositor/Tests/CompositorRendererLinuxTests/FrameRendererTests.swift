@@ -344,6 +344,58 @@ import VulkanC
         }
     }
 
+    /// A frame that is timed names each image its passes drew into, in order,
+    /// once the device is done with it. How long it took is not judged here.
+    @Test func gpuHeadless_aTimedFrameNamesWhatItsPassesDrewInto() throws {
+        try withNativeFrames(Self.stack(), side: 64) { frames in
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            frames.pipeline = FinalPassTests.sRGB8
+            let image = try frames.makeImage()
+            // One more than there is room to time.
+            let copies = try (0...SubmissionTimer.passLimit).map { index in
+                FrameRenderer.CopyTarget(
+                    .init(id: UInt64(index + 1), source: frames.output, width: 16, height: 8),
+                    into: try frames.makeImage(width: 16, height: 8))
+            }
+            @MainActor
+            func draw(
+                _ count: Int, isTimed: Bool = true
+            ) throws -> (FrameAttachments, Composer.Time?) {
+                let rendered = try frames.render(
+                    frames.prepare(cursor: Self.arrow(20, 30), isCopied: true, isWhole: true),
+                    into: image, copies: Array(copies.prefix(count)), isTimed: isTimed)
+                frames.answer()
+                #expect(frames.composer.takeTime(of: frames.serial) == nil, "not known to be done")
+                try frames.finish()
+                let time = frames.composer.takeTime(of: frames.serial)
+                #expect(frames.composer.takeTime(of: frames.serial) == nil, "taken already")
+                return (rendered.attachments, time)
+            }
+
+            let (_, whole) = try draw(1)
+            #expect(whole?.nanoseconds != nil)
+            #expect(whole?.passes == [])
+
+            frames.composer.timesPasses = true
+            let (drawn, timed) = try draw(1)
+            let passes = try requireValue(timed, "no time").passes
+            #expect(passes.count == frames.counted["passes"])
+            #expect(
+                passes.map(\.image) == [
+                    drawn.composition, drawn.pointerBlend, drawn.target, copies[0].image.id,
+                ])
+            #expect(Set(passes.map(\.image)).count == 4)
+            #expect(passes.map(\.width) == [64, 12, 64, 16])
+            #expect(passes.map(\.height) == [64, 12, 64, 8])
+
+            let (_, crowded) = try draw(copies.count)
+            #expect(crowded?.nanoseconds != nil)
+            #expect(crowded?.passes == [])
+            let (_, untimed) = try draw(1, isTimed: false)
+            #expect(untimed == nil)
+        }
+    }
+
     /// Where an image finds no room, nothing of the frame is submitted. A copy
     /// that lacks its pointer is left out, and costs the frame nothing.
     @Test func gpuHeadless_whatFindsNoRoomIsLeftWhole() throws {

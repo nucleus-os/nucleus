@@ -497,11 +497,13 @@ response. Using the last flip would have reported 107.145 ms.
 - For `nucleus_gpu`, require one `renderer.presented` on the process,
   output, generation, submission and composition serial. The GPU time
   comes from the submission's own `renderer.frame.completed`, so a
-  frame whose `flip_ns` remains unknown can have one. Keep the
+  frame whose `flip_ns` remains unknown can have one. Under the native
+  renderer it adds the paintings Graphite submitted for the frame to the
+  frame itself, each counted once, and is absent if either is. Keep the
   renderer's offer separate from the display thread's later receipt of
   the offer. `fence_after_submit_ns` is signed relative to KMS acceptance,
   which can follow the fence. `fence_after_offer_ns` starts at the renderer
-  offer. The GPU may have started earlier. Subtracting the whole Graphite
+  offer. The GPU may have started earlier. Subtracting the whole GPU
   duration leaves a lower bound on time outside that span
   (`outside_gpu_min_ns`). Zero proves no upper bound. Separate queue
   delay from notification latency only with independent start and end
@@ -514,12 +516,16 @@ response. Using the last flip would have reported 107.145 ms.
   `context` and `serial`. `output`, `generation` and `submission` are the
   display's and stay null without its receipt. Order by `pass`. Check
   `nucleus_pass_reports` for incomplete, inconsistent or duplicate sets
-  excluded from the join. More than 64 passes or eight occupied timing
-  slots suppress the set. Copies and barriers may sit outside every pass.
+  excluded from the join. More than 64 passes in a submission or eight
+  occupied timing slots suppress the set. Copies and barriers may sit
+  outside every pass. The native renderer's passes have no `recording` and
+  follow those of the paintings that Graphite drew for the frame.
 - Read `nucleus_passes.attachment` for the Vulkan destination.
   `renderer.attachments` binds surface IDs to `composition`, `target`,
   `pointer_blend` and `retained` for the submission. The inspector joins
-  `nucleus_attachments` by process, context, serial and resource. A
+  `nucleus_attachments` by process, context, serial and resource. The
+  native renderer numbers its images apart from Graphite's surfaces, so a
+  painting's pass before a native frame takes no role. A
   surface can change roles. A missing or ambiguous match leaves the
   attachment null and preserves the pass. A binding alone proves no
   write. A cache hit can sample the retained image without rendering to it.

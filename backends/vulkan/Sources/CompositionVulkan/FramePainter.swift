@@ -40,8 +40,9 @@ package protocol FramePainter: AnyObject {
 
     /// Submit all that was recorded as `serial`, which is higher than any
     /// before it, and leave each image it fills as frames sample it. When
-    /// this throws, nothing that was recorded can be counted on.
-    func submit(as serial: UInt64) throws(CompositionError)
+    /// `isTimed`, the device notes how long it takes, for whoever asks the
+    /// painter. When this throws, nothing that was recorded can be counted on.
+    func submit(as serial: UInt64, isTimed: Bool) throws(CompositionError)
 
     /// Drop all that was recorded.
     func discard()

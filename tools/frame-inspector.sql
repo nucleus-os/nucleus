@@ -615,7 +615,8 @@ SELECT * FROM surfaces GROUP BY upid,context,serial,resource HAVING count(*)=1;
 
 -- These instants date the reports. The queries measure duration only.
 -- A recording identifies actual Vulkan passes even when Graphite splits
--- or merges the scene's draws. Never infer a pass role from its extent.
+-- or merges the scene's draws. The native renderer's passes have none.
+-- Never infer a pass role from its extent.
 CREATE PERFETTO TABLE nucleus_pass_reports AS
 SELECT s.upid,s.reported_ns,s.context,s.serial,
        extract_arg(s.arg_set_id,'debug.recording') AS recording,
@@ -630,15 +631,18 @@ FROM nucleus_reports s WHERE s.name='renderer.vulkan.pass';
 -- A dropped, repeated or inconsistent report invalidates the set. Join
 -- nucleus_gpu or nucleus_attempts by upid, context and serial. The display's
 -- names for the frame stay null where it sent no receipt, or several.
+-- A native frame can follow the paintings Graphite drew for it, under one
+-- serial. The two number their images apart, and the frame's roles are its own.
 CREATE PERFETTO TABLE nucleus_passes AS
 WITH complete AS (
-  SELECT upid,context,serial
+  SELECT upid,context,serial,count(recording)<count(*) AS native
   FROM nucleus_pass_reports
   GROUP BY upid,context,serial
   HAVING count(*)=min(passes) AND max(passes)=count(*)
      AND count(DISTINCT pass)=count(*) AND min(pass)=1 AND max(pass)=count(*)
-     AND min(recording)=max(recording)
-     AND count(*)=sum(CASE WHEN context>0 AND recording>0 AND serial>0 AND passes BETWEEN 1 AND 64
+     AND count(DISTINCT recording)<=1
+     AND count(*)=sum(CASE WHEN context>0 AND ifnull(recording,1)>0 AND serial>0
+                        AND passes BETWEEN 1 AND 128
                         AND width>0 AND height>0 AND pass_ns>=0 THEN 1 ELSE 0 END)
 ), shown AS (
   SELECT upid,context,serial,output,generation,submission
@@ -646,9 +650,11 @@ WITH complete AS (
   GROUP BY upid,context,serial HAVING count(*)=1
 )
 SELECT p.*,s.output,s.generation,s.submission,a.attachment FROM nucleus_pass_reports p
-JOIN complete USING(upid,context,serial)
+JOIN complete c USING(upid,context,serial)
 LEFT JOIN shown s USING(upid,context,serial)
-LEFT JOIN nucleus_attachments a USING(upid,context,serial,resource);
+LEFT JOIN nucleus_attachments a
+  ON a.upid=p.upid AND a.context=p.context AND a.serial=p.serial AND a.resource=p.resource
+  AND c.native=(p.recording IS NULL);
 
 -- A client upload may retire after a later frame begins. The tracing
 -- callback reports the sequence of the first image in the submission.

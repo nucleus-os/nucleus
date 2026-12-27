@@ -51,6 +51,8 @@ import WindowClientRender
         /// for a buffer that was drawn whole: nobody has to hand over what is
         /// not kept.
         private(set) var handovers = 0
+        /// Whether the device is to note how long it draws a frame.
+        var measuresGPU = false
 
         init(_ gpu: VulkanRenderGPU, on drm: DrmDeviceLifetime) throws {
             let gbm = try requireValue(GbmDevice(drm), "no GBM device")
@@ -75,7 +77,9 @@ import WindowClientRender
             contentRange == .standard
         }
         func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
-            current.image.frameTarget(signaling: current.done, holdingFrame: current.holdsFrame)
+            current.image.frameTarget(
+                signaling: current.done, holdingFrame: current.holdsFrame,
+                measureGPU: measuresGPU)
         }
         func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target? {
             history.target(for: current)
@@ -415,6 +419,85 @@ import WindowClientRender
         #expect(repaired > 6, "only \(repaired) frames kept what a buffer held")
         #expect(windows[1].log.released == ["buffer 0", "buffer 4", "buffer 8"])
         for window in windows { try window.expectNoValidationErrors() }
+    }
+
+    /// The device notes how long it draws the frames of one window, and not of
+    /// the other. Both show the same for the same work.
+    @Test func gpuDRM_measuringAWindowsFramesChangesNothingOfThem() throws {
+        let windows = try [Window(isNative: true), Window(isNative: true)]
+        defer { for window in windows { window.close() } }
+        for window in windows {
+            try window.lend(Self.color(0.2, 0.6, 0.4), named: "lent")
+            try window.settle()
+        }
+        windows[0].buffers.measuresGPU = true
+        var measured: [[UInt64?]] = [[], []]
+        for (index, window) in windows.enumerated() {
+            window.core.onFrameRecord = {
+                if case .completed(_, .finished(let nanoseconds)) = $0 {
+                    measured[index].append(nanoseconds)
+                }
+            }
+        }
+        for step in 1...6 {
+            let work = try windows.map { window in
+                let composer = try requireValue(
+                    window.core.composer as? VulkanFrameComposer, "no native renderer")
+                let before = composer.work
+                // Every other frame has nothing to be painted first.
+                if step.isMultiple(of: 2) {
+                    try window.repaint(step)
+                } else {
+                    var move = LayerPropertyUpdate(nodeId: 4)
+                    move.position = Point2D(x: 28 + Float(step), y: 30)
+                    try window.edit(move)
+                }
+                #expect(try window.show() == .submitted)
+                return composer.work.since(before)
+            }
+            #expect(work[0] == work[1], "step \(step)")
+            #expect(try windows[0].pixels() == windows[1].pixels(), "step \(step)")
+        }
+        #expect(measured[0].count == 6 && measured[0].allSatisfy { $0 != nil })
+        #expect(measured[1] == Array(repeating: nil, count: 6))
+        for window in windows { try window.expectNoValidationErrors() }
+    }
+
+    /// Graphite submits a frame's paintings by themselves, and the device's
+    /// time for the frame counts both. A frame with neither painting nor
+    /// shadow to draw is timed alone, and no part passes for the whole.
+    @Test func gpuDRM_theTimeOfAFrameCoversItsPaintings() throws {
+        let window = try Window(isNative: true)
+        defer { window.close() }
+        try window.lend(Self.color(0.2, 0.6, 0.4), named: "lent")
+        try window.settle()
+        window.buffers.measuresGPU = true
+        let composer = try requireValue(
+            window.core.composer as? VulkanFrameComposer, "no native renderer")
+        // Far longer than any frame, to tell the parts of a sum apart.
+        let paintings = UInt64.max / 2
+        func time(paintings: UInt64?) -> UInt64? {
+            composer.takeTime(
+                of: window.core.lastSubmittedSerial, with: .init(gpuNanoseconds: paintings)
+            ).gpuNanoseconds
+        }
+
+        try window.repaint(1)
+        #expect(try window.show() == .submitted)
+        #expect(try requireValue(time(paintings: paintings), "no time") > paintings)
+        // It is taken once. After that Graphite's does not pass for it.
+        #expect(time(paintings: 7) == nil)
+
+        try window.repaint(2)
+        #expect(try window.show() == .submitted)
+        #expect(time(paintings: nil) == nil)
+
+        var move = LayerPropertyUpdate(nodeId: 4)
+        move.position = Point2D(x: 34, y: 30)
+        try window.edit(move)
+        #expect(try window.show() == .submitted)
+        #expect(try requireValue(time(paintings: paintings), "no time") < paintings)
+        try window.expectNoValidationErrors()
     }
 
     /// Pixels a client left in memory have no image the native renderer can

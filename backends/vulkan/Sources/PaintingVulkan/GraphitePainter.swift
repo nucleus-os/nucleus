@@ -132,11 +132,14 @@ import VulkanC
 
     package var hasRecorded: Bool { driver.fillsSampledImages }
 
-    package func submit(as serial: UInt64) throws(CompositionError) {
+    package func submit(
+        as serial: UInt64, isTimed: Bool = false
+    ) throws(CompositionError) {
         precondition(serial > submitted, "submissions follow their serials")
         defer { forget() }
         // Graphite makes buffers here, and says no more than that it could not.
-        guard let result = driver.submitContent(as: serial) else { throw .outOfMemory }
+        guard let result = driver.submitContent(as: serial, isTimed: isTimed)
+        else { throw .outOfMemory }
         submitted = serial
         // The device can have some of a submission that failed.
         kept.append((serial, drawn + read))

@@ -99,6 +99,8 @@ package final class FrameRenderer {
         package let clients: FrameClients
         /// The copies that were left out, for want of their pointer.
         package let failedCopies: Set<UInt64>
+        /// The images its passes drew into, by `CompositionImage.id`.
+        package let attachments: FrameAttachments
     }
 
     package let composer: Composer
@@ -158,11 +160,12 @@ package final class FrameRenderer {
 
     /// Draw `frame` into `target`, and `copies` of it, and submit them as
     /// `serial`. `history` knows what the display's image holds; without it,
-    /// all of that is drawn.
+    /// all of that is drawn. When `isTimed`, the device notes how long it takes,
+    /// what the painter draws for it by itself.
     package func render(
         _ frame: PreparedFrame, as serial: UInt64, into target: Target,
         history: FinalPassHistory.Target? = nil, copies: [CopyTarget] = [],
-        inputs: some FrameInputs
+        isTimed: Bool = false, inputs: some FrameInputs
     ) throws(Failure) -> Rendered {
         precondition(copies.isEmpty || !frame.isDirect, "a frame with copies keeps a composition")
         try begin()
@@ -220,13 +223,18 @@ package final class FrameRenderer {
         work.signals = target.signals
         work.paints = frame.content.paints
         work.scale = frame.target.fractionalScale
+        work.isTimed = isTimed
 
         stores.drew(drawing)
         try submit(
             graph, of: frame.plan, over: (0, 0, 0, 1), work, as: serial, drawing: drawing, inputs)
         return Rendered(
             graph: graph, scene: drawing.scene, written: drawing.written, clients: clients,
-            failedCopies: failed)
+            failedCopies: failed,
+            attachments: FrameAttachments(
+                composition: drawing.composition?.id ?? 0, target: target.image.id,
+                pointerBlend: work.images[.pointerBlend]?.id ?? 0,
+                retained: drawing.retained?.id ?? 0))
     }
 
     /// Draw `draft` over transparency and `copies` of that, and submit them as
@@ -423,6 +431,7 @@ package final class FrameRenderer {
         /// The paintings its graph was made with, and the pixels to a point.
         var paints: [PaintContentHandle: PaintContentStore.Content] = [:]
         var scale = 1.0
+        var isTimed = false
     }
 
     /// The images `copies` take, but for those whose pointer has no picture.
@@ -473,16 +482,17 @@ package final class FrameRenderer {
         var paintedAs: UInt64?
         do throws(CompositionError) {
             if painter.hasRecorded {
-                try painter.submit(as: serial)
+                try painter.submit(as: serial, isTimed: work.isTimed)
                 paintedAs = serial
                 // The frame follows on the same queue, and waits for nothing
                 // more before it samples them.
                 for image in painted { image.use = .sampled }
                 painted.removeAll(keepingCapacity: true)
             }
+            let timing: Composer.Timing = paintedAs == nil ? .whole : .afterPaintings
             try composer.submit(
                 draws, as: serial, conversion: work.conversion, waits: waits,
-                signals: work.signals
+                signals: work.signals, timing: work.isTimed ? timing : nil
             ) { source in
                 switch source {
                 case .content(let content, let tile):

@@ -19,8 +19,10 @@ package struct RenderFrameTimings: Sendable, Equatable {
 /// the GPU spent on it once the pass before it was done.
 package struct RenderPassTime: Sendable, Equatable {
     package let context: UInt64
-    package let recording: UInt64
+    /// Graphite's recording of it; nil for one that a composer recorded.
+    package let recording: UInt64?
     package let serial: UInt64
+    /// Counts the passes of the submission from 1.
     package let pass: UInt32
     package let resource: UInt64
     package var width: UInt32
@@ -28,7 +30,7 @@ package struct RenderPassTime: Sendable, Equatable {
     package var elapsedNs: UInt64
 
     package init(
-        context: UInt64, recording: UInt64, serial: UInt64, pass: UInt32, resource: UInt64,
+        context: UInt64, recording: UInt64?, serial: UInt64, pass: UInt32, resource: UInt64,
         width: UInt32, height: UInt32, elapsedNs: UInt64
     ) {
         self.context = context
@@ -39,6 +41,19 @@ package struct RenderPassTime: Sendable, Equatable {
         self.width = width
         self.height = height
         self.elapsedNs = elapsedNs
+    }
+}
+
+/// How long the GPU drew one submission, as far as that was measured.
+package struct SubmissionTime: Sendable, Equatable {
+    /// Nil where nothing measured all of it.
+    package var gpuNanoseconds: UInt64?
+    /// In the order they were drawn; empty where they were not timed.
+    package var passes: [RenderPassTime]
+
+    package init(gpuNanoseconds: UInt64? = nil, passes: [RenderPassTime] = []) {
+        self.gpuNanoseconds = gpuNanoseconds
+        self.passes = passes
     }
 }
 

@@ -33,6 +33,11 @@ package protocol FrameComposer<Target>: AnyObject {
     /// own is through `graphite`.
     func finished(through graphite: UInt64) -> UInt64
 
+    /// How long the GPU drew the frame `serial`, which it has finished, where
+    /// Graphite's part of that took `graphite`. Forget it. A frame of which
+    /// some part was not timed has no time.
+    func takeTime(of serial: UInt64, with graphite: SubmissionTime) -> SubmissionTime
+
     /// Let go of what is kept for `output`, which is gone.
     func forget(output: UInt64)
 

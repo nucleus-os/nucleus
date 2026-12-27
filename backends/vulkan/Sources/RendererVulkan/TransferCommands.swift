@@ -18,24 +18,4 @@ import VulkanC
         unsafe self.vkWaitForFences = vkWaitForFences
     }
 }
-
-/// A successful lookup binds these functions to one owner. Callers still
-/// serialize queue and pool access and retain the parent through each use.
-@safe internal final class TimestampCommands {
-    let vkDestroyQueryPool: PFN_vkDestroyQueryPool
-    let vkCmdResetQueryPool: PFN_vkCmdResetQueryPool
-    let vkCmdWriteTimestamp: PFN_vkCmdWriteTimestamp
-    let vkGetQueryPoolResults: PFN_vkGetQueryPoolResults
-
-    init?(_ table: VK.DeviceDispatch) {
-        guard let vkDestroyQueryPool = unsafe table.vkDestroyQueryPool else { return nil }
-        unsafe self.vkDestroyQueryPool = vkDestroyQueryPool
-        guard let vkCmdResetQueryPool = unsafe table.vkCmdResetQueryPool else { return nil }
-        unsafe self.vkCmdResetQueryPool = vkCmdResetQueryPool
-        guard let vkCmdWriteTimestamp = unsafe table.vkCmdWriteTimestamp else { return nil }
-        unsafe self.vkCmdWriteTimestamp = vkCmdWriteTimestamp
-        guard let vkGetQueryPoolResults = unsafe table.vkGetQueryPoolResults else { return nil }
-        unsafe self.vkGetQueryPoolResults = vkGetQueryPoolResults
-    }
-}
 #endif

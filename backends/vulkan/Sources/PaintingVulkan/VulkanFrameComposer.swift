@@ -32,6 +32,7 @@ import VulkanC
             let renderer = try? FrameRenderer(
                 gpu.device, painter: painter, storage: driver.storage)
         else { return nil }
+        renderer.composer.timesPasses = driver.timesPasses
         self.renderer = renderer
     }
 
@@ -75,7 +76,7 @@ import VulkanC
         do throws(FrameRenderer.Failure) {
             drawn = try renderer.render(
                 frame, as: serial, into: try display(target), history: history,
-                inputs: Inputs(self, source, output: output))
+                isTimed: target.measureGPU, inputs: Inputs(self, source, output: output))
         } catch {
             throw failure(error, of: serial, isShort: driver.storage.shortages != shortages)
         }
@@ -88,7 +89,8 @@ import VulkanC
         timings.totalNs = UInt64(max(0, (clock.now - started) / .nanoseconds(1)))
         return DrawnFrame(
             scene: drawn.scene, graph: drawn.graph, clients: drawn.clients,
-            written: drawn.written, failedCopies: drawn.failedCopies, timings: timings)
+            written: drawn.written, failedCopies: drawn.failedCopies, timings: timings,
+            attachments: driver.timesPasses ? drawn.attachments : nil)
     }
 
     private func failure(
@@ -236,6 +238,33 @@ import VulkanC
         shared.removeAll { $0 <= completed }
         // Of a serial the two share, Graphite only knows the paintings.
         return max(completed, shared.contains(graphite) ? graphite - 1 : graphite)
+    }
+
+    package func takeTime(of serial: UInt64, with graphite: SubmissionTime) -> SubmissionTime {
+        // Whoever waited for the whole device has not asked what completed.
+        if renderer.composer.completed < serial { try? renderer.retire() }
+        // A frame has the times of both its parts or none: one of them must not
+        // pass for the whole.
+        var time = SubmissionTime()
+        guard let drawn = renderer.composer.takeTime(of: serial) else { return time }
+        let isPainted = drawn.timing == .afterPaintings
+        if let frame = drawn.nanoseconds,
+            let paintings = isPainted ? graphite.gpuNanoseconds : 0
+        {
+            time.gpuNanoseconds = paintings + frame
+        }
+        guard !drawn.passes.isEmpty, !isPainted || !graphite.passes.isEmpty else { return time }
+        if isPainted { time.passes = graphite.passes }
+        let context = driver.contextID
+        for pass in drawn.passes {
+            time.passes.append(
+                RenderPassTime(
+                    context: context, recording: nil, serial: serial,
+                    pass: UInt32(time.passes.count + 1), resource: pass.image,
+                    width: UInt32(pass.width), height: UInt32(pass.height),
+                    elapsedNs: pass.nanoseconds))
+        }
+        return time
     }
 
     package func forget(output: UInt64) { renderer.forget(output) }

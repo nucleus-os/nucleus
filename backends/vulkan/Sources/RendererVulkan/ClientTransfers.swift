@@ -283,73 +283,6 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     }
 }
 
-/// Two queries per traced command slot, reset on the queue before use.
-/// The transfer fence protects both the commands and the query results.
-@safe private final class TransferTimestamps {
-    private let device: VulkanDeviceLifetime
-    private let api: TimestampCommands
-    private let pool: VkQueryPool
-    private let period: Double
-    private let mask: UInt64
-
-    init?(device: VulkanDeviceLifetime) {
-        let api = device.instance.dispatch
-        let dispatch = device.dispatch
-        guard let properties = unsafe api.vkGetPhysicalDeviceProperties,
-            let families = unsafe api.vkGetPhysicalDeviceQueueFamilyProperties,
-            let create = unsafe dispatch.vkCreateQueryPool,
-            let api = TimestampCommands(dispatch)
-        else { return nil }
-        self.api = api
-        var count: UInt32 = 0
-        unsafe families(device.physicalDevice, &count, nil)
-        var queues = Array(repeating: VkQueueFamilyProperties(), count: Int(count))
-        unsafe families(device.physicalDevice, &count, &queues)
-        guard device.graphicsQueueFamily < count else { return nil }
-        let bits = queues[Int(device.graphicsQueueFamily)].timestampValidBits
-        guard (1...64).contains(bits) else { return nil }
-        mask = UInt64.max >> (64 - bits)
-        var props = VkPhysicalDeviceProperties()
-        unsafe properties(device.physicalDevice, &props)
-        period = Double(props.limits.timestampPeriod)
-        var info = unsafe VkQueryPoolCreateInfo()
-        unsafe info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO
-        unsafe info.queryType = VK_QUERY_TYPE_TIMESTAMP
-        unsafe info.queryCount = 2
-        var pool: VkQueryPool?
-        guard unsafe create(device.handle, &info, nil, &pool) == VK_SUCCESS,
-            let pool = unsafe pool
-        else { return nil }
-        self.device = device
-        unsafe self.pool = pool
-    }
-
-    @unsafe func start(_ commands: VkCommandBuffer) {
-        unsafe api.vkCmdResetQueryPool(commands, pool, 0, 2)
-        unsafe api.vkCmdWriteTimestamp(
-            commands, VK_PIPELINE_STAGE_TRANSFER_BIT, pool, 0)
-    }
-
-    @unsafe func stop(_ commands: VkCommandBuffer) {
-        unsafe api.vkCmdWriteTimestamp(
-            commands, VK_PIPELINE_STAGE_TRANSFER_BIT, pool, 1)
-    }
-
-    func elapsedNs() -> UInt64? {
-        // No WAIT flag. A missing result must never delay reuse of this slot.
-        var times: [UInt64] = [0, 0]
-        guard
-            unsafe api.vkGetQueryPoolResults(
-                device.handle, pool, 0, 2,
-                16, &times, 8, VkQueryResultFlags(VK_QUERY_RESULT_64_BIT.rawValue)) == VK_SUCCESS
-        else { return nil }
-        let ns = Double((times[1] &- times[0]) & mask) * period
-        return UInt64(exactly: ns.rounded())
-    }
-
-    deinit { unsafe api.vkDestroyQueryPool(device.handle, pool, nil) }
-}
-
 /// The transfers of client images into their textures: one submission a
 /// frame on the graphics queue, ahead of the frame that samples them. A
 /// staging lease returns when its transfer's fence signals. A texture is
@@ -386,7 +319,8 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         let storage: VulkanCommandSlot
         let completion: VkOwned<VK.Fence>
         var fence: VkFence { unsafe completion.handle.raw }
-        var timestamps: TransferTimestamps?
+        /// Times one span, the transfers, while they are traced.
+        var timestamps: VulkanTimestamps?
 
         init?(device: VulkanDeviceLifetime) {
             guard let storage = VulkanCommandSlot(device: device),
@@ -563,13 +497,14 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
             return false
         }
         if measure != nil, slot.timestamps == nil {
-            slot.timestamps = TransferTimestamps(device: device)
+            slot.timestamps = VulkanTimestamps(device, spans: 1)
         }
         let timestamps = measure == nil ? nil : slot.timestamps
         let recorded = slot.storage.record(with: encoding) { recording in
-            unsafe timestamps?.start(recording.commandBuffer.raw)
+            timestamps?.reset(1, in: recording.commandBuffer)
+            timestamps?.begin(0, after: .transferBit, in: recording.commandBuffer)
             record(transfers, into: recording)
-            unsafe timestamps?.stop(recording.commandBuffer.raw)
+            timestamps?.end(0, after: .transferBit, in: recording.commandBuffer)
         }
         guard succeeded(recorded) else {
             idle.append(slot)
@@ -680,7 +615,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     }
 
     private func finish(_ submission: Submission) {
-        submission.measure?(submission.slot.timestamps?.elapsedNs())
+        submission.measure?(submission.slot.timestamps?.elapsed(1)?.first)
         for transfer in submission.transfers { transfer.texture.writers -= 1 }
         idle.append(submission.slot)
     }

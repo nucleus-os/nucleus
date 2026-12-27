@@ -45,10 +45,9 @@ package struct FrameRecorder {
     }
 
     /// The device finished every submission through `serial`. `measured` says
-    /// how long it drew one and each of its passes, where it measures that.
+    /// how long it drew one, and is asked once for each.
     package mutating func finish(
-        through serial: UInt64,
-        measured: (UInt64) -> (gpuNanoseconds: UInt64?, passes: [RenderPassTime])
+        through serial: UInt64, measured: (UInt64) -> SubmissionTime
     ) {
         let finished = Array(unfinished.prefix { $0.serial <= serial })
         guard !finished.isEmpty else { return }

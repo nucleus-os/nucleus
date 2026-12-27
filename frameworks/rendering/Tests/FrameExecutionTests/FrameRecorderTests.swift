@@ -38,7 +38,7 @@ import Testing
         let log = Log()
         recorder.listener = { log.records.append($0) }
         recorder.end(attempt, .accepted)
-        recorder.finish(through: 9) { _ in (5, []) }
+        recorder.finish(through: 9) { _ in SubmissionTime(gpuNanoseconds: 5) }
         recorder.abandon()
         #expect(log.records.isEmpty)
     }
@@ -69,7 +69,7 @@ import Testing
         func finish(through serial: UInt64) {
             recorder.finish(through: serial) {
                 measured.append($0)
-                return ($0 == 4 ? nil : $0 * 100, [])
+                return SubmissionTime(gpuNanoseconds: $0 == 4 ? nil : $0 * 100)
             }
         }
         // Another use of the queue took the serials between.
@@ -98,7 +98,7 @@ import Testing
         let lost = try attempt(&recorder, output: 3, revision: 1)
         recorder.submit(drawn, as: submission(1))
         recorder.submit(lost, as: submission(2))
-        recorder.finish(through: 1) { _ in (nil, []) }
+        recorder.finish(through: 1) { _ in SubmissionTime() }
         recorder.abandon()
         log.records.removeAll()
         recorder.end(scannedOut, .accepted)
@@ -119,10 +119,10 @@ import Testing
             let attempt = try attempt(&recorder, revision: serial)
             recorder.submit(attempt, as: submission(serial))
         }
-        recorder.finish(through: 1) { _ in (nil, []) }
+        recorder.finish(through: 1) { _ in SubmissionTime() }
         log.records.removeAll()
         recorder.abandon()
-        recorder.finish(through: .max) { _ in (1, []) }
+        recorder.finish(through: .max) { _ in SubmissionTime(gpuNanoseconds: 1) }
         #expect(log.records == [.completed(submission(2), .unobserved)])
     }
 }

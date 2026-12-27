@@ -78,7 +78,8 @@ import Glibc
 @safe package final class FrameDriver {
     let resourceHost: SwiftResourceHost
     let context: nucleus.skia.GraphiteContext
-    private let timesPasses: Bool
+    /// Whether each pass of a timed submission is timed too.
+    package let timesPasses: Bool
     /// Records draws, uploads and surfaces. Only the driver snaps it.
     package let recorder: nucleus.skia.Recorder
     /// What is kept from frame to frame, and the bound on it. What Graphite
@@ -169,6 +170,9 @@ import Glibc
     /// The bound on all that is kept in the context.
     package var storage: ImageStorage { stores.storage }
 
+    /// The context, unlike any other in its process.
+    package var contextID: UInt64 { unsafe context.contextID() }
+
     /// What the paintings of `content` draw, but for their pictures.
     package func paintSources(of content: FrameContent) -> PaintSources {
         PaintSources(
@@ -188,12 +192,14 @@ import Glibc
     /// Submit, as `serial`, everything recorded since the last recording for a
     /// composer to sample. Nil when Graphite could not make a recording of it.
     /// Settling `storage` is left to the composer.
-    package func submitContent(as serial: UInt64) -> nucleus.skia.SubmissionResult? {
+    package func submitContent(
+        as serial: UInt64, isTimed: Bool
+    ) -> nucleus.skia.SubmissionResult? {
         guard let recording = unsafe snapRecording() else {
             settleContent(isSubmitted: false)
             return nil
         }
-        let result = unsafe context.submitAsync(recording, serial)
+        let result = unsafe context.submitAsync(recording, serial, isTimed)
         settleContent(isSubmitted: result.isOk())
         return result
     }
@@ -341,24 +347,26 @@ import Glibc
         unsafe context.pollCompletedSubmissionSerial()
     }
 
-    /// The passes the GPU drew for a completed submission, in order; empty
-    /// unless pass timing was enabled. Read them before its elapsed time.
-    func completedSubmissionPassTimes(_ submissionSerial: UInt64) -> [RenderPassTime] {
-        guard timesPasses else { return [] }
-        // The bridge times no submission of more passes than this.
-        var times = [nucleus.skia.RenderPassTime](repeating: .init(), count: 64)
-        var destination = times.mutableSpan
-        let count = unsafe context.completedSubmissionPassTimes(submissionSerial, &destination)
-        return times.prefix(Int(count)).map {
-            RenderPassTime(
-                context: $0.context, recording: $0.recording, serial: $0.serial, pass: $0.pass,
-                resource: $0.resource, width: $0.width, height: $0.height, elapsedNs: $0.elapsedNs)
+    /// How long the GPU drew what Graphite submitted as `serial`, which it has
+    /// finished, and forget it. Its passes come with it where they are timed.
+    func takeTime(of serial: UInt64) -> SubmissionTime {
+        var time = SubmissionTime()
+        if timesPasses {
+            // The bridge times no submission of more passes than this.
+            var passes = [nucleus.skia.RenderPassTime](repeating: .init(), count: 64)
+            var destination = passes.mutableSpan
+            let count = unsafe context.completedSubmissionPassTimes(serial, &destination)
+            time.passes = passes.prefix(Int(count)).map {
+                RenderPassTime(
+                    context: $0.context, recording: $0.recording, serial: $0.serial,
+                    pass: $0.pass, resource: $0.resource, width: $0.width, height: $0.height,
+                    elapsedNs: $0.elapsedNs)
+            }
         }
-    }
-
-    func takeCompletedSubmissionGpuElapsedNs(_ submissionSerial: UInt64) -> UInt64? {
-        let elapsed = unsafe context.takeCompletedSubmissionGpuElapsedNs(submissionSerial)
-        return elapsed == 0 ? nil : elapsed
+        // This forgets the submission, so it comes last.
+        let elapsed = unsafe context.takeCompletedSubmissionGpuElapsedNs(serial)
+        time.gpuNanoseconds = elapsed == 0 ? nil : elapsed
+        return time
     }
 
     /// Let go of what is kept for `output`, which is gone.

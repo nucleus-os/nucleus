@@ -11,6 +11,10 @@ internal import VulkanC
     /// submission.
     var value: UInt64 = 0
     var retained: [AnyObject] = []
+    /// Whether `timer` has a submission's time that nobody has read.
+    var isTimed = false
+    /// Made for the first submission to be timed.
+    private(set) lazy var timer = SubmissionTimer(device)
     private let device: VulkanDeviceLifetime
     private(set) var memory: Memory?
 

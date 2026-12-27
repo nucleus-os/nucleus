@@ -262,7 +262,13 @@ by name:
 - copies of a window, which the application launch check takes;
 - materials, which are [Phase 5](#phase-5--implement-material-filtering).
 
-The pipeline cache is not kept between runs yet. The comparison remains.
+The pipeline cache is not kept between runs yet.
+
+The composer [times](../../backends/vulkan/Sources/CompositionVulkan/SubmissionTimer.swift)
+its submissions and passes between the same pipeline stages as Graphite, and
+reports them through the same [records](render-benchmarking.md#frame-attribution).
+A frame's time adds that of the paintings submitted before it, without the
+overlap. The comparison remains.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

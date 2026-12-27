@@ -1,4 +1,5 @@
 #if os(Linux) || os(Android) || os(Windows)
+internal import Synchronization
 package import Vulkan
 package import VulkanC
 
@@ -83,6 +84,10 @@ package struct ImageUse: Equatable, Sendable {
         .colorAttachmentBit, .inputAttachmentBit, .sampledBit, .transferSrcBit, .transferDstBit,
     ]
 
+    private static let made = Atomic<UInt64>(0)
+
+    /// Unlike any other image's in the process, and never 0.
+    package let id = CompositionImage.made.wrappingAdd(1, ordering: .relaxed).newValue
     package let image: VkBorrowed<VK.Image>
     let view: VkOwned<VK.ImageView>
     /// Nil for one that no frame samples.

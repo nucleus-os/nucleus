@@ -610,6 +610,9 @@ Require zero validation errors, and that:
 - After a refused submission, a failed context or a lost device, a later
   frame equals that of a window that lost nothing. A composer that was
   replaced is freed.
+- Timing a window's frames changes neither their pixels nor the work the
+  composer counts. A frame's time covers the paintings Graphite submitted
+  for it, and is missing when either part is.
 
 The [application tests](../../integration-tests/window-client-conformance/Tests/LinuxHostIntegrationTests/LinuxHostPresentationTests.swift)
 run fixture processes with either renderer against a test compositor. Require
@@ -624,8 +627,8 @@ settled pixels agree within 2 of 255.
 collider test gpu-drm.linux-x86_64 --filter 'NativeWindowTests|LinuxHostPresentationTests'
 ```
 
-These runs judge correctness only. Nothing here measures speed, and the
-composer reports no GPU time yet.
+These runs judge correctness only. They check that times are reported and
+belong to the right frame and image, never how long anything took.
 
 ##### Native Android applications
 

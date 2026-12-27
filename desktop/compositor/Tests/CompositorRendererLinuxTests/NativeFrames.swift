@@ -239,14 +239,14 @@ final class HeldProducer {
     func render(
         _ frame: PreparedFrame, into image: CompositionImage, history: FinalPassHistory? = nil,
         copies: [FrameRenderer.CopyTarget] = [], waits: [Composer.SemaphorePoint] = [],
-        signals: [Composer.SemaphorePoint] = [], named name: String? = nil,
+        signals: [Composer.SemaphorePoint] = [], isTimed: Bool = false, named name: String? = nil,
         reading: (CompositionImage) -> CompositionImage = { $0 }
     ) throws -> FrameRenderer.Rendered {
         if let name, VulkanFrameCapture.enabled {
             return try VulkanFrameCapture.record(name, device: gpu) {
                 let rendered = try render(
                     frame, into: image, history: history, copies: copies, waits: waits,
-                    signals: signals)
+                    signals: signals, isTimed: isTimed)
                 let work = counted
                 try composer.wait(for: serial)
                 try VulkanFrameCapture.save(
@@ -259,7 +259,7 @@ final class HeldProducer {
         let before = composer.work
         let rendered = try renderer.render(
             frame, as: nextSerial(), into: .init(image, waits: waits, signals: signals),
-            history: history?.target(for: image), copies: copies, inputs: inputs)
+            history: history?.target(for: image), copies: copies, isTimed: isTimed, inputs: inputs)
         counted = composer.work.since(before)
         #expect(counted["submissions"] == 1)
         #expect(rendered.graph.violation == nil)

@@ -1,3 +1,4 @@
+internal import FrameExecution
 internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
@@ -98,10 +99,9 @@ extension RenderCore {
     /// Record what the device measured of the frames it finished. A
     /// measurement is read once, and this is its only reader.
     private func recordFinished(through serial: UInt64) {
-        admission.frames.finish(through: serial) { [frameDriver] serial in
-            // The elapsed time is read last, which forgets the submission.
-            let passes = frameDriver?.completedSubmissionPassTimes(serial) ?? []
-            return (frameDriver?.takeCompletedSubmissionGpuElapsedNs(serial), passes)
+        admission.frames.finish(through: serial) { [frameDriver, composer] serial in
+            let graphite = frameDriver?.takeTime(of: serial) ?? SubmissionTime()
+            return composer?.takeTime(of: serial, with: graphite) ?? graphite
         }
     }
 

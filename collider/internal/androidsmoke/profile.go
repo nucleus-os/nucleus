@@ -103,7 +103,7 @@ func checkFrames(data string) error {
 
 // Restrict all populations to the intersection of app and display coverage.
 // SurfaceFlinger's GPU slices measure queue to acquire fence, including
-// queue wait. Only Graphite's counter measures Vulkan timestamp intervals.
+// queue wait. Only the renderer's counter measures Vulkan timestamp intervals.
 const frameQuery = `WITH ticks AS (
  SELECT s.ts,s.dur,th.utid FROM slice s JOIN thread_track t ON s.track_id=t.id
  JOIN thread th USING(utid) JOIN process p USING(upid)

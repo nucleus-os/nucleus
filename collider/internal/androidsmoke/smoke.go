@@ -93,8 +93,7 @@ func (g guest) capeLifecycle(ctx context.Context, session frameSession, launch [
 	if _, err := g.checkFrame(ctx, session, 0, "", initialScene); err != nil {
 		return err
 	}
-	// A trace is judged by its GPU times, which only Graphite reports so far.
-	if g.profiling() && session.consumer == "CapeSolis" {
+	if g.profiling() {
 		*pacing = errors.Join(*pacing, g.profile(ctx, session, pass))
 	}
 	if err := g.interact(ctx, session, 0, seen); err != nil {

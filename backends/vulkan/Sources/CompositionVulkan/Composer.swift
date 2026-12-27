@@ -80,6 +80,12 @@ package import VulkanC
     private var uploads: [Upload] = []
     private var counted = Work()
     private var labels: CommandLabels?
+    /// Whether each pass of a timed submission is timed too.
+    package var timesPasses = false
+    /// The times nobody has taken, oldest first. Only so many are kept: whoever
+    /// has submissions timed need not take them.
+    private var times: [Time] = []
+    private static let timeLimit = 256
 
     // A frame's scratch, kept for its storage.
     private var targets: [CompositionImage] = []
@@ -258,7 +264,19 @@ package import VulkanC
             unsafe commands.vkGetSemaphoreCounterValue(
                 device.handle, timeline.handle.raw, &value), .vkGetSemaphoreCounterValue)
         completed = value
-        for slot in slots where slot.value <= value { slot.retained.removeAll() }
+        for slot in slots where slot.value <= value {
+            slot.retained.removeAll()
+            guard slot.isTimed else { continue }
+            slot.isTimed = false
+            if times.count == Self.timeLimit { times.removeFirst() }
+            times.append(slot.timer.time(of: slot.value))
+        }
+    }
+
+    /// How long the device drew the submission of `serial`, and forget it. Nil
+    /// for one that is not known to have completed, or was not timed.
+    package func takeTime(of serial: UInt64) -> Time? {
+        times.firstIndex { $0.serial == serial }.map { times.remove(at: $0) }
     }
 
     /// Wait until the submission of `serial` completes.
@@ -284,13 +302,14 @@ package import VulkanC
     /// before it. `completed` reaches it when the GPU is done.
     ///
     /// `image` gives the image a batch samples, or a run draws into as
-    /// `.image`. `conversion` is what a converting pass reads.
+    /// `.image`. `conversion` is what a converting pass reads. With `timing`, the
+    /// device notes how long it takes.
     ///
     /// When this throws, the device was given nothing: every image is as it
     /// was, and no semaphore was waited for or signaled.
     package func submit(
         _ draws: FrameDraws, as serial: UInt64, conversion: OutputConversion? = nil,
-        waits: [SemaphorePoint] = [], signals: [SemaphorePoint] = [],
+        waits: [SemaphorePoint] = [], signals: [SemaphorePoint] = [], timing: Timing? = nil,
         image: (FrameDraws.Source) -> CompositionImage?
     ) throws(CompositionError) {
         precondition(serial > submitted, "submissions follow their serials")
@@ -302,10 +321,15 @@ package import VulkanC
         try resolve(draws, conversion, image)
         let slot = try idleSlot()
         let placement = try place(draws, in: slot)
+        let timer = timing == nil ? nil : slot.timer
         let before = counted
         do throws(CompositionError) {
             let recorded = slot.commands.record(with: commands.encoding) { recording in
-                record(recording, draws, as: serial, conversion, slot, placement)
+                if let timing {
+                    timer?.begin(timing, timedPasses(of: draws), in: recording.commandBuffer)
+                }
+                record(recording, draws, as: serial, conversion, slot, placement, timer)
+                timer?.end(in: recording.commandBuffer)
             }
             try device.check(recorded, .vkEndCommandBuffer)
             try submit(slot, as: serial, waits, signals)
@@ -316,6 +340,7 @@ package import VulkanC
         }
         submitted = serial
         slot.value = serial
+        slot.isTimed = timer != nil
         slot.retained += targets
         slot.retained += batches.lazy.compactMap(\.image)
         slot.retained += uploads.lazy.map(\.image)
@@ -427,6 +452,14 @@ package import VulkanC
 
     // MARK: - Recording
 
+    /// The passes to be timed of a submission that is: one for each run.
+    private func timedPasses(of draws: FrameDraws) -> [Time.Pass] {
+        guard timesPasses else { return [] }
+        return zip(draws.runs, targets).map { run, target in
+            Time.Pass(image: target.id, width: run.area.width, height: run.area.height)
+        }
+    }
+
     /// What a command buffer has bound, so that nothing is bound twice.
     private struct Bound {
         var pipeline: VK.Pipeline?
@@ -439,7 +472,8 @@ package import VulkanC
 
     private func record(
         _ recording: borrowing VulkanRecording, _ draws: FrameDraws, as serial: UInt64,
-        _ conversion: OutputConversion?, _ slot: FrameSlot, _ placement: Placement
+        _ conversion: OutputConversion?, _ slot: FrameSlot, _ placement: Placement,
+        _ timer: SubmissionTimer?
     ) {
         upload(recording, slot, placement)
         var bound = Bound()
@@ -473,6 +507,7 @@ package import VulkanC
                 Nucleus serial=\(serial) pass=\(index + 1) \(run.area.width)x\(run.area.height) \
                 attachment=\(run.image.label)
                 """)
+            timer?.beginPass(index, in: recording.commandBuffer)
             begin(recording, run, target)
             var constants = converts ? conversion?.constants ?? .init() : .init()
             constants.scale = SIMD2(2 / Float(target.width), 2 / Float(target.height))
@@ -483,6 +518,7 @@ package import VulkanC
                     &bound)
             }
             unsafe commands.vkCmdEndRendering(recording.commandBuffer.raw)
+            timer?.endPass(index, in: recording.commandBuffer)
             labels?.end(recording.commandBuffer)
             counted.passes += 1
             if run.load == .keep { counted.loads += 1 }
