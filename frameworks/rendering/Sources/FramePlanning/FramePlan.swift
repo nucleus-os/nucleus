@@ -114,8 +114,9 @@ package struct TextureQuad: Sendable {
     /// When a clip reveals only part of an unsampled paint backing, dst
     /// remains the visible footprint for occlusion and damage.
     package var unclippedPaintDestination: PlanRect?
-    /// In the texture's own pixels, whichever way up they are.
-    package var src: PlanRect
+    /// In the texture's own pixels, whichever way up they are. Nil for all of
+    /// the texture, whose size the plan does not know.
+    package var src: PlanRect?
     /// What the client did to the picture `src` holds; drawing undoes it.
     package var transform = BufferTransform.none
     package var alpha: Float
@@ -129,7 +130,7 @@ package struct TextureQuad: Sendable {
     package init(
         layerId: UInt64 = 0, zBand: Int32 = 0, role: TextureQuadRole = .unknown,
         texture: PlanTextureHandle? = nil, dst: PlanRect,
-        unclippedPaintDestination: PlanRect? = nil, src: PlanRect,
+        unclippedPaintDestination: PlanRect? = nil, src: PlanRect?,
         transform: BufferTransform = .none, alpha: Float,
         blendMode: BlendMode = .srcOver, maskRRect: RRectMask? = nil, opaqueRect: PlanRect? = nil,
         foregroundVibrancy: ForegroundVibrancy? = nil, localPaintDamage: PaintDamage? = nil
@@ -437,9 +438,7 @@ package struct FramePaintRequest: Sendable {
 extension TextureQuad {
     /// The size of the painting where it lies on whole pixels.
     var paintExtent: PixelSize? {
-        guard src.w <= 0, src.h <= 0, let pixels = mapping.destination.wholePixels else {
-            return nil
-        }
+        guard src == nil, let pixels = mapping.destination.wholePixels else { return nil }
         return PixelSize(width: UInt32(pixels.width), height: UInt32(pixels.height))
     }
 
@@ -448,7 +447,7 @@ extension TextureQuad {
     /// own source always takes.
     func shownPainting(on output: RegionRect) -> PlanRect? {
         let whole = mapping.destination
-        guard src.w <= 0, src.h <= 0, whole.w > 0, whole.h > 0 else { return nil }
+        guard src == nil, whole.w > 0, whole.h > 0 else { return nil }
         let left = max(dst.x, Float(output.x))
         let top = max(dst.y, Float(output.y))
         let right = min(dst.x + dst.w, Float(output.x) + Float(output.width))
@@ -740,12 +739,10 @@ package struct FramePlan: Sendable {
                 if case .textureQuad(let quad) = op, quad.role == .content,
                     let handle = quad.texture, handle.isValid
                 {
-                    let src = quad.src
                     let dst = quad.dst
                     let view = FrameContribution(
                         clientSurfaceID: handle.raw, layerID: quad.layerId,
-                        source: src.w > 0 && src.h > 0
-                            ? RenderRect(x: src.x, y: src.y, w: src.w, h: src.h) : nil,
+                        source: quad.src.map { RenderRect(x: $0.x, y: $0.y, w: $0.w, h: $0.h) },
                         destination: RenderRect(x: dst.x, y: dst.y, w: dst.w, h: dst.h),
                         visible: footprint.subtracting(opaque), backdropInput: readsBackdrop,
                         path: .sampled)

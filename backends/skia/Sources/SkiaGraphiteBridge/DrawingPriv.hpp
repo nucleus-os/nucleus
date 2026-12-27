@@ -64,6 +64,10 @@ struct Canvas::Impl {
     bool readsBackdrop = false;
     // The headroom gain-mapped images render to.
     float headroom = 1;
+
+    // Draws what `src` holds of `image` over `dst`: all of the image where it
+    // is null, and nothing where it is empty.
+    void drawImage(const Image &image, const RectF *src, RectF dst, const Paint &paint) const;
 };
 
 struct Image::Impl {

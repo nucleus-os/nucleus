@@ -334,7 +334,7 @@ import Testing
                     layerId: paint, role: .paint, texture: PlanTextureHandle(raw: paint),
                     dst: PlanRect(x: 10, y: Float(index) * 20, w: 40, h: 10),
                     // A painting that names a source is drawn from a texture.
-                    src: paint == 3 ? PlanRect(x: 0, y: 0, w: 40, h: 10) : PlanRect(), alpha: 1))
+                    src: paint == 3 ? PlanRect(x: 0, y: 0, w: 40, h: 10) : nil, alpha: 1))
         }
         let composition = FrameComposition(
             plan, output: Self.output, repair: nil, paints: paints)

@@ -201,6 +201,53 @@ import VulkanC
         }
     }
 
+    /// A source holds what it says of an image. One rounded away to nothing
+    /// shows nothing, not the whole image; all of it is a draw of its own.
+    @Test func gpuHeadless_anEmptySourceDrawsNothing() throws {
+        let red: [UInt8] = [255, 0, 0, 255]
+        let green: [UInt8] = [0, 255, 0, 255]
+        let blue: [UInt8] = [0, 0, 255, 255]
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "NucleusSkiaGraphiteTests"
+        ) { _, context, recorder in
+            let halves = red + green
+            let image = unsafe recorder.makeTextureImage(
+                nucleus.skia.makeRasterImageRGBA(2, 1, halves.span))
+            let surface = unsafe recorder.makeOffscreenSurface(8, 1, .standard)
+            try requireTrue(
+                unsafe image.isValid() && surface.isValid(), "could not create the images")
+            let canvas = unsafe surface.getCanvas()
+            var background = nucleus.skia.Color()
+            background.b = 1
+            background.a = 1
+            unsafe canvas.clear(background)
+            // Two output pixels each: nothing wide, nothing high, the second
+            // half, and all of it.
+            let sources: [nucleus.skia.RectF?] = [
+                nucleus.skia.RectF(x: 1, y: 0, width: 0, height: 1),
+                nucleus.skia.RectF(x: 0, y: 0, width: 2, height: 0),
+                nucleus.skia.RectF(x: 1, y: 0, width: 1, height: 1), nil,
+            ]
+            for (index, source) in sources.enumerated() {
+                let over = nucleus.skia.RectF(x: Float(index) * 2, y: 0, width: 2, height: 1)
+                if let source {
+                    unsafe canvas.drawImageRect(image, source, over, nucleus.skia.Paint())
+                } else {
+                    unsafe canvas.drawImage(image, over, nucleus.skia.Paint())
+                }
+            }
+            try requireTrue(
+                unsafe submitGraphiteAndWait(
+                    context: context, recording: recorder.snapRecording(), serial: 1),
+                "the draws did not complete")
+            let pixels = try requireValue(
+                unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
+                "readback failed")
+            #expect(
+                pixels == blue + blue + blue + blue + green + green + red + green)
+        }
+    }
+
     /// Each thread draws on a recorder of its own, as the pipeline warm-up
     /// does beside the renderer. Their buffers share the context's memory
     /// blocks, and Vulkan lets nothing use a block while one of them maps it.

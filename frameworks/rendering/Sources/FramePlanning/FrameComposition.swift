@@ -551,7 +551,7 @@ extension TextureQuad {
     /// Commands that cover one another are composed on their own where the
     /// quad fades them or a rounded edge cuts them, which takes a texture.
     func draws(_ painting: DirectPainting) -> Bool {
-        guard blendMode == .srcOver, src.w <= 0, src.h <= 0 else { return false }
+        guard blendMode == .srcOver, src == nil else { return false }
         if painting.fadesByCommand { return true }
         return alpha >= 1 && maskRRect?.cuts(dst) != true
     }

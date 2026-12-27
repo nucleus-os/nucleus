@@ -19,6 +19,11 @@ struct DrawingHasher {
 
     private mutating func combine(_ rect: PlanRect) { combine(rect.x, rect.y, rect.w, rect.h) }
 
+    private mutating func combine(_ rect: PlanRect?) {
+        combine(UInt64(rect == nil ? 0 : 1))
+        if let rect { combine(rect) }
+    }
+
     private mutating func combine(_ mask: RRectMask?) {
         combine(UInt64(mask == nil ? 0 : 1))
         if let mask {

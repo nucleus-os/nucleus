@@ -1206,7 +1206,8 @@ draw through within the original repair. A large shadow's band and its
 flat middle are separate pieces, and the middle carries its one texel.
 Each piece keeps its operation's whole
 [source mapping](../../frameworks/rendering/Sources/FramePlanning/SourceMapping.swift).
-A backdrop's pixel reads and writes come from one
+A mapping with no source rectangle shows all of the image. One whose
+rectangle is empty shows nothing. A backdrop's pixel reads and writes come from one
 [dependency record](../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift),
 which culling, damage, direct scanout, composition and the filter's copy
 share. Initialize the repair with a clear unless its first

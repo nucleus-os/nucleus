@@ -47,8 +47,9 @@ import Testing
                     srcHeight: buffer.height, transform: transform, logicalSize: bounds)))
     }
 
-    static func isNear(_ a: PlanRect, _ b: PlanRect) -> Bool {
-        abs(a.x - b.x) < 1e-5 && abs(a.y - b.y) < 1e-5 && abs(a.w - b.w) < 1e-5
+    static func isNear(_ a: PlanRect?, _ b: PlanRect) -> Bool {
+        guard let a else { return false }
+        return abs(a.x - b.x) < 1e-5 && abs(a.y - b.y) < 1e-5 && abs(a.w - b.w) < 1e-5
             && abs(a.h - b.h) < 1e-5
     }
 

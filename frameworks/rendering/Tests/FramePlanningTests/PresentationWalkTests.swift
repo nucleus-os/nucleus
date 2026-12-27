@@ -70,11 +70,12 @@ import Testing
             let mask = try #require(quad.maskRRect).rect
             #expect(mask.x + mask.w == quad.dst.x + quad.dst.w)
             #expect(mask.y + mask.h == quad.dst.y + quad.dst.h)
-            #expect(quad.src.x + quad.src.w == 1003)
-            #expect(quad.src.y + quad.src.h == 701)
+            let source = try #require(quad.src)
+            #expect(source.x + source.w == 1003)
+            #expect(source.y + source.h == 701)
             guard cut == 0 else { continue }
             #expect(mask == quad.dst)
-            #expect(quad.src == PlanRect(x: 0, y: 0, w: 1003, h: 701))
+            #expect(source == PlanRect(x: 0, y: 0, w: 1003, h: 701))
         }
     }
 

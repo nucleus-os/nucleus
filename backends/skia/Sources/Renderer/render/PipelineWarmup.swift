@@ -327,7 +327,7 @@ import Darwin
                         .textureQuad(
                             TextureQuad(
                                 role: .content, texture: PlanTextureHandle(raw: 1),
-                                dst: placed(half(dst), at), src: PlanRect(), alpha: alpha,
+                                dst: placed(half(dst), at), src: nil, alpha: alpha,
                                 maskRRect: mask.map {
                                     RRectMask(
                                         rect: placed(half($0.rect), at), radii: (5, 5, 5, 5))
@@ -362,7 +362,7 @@ import Darwin
                         guard blendMode == .srcOver || (alpha == 1 && mask == nil) else {
                             continue
                         }
-                        for src in [PlanRect(), PlanRect(x: 2, y: 2, w: 20, h: 20)] {
+                        for src in [nil, PlanRect(x: 2, y: 2, w: 20, h: 20)] {
                             at = next()
                             ops.append(
                                 .textureQuad(
@@ -382,7 +382,7 @@ import Darwin
                 .shadowQuad(
                     ShadowQuad(
                         texture: handle, dst: placed(PlanRect(x: 0, y: 0, w: 64, h: 64), next()),
-                        src: PlanRect(), alpha: alpha)))
+                        src: PlanRect(x: 0, y: 0, w: 96, h: 96), alpha: alpha)))
             for borders: Float4 in [(0, 0, 0, 0), (1, 1, 1, 1), (2, 1, 3, 1)] {
                 for radii: Float4 in [(0, 0, 0, 0), (10, 10, 10, 10)] {
                     ops.append(

@@ -248,8 +248,8 @@ struct RenderResult {
             unsafe canvas.save()
             unsafe canvas.clipRect(
                 rectF(PlanRect(x: left, y: top, w: right - left, h: bottom - top)), false)
-            unsafe canvas.drawImageRect(
-                image, nucleus.skia.RectF(),
+            unsafe canvas.drawImage(
+                image,
                 rectF(
                     PlanRect(
                         x: whole.x + Float(tile.held.x) * sx, y: whole.y + Float(tile.held.y) * sy,
@@ -306,8 +306,22 @@ struct RenderResult {
         var paint = nucleus.skia.Paint()
         paint.alpha = alpha
         paint.blend = nucleus.skia.BlendMode.src
-        unsafe canvas.drawImageRect(image, source ?? nucleus.skia.RectF(), dst, paint)
+        unsafe draw(image, source, over: dst, onto: canvas, paint)
         return true
+    }
+
+    /// Draw what `source` holds of `image` over `destination`; all of the
+    /// image where it is nil.
+    private static func draw(
+        _ image: nucleus.skia.Image, _ source: nucleus.skia.RectF?,
+        over destination: nucleus.skia.RectF, onto canvas: nucleus.skia.Canvas,
+        _ paint: nucleus.skia.Paint
+    ) {
+        if let source {
+            unsafe canvas.drawImageRect(image, source, destination, paint)
+        } else {
+            unsafe canvas.drawImage(image, destination, paint)
+        }
     }
 
     /// Where to draw a buffer that stores its picture under `transform`, and
@@ -393,7 +407,7 @@ struct RenderResult {
             let mapping = quad.mapping
             let shown = mapping.destination
             var destination = shown
-            if quad.role == .paint, mapping.source.w <= 0, mapping.source.h <= 0 {
+            if quad.role == .paint, mapping.source == nil {
                 destination = unsafe held(
                     by: shown, width: image.width(), height: image.height())
             }
@@ -406,14 +420,14 @@ struct RenderResult {
             if let mask = quad.maskRRect {
                 unsafe canvas.clipRRect(rectF(mask.rect), radii(mask), true)
             }
-            if mapping.transform == .none {
-                unsafe canvas.drawImageRect(
-                    image, rectF(mapping.source), rectF(destination), paint)
-            } else {
-                let (stored, upright) = upright(mapping.transform, onto: destination)
-                unsafe canvas.concat(upright.span)
-                unsafe canvas.drawImageRect(image, rectF(mapping.source), rectF(stored), paint)
+            var stored = destination
+            if mapping.transform != .none {
+                let (turned, matrix) = upright(mapping.transform, onto: destination)
+                unsafe canvas.concat(matrix.span)
+                stored = turned
             }
+            unsafe draw(
+                image, mapping.source.map(rectF), over: rectF(stored), onto: canvas, paint)
             if clipped { unsafe canvas.restore() }
             return 1
 
@@ -424,9 +438,7 @@ struct RenderResult {
             else { return 0 }
             var paint = nucleus.skia.Paint()
             paint.alpha = quad.alpha
-            let mapping = quad.mapping
-            unsafe canvas.drawImageRect(
-                image, rectF(mapping.source), rectF(mapping.destination), paint)
+            unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(quad.dst), paint)
             return 1
 
         case .backdrop:

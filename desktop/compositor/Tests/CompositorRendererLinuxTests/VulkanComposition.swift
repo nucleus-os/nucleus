@@ -100,7 +100,7 @@ struct VulkanComposition {
                     case .visualStyle, .backdrop:
                         return nil
                     }
-                    guard let offset = mapping.translation, let input = mapping.source.exactPixels,
+                    guard let offset = mapping.translation, let input = mapping.source?.exactPixels,
                         sources[source]?.intersection(input) == input
                     else { return nil }
                     append(

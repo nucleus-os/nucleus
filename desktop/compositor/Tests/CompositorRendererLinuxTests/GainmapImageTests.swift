@@ -141,7 +141,7 @@ import Testing
             dst.height = 32
             var paint = nucleus.skia.Paint()
             paint.blend = .src
-            unsafe canvas.drawImageRect(image, nucleus.skia.RectF(), dst, paint)
+            unsafe canvas.drawImage(image, dst, paint)
             try requireTrue(
                 unsafe submitGraphiteAndWait(
                     context: context, recording: recorder.snapRecording(), serial: 1),

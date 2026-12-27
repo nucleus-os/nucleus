@@ -816,7 +816,19 @@ void Canvas::drawStyledRRect(StyledRRect style, float alpha) const noexcept {
 void Canvas::drawImageRect(
     const Image &image, RectF src, RectF dst, Paint paint) const noexcept {
     interopVoid([&] {
-    if (!isValid()) return;
+        if (isValid()) impl_->drawImage(image, &src, dst, paint);
+    });
+}
+
+void Canvas::drawImage(const Image &image, RectF dst, Paint paint) const noexcept {
+    interopVoid([&] {
+        if (isValid()) impl_->drawImage(image, nullptr, dst, paint);
+    });
+}
+
+void Canvas::Impl::drawImage(
+    const Image &image, const RectF *src, RectF dst, const Paint &paint) const {
+    if (src != nullptr && !(src->width > 0 && src->height > 0)) return;
     Image::Impl *im = GraphiteInternalAccess::get(image);
     if (im == nullptr || im->image == nullptr) return;
     SkPaint sk = toSkPaint(paint);
@@ -828,41 +840,35 @@ void Canvas::drawImageRect(
         sk.setColorFilter(
             paintFilter ? paintFilter->makeComposed(lightAlphaFilter()) : lightAlphaFilter());
     }
+    const SkRect srcRect = src ? SkRect::MakeXYWH(src->x, src->y, src->width, src->height)
+                               : SkRect::Make(im->image->dimensions());
     const SkRect dstRect = SkRect::MakeXYWH(dst.x, dst.y, dst.width, dst.height);
     const SkSamplingOptions sampling(SkFilterMode::kLinear);
-    if (im->gainmap && gainmapApplies(im->gainmapInfo, impl_->headroom)) {
-        const SkRect baseRect = src.width > 0 && src.height > 0
-            ? SkRect::MakeXYWH(src.x, src.y, src.width, src.height)
-            : SkRect::Make(im->image->dimensions());
+    if (im->gainmap && gainmapApplies(im->gainmapInfo, headroom)) {
         const float sx = static_cast<float>(im->gainmap->width()) / im->image->width();
         const float sy = static_cast<float>(im->gainmap->height()) / im->image->height();
         const SkRect gainmapRect = SkRect::MakeXYWH(
-            baseRect.x() * sx, baseRect.y() * sy, baseRect.width() * sx, baseRect.height() * sy);
+            srcRect.x() * sx, srcRect.y() * sy, srcRect.width() * sx, srcRect.height() * sy);
         sk.setShader(SkGainmapShader::Make(
-            im->image, baseRect, sampling, im->gainmap, gainmapRect, sampling,
-            im->gainmapInfo, dstRect, impl_->headroom));
-        impl_->canvas->drawRect(dstRect, sk);
+            im->image, srcRect, sampling, im->gainmap, gainmapRect, sampling,
+            im->gainmapInfo, dstRect, headroom));
+        canvas->drawRect(dstRect, sk);
         return;
     }
-    const bool cropped = src.width > 0 && src.height > 0;
-    const SkRect srcRect = cropped
-        ? SkRect::MakeXYWH(src.x, src.y, src.width, src.height)
-        : SkRect::Make(im->image->dimensions());
     if (paint.averagesWhenShrunk) {
         if (sk_sp<SkShader> shrunk = shrunkImage(*im->image, srcRect, dstRect)) {
             sk.setShader(std::move(shrunk));
-            impl_->canvas->drawRect(dstRect, sk);
+            canvas->drawRect(dstRect, sk);
             return;
         }
     }
-    if (cropped) {
-        impl_->canvas->drawImageRect(
+    if (src != nullptr) {
+        canvas->drawImageRect(
             im->image, srcRect, dstRect, sampling, &sk,
             SkCanvas::kStrict_SrcRectConstraint);
     } else {
-        impl_->canvas->drawImageRect(im->image, dstRect, sampling, &sk);
+        canvas->drawImageRect(im->image, dstRect, sampling, &sk);
     }
-    });
 }
 
 void Canvas::drawShaderRect(RectF rect, const Shader &shader, Paint paint) const noexcept {
@@ -1077,7 +1083,7 @@ void Canvas::setHeadroom(float headroom) const noexcept {
 }
 
 void Canvas::drawImage(const Image &image, RectF dst, float alpha) const noexcept {
-    drawImageRect(image, RectF{0, 0, 0, 0}, dst, Paint{Color{}, alpha, BlendMode::srcOver, true, 0, 1});
+    drawImage(image, dst, Paint{Color{}, alpha, BlendMode::srcOver, true, 0, 1});
 }
 
 void Canvas::drawRoundRect(RectF rect, float radius, Color color) const noexcept {

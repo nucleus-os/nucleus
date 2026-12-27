@@ -34,13 +34,14 @@ import VulkanC
                 sources: [Self.client: Self.output]) != nil
         }
         #expect(accepts(window, over: window.dst))
-        for index in 0..<5 {
+        for index in 0..<6 {
             var quad = window
             switch index {
             case 0: quad.dst.x = 0.5
-            case 1: quad.src.w += 1
-            case 2: quad.src.x = 40
-            case 3: quad.maskRRect = .init(rect: quad.dst, radii: (2, 2, 2, 2))
+            case 1: quad.src?.w += 1
+            case 2: quad.src?.x = 40
+            case 3: quad.src = nil
+            case 4: quad.maskRRect = .init(rect: quad.dst, radii: (2, 2, 2, 2))
             default: quad.texture = .init(raw: 8)
             }
             #expect(!accepts(quad, over: window.dst), "case \(index)")
@@ -52,8 +53,8 @@ import VulkanC
                 switch index {
                 case 0: quad.dst.x += off
                 case 1: quad.dst.h += off
-                case 2: quad.src.y += off
-                default: quad.src.w += off
+                case 2: quad.src?.y += off
+                default: quad.src?.w += off
                 }
                 #expect(!accepts(quad, over: window.dst), "case \(index) off by \(off)")
             }

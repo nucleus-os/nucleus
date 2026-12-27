@@ -183,9 +183,8 @@ internal import FramePlanning
         case .image:
             guard command.imageHandle != 0, let image = unsafe resolveImage(command.imageHandle)
             else { break }
-            unsafe canvas.drawImageRect(
-                image, nucleus.skia.RectF(),
-                scaledRect(command, deviceScaleX, deviceScaleY), paint)
+            unsafe canvas.drawImage(
+                image, scaledRect(command, deviceScaleX, deviceScaleY), paint)
         case .textLayout:
             unsafe canvas.drawTextLayout(
                 command.textLayoutHandle,

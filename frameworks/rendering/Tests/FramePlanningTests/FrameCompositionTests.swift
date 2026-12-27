@@ -166,7 +166,7 @@ import Testing
     /// copied. Cutting it into pieces moves none of it.
     @Test func onlyAnUnfilteredPictureIsATranslation() throws {
         func mapping(
-            _ source: PlanRect, _ destination: PlanRect, _ transform: BufferTransform = .none
+            _ source: PlanRect?, _ destination: PlanRect, _ transform: BufferTransform = .none
         ) -> SourceMapping {
             SourceMapping(source: source, destination: destination, transform: transform)
         }
@@ -176,7 +176,7 @@ import Testing
         #expect(mapping(source, Self.rect(10, 1, 40, 20)).translation == nil)
         #expect(mapping(source, Self.rect(10.5, 1, 20, 10)).translation == nil)
         #expect(mapping(source, Self.rect(10, 1, 20, 10), .half).translation == nil)
-        #expect(mapping(PlanRect(), Self.rect(10, 1, 20, 10)).translation == nil)
+        #expect(mapping(nil, Self.rect(10, 1, 20, 10)).translation == nil)
 
         // Less than a pixel's hundredth off, a picture's pieces already hold
         // a column its source does not.
@@ -514,7 +514,7 @@ import Testing
             plan.appendTextureQuad(
                 TextureQuad(
                     layerId: paint, role: .paint, texture: PlanTextureHandle(raw: paint),
-                    dst: Self.rect(10, 10, 40, 10), src: PlanRect(), alpha: alpha,
+                    dst: Self.rect(10, 10, 40, 10), src: nil, alpha: alpha,
                     maskRRect: mask))
             let composition = FrameComposition(
                 plan, output: Self.output, repair: nil, paints: known ? paints : [:])

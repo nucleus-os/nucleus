@@ -628,10 +628,12 @@ public:
     /// outer and inset inner rounded rectangles, partitioned into four edge
     /// regions so unequal widths and colors remain exact at the corners.
     void drawStyledRRect(StyledRRect style, float alpha) const noexcept;
-    /// Draw `src` region of `image` into `dst`. A zero-size `src` draws the whole
-    /// image. Honors the paint's alpha, blend mode, blur, and saturation.
+    /// Draw the `src` region of `image` into `dst`, or nothing where `src` is
+    /// empty. Honors the paint's alpha, blend mode, blur, and saturation.
     void drawImageRect(
         const Image &image, RectF src, RectF dst, Paint paint) const noexcept;
+    /// Draw all of `image` into `dst`, as `drawImageRect` draws a region.
+    void drawImage(const Image &image, RectF dst, Paint paint) const noexcept;
     /// Fill `rect` with a runtime-effect shader (vibrancy), modulated by the paint.
     void drawShaderRect(RectF rect, const Shader &shader, Paint paint) const noexcept;
     /// Fill or stroke `path` per the paint's style.
