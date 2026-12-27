@@ -333,17 +333,22 @@ the smoke process's `NucleusVulkan` log on failure. Run profiling separately.
 
 Both launches retired six devices each without errors. Each launch
 reported one performance advisory when the presentation engine rotated
-window-space images into landscape. Reject any other warning or repeated
-advisory. Repeated creation on every suboptimal present used to trigger
-that warning on every frame. Keep the rotated generation until the host
-resizes it or Vulkan reports it out of date.
+window-space images into landscape. A turn can make two swapchains, one for a
+frame that finds the display turned and one for the view's new size. Reject
+any other warning or further advisory. Repeated creation on every suboptimal
+present used to trigger that warning on every frame. Keep the rotated
+generation until the host resizes it or Vulkan reports it out of date.
 
 Without a phone, run `collider test android-emulator-validation.linux-x86_64`.
 It holds the guest to the same report through the emulator's own lifecycle,
-on both renderers. Its density change replaces the landscape swapchain, so
-each launch may report that advisory twice. The launch asks for validation,
-so the APK is the one the uninstrumented lane builds. This checks the
-application's Vulkan use, not a phone's driver.
+on both renderers. Each launch may report that advisory four times: twice for
+the turn into landscape, once for the density change that replaces the
+swapchain, and once for the turn back, when the new surface can come before the
+display has turned. On December 27 launches reported two or three. The lane
+prints each finding with its time between the changes of the view, its surface
+and its buffers, so an advisory without a change stands out. The launch asks
+for validation, so the APK is the one the uninstrumented lane builds. This
+checks the application's Vulkan use, not a phone's driver.
 
 ### Repeatable UI iteration
 

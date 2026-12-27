@@ -137,13 +137,39 @@ func (g guest) checkValidation(ctx context.Context, pid string) error {
 	if err != nil {
 		return err
 	}
-	// Each lane turns the display once. The emulator's then changes the
-	// density, which replaces the landscape swapchain.
-	landscapes := 1
+	// Each lane turns the display into landscape. That can make a swapchain
+	// for a frame that finds the display turned, and one for the view's new
+	// size. The emulator's then changes the density, which replaces it, and
+	// turns the display back, when the new surface can come before the turn.
+	landscapes := 2
 	if strings.HasPrefix(g.Serial, "emulator-") {
-		landscapes = 2
+		landscapes = 4
 	}
+	fmt.Print(configurations(logs))
 	return validationResult(logs, landscapes)
+}
+
+var configuration = regexp.MustCompile(`change=\d+|view=\d+x\d+,density=[\d.]+|buffer=\d+x\d+`)
+
+// configurations lists the findings in logs between the changes of the view,
+// its surface and its buffers that they answer, each at the time it was
+// logged. The application reports the changes once a second.
+func configurations(logs string) string {
+	var history strings.Builder
+	last := ""
+	for line := range strings.Lines(logs) {
+		shown := finding.FindString(line)
+		if shown == "" {
+			shown = strings.Join(configuration.FindAllString(line, -1), " ")
+			if shown == last || !strings.Contains(shown, "view=") {
+				continue
+			}
+			last = shown
+		}
+		// The date and time that begin each line.
+		fmt.Fprintf(&history, "%.18s %s\n", line, shown)
+	}
+	return history.String()
 }
 
 // Android rotates window-space images at presentation. The pinned layer
@@ -164,7 +190,6 @@ func validationResult(logs string, landscapes int) error {
 		if !rotationAdvice.MatchString(message) || advisories == landscapes {
 			return fmt.Errorf("Vulkan %s", message)
 		}
-		fmt.Println("Vulkan", message)
 		advisories++
 	}
 	warnings := 0
