@@ -55,6 +55,7 @@ var grants = map[string]string{
 	"foundation":           "",
 	"package":              "",
 	"model":                "foundation package",
+	"execution":            "foundation model instrumentation",
 	"instrumentation":      "",
 	"vulkan-binding":       "",
 	"windows-binding":      "vulkan-binding",
@@ -65,11 +66,11 @@ var grants = map[string]string{
 	"swift-runtime":        "",
 	"editing":              "model mechanism",
 	"ui":                   "foundation model editing instrumentation swift-runtime",
-	"drawing":              "foundation model mechanism instrumentation skia",
+	"drawing":              "foundation model execution mechanism instrumentation skia",
 	"skia":                 "instrumentation vulkan-binding",
-	"vulkan":               "foundation model drawing skia vulkan-binding gbm",
+	"vulkan":               "foundation model execution drawing skia vulkan-binding gbm",
 	"metal":                "model drawing skia",
-	"d3d12":                "foundation model drawing skia gpu",
+	"d3d12":                "foundation model execution drawing skia gpu",
 	"text":                 "foundation model instrumentation skia",
 	"gpu":                  "foundation instrumentation vulkan-binding windows-binding",
 	"surface":              "ui",
@@ -83,19 +84,19 @@ var grants = map[string]string{
 	"service-client":       "foundation model platform messages transport",
 	"service":              "foundation model platform messages transport",
 	"client":               "foundation model wayland-client wayland-types platform ui",
-	"mac-presentation":     "foundation model ui drawing metal surface text",
-	"android-presentation": "foundation model ui surface drawing vulkan vulkan-binding text skia platform",
-	"windows-presentation": "windows-binding foundation model ui drawing d3d12 surface vulkan vulkan-binding text skia platform",
-	"presentation":         "foundation model text client wayland-client wayland-types surface ui drm gbm drawing vulkan vulkan-binding instrumentation platform",
+	"mac-presentation":     "foundation model execution ui drawing metal surface text",
+	"android-presentation": "foundation model execution ui surface drawing vulkan vulkan-binding text skia platform",
+	"windows-presentation": "windows-binding foundation model execution ui drawing d3d12 surface vulkan vulkan-binding text skia platform",
+	"presentation":         "foundation model execution text client wayland-client wayland-types surface ui drm gbm drawing vulkan vulkan-binding instrumentation platform",
 	"host":                 "foundation model ui client platform wayland-client accessibility presentation mac-presentation android-presentation windows-presentation windows-binding",
-	"display-backend":      "foundation model drm drawing vulkan vulkan-binding instrumentation package",
+	"display-backend":      "foundation model execution drm drawing vulkan vulkan-binding instrumentation package",
 	"xcb":                  "",
 	"xwayland":             "foundation model policy platform package xcb",
 	"input-native":         "",
 	"input":                "foundation model platform input-native",
 	"wayland-adapter":      "foundation model policy platform package input wayland-server wayland-types instrumentation xwayland",
 	"policy":               "foundation model messages package instrumentation",
-	"compositor":           "display-backend foundation model policy platform drm drawing vulkan vulkan-binding instrumentation package",
+	"compositor":           "display-backend foundation model execution policy platform drm drawing vulkan vulkan-binding instrumentation package",
 	"shell-ui":             "ui",
 	"shell":                "editing shell-ui platform",
 }
@@ -193,7 +194,7 @@ func Validate(g framework.Graph) error {
 	}
 	for _, m := range g.Modules {
 		from := domain(m)
-		if slices.Contains([]string{"foundation", "model", "editing", "ui", "policy", "shell", "shell-ui", "messages", "service-client"}, from) &&
+		if slices.Contains([]string{"foundation", "model", "execution", "editing", "ui", "policy", "shell", "shell-ui", "messages", "service-client"}, from) &&
 			(m.Skia || m.PkgConfig != "" || len(m.Link) > 0 || m.Kind == framework.SystemLibrary || m.Kind == framework.CLibrary) {
 			return fmt.Errorf("%s (%s): %s cannot acquire native code directly", m.Name, m.Path, from)
 		}

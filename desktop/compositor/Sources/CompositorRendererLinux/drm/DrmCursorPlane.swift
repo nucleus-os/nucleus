@@ -15,7 +15,7 @@ internal import NucleusRendering
 // each buffer object retains the GBM device.
 
 import CompositorDrmC
-internal import Renderer
+internal import FrameExecution
 
 /// The next commit can reuse the last upload until the cursor changes.
 /// KMS owns a separate reference for each pending or displayed image.

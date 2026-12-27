@@ -3,6 +3,7 @@
 // submission of its own. A window captured on its own is one: its layers draw
 // at its output's scale whether or not any output shows them.
 
+internal import FrameExecution
 internal import FramePlanning
 package import RenderModel
 import SkiaGraphiteBridge
@@ -83,7 +84,7 @@ extension RenderCore {
         let serial = allocateSubmissionSerial()
         driver.synchronize(with: publication.scene)
         let draft = FrameDraft(
-            FrameDriver.FramePlanRequest(
+            FramePlanRequest(
                 snapshot: publication.scene, target: target,
                 frame: FrameInfo(
                     outputId: request.outputID, width: target.pixelSize.width,

@@ -1,9 +1,56 @@
 import RenderModel
 import Testing
 
-@testable import Renderer
+@testable import FrameExecution
 
 @Suite struct OutputPresentationLedgerTests {
+    @Test func outputRenderGateTreatsCursorAndInitialFrameAsIndependentDemand() {
+        #expect(
+            !OutputPresentationLedger.shouldRenderOutput(
+                hasPendingDamage: false, forced: false,
+                wantsPresent: false, needsInitialFrame: false))
+        #expect(
+            OutputPresentationLedger.shouldRenderOutput(
+                hasPendingDamage: false, forced: false,
+                wantsPresent: true, needsInitialFrame: false))
+        #expect(
+            OutputPresentationLedger.shouldRenderOutput(
+                hasPendingDamage: false, forced: false,
+                wantsPresent: false, needsInitialFrame: true))
+    }
+
+    @Test @MainActor func presentationRevisionsAreAcknowledgedPerOutput() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [LayerCreated(nodeId: 7, kind: .container)]
+        try store.ingest(create).get()
+        var ledger = OutputPresentationLedger()
+        ledger.attach(1)
+        ledger.attach(2)
+        ledger.publish(try #require(store.publish()))
+        #expect(ledger.needsTreeRevision(store.revision, outputID: 1))
+        #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
+        #expect(ledger.needsResourceGeneration(5, outputID: 1))
+        #expect(ledger.needsResourceGeneration(5, outputID: 2))
+
+        ledger.acknowledge(
+            ledger.entries[1]?.binding, treeRevision: store.revision, lockGeneration: 3,
+            resourceGeneration: 5)
+        #expect(!ledger.needsTreeRevision(store.revision, outputID: 1))
+        #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
+        #expect(!ledger.everyOutputShows(store.revision))
+        #expect(!ledger.needsLockGeneration(3, outputID: 1))
+        #expect(ledger.needsLockGeneration(3, outputID: 2))
+        #expect(!ledger.needsResourceGeneration(5, outputID: 1))
+        #expect(ledger.needsResourceGeneration(5, outputID: 2))
+
+        ledger.acknowledge(
+            ledger.entries[2]?.binding, treeRevision: store.revision, lockGeneration: 3,
+            resourceGeneration: 5)
+        #expect(ledger.everyOutputShows(store.revision))
+        #expect(!ledger.needsResourceGeneration(5, outputID: 2))
+    }
+
     @Test @MainActor func stableHandleDamageWaitsForEachBinding() throws {
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         var ledger = OutputPresentationLedger()

@@ -1,3 +1,4 @@
+package import FrameExecution
 internal import FramePlanning
 package import NucleusGraphics
 internal import NucleusRendering
@@ -12,10 +13,10 @@ package import RenderModel
 /// slower thread never cancels it.
 package struct FrameClaim: Sendable {
     let id: UInt64
-    let request: FrameDriver.FramePlanRequest
+    let request: FramePlanRequest
     let scene: CompiledView
     let resourceHost: SwiftResourceHost
-    let topology: OutputTopology
+    let output: FrameOutput
     let device: UInt64
     let resourceGeneration: UInt64
     /// The first content generation given out after the claim.
@@ -73,7 +74,7 @@ extension RenderCore {
     ) -> FrameClaim? {
         releaseClaim(outputID: outputID)
         let scene = publication.scene
-        guard let driver = frameDriver, let topology = outputTopology(outputID),
+        guard let driver = frameDriver, let output = frameOutput(outputID),
             let pending = outputPresentationLedger.entries[outputID],
             offeredFrames[outputID] == nil
         else { return nil }
@@ -84,8 +85,8 @@ extension RenderCore {
         driver.synchronize(with: scene)
         let resourceGeneration = driver.imageResourceRevision(outputID: outputID)
         let owed = outputsNeedingInitialFrame.remove(outputID) != nil
-        let target = topology.target
-        let request = FrameDriver.FramePlanRequest(
+        let target = output.target
+        let request = FramePlanRequest(
             snapshot: scene, damage: pending.damage, target: target,
             frame: FrameInfo(
                 outputId: outputID, width: target.pixelSize.width,
@@ -102,7 +103,7 @@ extension RenderCore {
             attempt: attempt)
         return FrameClaim(
             id: claimSequence, request: request, scene: driver.scene.view,
-            resourceHost: resourceHost, topology: topology, device: deviceGeneration,
+            resourceHost: resourceHost, output: output, device: deviceGeneration,
             resourceGeneration: resourceGeneration, nextContentGeneration: nextContentGeneration,
             isForced: isForced || owed,
             scansOut: scansOut && scene.lockComposition == nil,
@@ -146,11 +147,11 @@ extension RenderCore {
         let prepared = draft.prepared(
             with: FrameDraft.Facts(
                 generations: FrameGenerations(
-                    scene: scene.revision, lock: scene.lockGeneration, topology: claim.topology,
+                    scene: scene.revision, lock: scene.lockGeneration, output: claim.output,
                     images: driver.imageResourceRevision(outputID: outputID),
                     clients: driver.clientGenerations(clients), device: claim.device),
                 contentRange: contentRange,
-                colorPipeline: claim.topology.colorPipeline.flatMap {
+                colorPipeline: claim.output.colorPipeline.flatMap {
                     displayConverts(contentRange) ? nil : $0
                 },
                 copies: claim.copies, targetHoldsComposition: targetHolds(contentRange)))
@@ -213,10 +214,10 @@ extension RenderCore {
     }
 
     /// How `outputID` shows its frames now; nil once it is gone.
-    private func outputTopology(_ outputID: UInt64) -> OutputTopology? {
+    private func frameOutput(_ outputID: UInt64) -> FrameOutput? {
         guard var target = outputTargets[outputID] else { return nil }
         target.headroom = outputHeadroom(outputID)
-        return OutputTopology(
+        return FrameOutput(
             binding: outputPresentationLedger.entries[outputID]?.binding, target: target,
             colorPipeline: colorPipeline(outputID: outputID))
     }
@@ -228,7 +229,7 @@ extension RenderCore {
         return frame.generations.staleness(
             against: FrameGenerations(
                 scene: adoptedRevision, lock: lockCompositionGeneration,
-                topology: outputTopology(frame.outputID),
+                output: frameOutput(frame.outputID),
                 images: driver.imageResourceRevision(outputID: frame.outputID),
                 clients: driver.clientGenerations(frame.generations.clients.keys),
                 device: deviceGeneration,

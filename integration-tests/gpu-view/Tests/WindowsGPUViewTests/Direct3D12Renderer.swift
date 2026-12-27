@@ -1,3 +1,4 @@
+import FrameExecution
 import GPUViewTestSupport
 import NucleusGPUView
 import NucleusGraphics

@@ -2,6 +2,7 @@ import CompositorDrmC
 internal import DmaBufLayout
 import Drm
 internal import NucleusRendering
+import FrameExecution
 @testable import FramePlanning
 import Foundation
 import Glibc

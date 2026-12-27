@@ -1,5 +1,6 @@
 #if os(Windows)
 import Foundation
+import FrameExecution
 import NucleusApp
 import NucleusDiagnostics
 import NucleusRendering

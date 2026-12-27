@@ -1,4 +1,5 @@
 #if canImport(Metal)
+import FrameExecution
 import Metal
 import NucleusGraphics
 import NucleusRendering

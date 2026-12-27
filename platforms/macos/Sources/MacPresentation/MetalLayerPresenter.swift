@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import FrameExecution
 import Metal
 import NucleusPresentation
 import NucleusGraphics

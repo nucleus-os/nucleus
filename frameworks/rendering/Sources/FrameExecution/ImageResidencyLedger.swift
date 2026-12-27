@@ -1,7 +1,7 @@
-internal import RenderModel
+package import RenderModel
 
 /// GPU-independent generation state and targeted invalidation graph.
-struct ImageResidencyLedger {
+package struct ImageResidencyLedger {
     struct Entry: Sendable, Equatable {
         var source: ImageSource
         var phase: ImageResourcePhase
@@ -13,11 +13,10 @@ struct ImageResidencyLedger {
     private(set) var outputRevisions: [UInt64: UInt64] = [:]
     private var nextVersion: UInt64 = 1
 
+    package init() {}
+
     @discardableResult
-    mutating func registerNew(
-        handle: UInt64,
-        source: ImageSource
-    ) -> Bool {
+    package mutating func registerNew(handle: UInt64, source: ImageSource) -> Bool {
         guard handle != 0, entries[handle] == nil else { return false }
         entries[handle] = Entry(
             source: source,
@@ -27,30 +26,30 @@ struct ImageResidencyLedger {
         return true
     }
 
-    mutating func consume(handle: UInt64, outputID: UInt64) {
+    package mutating func consume(handle: UInt64, outputID: UInt64) {
         guard entries[handle] != nil else { return }
         entries[handle]!.outputConsumers.insert(outputID)
     }
 
-    func source(for handle: UInt64) -> ImageSource? {
+    package func source(for handle: UInt64) -> ImageSource? {
         entries[handle]?.source
     }
 
-    func phase(for handle: UInt64) -> ImageResourcePhase? {
+    package func phase(for handle: UInt64) -> ImageResourcePhase? {
         entries[handle]?.phase
     }
 
-    func failure(for handle: UInt64) -> ImageDecodeFailure? {
+    package func failure(for handle: UInt64) -> ImageDecodeFailure? {
         guard case .failed(_, let reason) = entries[handle]?.phase
         else { return nil }
         return reason
     }
 
-    func outputRevision(_ outputID: UInt64) -> UInt64 {
+    package func outputRevision(_ outputID: UInt64) -> UInt64 {
         outputRevisions[outputID] ?? 0
     }
 
-    func dependencies(for handles: [UInt64]) -> PaintImageDependencies {
+    package func dependencies(for handles: [UInt64]) -> PaintImageDependencies {
         PaintImageDependencies(
             versions: handles.map { handle in
                 guard let entry = entries[handle] else {
@@ -67,27 +66,15 @@ struct ImageResidencyLedger {
     }
 
     @discardableResult
-    mutating func beginDecoding(
-        handle: UInt64,
-        generation: UInt64
-    ) -> Bool {
-        guard
-            entries[handle]?.phase
-                == .registered(generation: generation)
-        else { return false }
+    package mutating func beginDecoding(handle: UInt64, generation: UInt64) -> Bool {
+        guard entries[handle]?.phase == .registered(generation: generation) else { return false }
         entries[handle]!.phase = .decoding(generation: generation)
         return true
     }
 
     @discardableResult
-    mutating func finishReady(
-        handle: UInt64,
-        generation: UInt64
-    ) -> Set<UInt64> {
-        guard
-            entries[handle]?.phase
-                == .decoding(generation: generation)
-        else { return [] }
+    package mutating func finishReady(handle: UInt64, generation: UInt64) -> Set<UInt64> {
+        guard entries[handle]?.phase == .decoding(generation: generation) else { return [] }
         entries[handle]!.phase = .ready(generation: generation)
         return invalidateConsumers(handle)
     }
@@ -95,48 +82,32 @@ struct ImageResidencyLedger {
     /// The upload that made `handle` ready never ran, so the image is decoded
     /// but not resident: it awaits its upload again, and what drew it redraws.
     @discardableResult
-    mutating func returnToDecoding(
-        handle: UInt64,
-        generation: UInt64
-    ) -> Set<UInt64> {
-        guard
-            entries[handle]?.phase
-                == .ready(generation: generation)
-        else { return [] }
+    package mutating func returnToDecoding(handle: UInt64, generation: UInt64) -> Set<UInt64> {
+        guard entries[handle]?.phase == .ready(generation: generation) else { return [] }
         entries[handle]!.phase = .decoding(generation: generation)
         return invalidateConsumers(handle)
     }
 
     @discardableResult
-    mutating func finishFailed(
-        handle: UInt64,
-        generation: UInt64,
-        reason: ImageDecodeFailure
+    package mutating func finishFailed(
+        handle: UInt64, generation: UInt64, reason: ImageDecodeFailure
     ) -> Set<UInt64> {
-        guard
-            entries[handle]?.phase
-                == .decoding(generation: generation)
-        else { return [] }
-        entries[handle]!.phase = .failed(
-            generation: generation,
-            reason: reason)
+        guard entries[handle]?.phase == .decoding(generation: generation) else { return [] }
+        entries[handle]!.phase = .failed(generation: generation, reason: reason)
         return invalidateConsumers(handle)
     }
 
     @discardableResult
-    mutating func failCurrent(
-        handle: UInt64,
-        reason: ImageDecodeFailure
+    package mutating func failCurrent(
+        handle: UInt64, reason: ImageDecodeFailure
     ) -> Set<UInt64> {
         guard let phase = entries[handle]?.phase else { return [] }
-        entries[handle]!.phase = .failed(
-            generation: phase.generation,
-            reason: reason)
+        entries[handle]!.phase = .failed(generation: phase.generation, reason: reason)
         return invalidateConsumers(handle)
     }
 
     @discardableResult
-    mutating func retry(_ handle: UInt64) -> UInt64? {
+    package mutating func retry(_ handle: UInt64) -> UInt64? {
         guard let entry = entries[handle] else { return nil }
         let generation = nextGeneration(after: entry.phase.generation)
         entries[handle]!.phase = .registered(generation: generation)
@@ -145,10 +116,7 @@ struct ImageResidencyLedger {
     }
 
     @discardableResult
-    mutating func replace(
-        _ handle: UInt64,
-        with source: ImageSource
-    ) -> UInt64? {
+    package mutating func replace(_ handle: UInt64, with source: ImageSource) -> UInt64? {
         guard let entry = entries[handle] else { return nil }
         let generation = nextGeneration(after: entry.phase.generation)
         entries[handle]!.source = source
@@ -158,7 +126,7 @@ struct ImageResidencyLedger {
     }
 
     @discardableResult
-    mutating func evict(_ handle: UInt64) -> Set<UInt64> {
+    package mutating func evict(_ handle: UInt64) -> Set<UInt64> {
         guard let entry = entries.removeValue(forKey: handle)
         else { return [] }
         let revision = allocateVersion()
@@ -168,15 +136,13 @@ struct ImageResidencyLedger {
         return entry.outputConsumers
     }
 
-    mutating func removeAll() {
+    package mutating func removeAll() {
         entries.removeAll()
         outputRevisions.removeAll()
     }
 
     @discardableResult
-    private mutating func invalidateConsumers(
-        _ handle: UInt64
-    ) -> Set<UInt64> {
+    private mutating func invalidateConsumers(_ handle: UInt64) -> Set<UInt64> {
         guard entries[handle] != nil else { return [] }
         let revision = allocateVersion()
         entries[handle]!.version = revision

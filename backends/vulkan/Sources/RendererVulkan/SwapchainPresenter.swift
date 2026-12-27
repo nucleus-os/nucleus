@@ -1,7 +1,7 @@
 package import NucleusGraphics
 #if os(Linux) || os(Android) || os(Windows)
+package import FrameExecution
 import NucleusDiagnostics
-package import Renderer
 import Vulkan
 package import VulkanC
 

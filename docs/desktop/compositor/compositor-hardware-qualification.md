@@ -938,7 +938,7 @@ RTX 4090 CRTC reported 1,024 entries each for `GAMMA_LUT_SIZE` and
 availability does not establish that the combined commit would work.
 
 For each ten-bit gray and an 18³ RGB grid, compare the following model
-with [the final pass](../../../backends/skia/Sources/Renderer/presentation/OutputColorPipeline.swift)
+with [the final pass](../../../frameworks/rendering/Sources/FrameExecution/OutputColorPipeline.swift)
 before dithering. Decode each input code to FP16, truncate matrix
 coefficients toward zero to 16 fractional bits, clamp channels to the
 unit interval and interpolate linearly between uniformly spaced

@@ -1,4 +1,5 @@
 internal import CompositorDisplayPlanning
+internal import FrameExecution
 internal import FramePlanning
 internal import NucleusGraphics
 internal import NucleusRendering

@@ -1,3 +1,4 @@
+import FrameExecution
 @testable import FramePlanning
 import NucleusComposition
 import NucleusGraphics
@@ -91,64 +92,9 @@ extension FrameDriver {
     }
 }
 
-// predicate (hardware-independent) + the end-to-end top-level frame — walk →
-// pre-resolve → composite → backdrop → present → submit — over a real Graphite
-// context in the mandatory headless Graphite lane.
+/// The end-to-end frame (walk, resolve, composite, filter, present and submit)
+/// over a real Graphite context in the headless lane.
 @Suite struct FrameDriverTests {
-    @Test func frameDemandPredicate() {
-        #expect(!FrameDemand().shouldRenderThisVblank, "demand-idle-false")
-        #expect(FrameDemand(continuousActive: true).shouldRenderThisVblank, "demand-continuous")
-        #expect(FrameDemand(frameDue: true).shouldRenderThisVblank, "demand-frame-due")
-        #expect(FrameDemand(workPlausible: true).shouldRenderThisVblank, "demand-work-plausible")
-    }
-
-    @Test func outputRenderGateTreatsCursorAndInitialFrameAsIndependentDemand() {
-        #expect(
-            !OutputPresentationLedger.shouldRenderOutput(
-                hasPendingDamage: false, forced: false,
-                wantsPresent: false, needsInitialFrame: false))
-        #expect(
-            OutputPresentationLedger.shouldRenderOutput(
-                hasPendingDamage: false, forced: false,
-                wantsPresent: true, needsInitialFrame: false))
-        #expect(
-            OutputPresentationLedger.shouldRenderOutput(
-                hasPendingDamage: false, forced: false,
-                wantsPresent: false, needsInitialFrame: true))
-    }
-
-    @Test @MainActor func presentationRevisionsAreAcknowledgedPerOutput() throws {
-        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
-        var create = Transaction(contextId: compositorContextId)
-        create.created = [LayerCreated(nodeId: 7, kind: .container)]
-        try store.ingest(create).get()
-        var ledger = OutputPresentationLedger()
-        ledger.attach(1)
-        ledger.attach(2)
-        ledger.publish(store.publish()!)
-        #expect(ledger.needsTreeRevision(store.revision, outputID: 1))
-        #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
-        #expect(ledger.needsResourceGeneration(5, outputID: 1))
-        #expect(ledger.needsResourceGeneration(5, outputID: 2))
-
-        ledger.acknowledge(
-            ledger.entries[1]?.binding, treeRevision: store.revision, lockGeneration: 3,
-            resourceGeneration: 5)
-        #expect(!ledger.needsTreeRevision(store.revision, outputID: 1))
-        #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
-        #expect(!ledger.everyOutputShows(store.revision))
-        #expect(!ledger.needsLockGeneration(3, outputID: 1))
-        #expect(ledger.needsLockGeneration(3, outputID: 2))
-        #expect(!ledger.needsResourceGeneration(5, outputID: 1))
-        #expect(ledger.needsResourceGeneration(5, outputID: 2))
-
-        ledger.acknowledge(
-            ledger.entries[2]?.binding, treeRevision: store.revision, lockGeneration: 3,
-            resourceGeneration: 5)
-        #expect(ledger.everyOutputShows(store.revision))
-        #expect(!ledger.needsResourceGeneration(5, outputID: 2))
-    }
-
     @Test func acquireWaitsIncludeOnlyClientSurfacesSampledByThePlan() {
         var plan = FramePlan()
         plan.appendTextureQuad(
@@ -337,7 +283,7 @@ extension FrameDriver {
 
             var resolveCalls = 0
             let snapshot = publication.publish(&tree, revision: 1)
-            let firstRequest = FrameDriver.FramePlanRequest(
+            let firstRequest = FramePlanRequest(
                 snapshot: snapshot, damage: snapshot.damage,
                 target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: 1))
@@ -364,7 +310,7 @@ extension FrameDriver {
 
             // A second frame reuses the persistent accumulator (no re-create).
             resolver.textureCalls.removeAll()
-            let secondRequest = FrameDriver.FramePlanRequest(
+            let secondRequest = FramePlanRequest(
                 snapshot: snapshot,
                 target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: 2))
@@ -388,18 +334,5 @@ extension FrameDriver {
                 submissionsCompleted,
                 "frame driver submissions did not complete")
         }
-    }
-}
-
-extension OutputPresentationLedger {
-    /// The binding's display accepts a frame of these revisions.
-    fileprivate mutating func acknowledge(
-        _ binding: Binding?, treeRevision: UInt64, lockGeneration: UInt64,
-        resourceGeneration: UInt64
-    ) {
-        offer(
-            binding, treeRevision: treeRevision, lockGeneration: lockGeneration,
-            resourceGeneration: resourceGeneration)
-        settle(binding, accepted: true)
     }
 }

@@ -11,11 +11,12 @@ package import NucleusRendering
 // LIFETIME: each target's buffer retains the GBM device and its image the
 // Vulkan device. Releasing the presenter waits for the GPU, then releases them.
 
+package import FrameExecution
 package import FramePlanning
 import Glibc
 import CompositorDrmC
 package import RenderModel
-package import Renderer
+internal import Renderer
 package import RendererVulkan
 internal import Vulkan
 internal import VulkanC

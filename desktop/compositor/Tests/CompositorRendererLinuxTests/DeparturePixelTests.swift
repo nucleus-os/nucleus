@@ -1,3 +1,4 @@
+import FrameExecution
 import FramePlanning
 import NucleusGraphics
 import RenderModel
@@ -119,7 +120,7 @@ import Testing
                     serial += 1
                     resolver.textureCalls.removeAll(keepingCapacity: true)
                     let frame = driver.prepare(
-                        FrameDriver.FramePlanRequest(
+                        FramePlanRequest(
                             snapshot: snapshot, damage: snapshot.damage, target: target,
                             frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: full)),
                         content: resolver, colorPipeline: FinalPassTests.sRGB8)

@@ -1,9 +1,9 @@
 internal import CompositorDisplayPlanning
 import CompositorDrmC
 import Drm
+internal import FrameExecution
 import Glibc
 internal import NucleusRendering
-internal import Renderer
 import Tracy
 
 /// One output's KMS pipeline, from the modeset that starts it to the one that

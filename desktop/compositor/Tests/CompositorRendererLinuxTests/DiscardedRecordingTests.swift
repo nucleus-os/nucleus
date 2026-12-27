@@ -1,4 +1,5 @@
 internal import NucleusRendering
+import FrameExecution
 @testable import FramePlanning
 import Glibc
 import NucleusGraphics
@@ -72,7 +73,7 @@ import Testing
             pixelSize: PixelSize(width: UInt32(size), height: UInt32(size)),
             scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
         let planned = driver.prepare(
-            FrameDriver.FramePlanRequest(
+            FramePlanRequest(
                 snapshot: snapshot, damage: snapshot.damage, target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
             content: resolver, cursor: cursor)

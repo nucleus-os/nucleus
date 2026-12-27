@@ -7,8 +7,8 @@ import NucleusGraphics
 // means the frame completed.
 
 #if canImport(Metal)
+import FrameExecution
 import Metal
-import Renderer
 import RendererMetal
 
 package final class MetalOffscreenPresenter: PresentationBackend {

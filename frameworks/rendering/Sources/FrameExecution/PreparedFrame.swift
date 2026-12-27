@@ -1,50 +1,71 @@
-internal import FramePlanning
-import NucleusDiagnostics
+package import FramePlanning
 package import NucleusGraphics
-internal import RenderModel
-internal import TimeConversion
+package import RenderModel
+import TimeConversion
 
-/// How an output shows its frames. Its geometry and colors can change while its
-/// binding lasts.
-struct OutputTopology: Sendable, Equatable {
-    var binding: OutputPresentationLedger.Binding?
-    var target: RenderTarget
-    var colorPipeline: OutputColorPipeline?
+/// The output a frame is for and how it shows one. Its geometry and colors can
+/// change while its binding lasts.
+package struct FrameOutput: Sendable, Equatable {
+    package var binding: OutputPresentationLedger.Binding?
+    package var target: RenderTarget
+    package var colorPipeline: OutputColorPipeline?
+
+    package init(
+        binding: OutputPresentationLedger.Binding? = nil, target: RenderTarget,
+        colorPipeline: OutputColorPipeline? = nil
+    ) {
+        self.binding = binding
+        self.target = target
+        self.colorPipeline = colorPipeline
+    }
 }
 
 /// What a frame was prepared from. Except for the scene, it may be recorded
 /// only while its core still holds every one of these: a frame of anything
 /// else could show what its output may no longer show, or repair less than
 /// its output lacks.
-struct FrameGenerations: Sendable, Equatable {
+package struct FrameGenerations: Sendable, Equatable {
     /// The scene revision it draws. The core's may be later: what changed
     /// since is damage for the output's next frame.
-    var scene: UInt64 = 0
+    package var scene: UInt64
     /// The lock composition that says what may be seen.
-    var lock: UInt64 = 0
-    /// The output as it was, which it is for.
-    var topology: OutputTopology?
+    package var lock: UInt64
+    /// Its output as it was.
+    package var output: FrameOutput?
     /// The decoded images its output draws.
-    var images: UInt64 = 0
+    package var images: UInt64
     /// The content of each client surface it draws. Nil where the core held
     /// none.
-    var clients: [UInt64: UInt64?] = [:]
+    package var clients: [UInt64: UInt64?]
     /// The renderer that prepared it.
-    var device: UInt64 = 0
+    package var device: UInt64
     /// The composition its damage repairs.
-    var history: UInt64 = 0
+    package var history: UInt64
+
+    package init(
+        scene: UInt64 = 0, lock: UInt64 = 0, output: FrameOutput? = nil, images: UInt64 = 0,
+        clients: [UInt64: UInt64?] = [:], device: UInt64 = 0, history: UInt64 = 0
+    ) {
+        self.scene = scene
+        self.lock = lock
+        self.output = output
+        self.images = images
+        self.clients = clients
+        self.device = device
+        self.history = history
+    }
 
     /// Why a frame of these generations may not be recorded, named by the
     /// generation that moved on.
-    enum Staleness: Sendable, Equatable, CaseIterable {
-        case device, topology, lock, resources, history
+    package enum Staleness: Sendable, Equatable, CaseIterable {
+        case device, output, lock, resources, history
     }
 
     /// What separates these generations from `current`; nil while they are
     /// the same.
-    func staleness(against current: FrameGenerations) -> Staleness? {
+    package func staleness(against current: FrameGenerations) -> Staleness? {
         if device != current.device { return .device }
-        if topology != current.topology { return .topology }
+        if output != current.output { return .output }
         if lock != current.lock { return .lock }
         if images != current.images || clients != current.clients { return .resources }
         if history != current.history { return .history }
@@ -53,23 +74,25 @@ struct FrameGenerations: Sendable, Equatable {
 }
 
 /// What an output's composition holds, which the frame after it builds on.
-struct CompositionHistory: Sendable {
+package struct CompositionHistory: Sendable {
     /// Advances whenever what the composition holds, or what is known of it,
     /// changes.
-    var generation: UInt64 = 0
-    var width: Int32 = 0
-    var height: Int32 = 0
-    var range = ContentRange.standard
+    package var generation: UInt64
+    package var width: Int32 = 0
+    package var height: Int32 = 0
+    package var range = ContentRange.standard
     /// Whether every pixel is of the frame `layers` describes.
-    var isIntact = false
+    package var isIntact = false
     /// Whether an image of the output's own holds the composition. Without
     /// one, the frames were drawn into the display's images.
-    var isKept = false
+    package var isKept = false
     /// Whether that image stays for frames that could do without it, because
     /// a recent one could not.
-    var isHeld = false
+    package var isHeld = false
     /// The layers of the frame accepted last; nil before the first.
-    var layers: [LayerAppearance: DrawnAppearance]?
+    package var layers: [LayerAppearance: DrawnAppearance]?
+
+    package init(generation: UInt64 = 0) { self.generation = generation }
 
     /// Whether a frame of this size and range can repair the composition
     /// instead of drawing all of it.
@@ -79,30 +102,70 @@ struct CompositionHistory: Sendable {
     }
 }
 
+/// What one output's frame composes: the tree, the output, and what the
+/// output still has to repair.
+package struct FramePlanRequest: Sendable {
+    package var snapshot: RenderSnapshot
+    package var damage: [UInt64: DamageState]?
+    package var target: RenderTarget
+    package var frame: FrameInfo
+    package var publicationNs: UInt64
+    /// The contexts and layers to enter the tree by, whatever the output
+    /// shows of it and may show while locked; nil enters it as the output
+    /// does.
+    package var roots: (contexts: [ContextID], layers: [UInt64])?
+    /// What the output's composition holds.
+    package var history: CompositionHistory
+    /// The pointer drawn over the composition.
+    package var cursor: CursorComposition
+
+    package init(
+        snapshot: RenderSnapshot, damage: [UInt64: DamageState]? = nil, target: RenderTarget,
+        frame: FrameInfo, publicationNs: UInt64 = 0,
+        roots: (contexts: [ContextID], layers: [UInt64])? = nil,
+        history: CompositionHistory = CompositionHistory(),
+        cursor: CursorComposition = CursorComposition()
+    ) {
+        self.snapshot = snapshot
+        self.damage = damage
+        self.target = target
+        self.frame = frame
+        self.publicationNs = publicationNs
+        self.roots = roots
+        self.history = history
+        self.cursor = cursor
+    }
+}
+
 /// The scene content a plan's operations name, taken from the scene so that
 /// drawing them asks nothing of it again.
-struct FrameContent: Sendable {
-    var paints: [PaintContentHandle: PaintContentStore.Content] = [:]
-    var effects: [UInt64: RuntimeEffectSource] = [:]
+package struct FrameContent: Sendable {
+    package var paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+    package var effects: [UInt64: RuntimeEffectSource] = [:]
+
+    package init() {}
 }
 
 /// Where a plan's paint content is found while its frame is prepared.
-protocol FrameContentSource {
+package protocol FrameContentSource {
     func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content?
     func runtimeEffect(for handle: UInt64) -> RuntimeEffectSource?
 }
 
 extension SwiftResourceHost: FrameContentSource {
-    func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content? {
+    package func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content? {
         paintContents.content(handle)
     }
 
-    func runtimeEffect(for handle: UInt64) -> RuntimeEffectSource? { runtimeEffects.source(handle) }
+    package func runtimeEffect(for handle: UInt64) -> RuntimeEffectSource? {
+        runtimeEffects.source(handle)
+    }
 }
 
 extension FrameContent {
     /// The content `summary` names, as far as `source` still has it.
-    init(_ summary: FrameResourceSummary, from source: some FrameContentSource) {
+    package init(_ summary: FrameResourceSummary, from source: some FrameContentSource) {
+        self.init()
         for request in summary.paintRequests {
             let handle = PaintContentHandle(raw: request.reference.handle.raw)
             guard paints[handle] == nil, let content = source.paintContent(for: handle) else {
@@ -122,45 +185,45 @@ extension FrameContent {
 /// output or a client changes it. Recording it draws exactly what it says,
 /// or refuses it because its generations have moved on.
 package struct PreparedFrame: Sendable {
-    let target: RenderTarget
-    let generations: FrameGenerations
-    let plan: FramePlan
-    let content: FrameContent
+    package let target: RenderTarget
+    package let generations: FrameGenerations
+    package let plan: FramePlan
+    package let content: FrameContent
     /// Keeps the scene's content alive while the frame may draw it, and names
     /// its images.
-    let lease: SnapshotLease?
+    package let lease: SnapshotLease?
     /// The colors the frame draws, extended when anything in it lies beyond
     /// sRGB. Its target must hold them.
     package let contentRange: ContentRange
     /// What the output's final pass converts the composition with; nil
     /// presents the composition as it is, or leaves it to the display.
-    let colorPipeline: OutputColorPipeline?
+    package let colorPipeline: OutputColorPipeline?
     /// Whether the frame is drawn into the display's image itself, with no
     /// composition kept. That image may lack more than `damage` and
     /// `composition` say; its own history tells.
-    let isDirect: Bool
+    package let isDirect: Bool
     /// Whether the frame needs the composition kept, whatever holds it now.
-    let needsComposition: Bool
+    package let needsComposition: Bool
     /// The client whose buffer the display shows, where the frame draws only
     /// what covers it.
-    var cover: ClientCover? = nil
+    package internal(set) var cover: ClientCover? = nil
     /// What the composition lacks to show the frame.
-    let damage: FrameDamage
+    package let damage: FrameDamage
     /// The passes that bring the composition up to the frame.
-    let composition: FrameComposition
+    package let composition: FrameComposition
     /// A stationary stack worth retaining if the device can supply its image.
-    var prefix: FrameComposition.Prefix? = nil
+    package internal(set) var prefix: FrameComposition.Prefix? = nil
     /// The pointer drawn over the composition.
-    let cursor: CursorComposition
+    package let cursor: CursorComposition
     /// The waiting copies the frame may serve.
-    let copies: [UInt64]
+    package let copies: [UInt64]
     /// When the frame is meant to be seen, which its animations were sampled
     /// at; nil where its publisher aims at no time.
-    let presentationNs: UInt64?
-    let publicationNs: UInt64
-    let planNs: UInt64
-    let damageNs: UInt64
-    let preparedAt: ContinuousClock.Instant
+    package let presentationNs: UInt64?
+    package let publicationNs: UInt64
+    package let planNs: UInt64
+    package let damageNs: UInt64
+    package let preparedAt: ContinuousClock.Instant
 
     package var outputID: UInt64 { target.outputId }
 
@@ -168,7 +231,7 @@ package struct PreparedFrame: Sendable {
     package var convertsThroughFinalPass: Bool { colorPipeline != nil }
 
     /// The range the output composes in; see `compositionRange(of:through:)`.
-    var compositionRange: ContentRange {
+    package var compositionRange: ContentRange {
         Self.compositionRange(of: contentRange, through: colorPipeline)
     }
 
@@ -183,7 +246,7 @@ package struct PreparedFrame: Sendable {
 
     /// The frame drawing only what covers its client, whatever any image
     /// holds.
-    func drawing(_ cover: ClientCover) -> PreparedFrame {
+    package func drawing(_ cover: ClientCover) -> PreparedFrame {
         let size = target.pixelSize
         return PreparedFrame(
             target: target, generations: generations, plan: plan, content: content, lease: lease,
@@ -204,12 +267,12 @@ package struct PreparedFrame: Sendable {
     }
 
     /// Whether the output already shows exactly what the frame draws.
-    var drawsNothingNew: Bool { !damage.full && damage.presented.isEmpty }
+    package var drawsNothingNew: Bool { !damage.full && damage.presented.isEmpty }
 
     /// The pixels recording composes again.
-    var damagePixelCount: UInt64 { damage.repair.pixelCount }
+    package var damagePixelCount: UInt64 { damage.repair.pixelCount }
 
-    /// The accumulator clears to opaque black. Source-over, including
+    /// The composition clears to opaque black. Source-over, including
     /// masked textures and shadows, preserves that alpha. A replacement
     /// blend or backdrop can invalidate it. The final pass writes alpha one.
     package var isOpaque: Bool {
@@ -232,15 +295,15 @@ package struct PreparedFrame: Sendable {
 package struct FrameDraft: Sendable {
     /// What a composition lacks to show the frame, and the passes that draw
     /// it.
-    struct Repair: Sendable {
-        let damage: FrameDamage
-        let composition: FrameComposition
-        let prefix: FrameComposition.Prefix?
+    package struct Repair: Sendable {
+        package let damage: FrameDamage
+        package let composition: FrameComposition
+        package let prefix: FrameComposition.Prefix?
 
         /// Over what `request`'s composition holds, or over nothing where it
         /// does not hold the frame's pixels.
         init(
-            _ plan: FramePlan, content: FrameContent, of request: FrameDriver.FramePlanRequest,
+            _ plan: FramePlan, content: FrameContent, of request: FramePlanRequest,
             preservesContents: Bool
         ) {
             let size = request.target.pixelSize
@@ -257,22 +320,21 @@ package struct FrameDraft: Sendable {
         }
     }
 
-    let request: FrameDriver.FramePlanRequest
-    let plan: FramePlan
-    let content: FrameContent
+    let request: FramePlanRequest
+    package let plan: FramePlan
+    package let content: FrameContent
     /// The frame's repair where its colors fit the range the composition
     /// has.
-    let repair: Repair
+    package let repair: Repair
     let planNs: UInt64
     let damageNs: UInt64
 
-    var target: RenderTarget { request.target }
+    package var target: RenderTarget { request.target }
 
     /// Walk `scene`, the request's own, for one output's frame, take the
     /// content it names from `source` and decide what to repair.
-    init(
-        _ request: FrameDriver.FramePlanRequest, scene: CompiledView,
-        content source: some FrameContentSource
+    package init(
+        _ request: FramePlanRequest, scene: CompiledView, content source: some FrameContentSource
     ) {
         let clock = ContinuousClock()
         let started = clock.now
@@ -293,9 +355,8 @@ package struct FrameDraft: Sendable {
             planNs: elapsedNanoseconds(started, clock.now))
     }
 
-    init(
-        _ request: FrameDriver.FramePlanRequest, plan: FramePlan, content: FrameContent,
-        planNs: UInt64
+    package init(
+        _ request: FramePlanRequest, plan: FramePlan, content: FrameContent, planNs: UInt64
     ) {
         let clock = ContinuousClock()
         let started = clock.now
@@ -312,19 +373,31 @@ package struct FrameDraft: Sendable {
     }
 
     /// What the renderer adds to a draft.
-    struct Facts: Sendable {
-        var generations: FrameGenerations
+    package struct Facts: Sendable {
+        package var generations: FrameGenerations
         /// The colors the draft's content holds, once decoded and imported.
-        var contentRange: ContentRange
+        package var contentRange: ContentRange
         /// See `PreparedFrame.colorPipeline`.
-        var colorPipeline: OutputColorPipeline?
-        var copies: [UInt64] = []
+        package var colorPipeline: OutputColorPipeline?
+        package var copies: [UInt64]
         /// Whether the display's images keep their contents and hold
         /// `contentRange`'s colors, so that a frame can be drawn into them.
-        var targetHoldsComposition = false
+        package var targetHoldsComposition: Bool
+
+        package init(
+            generations: FrameGenerations, contentRange: ContentRange,
+            colorPipeline: OutputColorPipeline? = nil, copies: [UInt64] = [],
+            targetHoldsComposition: Bool = false
+        ) {
+            self.generations = generations
+            self.contentRange = contentRange
+            self.colorPipeline = colorPipeline
+            self.copies = copies
+            self.targetHoldsComposition = targetHoldsComposition
+        }
     }
 
-    func prepared(with facts: Facts) -> PreparedFrame {
+    package func prepared(with facts: Facts) -> PreparedFrame {
         let range = PreparedFrame.compositionRange(
             of: facts.contentRange, through: facts.colorPipeline)
         // A conversion, a copy and a backdrop all read the composition, which

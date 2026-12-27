@@ -1,10 +1,10 @@
 import DrmC
 import Glibc
 import CompositorDrmC
+internal import FrameExecution
 internal import FramePlanning
 internal import NucleusGraphics
 internal import NucleusRendering
-internal import Renderer
 internal import RendererVulkan
 internal import Vulkan
 internal import VulkanC

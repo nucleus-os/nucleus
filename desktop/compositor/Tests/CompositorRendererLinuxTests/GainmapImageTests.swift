@@ -1,3 +1,4 @@
+import FrameExecution
 @testable import FramePlanning
 import Glibc
 import EncodedImageTestSupport
@@ -96,7 +97,7 @@ import Testing
                 target.headroom = headroom
                 let snapshot = publication.publish(&tree, revision: serial)
                 let planned = driver.prepare(
-                    FrameDriver.FramePlanRequest(
+                    FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
                     content: resolver)

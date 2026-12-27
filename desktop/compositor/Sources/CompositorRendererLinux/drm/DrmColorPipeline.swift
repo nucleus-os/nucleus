@@ -8,9 +8,9 @@
 // properties, after `DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE`. Where a plane
 // cannot encode, NVIDIA's CRTC can (`NvidiaOutputCurve`).
 
-import Glibc
 import CompositorDrmC
-internal import Renderer
+internal import FrameExecution
+import Glibc
 
 /// One colorop of a pipeline, with the property ids a commit programs it by.
 struct DrmColorop: Sendable, Equatable {

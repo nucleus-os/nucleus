@@ -4,7 +4,7 @@ import Vulkan
 import VulkanC
 
 @testable import CompositorRendererLinux
-@testable import Renderer
+@testable import FrameExecution
 @testable import RendererVulkan
 
 // Scanout ownership and the DMA-BUF import VkImageCreateInfo chain

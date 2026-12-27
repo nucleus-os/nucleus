@@ -65,8 +65,8 @@ package struct OutputColorPipeline: Sendable, Hashable {
 ///    the sRGB curve and the profile's cube.
 /// 5. Apply the gamma-control ramp.
 /// 6. Dither to the target's depth; the target quantizes.
-struct FinalPassParameters: Hashable {
-    enum Encoding: Hashable {
+package struct FinalPassParameters: Hashable {
+    package enum Encoding: Hashable {
         case sRGB
         /// A power law with this exponent.
         case gamma(Float)
@@ -82,16 +82,16 @@ struct FinalPassParameters: Hashable {
     }
 
     /// Row-major, from linear sRGB to the display's linear values.
-    var matrix: [Float]
-    var encoding: Encoding
+    package let matrix: [Float]
+    package let encoding: Encoding
     /// Interleaved RGB over `0...1`; nil without a ramp.
-    var ramp: [Float]?
+    package let ramp: [Float]?
     /// The target's largest code value: 255 for eight bits.
-    var levels: Float
+    package let levels: Float
     /// The largest working-space value the display shows: one in SDR.
-    var headroom: Float
+    package let headroom: Float
 
-    init(_ pipeline: OutputColorPipeline) {
+    package init(_ pipeline: OutputColorPipeline) {
         let color = pipeline.color
         let shift = pipeline.nightLightKelvin.map(ColorMath.nightLightShift) ?? .identity
         let sRGB = ColorMath.toXYZ(.sRGB)
@@ -137,7 +137,7 @@ struct FinalPassParameters: Hashable {
     }
 
     /// Where the roll-off toward `headroom` begins.
-    var knee: Float { headroom <= 1 ? 1 : max(1, 0.75 * headroom) }
+    package var knee: Float { headroom <= 1 ? 1 : max(1, 0.75 * headroom) }
 
     /// The linear value the largest signal value stands for: past the
     /// headroom where the encoding is absolute.

@@ -3,8 +3,8 @@ internal import DmaBufLayout
 import NucleusGraphics
 import Glibc
 import CompositorServer
+import FrameExecution
 import RenderModel
-import Renderer
 import Testing
 
 @testable import CompositorWaylandRuntime

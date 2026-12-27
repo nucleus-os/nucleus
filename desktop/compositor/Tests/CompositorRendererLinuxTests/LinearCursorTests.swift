@@ -2,7 +2,7 @@ import NucleusGraphics
 import Testing
 
 @testable import CompositorRendererLinux
-@testable import Renderer
+@testable import FrameExecution
 
 @Suite struct LinearCursorTests {
     private static let conversion = PlaneColorConversion(

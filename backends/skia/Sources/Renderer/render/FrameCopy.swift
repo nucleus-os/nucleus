@@ -133,28 +133,6 @@ package enum FrameCopyOutcome {
     case failed
 }
 
-/// The copies one frame took, and what they hold: that frame, once its
-/// display accepts it, or what the output already showed, where the frame
-/// drew nothing new. Each copy still reports its own outcome.
-package struct TakenFrameCopies: Sendable, Equatable {
-    /// The names the requests gave their copies.
-    package let ids: [UInt64]
-    /// The number of the frame they hold. It counts the output's frames: one
-    /// more than the frame shown before.
-    package let frame: UInt64
-    /// What that frame changed since the one before, in output pixels; nil
-    /// when it may have changed everything.
-    package let damage: [FrameCopyRegion]?
-
-    /// Nil for a frame that took no copies.
-    init?(ids: [UInt64], frame: UInt64, damage: [FrameCopyRegion]?) {
-        guard !ids.isEmpty else { return nil }
-        self.ids = ids
-        self.frame = frame
-        self.damage = damage
-    }
-}
-
 /// Shared memory a frame copy writes rows into, mapped until the rows are
 /// written: the owner can then seal it against writes. A worker writes it
 /// while the GPU's readback holds the copy's rows; nothing else touches the

@@ -1,6 +1,7 @@
 internal import CompositorRendererLinux
 internal import CompositorServer
 internal import DmaBufLayout
+internal import FrameExecution
 internal import FramePlanning
 internal import NucleusGraphics
 internal import RenderModel

@@ -1,32 +1,33 @@
-internal import RenderModel
+package import RenderModel
 
-struct OutputPresentationInvalidation: Sendable, Equatable {
-    var treeRevisionChanged: Bool
+package struct OutputPresentationInvalidation: Sendable, Equatable {
+    package var treeRevisionChanged: Bool
     var lockGenerationChanged: Bool
     var resourceGenerationChanged: Bool
     var lostDamageHistory = false
 
     /// Composition-time state and asynchronously resolved resources are not
     /// represented by retained layer damage. Until they carry exact dirty
-    /// regions, their transition must repaint the complete output accumulator.
-    var forceFullDamage: Bool {
+    /// regions, their transition must repaint the complete composition.
+    package var forceFullDamage: Bool {
         lockGenerationChanged || resourceGenerationChanged || lostDamageHistory
     }
 }
 
-struct OutputPresentationLedger {
+/// What each output has shown of the scene, and what it still lacks.
+package struct OutputPresentationLedger {
     /// The per-output render gate: an output records a frame when its tree
     /// revision changed, a composition-time transition forces it, the backend
     /// wants a present, or it has never presented.
-    static func shouldRenderOutput(
+    package static func shouldRenderOutput(
         hasPendingDamage: Bool, forced: Bool, wantsPresent: Bool, needsInitialFrame: Bool
     ) -> Bool {
         hasPendingDamage || forced || wantsPresent || needsInitialFrame
     }
 
-    struct Binding: Sendable, Equatable {
-        let outputID: UInt64
-        let generation: UInt64
+    package struct Binding: Sendable, Equatable {
+        package let outputID: UInt64
+        package let generation: UInt64
     }
 
     private var generation: UInt64 = 0
@@ -42,20 +43,20 @@ struct OutputPresentationLedger {
         var fullRepair: Bool
     }
 
-    struct Entry: Equatable {
-        var binding: Binding?
+    package struct Entry: Equatable {
+        package fileprivate(set) var binding: Binding?
         var publishedRevision: UInt64 = 0
         var treeRevision: UInt64 = 0
         var lockGeneration: UInt64 = 0
         var resourceGeneration: UInt64 = 0
         /// What changed since the frame offered last, or since the one shown
         /// when none is offered.
-        var damage: [UInt64: DamageState] = [:]
-        var fullRepair = false
+        package fileprivate(set) var damage: [UInt64: DamageState] = [:]
+        package fileprivate(set) var fullRepair = false
         var layerCount = 0
         var offer: Offer?
 
-        mutating func accumulate(_ changes: [UInt64: DamageState]) {
+        fileprivate mutating func accumulate(_ changes: [UInt64: DamageState]) {
             guard !fullRepair else { return }
             for (id, next) in changes {
                 if next.flags.structure {
@@ -75,11 +76,13 @@ struct OutputPresentationLedger {
         }
     }
 
-    private(set) var entries: [UInt64: Entry] = [:]
+    package private(set) var entries: [UInt64: Entry] = [:]
+
+    package init() {}
 
     /// Publish before the readiness gate. A blocked or unscheduled
     /// binding accumulates changes until its own acknowledgement.
-    mutating func publish(_ snapshot: RenderSnapshot) {
+    package mutating func publish(_ snapshot: RenderSnapshot) {
         for id in entries.keys {
             guard let previous = entries[id]?.publishedRevision, previous < snapshot.revision else {
                 continue
@@ -94,12 +97,12 @@ struct OutputPresentationLedger {
         }
     }
 
-    mutating func attach(_ outputID: UInt64) {
+    package mutating func attach(_ outputID: UInt64) {
         generation += 1
         entries[outputID] = Entry(binding: Binding(outputID: outputID, generation: generation))
     }
 
-    mutating func detach(_ outputID: UInt64) {
+    package mutating func detach(_ outputID: UInt64) {
         entries[outputID] = nil
     }
 
@@ -118,7 +121,7 @@ struct OutputPresentationLedger {
         entries[outputID, default: Entry()].resourceGeneration < generation
     }
 
-    func invalidation(
+    package func invalidation(
         outputID: UInt64,
         treeRevision: UInt64,
         lockGeneration: UInt64,
@@ -136,10 +139,9 @@ struct OutputPresentationLedger {
 
     /// A frame of the latest publication is prepared for the binding, and
     /// takes its damage. What changes from now on is damage for the frame after
-    /// it. A frame of any
-    /// other revision repairs no damage this ledger can name, so its offer
-    /// proves nothing.
-    mutating func offer(
+    /// it. A frame of any other revision repairs no damage this ledger can
+    /// name, so its offer proves nothing.
+    package mutating func offer(
         _ binding: Binding?,
         treeRevision: UInt64,
         lockGeneration: UInt64,
@@ -162,7 +164,7 @@ struct OutputPresentationLedger {
 
     /// The display's answer to the binding's offered frame. An accepted frame
     /// repaired its damage; a refused one leaves it beside what changed since.
-    mutating func settle(_ binding: Binding?, accepted: Bool) {
+    package mutating func settle(_ binding: Binding?, accepted: Bool) {
         guard let binding, var entry = entries[binding.outputID], entry.binding == binding,
             let offer = entry.offer
         else { return }
@@ -185,11 +187,11 @@ struct OutputPresentationLedger {
 
     /// Detaching the final binding provides no evidence that any output
     /// accepted `revision`.
-    func everyOutputShows(_ revision: UInt64) -> Bool {
+    package func everyOutputShows(_ revision: UInt64) -> Bool {
         !entries.isEmpty && entries.values.allSatisfy { $0.treeRevision >= revision }
     }
 
-    mutating func removeAll() {
+    package mutating func removeAll() {
         entries.removeAll()
     }
 }

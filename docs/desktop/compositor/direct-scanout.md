@@ -235,7 +235,7 @@ buffer back at once and accepts the client's next commit.
 
 ### Composed replacements
 
-Each binding owns an [output buffer pool](../../../backends/skia/Sources/Renderer/render/OutputBuffer.swift).
+Each binding owns an [output buffer pool](../../../frameworks/rendering/Sources/FrameExecution/OutputBufferPool.swift).
 Only a free slot can be reserved. Cancellation before submission returns
 it immediately. GPU submission retains the reservation through render
 completion and that of any copy into a display without a GPU, including

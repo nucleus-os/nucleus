@@ -1,5 +1,6 @@
 import Dispatch
 import Foundation
+import FrameExecution
 internal import NucleusRendering
 import RenderModel
 internal import NucleusSynchronization

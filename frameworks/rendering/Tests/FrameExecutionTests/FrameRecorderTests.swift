@@ -1,7 +1,7 @@
-internal import NucleusRendering
+import NucleusRendering
 import Testing
 
-@testable import Renderer
+@testable import FrameExecution
 
 /// Every attempt at a frame is recorded to its end, and every submission until
 /// it is seen to finish or nobody can see it anymore.

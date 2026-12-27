@@ -1,4 +1,5 @@
 internal import DmaBufLayout
+import FrameExecution
 @testable import FramePlanning
 import Drm
 import Glibc

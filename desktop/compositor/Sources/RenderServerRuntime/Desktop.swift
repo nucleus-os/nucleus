@@ -5,11 +5,11 @@ package import CompositorServer
 package import CompositorWaylandRuntime
 package import CompositorWindowManager
 package import CompositorWindowScene
+import FrameExecution
 package import NucleusConfig
 import NucleusGraphics
 internal import NucleusRendering
 import RenderHost
-import Renderer
 import Tracy
 package import RenderModel
 

@@ -1,4 +1,5 @@
 #if os(Windows)
+import FrameExecution
 import NucleusGraphics
 import NucleusPresentation
 import Renderer

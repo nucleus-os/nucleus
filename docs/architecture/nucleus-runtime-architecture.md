@@ -706,18 +706,22 @@ The backend determines whether it can perform the conversion.
 
 The [rendering architecture](../graphics/rendering-architecture.md)
 defines the intended split between portable frame ownership, painting
-and native composition. Today the [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
-uses one device for queue retirement, Graphite drawing and image exchange.
-The [presenter](../../backends/skia/Sources/Renderer/render/PresentationBackend.swift)
+and native composition. [FrameExecution](../../frameworks/rendering/Sources/FrameExecution/PreparedFrame.swift)
+owns what a frame's execution decides without a device: the prepared
+frame and its staleness, each output's claims and damage, image
+residency, frame records, output color and the contract with a presenter.
+It names no Skia, kernel or window system type. The [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
+still uses one device for queue retirement, Graphite drawing and image exchange.
+The [presenter](../../frameworks/rendering/Sources/FrameExecution/PresentationBackend.swift)
 agrees with drawing on the borrowed target type. DRM also supplies a
 direct scanout decision paired with the device's ability to pin the
 accepted image for copies. Both paths share the same output ledger.
 
-Each output's frame is [prepared](../../backends/skia/Sources/Renderer/render/PreparedFrame.swift)
+Each output's frame is [prepared](../../frameworks/rendering/Sources/FrameExecution/PreparedFrame.swift)
 as an immutable value before its target is acquired: the plan, the paint
 content it names, its colors, damage and cursor, and the copies it may
 serve. It holds no GPU object. Recording draws exactly that value and
-never reads the scene. It refuses a frame whose device, topology, lock,
+never reads the scene. It refuses a frame whose device, output, lock,
 resources or composition history has moved on, and leaves the copies the
 frame named waiting. Asking for a frame takes the output's damage, so a
 newer scene is damage for the next frame and never cancels one in
@@ -1092,7 +1096,7 @@ on loss, even if the original client is still present. A client surface
 identifier can use only content covered by a live buffer commitment.
 Publication grants no additional use and cannot postpone a release fence.
 
-Distribute damage to every output before any can skip a render. Each [binding](../../backends/skia/Sources/Renderer/render/OutputPresentationLedger.swift)
+Distribute damage to every output before any can skip a render. Each [binding](../../frameworks/rendering/Sources/FrameExecution/OutputPresentationLedger.swift)
 unions changes in layer-local coordinates until it offers a frame that
 repairs them. An output projects these changes through every appearance of
 the layer. Missing a delta base or exceeding the live layer count requires
@@ -1321,7 +1325,7 @@ went first and nobody will know. Ending and completion come in either
 order, and neither implies the other. The end names the submission again,
 or says that the attempt made none, so a lost report never reads as a
 frame that needed no GPU. The
-[recorder](../../backends/skia/Sources/Renderer/render/FrameRecorder.swift)
+[recorder](../../frameworks/rendering/Sources/FrameExecution/FrameRecorder.swift)
 hands out no attempts without a listener or a system trace, and a frame
 draws, submits and ends the same either way. It is the one reader of
 the GPU's timing, so the Android and Windows hosts listen to the records.
@@ -1368,7 +1372,7 @@ Keep legacy cached snapshots off these surfaces.
 An application window keeps no accumulator while its frames need none.
 Each frame draws into the buffer the compositor will read and
 repairs what that buffer lacks, which its
-[history](../../backends/skia/Sources/Renderer/render/FinalPass.swift)
+[history](../../frameworks/rendering/Sources/FrameExecution/FinalPassHistory.swift)
 tracks across skipped buffers. A conversion, a copy or a backdrop reads the
 composition, so such a frame draws into an accumulator, whole the first time.
 The accumulator stays until 60 frames in a row could do without it. Returning

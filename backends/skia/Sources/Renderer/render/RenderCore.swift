@@ -1,5 +1,6 @@
-internal import NucleusGraphics
+package import FrameExecution
 internal import FramePlanning
+internal import NucleusGraphics
 internal import NucleusPresentation
 package import NucleusRendering
 package import RenderModel
@@ -143,7 +144,7 @@ import Tracy
     var nextSnapshotContentRevision: UInt64 = 1
     package internal(set) var snapshotTelemetry = RenderCoreSnapshotTelemetry()
     package internal(set) var outputAcquisitionCount: UInt64 = 0
-    package internal(set) var clientUploadStats = RenderCoreClientUploadStats()
+    package internal(set) var clientUploadStats = ClientUploadStats()
     var nextSurfaceId: UInt32 = 1
     var nextContentGeneration: UInt64 = 1
 
@@ -268,21 +269,6 @@ package struct RenderCoreSnapshotTelemetry: Sendable, Equatable {
     package var retirements: UInt64 = 0
 
     package init() {}
-}
-
-/// Client upload counters.
-package struct RenderCoreClientUploadStats: Sendable, Equatable {
-    package var enqueued: UInt64 = 0
-    /// Uploads replaced by a newer one before a frame transferred them.
-    package var coalesced: UInt64 = 0
-    package var uploaded: UInt64 = 0
-    /// Uploads refused, and uploads whose submission failed and that wait
-    /// for the next frame.
-    package var failed: UInt64 = 0
-    /// Bytes of the uploads waiting for a frame.
-    package var pendingBytes: UInt64 = 0
-    /// Bytes the submitted transfers copied into textures.
-    package var stagedBytes: UInt64 = 0
 }
 
 /// Pixels read back from a client texture.

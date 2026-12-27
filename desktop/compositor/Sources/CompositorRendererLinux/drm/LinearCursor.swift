@@ -1,4 +1,4 @@
-internal import Renderer
+internal import FrameExecution
 
 /// A cursor image for a plane that blends in the display's linear light,
 /// before the CRTC encodes, and has no color pipeline of its own.

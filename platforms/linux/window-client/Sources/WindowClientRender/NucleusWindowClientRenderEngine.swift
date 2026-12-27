@@ -1,4 +1,5 @@
 #if os(Linux)
+internal import FrameExecution
 package import NucleusPresentation
 package import NucleusRendering
 internal import NucleusSynchronization

@@ -1,26 +1,28 @@
-import NucleusRendering
+package import NucleusRendering
 import Synchronization
 import Tracy
 
 /// Records what becomes of every frame one renderer attempts, for a system
 /// trace or a listener. While there is neither it hands out no attempts and
 /// keeps nothing, so a frame does the same work either way.
-struct FrameRecorder {
+package struct FrameRecorder {
     private static let renderers = Atomic<UInt64>(0)
 
     /// The renderer, unlike any other in its process.
     let renderer = FrameRecorder.renderers.wrappingAdd(1, ordering: .relaxed).newValue
-    var listener: ((FrameRecord) -> Void)?
+    package var listener: ((FrameRecord) -> Void)?
     private var attempts: UInt64 = 0
     /// The recorded submissions not yet seen to finish, oldest first.
     private var unfinished: [SubmissionIdentity] = []
     /// What each attempt that has yet to end submitted.
     private var submitted: [FrameAttempt: SubmissionIdentity] = [:]
 
+    package init() {}
+
     var isRecording: Bool { listener != nil || Trace.enabled }
 
     /// An attempt starts. Nil while nothing records.
-    mutating func start(output: UInt64, revision: UInt64) -> FrameAttempt? {
+    package mutating func start(output: UInt64, revision: UInt64) -> FrameAttempt? {
         guard isRecording else { return nil }
         attempts &+= 1
         let attempt = FrameAttempt(
@@ -30,21 +32,21 @@ struct FrameRecorder {
     }
 
     /// The device's queue took `attempt`'s work.
-    mutating func submit(_ attempt: FrameAttempt?, as submission: SubmissionIdentity) {
+    package mutating func submit(_ attempt: FrameAttempt?, as submission: SubmissionIdentity) {
         guard let attempt else { return }
         unfinished.append(submission)
         submitted[attempt] = submission
         write(.submitted(attempt, submission))
     }
 
-    mutating func end(_ attempt: FrameAttempt?, _ ending: FrameEnding) {
+    package mutating func end(_ attempt: FrameAttempt?, _ ending: FrameEnding) {
         guard let attempt else { return }
         write(.ended(attempt, ending, submitted: submitted.removeValue(forKey: attempt)))
     }
 
     /// The device finished every submission through `serial`. `measured` says
     /// how long it drew one and each of its passes, where it measures that.
-    mutating func finish(
+    package mutating func finish(
         through serial: UInt64,
         measured: (UInt64) -> (gpuNanoseconds: UInt64?, passes: [RenderPassTime])
     ) {
@@ -69,7 +71,7 @@ struct FrameRecorder {
     }
 
     /// The context goes, and nobody will see it finish what is left.
-    mutating func abandon() {
+    package mutating func abandon() {
         let left = unfinished
         unfinished.removeAll()
         for submission in left { write(.completed(submission, .unobserved)) }

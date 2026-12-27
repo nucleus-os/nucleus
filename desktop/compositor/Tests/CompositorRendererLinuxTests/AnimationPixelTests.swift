@@ -1,3 +1,4 @@
+import FrameExecution
 @testable import FramePlanning
 import Glibc
 import RenderModel
@@ -147,7 +148,7 @@ import Testing
                 var input = tree
                 var publication = RenderPublication()
                 let snapshot = publication.publish(&input, revision: serial)
-                let request = FrameDriver.FramePlanRequest(
+                let request = FramePlanRequest(
                     snapshot: snapshot, damage: snapshot.damage, target: target,
                     frame: FrameInfo(outputId: 1, frameSerial: serial))
                 let result = try unsafe requireValue(
@@ -325,7 +326,7 @@ import Testing
                 var input = tree
                 var publication = RenderPublication()
                 let snapshot = publication.publish(&input, revision: serial)
-                let request = FrameDriver.FramePlanRequest(
+                let request = FramePlanRequest(
                     snapshot: snapshot, damage: snapshot.damage, target: target,
                     frame: FrameInfo(outputId: 1, frameSerial: serial))
                 let result = try unsafe requireValue(

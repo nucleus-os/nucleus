@@ -1,4 +1,4 @@
-internal import Renderer
+internal import FrameExecution
 import Tracy
 
 /// What a composed frame waited for, known once it flipped.

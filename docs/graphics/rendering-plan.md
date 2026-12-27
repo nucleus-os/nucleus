@@ -97,9 +97,11 @@ that submitted nothing from one whose report is missing or contradicted.
 
 ## Phase 2 — Separate the renderer from Skia
 
-Move [PreparedFrame](../../backends/skia/Sources/Renderer/render/PreparedFrame.swift)
-and device-free validation first. Separate admission, retained validity,
-resource uses, output history and completion accounting from the native
+Active. [FrameExecution](../../frameworks/rendering/Sources/FrameExecution/PreparedFrame.swift)
+holds the prepared frame, its staleness, the output and image ledgers,
+frame records, output color and the presenter's contract. Its own suite
+runs without a device. Separate admission, retained validity, resource
+uses, output history and completion accounting from the native
 parts of [FrameDriver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
 and [RenderCore](../../backends/skia/Sources/Renderer/render/RenderCore.swift).
 Move each portable owner with both its application and desktop callers.

@@ -1,3 +1,4 @@
+import FrameExecution
 import FramePlanning
 import NucleusGraphics
 internal import NucleusRendering
@@ -89,7 +90,7 @@ import Testing
                 let surface = unsafe driver.recorder.makeOffscreenSurface(
                     Int32(Self.side), Int32(Self.side), .standard)
                 let frame = driver.prepare(
-                    FrameDriver.FramePlanRequest(
+                    FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial)), content: resolver)
                 let result = try unsafe requireValue(

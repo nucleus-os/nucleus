@@ -1,5 +1,6 @@
 internal import CompositorDisplayPlanning
 internal import DmaBufLayout
+internal import FrameExecution
 internal import FramePlanning
 import Glibc
 import CompositorDrmC

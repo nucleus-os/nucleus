@@ -5,7 +5,7 @@ import Tracy
 extension RenderFrameTelemetry {
     /// Report how the frame was drawn. Its host traces inside the zone of what
     /// asked for the frame, which is how a plot finds its request.
-    func trace(uploads: RenderCoreClientUploadStats) {
+    package func trace(uploads: ClientUploadStats) {
         Trace.report(
             track: "Composition", "renderer.composition",
             flow: .begin(contextID, frameSerial),

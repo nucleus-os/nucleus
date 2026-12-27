@@ -1,134 +1,20 @@
-internal import NucleusGraphics
+internal import FrameExecution
 internal import FramePlanning
-internal import NucleusRendering
 import NucleusDiagnostics
+internal import NucleusGraphics
+internal import NucleusRendering
 internal import RenderModel
 import SkiaGraphiteBridge
-internal import TimeConversion
 import Tracy
 
-// One output's frame, in three steps. Preparation decides everything on the CPU:
-// a draft walks the scene and plans what to repair of what the output's
-// composition holds, and `FrameDraft.prepared` settles its colors. `encode` turns a prepared frame
-// into a recording for one target: it resolves each texture, composites onto the
-// output's accumulator and converts into the target. `submit` gives the recording
-// to the GPU through the C++ façade.
-// `FrameDemand` is the Graphite-native analog of FrameDemand.collect +
-// render_demand.shouldRenderThisVblank — the render-demand predicate the reactor
-// uses to decide whether to render a vblank.
+// One output's frame, in two steps. `encode` turns a prepared frame into a
+// recording for one target: it resolves each texture, composites onto the
+// output's accumulator and converts into the target. `submit` gives the
+// recording to the GPU through the C++ façade.
 
 #if canImport(Glibc)
 import Glibc
 #endif
-
-/// Per-frame render demand. `shouldRenderThisVblank` is the render predicate:
-/// render when any continuous animation is active, a frame is explicitly due,
-/// or new work is plausible since the last sample.
-struct FrameDemand {
-    var continuousActive: Bool = false
-    var frameDue: Bool = false
-    var workPlausible: Bool = false
-
-    var shouldRenderThisVblank: Bool {
-        continuousActive || frameDue || workPlausible
-    }
-}
-
-package struct RenderFrameTimings: Sendable, Equatable {
-    package var planNs: UInt64 = 0
-    package var resourceSummaryNs: UInt64 = 0
-    package var resolveNs: UInt64 = 0
-    package var accumulatorNs: UInt64 = 0
-    package var damageNs: UInt64 = 0
-    package var compositeNs: UInt64 = 0
-    package var blitNs: UInt64 = 0
-    package var frameSnapNs: UInt64 = 0
-    package var submitNs: UInt64 = 0
-    package var totalNs: UInt64 = 0
-
-    package init() {}
-}
-
-/// One render pass of a frame's submission: the area it covered and how long
-/// the GPU spent on it once the pass before it was done.
-package struct RenderPassTime: Sendable, Equatable {
-    package let context: UInt64
-    package let recording: UInt64
-    package let serial: UInt64
-    package let pass: UInt32
-    package let resource: UInt64
-    package var width: UInt32
-    package var height: UInt32
-    package var elapsedNs: UInt64
-}
-
-/// Surface lifetimes bound to the frame's destinations when observing
-/// Vulkan passes. Zero means no binding. Copies have independent owners.
-package struct FrameAttachments: Sendable, Equatable {
-    package var composition: UInt64 = 0
-    package var target: UInt64 = 0
-    package var pointerBlend: UInt64 = 0
-    package var retained: UInt64 = 0
-}
-
-package struct RenderFrameTelemetry: Sendable, Equatable {
-    package var attachments: FrameAttachments?
-    package var contextID: UInt64 = 0
-    package var outputID: UInt64 = 0
-    package var frameSerial: UInt64 = 0
-    /// The operations of the whole plan, and those the frame drew.
-    package var operationCount: UInt64 = 0
-    package var drawnOperationCount: UInt64 = 0
-    package var clearPixels: UInt64 = 0
-    package var drawPixels: UInt64 = 0
-    package var skippedDrawPixels: UInt64 = 0
-    package var groupReadPixels: UInt64 = 0
-    package var groupWritePixels: UInt64 = 0
-    package var groupBytes: UInt64 = 0
-    /// The passes that composed the frame and took it to its target and
-    /// copies, and their logical intermediate coverage in bytes.
-    package var passCount: UInt64 = 0
-    package var intermediateBytes: UInt64 = 0
-    package var referencedSurfaceCount: UInt64 = 0
-    package var uniqueTextureCount: UInt64 = 0
-    package var paintRequestCount: UInt64 = 0
-    package var shadowMaterialCount: UInt64 = 0
-    package var backdropBlurRegionCount: UInt64 = 0
-    package var changedSurfaceCount: UInt64 = 0
-    package var damageRectCount: UInt64 = 0
-    package var damagePixelCount: UInt64 = 0
-    package var fullDamage: Bool = false
-    package var paintRepaintCount: UInt64 = 0
-    package var partialPaintRepaintCount: UInt64 = 0
-    /// Paintings drawn where they are shown, with no texture of their own.
-    package var paintInPlaceCount: UInt64 = 0
-    package var fullPaintRepaintCount: UInt64 = 0
-    package var shadowRepaintCount: UInt64 = 0
-    package var producerDrawCount: UInt64 = 0
-    package var producerTexturePassCount: UInt64 = 0
-    package var producerInvalidationCount: UInt64 = 0
-    package var oldestCommitToRenderNs: UInt64 = 0
-    package var clientCommitToRenderNs: [UInt64] = []
-    package var acquireTargetNs: UInt64 = 0
-    package var targetWrapNs: UInt64 = 0
-    package var treeSnapshotNs: UInt64 = 0
-    package var recordNs: UInt64 = 0
-    package var backendFinalizeNs: UInt64 = 0
-    /// From the start of recording until the frame went to its display.
-    package var recordToOfferNs: UInt64 = 0
-    /// Pipelines Graphite compiled while recording the frame, which the
-    /// frame's snap waited on.
-    package var compiledPipelines: UInt64 = 0
-    package var timings = RenderFrameTimings()
-
-    package init() {}
-}
-
-func elapsedNanoseconds(
-    _ start: ContinuousClock.Instant, _ end: ContinuousClock.Instant
-) -> UInt64 {
-    saturatingNanoseconds(start.duration(to: end))
-}
 
 /// A frame drawn into its target, which no GPU has been given yet. The driver
 /// submits it with `submit` or drops it with `discardRecording`, before it
@@ -531,24 +417,6 @@ func elapsedNanoseconds(
     }
 
     // MARK: - Preparation
-
-    /// What one output's frame composes: the tree, the output, and what the
-    /// output still has to repair.
-    struct FramePlanRequest: Sendable {
-        var snapshot: RenderSnapshot
-        var damage: [UInt64: DamageState]? = nil
-        var target: RenderTarget
-        var frame: FrameInfo
-        var publicationNs: UInt64 = 0
-        /// The contexts and layers to enter the tree by, whatever the output
-        /// shows of it and may show while locked; nil enters it as the output
-        /// does.
-        var roots: (contexts: [ContextID], layers: [UInt64])? = nil
-        /// What the output's composition holds.
-        var history = CompositionHistory()
-        /// The pointer drawn over the composition.
-        var cursor = CursorComposition()
-    }
 
     /// Bring the compiled scene and the images it draws up to `snapshot`,
     /// before any frame of it is drafted.

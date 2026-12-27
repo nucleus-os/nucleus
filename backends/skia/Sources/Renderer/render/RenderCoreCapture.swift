@@ -1,3 +1,4 @@
+internal import FrameExecution
 import NucleusDiagnostics
 internal import RenderModel
 import SkiaGraphiteBridge

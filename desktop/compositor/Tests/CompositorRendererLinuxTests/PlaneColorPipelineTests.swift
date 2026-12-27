@@ -4,7 +4,7 @@ import NucleusGraphics
 import Testing
 
 @testable import CompositorRendererLinux
-@testable import Renderer
+@testable import FrameExecution
 
 /// A plane's color pipeline converts a client buffer as composing it would.
 /// Exercise the reported NVIDIA and vkms chains separately from a

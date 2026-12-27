@@ -57,6 +57,14 @@ struct CoordinateBoundaryTests {
         #expect(rect.maxY == Int64(Int32.min) + Int64(UInt32.max))
     }
 
+    @Test func rectanglesEndAtTheirOriginPlusTheirSize() {
+        let physical = PhysicalRect(x: 10, y: 20, width: 100, height: 50)
+        #expect(physical.maxX == 110 && physical.maxY == 70 && !physical.isEmpty)
+        #expect(PhysicalRect(x: 0, y: 0, width: 0, height: 5).isEmpty)
+        let logical = LogicalRect(x: 1.5, y: 2.5, width: 4, height: 8)
+        #expect(logical.maxX == 5.5 && logical.maxY == 10.5)
+    }
+
     @Test func regionsRemainTotalAtIntegerExtremes() {
         let corner = RegionRect(x: .max - 1, y: .max - 1, width: 10, height: 10)
         let inner = RegionRect(x: .max, y: .max, width: 1, height: 1)

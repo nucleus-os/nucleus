@@ -1,9 +1,9 @@
 #if os(Windows)
+package import FrameExecution
 import GPUCore
 import GPUD3D12
 import NucleusDiagnostics
 package import NucleusGraphics
-package import Renderer
 import SkiaGraphiteBridge
 
 /// Presents one window's frames through a DXGI swap chain. Graphite draws

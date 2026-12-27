@@ -159,7 +159,7 @@ Status: complete. Linux and Android pass in protected-main verification of
 
 Complete. The shared core uses the
 [device and drawing contracts](../../../backends/skia/Sources/Renderer/render/RenderGPU.swift)
-with a [presenter](../../../backends/skia/Sources/Renderer/render/PresentationBackend.swift)
+with a [presenter](../../../frameworks/rendering/Sources/FrameExecution/PresentationBackend.swift)
 for the selected target. Linux and Android verification passed at
 `6b3a6d4b` and `12f31781`. Preserve retained-tree readback and
 presentation contract checks on offscreen Metal targets.

@@ -1,6 +1,7 @@
 import Dispatch
 internal import DmaBufLayout
 import Drm
+import FrameExecution
 import Glibc
 import NucleusGraphics
 internal import NucleusRendering

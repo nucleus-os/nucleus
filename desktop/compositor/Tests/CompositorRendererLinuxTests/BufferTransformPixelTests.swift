@@ -1,3 +1,4 @@
+import FrameExecution
 @testable import FramePlanning
 import NucleusGraphics
 import RenderModel
@@ -200,7 +201,7 @@ import Testing
                     Int32(width), Int32(height), .standard)
                 var publication = RenderPublication()
                 let snapshot = publication.publish(&tree, revision: serial)
-                let request = FrameDriver.FramePlanRequest(
+                let request = FramePlanRequest(
                     snapshot: snapshot, damage: snapshot.damage, target: target,
                     frame: FrameInfo(outputId: 1, frameSerial: serial))
                 let frame = serial

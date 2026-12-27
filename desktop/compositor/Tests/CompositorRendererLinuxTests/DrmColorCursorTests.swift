@@ -4,7 +4,7 @@ import CompositorDrmC
 import Testing
 
 @testable import CompositorRendererLinux
-@testable import Renderer
+@testable import FrameExecution
 
 // Legacy color properties held at identity, and the cursor-plane placement
 // math + pixel packing. Hardware-independent.

@@ -1,4 +1,5 @@
 import CxxStdlib
+import FrameExecution
 import FramePlanning
 import NucleusGraphics
 internal import NucleusRendering
@@ -152,7 +153,7 @@ import TextBackend
                 let surface = unsafe driver.recorder.makeOffscreenSurface(
                     Int32(pixelSide), Int32(pixelSide), .standard)
                 let frame = driver.prepare(
-                    FrameDriver.FramePlanRequest(
+                    FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
                     content: resolver)

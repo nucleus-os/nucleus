@@ -143,7 +143,7 @@ func TestWindowsNative(t *testing.T) {
 	rendering := paths["TextRenderingBridge"]
 	ui := []string{"NucleusGraphics", "NucleusGeometry", "NucleusInput", "TimeConversion", "NucleusSynchronization",
 		"NucleusAnimation", "NucleusComposition", "Tracy", "Layers", "NucleusTextMetrics", "NucleusTextEditing", "NucleusTypography", "NucleusUI", "TextBackend",
-		"NucleusRendering", "RenderModel", "RenderHost", "AppHostBundle", "NucleusWindowing", "NucleusPresentation", "FramePlanning"}
+		"NucleusRendering", "RenderModel", "RenderHost", "AppHostBundle", "NucleusWindowing", "NucleusPresentation", "FramePlanning", "FrameExecution"}
 	sdk := root + "/ms/Windows Kits/10"
 	path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
 	if err != nil {
@@ -245,7 +245,7 @@ func TestWindowsNative(t *testing.T) {
 					t.Fatal(name, err)
 				}
 				module := append(swift, "-module-name", name, "-emit-module", "-emit-module-path", build+"/"+name+".swiftmodule", "-emit-object", "-o", build+"/"+name+".obj")
-				if name == "AppHostBundle" {
+				if name == "AppHostBundle" || name == "FrameExecution" {
 					module = append(module, "-enable-upcoming-feature", "InternalImportsByDefault")
 				}
 				if name == "TextBackend" {
@@ -300,10 +300,10 @@ func TestWindowsNative(t *testing.T) {
 	t.Run("Swift", func(t *testing.T) {
 		files := []string{fixture + "/Launch.swift"}
 		for _, name := range []string{
-			"PaintRasterizer", "PaintImageDependencies", "SkiaSurfaceRange", "TextureRegistry",
-			"TextureProducer", "Renderer", "Backdrop", "FrameTexturePass", "ImageResidencyLedger",
+			"PaintRasterizer", "SkiaSurfaceRange", "TextureRegistry",
+			"TextureProducer", "Renderer", "Backdrop", "FrameTexturePass",
 			"BlockingSynchronization", "ImageDecodeQueue", "ImageResourceManager",
-			"OutputAccumulator", "OutputPresentationLedger",
+			"OutputAccumulator",
 		} {
 			files = append(files, render+"/"+name+".swift")
 		}

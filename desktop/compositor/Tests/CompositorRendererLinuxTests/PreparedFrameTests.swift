@@ -1,3 +1,4 @@
+import FrameExecution
 import FramePlanning
 import NucleusGraphics
 internal import NucleusRendering
@@ -117,7 +118,7 @@ import Testing
         switch staleness {
         case .device:
             try requireTrue(core.recreateGraphiteRenderer(), "the renderer was not replaced")
-        case .topology:
+        case .output:
             // The binding stays, but the output is no longer where it was.
             try requireTrue(
                 lane.presenter.reconfigure(

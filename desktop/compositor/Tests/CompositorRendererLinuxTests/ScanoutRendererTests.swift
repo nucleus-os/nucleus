@@ -1,6 +1,7 @@
 import CompositorDisplayPlanning
 internal import DmaBufLayout
 import Drm
+import FrameExecution
 import FramePlanning
 import NucleusGraphics
 internal import NucleusRendering

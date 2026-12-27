@@ -9,10 +9,10 @@ import CompositorServerTypes
 import CompositorWaylandRuntime
 import CompositorWindowManager
 import CompositorWindowScene
+import FrameExecution
 import NucleusConfig
 import Layers
 import RenderModel
-import Renderer
 import Testing
 
 @testable import RenderServerRuntime

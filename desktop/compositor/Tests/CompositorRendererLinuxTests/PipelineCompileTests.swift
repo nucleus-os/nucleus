@@ -1,4 +1,5 @@
 import CxxStdlib
+import FrameExecution
 @testable import FramePlanning
 import RenderModel
 import SkiaGraphiteBridge
@@ -84,7 +85,7 @@ import Testing
                 let before = unsafe context.onDemandPipelineCount()
                 let snapshot = publication.publish(&tree, revision: serial)
                 let planned = driver.prepare(
-                    FrameDriver.FramePlanRequest(
+                    FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial)),
                     content: resolver)
@@ -143,7 +144,7 @@ import Testing
             let before = unsafe context.onDemandPipelineCount()
             let snapshot = publication.publish(&tree, revision: 1)
             let planned = driver.prepare(
-                FrameDriver.FramePlanRequest(
+                FramePlanRequest(
                     snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                     frame: FrameInfo(outputId: 1, frameSerial: 1)),
                 content: resolver)
@@ -244,7 +245,7 @@ import Testing
                 let before = unsafe context.onDemandPipelineCount()
                 let snapshot = publication.publish(&tree, revision: serial)
                 let planned = driver.prepare(
-                    FrameDriver.FramePlanRequest(
+                    FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial)),
                     content: resolver)

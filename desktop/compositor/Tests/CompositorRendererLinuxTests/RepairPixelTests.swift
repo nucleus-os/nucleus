@@ -1,3 +1,4 @@
+@testable import FrameExecution
 @testable import FramePlanning
 import NucleusGraphics
 internal import NucleusRendering
@@ -509,7 +510,7 @@ import Testing
                 let surface = unsafe slot.map { unsafe images[$0] } ?? wholeImage
                 let copy = unsafe slot == nil ? copies.whole : copies.repairing
                 let frame = driver.prepare(
-                    FrameDriver.FramePlanRequest(
+                    FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: slot == nil)),
                     content: resolver, colorPipeline: pipeline, cursor: cursor,

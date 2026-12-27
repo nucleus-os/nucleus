@@ -1,3 +1,4 @@
+import FrameExecution
 @testable import FramePlanning
 import RenderModel
 import SkiaGraphiteBridge
@@ -65,7 +66,7 @@ import Testing
                 }
                 let snapshot = publication.publish(&tree, revision: serial)
                 let planned = driver.prepare(
-                    FrameDriver.FramePlanRequest(
+                    FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial)),
                     content: resolver)

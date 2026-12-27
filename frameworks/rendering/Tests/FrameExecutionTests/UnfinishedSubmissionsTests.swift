@@ -1,6 +1,6 @@
 import Testing
 
-@testable import Renderer
+@testable import FrameExecution
 
 /// The core counts how long its oldest unfinished submission has waited. A
 /// finished serial finishes every submission through it, and an idle device

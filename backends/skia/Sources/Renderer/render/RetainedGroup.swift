@@ -1,3 +1,4 @@
+internal import FrameExecution
 internal import FramePlanning
 internal import NucleusGraphics
 internal import RenderModel
@@ -14,7 +15,7 @@ final class RetainedGroup {
     struct Key: Equatable {
         let prefix: FrameComposition.Prefix
         let target: RenderTarget
-        let topology: OutputTopology?
+        let output: FrameOutput?
         let range: ContentRange
         let device: UInt64
         let lock: UInt64
@@ -34,7 +35,7 @@ final class RetainedGroup {
             self.clients = clients
             self.prefix = prefix
             target = frame.target
-            topology = frame.generations.topology
+            output = frame.generations.output
             range = frame.compositionRange
             device = frame.generations.device
             lock = frame.generations.lock

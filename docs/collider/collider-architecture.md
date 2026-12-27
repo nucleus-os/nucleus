@@ -726,9 +726,12 @@ hold files. No two paths differ only by case.
 
 The [domain rules](../../collider/internal/modules/policy.go) apply to
 each consumer, including link-only edges and runtime helpers. Portable
-values and controls cannot select a graphics backend. A binding cannot
-import its client. The compositor cannot acquire the application host or
-Wayland client through another owner. Keep test helpers out of production.
+values and controls cannot select a graphics backend. The `execution`
+domain decides how prepared frames run. It reads model values, reaches no
+drawing, device or desktop module, and frame planning cannot import it.
+A binding cannot import its client. The compositor cannot acquire the
+application host or Wayland client through another owner. Keep test
+helpers out of production.
 The shared GPU mechanisms, public GPU product and desktop renderer remain
 independently usable. No edge bypasses the domain rules. The Wayland
 adapter imports normalized input and the Xwayland adapter. Only those

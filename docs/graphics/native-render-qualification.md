@@ -2549,7 +2549,7 @@ same thread. The fixture checks this code internally and exits with zero
 on success.
 
 Inject a redundant worker wake after frame 0. The
-[output ledger](../../backends/skia/Sources/Renderer/render/OutputPresentationLedger.swift)
+[output ledger](../../frameworks/rendering/Sources/FrameExecution/OutputPresentationLedger.swift)
 must reject that wake without planning or submitting a frame. The render owner
 drains the [image manager](../../backends/skia/Sources/Renderer/render/ImageResourceManager.swift)
 and uploads with the device's panel recorder. Each upload must invalidate
@@ -3092,7 +3092,7 @@ GPU.
 #### Physical resize with per-image repair
 
 The December 20 run at 032353 UTC repeated the 025511 shader workload with
-[per-image repair](../../backends/skia/Sources/Renderer/render/FinalPass.swift).
+[per-image repair](../../frameworks/rendering/Sources/FrameExecution/FinalPassHistory.swift).
 It used the same lease-free diagnostic, fixed 4K 120 Hz output, RTX 4090,
 620.73.04 driver, native AB30 scanout and shader conversion. Within
 each dispatch compare `swift.nucleus.renderer.final_pass_pixels` with
