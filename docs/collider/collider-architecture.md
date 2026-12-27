@@ -772,11 +772,27 @@ that module into an object to link. A first-party library compiles whole
 wherever it is optimized or sanitized. The debug configuration, which only
 local work builds, gives each of its sources an object of its own and up to
 16 sources to a frontend. The number of frontends follows from the sources
-and never from the host's processors, so hosts derive one key. `swiftc`
-still links programs and
-checks that a public interface loads, and it compiles everything built for
-Android and the web, for the
-[reasons the plan records](swift-compiler-execution-plan.md#phase-3--qualify-the-same-model-across-targets).
+and never from the host's processors, so hosts derive one key. No build
+reads the jobs the driver prints, which can hold shell quoting, response
+files and comments: only the
+[comparison of the two](collider-build-qualification.md#swift-frontend-comparison)
+does. `swiftc` still links programs and checks that a public interface
+loads, and it compiles what is built for two targets:
+
+- **The web and WASI.** The driver starts one frontend for each module,
+  which writes the object and the module together, so a frontend started
+  directly would give the scheduler nothing more to run. The compiler is a
+  pinned development snapshot, whose options would need qualifying at every
+  update. `web.frameworks` starts each module once those it reads are
+  built. Reconsider when a consumer there needs a module before its object.
+- **Android.** SwiftPM and Swift Build own the host, SDK and application
+  compiles and start the driver themselves. Collider starts it for the
+  pinned SwiftJava modules alone, a chain that one module nearly fills.
+  Reconsider when Swift Build accepts planned frontends or a second large
+  module joins that chain.
+
+Reconsider either if the driver stops making progress there, as it
+[once did on Windows](collider-build-qualification.md#role-trials).
 
 A public framework must load in an external consumer with only supported
 public interfaces and system modules. Check its printed imports and load
@@ -1506,3 +1522,9 @@ defines the record. None of it enters a key: a task's `Configuration`, an action
 Collider has no remote execution, no daemon, no shared cache beyond the
 attested product store, no versioned persistence format, and no generic
 build abstraction. Each needs a concrete product need and its own boundary.
+
+It reuses nothing smaller than a task: no single object of a module, no
+entry of the compiler's cache and none of its incremental state.
+[Local edits](collider-build-qualification.md#local-edits-and-the-compilers-own-reuse)
+records what the last two did and what would reopen them. A smaller unit
+needs a measured gain that outweighs its requests, transfers and storage.

@@ -860,16 +860,10 @@ builds the frontends' side only, against the attested products, where the
 driver may not finish. For native Windows dispatch `reproduce.yml` with
 `trial=windows-frontend`, which runs that mode.
 
-`trial=windows-warm` runs
-[one script](../../.github/actions/windows-role/warm-rebuild.sh) that
-rebuilds both NucleusUI variants in one account. Cold and warm rebuilds
-must match the stored products, a private edit must execute the two
-variants and nothing else, and a repeated build must execute nothing. The
-script takes the target and a directory for its records, and runs on any
-host from a clean checkout whose products are stored.
 [Run 51771547433](https://github.com/nucleus-os/nucleus/actions/runs/51771547433)
-passed all four on 2026-12-25. Read the compiles from the action spans:
-a task's own time includes its wait for the other variant.
+rebuilt both NucleusUI variants four ways in one account on native Windows
+on 2026-12-25. The compile times are those of the actions, because a task's
+own time includes its wait for the other variant.
 
 | Build | Release compile (s) | SDK compile (s) | Executed |
 | --- | --- | --- | --- |
@@ -905,7 +899,14 @@ on macOS. Only `collider run --profile` builds with Tracy, on Linux. On
 macOS neither compiler gets that far, because the SDK deprecates the
 `sprintf` that Tracy's client calls and the bridge treats warnings as
 errors. `-frontend-configuration` selects the debug or a Tracy
-configuration.
+configuration. Compare either kind before a product is built with it.
+
+Android and the web [keep the driver](collider-architecture.md#frameworks).
+On the Ubuntu workstation, starting each web module once those it reads
+were built took the compiles of `web.frameworks` from 80.9 s to 52.9 s with
+the same tree, one run of each. The NucleusUI compile is 47 s of what
+remains. In `android.swift-java`, `SwiftJava` takes 41.2 s of the 46.7 s
+its three modules take.
 
 A library without library evolution takes a different path through the
 driver: an optimized one writes its object and module in one job, with
@@ -1972,11 +1973,9 @@ pages. Compare within one OS. A missing sample cannot establish headroom.
 
 ### Role trials
 
-In Windows reproductions, align the trace
-with `compiler-progress.jsonl` by UTC. Compare child CPU, I/O, thread
-states and output sizes across samples. The trace gives a command's CPU
-time only once it ends, and the watchdog measures its output silence.
-Neither establishes whether a running compiler is making progress.
+The trace gives a command's CPU time only once it ends, and the watchdog
+measures its output silence. Neither establishes whether a running compiler
+is making progress. Sample its processes for that.
 
 For Linux, `trial=linux-x86_64` replays the whole role on one machine.
 Compare it with a full sweep, which divides it. The first such replay,
@@ -2078,12 +2077,18 @@ repeated it with that change and reproduced all 112 tasks, the consumer
 included in debug and release. NucleusUI's SDK variant compiled in 195 s
 beside other compiles and its release variant in 123 s, without
 overlapping. At least 11,172 MiB of memory and 12,295 MiB of disk stayed
-free across 90 samples. In `compiler-progress.jsonl` one `swift-frontend`
-holds the SDK compile throughout, its parent is no `swiftc`, and its
-processor time advances in every sample. The programs of the role still
-compile through `swiftc` and all finished. Why the driver stopped is not
-diagnosed: on another stall, read the driver's own threads in those
-samples before moving its program to frontends.
+free across 90 samples. One `swift-frontend` held the SDK compile
+throughout, with no `swiftc` as its parent, and its processor time advanced
+in every sample of the role's Swift processes.
+
+Before that, the driver had stalled in a
+[full replay](https://github.com/nucleus-os/nucleus/actions/runs/51720303334):
+it used about 3,521 s of processor time across 352 samples with no compiler
+running, no I/O and no growing output, until the silence watchdog stopped
+it. Why is not diagnosed. It still links the role's programs, where it has
+not stalled. On another stall, sample the driver's own threads before
+taking work off it. Revision `f68801f3b` holds the sampler these runs used,
+`compiler-progress.ps1`.
 
 [Run 51685206370](https://github.com/nucleus-os/nucleus/actions/runs/51685206370)
 ran the Mac SDK consumer in both configurations and the sandbox denial

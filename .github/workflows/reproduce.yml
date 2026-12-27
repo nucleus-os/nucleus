@@ -32,7 +32,7 @@ on:
         description: Full sweep or read-only replay of one role
         type: choice
         default: all
-        options: [all, collider, windows-x86_64, windows-frontend, windows-warm, linux-x86_64, macos-arm64]
+        options: [all, collider, windows-x86_64, windows-frontend, linux-x86_64, macos-arm64]
 
 permissions:
   contents: read
@@ -109,7 +109,7 @@ jobs:
           selected=$(jq -ce --arg role "$TRIAL" '
             if $role == "all" then (.sweep // [])
             # These jobs select their own frameworks, or none.
-            elif $role == "windows-frontend" or $role == "windows-warm" or $role == "collider" then []
+            elif $role == "windows-frontend" or $role == "collider" then []
             else [.sweep[] | select(.role == $role)] as $jobs |
               if ($jobs | length) == 0 then error("no stored products for " + $role)
               else ($role | split("-")[0]) as $system |
@@ -228,9 +228,6 @@ jobs:
           # the two NucleusUI variants apart.
           COLLIDER_JOB: windows-frontend
         run: |
-          pwsh -NoProfile -File .github/actions/windows-role/compiler-progress.ps1 &
-          observer=$!
-          trap 'touch .nucleus/compiler-finished; wait "$observer" || true' EXIT
           tools/collider --go-tool test ./internal/framework -run TestFrontendProducts -count=1 -v -timeout 40m \
             -frontend-alone -frontend 'framework.*.sdk.windows-x86_64 framework.*.release.windows-x86_64'
       - name: Keep the run records
@@ -239,49 +236,6 @@ jobs:
         with:
           name: windows-frontend
           path: C:/nucleus-frontend/.nucleus/runs
-          if-no-files-found: error
-          retention-days: 14
-
-  # Both NucleusUI variants rebuilt in one account: cold, after a private
-  # edit, unchanged, and warm without the edit. The module cache and the
-  # results of the builds before are what a developer's machine holds.
-  warm:
-    if: ${{ inputs.trial == 'windows-warm' }}
-    name: windows-warm
-    runs-on: windows-2025-vs2026
-    timeout-minutes: 60
-    steps:
-      - name: Check out the revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/go-cache
-      # On the system drive, for the frontend job's reason.
-      - name: Check out the revision on the system drive
-        shell: bash
-        run: |
-          git worktree add --quiet --detach C:/nucleus-warm HEAD
-          git -C C:/nucleus-warm submodule update --init -- third-party/tracy \
-            third-party/swift-java third-party/swift-java-jni-core
-      - uses: ./.github/actions/windows-role
-      - name: Rebuild NucleusUI cold, edited, unchanged and warm
-        shell: bash
-        working-directory: C:/nucleus-warm
-        env:
-          COLLIDER_JOB: windows-warm
-        run: |
-          pwsh -NoProfile -File .github/actions/windows-role/compiler-progress.ps1 &
-          observer=$!
-          trap 'touch .nucleus/compiler-finished; wait "$observer" || true' EXIT
-          bash .github/actions/windows-role/warm-rebuild.sh windows-x86_64 .nucleus/warm
-      - name: Keep the run records
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: windows-warm
-          path: |
-            C:/nucleus-warm/.nucleus/runs
-            C:/nucleus-warm/.nucleus/warm
           if-no-files-found: error
           retention-days: 14
 
