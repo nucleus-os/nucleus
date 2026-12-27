@@ -875,6 +875,9 @@ public:
     NUCLEUS_SKIA_OWNED_VALUE(Recorder)
     explicit Recorder(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
+    /// The longest side a texture can have. One within it that cannot be made
+    /// found no memory.
+    int32_t maxTextureSize() const noexcept;
 #if defined(__linux__) && !defined(__ANDROID__)
     /// Prime common narrow blur targets on the context owner before recording.
     /// A miss leaves normal on-demand allocation available.

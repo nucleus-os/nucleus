@@ -167,8 +167,8 @@ import WindowsImages
                     deadline = min(deadline ?? .max, output.next)
                 }
             }
-            core.pollCaptureWork()
-            if let delay = core.capturePollDelay {
+            core.pollWork()
+            if let delay = core.workPollDelay {
                 deadline = min(deadline ?? .max, WindowsTime.nanoseconds() + delay)
             }
             core.releaseRetiredGpuResources()

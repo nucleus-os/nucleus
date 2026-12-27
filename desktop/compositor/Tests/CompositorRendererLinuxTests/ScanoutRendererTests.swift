@@ -294,7 +294,7 @@ import Testing
         lane.frames.settle(shown, accepted: true)
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while pixel == nil, ContinuousClock.now < deadline {
-            lane.renderer.core.pollCaptureWork()
+            lane.renderer.core.pollWork()
             sched_yield()
         }
         lane.renderer.waitForGpuIdle()
@@ -352,7 +352,7 @@ import Testing
         func finish(_ id: UInt64) {
             let deadline = ContinuousClock.now.advanced(by: .seconds(10))
             while pixels[id] == nil, ContinuousClock.now < deadline {
-                lane.renderer.core.pollCaptureWork()
+                lane.renderer.core.pollWork()
                 sched_yield()
             }
         }
@@ -577,7 +577,7 @@ import Testing
         lane.frames.settle(try requireValue(blank.offer, "no locked frame"), accepted: true)
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while pixel == nil, ContinuousClock.now < deadline {
-            lane.renderer.core.pollCaptureWork()
+            lane.renderer.core.pollWork()
             sched_yield()
         }
         #expect(pixel == [0, 0, 0, 255])
@@ -748,7 +748,7 @@ import Testing
             while outcomes.values.reduce(0, { $0 + $1.count }) < expectedOutcomes,
                 ContinuousClock.now < deadline
             {
-                renderer.core.pollCaptureWork()
+                renderer.core.pollWork()
                 sched_yield()
             }
             renderer.waitForGpuIdle()
@@ -980,7 +980,7 @@ import Testing
         func wait(for ids: [UInt64]) {
             let deadline = ContinuousClock.now.advanced(by: .seconds(10))
             while finished != ids, ContinuousClock.now < deadline {
-                lane.renderer.core.pollCaptureWork()
+                lane.renderer.core.pollWork()
                 sched_yield()
             }
             #expect(finished == ids)
@@ -992,7 +992,7 @@ import Testing
         lane.frames.settle(
             try requireValue(direct.offer, "no client buffer offered"), accepted: false)
         lane.renderer.waitForGpuIdle()
-        lane.renderer.core.pollCaptureWork()
+        lane.renderer.core.pollWork()
         #expect(finished.isEmpty)
 
         let composed = try lane.compose(candidate)
@@ -1073,7 +1073,7 @@ import Testing
         _ = try accept(drawing, in: lane)
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while pixels == nil, ContinuousClock.now < deadline {
-            lane.renderer.core.pollCaptureWork()
+            lane.renderer.core.pollWork()
             sched_yield()
         }
         return try requireValue(pixels, "copy \(id) never finished")

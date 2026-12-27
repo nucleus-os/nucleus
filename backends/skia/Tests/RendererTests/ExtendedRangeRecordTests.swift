@@ -85,7 +85,7 @@ import Testing
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink())
         let resident = unsafe nucleus.skia.makeRasterSurface(1, 1).snapshotImage()
         let manager = unsafe ImageResourceManager(
-            decodeQueue: queue, uploadOperation: { _ in unsafe resident })
+            decodeQueue: queue, uploadOperation: { _ in unsafe .made(resident) })
         defer { manager.shutdown() }
         let pixels = TestPNG.solid(width: 4, height: 4, 230, 40, 30)
         let untagged = ImageSource(
@@ -118,7 +118,7 @@ import Testing
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink())
         let resident = unsafe nucleus.skia.makeRasterSurface(1, 1).snapshotImage()
         let manager = unsafe ImageResourceManager(
-            decodeQueue: queue, uploadOperation: { _ in unsafe resident })
+            decodeQueue: queue, uploadOperation: { _ in unsafe .made(resident) })
         defer { manager.shutdown() }
         let ultraHDR = ImageSource(
             content: .encoded(

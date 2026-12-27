@@ -94,7 +94,7 @@ import Testing
                 let material = try requireValue(quad.material, "no material")
                 let flat = try requireValue(quad.flatMiddle, "case \(index) has no middle")
                 let image = try unsafe requireValue(
-                    producer.image(of: ShadowKey(material)), "no shadow image"
+                    producer.image(of: ShadowKey(material)).image, "no shadow image"
                 ).image
                 try submit()
 

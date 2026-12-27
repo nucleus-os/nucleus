@@ -85,7 +85,7 @@ import VulkanC
             "could not read the video as \(encoding)")
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while core.hasPendingCaptureWork, ContinuousClock.now < deadline {
-            core.pollCaptureWork()
+            core.pollWork()
             sched_yield()
         }
         core.releaseSurfaceTexture(clientSurfaceID: surface)

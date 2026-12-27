@@ -52,6 +52,8 @@ import Testing
     /// Something the stationary stack samples cannot be had at first, though
     /// the frame finds it when it asks again.
     var lacksStack = false
+    /// Other programs hold all of the device's memory: it makes no image.
+    var isFull = false
 
     /// What the recording being made draws, in order.
     private var recording: [() -> Void] = []
@@ -195,11 +197,16 @@ import Testing
         targets = (0..<3).map { _ in filled(Image(format)) }
     }
 
-    /// An image within the bound on memory.
-    private func make(_ format: CompositionFormat) -> Image {
+    /// An image within the bound on memory, which `draw` records the drawing
+    /// of.
+    private func make(
+        _ format: CompositionFormat, draw: (Image) -> Void = { _ in }
+    ) -> MadeImage<Image> {
+        if isFull { return .unavailable }
         let image = filled(Image(format))
         made.append(Made(image: image, bytes: format.bytes))
-        return image
+        draw(image)
+        return .made(image)
     }
 
     /// Noise no other image holds, so that nothing drawn matches it.
@@ -234,10 +241,8 @@ import Testing
                 let shadow = paintings.shadow(
                     key, layerID: material.layerId, outputID: frame.outputID
                 ) {
-                    let image = make(
-                        CompositionFormat(width: key.width, height: key.height, range: .standard))
-                    recording.append { Self.cast(key, into: image) }
-                    return image
+                    make(CompositionFormat(width: key.width, height: key.height, range: .standard))
+                    { image in recording.append { Self.cast(key, into: image) } }
                 }
                 guard case .drawn(let image) = shadow else { return nil }
                 sources.shadows[material.layerId] = image
@@ -249,11 +254,10 @@ import Testing
                 let painted = paintings.paint(
                     production, range: .standard, shown: request.shown, outputID: frame.outputID
                 ) { drawing in
-                    let image = make(
+                    make(
                         CompositionFormat(
-                            width: production.width, height: production.height, range: .standard))
-                    recording.append { Self.paint(production, drawing, into: image) }
-                    return image
+                            width: production.width, height: production.height, range: .standard)
+                    ) { image in recording.append { Self.paint(production, drawing, into: image) } }
                 }
                 guard case .drawn(let parts) = painted else { return nil }
                 sources.paintings[request.reference] = parts.first?.image

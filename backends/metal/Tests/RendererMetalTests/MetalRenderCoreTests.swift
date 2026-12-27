@@ -139,7 +139,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         core.renderReady(backend: presenter, adopted: publication) { report = $0 }
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !completed, ContinuousClock.now < deadline {
-            core.pollCaptureWork()
+            core.pollWork()
         }
         return (try #require(report), try #require(capture))
     }

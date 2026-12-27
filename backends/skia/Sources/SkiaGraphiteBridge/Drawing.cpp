@@ -1245,6 +1245,9 @@ bool Image::hasGainmap() const noexcept {
 
 Recorder::Recorder(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 bool Recorder::isValid() const noexcept { return impl_ && impl_->recorder != nullptr; }
+int32_t Recorder::maxTextureSize() const noexcept {
+    return isValid() ? impl_->recorder->maxTextureSize() : 0;
+}
 
 Surface Recorder::makeOffscreenSurface(
     int32_t width, int32_t height, SurfaceRange range) const noexcept {

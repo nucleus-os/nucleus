@@ -135,9 +135,7 @@ extension RenderCore {
                 "no such output"
             } else if request.width <= 0 || request.height <= 0 {
                 "an empty size"
-            } else if pendingFrameCopyCount + inFlightFrameCopies.count
-                >= RenderCaptureLimits.maximumFrameCopies
-            {
+            } else if !takesFrameCopies {
                 "\(RenderCaptureLimits.maximumFrameCopies) copies outstanding"
             } else if let source = request.source,
                 source.x < 0 || source.y < 0 || source.width <= 0 || source.height <= 0
@@ -170,7 +168,7 @@ extension RenderCore {
     ) -> Bool {
         let outputID = request.outputID
         guard !isStalled, frameDriver != nil, admission.target(outputID: outputID) != nil,
-            request.width > 0, request.height > 0
+            request.width > 0, request.height > 0, takesFrameCopies
         else {
             rejectCapture()
             return false
@@ -225,7 +223,14 @@ extension RenderCore {
 
     var pendingFrameCopyCount: Int {
         pendingFrameCopies.values.reduce(0) { $0 + $1.count }
-            + awaitingAnswer.values.reduce(0) { $0 + $1.directCopies.count }
+            + awaitingAnswer.values.reduce(0) {
+                $0 + $1.directCopies.count + $1.shownFrameCopies.count
+            }
+    }
+
+    /// Whether another copy is taken beside those under way.
+    var takesFrameCopies: Bool {
+        pendingFrameCopyCount + inFlightFrameCopies.count < RenderCaptureLimits.maximumFrameCopies
     }
 
     /// Take `outputID`'s waiting copies for the frame that serves them: those
@@ -293,12 +298,10 @@ extension RenderCore {
                 RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
             } ?? bounds
         guard !source.isEmpty, source.intersection(bounds) == source else { return nil }
-        var backing: AnyObject?
         var memory: FrameCopyMemory?
         var readsBack = true
         switch request.destination {
-        case .target(_, let retaining):
-            backing = retaining
+        case .target:
             readsBack = false
         case .memory(let mapped):
             guard mapped.stride >= Int(request.width) * 4, mapped.height >= Int(request.height)
@@ -307,7 +310,7 @@ extension RenderCore {
         case .pixels:
             break
         }
-        guard let surface = unsafe copySurface(for: request, recorder: driver.recorder),
+        guard let (surface, backing) = unsafe copySurface(for: request, driver: driver),
             unsafe surface.isValid(),
             unsafe surface.width() == request.width && surface.height() == request.height
         else { return nil }
@@ -335,17 +338,21 @@ extension RenderCore {
         }
     }
 
-    /// The surface a copy draws into: its target, or for memory and pixels an
-    /// offscreen surface the GPU reads back. Captures hold 8-bit sRGB, so the
-    /// offscreen surface does too.
+    /// The surface a copy draws into, and what lives as long as it: its
+    /// target, or for memory and pixels an offscreen surface the GPU reads
+    /// back.
     private func copySurface(
-        for request: FrameCopyRequest<GPU.FrameTarget>, recorder: nucleus.skia.Recorder
-    ) -> nucleus.skia.Surface? {
+        for request: FrameCopyRequest<GPU.FrameTarget>, driver: FrameDriver
+    ) -> (surface: nucleus.skia.Surface, backing: AnyObject?)? {
         switch request.destination {
-        case .target(let target, _):
-            return unsafe gpu.makeSurface(for: target, recorder: recorder)
+        case .target(let target, let retaining):
+            return unsafe gpu.makeSurface(for: target, recorder: driver.recorder).map {
+                unsafe ($0, retaining)
+            }
         case .memory, .pixels:
-            return unsafe recorder.makeOffscreenSurface(request.width, request.height, .standard)
+            return unsafe driver.captureSurface(width: request.width, height: request.height).map {
+                unsafe ($0.surface, $0.hold)
+            }
         }
     }
 
@@ -453,7 +460,7 @@ extension RenderCore {
     func copyShownFrame(_ copies: [PendingFrameCopy<GPU.FrameTarget>], outputID: UInt64) {
         guard !copies.isEmpty else { return }
         func fail() { for copy in copies { copy.report.send(.failed) } }
-        guard let driver = frameDriver else { return fail() }
+        guard let driver = frameDriver, hasQueueRoom else { return fail() }
         let image: nucleus.skia.Image
         let shown: FrameGraph.Shown
         var source: ScanoutSource?

@@ -140,7 +140,7 @@ package final class PaintedImages<Image> {
     /// What came of asking for an image.
     package enum Outcome<Value> {
         case drawn(Value)
-        /// The device cannot make it, and the frame shows nothing there.
+        /// No such image can be made, and the frame shows nothing there.
         case failed
         /// No memory is left for it now. The frame cannot be drawn.
         case refused
@@ -160,8 +160,8 @@ package final class PaintedImages<Image> {
     /// The images no submitted recording has drawn yet.
     private var undrawnPaintings: Set<ImageStorage.Lease> = []
     private var undrawnShadows: Set<ShadowKey> = []
-    /// What the device could not make. It is not asked again before the
-    /// content changes.
+    /// What cannot be made. The device is not asked again before the content
+    /// changes.
     private var failed: Set<PaintKey> = []
     /// The images each output last drew of each layer. One that no output
     /// draws any longer goes.
@@ -188,7 +188,7 @@ package final class PaintedImages<Image> {
     package func paint(
         _ production: PaintProduction, pictures: PaintImageDependencies = .init(),
         range: ContentRange, shown: PlanRect? = nil, outputID: UInt64,
-        draw: (Drawing) -> Image?
+        draw: (Drawing) -> MadeImage<Image>
     ) -> Outcome<[Part]> {
         let damage = production.localDamage.flatMap { since in
             production.pixels(damagedBy: since.rect).map { (pixels: $0, since: since) }
@@ -213,7 +213,7 @@ package final class PaintedImages<Image> {
 
     private func image(
         of key: PaintKey, damage: (pixels: PlanRect, since: PaintDamage)?,
-        draw: (Drawing) -> Image?
+        draw: (Drawing) -> MadeImage<Image>
     ) -> Outcome<Image> {
         if let entry = paintings[key] {
             storage.read(entry.lease)
@@ -242,26 +242,29 @@ package final class PaintedImages<Image> {
             hold(entry, as: key)
             return .drawn(entry.image)
         }
-        // Read before anything gives way, so that it does not.
-        let old = previous.flatMap { paintings[$0] }
+        // Drawing over an older image saves work, but takes room for both.
+        // While that is short, the older one gives way to the new. Otherwise
+        // it is read before anything gives way, so that it does not.
+        let old = storage.isShort ? nil : previous.flatMap { paintings[$0] }
         if let old { storage.read(old.lease) }
-        guard
-            let lease = storage.admit(
-                .painting, bytes: key.bytes, need: .required,
-                evict: { [weak self] lease in
-                    if let self, let key = keysByLease[lease] { _ = forget(key) }
-                })
-        else { return .refused }
         let kept = old.flatMap { old in local.map { (image: old.image, damage: $0) } }
-        guard let image = draw(Drawing(key: key, previous: kept)) else {
-            storage.release(lease)
+        let made = storage.make(
+            .painting, bytes: key.bytes, need: .required,
+            evict: { [weak self] lease in
+                if let self, let key = keysByLease[lease] { _ = forget(key) }
+            }
+        ) { draw(Drawing(key: key, previous: kept)) }
+        switch made {
+        case .made(let made):
+            if kept == nil { work.whole += 1 } else { work.partial += 1 }
+            hold(Entry(image: made.image, lease: made.lease), as: key)
+            undrawnPaintings.insert(made.lease)
+            return .drawn(made.image)
+        case .unsupported:
             failed.insert(key)
             return .failed
+        case .unavailable: return .refused
         }
-        if kept == nil { work.whole += 1 } else { work.partial += 1 }
-        hold(Entry(image: image, lease: lease), as: key)
-        undrawnPaintings.insert(lease)
-        return .drawn(image)
     }
 
     private func hold(_ entry: Entry, as key: PaintKey) {
@@ -329,26 +332,25 @@ package final class PaintedImages<Image> {
     /// makes it when no layer casts the same. The recording being made reads
     /// it.
     package func shadow(
-        _ key: ShadowKey, layerID: UInt64, outputID: UInt64, draw: () -> Image?
+        _ key: ShadowKey, layerID: UInt64, outputID: UInt64, draw: () -> MadeImage<Image>
     ) -> Outcome<Image> {
         let image: Image
         if let entry = shadows[key] {
             storage.read(entry.lease)
             image = entry.image
         } else {
-            guard
-                let lease = storage.admit(
-                    .shadow, bytes: key.bytes, need: .required,
-                    evict: { [weak self] _ in self?.shadows[key] = nil })
-            else { return .refused }
-            guard let drawn = draw() else {
-                storage.release(lease)
-                return .failed
+            let made = storage.make(
+                .shadow, bytes: key.bytes, need: .required,
+                evict: { [weak self] _ in self?.shadows[key] = nil }, draw)
+            switch made {
+            case .made(let made):
+                shadows[key] = Entry(image: made.image, lease: made.lease)
+                image = made.image
+            case .unsupported: return .failed
+            case .unavailable: return .refused
             }
-            shadows[key] = Entry(image: drawn, lease: lease)
             undrawnShadows.insert(key)
             work.shadows += 1
-            image = drawn
         }
         let old = shadowsByLayer[layerID, default: [:]].updateValue(key, forKey: outputID)
         if let old, old != key { releaseUncast(old) }

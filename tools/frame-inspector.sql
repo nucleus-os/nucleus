@@ -407,7 +407,8 @@ SELECT s.*,
             WHEN 4 THEN 'refused' WHEN 5 THEN 'withdrawn'
             WHEN 10 THEN 'failed: unavailable' WHEN 11 THEN 'failed: planning'
             WHEN 12 THEN 'failed: acquisition' WHEN 13 THEN 'failed: recording'
-            WHEN 14 THEN 'failed: finalization' ELSE 'unresolved' END AS ending,
+            WHEN 14 THEN 'failed: finalization' WHEN 15 THEN 'failed: exhausted'
+            ELSE 'unresolved' END AS ending,
        e.ended_ns,v.submitted,c.context,c.serial,c.submitted_ns,
        CASE WHEN v.submitted='none' THEN 'nothing submitted'
             WHEN d.observed=1 THEN 'finished' WHEN d.observed=0 THEN 'unobserved'

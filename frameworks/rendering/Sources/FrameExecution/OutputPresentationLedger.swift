@@ -14,6 +14,18 @@ package struct OutputPresentationInvalidation: Sendable, Equatable {
     }
 }
 
+/// Which decoded images a frame could draw, by the count of the context that
+/// holds them. Every context counts from the start, so what an output showed
+/// of an earlier one's is older than anything a later one holds.
+package struct ResourceGeneration: Sendable, Comparable {
+    var device: UInt64 = 0
+    var images: UInt64 = 0
+
+    package static func < (one: Self, other: Self) -> Bool {
+        (one.device, one.images) < (other.device, other.images)
+    }
+}
+
 /// What each output has shown of the scene, and what it still lacks.
 package struct OutputPresentationLedger {
     package struct Binding: Sendable, Equatable {
@@ -29,7 +41,7 @@ package struct OutputPresentationLedger {
     struct Offer: Equatable {
         var treeRevision: UInt64
         var lockGeneration: UInt64
-        var resourceGeneration: UInt64
+        var resourceGeneration: ResourceGeneration
         var damage: [UInt64: DamageState]
         var fullRepair: Bool
     }
@@ -39,7 +51,7 @@ package struct OutputPresentationLedger {
         var publishedRevision: UInt64 = 0
         var treeRevision: UInt64 = 0
         var lockGeneration: UInt64 = 0
-        var resourceGeneration: UInt64 = 0
+        var resourceGeneration = ResourceGeneration()
         /// What changed since the frame offered last, or since the one shown
         /// when none is offered.
         package fileprivate(set) var damage: [UInt64: DamageState] = [:]
@@ -106,7 +118,7 @@ package struct OutputPresentationLedger {
     }
 
     func needsResourceGeneration(
-        _ generation: UInt64,
+        _ generation: ResourceGeneration,
         outputID: UInt64
     ) -> Bool {
         entries[outputID, default: Entry()].resourceGeneration < generation
@@ -116,7 +128,7 @@ package struct OutputPresentationLedger {
         outputID: UInt64,
         treeRevision: UInt64,
         lockGeneration: UInt64,
-        resourceGeneration: UInt64
+        resourceGeneration: ResourceGeneration
     ) -> OutputPresentationInvalidation {
         OutputPresentationInvalidation(
             treeRevisionChanged: needsTreeRevision(
@@ -136,7 +148,7 @@ package struct OutputPresentationLedger {
         _ binding: Binding?,
         treeRevision: UInt64,
         lockGeneration: UInt64,
-        resourceGeneration: UInt64
+        resourceGeneration: ResourceGeneration
     ) {
         guard let binding, var entry = entries[binding.outputID], entry.binding == binding,
             entry.offer == nil,

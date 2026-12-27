@@ -42,7 +42,9 @@ import Testing
             presentation: .headless, applicationName: "FinalPassTests"
         ) { _, context, recorder in
             let pass = try requireValue(
-                unsafe FinalPass(recorder: recorder), "the final pass did not compile")
+                unsafe FinalPass(
+                    recorder: recorder, storage: ImageStorage(limits: .init(deviceBytes: 0))),
+                "the final pass did not compile")
             let halves = pixels.flatMap {
                 [Float16($0.x), Float16($0.y), Float16($0.z), 1].map(\.bitPattern)
             }

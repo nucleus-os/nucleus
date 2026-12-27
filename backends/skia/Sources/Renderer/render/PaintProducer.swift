@@ -20,49 +20,49 @@ import SkiaGraphiteBridge
 
     init(recorder: nucleus.skia.Recorder) { unsafe self.recorder = recorder }
 
-    /// Draw what `drawing` asks for of `production`. Nil when the device makes
-    /// no such image.
+    /// Draw what `drawing` asks for of `production`.
     func image(
         of production: PaintProduction, as drawing: PaintedImages<SampledImage>.Drawing,
         resolveImage: (UInt64) -> nucleus.skia.Image?,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
-    ) -> SampledImage? {
+    ) -> MadeImage<SampledImage> {
         let key = drawing.key
         let held = key.held
-        let surface = unsafe recorder.makeOffscreenSurface(
-            held.width, held.height, key.range.surfaceRange)
-        guard unsafe surface.isValid() else { return nil }
         let scale = Float(production.scale)
-        unsafe Self.repaint(
-            surface.getCanvas(), over: drawing.previous, width: held.width, height: held.height
-        ) { canvas, damage in
-            if key.area != nil {
-                let place: [Float] = [1, 0, -Float(held.x), 0, 1, -Float(held.y), 0, 0, 1]
-                unsafe canvas.concat(place.span)
+        return unsafe image(width: held.width, height: held.height, range: key.range) { canvas in
+            unsafe Self.repaint(
+                canvas, over: drawing.previous, width: held.width, height: held.height
+            ) { canvas, damage in
+                if key.area != nil {
+                    let place: [Float] = [1, 0, -Float(held.x), 0, 1, -Float(held.y), 0, 0, 1]
+                    unsafe canvas.concat(place.span)
+                }
+                if let headroom = key.pictures.headroom { unsafe canvas.setHeadroom(headroom) }
+                unsafe PaintRasterizer.draw(
+                    commands: production.commands(for: key, within: damage),
+                    payload: production.content.payload, onto: canvas, scaleX: scale,
+                    scaleY: scale, edges: production.edges, resolveImage: resolveImage,
+                    resolveEffect: resolveEffect)
             }
-            if let headroom = key.pictures.headroom { unsafe canvas.setHeadroom(headroom) }
-            unsafe PaintRasterizer.draw(
-                commands: production.commands(for: key, within: damage),
-                payload: production.content.payload, onto: canvas, scaleX: scale, scaleY: scale,
-                edges: production.edges, resolveImage: resolveImage, resolveEffect: resolveEffect)
         }
-        return unsafe Self.finished(surface)
     }
 
-    func image(of shadow: ShadowKey) -> SampledImage? {
-        let surface = unsafe recorder.makeOffscreenSurface(
-            shadow.width, shadow.height, shadow.range.surfaceRange)
-        guard unsafe surface.isValid() else { return nil }
-        let canvas = unsafe surface.getCanvas()
-        unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
-        unsafe Self.draw(shadow, on: canvas)
-        return unsafe Self.finished(surface)
+    func image(of shadow: ShadowKey) -> MadeImage<SampledImage> {
+        unsafe image(width: shadow.width, height: shadow.height, range: shadow.range) { canvas in
+            unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
+            unsafe Self.draw(shadow, on: canvas)
+        }
     }
 
-    /// The surface is written no more, so its image needs no copy.
-    private static func finished(_ surface: nucleus.skia.Surface) -> SampledImage? {
-        let image = unsafe surface.imageView()
-        return unsafe image.isValid() ? SampledImage(image) : nil
+    /// An image that `draw` covers.
+    private func image(
+        width: Int32, height: Int32, range: ContentRange, draw: (nucleus.skia.Canvas) -> Void
+    ) -> MadeImage<SampledImage> {
+        unsafe recorder.surface(width: width, height: height, range: range).map { surface in
+            unsafe draw(surface.getCanvas())
+            // The surface is written no more, so its image needs no copy.
+            return unsafe SampledImage(surface.imageView())
+        }
     }
 
     /// Draw a cleared `canvas` whole, or `previous` with its damage alone

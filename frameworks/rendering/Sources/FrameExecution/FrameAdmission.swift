@@ -278,7 +278,7 @@ package final class FrameAdmission {
     package struct DueFrame {
         fileprivate let binding: OutputPresentationLedger.Binding
         fileprivate let attempt: FrameAttempt?
-        fileprivate let imageRevision: UInt64
+        fileprivate let resources: ResourceGeneration
         /// Whether the output owes a frame that changes nothing it shows.
         package let isForced: Bool
         /// Whether what the output lacks is not known, so that all of it is
@@ -313,16 +313,17 @@ package final class FrameAdmission {
         guard scene.revision == adoptedRevision, scene.lockGeneration == lockGeneration else {
             return none(.failed(.planning), .failed(.planning))
         }
+        let resources = ResourceGeneration(device: device, images: imageRevision)
         let invalidation = ledger.invalidation(
             outputID: outputID, treeRevision: scene.revision,
-            lockGeneration: scene.lockGeneration, resourceGeneration: imageRevision)
+            lockGeneration: scene.lockGeneration, resourceGeneration: resources)
         let isForced = scene.lockComposition != nil || invalidation.forceFullDamage
         guard
             invalidation.treeRevisionChanged || isForced || output.owesFrame || wantsFrame()
         else { return none(.unchanged, .unchanged) }
         return .due(
             DueFrame(
-                binding: binding, attempt: attempt, imageRevision: imageRevision,
+                binding: binding, attempt: attempt, resources: resources,
                 isForced: isForced, isWhole: invalidation.forceFullDamage))
     }
 
@@ -395,7 +396,8 @@ package final class FrameAdmission {
         // frame was due.
         ledger.offer(
             binding, treeRevision: scene.revision, lockGeneration: scene.lockGeneration,
-            resourceGeneration: content.imageRevision(outputID: outputID))
+            resourceGeneration: ResourceGeneration(
+                device: device, images: content.imageRevision(outputID: outputID)))
         claims &+= 1
         outputs[outputID]?.owesFrame = false
         outputs[outputID]?.claim = HeldClaim(
@@ -559,7 +561,7 @@ package final class FrameAdmission {
         outputs[offer.outputID] = output
         ledger.offer(
             due.binding, treeRevision: offer.revision, lockGeneration: scene.lockGeneration,
-            resourceGeneration: due.imageRevision)
+            resourceGeneration: due.resources)
     }
 
     /// What an answer came to, for the renderer to do the same to its images

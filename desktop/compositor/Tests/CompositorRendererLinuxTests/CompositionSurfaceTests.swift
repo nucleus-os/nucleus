@@ -12,11 +12,13 @@ import VulkanC
     @Test func gpuDRM_presentationsReadTheCompositionInSubmissionOrder() throws {
         try unsafe ScanoutBufferTests.withScanoutDevice { _, _, context, recorder in
             let composition = try requireValue(
-                unsafe CompositionSurface(
-                    recorder: recorder,
-                    format: CompositionFormat(width: 64, height: 32, range: .extended)),
-                "no composition")
-            let pass = try requireValue(unsafe FinalPass(recorder: recorder), "no final pass")
+                unsafe CompositionSurface.make(
+                    CompositionFormat(width: 64, height: 32, range: .extended), on: recorder
+                ).image, "no composition")
+            let pass = try requireValue(
+                unsafe FinalPass(
+                    recorder: recorder, storage: ImageStorage(limits: .init(deviceBytes: 0))),
+                "no final pass")
             let pipeline = OutputColorPipeline(color: .sRGBDefault, targetBits: 8)
             let targets = unsafe (0..<3).map { _ in
                 unsafe recorder.makeOffscreenSurface(64, 32, .standard)

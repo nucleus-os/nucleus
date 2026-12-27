@@ -26,11 +26,12 @@ import Testing
             _ output: UInt64 = 1, submits: Bool = true
         ) throws -> FrameComposition.Group? {
             let frame = try bench.prepare(output)
-            _ = try #require(bench.content.compositions.begin(frame) { FrameBench.Image($0) })
+            _ = try #require(
+                bench.content.compositions.begin(frame) { .made(FrameBench.Image($0)) })
             let held = group.prepare(frame, hasPendingAcquire: { pending.contains($0) }) {
-                guard canMake else { return nil }
+                guard canMake else { return .unavailable }
                 images.append($0)
-                return FrameBench.Image($0)
+                return .made(FrameBench.Image($0))
             }
             if frame.damage.full { bench.content.compositions.drewWhole(output) }
             group.settle(submitted: submits)
@@ -201,15 +202,26 @@ import Testing
         #expect(lane.images.count == 1)
     }
 
-    /// The image is optional: without memory for it the frame is drawn
-    /// without, and an output too large for the budget never asks.
+    /// The image is optional: without memory for it frames are drawn without,
+    /// and while memory is short it goes and is not asked for. An output too
+    /// large for the budget never asks.
     @Test func framesGoOnWithoutTheImage() throws {
         let lane = Lane(try FrameBench())
+        let storage = lane.bench.content.storage
         _ = try lane.work()
         lane.canMake = false
         #expect(try lane.move(to: 8) == nil)
         lane.canMake = true
-        #expect(try lane.move(to: 12) != nil)
+        #expect(storage.isShort)
+        var frames = 0
+        while try lane.move(to: Float(10 + frames % 2)) == nil, frames < 200 { frames += 1 }
+        #expect(frames > 1 && frames < 200 && !storage.isShort)
+        #expect(lane.images.count == 1)
+
+        storage.deviceRefused()
+        #expect(try lane.move(to: 14) == nil)
+        lane.bench.finishWork()
+        #expect(storage.bytes(of: .group) == 0)
 
         let side = UInt32(8192)
         #expect(

@@ -725,7 +725,10 @@ them in one order as a frame begins, is drawn, submitted or discarded,
 and as its display answers. A backend makes those images and draws the
 passes it is given. The [submission ledger](../../frameworks/rendering/Sources/FrameExecution/SubmissionLedger.swift)
 numbers work in the order the queue takes it, across every context a
-renderer has. The [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
+renderer has. With 64 submissions unfinished it takes no more frames,
+copies or readbacks. Displays pace their frames well below that, so it
+holds back only a device that has fallen behind and callers that nothing
+else paces. The [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
 drives them with one device for Graphite drawing and image exchange. It
 keeps the compiled scene, the admission and the submissions when that
 device is lost, and gives up every image.
@@ -1122,6 +1125,12 @@ it, and a refusal returns it beside what changed since. An answer names the
 binding generation. Detach drops that history. Producer completions wait
 for every remaining binding.
 
+A binding also remembers which decoded pictures it has shown, by the
+context that held them and that context's own count. Each context counts
+from the start, so everything a replacement holds is newer than anything
+shown before it. A picture that arrives after a replacement repaints the
+outputs that lack it.
+
 A texture holds what was recorded into it only once the recording that
 carries the upload or the drawing is submitted. The
 [frame driver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
@@ -1211,6 +1220,12 @@ waiting list produces one `limitExceeded` terminal result until explicit
 retry or replacement. The queue budget excludes registered source storage,
 decoder scratch, file reads and resident GPU textures. It cannot predict RSS.
 
+A decoded picture without room on the device waits, and every frame tries
+it again first. Only a picture larger than all that images may take ends
+as `limitExceeded`. Those that wait hold at most half of the queue's
+generations and half of its bytes, so others still decode. The rest give
+up their pixels and are decoded again once the waiting ones are uploaded.
+
 The [composition planner](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
 walks from the repair back through the scene. A backdrop restores the
 need for everything it samples. An opaque operation ends that need only
@@ -1288,8 +1303,10 @@ scratch and resources retiring from earlier submissions.
 
 [Image storage](../../frameworks/rendering/Sources/FrameExecution/ImageStorage.swift)
 accounts for the images one renderer makes on its device: paintings,
-shadows, the group image, what each output shows, client snapshots and
-decoded pictures. An image takes its bytes from admission until the device
+shadows, the group image, what each output shows, client snapshots,
+decoded pictures, the pointer, the final pass's tables, what a copy or a
+readback is drawn into, and the scratch of a layer copy or a pointer blend.
+An image takes its bytes from admission until the device
 finishes the last submission that may read it, so an image and its
 replacement both count while they overlap. The budget is an eighth of the
 device's memory, between 256 MiB and 1 GiB, and the ceiling is half of it.
@@ -1298,9 +1315,29 @@ admission would exceed the budget, the cheapest to rebuild first and then
 the one read longest ago. An image that the recording or an unfinished
 submission reads never does. An optional image is refused beyond the
 budget and the frame is drawn without it. A required one may use the space
-up to the ceiling. Beyond that the frame is refused, and its output keeps
-its damage and its demand. The ledger does not count client buffers,
-display buffers or what Graphite allocates for itself.
+up to the ceiling. The ledger counts logical pixels. It leaves out client
+and display buffers, the memory a readback arrives in, the tables a
+pipeline warm-up draws with, and what Graphite allocates for itself, such
+as a filter's intermediate images and the textures it keeps for reuse.
+
+Making an image has three outcomes: it was made, no device or limit
+would ever allow it, or there is no room for now. Only the second is
+remembered against the content, until that changes. For the third,
+whether the ledger refused or the device had no memory, the frame ends as
+`exhausted` and nothing of it is shown. Its output keeps its damage and
+its demand. A recording that Graphite cannot complete counts as the third
+too, since it gives no reason. A copy without room fails alone and the
+frame goes on.
+
+The ledger then runs short for the next 60 submissions. Meanwhile a
+changed painting is drawn whole, so the image it replaces can give way to
+it instead of being kept to draw over. If the device itself had no memory,
+every idle image that can be drawn again goes, along with what Graphite
+keeps for reuse. Nothing announces that memory is free again. The renderer
+therefore [wakes its host](../../frameworks/rendering/Sources/FrameExecution/ShortageRetry.swift)
+for another try after 4 ms, then after twice as long each time, up to a
+second. A frame whose required images exceed the ceiling on their own
+stays refused until its scene changes.
 
 Every host, the compositor included, passes its system's memory pressure to
 its renderer, which then lets go of every idle image it can draw again and
@@ -1308,7 +1345,8 @@ of what Graphite keeps for reuse. It does so only where the GPU draws from
 the system's memory. A device with memory of its own would give the system
 nothing back and pay for the redraws. The images a renderer reports in
 `swift.nucleus.renderer.image_bytes`, `image_retiring_bytes`,
-`image_evictions` and `image_refusals` show what the ledger decided.
+`image_evictions`, `image_refusals` and `image_shortages` show what the
+ledger decided.
 
 The [frame graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
 orders every pass of one recording: the group image, the scene and its

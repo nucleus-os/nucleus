@@ -34,7 +34,7 @@ extension RenderCore {
             // resolving the transition boundary.
             clientContentSource?.provideClientContent([clientSurfaceID], forOutput: nil)
             guard submitPendingClientUploads(for: [clientSurfaceID]), clientSurfaceID != 0,
-                let driver = frameDriver,
+                hasQueueRoom, let driver = frameDriver,
                 let source = unsafe driver.clients.image(of: clientSurfaceID),
                 let copy = unsafe driver.snapshots.copy(source, recorder: driver.recorder)
             else { return false }

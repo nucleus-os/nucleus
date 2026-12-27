@@ -28,6 +28,8 @@ import Testing
         var unchanged = 0
         var evicted: UInt64 = 0
         var refused = 0
+        /// Frames that a device without memory kept from being drawn.
+        var denied = 0
         /// Recordings the device did not take.
         var lost = 0
         var held = 0
@@ -271,7 +273,8 @@ import Testing
         }
 
         /// Change the scene and what the images behind it hold, then show it.
-        func step() throws {
+        /// `denies` says whether the device can be out of memory.
+        func step(denies: Bool = false) throws {
             // What the images take is counted for as long as they exist.
             let storage = bench.content.storage
             #expect(device.existingBytes() <= storage.takenBytes)
@@ -287,7 +290,12 @@ import Testing
             }
             device.pendingAcquires = random.next(8) == 0 ? [Self.client] : []
             device.lacksStack = random.next(8) == 0
+            device.isFull = denies && random.next(2) == 0
+            // The system that is out of memory got back what it could, so the
+            // frame needs images made.
+            if device.isFull { bench.content.storage.relieve() }
             try show(random.next(10) == 0 ? .refused : .accepted)
+            device.isFull = false
             device.finish(allBut: Int(random.next(3)))
             if random.next(8) == 0 {
                 let evictions = bench.content.storage.evictions
@@ -316,7 +324,8 @@ import Testing
                     // and what it read can give way.
                     #expect(attempt < 3, "no room for the scene alone")
                     device.release(bench.admission.release(outputID: SymbolicDevice.output))
-                    met.refused += 1
+                    if device.isFull { met.denied += 1 } else { met.refused += 1 }
+                    device.isFull = false
                     device.finish()
                     continue
                 }
@@ -376,12 +385,15 @@ import Testing
                 ? .init(budget: 44 << 10, ceiling: 50 << 10, stackSaving: 1)
                 : .init(budget: 90 << 10, ceiling: 120 << 10, stackSaving: 1))
         for _ in 0..<120 { try lane.step() }
+        // The stores run short from the first denial on, and keep little.
+        for _ in 0..<40 { try lane.step(denies: true) }
         // Every run meets what it is for.
         let met = lane.met
         #expect(met.repaired > 40)
         #expect(met.unchanged > 0)
         #expect(met.evicted > 0)
         #expect(met.lost > 0)
+        #expect(met.denied > 0)
         #expect(met.held > 0)
         #expect(met.locked > 0)
         #expect(met.stale.count > 2)

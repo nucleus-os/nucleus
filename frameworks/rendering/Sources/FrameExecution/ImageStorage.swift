@@ -8,6 +8,11 @@
 ///
 /// The ledger holds no image. Whoever owns one admits it before making it,
 /// says when a recording reads it, and lets go of it when told to.
+///
+/// An image that a frame cannot do without can still find no room, or the
+/// device can have no memory for it. The ledger then runs short for a while:
+/// what is kept only to save work is let go of, so that the frame, asked for
+/// again, needs no more than it cannot be drawn without.
 package final class ImageStorage {
     /// What an image is for, which decides whether it can give way.
     package enum Use: CaseIterable, Sendable {
@@ -23,6 +28,15 @@ package final class ImageStorage {
         /// A decoded picture. Paintings made from it would lose it, so its
         /// publisher alone lets go of it.
         case picture
+        /// The pointer's picture.
+        case pointer
+        /// A table that the final pass reads.
+        case table
+        /// What a copy of a frame, or of a client's content, is drawn into
+        /// until whoever asked for it has it.
+        case capture
+        /// What one recording draws into and reads, and no other.
+        case scratch
 
         /// What drawing a byte of the image again costs, next to a byte of a
         /// stack of finished images; nil for one that cannot give way.
@@ -31,14 +45,14 @@ package final class ImageStorage {
             case .group: 1
             case .painting: 4
             case .shadow: 8
-            case .composition, .snapshot, .picture: nil
+            case .composition, .snapshot, .picture, .pointer, .table, .capture, .scratch: nil
             }
         }
     }
 
-    /// What becomes of a frame without the image.
+    /// What becomes of whatever asked for the image without it.
     package enum Need: Sendable {
-        /// The frame cannot be drawn.
+        /// It cannot be drawn.
         case required
         /// It is drawn some other way, or shows less.
         case optional
@@ -77,6 +91,22 @@ package final class ImageStorage {
         fileprivate let id: UInt64
     }
 
+    /// The place of an image that goes with its last owner.
+    package final class Hold {
+        private let storage: ImageStorage
+        private let lease: Lease
+
+        package init(_ lease: Lease, in storage: ImageStorage) {
+            self.storage = storage
+            self.lease = lease
+        }
+
+        deinit { storage.release(lease) }
+
+        /// The recording being made reads the image.
+        package func read() { storage.read(lease) }
+    }
+
     private struct Held {
         let use: Use
         let bytes: UInt64
@@ -110,6 +140,14 @@ package final class ImageStorage {
     /// more than that, so an image nobody reads gives way in the end, however
     /// much it cost.
     private var floor: Double = 0
+    /// The submitted recordings the ledger still runs short for. Trying again
+    /// what was given up costs a frame when it still does not fit, so that is
+    /// left to about once a second.
+    private var shortRecordings = 0
+    private static let shortSpan = 60
+    /// Whether the device had no memory for an image of the recording being
+    /// made.
+    package private(set) var deviceIsFull = false
 
     package private(set) var heldBytes: UInt64 = 0
     package private(set) var retiringBytes: UInt64 = 0
@@ -118,6 +156,11 @@ package final class ImageStorage {
     /// How many images gave way, and how many were refused.
     package private(set) var evictions: UInt64 = 0
     package private(set) var refusals: UInt64 = 0
+    /// How often what needed an image could not have it for now.
+    package private(set) var shortages: UInt64 = 0
+
+    /// Whether what only saves work is to be let go of.
+    package var isShort: Bool { shortRecordings > 0 }
 
     package init(limits: Limits) { self.limits = limits }
 
@@ -138,11 +181,13 @@ package final class ImageStorage {
         _ use: Use, bytes: UInt64, need: Need, evict: @escaping (Lease) -> Void = { _ in }
     ) -> Lease? {
         if bytes > limits.budget || takenBytes > limits.budget - bytes {
-            let most = need == .required ? limits.ceiling : limits.budget
             let idle = idleImages()
-            let kept = takenBytes - idle.reduce(0) { $0 + $1.bytes }
-            guard bytes <= most, kept <= most - bytes else {
+            let most = need == .required ? limits.ceiling : limits.budget
+            guard bytes <= most,
+                takenBytes - idle.reduce(0, { $0 + $1.bytes }) <= most - bytes
+            else {
                 refusals += 1
+                if need == .required, bytes <= most { runShort() }
                 return nil
             }
             makeRoom(within: limits.budget > bytes ? limits.budget - bytes : 0, from: idle)
@@ -156,6 +201,44 @@ package final class ImageStorage {
         heldBytes += bytes
         peakBytes = max(peakBytes, takenBytes)
         return Lease(id: admitted)
+    }
+
+    /// Admit an image and have the device make it. One that is larger than
+    /// all that images may take is as good as one the device cannot make. With
+    /// no room for it, or no memory, nothing changed.
+    package func make<Image>(
+        _ use: Use, bytes: UInt64, need: Need, evict: @escaping (Lease) -> Void = { _ in },
+        _ make: () -> MadeImage<Image>
+    ) -> MadeImage<(image: Image, lease: Lease)> {
+        guard bytes <= limits.ceiling else {
+            refusals += 1
+            return .unsupported
+        }
+        guard let lease = admit(use, bytes: bytes, need: need, evict: evict) else {
+            return .unavailable
+        }
+        let made = make()
+        if case .made(let image) = made { return .made((image, lease)) }
+        // There is no image for the recording to read.
+        recorded.remove(lease.id)
+        release(lease)
+        if case .unsupported = made { return .unsupported }
+        deviceRefused()
+        return .unavailable
+    }
+
+    /// The device had no memory for an image that the limits have room for:
+    /// other programs took it. Once the recording being made is settled, every
+    /// image that nothing reads gives way.
+    package func deviceRefused() {
+        refusals += 1
+        deviceIsFull = true
+        runShort()
+    }
+
+    private func runShort() {
+        shortages += 1
+        shortRecordings = Self.shortSpan
     }
 
     /// The recording being made reads the image.
@@ -194,7 +277,12 @@ package final class ImageStorage {
             retiring[index].isRecorded = false
             if let serial { retiring[index].lastRead = serial }
         }
+        if serial != nil, shortRecordings > 0 { shortRecordings -= 1 }
         dropFinished()
+        if deviceIsFull {
+            deviceIsFull = false
+            relieve()
+        }
     }
 
     /// The device finished every submission through `serial`.
@@ -252,4 +340,26 @@ package final class ImageStorage {
     /// What an image read now is worth: what rebuilding each of its bytes
     /// costs, above what gave way last.
     private func worth(of use: Use) -> Double { floor + (use.rebuildCost ?? 0) }
+}
+
+/// What came of asking for an image.
+package enum MadeImage<Image> {
+    case made(Image)
+    /// No such image can be made, however much memory there is.
+    case unsupported
+    /// There is no memory for it now.
+    case unavailable
+
+    /// The image, for whoever does without it either way.
+    package var image: Image? {
+        if case .made(let image) = self { image } else { nil }
+    }
+
+    package func map<Other>(_ transform: (Image) -> Other) -> MadeImage<Other> {
+        switch self {
+        case .made(let image): .made(transform(image))
+        case .unsupported: .unsupported
+        case .unavailable: .unavailable
+        }
+    }
 }

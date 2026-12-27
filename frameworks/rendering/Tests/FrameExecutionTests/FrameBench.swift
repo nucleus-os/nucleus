@@ -232,7 +232,7 @@ import Testing
         _ output: UInt64 = 1, copies: [UInt64] = [], isDirect: Bool = false
     ) throws -> PreparedFrame {
         let frame = try prepare(output, copies: copies, isDirect: isDirect)
-        _ = try #require(content.compositions.begin(frame) { Image($0) })
+        _ = try #require(content.compositions.begin(frame) { .made(Image($0)) })
         if frame.damage.full { content.compositions.drewWhole(output) }
         answer(offer(frame).offer)
         return frame

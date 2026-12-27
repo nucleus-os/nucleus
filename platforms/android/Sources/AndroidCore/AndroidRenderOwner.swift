@@ -366,6 +366,7 @@ package final class AndroidRenderOwner {
             exhausted = false
             retry = true
             return deliverSettlement || wake.isPending || engine?.sampling == true
+                || engine?.lacksRoom == true
         case .failed, .rejected, .offered:
             AndroidRenderEngine.retire(&engine)
             exhausted = !retry

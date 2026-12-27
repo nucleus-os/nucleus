@@ -93,7 +93,10 @@ import VulkanC
             let format = DrmFourcc.xrgb8888
             let modifiers = device.dmaBufFormats(.renderTarget)
                 .filter { $0.format == format }.map(\.modifier)
-            let pass = try requireValue(unsafe FinalPass(recorder: recorder), "no final pass")
+            let pass = try requireValue(
+                unsafe FinalPass(
+                    recorder: recorder, storage: ImageStorage(limits: .init(deviceBytes: 0))),
+                "no final pass")
             let pipeline = OutputColorPipeline(
                 color: .sRGBDefault, nightLightKelvin: 4000, targetBits: 8)
             let history = FinalPassHistory()

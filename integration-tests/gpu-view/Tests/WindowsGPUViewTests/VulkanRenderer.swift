@@ -70,7 +70,7 @@ final class VulkanRenderer: GPUViewTestRenderer {
         else { throw Unavailable(what: "frame") }
         core.waitForGpuIdle()
         let deadline = ContinuousClock.now + .seconds(10)
-        while bytes == nil, ContinuousClock.now < deadline { core.pollCaptureWork() }
+        while bytes == nil, ContinuousClock.now < deadline { core.pollWork() }
         core.releaseRetiredGpuResources()
         guard let bytes else { throw Unavailable(what: "frame copy") }
         return GPUViewTestPixels(bytes: bytes, width: 64)

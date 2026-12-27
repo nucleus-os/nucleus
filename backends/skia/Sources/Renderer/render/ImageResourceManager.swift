@@ -19,9 +19,13 @@ package enum RenderImageResidency: Sendable, Equatable {
 /// An upload is recorded, and fills its texture only when the recording that
 /// carries it is submitted. The decoded image is kept until then, so an
 /// upload whose recording is discarded is made again without another decode.
+///
+/// A picture that finds no room stays pending until there is some, and others
+/// that fit go ahead of it. Only one that never fits, or that the device
+/// cannot make, fails.
 @safe final class ImageResourceManager {
     typealias UploadOperation =
-        (nucleus.skia.RasterImage) -> nucleus.skia.Image?
+        (nucleus.skia.RasterImage) -> MadeImage<nucleus.skia.Image>
 
     /// Owns a resident Graphite image until replacement or renderer teardown.
     @safe private struct Record {
@@ -35,6 +39,11 @@ package enum RenderImageResidency: Sendable, Equatable {
     private static let maximumCompletionDrainPerFrame = 16
     private static let maximumUploadsPerFrame = 4
     private static let maximumUploadBytesPerFrame = 64 * 1024 * 1024
+    /// What decoded pictures without room may keep of the queue's credit. The
+    /// rest is for pictures that may fit.
+    private static let maximumAwaitingRoom = ImageDecodeQueue.Limits.maximumJobs / 2
+    private static let maximumChargeAwaitingRoom =
+        ImageDecodeQueue.Limits.maximumOutstandingBytes / 2
 
     private let decodeQueue: ImageDecodeQueue
     private let storage: ImageStorage
@@ -47,22 +56,16 @@ package enum RenderImageResidency: Sendable, Equatable {
     /// The decodes whose uploads no submitted recording carries yet, oldest
     /// first.
     private var unsubmittedUploads: [ImageDecodeCompletion] = []
+    /// The decodes that found no room for their pictures. Each frame tries
+    /// them first.
+    private var awaitingRoom: [ImageDecodeCompletion] = []
+    /// The pictures without room whose decodes were let go of, because those
+    /// of others took all the credit there is for them. They are decoded again
+    /// once the others found room.
+    private var undecoded: [UInt64] = []
     private var ledger = ImageResidencyLedger()
     private(set) var failureCounts: [ImageDecodeFailure: UInt64] = [:]
     private(set) var totalFailureCount: UInt64 = 0
-
-    init(
-        recorder: nucleus.skia.Recorder,
-        decodeQueue: ImageDecodeQueue,
-        storage: ImageStorage
-    ) {
-        self.decodeQueue = decodeQueue
-        self.storage = storage
-        unsafe self.uploadOperation = { decoded in
-            let resident = unsafe recorder.makeTextureImage(decoded)
-            return unsafe resident.isValid() ? resident : nil
-        }
-    }
 
     init(
         decodeQueue: ImageDecodeQueue,
@@ -77,6 +80,10 @@ package enum RenderImageResidency: Sendable, Equatable {
     var completionToFrameDemandNanoseconds: UInt64? {
         decodeQueue.completionToFrameDemandNanoseconds
     }
+
+    /// Whether pictures wait for room. Nothing says when there is some, so a
+    /// later frame has to try again.
+    var lacksRoom: Bool { !awaitingRoom.isEmpty || !undecoded.isEmpty }
 
     func apply(_ mutations: [ImageStoreMutation]) {
         for mutation in mutations {
@@ -226,10 +233,15 @@ package enum RenderImageResidency: Sendable, Equatable {
         var uploads = 0
         var uploadBytes = 0
         var consumed = 0
+        var chargeAwaitingRoom = 0
+        let candidates =
+            awaitingRoom + deferredCompletions.prefix(Self.maximumCompletionDrainPerFrame)
+        let withoutRoom = awaitingRoom.count
+        awaitingRoom.removeAll()
 
         // Completions are taken in order: the first upload over the frame's
         // budget ends the pass, and it and everything after it wait.
-        drain: for completion in deferredCompletions.prefix(Self.maximumCompletionDrainPerFrame) {
+        drain: for completion in candidates {
             guard
                 ledger.phase(for: completion.handle)?.generation
                     == completion.generation,
@@ -259,25 +271,14 @@ package enum RenderImageResidency: Sendable, Equatable {
                 if exceedsBudget {
                     break drain
                 }
-                // Its publisher may let go of others and ask for it again.
-                guard
-                    let lease = storage.admit(
-                        .picture, bytes: UInt64(clamping: bytes), need: .required)
-                else {
-                    decodeQueue.retire(completion)
-                    changed.formUnion(
-                        finishFailure(
-                            handle: completion.handle,
-                            generation: completion.generation,
-                            reason: .limitExceeded))
-                    consumed += 1
-                    continue
-                }
+                consumed += 1
                 let adoption = Trace.beginZone("renderer.image_adoption")
                 defer { adoption.end() }
-                if let resident = unsafe uploadOperation(decoded.image),
-                    unsafe resident.isValid()
-                {
+                let made = unsafe storage.make(
+                    .picture, bytes: UInt64(clamping: bytes), need: .required
+                ) { unsafe uploadOperation(decoded.image) }
+                switch unsafe made {
+                case .made(let (resident, lease)):
                     dropResident(completion.handle)
                     unsafe records[completion.handle]?.resident = resident
                     records[completion.handle]?.lease = lease
@@ -288,22 +289,39 @@ package enum RenderImageResidency: Sendable, Equatable {
                         ledger.finishReady(
                             handle: completion.handle,
                             generation: completion.generation))
-                } else {
-                    storage.release(lease)
+                    uploads += 1
+                    uploadBytes += bytes
+                case .unsupported:
                     decodeQueue.retire(completion)
                     changed.formUnion(
                         finishFailure(
                             handle: completion.handle,
                             generation: completion.generation,
-                            reason: .uploadFailure))
+                            reason: UInt64(clamping: bytes) > storage.limits.ceiling
+                                ? .limitExceeded : .uploadFailure))
+                case .unavailable:
+                    let charge = decodeQueue.charge(of: completion)
+                    if awaitingRoom.isEmpty
+                        || awaitingRoom.count < Self.maximumAwaitingRoom
+                            && charge <= Self.maximumChargeAwaitingRoom - chargeAwaitingRoom
+                    {
+                        awaitingRoom.append(completion)
+                        chargeAwaitingRoom += charge
+                    } else {
+                        decodeQueue.retire(completion)
+                        undecoded.append(completion.handle)
+                    }
                 }
-                uploads += 1
-                uploadBytes += bytes
-                consumed += 1
             }
         }
-        if consumed > 0 {
-            deferredCompletions.removeFirst(consumed)
+        deferredCompletions.removeFirst(max(0, consumed - withoutRoom))
+        // Those the budget kept from being tried again go on with the next
+        // frame, as any other upload does.
+        deferredCompletions.insert(
+            contentsOf: candidates[..<withoutRoom].dropFirst(consumed), at: 0)
+        if awaitingRoom.isEmpty {
+            waiting += undecoded
+            undecoded.removeAll()
         }
         var retry = false
         for _ in 0..<Self.maximumCompletionDrainPerFrame {
@@ -342,14 +360,18 @@ package enum RenderImageResidency: Sendable, Equatable {
     /// The recording that carried the uploads made since the last submitted
     /// one was discarded, so their textures hold nothing. Each image still
     /// showing that upload returns to awaiting it, ahead of newer decodes.
-    /// Returns the outputs that drew them.
+    /// While memory is short it awaits room instead: the recording may have
+    /// come to nothing for lack of it, and would again at once. Returns the
+    /// outputs that drew them.
     @discardableResult
     func recordingDiscarded() -> Set<UInt64> {
         var changed: Set<UInt64> = []
         var again: [ImageDecodeCompletion] = []
+        var returnedCredit = false
         for upload in unsubmittedUploads {
             guard ledger.phase(for: upload.handle) == .ready(generation: upload.generation) else {
                 decodeQueue.retire(upload)
+                returnedCredit = true
                 continue
             }
             dropResident(upload.handle)
@@ -358,8 +380,15 @@ package enum RenderImageResidency: Sendable, Equatable {
             again.append(upload)
         }
         unsubmittedUploads.removeAll(keepingCapacity: true)
-        deferredCompletions.insert(contentsOf: again, at: 0)
-        if !again.isEmpty || !waiting.isEmpty { decodeQueue.rearmIfNeeded(deferred: true) }
+        let isWorthAFrame: Bool
+        if storage.isShort {
+            awaitingRoom.insert(contentsOf: again, at: 0)
+            isWorthAFrame = returnedCredit && !waiting.isEmpty
+        } else {
+            deferredCompletions.insert(contentsOf: again, at: 0)
+            isWorthAFrame = !again.isEmpty || !waiting.isEmpty
+        }
+        if isWorthAFrame { decodeQueue.rearmIfNeeded(deferred: true) }
         return changed
     }
 
@@ -378,9 +407,11 @@ package enum RenderImageResidency: Sendable, Equatable {
 
     func shutdown() {
         waiting.removeAll()
+        undecoded.removeAll()
         decodeQueue.shutdown()
         deferredCompletions.removeAll()
         unsubmittedUploads.removeAll()
+        awaitingRoom.removeAll()
         for handle in Array(records.keys) { dropResident(handle) }
         records.removeAll()
         ledger.removeAll()
@@ -388,16 +419,16 @@ package enum RenderImageResidency: Sendable, Equatable {
 
     private func cancelOutstanding(_ handle: UInt64) {
         waiting.removeAll { $0 == handle }
+        undecoded.removeAll { $0 == handle }
         decodeQueue.cancel(handle: handle)
         let before = decodeQueue.outstanding
-        for result in deferredCompletions where result.handle == handle {
-            decodeQueue.retire(result)
-        }
-        for result in unsubmittedUploads where result.handle == handle {
+        for result in deferredCompletions + unsubmittedUploads + awaitingRoom
+        where result.handle == handle {
             decodeQueue.retire(result)
         }
         deferredCompletions.removeAll { $0.handle == handle }
         unsubmittedUploads.removeAll { $0.handle == handle }
+        awaitingRoom.removeAll { $0.handle == handle }
         if before != decodeQueue.outstanding && !waiting.isEmpty {
             decodeQueue.rearmIfNeeded(deferred: true)
         }

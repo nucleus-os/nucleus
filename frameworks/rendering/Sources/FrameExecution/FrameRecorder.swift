@@ -129,6 +129,7 @@ extension FrameEnding {
         case .failed(.acquisition): 12
         case .failed(.recording): 13
         case .failed(.finalization): 14
+        case .failed(.exhausted): 15
         }
     }
 }

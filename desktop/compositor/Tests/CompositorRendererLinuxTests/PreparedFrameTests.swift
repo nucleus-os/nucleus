@@ -157,7 +157,7 @@ import Testing
         try requireTrue(lane.scene.renderReady(backend: display), "no frame was shown")
         lane.core.waitForGpuIdle()
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while pixels == nil, ContinuousClock.now < deadline { lane.core.pollCaptureWork() }
+        while pixels == nil, ContinuousClock.now < deadline { lane.core.pollWork() }
         let shown = try requireValue(pixels, "the copy did not finish")
         return places.map { shown[($0.y * 64 + $0.x) * 4 + 2] }
     }
@@ -249,9 +249,9 @@ import Testing
         core.waitForGpuIdle()
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while outcomes.count < 2 + drawable.count, ContinuousClock.now < deadline {
-            core.pollCaptureWork()
+            core.pollWork()
         }
-        core.pollCaptureWork()
+        core.pollWork()
 
         #expect(outcomes.count == 2 + drawable.count)
         for (id, heard) in outcomes { #expect(heard.count == 1, "copy \(id) heard \(heard.count)") }
@@ -318,7 +318,7 @@ import Testing
         #expect(lane.scene.renderReady(backend: display))
 
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while copied.count < 2, ContinuousClock.now < deadline { core.pollCaptureWork() }
+        while copied.count < 2, ContinuousClock.now < deadline { core.pollWork() }
         for (id, x) in [(UInt64(1), 20), (2, 24)] {
             let pixels = try requireValue(copied[id] ?? nil, "copy \(id) did not arrive")
             let row = (0..<64).map { pixels[(20 * 64 + $0) * 4] }
@@ -522,7 +522,7 @@ import Testing
                 let deadline = ContinuousClock.now.advanced(by: .seconds(5))
                 while outstanding() > left || copies < heard {
                     try requireTrue(ContinuousClock.now < deadline, "the GPU finished nothing")
-                    core.pollCaptureWork()
+                    core.pollWork()
                 }
                 steps.append("\(outstanding()) left")
             }
@@ -538,7 +538,7 @@ import Testing
             try copy(4)
             try move(to: 24, in: lane)
             try ask()
-            core.pollCaptureWork()
+            core.pollWork()
             try finish(through: 1, leaving: 2, copies: 1)
             try ask()
             try finish(through: 3, leaving: 1, copies: 3)

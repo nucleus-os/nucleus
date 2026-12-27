@@ -55,6 +55,33 @@ import Testing
         #expect(refusal(bench.start()) == .unchanged)
     }
 
+    /// Another context counts the images it decodes from the start. What an
+    /// output showed of the last one's says nothing of them, however the two
+    /// counts compare.
+    @Test(arguments: [1, 2, 50] as [UInt64])
+    func anImageDecodedAgainByAnotherContextIsShown(revision: UInt64) throws {
+        let bench = try FrameBench()
+        bench.content.images[1] = revision
+        try bench.show()
+        #expect(refusal(bench.start()) == .unchanged)
+
+        bench.content.loseContext()
+        bench.content.images[1] = 0
+        bench.admission.contextChanged()
+        bench.admission.oweEveryOutput()
+        // The first frame goes without the image, and still shows its scene.
+        try bench.move(to: 8)
+        try bench.show()
+        #expect(bench.admission.everyOutputShows(bench.admission.adoptedRevision))
+        #expect(refusal(bench.start()) == .unchanged)
+
+        bench.content.images[1] = 2
+        let arrived = try due(bench.start())
+        #expect(arrived.isForced && arrived.isWhole)
+        try bench.show()
+        #expect(refusal(bench.start()) == .unchanged)
+    }
+
     /// What changed, and what may be seen, is known of the scene adopted last.
     @Test func onlyTheAdoptedSceneIsStarted() throws {
         let bench = try FrameBench()

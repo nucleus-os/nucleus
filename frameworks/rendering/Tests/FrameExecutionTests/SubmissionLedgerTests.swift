@@ -44,6 +44,24 @@ import Testing
         #expect(ledger.lastSubmitted == 102)
     }
 
+    @Test func aDeviceThatFallsBehindTakesNoMore() {
+        var ledger = SubmissionLedger()
+        for step in 1..<SubmissionLedger.capacity { _ = submit(&ledger, at: step) }
+        #expect(!ledger.isFull)
+        let last = submit(&ledger, at: SubmissionLedger.capacity)
+        #expect(ledger.isFull)
+        _ = ledger.finished(through: 1)
+        #expect(!ledger.isFull)
+        _ = submit(&ledger, at: SubmissionLedger.capacity + 1)
+        #expect(ledger.isFull)
+        _ = ledger.finished(through: last)
+        #expect(!ledger.isFull)
+        for step in 0..<SubmissionLedger.capacity { _ = submit(&ledger, at: 100 + step) }
+        #expect(ledger.isFull)
+        ledger.drained()
+        #expect(!ledger.isFull)
+    }
+
     /// Work that came to nothing leaves a gap that no later work fills.
     @Test func aSerialWhoseWorkCameToNothingIsNotUsedAgain() {
         var ledger = SubmissionLedger()

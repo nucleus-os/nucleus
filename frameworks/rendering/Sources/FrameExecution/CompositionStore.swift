@@ -74,7 +74,7 @@ package final class CompositionStore<Image> {
         var history = CompositionHistory(generation: known.generation)
         history.layers = known.accepted
         history.isKept = known.image != nil
-        history.isHeld = known.isHeld
+        history.isHeld = known.isHeld && !storage.isShort
         history.format = known.format
         history.isIntact = known.isIntact
         return history
@@ -105,8 +105,13 @@ package final class CompositionStore<Image> {
     /// What the output holds then stays, unless it took the room an image of
     /// another format needs.
     package func begin(
-        _ frame: PreparedFrame, make: (CompositionFormat) -> Image?
+        _ frame: PreparedFrame, make: (CompositionFormat) -> MadeImage<Image>
     ) -> Destination? {
+        func made(_ format: CompositionFormat) -> MadeImage<
+            (image: Image, lease: ImageStorage.Lease)
+        > {
+            storage.make(.composition, bytes: format.bytes, need: .required) { make(format) }
+        }
         // Neither image is asked for anything it held.
         if frame.isDirect, frame.cover != nil { return .target }
         let format = frame.compositionFormat
@@ -119,23 +124,19 @@ package final class CompositionStore<Image> {
             if let lease = output.lease.take() { storage.release(lease) }
             output.image = nil
         } else if !isKept {
-            var admitted = storage.admit(.composition, bytes: format.bytes, need: .required)
-            if admitted == nil, output.lease != nil {
+            var new = made(format)
+            if case .unavailable = new, output.lease != nil {
                 // Both do not fit, and this frame draws every pixel, so the
                 // image it replaces goes first. While the device still reads
                 // that one, only a later frame finds the room.
                 dropImage(of: frame.outputID)
                 output = outputs[frame.outputID] ?? Output()
-                admitted = storage.admit(.composition, bytes: format.bytes, need: .required)
+                new = made(format)
             }
-            guard let lease = admitted else { return nil }
-            guard let image = make(format) else {
-                storage.release(lease)
-                return nil
-            }
+            guard case .made(let new) = new else { return nil }
             if let old = output.lease { storage.release(old) }
-            output.image = image
-            output.lease = lease
+            output.image = new.image
+            output.lease = new.lease
             output.unneededFrames = 0
         } else if let lease = output.lease {
             storage.read(lease)

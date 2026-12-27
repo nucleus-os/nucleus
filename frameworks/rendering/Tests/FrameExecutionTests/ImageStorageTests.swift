@@ -162,10 +162,97 @@ import Testing
         }
         run(storage, 1)
         storage.relieve()
-        #expect(storage.heldBytes == 30)
-        #expect(storage.bytes(of: .composition) == 10)
-        #expect(storage.bytes(of: .snapshot) == 10)
-        #expect(storage.bytes(of: .picture) == 10)
+        for use in ImageStorage.Use.allCases {
+            #expect(storage.bytes(of: use) == (use.rebuildCost == nil ? 10 : 0), "\(use)")
+        }
+    }
+
+    /// An image that never fits is as good as one the device cannot make. One
+    /// that finds no room now is worth asking for again.
+    @Test func onlyAnImageThatNeverFitsIsUnsupported() throws {
+        let storage = ledger(budget: 100, ceiling: 100)
+        func make(_ bytes: UInt64) -> MadeImage<Bool> {
+            storage.make(.painting, bytes: bytes, need: .required) { .made(true) }
+                .map { $0.image }
+        }
+        guard case .unsupported = make(101), case .made = make(60), case .unavailable = make(60)
+        else {
+            Issue.record("an outcome of another image")
+            return
+        }
+        run(storage, 1)
+        guard case .made = make(60) else {
+            Issue.record("no room once the device finished")
+            return
+        }
+        #expect(storage.evictions == 1 && storage.refusals == 2 && storage.shortages == 1)
+    }
+
+    /// Something needed found no room, so what only saves work goes for a
+    /// while. What never fits says nothing of how much room there is.
+    @Test func theLedgerRunsShortForAWhile() throws {
+        let storage = ledger(budget: 100, ceiling: 100)
+        #expect(storage.admit(.painting, bytes: 101, need: .required) == nil)
+        #expect(!storage.isShort)
+        _ = try #require(storage.admit(.composition, bytes: 90, need: .required))
+        #expect(storage.admit(.group, bytes: 20, need: .optional) == nil)
+        #expect(!storage.isShort)
+        #expect(storage.admit(.painting, bytes: 20, need: .required) == nil)
+        #expect(storage.isShort && storage.shortages == 1)
+        storage.settle(submitted: nil)
+        var recordings: UInt64 = 0
+        while storage.isShort, recordings < 1000 {
+            recordings += 1
+            run(storage, recordings)
+        }
+        #expect(recordings > 1 && recordings < 1000)
+    }
+
+    /// Other programs can take what the limits leave. A device without memory
+    /// gets back all that nothing reads, once the recording is settled.
+    @Test func aDeviceWithoutMemoryGetsBackWhatNothingReads() throws {
+        let storage = ledger()
+        let evicted = Evicted()
+        for name in ["idle", "read"] {
+            let made = storage.make(
+                .painting, bytes: 10, need: .required, evict: { _ in evicted.names.append(name) }
+            ) { .made(name) }
+            guard case .made(let made) = made else {
+                Issue.record("no room")
+                return
+            }
+            #expect(made.image == name)
+        }
+        run(storage, 1)
+        let read = try #require(storage.admit(.shadow, bytes: 10, need: .required))
+        let refused = storage.make(.painting, bytes: 10, need: .required) {
+            MadeImage<String>.unavailable
+        }
+        guard case .unavailable = refused else {
+            Issue.record("an image out of nothing")
+            return
+        }
+        #expect(storage.isShort && evicted.names.isEmpty)
+        storage.settle(submitted: 2)
+        #expect(evicted.names.sorted() == ["idle", "read"])
+        #expect(storage.heldBytes == 10 && storage.retiringBytes == 0)
+        storage.release(read)
+        // It is over once settled.
+        _ = try #require(storage.admit(.painting, bytes: 10, need: .required))
+        run(storage, 3)
+        #expect(storage.heldBytes == 10)
+    }
+
+    @Test func aHoldGoesWithItsLastOwner() throws {
+        let storage = ledger()
+        var hold: ImageStorage.Hold? = ImageStorage.Hold(
+            try #require(storage.admit(.table, bytes: 10, need: .required)), in: storage)
+        run(storage, 1)
+        hold?.read()
+        hold = nil
+        #expect(storage.heldBytes == 0 && storage.retiringBytes == 10)
+        run(storage, 2)
+        #expect(storage.takenBytes == 0)
     }
 
     @Test func limitsFollowTheDevice() {

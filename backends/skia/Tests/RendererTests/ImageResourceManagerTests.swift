@@ -78,7 +78,7 @@ import Testing
             })
         let manager = unsafe ImageResourceManager(
             decodeQueue: queue,
-            uploadOperation: { _ in nil })
+            uploadOperation: { _ in unsafe .unsupported })
         defer { manager.shutdown() }
         let corrupt = ImageSource(
             content: .encoded(bytes: [1, 2, 3]),
@@ -113,9 +113,9 @@ import Testing
                 == 1)
     }
 
-    /// A picture the device has no room for fails without an upload. One that
-    /// fits is still shown.
-    @Test func aPictureWithoutRoomFails() {
+    /// A picture larger than all that images may take fails without an upload.
+    /// One that fits is still shown.
+    @Test func aPictureThatNeverFitsFails() {
         let uploads = Lock(0)
         let storage = ImageStorage(limits: .init(budget: 8, ceiling: 8))
         let resident = unsafe residentImage()
@@ -123,7 +123,7 @@ import Testing
             decodeQueue: ImageDecodeQueue(wakeSink: TestWakeSink()), storage: storage,
             uploadOperation: { _ in
                 uploads.withLock { $0 += 1 }
-                return unsafe resident
+                return unsafe .made(resident)
             })
         defer { manager.shutdown() }
         for (handle, side) in [(11 as UInt64, 2), (12, 1)] {
@@ -136,6 +136,106 @@ import Testing
         #expect(wait(for: .ready(generation: 1), handle: 12, manager: manager))
         #expect(uploads.withLock { $0 } == 1)
         #expect(storage.heldBytes == 4 && storage.refusals == 1)
+        #expect(!manager.lacksRoom)
+    }
+
+    /// Images that take the room for a while keep a picture waiting. It does
+    /// not fail, is not decoded again and lets one that fits go ahead. Nor
+    /// does it ask for a frame: whoever polls says when to try again.
+    @Test func aPictureWaitsForRoom() {
+        let decodes = Lock(0)
+        let uploads = Lock(0)
+        let wake = TestWakeSink()
+        let storage = ImageStorage(limits: .init(budget: 20, ceiling: 20))
+        let manager = countingManager(
+            decodes: decodes, uploads: uploads, wake: wake, storage: storage)
+        defer { manager.shutdown() }
+
+        _ = unsafe manager.image(handle: 1, source: rawSource(byte: 1), outputID: 7)
+        #expect(wait(for: .ready(generation: 1), handle: 1, manager: manager))
+        storage.settle(submitted: 1)
+        manager.recordingSubmitted()
+        _ = unsafe manager.image(handle: 2, source: rawSource(byte: 2), outputID: 7)
+        _ = unsafe manager.image(
+            handle: 3, source: rawSource(width: 1, height: 1, byte: 3), outputID: 7)
+        #expect(wait(for: .ready(generation: 1), handle: 3, manager: manager))
+        storage.settle(submitted: 2)
+        manager.recordingSubmitted()
+        #expect(manager.residency(for: 2) == .pending && manager.lacksRoom)
+
+        // The first picture goes, but the device still reads it.
+        manager.evict(1)
+        _ = wake.claim()
+        #expect(manager.drainCompletions().isEmpty)
+        #expect(manager.lacksRoom && !wake.claim())
+
+        storage.finished(through: 2)
+        #expect(manager.drainCompletions() == [7])
+        #expect(manager.residency(for: 2) == .resident && !manager.lacksRoom)
+        #expect(decodes.withLock { $0 } == 3 && uploads.withLock { $0 } == 3)
+        #expect(manager.totalFailureCount == 0)
+    }
+
+    /// Decodes that wait for room leave the others half the credit. A picture
+    /// whose decode did not get to wait is decoded again, and none fails.
+    @Test func picturesWithoutRoomLeaveCreditForOthers() throws {
+        let queue = ImageDecodeQueue(wakeSink: TestWakeSink()) { _ in
+            ImageDecodeQueue.decodeRaw(
+                ImageSource(
+                    content: .raw(
+                        RawPixelBuffer(width: 1, height: 1, order: .rgba, pixels: [0, 0, 0, 255]))))
+        }
+        let storage = ImageStorage(limits: .init(budget: 4, ceiling: 4))
+        let image = unsafe residentImage()
+        let manager = unsafe ImageResourceManager(
+            decodeQueue: queue, storage: storage, uploadOperation: { _ in unsafe .made(image) })
+        defer { manager.shutdown() }
+        let other = try #require(storage.admit(.composition, bytes: 4, need: .required))
+
+        // Each reserves half the credit.
+        let large = ImageSource(path: "", maxWidth: 8192, maxHeight: 4096)
+        for handle: UInt64 in 1...3 {
+            _ = unsafe manager.image(handle: handle, source: large, outputID: 1)
+        }
+        for _ in 0..<5_000 where storage.refusals < 3 || queue.outstanding > 1 {
+            manager.drainCompletions()
+            usleep(1_000)
+        }
+        #expect(queue.outstanding == 1 && manager.lacksRoom)
+
+        storage.release(other)
+        for handle: UInt64 in 1...3 {
+            storage.settle(submitted: handle)
+            manager.recordingSubmitted()
+            storage.finished(through: handle)
+            #expect(wait(for: .ready(generation: 1), handle: handle, manager: manager))
+            manager.evict(handle)
+        }
+        #expect(!manager.lacksRoom && manager.totalFailureCount == 0)
+        #expect(queue.reservedBytes == 0)
+    }
+
+    /// A recording that came to nothing for lack of memory would do so again
+    /// at once, so its uploads wait to be asked for.
+    @Test func aDiscardForLackOfMemoryAsksForNoFrame() {
+        let decodes = Lock(0)
+        let uploads = Lock(0)
+        let wake = TestWakeSink()
+        let storage = ImageStorage(limits: .init(deviceBytes: 0))
+        let manager = countingManager(
+            decodes: decodes, uploads: uploads, wake: wake, storage: storage)
+        defer { manager.shutdown() }
+
+        _ = unsafe manager.image(handle: 1, source: rawSource(), outputID: 7)
+        #expect(wait(for: .ready(generation: 1), handle: 1, manager: manager))
+        _ = wake.claim()
+        storage.deviceRefused()
+        #expect(manager.recordingDiscarded() == [7])
+        #expect(manager.lacksRoom && !wake.claim())
+
+        #expect(manager.drainCompletions() == [7])
+        #expect(manager.residency(for: 1) == .resident && !manager.lacksRoom)
+        #expect(decodes.withLock { $0 } == 1 && uploads.withLock { $0 } == 2)
     }
 
     @Test func explicitRetryCanTransitionFailureToReady() {
@@ -155,7 +255,7 @@ import Testing
         let image = unsafe residentImage()
         let manager = unsafe ImageResourceManager(
             decodeQueue: queue,
-            uploadOperation: { _ in unsafe image })
+            uploadOperation: { _ in unsafe .made(image) })
         defer { manager.shutdown() }
 
         _ = unsafe manager.image(handle: 12, source: valid, outputID: 1)
@@ -199,7 +299,7 @@ import Testing
         let image = unsafe residentImage()
         let manager = unsafe ImageResourceManager(
             decodeQueue: queue,
-            uploadOperation: { _ in unsafe image })
+            uploadOperation: { _ in unsafe .made(image) })
         defer {
             gate.release.signal()
             manager.shutdown()
@@ -237,7 +337,7 @@ import Testing
         let image = unsafe residentImage()
         let manager = unsafe ImageResourceManager(
             decodeQueue: queue,
-            uploadOperation: { _ in unsafe image })
+            uploadOperation: { _ in unsafe .made(image) })
         defer {
             gate.release.signal()
             manager.shutdown()
@@ -266,7 +366,7 @@ import Testing
         let manager = unsafe ImageResourceManager(
             decodeQueue: queue,
             uploadOperation: { _ in
-                unsafe nucleus.skia.makeRasterSurface(2, 2).snapshotImage()
+                unsafe .made(nucleus.skia.makeRasterSurface(2, 2).snapshotImage())
             })
         defer { manager.shutdown() }
         var producer = [UInt8](repeating: 0x80, count: 16)
@@ -302,7 +402,7 @@ import Testing
                     raster.width() == 2 && raster.height() == 3
                     && raster.readPixelsRGBA(&span, 8)
                 uploaded.withLock { $0 = read ? pixels : [] }
-                return unsafe nucleus.skia.makeRasterSurface(2, 3).snapshotImage()
+                return unsafe .made(nucleus.skia.makeRasterSurface(2, 3).snapshotImage())
             })
         defer { manager.shutdown() }
         let source = ImageSource(
@@ -327,7 +427,7 @@ import Testing
     @Test func excessDemandFailsOnceAndEvictedWaitersNeverDecode() throws {
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink()) { _ in .failure(.decodeFailure) }
         let manager = unsafe ImageResourceManager(
-            decodeQueue: queue, uploadOperation: { _ in nil })
+            decodeQueue: queue, uploadOperation: { _ in unsafe .unsupported })
         defer { manager.shutdown() }
         let source = ImageSource(path: "", maxWidth: 8192, maxHeight: 4096)
         let last = UInt64(ImageDecodeQueue.Limits.maximumJobs + 2)
@@ -357,7 +457,7 @@ import Testing
         }
         let image = unsafe residentImage()
         let manager = unsafe ImageResourceManager(
-            decodeQueue: queue, uploadOperation: { _ in unsafe image })
+            decodeQueue: queue, uploadOperation: { _ in unsafe .made(image) })
         defer { manager.shutdown() }
         // Reserve two maximum half-float outputs without allocating them.
         let large = ImageSource(path: "", maxWidth: 8192, maxHeight: 4096)
@@ -397,7 +497,7 @@ import Testing
             decodeQueue: queue,
             uploadOperation: { _ in
                 uploadCount.withLock { $0 += 1 }
-                return unsafe image
+                return unsafe .made(image)
             })
         defer { manager.shutdown() }
 
@@ -443,20 +543,22 @@ import Testing
 
     /// A manager whose decodes and uploads are counted.
     private func countingManager(
-        decodes: Lock<Int>, uploads: Lock<Int>
+        decodes: Lock<Int>, uploads: Lock<Int>, wake: TestWakeSink = TestWakeSink(),
+        storage: ImageStorage = ImageStorage(limits: .init(deviceBytes: 0))
     ) -> ImageResourceManager {
         let image = unsafe residentImage()
         return unsafe ImageResourceManager(
             decodeQueue: ImageDecodeQueue(
-                wakeSink: TestWakeSink(), workerCount: 1,
+                wakeSink: wake, workerCount: 1,
                 decodeOperation: { source in
                     decodes.withLock { $0 += 1 }
                     if case .encoded = source.content { return .failure(.unsupportedFormat) }
                     return ImageDecodeQueue.decode(source)
                 }),
+            storage: storage,
             uploadOperation: { _ in
                 uploads.withLock { $0 += 1 }
-                return unsafe image
+                return unsafe .made(image)
             })
     }
 
@@ -582,7 +684,7 @@ import Testing
                 }),
             uploadOperation: { _ in
                 uploads.withLock { $0 += 1 }
-                return unsafe image
+                return unsafe .made(image)
             })
         defer {
             gate.release.signal()

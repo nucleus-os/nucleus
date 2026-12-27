@@ -187,8 +187,13 @@ package final class AndroidRenderEngine {
         // A free submission slot can precede a free SurfaceView image.
         // Keep the publication and retry on the next Choreographer tick.
         if case .failed(.acquisition) = result, presenter.acquisitionDeferred { return .blocked }
+        // So can room for the frame's images come back with any tick.
+        if case .failed(.exhausted) = result { return .blocked }
         return result
     }
+
+    /// Whether another tick is to try again what found no room.
+    package var lacksRoom: Bool { core.lacksRoom }
 }
 
 /// One acquired reference to an `ANativeWindow`, released with its owner, so

@@ -59,12 +59,13 @@ import Testing
                 let revision = drawing.key.revision
                 guard var pixels = drawing.previous?.image, let damage = drawing.previous?.damage
                 else {
-                    return Pixels(
-                        width: drawing.key.held.width, height: drawing.key.held.height,
-                        revision: revision)
+                    return .made(
+                        Pixels(
+                            width: drawing.key.held.width, height: drawing.key.held.height,
+                            revision: revision))
                 }
                 pixels.fill(damage, with: revision)
-                return pixels
+                return .made(pixels)
             }
             guard case .drawn(let parts) = outcome else { return nil }
             return parts.map(\.image)
@@ -182,7 +183,7 @@ import Testing
                 Self.shadow(sigma), layerID: layer, outputID: output
             ) {
                 drawn += 1
-                return Pixels(width: 8, height: 8, revision: 1)
+                return .made(Pixels(width: 8, height: 8, revision: 1))
             }
             guard case .drawn = outcome else {
                 Issue.record("no shadow")
@@ -214,7 +215,7 @@ import Testing
         bench.settle()
         _ = bench.paint(Self.production(1, layer: 2))
         _ = bench.images.shadow(Self.shadow(4), layerID: 2, outputID: 1) {
-            Pixels(width: 8, height: 8, revision: 1)
+            .made(Pixels(width: 8, height: 8, revision: 1))
         }
         #expect(bench.images.count == 3)
         bench.settle(submitted: false)
@@ -226,8 +227,6 @@ import Testing
         #expect(bench.images.takeWork() == PaintWork(whole: 1))
     }
 
-    /// Refusal is of this moment, and failure of the content: only the first
-    /// is asked again.
     @Test func aRefusedImageIsAskedForAgain() throws {
         let bench = Bench(budget: 8 * 8 * 4)
         _ = try #require(bench.paint(Self.production(1, layer: 1)))
@@ -236,32 +235,95 @@ import Testing
         bench.finish()
         #expect(bench.paint(Self.production(1, layer: 2)) != nil)
         #expect(bench.images.count == 1)
+    }
 
+    /// Memory comes back, so a device without any is asked again, and until
+    /// it has some the frame is refused rather than drawn without the
+    /// painting. A painting no device can make is left out of its frame, and
+    /// nobody asks for it twice.
+    @Test func onlyWhatCannotBeMadeIsLeftOut() throws {
+        let bench = Bench()
         var asked = 0
-        for _ in 0..<2 {
-            let outcome = bench.images.paint(
-                Self.production(1, layer: 3, side: 0.5), range: .standard, outputID: 1
+        func paint(
+            _ layer: UInt64, _ made: MadeImage<Pixels>
+        ) -> PaintedImages<Pixels>.Outcome<[Images.Part]> {
+            bench.images.paint(
+                Self.production(1, layer: layer), range: .standard, outputID: 1
             ) { _ in
                 asked += 1
-                return nil
-            }
-            guard case .refused = outcome else {
-                guard case .drawn(let parts) = outcome else { continue }
-                #expect(parts.isEmpty)
-                continue
+                return made
             }
         }
-        bench.settle(submitted: false)
-        bench.finish()
-        for _ in 0..<2 {
-            _ = bench.images.paint(
-                Self.production(1, layer: 3, side: 0.5), range: .standard, outputID: 1
-            ) { _ in
-                asked += 1
-                return nil
+        for attempt in 1...3 {
+            guard case .refused = paint(1, .unavailable) else {
+                Issue.record("a frame goes on without the painting")
+                return
             }
+            #expect(asked == attempt)
+            #expect(bench.storage.takenBytes == 0)
+            bench.settle(submitted: false)
+        }
+        guard case .drawn(let parts) = paint(1, .made(Pixels(width: 8, height: 8, revision: 1)))
+        else {
+            Issue.record("the painting stays missing")
+            return
+        }
+        #expect(parts.count == 1)
+        bench.settle()
+
+        asked = 0
+        for _ in 0..<3 {
+            guard case .drawn(let parts) = paint(2, .unsupported) else {
+                Issue.record("a painting nobody can make keeps its frame from being drawn")
+                return
+            }
+            #expect(parts.isEmpty)
+            bench.settle()
         }
         #expect(asked == 1)
+
+        // A shadow is no different, nor is a painting larger than all that
+        // images may take.
+        guard
+            case .refused = bench.images.shadow(
+                Self.shadow(4), layerID: 1, outputID: 1, draw: { .unavailable }),
+            case .failed = bench.images.shadow(
+                Self.shadow(4), layerID: 1, outputID: 1, draw: { .unsupported })
+        else {
+            Issue.record("a shadow comes to something else")
+            return
+        }
+        let small = Bench(budget: 8 * 8 * 4 - 1)
+        #expect(small.paint(Self.production(1)) == [])
+        #expect(!small.storage.isShort)
+    }
+
+    /// Drawing a change alone takes the image before it as well as the new one.
+    /// Where the two never fit together, the change is drawn whole in the
+    /// room of the older, though every layer of the frame changed at once.
+    @Test(arguments: [1, 2, 3] as [UInt64])
+    func aChangeIsDrawnWhereOnlyItsPaintingsFit(layers: UInt64) throws {
+        let bench = Bench(budget: layers * 8 * 8 * 4)
+        for layer in 1...layers {
+            _ = try #require(bench.paint(Self.production(1, layer: layer)))
+        }
+        bench.settle()
+        bench.finish()
+        let corner = RenderRect(x: 0, y: 0, w: 2, h: 3)
+        for revision in UInt64(2)...4 {
+            var isDrawn = false
+            // The first attempt may find that both do not fit.
+            for _ in 0..<2 where !isDrawn {
+                isDrawn = (1...layers).allSatisfy { layer in
+                    bench.paint(
+                        Self.production(
+                            revision, layer: layer, changed: corner, since: [revision - 1])) != nil
+                }
+                bench.settle(submitted: isDrawn)
+                bench.finish()
+            }
+            #expect(isDrawn, "revision \(revision) is never drawn")
+        }
     }
 
     /// The tiles a change leaves alone pass to the new painting. They give way

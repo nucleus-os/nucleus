@@ -28,23 +28,33 @@ extension RenderCore {
         _ prepared: PreparedFrame, target: GPU.FrameTarget
     ) -> RecordedFrame? {
         defer { releaseClaim(outputID: prepared.outputID) }
-        return recordFrame(prepared, target: target, finalPassTarget: nil)?.composed.frame
+        guard
+            case .submitted(let composed, _) = recordFrame(
+                prepared, target: target, finalPassTarget: nil)
+        else { return nil }
+        return composed.frame
+    }
+
+    /// What recording a frame came to.
+    private enum Recording {
+        case submitted(ComposedFrame, RenderFrameTelemetry)
+        /// Nothing was submitted, and the copies the frame had taken failed.
+        case failed(OutputRenderOutcome.Failure)
     }
 
     /// Record `prepared` into `target` with the copies it serves, and submit
-    /// it. A stale frame is discarded and leaves its copies waiting. Nil when
-    /// nothing was submitted; copies the frame had taken have then failed.
-    func recordFrame(
+    /// it. A stale frame is discarded and leaves its copies waiting.
+    private func recordFrame(
         _ prepared: PreparedFrame, target: GPU.FrameTarget,
         finalPassTarget: FinalPassHistory.Target?
-    ) -> (composed: ComposedFrame, telemetry: RenderFrameTelemetry)? {
+    ) -> Recording {
         let renderStarted = telemetryClock.now
         let outputID = prepared.outputID
         if let staleness = admission.staleness(of: prepared, holding: frameDriver) {
             Trace.plot("swift.renderer.record.stale.\(staleness)", UInt64(1))
-            return nil
+            return .failed(.recording)
         }
-        guard let driver = frameDriver else { return nil }
+        guard let driver = frameDriver else { return .failed(.recording) }
         let copies = takeFrameCopies(outputID, prepared.copies)
         if Trace.enabled {
             Trace.plot("swift.renderer.record.context", unsafe context.contextID())
@@ -70,7 +80,7 @@ extension RenderCore {
             unsafe surface.isValid()
         else {
             failCopies()
-            return nil
+            return .failed(.recording)
         }
         let targetWrapNs = elapsedNanoseconds(phaseStarted, telemetryClock.now)
 
@@ -82,7 +92,7 @@ extension RenderCore {
         guard submitPendingClientUploads(for: prepared.plan.resourceSummary.clientSurfaceIDs)
         else {
             failCopies()
-            return nil
+            return .failed(.recording)
         }
         // A warm-up still compiling (just after the context came up, before
         // anything is on screen) finishes first, so the frame finds its
@@ -102,6 +112,8 @@ extension RenderCore {
             changed: admission.changesOfNextFrame(outputID: outputID, damage))
         let ready = readyFrameCopies(
             copies, from: prepared.composition.output, showing: shown, driver: driver)
+        // A copy that found no room above has failed alone.
+        let shortages = driver.shortages
         guard
             var encoded = unsafe driver.encode(
                 prepared, into: surface,
@@ -109,7 +121,9 @@ extension RenderCore {
                 finalPassTarget: finalPassTarget, copies: ready.map(\.target))
         else {
             failCopies()
-            return nil
+            // A lost device makes no image either.
+            let foundNoRoom = driver.shortages != shortages && !gpu.isDeviceLost
+            return .failed(foundNoRoom ? .exhausted : .recording)
         }
         // Whoever asked for a copy that failed above can have submitted work
         // of its own. Serials follow the order the queue takes them in.
@@ -145,7 +159,7 @@ extension RenderCore {
         }
         guard acceptGraphiteSubmission(submission) else {
             failCopies()
-            return nil
+            return .failed(.recording)
         }
         submissions.submitted(serial, at: telemetryClock.now)
         let identity = SubmissionIdentity(context: unsafe context.contextID(), serial: serial)
@@ -166,7 +180,7 @@ extension RenderCore {
                 changed: encoded.changed, written: encoded.written, cover: prepared.cover),
             copies: trackFrameCopies(ready, failed: encoded.failedCopies, serial: serial),
             damage: damage, commits: commits)
-        return (composed, telemetry)
+        return .submitted(composed, telemetry)
     }
 
     /// What drawing `prepared` took and did. `commitAges` are how long ago
@@ -226,6 +240,7 @@ extension RenderCore {
             Trace.plot("swift.nucleus.renderer.image_retiring_bytes", storage.retiringBytes)
             Trace.plot("swift.nucleus.renderer.image_evictions", storage.evictions)
             Trace.plot("swift.nucleus.renderer.image_refusals", storage.refusals)
+            Trace.plot("swift.nucleus.renderer.image_shortages", storage.shortages)
         }
         Trace.plot("swift.nucleus.renderer.paint_repaints", telemetry.paintRepaintCount)
         Trace.plot(
@@ -343,6 +358,7 @@ extension RenderCore {
                         ?? OutputFrameReport(outputID: outputID, outcome: .failed(.planning))
                 }
             if frame.outcome == .submitted { any = true }
+            noteRoom(frame)
             report(frame)
         }
         endPass(backend, presented: any)
@@ -374,6 +390,7 @@ extension RenderCore {
     private func endPass(_ backend: some PresentationBackend, presented: Bool) {
         if presented { backend.didPresentFrame() }
         if !backend.defersGpuResourceRetirement { releaseRetiredGpuResources() }
+        scheduleRetry()
     }
 
     /// Start `outputID`'s next frame of the adopted `publication`, which the
@@ -391,6 +408,7 @@ extension RenderCore {
             outputID, backend: backend, adopted: publication,
             scanout: scansOut ? directScanout(over: backend) : nil, isWhole: isWhole)
         if case .reported(let report) = start {
+            noteRoom(report)
             endPass(backend, presented: report.outcome == .submitted)
         }
         return start
@@ -404,6 +422,7 @@ extension RenderCore {
     ) -> OutputFrameReport? where Backend.DrawingTarget == GPU.FrameTarget {
         guard beginPass() else { return nil }
         let report = completeOutput(draft, of: claim, backend: backend)
+        if let report { noteRoom(report) }
         endPass(backend, presented: report?.outcome == .submitted)
         return report
     }
@@ -447,6 +466,11 @@ extension RenderCore {
                 scansOut: scanout != nil, cursor: backend.cursorComposition(outputID))
         else {
             return .reported(OutputFrameReport(outputID: outputID, outcome: .failed(.planning)))
+        }
+        guard hasQueueRoom else {
+            admission.endAttempt(outputID: outputID, .failed(.exhausted))
+            releaseClaim(outputID: outputID)
+            return .reported(OutputFrameReport(outputID: outputID, outcome: .failed(.exhausted)))
         }
         return .claimed(claim)
     }
@@ -524,26 +548,29 @@ extension RenderCore {
         outputAcquisitionCount &+= 1
         Trace.plot("swift.nucleus.renderer.output_acquisitions", outputAcquisitionCount)
         let recordStarted = telemetryClock.now
-        guard
-            let recorded = recordFrame(
-                prepared, target: target,
-                finalPassTarget: backend.finalPassTarget(outputID))
-        else {
+        let composed: ComposedFrame
+        var telemetry: RenderFrameTelemetry
+        switch recordFrame(
+            prepared, target: target, finalPassTarget: backend.finalPassTarget(outputID))
+        {
+        case .submitted(let recorded, let recordedTelemetry):
+            composed = recorded
+            telemetry = recordedTelemetry
+        case .failed(let failure):
             // The acquire succeeded but the frame could not be recorded. Let the
-            // backend undo the acquire (WSI: consume the acquire semaphore +
-            // return the image via a blank present), so the next acquire does not
+            // backend undo the acquire (WSI: consume the acquire semaphore and
+            // release the image, showing nothing), so the next acquire does not
             // wait on a still-signaled semaphore and eventually deadlock.
             frameDriver?.stores.refuse(outputID)
             backend.discardAcquiredTarget(outputID)
-            return failed(.recording)
+            return failed(failure)
         }
         let finalizeStarted = telemetryClock.now
-        var telemetry = recorded.telemetry
         telemetry.acquireTargetNs = elapsedNanoseconds(acquireStarted, recordStarted)
         telemetry.recordNs = elapsedNanoseconds(recordStarted, finalizeStarted)
-        let frame = recorded.composed.frame
+        let frame = composed.frame
         beginOffer(
-            frame.offer, composed: recorded.composed,
+            frame.offer, composed: composed,
             cover: prepared.cover.map { ShownCover($0, of: prepared) })
         backend.prepareSurfaceHints(prepared)
         let finalized = backend.didSubmitTarget(frame)

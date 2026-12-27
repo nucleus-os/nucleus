@@ -112,6 +112,7 @@ extension RenderCore {
         withdrawFrame(outputID: outputID)
         admission.detach(outputID: outputID)
         frameDriver?.forget(output: outputID)
+        outputsLackingRoom.remove(outputID)
         scannedOutBuffers[outputID] = nil
         failFrameCopies(outputID: outputID)
     }

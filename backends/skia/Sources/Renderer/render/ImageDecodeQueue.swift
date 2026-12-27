@@ -118,6 +118,11 @@ package final class ImageDecodeQueue {
             }
         }
 
+        func charge(of result: ImageDecodeCompletion) -> Int {
+            let key = JobKey(handle: result.handle, generation: result.generation)
+            return synchronization.withLock { reservations[key]?.bytes ?? 0 }
+        }
+
         func retire(_ result: ImageDecodeCompletion) {
             let key = JobKey(handle: result.handle, generation: result.generation)
             synchronization.withLock {
@@ -438,6 +443,9 @@ package final class ImageDecodeQueue {
         }
         return state?.drain(maxCount: maxCount) ?? []
     }
+
+    /// The bytes `result` keeps of the credit until it is retired.
+    func charge(of result: ImageDecodeCompletion) -> Int { state?.charge(of: result) ?? 0 }
 
     func retire(_ result: ImageDecodeCompletion) {
         state?.retire(result)

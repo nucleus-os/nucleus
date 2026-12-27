@@ -93,10 +93,14 @@ package final class RetainedGroup<Image> {
     /// not outlive.
     package func prepare(
         _ frame: PreparedFrame, hasPendingAcquire: (UInt64) -> Bool,
-        make: (CompositionFormat) -> Image?
+        make: (CompositionFormat) -> MadeImage<Image>
     ) -> (work: FrameComposition.Group, image: Image)? {
         if let key, key.lock != frame.generations.lock || key.device != frame.generations.device {
             discard()
+        }
+        guard !storage.isShort else {
+            discard()
+            return nil
         }
         let output = frame.composition.output
         let format = frame.compositionFormat
@@ -116,16 +120,13 @@ package final class RetainedGroup<Image> {
         }
         if held?.format != format {
             discard()
-            guard
-                let lease = storage.admit(
-                    .group, bytes: format.bytes, need: .optional,
-                    evict: { [weak self] _ in self?.forget() })
-            else { return nil }
-            guard let image = make(format) else {
-                storage.release(lease)
-                return nil
-            }
-            held = Held(image: image, lease: lease, output: frame.outputID, format: format)
+            let made = storage.make(
+                .group, bytes: format.bytes, need: .optional,
+                evict: { [weak self] _ in self?.forget() }
+            ) { make(format) }
+            guard case .made(let made) = made else { return nil }
+            held = Held(
+                image: made.image, lease: made.lease, output: frame.outputID, format: format)
         }
         guard let held else { return nil }
         let image = held.image

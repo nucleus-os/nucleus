@@ -14,8 +14,16 @@ import Testing
     ) -> CompositionStore<FrameBench.Image>.Destination? {
         bench.content.compositions.begin(frame) { format in
             made.append(format)
-            return FrameBench.Image(format)
+            return .made(FrameBench.Image(format))
         }
+    }
+
+    /// Draw `frame` into a new image where it needs one.
+    private func begin(
+        _ frame: PreparedFrame, in bench: FrameBench
+    ) -> CompositionStore<FrameBench.Image>.Destination? {
+        var made: [CompositionFormat] = []
+        return begin(frame, in: bench, made: &made)
     }
 
     @Test func anImageIsMadeOnceAndBuiltOn() throws {
@@ -62,8 +70,28 @@ import Testing
         #expect(shown.format.range == .extended)
     }
 
-    /// Without memory for an image the frame comes to nothing, and what the
-    /// output held is what it still holds.
+    /// A device without memory for the image a new format needs gets back the
+    /// one it replaces. The output is still due, and its next frame, drawn
+    /// whole, finds the room.
+    @Test func aDeviceWithoutMemoryGetsTheOldImageBack() throws {
+        let bench = try FrameBench()
+        let compositions = bench.content.compositions
+        try bench.show()
+        bench.content.range = .extended
+        try bench.move(to: 8)
+        #expect(compositions.begin(try bench.prepare()) { _ in .unavailable } == nil)
+        #expect(compositions.shown(by: 1) == nil)
+        #expect(bench.content.storage.shortages > 0)
+        bench.discardRecording()
+        bench.finishWork()
+        #expect(bench.content.storage.takenBytes == 0)
+        _ = bench.admission.release(outputID: 1)
+        #expect(try bench.show().damage.full)
+        #expect(compositions.shown(by: 1)?.format.range == .extended)
+    }
+
+    /// Where no such image can be made the frame comes to nothing, and what
+    /// the output held is what it still holds.
     @Test func anImageThatCannotBeMadeChangesNothing() throws {
         let bench = try FrameBench()
         let compositions = bench.content.compositions
@@ -72,7 +100,7 @@ import Testing
         let generation = compositions.generation(of: 1)
         bench.content.range = .extended
         try bench.move(to: 8)
-        #expect(compositions.begin(try bench.prepare()) { _ in nil } == nil)
+        #expect(compositions.begin(try bench.prepare()) { _ in .unsupported } == nil)
         #expect(compositions.shown(by: 1)?.image === image)
         #expect(compositions.generation(of: 1) == generation)
         _ = bench.admission.release(outputID: 1)
@@ -140,10 +168,10 @@ import Testing
         try bench.move(to: 8)
         let repair = try bench.prepare()
         #expect(!repair.damage.full)
-        #expect(compositions.begin(repair) { FrameBench.Image($0) } != nil)
+        #expect(begin(repair, in: bench) != nil)
         compositions.settle(submitted: false)
         #expect(compositions.shown(by: 1) == nil)
-        #expect(compositions.begin(repair) { FrameBench.Image($0) } == nil)
+        #expect(begin(repair, in: bench) == nil)
         // The frame was of a composition that is no more.
         #expect(bench.admission.staleness(of: repair, holding: bench.content) == .history)
         _ = bench.admission.release(outputID: 1)
@@ -160,7 +188,7 @@ import Testing
         #expect(compositions.history(of: 1).layers == first.plan.drawn)
         try bench.move(to: 8)
         let second = try bench.prepare()
-        #expect(compositions.begin(second) { FrameBench.Image($0) } != nil)
+        #expect(begin(second, in: bench) != nil)
         let offer = bench.offer(second).offer
         #expect(compositions.history(of: 1).layers == first.plan.drawn)
         bench.answer(offer, .refused)
@@ -193,6 +221,19 @@ import Testing
         #expect(compositions.drawsDirectly(1))
     }
 
+    /// Keeping an image that no frame needs saves work, which is no reason to
+    /// go without something a frame does need.
+    @Test func anImageNoFrameNeedsGoesWhileMemoryIsShort() throws {
+        let bench = try FrameBench()
+        #expect(try !bench.show(copies: [7], isDirect: true).isDirect)
+        try bench.move(to: 5)
+        #expect(try !bench.show(isDirect: true).isDirect)
+        bench.content.storage.deviceRefused()
+        try bench.move(to: 6)
+        #expect(try bench.show(isDirect: true).isDirect)
+        #expect(bench.content.compositions.drawsDirectly(1))
+    }
+
     /// Recording for one output says nothing of another's image, and nothing
     /// is drawn whole that no recording was begun for.
     @Test func eachOutputHasACompositionOfItsOwn() throws {
@@ -207,7 +248,7 @@ import Testing
         #expect(first !== second)
 
         try bench.move(to: 8)
-        #expect(compositions.begin(try bench.prepare(1)) { FrameBench.Image($0) } != nil)
+        #expect(begin(try bench.prepare(1), in: bench) != nil)
         compositions.settle(submitted: false)
         #expect(compositions.shown(by: 1) == nil)
         #expect(compositions.shown(by: 2)?.image === second)

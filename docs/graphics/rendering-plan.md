@@ -112,11 +112,23 @@ decide which paintings and shadows are drawn, what of an older image still
 holds and when each goes. Skia is the [paint producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
 that draws them, and each host supplies the device and presenter.
 [Image storage](../../frameworks/rendering/Sources/FrameExecution/ImageStorage.swift)
-bounds the bytes of every image a renderer makes. It weighs the cost of
+bounds the bytes of every image a renderer makes, those of copies and
+scratch included. It weighs the cost of
 rebuilding one against how recently it was read, keeps what a reader still
 needs, and refuses a frame whose storage cannot be secured. Every host
 relieves its renderer under memory pressure. Randomized repairs on the GPU
-match whole redraws while images give way between frames.
+match whole redraws while images give way between frames. The
+[submission ledger](../../frameworks/rendering/Sources/FrameExecution/SubmissionLedger.swift)
+bounds the work a device has unfinished.
+
+[Running out of either](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+never drops content from a frame that is shown. The frame is refused, keeps
+its damage and is tried again with less kept to save work. A decoded
+picture waits for room the same way. Pictures that arrive after a context
+or a device is replaced still repaint every output that shows them. The
+[tests on the GPU](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoomTests.swift)
+run a renderer out of memory and out of queue, and replace it while an
+unchanged scene still shows its pictures.
 
 [Frame stores](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift)
 settle all of these in one order, which any backend follows. A

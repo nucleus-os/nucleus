@@ -240,7 +240,7 @@ private final class RenderOwner {
 
     func run() {
         Trace.setThreadName("client-render")
-        while let batch = mailbox.next(pollAfter: core.capturePollDelay) {
+        while let batch = mailbox.next(pollAfter: core.workPollDelay) {
             precondition(pthread_equal(thread, pthread_self()) != 0)
             for command in batch { consume(command) }
             for frame in turns.pending.values.sorted(by: {
@@ -250,7 +250,7 @@ private final class RenderOwner {
             }) {
                 Trace.zone("window-client.renderer.frame", color: Trace.Color.green) { draw(frame) }
             }
-            core.pollCaptureWork()
+            core.pollWork()
             core.releaseRetiredGpuResources()
             if outputs.values.contains(where: \.failed) { mailbox.report(.lost); break }
         }

@@ -326,7 +326,7 @@ import Testing
     private func outcome(of id: UInt64, in copies: Copies, lane: Lane) throws -> CopyEnd {
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while copies.outcomes[id] == nil, ContinuousClock.now < deadline {
-            lane.core.pollCaptureWork()
+            lane.core.pollWork()
             sched_yield()
         }
         let outcomes = try requireValue(copies.outcomes[id], "copy \(id) never ended")

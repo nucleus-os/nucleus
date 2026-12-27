@@ -247,7 +247,7 @@ import VulkanC
             core.renderReady(backend: presenter, adopted: publication), "the frame was refused")
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while pixels == nil, !failed, ContinuousClock.now < deadline {
-            core.pollCaptureWork()
+            core.pollWork()
             sched_yield()
         }
         let composed = try requireValue(pixels, "the frame copy did not finish")

@@ -91,7 +91,7 @@ import SkiaGraphiteBridge
             var shadow: nucleus.skia.Image?
             if case .shadowQuad(let quad) = op, let material = quad.material {
                 unsafe shadow = try unsafe requireValue(
-                    producer.image(of: ShadowKey(material)),
+                    producer.image(of: ShadowKey(material)).image,
                     "no shadow of layer \(material.layerId)"
                 ).image
             }
@@ -114,7 +114,8 @@ import SkiaGraphiteBridge
         return try unsafe requireValue(
             producer.image(
                 of: production, as: .init(key: whole, previous: nil), resolveImage: { _ in nil },
-                resolveEffect: { _ in nil }),
+                resolveEffect: { _ in nil }
+            ).image,
             "painting \(handle.raw) drew nothing"
         ).image
     }

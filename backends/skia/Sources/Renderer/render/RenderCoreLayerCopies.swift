@@ -55,7 +55,7 @@ extension RenderCore {
     ) -> Bool {
         guard admission.lockComposition == nil, !isStalled, let driver = frameDriver,
             admission.target(outputID: request.outputID) != nil, request.width > 0,
-            request.height > 0, request.scale > 0
+            request.height > 0, request.scale > 0, takesFrameCopies, hasQueueRoom
         else {
             rejectCapture()
             return false

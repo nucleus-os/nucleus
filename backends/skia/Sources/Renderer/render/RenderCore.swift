@@ -55,6 +55,9 @@ import Tracy
     let admission = FrameAdmission()
     /// The serials work is submitted under, and which the device finished.
     var submissions = SubmissionLedger()
+    /// The outputs whose last frame found no room; see `lacksRoom`.
+    var outputsLackingRoom: Set<UInt64> = []
+    var shortageRetry = ShortageRetry()
     /// The adopted scene, compiled for its frames.
     var scene = CompiledScene()
     /// Whoever keeps client content outside the core until something reads
@@ -123,7 +126,7 @@ import Tracy
     /// the core's owner completes it; neither outlives the context.
     @safe final class PendingPixelCaptureJob {
         let readback: nucleus.skia.SurfaceReadback
-        var retainedSurface: nucleus.skia.Surface?
+        let retainedSurface: CaptureSurface
         let width: Int
         let height: Int
         let byteCount: Int
@@ -132,7 +135,7 @@ import Tracy
 
         init(
             readback: nucleus.skia.SurfaceReadback,
-            retainedSurface: nucleus.skia.Surface?,
+            retainedSurface: CaptureSurface,
             width: Int,
             height: Int,
             byteCount: Int,
@@ -140,7 +143,7 @@ import Tracy
             completion: @escaping (RenderCorePixelCapture?) -> Void
         ) {
             unsafe self.readback = unsafe readback
-            unsafe self.retainedSurface = unsafe retainedSurface
+            self.retainedSurface = retainedSurface
             self.width = width
             self.height = height
             self.byteCount = byteCount

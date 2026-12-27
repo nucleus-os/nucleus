@@ -1,3 +1,4 @@
+internal import FrameExecution
 internal import NucleusRendering
 internal import FramePlanning
 internal import NucleusGraphics
@@ -14,21 +15,18 @@ import SkiaGraphiteBridge
 /// recording that is never submitted takes the upload with it, so its owner
 /// discards the texture whenever it discards a recording.
 @safe struct CursorTexture {
+    private let storage: ImageStorage
     private let upload: ImageResourceManager.UploadOperation
     private var pixels: [UInt8] = []
     private var width: Int32 = 0
     private var height: Int32 = 0
     private var image: nucleus.skia.Image?
+    /// The place of `image`.
+    private var hold: ImageStorage.Hold?
 
-    /// Upload through `recorder`, into the recording it is making.
-    init(recorder: nucleus.skia.Recorder) {
-        unsafe self.upload = { raster in
-            let image = unsafe recorder.makeTextureImage(raster)
-            return unsafe image.isValid() ? image : nil
-        }
-    }
-
-    init(upload: @escaping ImageResourceManager.UploadOperation) {
+    /// `upload` fills a texture in the recording being made.
+    init(storage: ImageStorage, upload: @escaping ImageResourceManager.UploadOperation) {
+        self.storage = storage
         unsafe self.upload = upload
     }
 
@@ -36,6 +34,7 @@ import SkiaGraphiteBridge
     /// the context that holds it is going away.
     mutating func discard() {
         unsafe image = nil
+        hold = nil
         pixels = []
     }
 
@@ -66,16 +65,23 @@ import SkiaGraphiteBridge
         if let image = unsafe image, cursor.width == width, cursor.height == height,
             cursor.pixels == pixels
         {
+            hold?.read()
             return unsafe image
         }
         guard cursor.width > 0, cursor.height > 0,
             let raster = RawPixelBuffer(
                 width: Int(cursor.width), height: Int(cursor.height),
                 order: .bgra, isPremultiplied: true, pixels: cursor.pixels
-            ).rasterImage(),
-            let uploaded = unsafe upload(raster), unsafe uploaded.isValid()
+            ).rasterImage()
         else { return nil }
+        // The one it replaces goes first, should both not fit.
+        discard()
+        let made = unsafe storage.make(
+            .pointer, bytes: raster.pixelStorageBytes(), need: .required
+        ) { unsafe upload(raster) }
+        guard let (uploaded, lease) = unsafe made.image else { return nil }
         unsafe image = uploaded
+        hold = ImageStorage.Hold(lease, in: storage)
         pixels = cursor.pixels
         width = cursor.width
         height = cursor.height

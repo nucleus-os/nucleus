@@ -4,6 +4,10 @@
 package enum OutputRenderOutcome: Sendable, Equatable {
     package enum Failure: Sendable, Equatable {
         case unavailable, planning, acquisition, recording, finalization
+        /// The device has no memory left for something the frame needs, or no
+        /// room for more work. Nothing is broken, and the frame is still due.
+        /// The renderer wakes its host when it is worth another try.
+        case exhausted
     }
 
     case unchanged

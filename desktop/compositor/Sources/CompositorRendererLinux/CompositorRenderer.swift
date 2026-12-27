@@ -880,7 +880,7 @@ package struct RenderDeviceIdentity: Sendable {
     package var gpuWorkPollDelay: UInt64? {
         if core.hasRetiredSnapshots { return 0 }
         let delays = [
-            core.capturePollDelay, core.gpu.hasRetiringClientImages ? 16_000_000 : nil,
+            core.workPollDelay, core.gpu.hasRetiringClientImages ? 16_000_000 : nil,
             core.stallCheckDelay,
         ]
         return delays.compactMap(\.self).min()
@@ -891,7 +891,7 @@ package struct RenderDeviceIdentity: Sendable {
     /// unfinished too long stalls the device, which `onStall` hears.
     package func pollGpuWork() {
         core.releaseRetiredSnapshots()
-        core.pollCaptureWork()
+        core.pollWork()
         if core.gpu.hasRetiringClientImages {
             core.releaseRetiredGpuResources()
         }

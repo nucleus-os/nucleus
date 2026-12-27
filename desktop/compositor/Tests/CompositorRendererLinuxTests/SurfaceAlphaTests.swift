@@ -110,7 +110,7 @@ import VulkanC
             "could not read the surface")
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while core.hasPendingCaptureWork, ContinuousClock.now < deadline {
-            core.pollCaptureWork()
+            core.pollWork()
             sched_yield()
         }
         let image = try requireValue(read, "the surface has no pixels")

@@ -3,6 +3,11 @@
 /// every submission before it. They keep growing when another context or
 /// device takes over, so what waits for one never waits for another's.
 package struct SubmissionLedger {
+    /// How much work may be unfinished before more is started. Displays pace
+    /// their frames well below it, so it holds back a device that has fallen
+    /// behind, and callers that nothing else paces.
+    package static let capacity = 64
+
     private var allocated: UInt64 = 0
     /// The newest serial the queue took.
     package private(set) var lastSubmitted: UInt64 = 0
@@ -60,6 +65,9 @@ package struct SubmissionLedger {
         drained()
         finishedBeforeContext = lastSubmitted
     }
+
+    /// Whether so much is unfinished that nothing more is to be started.
+    package var isFull: Bool { unfinished.count - head >= Self.capacity }
 
     /// When the oldest unfinished submission was made; nil when none is.
     package var oldestUnfinished: ContinuousClock.Instant? {

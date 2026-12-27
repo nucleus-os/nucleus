@@ -215,7 +215,11 @@ import Darwin
         }
         // The final pass onto every scanout color type: one program, whose
         // pipeline follows its target and the composition's format.
-        if let pass = unsafe FinalPass(recorder: recorder), let image = unsafe composited.first {
+        // Its tables go with this recording, before any frame counts its own.
+        let storage = ImageStorage(limits: .init(deviceBytes: 0))
+        if let pass = unsafe FinalPass(recorder: recorder, storage: storage),
+            let image = unsafe composited.first
+        {
             for (index, colorType) in [
                 nucleus.skia.ScanoutColorType.bgra8, .rgba8, .bgra1010102, .rgba1010102, .rgbaF16,
             ].enumerated() {

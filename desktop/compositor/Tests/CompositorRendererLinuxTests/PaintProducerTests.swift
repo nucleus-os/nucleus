@@ -42,7 +42,7 @@ import VulkanC
         ) { _, context, recorder in
             let producer = unsafe PaintProducer(recorder: recorder)
             let image = try requireValue(
-                producer.image(of: ShadowKey(Self.shadow)), "no shadow was drawn")
+                producer.image(of: ShadowKey(Self.shadow)).image, "no shadow was drawn")
             let pixels = try unsafe Self.bytes(
                 of: image, recorder: recorder, context: context, serial: 1)
             func alpha(_ x: Int, _ y: Int) -> Int { Int(pixels[(y * 64 + x) * 4 + 3]) }

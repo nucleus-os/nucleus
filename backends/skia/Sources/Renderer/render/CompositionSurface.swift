@@ -10,13 +10,13 @@ import SkiaGraphiteBridge
 @safe struct CompositionSurface {
     private let surface: nucleus.skia.Surface
 
-    /// Nil when the recorder cannot make the render target: there is no GPU,
-    /// or it supports no such size.
-    init?(recorder: nucleus.skia.Recorder, format: CompositionFormat) {
-        let surface = unsafe recorder.makeOffscreenSurface(
-            format.width, format.height, format.range.surfaceRange)
-        guard unsafe surface.isValid() else { return nil }
-        unsafe self.surface = surface
+    private init(_ surface: nucleus.skia.Surface) { unsafe self.surface = surface }
+
+    static func make(
+        _ format: CompositionFormat, on recorder: nucleus.skia.Recorder
+    ) -> MadeImage<CompositionSurface> {
+        unsafe recorder.surface(width: format.width, height: format.height, range: format.range)
+            .map { unsafe CompositionSurface($0) }
     }
 
     var canvas: nucleus.skia.Canvas { unsafe surface.getCanvas() }

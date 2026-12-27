@@ -1,3 +1,4 @@
+import FrameExecution
 internal import NucleusRendering
 import FramePlanning
 import RenderModel
@@ -17,19 +18,24 @@ import Testing
 
     /// A texture whose uploads are recorded and answered with an opaque red
     /// image of the uploaded size, which needs no GPU.
-    private func texture(recording uploads: Uploads) -> CursorTexture {
-        unsafe CursorTexture(upload: { raster in
+    private func texture(
+        recording uploads: Uploads,
+        storage: ImageStorage = ImageStorage(limits: .init(deviceBytes: 0))
+    ) -> CursorTexture {
+        unsafe CursorTexture(storage: storage) { raster in
             var pixels = [UInt8](repeating: 0, count: Int(raster.width() * raster.height()) * 4)
             var span = pixels.mutableSpan
-            guard raster.readPixelsRGBA(&span, raster.width() * 4) else { return nil }
+            guard raster.readPixelsRGBA(&span, raster.width() * 4) else {
+                return unsafe .unsupported
+            }
             uploads.pixels.append(pixels)
             let surface = unsafe nucleus.skia.makeRasterSurface(raster.width(), raster.height())
             var red = nucleus.skia.Color()
             red.r = 1
             red.a = 1
             unsafe surface.getCanvas().clear(red)
-            return unsafe surface.snapshotImage()
-        })
+            return unsafe .made(surface.snapshotImage())
+        }
     }
 
     private func cursor(
@@ -90,6 +96,30 @@ import Testing
                 [0, 0, 255, 255, 0, 255, 0, 255],
                 [0, 0, 255, 255, 0, 255, 0, 255],
             ])
+    }
+
+    /// Room for one image is enough to go from one to the next, once the
+    /// device is done with the first.
+    @Test func thePointerTakesTheRoomOfOneImage() {
+        let storage = ImageStorage(limits: .init(budget: 8, ceiling: 8))
+        let uploads = Uploads()
+        var texture = texture(recording: uploads, storage: storage)
+        let surface = unsafe nucleus.skia.makeRasterSurface(8, 8)
+        func draw(_ byte: UInt8) -> Bool {
+            unsafe texture.draw(
+                cursor([UInt8](repeating: byte, count: 8), width: 2, height: 1), onto: surface,
+                showing: Self.output)
+        }
+        let first = draw(1)
+        storage.settle(submitted: 1)
+        let tooEarly = draw(2)
+        storage.settle(submitted: 2)
+        storage.finished(through: 2)
+        let second = draw(2)
+        #expect(first && !tooEarly && second)
+        #expect(storage.heldBytes == 8 && uploads.pixels.count == 2)
+        texture.discard()
+        #expect(storage.heldBytes == 0)
     }
 
     /// An upload in a recording that never ran filled no texture.

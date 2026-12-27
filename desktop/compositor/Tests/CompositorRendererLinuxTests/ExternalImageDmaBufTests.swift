@@ -523,7 +523,7 @@ private final class CopyLog {
         try paint(3, green)
         #expect(render(1)?.outcome == .blocked)
         #expect(render(2)?.telemetry?.damagePixelCount == 16 * 16 + 8 * 8)
-        core.pollCaptureWork()
+        core.pollWork()
         #expect(!drawn.isDone && !shown.isDone)
         #expect(core.admission.shownFrame(outputID: 1) == firstShown)
 
@@ -1277,7 +1277,7 @@ private final class CopyLog {
     private func waitForCopy(core: RenderCore<VulkanRenderGPU>, until done: () -> Bool) throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !done(), ContinuousClock.now < deadline {
-            core.pollCaptureWork()
+            core.pollWork()
             sched_yield()
         }
         try requireTrue(done(), "the frame copy did not finish")
@@ -1509,7 +1509,7 @@ private final class CopyLog {
             "external image composition did not submit")
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !completed && ContinuousClock.now < deadline {
-            core.pollCaptureWork()
+            core.pollWork()
             sched_yield()
         }
         let image = try requireValue(capture, "external image capture did not complete")

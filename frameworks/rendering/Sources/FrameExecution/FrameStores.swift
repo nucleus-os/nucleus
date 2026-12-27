@@ -39,7 +39,7 @@ package final class FrameStores<Surface, Sampled> {
     /// its composition still holds. The recording is then discarded.
     package func begin(
         _ frame: PreparedFrame, into target: FinalPassHistory.Target?,
-        hasPendingAcquire: (UInt64) -> Bool, make: (CompositionFormat) -> Surface?
+        hasPendingAcquire: (UInt64) -> Bool, make: (CompositionFormat) -> MadeImage<Surface>
     ) -> FrameDrawing<Surface>? {
         let composition: Surface?
         switch compositions.begin(frame, make: make) {

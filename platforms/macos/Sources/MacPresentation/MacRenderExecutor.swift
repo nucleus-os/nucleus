@@ -127,13 +127,13 @@ final class MacRenderExecutor: Sendable {
         while !session.stopping {
             autoreleasepool {
                 session.drain()
-                core.pollCaptureWork()
+                core.pollWork()
                 if core.gpu.hasRetiredClientImages { core.releaseRetiredGpuResources() }
                 if !session.stopping {
                     // Retirement can outlive the last visible window.
                     let retirement = core.gpu.hasRetiredClientImages ? 0.01 : 86400
-                    let capture = core.capturePollDelay.map { Double($0) / 1e9 }
-                    CFRunLoopRunInMode(.defaultMode, min(retirement, capture ?? retirement), true)
+                    let work = core.workPollDelay.map { Double($0) / 1e9 }
+                    CFRunLoopRunInMode(.defaultMode, min(retirement, work ?? retirement), true)
                 }
             }
         }

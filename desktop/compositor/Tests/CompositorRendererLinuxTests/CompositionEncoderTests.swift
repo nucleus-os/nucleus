@@ -1,3 +1,4 @@
+import FrameExecution
 import RenderModel
 import RendererVulkan
 import SkiaGraphiteBridge
@@ -115,7 +116,11 @@ import VulkanC
                 let variant = native ? "vulkan" : "graphite"
                 let title = "encoder-\(name)-\(variant)"
                 // Each encoder gets a cold final pass, including table uploads.
-                let finalPass = convert ? unsafe FinalPass(recorder: recorder) : nil
+                let finalPass =
+                    convert
+                    ? unsafe FinalPass(
+                        recorder: recorder, storage: ImageStorage(limits: .init(deviceBytes: 0)))
+                    : nil
                 return try VulkanFrameCapture.record(
                     title, device: gpu, target: ("display", display.image.borrowed)
                 ) {

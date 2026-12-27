@@ -17,7 +17,7 @@ extension RenderCore {
     ) -> Bool {
         guard !isStalled,
             pendingPixelCaptureJobs.count
-                < RenderCaptureLimits.maximumPendingPixelJobs
+                < RenderCaptureLimits.maximumPendingPixelJobs, hasQueueRoom
         else {
             rejectCapture()
             return false
@@ -40,9 +40,11 @@ extension RenderCore {
             return false
         }
         let startedAt = telemetryClock.now
-        // The capture reads back 8-bit pixels, so its copy holds sRGB.
-        let surface = unsafe driver.recorder.makeOffscreenSurface(width, height, .standard)
-        guard unsafe surface.isValid() else { return false }
+        guard let capture = driver.captureSurface(width: width, height: height) else {
+            rejectCapture()
+            return false
+        }
+        let surface = unsafe capture.surface
         var source = nucleus.skia.RectF()
         source.width = Float(width)
         source.height = Float(height)
@@ -59,7 +61,7 @@ extension RenderCore {
         guard unsafe readback.isValid() else { return false }
         pendingPixelCaptureJobs[id] = unsafe PendingPixelCaptureJob(
             readback: readback,
-            retainedSurface: surface,
+            retainedSurface: capture,
             width: Int(width),
             height: Int(height),
             byteCount: byteCount,
@@ -75,14 +77,20 @@ extension RenderCore {
         !pendingPixelCaptureJobs.isEmpty || !inFlightFrameCopies.isEmpty
     }
 
-    /// The host folds this relative delay into its single reactor timer. Fast
-    /// polling is used only immediately after submission or progress; an idle GPU
-    /// completion queue backs off to the presentation-scale ceiling.
-    package var capturePollDelay: UInt64? {
-        hasPendingCaptureWork ? capturePollDelayNanoseconds : nil
+    /// How long until `pollWork` next has something to do; nil while nothing
+    /// waits. The host folds this relative delay into its single reactor timer.
+    /// Copies and reads are polled fast only immediately after submission or
+    /// progress; an idle GPU completion queue backs off to the
+    /// presentation-scale ceiling.
+    package var workPollDelay: UInt64? {
+        let captures = hasPendingCaptureWork ? capturePollDelayNanoseconds : nil
+        return [captures, roomPollDelay].compactMap(\.self).min()
     }
 
-    package func pollCaptureWork() {
+    /// Complete the copies and reads the device finished, and wake the host
+    /// when what found no room is worth another try.
+    package func pollWork() {
+        pollRoom()
         guard hasPendingCaptureWork else { return }
         // Counts what a replaced context finished, which the present one
         // knows nothing of.
@@ -102,7 +110,6 @@ extension RenderCore {
             var pixels = [UInt8](repeating: 0, count: pending.byteCount)
             var pixelSpan = pixels.mutableSpan
             let status = unsafe pending.readback.copyPixels(&pixelSpan, Int32(pending.width * 4))
-            unsafe pending.retainedSurface = nil
             let capture: RenderCorePixelCapture? =
                 status == nucleus.skia.Status.ok
                 ? RenderCorePixelCapture(

@@ -45,6 +45,12 @@ import Glibc
     var scene: FrameGraph.Scene { drawing.scene }
 }
 
+/// What a copy is drawn into that the renderer reads back, and its place.
+@safe struct CaptureSurface {
+    let surface: nucleus.skia.Surface
+    let hold: ImageStorage.Hold
+}
+
 /// The destination of a copy, what is drawn into it, and the pointer over
 /// that.
 @safe struct FrameCopyTarget {
@@ -110,9 +116,10 @@ import Glibc
         self.stores = stores
         self.snapshots = SnapshotImages(storage: stores.storage)
         self.imageResources = unsafe ImageResourceManager(
-            recorder: recorder,
-            decodeQueue: ImageDecodeQueue(wakeSink: wakeSink), storage: stores.storage)
-        self.cursorTexture = unsafe CursorTexture(recorder: recorder)
+            decodeQueue: ImageDecodeQueue(wakeSink: wakeSink), storage: stores.storage,
+            uploadOperation: { unsafe recorder.texture(of: $0) })
+        self.cursorTexture = unsafe CursorTexture(
+            storage: stores.storage, upload: { unsafe recorder.texture(of: $0) })
         // Pass timestamps change the command stream. Ordinary system traces
         // and Tracy captures leave it alone, including after device recovery.
         #if canImport(Glibc)
@@ -149,14 +156,23 @@ import Glibc
     func submitRecording(
         as serial: UInt64, _ submit: (nucleus.skia.Recording) -> nucleus.skia.SubmissionResult
     ) -> nucleus.skia.SubmissionResult? {
-        let recording = unsafe recorder.snapRecording()
-        guard unsafe recording.isValid() else {
+        guard let recording = unsafe finishRecording() else {
             settleRecording(submitted: nil)
             return nil
         }
         let result = unsafe submit(recording)
         settleRecording(submitted: result.isOk() ? serial : nil)
         return result
+    }
+
+    /// Everything recorded since the last recording. Graphite makes the
+    /// buffers and textures it draws through here, and says no more than that
+    /// it could not. Nil is therefore taken for a lack of memory.
+    private func finishRecording() -> nucleus.skia.Recording? {
+        let recording = unsafe recorder.snapRecording()
+        if unsafe recording.isValid() { return unsafe recording }
+        stores.storage.deviceRefused()
+        return nil
     }
 
     /// Drop everything recorded since the last recording: it draws into a
@@ -183,8 +199,20 @@ import Glibc
             finalPass = nil
             cursorTexture.discard()
         }
+        // A device out of memory gets back what gives way, which Graphite
+        // would otherwise keep for reuse.
+        let isFull = stores.storage.deviceIsFull
         stores.settle(submitted: serial, drawing: drawing)
+        if isFull { freeUnusedResources() }
     }
+
+    private func freeUnusedResources() {
+        unsafe recorder.freeUnusedResources()
+        unsafe context.freeUnusedResources()
+    }
+
+    /// How often a frame, a copy or a picture found no memory.
+    var shortages: UInt64 { stores.storage.shortages }
 
     /// The image behind a handle, if it has been decoded.
     ///
@@ -253,8 +281,7 @@ import Glibc
     /// again and that nothing reads, and of what Graphite keeps for reuse.
     func relieveMemory() {
         stores.storage.relieve()
-        unsafe recorder.freeUnusedResources()
-        unsafe context.freeUnusedResources()
+        freeUnusedResources()
     }
 
     /// Poll Graphite's internal submission completion and return the newest
@@ -317,6 +344,37 @@ import Glibc
 
     // MARK: - Recording
 
+    /// A surface of `width` by `height` pixels that the recording being made
+    /// draws into and reads, and no other does. Nil when there is no room or
+    /// no memory for it.
+    private func scratch(
+        width: Int32, height: Int32, range: ContentRange
+    ) -> nucleus.skia.Surface? {
+        let made = unsafe stores.storage.make(
+            .scratch,
+            bytes: CompositionFormat(width: width, height: height, range: range).bytes,
+            need: .required
+        ) { unsafe recorder.surface(width: width, height: height, range: range) }
+        guard let (surface, lease) = unsafe made.image else { return nil }
+        // It takes its bytes until the device is done with this recording.
+        stores.storage.release(lease)
+        return unsafe surface
+    }
+
+    /// A surface that the recording being made draws a copy into. Captures hold
+    /// 8-bit sRGB, so it does too. Nil when there is no room or no memory for
+    /// it.
+    func captureSurface(width: Int32, height: Int32) -> CaptureSurface? {
+        let made = unsafe stores.storage.make(
+            .capture,
+            bytes: CompositionFormat(width: width, height: height, range: .standard).bytes,
+            need: .required
+        ) { unsafe recorder.surface(width: width, height: height, range: .standard) }
+        guard let (surface, lease) = unsafe made.image else { return nil }
+        return unsafe CaptureSurface(
+            surface: surface, hold: ImageStorage.Hold(lease, in: stores.storage))
+    }
+
     /// Draw `draft` over transparency into an image of its own the size of its
     /// target, resolving its resources as a frame does, and `copies` from
     /// that. Returns the copies that could not be drawn and the client
@@ -331,11 +389,11 @@ import Glibc
         guard
             let resources = resolveTextures(
                 composition, of: draft.plan, content: draft.content, target: draft.target,
-                resolver: resolver)
+                resolver: resolver),
+            let surface = unsafe scratch(
+                width: composition.output.width, height: composition.output.height,
+                range: .standard)
         else { return nil }
-        let surface = unsafe recorder.makeOffscreenSurface(
-            composition.output.width, composition.output.height, .standard)
-        guard unsafe surface.isValid() else { return nil }
         var transparent = nucleus.skia.Color()
         transparent.a = 0
         var copying = CopyWork(copies)
@@ -447,7 +505,7 @@ import Glibc
         let begun = stores.begin(
             frame, into: finalPassTarget,
             hasPendingAcquire: { resolver.hasPendingAcquire(forClientSurfaceID: $0) },
-            make: { unsafe CompositionSurface(recorder: recorder, format: $0) })
+            make: { unsafe CompositionSurface.make($0, on: recorder) })
         guard var drawing = begun else {
             discardRecording()
             return nil
@@ -529,7 +587,10 @@ import Glibc
         timings.blitNs = elapsedNanoseconds(composedAt, executionEnd)
 
         phaseStart = clock.now
-        let recording = unsafe recorder.snapRecording()
+        guard let recording = unsafe finishRecording() else {
+            settleRecording(submitted: nil)
+            return nil
+        }
         var attachments: FrameAttachments?
         if unsafe context.observesRenderPasses() {
             attachments = unsafe FrameAttachments(
@@ -631,12 +692,11 @@ import Glibc
             switch (pass.work, resource) {
             case (.copy, .pointerBlend):
                 guard let composition, let storage = graph.storage[.pointerBlend],
-                    let range = storage.range
+                    let range = storage.range,
+                    let surface = unsafe scratch(
+                        width: storage.bounds.width, height: storage.bounds.height, range: range)
                 else { return false }
                 let area = storage.bounds
-                let surface = unsafe recorder.makeOffscreenSurface(
-                    area.width, area.height, range.surfaceRange)
-                guard unsafe surface.isValid() else { return false }
                 unsafe work.pointerBlend = surface
                 drawn = unsafe clipped(surface, to: region.translated(x: -area.x, y: -area.y)) {
                     unsafe composition.present(
@@ -662,7 +722,9 @@ import Glibc
                 }
             case (.convert, .target):
                 guard let pipeline = frame.colorPipeline else { return false }
-                if finalPass == nil { finalPass = unsafe FinalPass(recorder: recorder) }
+                if finalPass == nil {
+                    finalPass = unsafe FinalPass(recorder: recorder, storage: stores.storage)
+                }
                 guard let finalPass else { return false }
                 if pass.reads.contains(where: { $0.version.resource == .pointerBlend }) {
                     guard let blend = unsafe work.pointerBlend,

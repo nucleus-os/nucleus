@@ -23,26 +23,17 @@ import SkiaGraphiteBridge
         guard unsafe source.isValid(), width > 0, height > 0 else { return nil }
         let range: ContentRange = unsafe source.isExtendedRange() ? .extended : .standard
         let bytes = UInt64(width) * UInt64(height) * range.bytesPerPixel
-        guard let lease = storage.admit(.snapshot, bytes: bytes, need: .optional) else {
-            return nil
+        let copy = unsafe storage.make(.snapshot, bytes: bytes, need: .optional) {
+            unsafe recorder.surface(width: width, height: height, range: range)
         }
-        let surface = unsafe recorder.makeOffscreenSurface(width, height, range.surfaceRange)
-        guard unsafe surface.isValid() else {
-            storage.release(lease)
-            return nil
-        }
+        guard let (surface, lease) = unsafe copy.image else { return nil }
         let canvas = unsafe surface.getCanvas()
         unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
         let whole = nucleus.skia.RectF(x: 0, y: 0, width: Float(width), height: Float(height))
         unsafe canvas.drawImageRect(source, whole, whole, nucleus.skia.Paint())
-        // The surface is written no more, so its image needs no copy.
-        let image = unsafe surface.imageView()
-        guard unsafe image.isValid() else {
-            storage.release(lease)
-            return nil
-        }
         made += 1
-        entries[made] = unsafe (SampledImage(image), lease)
+        // The surface is written no more, so its image needs no copy.
+        entries[made] = unsafe (SampledImage(surface.imageView()), lease)
         return made
     }
 
