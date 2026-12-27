@@ -165,27 +165,37 @@ No desktop or backend code enters portable planning.
 
 ## Phase 3 — Own submission and native output
 
-Build a complete Vulkan output for the shared test workloads, starting
-with frames whose producers are ready. Encode fills, transformed textures,
-clips, opacity, blending, repair, pointer, copies and output conversion
-under the device owner. Implement in the reusable backend from the
-shared contract, over the [frame stores](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift)
-that Graphite's driver follows, so that both keep and drop images by the
-same rules. Keep the desktop fixture and its GPL implementation
-outside the SDK. Exercise direct and retained destinations.
+Use the [Graphite audit](graphite-composition-audit.md) to establish
+what each device must preserve. Work in the reusable backends over the
+[frame stores](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift)
+that Graphite's driver follows. Keep device choices private and the
+desktop fixture and its GPL implementation outside the SDK.
+
+1. **Build one complete Vulkan frame with ready inputs.** Start with
+   reusable command and upload storage, pipeline preparation, binding
+   reuse and ordered batches. Carry fills, transformed textures, clips,
+   opacity, blending and repair through pointer, copies and final
+   conversion. Exercise direct and retained destinations. Check actual
+   attachment loads, stores, transitions and queue work.
+2. **Add changing application paint.** Lower simple in-place commands
+   directly. Account for any new paint surfaces, including those for
+   text. Hand off Graphite-produced images with explicit format, queue
+   ownership, layout, waits, signals and lifetime. Keep conversion native
+   throughout. Exercise Linux applications and Android swapchains before
+   relying on a Linux display-specific capability. Preserve the Android
+   device minimum.
+3. **Complete Metal and compare both backends.** Carry the same contract
+   through Metal command buffers and drawable lifetimes. Choose binding
+   and memory strategies on each device. Run the
+   [comparison before effects](native-render-qualification.md#native-composition-before-effects)
+   for both ready content and fresh paint.
+
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
 no repair, cover or content edge changes a corner. This ends Graphite's
 [choice between two](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 [Two known failures](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift)
 reproduce it for client images, one for a repair and one for a cover.
-Add Graphite-produced images with explicit format, queue ownership,
-layouts, waits, signals and lifetime. Account for any producer submission
-the library requires. Eliminate the observed return to Graphite for final
-conversion. Carry the same contract through Metal command buffers and
-drawable lifetimes. Keep backend-specific operations private. Exercise
-Linux applications and Android swapchains before relying on a Linux
-display-specific capability. Preserve the Android device minimum.
 
 **Exit.** Ready content reaches a converted target in one composition
 submission and eligible direct presentation needs none. New paint
@@ -194,7 +204,8 @@ copy or a second composition submission. The rounded corner cases pass with
 their exception removed. Check external fences, partial
 failure, readback, surface replacement and device loss. Inspect actual
 commands and pixels with the [native controls](native-render-qualification.md#execution-and-effect-checks).
-Keep the whole replacement in tests until it covers required effects.
+Resolve regressions in the base path before adding effects. Keep the
+replacement in tests until the [Phase 6 decision](native-render-qualification.md#adoption-record).
 
 ## Phase 4 — Replace window-sized shadow rasters
 

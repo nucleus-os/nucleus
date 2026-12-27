@@ -114,6 +114,19 @@ rasterizing an intermediate. A GPU view supplies a synchronized image
 under the [producer contract](gpu-view-plan.md). Its queue and device can
 be independent of the window renderer.
 
+An operation drawn in place has commands and may have no backing image.
+Preserve that distinction through execution. Lower eligible simple commands
+directly. When a run needs a paint surface, declare its inputs, extent,
+isolation, validity and consumers in the graph before allocating it.
+Combining commands must preserve device-space sampling, group opacity,
+color precision and every intervening destination read.
+
+The device may join logical passes or reuse storage across versions when
+all readers still see the version they need. Preserve contents throughout
+the attachment area wherever the first use needs them. A bounding box
+around disjoint repairs proves no coverage in the gaps. Keep an image
+through its last use, including a copy, presentation or external release.
+
 The device owner connects passes into one ordered submission wherever the
 API permits. Target one composition submission including effects and
 conversion, zero for eligible direct presentation. When painting is

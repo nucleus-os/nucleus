@@ -5679,6 +5679,42 @@ pixels, pass and submission counts, upload bytes, reuse, peak storage
 and pipeline creation. For time and energy use the
 [physical recording contract](render-benchmarking.md#recording-contract).
 
+## Native composition before effects
+
+Before adding shadow generation or glass, compare the complete base
+frame with the production Graphite control on each backend. Use the
+[source audit](graphite-composition-audit.md) to interpret differences.
+Hold the scene, input revisions, target contents, precision, output
+transform, pointer and copy requests constant. Pair like destinations
+first. Record any change of destination or paint strategy separately.
+
+| Vary one thing | Check the work that reaches the device |
+| --- | --- |
+| Repeat one texture, alternate two, then overlap translucent layers in A–B–A order | Check pixels, instance order, draws, pipeline and binding changes, descriptor writes and bytes uploaded. Explain each batch split. Increasing pieces with identical bindings should require only more draw data until a capacity limit |
+| Move a fractional rounded layer over a stationary stack. Split the same repair into distant islands with gaps | Exercise both [corner cases](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift). Inspect attachment loads, stores, actual writes in the gaps, barriers and copies. Include the [eight-rectangle clear](#paired-painting-and-repair). Report planned pixels separately from render area |
+| Scroll a list of rules, images and labels at 1× and 1.25×. Edit one label, fade overlapping text, then move the group without edits | Compare with [painting in place](#paired-painting-and-repair) and the independent whole redraw. Count in-place commands, paint targets, pixels rasterized again, uploads, producer submissions and reuse. Scale the number of unchanged controls independently of the edit |
+| Start with ready images, then replace one with fresh paint and hold a client acquire on another | Follow each first read and last use, including a cursor-free copy. Check native conversion, ownership return, external release and rejection after a successful producer submit. Verify the waits on the actual queues. Check direct presentation separately |
+| Repeat a fixed working set, resize past its capacity, hold an old reader, evict and return to the original size | Record backing allocations and pool growth, logical image bytes, peak committed bytes, pending retirements and rebuilds. Explain repeated allocation after stabilization and check bounded recovery under pressure |
+
+Use separate contexts and equivalent cache conditions. Include pipeline
+creation and allocations before the first frame in the cold record.
+Separate a fresh process with a persisted cache from steady replay.
+After warm-up, changing only placement, opacity or clip coordinates
+within the same pipeline variant must trigger no pipeline creation.
+Count all producer and transfer work through the final consumer. Isolate
+fixture setup and verification readback. Include copies the workload requests.
+
+**Decision before effects.** Require pixel, lifetime and submission
+checks to pass. Explain extra work against the same input, including
+any newly materialized paint. Correct avoidable copies, waits, repeated
+compiles and per-control allocations before proceeding. Use captures
+for commands and [frame identities](render-benchmarking.md#frame-attribution)
+for causality. Compare encoding CPU time, GPU work, peak memory and
+presentation tails with [matched physical trials](render-benchmarking.md#acceptance-and-reporting).
+Resolve regressions outside measured variation in either consumer. Record
+missing device evidence as open. The [adoption decision](#adoption-record)
+still requires a gain on the integrated path with effects.
+
 ## Adoption record
 
 Keep a decision per operation and backend with artifact identities, tested

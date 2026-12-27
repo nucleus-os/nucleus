@@ -147,8 +147,10 @@ verification below.
     - **Phase 1** is complete: applications and the desktop share preparation
       and [frame identity](graphics/render-benchmarking.md#frame-attribution).
     - **Phase 2** separates execution and retirement from Skia.
-    - **Phases 3–6** give Vulkan and Metal ownership of composition and
-      output conversion. Implement [coverage shadows](graphics/rendering-architecture.md#shadows),
+    - **Phase 3** gives Vulkan and Metal ownership of composition and
+      output conversion in tests. Check [what Graphite saves](graphics/graphite-composition-audit.md)
+      with ready images and changing application paint before adding effects.
+    - **Phases 4–6** implement [coverage shadows](graphics/rendering-architecture.md#shadows),
       [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials)
       and reuse. Qualify the complete path before adoption.
     - **Phases 7–8** qualify driver observations and recovery, then
@@ -617,6 +619,7 @@ current behavior before using one to change a requirement or claim support.
 - [System architecture qualification](architecture/system-architecture-qualification.md)
 - [Web platform qualification](platforms/web/web-platform-qualification.md)
 - [Browser Graphite qualification](platforms/web/browser-graphite-qualification.md)
+- [Graphite composition audit](graphics/graphite-composition-audit.md)
 - [Native render qualification](graphics/native-render-qualification.md)
 - [Swift Vulkan qualification](graphics/swift-vulkan-qualification.md)
 - [Noctalia parity inventory](desktop/shell/noctalia-parity-inventory.md)
