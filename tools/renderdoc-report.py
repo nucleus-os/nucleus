@@ -421,16 +421,23 @@ def analyze(controller, name, stacks):
                 if not sampled_images(controller, events, source, stop).intersection(scratch):
                     raise ValueError(f"{name}: bar did not sample a separate filtered image")
         if name.name.startswith("repair-stack-"):
-            if name.name.endswith("-partial"):
+            # Drawn first, read again, drawn again once it gave way, and
+            # kept for another output than the one this frame is for.
+            role = {"repair-stack-1-partial": "drawn", "repair-stack-3-partial": "read",
+                    "repair-stack-evicted-partial": "drawn"}.get(name.name)
+            if role:
                 prefix, stacks[name.name] = stack_pixels(
                     controller, events, textures, source, stop, meta["repair"])
-                if name.name == "repair-stack-1-partial" and destinations.get("retained") != prefix:
+                if role == "drawn" and destinations.get("retained") != prefix:
                     raise ValueError(f"{name}: retained label disagrees with scene input")
-                if name.name == "repair-stack-3-partial" and (
+                if role == "read" and (
                         prefix in targets or any(e.copyDestination == prefix and e.events
                                                  and e.events[-1].chunkIndex < stop for e in events)):
                     raise ValueError(f"{name}: cache hit rewrote the sampled image")
-            if name.name != "repair-stack-1-partial" and "retained" in destinations:
+            elif any(textures[i].format.Name() == "R16G16B16A16_FLOAT" for i in
+                     sampled_images(controller, events, source, stop).intersection(textures)):
+                raise ValueError(f"{name}: sampled a stack that is not its own")
+            if role != "drawn" and "retained" in destinations:
                 raise ValueError(f"{name}: unexpected retained write")
     if "NUCLEUS_REPLAY_BINDINGS" in os.environ:
         describe_bindings(controller, events, textures, stop)
@@ -512,13 +519,15 @@ def report(directory):
             if worst > (2 if paint else 1):
                 raise ValueError(f"{pair}: {channel} differs by {worst}")
             print(f"  {channel}: replay matches readbacks, maximum paired channel difference {worst}")
-    if stacks:
-        cold = stacks["repair-stack-1-partial"]
-        hit = stacks["repair-stack-3-partial"]
-        overlap = cold.keys() & hit.keys()
-        if not overlap or any(cold[p] != hit[p] for p in overlap):
-            raise ValueError("retained pixels differ between rebuild and reuse")
-        print(f"  retained: {len(overlap)} shared FP16 pixels match across rebuild and reuse")
+    # Every capture shows one stack, so however it came to hold it, its image
+    # agrees with the others wherever they overlap.
+    kept = sorted(stacks)
+    for name in kept[1:]:
+        first, other = stacks[kept[0]], stacks[name]
+        overlap = first.keys() & other.keys()
+        if not overlap or any(first[p] != other[p] for p in overlap):
+            raise ValueError(f"retained pixels differ between {kept[0]} and {name}")
+        print(f"  retained: {len(overlap)} shared FP16 pixels match across {kept[0]} and {name}")
     if "NUCLEUS_REPLAY_BASELINE" in os.environ:
         print(f"All {len(files)} captures match the baseline readbacks byte for byte.")
 

@@ -159,7 +159,7 @@ import Testing
                                 name, shown: pixels, repair: frame.damage.repair,
                                 written: result.encoded.written)
                         }
-                        driver.commitSubmittedSnapshot(output: 1)
+                        driver.stores.accept(1)
                         return pixels
                     }
                 }

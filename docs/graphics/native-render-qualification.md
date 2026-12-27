@@ -458,22 +458,32 @@ The reference and optimized images matched byte for byte. Two successive
 512×16 passes of the first reference wrote different scratch images.
 An extent cannot identify a resource or a pass.
 
-Capture the retained stack and a full replay of the same scene at
-first use and reuse. Run the reporter on the printed directory.
+Capture the retained stack and a full replay of the same scene at first
+use, at reuse, on a second output while the first keeps the stack, and
+once the stack gave way. Run the reporter on the printed directory.
 
 ```sh
-collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuHeadless_retainedStackMatchesReplay
+collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter 'gpuHeadless_retainedStackMatchesReplay|gpuHeadless_aSecondOutputAndAnEvictionLeaveTheStackRight'
 python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings
 ```
 
 Follow the bound image from the retained write into composition, then
 into the output conversion and display readback. The foreground draws
 after the retained sample. On reuse, require the scene to sample an
-image outside the frame's render and copy destinations. Compare the
-sampled FP16 pixels in the intersection of the repairs. RenderDoc 1.47
-on the RTX 4090 confirmed three passes on rebuild and two on reuse.
-All 672 shared pixels matched byte for byte. Both displayed images
-matched full replay exactly.
+image outside the frame's render and copy destinations. The second
+output's scene samples no FP16 image and writes no retained one. Compare
+the sampled FP16 pixels in the intersection of the repairs.
+
+RenderDoc 1.47 on the RTX 4090 confirmed all four. Each repaired 784
+pixels and matched full replay exactly. The 672 pixels that each pair of
+stack images shares matched byte for byte.
+
+| Capture | Passes | Draws | Stack image |
+| --- | ---: | ---: | --- |
+| First use | 3 | 6 | Written, then sampled |
+| Reuse | 2 | 3 | Sampled |
+| Second output | 2 | 5 | Not bound |
+| After eviction | 3 | 6 | Another image, written, then sampled |
 
 Compare the half-alpha green in the client
 ARGB capture with blue at (2, 2) and opaque green at (30, 30) in the

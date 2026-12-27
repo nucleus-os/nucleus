@@ -5,6 +5,7 @@ internal import NucleusRendering
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
+import Vulkan
 
 @testable import Renderer
 
@@ -269,112 +270,221 @@ import Testing
         return transaction
     }
 
-    /// The lower client stays visible beneath the moving translucent
-    /// foreground. A reversal can read the entire repair from the group.
-    @Test(arguments: [false, true], [false, true])
-    func gpuHeadless_retainedStackMatchesReplay(convert: Bool, repeatClient: Bool) throws {
-        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
-        var setup = Transaction(contextId: compositorContextId)
-        var base = FrameDriverTests.layer(1, x: 0, y: 0, w: 64, h: 64)
-        base.initialContent = .external(ClientSurfaceID(raw: Self.client))
-        var middle = FrameDriverTests.layer(2, x: 0, y: 0, w: 64, h: 64)
-        middle.visualStyle = VisualStyle(backgroundColor: Color(0.2, 0.4, 0.6, 0.4))
-        var window = FrameDriverTests.layer(3, x: 4, y: 8, w: 24, h: 28)
-        window.visualStyle = VisualStyle(backgroundColor: Color(0.8, 0.2, 0.4, 0.6))
-        if repeatClient {
-            window.initialContent = .external(ClientSurfaceID(raw: Self.client))
-        }
-        setup.created = [base, middle, window]
-        setup.inserted = (1...3).map { LayerInserted(nodeId: UInt64($0), parentId: 0, index: .max) }
-        try store.ingest(setup).get()
-        let target = RenderTargetAssembly.make(
-            .init(
-                outputId: 1, logicalRect: .init(width: 64, height: 64),
-                pixelSize: .init(width: 64, height: 64), fractionalScale: 1))
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "Retained stack"
-        ) { device, context, recorder in
+    /// A client's surface, a translucent layer over all of it, and a small
+    /// translucent window that moves over both. Two drivers draw it: one that
+    /// keeps the stack beneath the window, and one that draws every frame
+    /// whole.
+    @MainActor @safe private final class StackedScene {
+        let cached: FrameDriver
+        let whole: FrameDriver
+        /// Whether the output converts its colors.
+        let convert: Bool
+        /// The client's content, a pixel of which follows from its revision.
+        private(set) var client: (revision: UInt64, image: nucleus.skia.RasterImage)
+        private(set) var snapshot: RenderSnapshot
+        private(set) var serial: UInt64 = 0
+
+        private let device: VulkanDeviceLifetime
+        private let context: nucleus.skia.GraphiteContext
+        private let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        // No renderer owns the compiled scene, so both draw from one.
+        private let scene = CompiledScene()
+
+        /// The window shows the client too where `repeatClient`.
+        init(
+            device: VulkanDeviceLifetime, context: nucleus.skia.GraphiteContext, convert: Bool,
+            repeatClient: Bool = false
+        ) throws {
+            self.device = device
+            unsafe self.context = context
+            self.convert = convert
             func makeDriver() throws -> FrameDriver {
                 try requireValue(
                     unsafe FrameDriver(
                         context: context, resourceHost: SwiftResourceHost(),
                         wakeSink: RendererTestWakeSink()), "no frame driver")
             }
-            let cached = try makeDriver()
-            let replay = try makeDriver()
-            let reference = unsafe WholeRedraw(context: context, recorder: recorder)
-            defer {
-                cached.shutdown()
-                replay.shutdown()
+            cached = try makeDriver()
+            whole = try makeDriver()
+            client = (1, Self.content(revision: 1))
+            var setup = Transaction(contextId: compositorContextId)
+            var base = FrameDriverTests.layer(1, x: 0, y: 0, w: 64, h: 64)
+            base.initialContent = .external(ClientSurfaceID(raw: RepairPixelTests.client))
+            var middle = FrameDriverTests.layer(2, x: 0, y: 0, w: 64, h: 64)
+            middle.visualStyle = VisualStyle(backgroundColor: Color(0.2, 0.4, 0.6, 0.4))
+            var window = FrameDriverTests.layer(3, x: 4, y: 8, w: 24, h: 28)
+            window.visualStyle = VisualStyle(backgroundColor: Color(0.8, 0.2, 0.4, 0.6))
+            if repeatClient {
+                window.initialContent = .external(ClientSurfaceID(raw: RepairPixelTests.client))
             }
-            // No renderer owns the compiled scene, so both draw from one.
-            let scene = CompiledScene()
-            var serial: UInt64 = 0
+            setup.created = [base, middle, window]
+            setup.inserted = (1...3).map {
+                LayerInserted(nodeId: UInt64($0), parentId: 0, index: .max)
+            }
+            try store.ingest(setup).get()
+            snapshot = try requireValue(store.publish(), "no scene")
+            store.markPresented()
+        }
+
+        func shutdown() {
+            cached.shutdown()
+            whole.shutdown()
+        }
+
+        static func target(_ output: UInt64) -> RenderTarget {
+            RenderTargetAssembly.make(
+                .init(
+                    outputId: output, logicalRect: .init(width: 64, height: 64),
+                    pixelSize: .init(width: 64, height: 64), fractionalScale: 1))
+        }
+
+        private static func content(revision: UInt64) -> nucleus.skia.RasterImage {
+            var rgba = [[UInt8]](repeating: [80, 40, 70, 255], count: 64 * 64).flatMap { $0 }
+            rgba[(16 * 64 + 16) * 4] = UInt8(revision * 80)
+            return nucleus.skia.makeRasterImageRGBA(64, 64, rgba.span)
+        }
+
+        /// Change the client beneath the window inside the known repair. Only
+        /// the resource generation exposes this to the stationary stack.
+        func commit(revision: UInt64) {
+            client = (revision, Self.content(revision: revision))
+        }
+
+        /// Have the window lie at one of two places, by turns.
+        func move(_ step: Int) throws {
+            var update = LayerPropertyUpdate(nodeId: 3)
+            update.position = Point2D(x: step.isMultiple(of: 2) ? 12 : 8, y: 8)
+            var change = Transaction(contextId: compositorContextId)
+            change.propertyUpdates = [update]
+            try store.ingest(change).get()
+            snapshot = try requireValue(store.publish(), "no scene")
+            store.markPresented()
+        }
+
+        func nextSerial() -> UInt64 {
+            serial += 1
+            return serial
+        }
+
+        /// Draw the scene for `output` with `driver`, whose display has yet to
+        /// answer. `name` is the capture's, without how it was drawn.
+        func draw(
+            with driver: FrameDriver, output: UInt64 = 1, lock: UInt64 = 0,
+            isPending: Bool = false, name: String? = nil
+        ) throws -> (encoded: EncodedFrame, pixels: [UInt8]) {
+            let serial = nextSerial()
+            let isWhole = driver === whole
+            let resolver = TestFrameResourceResolver()
+            let id = UInt64(RepairPixelTests.client)
+            if isPending { resolver.pendingAcquires.insert(id) }
+            unsafe resolver.textures[.init(role: .content, handle: .init(raw: id))] =
+                unsafe driver.recorder.makeTextureImage(client.image)
+            let frame = driver.prepare(
+                .init(
+                    snapshot: snapshot, damage: snapshot.damage, target: Self.target(output),
+                    frame: FrameInfo(outputId: output, frameSerial: serial, fullDamage: isWhole)),
+                content: resolver, colorPipeline: convert ? FinalPassTests.sRGB8 : nil,
+                generations: FrameGenerations(lock: lock, clients: [id: client.revision]),
+                scene: scene)
+            let surface = unsafe driver.recorder.makeOffscreenSurface(64, 64, .standard)
+            let name = name.map { "repair-stack-\($0)-\(isWhole ? "whole" : "partial")" }
+            return try VulkanFrameCapture.record(name, device: device) {
+                let result = try unsafe requireValue(
+                    driver.render(frame, into: surface, resolver: resolver) { recording, _ in
+                        unsafe context.submitAsync(recording, serial)
+                    }, "recording failed")
+                try requireTrue(result.submitted, "submission failed")
+                try requireTrue(
+                    unsafe waitForGraphiteSerial(context: context, serial: serial),
+                    "submission did not retire")
+                let pixels = try requireValue(
+                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
+                    "no readback")
+                if let name {
+                    try VulkanFrameCapture.save(
+                        name, shown: pixels, repair: frame.damage.repair,
+                        written: result.encoded.written)
+                }
+                return (result.encoded, pixels)
+            }
+        }
+    }
+
+    /// One output's stack is kept. Another draws its frames without it, and
+    /// never takes the image from the first. Once the image gave way, the
+    /// next frame draws the stack again, into another one.
+    @Test func gpuHeadless_aSecondOutputAndAnEvictionLeaveTheStackRight() throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "Retained stack"
+        ) { device, context, _ in
+            let stacked = try unsafe StackedScene(device: device, context: context, convert: true)
+            defer { stacked.shutdown() }
+            let storage = stacked.cached.stores.storage
+            for step in 0...7 {
+                if step > 0 { try stacked.move(step) }
+                if step == 5 {
+                    // Every submission has finished, so the stack can go.
+                    let evictions = storage.evictions
+                    storage.finished(through: stacked.serial)
+                    stacked.cached.relieveMemory()
+                    #expect(storage.evictions > evictions)
+                }
+                for output: UInt64 in [1, 2] {
+                    let name: String? =
+                        switch (step, output) {
+                        case (3, 2): "second"
+                        case (5, 1): "evicted"
+                        default: nil
+                        }
+                    let expected = try stacked.draw(with: stacked.whole, output: output, name: name)
+                    let drawn = try stacked.draw(with: stacked.cached, output: output, name: name)
+                    stacked.whole.stores.accept(output)
+                    stacked.cached.stores.accept(output)
+                    try requireTrue(
+                        drawn.pixels == expected.pixels,
+                        "step \(step) of output \(output) differs from full replay")
+                    let group = drawn.encoded.scene.group
+                    if step == 0 || output == 2 {
+                        #expect(group == nil)
+                        continue
+                    }
+                    let work = try requireValue(group, "no group for step \(step)")
+                    switch step {
+                    case 1, 5: #expect(work.write == work.read)
+                    case 2: #expect(!work.write.isEmpty && work.write != work.read)
+                    default: #expect(work.write.isEmpty)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The lower client stays visible beneath the moving translucent
+    /// foreground. A reversal can read the entire repair from the group.
+    @Test(arguments: [false, true], [false, true])
+    func gpuHeadless_retainedStackMatchesReplay(convert: Bool, repeatClient: Bool) throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "Retained stack"
+        ) { device, context, recorder in
+            let stacked = try unsafe StackedScene(
+                device: device, context: context, convert: convert, repeatClient: repeatClient)
+            let reference = unsafe WholeRedraw(context: context, recorder: recorder)
+            defer { stacked.shutdown() }
             // Repeat the reversal while the client has pending acquires.
             // The group must age out even if the frame geometry still fits.
             let acquiring = 11..<(11 + CompositionRetention.heldFrames)
             let recovered = acquiring.upperBound + 1
             for step in 0...recovered {
-                if step > 0 {
-                    var update = LayerPropertyUpdate(nodeId: 3)
-                    update.position = Point2D(x: step.isMultiple(of: 2) ? 12 : 8, y: 8)
-                    var change = Transaction(contextId: compositorContextId)
-                    change.propertyUpdates = [update]
-                    try store.ingest(change).get()
-                }
-                let snapshot = try requireValue(store.publish(), "no scene")
-                store.markPresented()
-                let revision: UInt64 = step >= 4 ? 2 : 1
-                // Change the client beneath the foreground inside the known
-                // repair. Only the resource generation exposes this
-                // dependency to the stationary stack.
-                var rgba = [[UInt8]](repeating: [80, 40, 70, 255], count: 64 * 64).flatMap { $0 }
-                rgba[(16 * 64 + 16) * 4] = UInt8(revision * 80)
-                let decoded = nucleus.skia.makeRasterImageRGBA(64, 64, rgba.span)
+                if step > 0 { try stacked.move(step) }
+                if step == 4 { stacked.commit(revision: 2) }
+                let name =
+                    convert && !repeatClient && (step == 1 || step == 3) ? "\(step)" : nil
                 var expected: [UInt8] = []
-                for driver in [replay, cached] {
-                    serial += 1
-                    let whole = driver === replay
-                    let resolver = TestFrameResourceResolver()
-                    if acquiring.contains(step) {
-                        resolver.pendingAcquires.insert(UInt64(Self.client))
-                    }
-                    unsafe resolver.textures[
-                        .init(role: .content, handle: .init(raw: UInt64(Self.client)))] =
-                        unsafe driver.recorder.makeTextureImage(decoded)
-                    let frame = driver.prepare(
-                        .init(
-                            snapshot: snapshot, damage: snapshot.damage, target: target,
-                            frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: whole)),
-                        content: resolver, colorPipeline: convert ? FinalPassTests.sRGB8 : nil,
-                        generations: FrameGenerations(
-                            lock: step >= 5 ? 1 : 0, clients: [UInt64(Self.client): revision]),
-                        scene: scene)
-                    let surface = unsafe driver.recorder.makeOffscreenSurface(64, 64, .standard)
-                    let variant = whole ? "whole" : "partial"
-                    let name =
-                        convert && !repeatClient && (step == 1 || step == 3)
-                        ? "repair-stack-\(step)-\(variant)" : nil
-                    let (encoded, pixels) = try VulkanFrameCapture.record(name, device: device) {
-                        let result = try unsafe requireValue(
-                            driver.render(frame, into: surface, resolver: resolver) {
-                                recording, _ in
-                                unsafe context.submitAsync(recording, serial)
-                            }, "recording failed")
-                        try requireTrue(result.submitted, "submission failed")
-                        try requireTrue(
-                            unsafe waitForGraphiteSerial(context: context, serial: serial),
-                            "submission did not retire")
-                        let pixels = try requireValue(
-                            unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                            "no readback")
-                        if let name {
-                            try VulkanFrameCapture.save(
-                                name, shown: pixels, repair: frame.damage.repair,
-                                written: result.encoded.written)
-                        }
-                        return (result.encoded, pixels)
-                    }
+                for driver in [stacked.whole, stacked.cached] {
+                    let whole = driver === stacked.whole
+                    let (encoded, pixels) = try stacked.draw(
+                        with: driver, lock: step >= 5 ? 1 : 0,
+                        isPending: acquiring.contains(step), name: name)
                     let group = encoded.scene.group
                     if whole {
                         expected = pixels
@@ -383,10 +493,10 @@ import Testing
                         try requireTrue(pixels == expected, "step \(step) differs from full replay")
                         // Converted colors have only the replay to match.
                         if !convert {
-                            serial += 1
                             let redrawn = try reference.pixels(
-                                of: snapshot, on: target, clients: [Self.client: decoded],
-                                serial: serial)
+                                of: stacked.snapshot, on: StackedScene.target(1),
+                                clients: [Self.client: stacked.client.image],
+                                serial: stacked.nextSerial())
                             try requireTrue(pixels == redrawn, "step \(step) differs from a redraw")
                         }
                         if acquiring.contains(step) {
@@ -415,9 +525,9 @@ import Testing
                         }
                     }
                     if step == 7 && !whole {
-                        driver.discardSubmittedSnapshot(output: 1)
+                        driver.stores.refuse(1)
                     } else {
-                        driver.commitSubmittedSnapshot(output: 1)
+                        driver.stores.accept(1)
                     }
                 }
             }
@@ -628,17 +738,17 @@ import Testing
                     slot: nil, isCopied: isCopied, step: step)
                 if captureStep == step { capturedReuse = repaired.written != nil }
                 direct.append(repaired.isDirect)
-                whole.commitSubmittedSnapshot(output: 1)
+                whole.stores.accept(1)
                 if random.next(10) == 0 {
-                    repairing.discardSubmittedSnapshot(output: 1)
+                    repairing.stores.refuse(1)
                 } else {
-                    repairing.commitSubmittedSnapshot(output: 1)
+                    repairing.stores.accept(1)
                     pointer = next
                 }
                 // Every submission has finished, so all that can be drawn
                 // again goes. The next repair must not show that.
                 if pressure.next(8) == 0 {
-                    repairing.storage.finished(through: serial)
+                    repairing.stores.storage.finished(through: serial)
                     repairing.relieveMemory()
                 }
                 if repaired.written != nil { reused += 1 }
@@ -699,7 +809,7 @@ import Testing
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(partial > 20, "only \(partial) frames were repaired in part")
             #expect(sparse > 5, "only \(sparse) client edits were repaired as separate areas")
-            #expect(repairing.storage.evictions > 0, "no image gave way")
+            #expect(repairing.stores.storage.evictions > 0, "no image gave way")
             for situation in Situation.allCases {
                 #expect(situations[situation] != nil, "no frame repaired in part had \(situation)")
             }

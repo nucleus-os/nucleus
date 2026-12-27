@@ -260,11 +260,11 @@ extension FrameDriver {
                     "no readback")
             }
             #expect(try draw(side: 128) == nil)
-            #expect(driver.storage.takenBytes == 0 && driver.storage.refusals == 1)
+            #expect(driver.stores.storage.takenBytes == 0 && driver.stores.storage.refusals == 1)
             let pixels = try draw(side: 64)
             #expect(
                 pixels == [[UInt8]](repeating: [51, 102, 153, 255], count: 64 * 64).flatMap { $0 })
-            #expect(driver.storage.takenBytes == room)
+            #expect(driver.stores.storage.takenBytes == room)
         }
     }
 

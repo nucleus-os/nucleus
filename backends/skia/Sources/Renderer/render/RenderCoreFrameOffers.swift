@@ -75,17 +75,17 @@ extension RenderCore {
         if settled.isAccepted {
             scannedOutBuffers[outputID] = waiting?.buffer
             if case .composition = settled.content {
-                frameDriver?.commitSubmittedSnapshot(output: outputID)
+                frameDriver?.stores.accept(outputID)
             } else {
                 // The output shows no composition. What the last one held
                 // cannot prove the next frame unchanged.
-                frameDriver?.discardSubmittedSnapshot(output: outputID)
+                frameDriver?.stores.refuse(outputID)
             }
             showFrameCopies(settled.composed?.copies ?? [])
             copyShownFrame(waiting?.directCopies ?? [], outputID: outputID)
         } else {
             if let composed = settled.composed {
-                frameDriver?.discardSubmittedSnapshot(output: outputID)
+                frameDriver?.stores.refuse(outputID)
                 abandonFrameCopies(composed.copies)
             }
             restoreFrameCopies(waiting?.directCopies ?? [], outputID: outputID)

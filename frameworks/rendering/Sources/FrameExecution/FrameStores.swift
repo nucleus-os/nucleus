@@ -1,0 +1,165 @@
+package import FramePlanning
+package import RenderModel
+
+/// What one device context keeps from frame to frame, within one bound on
+/// memory: what its outputs show, the stationary stack beneath what changes,
+/// and the images of paintings and shadows.
+///
+/// Every device draws a frame in the same order. `begin` settles which images
+/// take part and what each lacks. The device then finds all that the scene
+/// samples, records the passes of the graph and submits them, and `settle`
+/// takes what became of the recording.
+///
+/// `Surface` is whatever the device draws compositions into, and `Sampled`
+/// whatever it samples paintings from. Neither outlives the context.
+package final class FrameStores<Surface, Sampled> {
+    /// What the images may take of the device's memory. What clients lend is
+    /// theirs.
+    package let storage: ImageStorage
+    package let paintings: PaintedImages<Sampled>
+    package let compositions: CompositionStore<Surface>
+    package let retainedGroup: RetainedGroup<Surface>
+
+    package init(limits: ImageStorage.Limits) {
+        storage = ImageStorage(limits: limits)
+        paintings = PaintedImages(storage: storage)
+        compositions = CompositionStore(storage: storage)
+        retainedGroup = RetainedGroup(storage: storage)
+    }
+
+    // MARK: - Drawing a frame
+
+    /// Settle how `frame` is drawn into `target`, the display's image, before
+    /// anything is made for it; a target without a history is drawn whole.
+    /// From here on the frame follows from what it was prepared from and the
+    /// images it was given. `hasPendingAcquire` says whether a client's
+    /// content still waits for its producer.
+    ///
+    /// Nil when the frame cannot be drawn now, or was prepared for more than
+    /// its composition still holds. The recording is then discarded.
+    package func begin(
+        _ frame: PreparedFrame, into target: FinalPassHistory.Target?,
+        hasPendingAcquire: (UInt64) -> Bool, make: (CompositionFormat) -> Surface?
+    ) -> FrameDrawing<Surface>? {
+        let composition: Surface?
+        switch compositions.begin(frame, make: make) {
+        case .kept(let surface): composition = surface
+        case .target: composition = nil
+        case nil: return nil
+        }
+        // The display's image lacks what changed since it was last drawn
+        // into, which can be more than the last frame lacks.
+        let written: Region?
+        var replay = frame.composition
+        if frame.cover != nil {
+            // Neither image is asked for anything it held, and neither holds
+            // a whole frame afterwards.
+            written = target?.beginCover(frame.damage.presented) ?? frame.damage.presented
+        } else {
+            written = target?.begin(
+                pipeline: frame.colorPipeline,
+                damage: frame.damage.full ? nil : frame.damage.presented)
+            if frame.isDirect {
+                replay = replay.repairing(written, of: frame.plan, paints: frame.content.paints)
+            }
+        }
+        let group = retainedGroup.prepare(
+            frame, hasPendingAcquire: hasPendingAcquire, make: make)
+        return FrameDrawing(
+            composition: composition, retained: group?.image,
+            scene: group.map { .retained($0.work) } ?? .replayed(replay), written: written,
+            replay: replay, target: target, outputID: frame.outputID, layers: frame.plan.drawn)
+    }
+
+    /// Something the stationary stack samples is missing. Draw the frame
+    /// without it, and never bake the absence into the image it is kept in.
+    package func replay(_ drawing: inout FrameDrawing<Surface>) {
+        retainedGroup.discard()
+        drawing.retained = nil
+        drawing.scene = .replayed(drawing.replay)
+    }
+
+    /// The recording draws every pass of `drawing`.
+    package func drew(_ drawing: FrameDrawing<Surface>) {
+        if drawing.scene.composition.repair == nil { compositions.drewWhole(drawing.outputID) }
+    }
+
+    /// What became of the recording made since the last one: the device's
+    /// queue took it as `serial`, or it was discarded when that is nil, and
+    /// filled nothing. `drawing` is the frame it drew, if it drew one. Other
+    /// owners of `storage` settle first.
+    package func settle(submitted serial: UInt64?, drawing: FrameDrawing<Surface>? = nil) {
+        let isSubmitted = serial != nil
+        retainedGroup.settle(submitted: isSubmitted)
+        compositions.settle(submitted: isSubmitted)
+        paintings.settle(submitted: isSubmitted)
+        // What the owners let go of is accounted for by now.
+        storage.settle(submitted: serial)
+        if isSubmitted, let drawing {
+            drawing.target?.submitted()
+            compositions.submitted(drawing.layers, to: drawing.outputID)
+        }
+    }
+
+    // MARK: - What becomes of an output
+
+    /// `output`'s display accepted the frame submitted last.
+    package func accept(_ output: UInt64) { compositions.accept(output) }
+
+    /// `output`'s display never showed the frame submitted last, or shows a
+    /// client's buffer in place of any composition.
+    package func refuse(_ output: UInt64) {
+        retainedGroup.discard(output: output)
+        compositions.refuse(output)
+    }
+
+    /// Let go of what is kept for `output`, which is gone.
+    package func forget(_ output: UInt64) {
+        retainedGroup.discard(output: output)
+        compositions.forget(output)
+        paintings.dropOutput(output)
+    }
+
+    /// The device's context is gone, with every image made in it.
+    package func removeAll() {
+        paintings.removeAll()
+        compositions.removeAll()
+        retainedGroup.discard()
+    }
+}
+
+/// How one frame is drawn: the images that take part, and what each lacked
+/// when it was begun.
+package struct FrameDrawing<Surface> {
+    /// Nil for a frame drawn into the display's image itself.
+    package let composition: Surface?
+    /// The image of the stationary stack; nil for a scene that uses none.
+    package fileprivate(set) var retained: Surface?
+    package fileprivate(set) var scene: FrameGraph.Scene
+    /// What is written into the display's image; nil for all of it.
+    package let written: Region?
+    /// The scene without a stationary stack.
+    fileprivate let replay: FrameComposition
+    fileprivate let target: FinalPassHistory.Target?
+    fileprivate let outputID: UInt64
+    fileprivate let layers: [LayerAppearance: DrawnAppearance]
+
+    /// Every pass that draws `frame`, which this was begun for, into the
+    /// display's image, whose pixels are `target`, and serves `copies`.
+    package func graph(
+        of frame: PreparedFrame, target: RegionRect, copies: [FrameGraph.Copy] = []
+    ) -> FrameGraph {
+        FrameGraph(
+            .init(
+                scene, range: frame.compositionRange,
+                route: frame.isDirect
+                    ? .direct
+                    : .composed(
+                        repair: written, converts: frame.colorPipeline != nil, copies: copies),
+                target: target,
+                pointer: frame.cursor.image.map {
+                    RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                }, isCover: frame.cover != nil),
+            of: frame.plan)
+    }
+}

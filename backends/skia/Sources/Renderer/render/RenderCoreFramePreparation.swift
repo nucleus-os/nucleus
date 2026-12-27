@@ -110,7 +110,8 @@ extension RenderCore {
 
     /// Let go of what is cached to draw layers the scene dropped.
     func evict(_ dropped: DroppedLayers) {
-        for id in dropped.layers { frameDriver?.paintings.release(layer: id) }
-        for id in dropped.shadows { frameDriver?.paintings.releaseShadows(ofLayer: id) }
+        guard let paintings = frameDriver?.stores.paintings else { return }
+        for id in dropped.layers { paintings.release(layer: id) }
+        for id in dropped.shadows { paintings.releaseShadows(ofLayer: id) }
     }
 }

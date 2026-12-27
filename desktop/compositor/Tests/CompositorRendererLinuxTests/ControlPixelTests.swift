@@ -59,7 +59,7 @@ import TextBackend
                         unsafe context.submitAsync(recording, serial)
                     }, "frame \(serial) failed")
                 try requireTrue(result.submitted, "frame \(serial) was not submitted")
-                driver.commitSubmittedSnapshot(output: 1)
+                driver.stores.accept(1)
                 try requireTrue(
                     unsafe waitForGraphiteSerial(context: context, serial: serial),
                     "frame \(serial) did not complete")

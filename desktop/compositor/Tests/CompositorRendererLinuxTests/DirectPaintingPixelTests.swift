@@ -155,7 +155,8 @@ import TextBackend
                     try VulkanFrameCapture.save(
                         name, shown: pixels, repair: frame.damage.repair,
                         written: result.encoded.written)
-                    return (pixels, driver.paintings.takeWork(), driver.paintings.count)
+                    let paintings = driver.stores.paintings
+                    return (pixels, paintings.takeWork(), paintings.count)
                 }
             }
 

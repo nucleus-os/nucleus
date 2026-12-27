@@ -28,21 +28,21 @@ import Glibc
     let opsDrawn: Int
     let backdropDraws: Int
     var timings: RenderFrameTimings
-    fileprivate let outputID: UInt64
-    fileprivate let layers: [LayerAppearance: DrawnAppearance]
     /// What differs from the frame before; nil when all of it may.
     let changed: Region?
-    /// What was written into the target; nil when it was drawn whole.
-    let written: Region?
-    fileprivate let finalPassTarget: FinalPassHistory.Target?
-    /// How the scene was drawn, over what the image it was drawn into lacked.
-    let scene: FrameGraph.Scene
+    /// The images that took part, and what each lacked.
+    fileprivate let drawing: FrameDrawing<CompositionSurface>
     /// Every pass of the recording.
     let graph: FrameGraph
     /// The copies whose passes could not all be drawn. What the recording
     /// holds of them is worth nothing.
     let failedCopies: Set<UInt64>
     let attachments: FrameAttachments?
+
+    /// What was written into the target; nil when it was drawn whole.
+    var written: Region? { drawing.written }
+    /// How the scene was drawn, over what the image it was drawn into lacked.
+    var scene: FrameGraph.Scene { drawing.scene }
 }
 
 /// The destination of a copy, what is drawn into it, and the pointer over
@@ -70,20 +70,15 @@ import Glibc
     private let timesPasses: Bool
     /// Records draws, uploads and surfaces. Only the driver snaps it.
     let recorder: nucleus.skia.Recorder
-    /// What the images below may take of the device's memory. What clients
-    /// lend is theirs, and what Graphite keeps for its own use has a budget of
-    /// its own.
-    let storage: ImageStorage
+    /// What is kept from frame to frame, and the bound on it. What Graphite
+    /// keeps for its own use has a budget of its own.
+    let stores: FrameStores<CompositionSurface, SampledImage>
     let clients = ClientImages()
     let snapshots: SnapshotImages
     /// The `snapshots` that nothing shows any more. They belong to this
     /// driver: one that retires after the context was replaced names nothing
     /// the next driver holds.
     let retiredSnapshots = RetiredTextures()
-    let paintings: PaintedImages<SampledImage>
-    /// What each output's composition holds, for its next frame to build on.
-    let compositions: CompositionStore<CompositionSurface>
-    let retainedGroup: RetainedGroup<CompositionSurface>
     /// Owns CPU decode, Graphite upload, resident images, dependency versions,
     /// and the exact outputs waiting on each resource.
     let imageResources: ImageResourceManager
@@ -111,15 +106,12 @@ import Glibc
         unsafe self.context = unsafe context
         self.resourceHost = resourceHost
         unsafe self.recorder = unsafe recorder
-        let storage = ImageStorage(limits: limits)
-        self.storage = storage
-        self.snapshots = SnapshotImages(storage: storage)
-        self.paintings = PaintedImages(storage: storage)
-        self.compositions = CompositionStore(storage: storage)
-        self.retainedGroup = RetainedGroup(storage: storage)
+        let stores = FrameStores<CompositionSurface, SampledImage>(limits: limits)
+        self.stores = stores
+        self.snapshots = SnapshotImages(storage: stores.storage)
         self.imageResources = unsafe ImageResourceManager(
             recorder: recorder,
-            decodeQueue: ImageDecodeQueue(wakeSink: wakeSink), storage: storage)
+            decodeQueue: ImageDecodeQueue(wakeSink: wakeSink), storage: stores.storage)
         self.cursorTexture = unsafe CursorTexture(recorder: recorder)
         // Pass timestamps change the command stream. Ordinary system traces
         // and Tracy captures leave it alone, including after device recovery.
@@ -141,12 +133,10 @@ import Glibc
         imageResources.shutdown()
         clients.removeAll()
         snapshots.removeAll()
-        paintings.removeAll()
+        stores.removeAll()
         compiledEffects.removeAll()
         finalPass = nil
         cursorTexture.discard()
-        compositions.removeAll()
-        retainedGroup.discard()
     }
 
     // MARK: - Recordings
@@ -182,21 +172,18 @@ import Glibc
     /// none, so what it was to fill is forgotten and made again: decoded
     /// images are uploaded again, paint and shadows are rasterized again, the
     /// final pass and the pointer are rebuilt, and the compositions it drew
-    /// into are drawn whole.
-    private func settleRecording(submitted serial: UInt64?) {
-        let isSubmitted = serial != nil
-        retainedGroup.settle(submitted: isSubmitted)
-        compositions.settle(submitted: isSubmitted)
-        paintings.settle(submitted: isSubmitted)
-        if isSubmitted {
+    /// into are drawn whole. `drawing` is the output's frame it drew, if any.
+    private func settleRecording(
+        submitted serial: UInt64?, drawing: FrameDrawing<CompositionSurface>? = nil
+    ) {
+        if serial != nil {
             imageResources.recordingSubmitted()
         } else {
             imageResources.recordingDiscarded()
             finalPass = nil
             cursorTexture.discard()
         }
-        // What the owners let go of is accounted for by now.
-        storage.settle(submitted: serial)
+        stores.settle(submitted: serial, drawing: drawing)
     }
 
     /// The image behind a handle, if it has been decoded.
@@ -265,7 +252,7 @@ import Glibc
     /// The system is short of memory: let go of every image that can be drawn
     /// again and that nothing reads, and of what Graphite keeps for reuse.
     func relieveMemory() {
-        storage.relieve()
+        stores.storage.relieve()
         unsafe recorder.freeUnusedResources()
         unsafe context.freeUnusedResources()
     }
@@ -298,20 +285,8 @@ import Glibc
 
     /// Let go of what is kept for `output`, which is gone.
     func forget(output: UInt64) {
-        retainedGroup.discard(output: output)
-        compositions.forget(output)
-        paintings.dropOutput(output)
+        stores.forget(output)
         finalPass?.forget(output)
-    }
-
-    /// `output`'s display accepted the frame submitted last.
-    func commitSubmittedSnapshot(output: UInt64) { compositions.accept(output) }
-
-    /// `output`'s display never showed the frame submitted last, or shows a
-    /// client's buffer in place of any composition.
-    func discardSubmittedSnapshot(output: UInt64) {
-        retainedGroup.discard(output: output)
-        compositions.refuse(output)
     }
 
     private func resolveTextures(
@@ -319,7 +294,7 @@ import Glibc
         target: RenderTarget, resolver: any FrameResourceResolver
     ) -> FrameResources? {
         unsafe FrameTexturePass(
-            producer: PaintProducer(recorder: recorder), paintings: paintings
+            producer: PaintProducer(recorder: recorder), paintings: stores.paintings
         ).resolve(
             composition, of: plan, paints: content.paints, target: target, resolver: resolver,
             dependencies: imageResources.dependencies, paintRange: paintRange,
@@ -335,7 +310,9 @@ import Glibc
     func updateImages(of scene: CompiledScene) {
         let mutations = resourceHost.images.takeMutations()
         imageResources.apply(mutations)
-        for id in scene.affected(by: mutations) { paintings.releasePaintings(ofLayer: id) }
+        for id in scene.affected(by: mutations) {
+            stores.paintings.releasePaintings(ofLayer: id)
+        }
     }
 
     // MARK: - Recording
@@ -467,57 +444,32 @@ import Glibc
         timings.damageNs = frame.damageNs
         timings.resourceSummaryNs = plan.resourceSummaryConstructionNs
 
-        // Settle what each image lacks before anything is made for it. From
-        // here on, the frame follows from what it was prepared from and from
-        // the images it was given.
-        let destination = compositions.begin(frame) {
-            unsafe CompositionSurface(recorder: recorder, format: $0)
-        }
-        let kept: CompositionSurface?
-        switch destination {
-        case .kept(let image): kept = image
-        case .target: kept = nil
-        case nil:
+        let begun = stores.begin(
+            frame, into: finalPassTarget,
+            hasPendingAcquire: { resolver.hasPendingAcquire(forClientSurfaceID: $0) },
+            make: { unsafe CompositionSurface(recorder: recorder, format: $0) })
+        guard var drawing = begun else {
             discardRecording()
             return nil
-        }
-        // The display's image lacks what changed since it was last drawn
-        // into, which can be more than the last frame lacks.
-        let repair: Region?
-        var scene = FrameGraph.Scene.replayed(frame.composition)
-        if frame.cover != nil {
-            // Neither image is asked for anything it held, and neither holds
-            // a whole frame afterwards.
-            repair = finalPassTarget?.beginCover(damage.presented) ?? damage.presented
-        } else {
-            repair = finalPassTarget?.begin(
-                pipeline: frame.colorPipeline, damage: damage.full ? nil : damage.presented)
-            if frame.isDirect {
-                scene = .replayed(
-                    frame.composition.repairing(repair, of: plan, paints: frame.content.paints))
-            }
         }
         timings.accumulatorNs = elapsedNanoseconds(phaseStart, clock.now)
 
         // Resolve everything each pass samples before drawing.
         phaseStart = clock.now
-        let retained = retainedGroup.prepare(
-            frame, hasPendingAcquire: { resolver.hasPendingAcquire(forClientSurfaceID: $0) },
-            make: { unsafe CompositionSurface(recorder: recorder, format: $0) })
         var inputs = FrameResources()
-        if let (work, _) = retained {
+        if let work = drawing.scene.group {
             // Missing imports and failed producers can recover on the next
-            // frame. Never bake their absence into the retained image.
+            // frame.
             if let found = resolveTextures(
                 work.materialize, of: plan, content: frame.content, target: target,
                 resolver: resolver), found.supplies(work.materialize)
             {
                 inputs = found
-                scene = .retained(work)
             } else {
-                retainedGroup.discard()
+                stores.replay(&drawing)
             }
         }
+        let scene = drawing.scene
         let composition = scene.composition
         guard
             let resources = resolveTextures(
@@ -529,20 +481,11 @@ import Glibc
         timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
-        let graph = FrameGraph(
-            .init(
-                scene, range: frame.compositionRange,
-                route: frame.isDirect
-                    ? .direct
-                    : .composed(
-                        repair: repair, converts: frame.colorPipeline != nil,
-                        copies: copies.map(\.copy)),
-                target: RegionRect(
-                    x: 0, y: 0, width: unsafe scanout.width(), height: unsafe scanout.height()),
-                pointer: frame.cursor.image.map {
-                    RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                }, isCover: frame.cover != nil),
-            of: plan)
+        let graph = drawing.graph(
+            of: frame,
+            target: RegionRect(
+                x: 0, y: 0, width: unsafe scanout.width(), height: unsafe scanout.height()),
+            copies: copies.map(\.copy))
         let contributions = plan.clientDraws.compactMap { draw -> FrameContribution? in
             let view = draw.view
             let reference = PlanTextureReference(
@@ -572,8 +515,7 @@ import Glibc
         }
 
         var work = unsafe GraphWork(
-            frame: frame, scene: scene, target: scanout, composition: kept,
-            retained: scene.group == nil ? nil : retained?.image, resources: resources,
+            frame: frame, drawing: drawing, target: scanout, resources: resources,
             retainedResources: inputs, copies: CopyWork(copies))
         let executed = execute(graph, with: &work)
         let executionEnd = clock.now
@@ -581,7 +523,7 @@ import Glibc
             discardRecording()
             return nil
         }
-        if composition.repair == nil { compositions.drewWhole(frame.outputID) }
+        stores.drew(drawing)
         let composedAt = work.composedAt ?? executionEnd
         timings.compositeNs = elapsedNanoseconds(phaseStart, composedAt)
         timings.blitNs = elapsedNanoseconds(composedAt, executionEnd)
@@ -591,12 +533,12 @@ import Glibc
         var attachments: FrameAttachments?
         if unsafe context.observesRenderPasses() {
             attachments = unsafe FrameAttachments(
-                composition: kept?.bind(.composition, to: recording) ?? 0,
+                composition: drawing.composition?.bind(.composition, to: recording) ?? 0,
                 target: recording.bindAttachment(.target, scanout),
                 pointerBlend: work.pointerBlend.map {
                     unsafe recording.bindAttachment(.pointerBlend, $0)
                 } ?? 0,
-                retained: work.retained?.bind(.retained, to: recording) ?? 0)
+                retained: drawing.retained?.bind(.retained, to: recording) ?? 0)
         }
         let finished = clock.now
         timings.frameSnapNs = elapsedNanoseconds(phaseStart, finished)
@@ -605,21 +547,15 @@ import Glibc
             recording: recording, acquiredSurfaceIDs: acquiredSurfaceIDs,
             referencedSurfaceIDs: referencedSurfaceIDs, contributions: contributions,
             opsDrawn: work.drawn, backdropDraws: work.backdropDraws, timings: timings,
-            outputID: target.outputId, layers: plan.drawn,
-            changed: damage.full ? nil : damage.presented, written: repair,
-            finalPassTarget: finalPassTarget, scene: scene, graph: graph,
+            changed: damage.full ? nil : damage.presented, drawing: drawing, graph: graph,
             failedCopies: work.copies.failed, attachments: attachments)
     }
 
     /// The images and textures a frame's graph names, and what its passes did.
     @safe private struct GraphWork {
         let frame: PreparedFrame
-        let scene: FrameGraph.Scene
+        let drawing: FrameDrawing<CompositionSurface>
         let target: nucleus.skia.Surface
-        /// Nil for a frame drawn into the target itself.
-        let composition: CompositionSurface?
-        /// Nil for a scene with no stationary stack.
-        let retained: CompositionSurface?
         var resources: FrameResources
         let retainedResources: FrameResources
         var copies: CopyWork
@@ -641,7 +577,8 @@ import Glibc
         background.a = 1
         let count: (drawn: Int, backdropDraws: Int)
         if image == .retained {
-            guard let retained = work.retained, let group = work.scene.group else { return false }
+            guard let retained = work.drawing.retained, let group = work.drawing.scene.group
+            else { return false }
             count = retained.draw(
                 pass, of: group.materialize, in: plan, background: background,
                 resources: work.retainedResources)
@@ -649,18 +586,19 @@ import Glibc
             if case .restore = pass {
                 // The stack is complete by now, and nothing writes it again
                 // before this recording is submitted.
-                guard let view = unsafe work.retained?.presentationImage(), unsafe view.isValid()
+                guard let view = unsafe work.drawing.retained?.presentationImage(),
+                    unsafe view.isValid()
                 else { return false }
                 unsafe work.resources.prefix = view
             }
+            let scene = work.drawing.scene.composition
             if image == .composition {
-                guard let composition = work.composition else { return false }
+                guard let composition = work.drawing.composition else { return false }
                 count = composition.draw(
-                    pass, of: work.scene.composition, in: plan, background: background,
-                    resources: work.resources)
+                    pass, of: scene, in: plan, background: background, resources: work.resources)
             } else {
                 count = unsafe FramePlanRenderer.draw(
-                    pass, of: work.scene.composition, in: plan, onto: work.target,
+                    pass, of: scene, in: plan, onto: work.target,
                     background: background, resources: work.resources)
             }
         }
@@ -673,7 +611,7 @@ import Glibc
     /// recording is worth nothing otherwise.
     private func execute(_ graph: FrameGraph, with work: inout GraphWork) -> Bool {
         let frame = work.frame
-        let composition = work.composition
+        let composition = work.drawing.composition
         let target = unsafe work.target
         if Trace.enabled, frame.convertsThroughFinalPass {
             Trace.plot(
@@ -769,11 +707,7 @@ import Glibc
         // from Graphite.
         let result = unsafe submit(encoded.recording, encoded.acquiredSurfaceIDs)
         encoded.timings.submitNs = elapsedNanoseconds(started, clock.now)
-        settleRecording(submitted: result.isOk() ? serial : nil)
-        if result.isOk() {
-            encoded.finalPassTarget?.submitted()
-            compositions.submitted(encoded.layers, to: encoded.outputID)
-        }
+        settleRecording(submitted: result.isOk() ? serial : nil, drawing: encoded.drawing)
         encoded.timings.totalNs &+= elapsedNanoseconds(started, clock.now)
         return result
     }
@@ -801,6 +735,6 @@ extension FrameDriver: HeldContent {
     }
 
     func compositionHistory(outputID: UInt64) -> CompositionHistory {
-        compositions.history(of: outputID)
+        stores.compositions.history(of: outputID)
     }
 }

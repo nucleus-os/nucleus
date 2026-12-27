@@ -1,0 +1,405 @@
+import FramePlanning
+import NucleusGraphics
+import NucleusRendering
+import RenderModel
+import Testing
+
+@testable import FrameExecution
+
+/// Whatever becomes of the images behind it, a frame shows its scene. Images
+/// are kept, give way, find no room and go out of date while a scene changes,
+/// and each frame has to match a redraw that keeps nothing.
+@MainActor @Suite struct FrameStoresTests {
+    private struct Random {
+        var state: UInt64
+        mutating func next(_ bound: UInt64) -> UInt64 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_88
+            return (state >> 33) % bound
+        }
+    }
+
+    /// What a run met.
+    private struct Met {
+        var repaired = 0
+        /// Frames drawn over the image of the stationary stack, and those that
+        /// read pixels of it an earlier one drew.
+        var stacked = 0
+        var reused = 0
+        var unchanged = 0
+        var evicted: UInt64 = 0
+        var refused = 0
+        /// Recordings the device did not take.
+        var lost = 0
+        var held = 0
+        var locked = 0
+        var stale: Set<FrameGenerations.Staleness> = []
+    }
+
+    /// A scene that changes at random, shown on one output.
+    @MainActor private final class Lane {
+        private static let client = FrameBench.client
+        /// The layers that show the client: all of the output, and a window.
+        private static let clientLayers: [UInt64] = [1, 7]
+        /// The painting that keeps a texture, and the one drawn in place.
+        private static let paintedLayers: [UInt64] = [5, 6]
+        private static let backdrops: [UInt64] = [10, 11]
+        private static let top: UInt64 = 12
+
+        let bench: FrameBench
+        let device: SymbolicDevice
+        let isDirect: Bool
+        private(set) var met = Met()
+        private var random: Random
+        private var cells = [UInt64](repeating: 1, count: 16 * 16)
+        private var paintings: [UInt64: [PaintCommand]] = [:]
+        private var sizes: [UInt64: Bounds] = [:]
+        private var isLocked = false
+        private var lockGeneration: UInt64 = 0
+        private var converts = false
+        /// The display's image that shows the frame accepted last.
+        private var shown: Int?
+
+        /// Frames are drawn into the display's images where `isDirect`, as far
+        /// as they can be.
+        init(seed: UInt64, isDirect: Bool, limits: ImageStorage.Limits) throws {
+            self.isDirect = isDirect
+            random = Random(state: seed)
+            bench = try FrameBench(side: 64, scale: 1.25, limits: limits)
+            device = SymbolicDevice(bench)
+            device.commit(Self.client, cells, width: 16)
+            for id in Self.paintedLayers {
+                paintings[id] = [
+                    PaintCommand(kind: .rect, x: 1, y: 2, w: 10, h: 9, saturation: id == 5 ? 0.5 : 1),
+                    PaintCommand(kind: .roundedRect, x: 14, y: 12, w: 9, h: 8, radius: 3),
+                ]
+            }
+            try publish { change in
+                var base = LayerPropertyUpdate(nodeId: 1)
+                base.contentSample = Self.sample(over: Bounds(w: 64, h: 64))
+                change.propertyUpdates = [base]
+                for id in 4...Self.top where !isDirect || !Self.backdrops.contains(id) {
+                    add(id, to: &change)
+                }
+            }
+        }
+
+        private static func sample(over size: Bounds) -> ContentSample {
+            ContentSample(
+                sourceSurfaceId: client, srcSize: (16, 16), logicalSize: size,
+                opaqueFullSurface: true)
+        }
+
+        private func register(_ commands: [PaintCommand]) -> PaintContentHandle {
+            bench.store.resourceHost.paintContents.register(commands, width: 26, height: 22)
+        }
+
+        private func add(_ id: UInt64, to change: inout Transaction) {
+            var layer = FrameBench.layer(
+                id, x: Float(id * 19 % 31), y: Float(id * 29 % 33), w: 26, h: 22)
+            var style = LayerPropertyUpdate(nodeId: id)
+            switch id {
+            case 4:
+                layer.visualStyle = VisualStyle(
+                    backgroundColor: Color(0.3, 0.7, 0.2, 0.8),
+                    shadow: LayerShadow(
+                        offsetX: 3, offsetY: 4, blurRadius: 4, color: Color(0, 0, 0, 0.6)))
+                style.cornerRadii = (6, 2, 9, 4)
+            case 5, 6: layer.initialContent = .paint(register(paintings[id]!))
+            case 7:
+                layer.initialContent = .external(ClientSurfaceID(raw: UInt32(Self.client)))
+                style.contentSample = Self.sample(over: layer.bounds)
+            case 8: layer.visualStyle = VisualStyle(backgroundColor: Color(0.9, 0.6, 0.3, 1))
+            case 10, 11:
+                layer.backdropAttachment = BackdropAttachment(
+                    materialRole: .default, clearBlurSigma: id == 11 ? 2 : nil,
+                    blendingMode: .behindWindow, state: .active, appearance: .auto,
+                    emphasized: false, mask: .none, shape: .rect((0, 0, 26, 22)))
+            default:
+                layer.visualStyle = VisualStyle(
+                    backgroundColor: Color(0.1, Float(id) / 16, 0.8, 0.5))
+            }
+            sizes[id] = layer.bounds
+            change.created.append(layer)
+            // One shows inside another, clipped with it.
+            change.inserted.append(
+                LayerInserted(nodeId: id, parentId: id == 9 ? 8 : 0, index: .max))
+            change.propertyUpdates.append(style)
+        }
+
+        // MARK: - Changes
+
+        private func publish(_ edits: (inout Transaction) -> Void = { _ in }) throws {
+            try bench.publish(
+                lock: isLocked ? [SymbolicDevice.output: []] : nil,
+                lockGeneration: lockGeneration, edits)
+            device.release(bench.dropped)
+        }
+
+        private func setLocked(_ locked: Bool) throws {
+            isLocked = locked
+            lockGeneration += 1
+            try publish()
+        }
+
+        /// Two opposite cells of the client's surface change.
+        private func editClient() throws {
+            let x = Int(random.next(16))
+            let y = Int(random.next(16))
+            let changed = [(x, y), (15 - x, 15 - y)]
+            for (x, y) in changed { cells[y * 16 + x] += 1 }
+            device.commit(Self.client, cells, width: 16)
+            try publish { change in
+                change.propertyUpdates = Self.clientLayers.map { layer in
+                    let size = sizes[layer] ?? Bounds(w: 64, h: 64)
+                    var update = LayerPropertyUpdate(nodeId: layer)
+                    update.content = .external(ClientSurfaceID(raw: UInt32(Self.client)))
+                    // With the neighbors that filtering blends in.
+                    update.contentDamage = changed.map { x, y in
+                        RenderRect(
+                            x: Float(x - 1) * size.w / 16, y: Float(y - 1) * size.h / 16,
+                            w: 3 * size.w / 16, h: 3 * size.h / 16)
+                    }
+                    return update
+                }
+            }
+        }
+
+        /// A painting's second command moves or takes another color.
+        private func editPainting() throws {
+            let layer = Self.paintedLayers[Int(random.next(2))]
+            guard var commands = paintings[layer] else { return }
+            let old = commands[1]
+            if random.next(2) == 0 {
+                commands[1].x = Float(11 + random.next(6))
+            } else {
+                commands[1].color = Color(0, Float(random.next(255)) / 255, 0, 1)
+            }
+            let new = commands[1]
+            paintings[layer] = commands
+            let painting = register(commands)
+            try publish { change in
+                var update = LayerPropertyUpdate(nodeId: layer)
+                update.content = .paint(painting)
+                // With the neighbors that filtering blends in.
+                let left = min(old.x, new.x) - 2
+                update.contentDamage = [
+                    RenderRect(
+                        x: left, y: new.y - 2, w: max(old.x, new.x) + new.w + 2 - left,
+                        h: new.h + 4)
+                ]
+                change.propertyUpdates = [update]
+            }
+        }
+
+        private func editLayer() throws {
+            func length(_ bound: UInt64) -> Float { Float(random.next(bound * 10)) / 10 }
+            // Most often only the topmost layer moves, over a stack that stays.
+            if random.next(4) != 0 {
+                let position = Point2D(x: length(36), y: length(36))
+                try publish { change in
+                    var update = LayerPropertyUpdate(nodeId: Self.top)
+                    update.position = position
+                    change.propertyUpdates = [update]
+                }
+                return
+            }
+            var id = 3 + random.next(Self.top - 2)
+            if isDirect, Self.backdrops.contains(id) { id -= 2 }
+            var update = LayerPropertyUpdate(nodeId: id)
+            var change = Transaction(contextId: compositorContextId)
+            switch random.next(6) {
+            case 0: update.position = Point2D(x: length(36), y: length(36))
+            case 1: update.opacity = Float(random.next(5)) / 4
+            case 2:
+                change.detached = [LayerDetached(nodeId: id)]
+                change.inserted = [
+                    LayerInserted(
+                        nodeId: id, parentId: id == 9 ? 8 : 0, index: random.next(2) == 0 ? 0 : .max)
+                ]
+            case 3:
+                update.clip = .some(
+                    random.next(4) == 0
+                        ? nil
+                        : RenderClip(
+                            rect: (length(8), length(8), 5 + length(18), 5 + length(14)),
+                            radii: (0, 0, 0, 0), antiAlias: false, transform: .identity))
+            case 4:
+                let scale = 0.7 + Float(random.next(12)) / 20
+                update.transform = .scale(scale, scale, 1)
+            default:
+                guard !Self.paintedLayers.contains(id) else { break }
+                let size = Bounds(w: 6 + length(40), h: 6 + length(40))
+                sizes[id] = size
+                update.bounds = size
+                if Self.clientLayers.contains(id) { update.contentSample = Self.sample(over: size) }
+            }
+            change.propertyUpdates = [update]
+            try publish { $0 = change }
+        }
+
+        private func edit() throws {
+            switch random.next(8) {
+            case 0: try editClient()
+            case 1: try editPainting()
+            default: try editLayer()
+            }
+        }
+
+        // MARK: - Frames
+
+        /// Prepare a frame, then have what it was prepared from move on in
+        /// `way`. It may not be drawn, and comes to nothing.
+        func outdate(_ way: FrameGenerations.Staleness) throws {
+            let frame = try bench.prepare(isDirect: isDirect)
+            switch way {
+            case .device:
+                device.lose()
+                shown = nil
+            case .output:
+                converts.toggle()
+                bench.admission.setColor(
+                    outputID: SymbolicDevice.output, converts ? (.sRGBDefault, 8) : nil)
+            case .lock: try setLocked(!isLocked)
+            case .resources: try editClient()
+            case .history: bench.content.stores.refuse(SymbolicDevice.output)
+            }
+            #expect(bench.admission.staleness(of: frame, holding: bench.content) == way)
+            device.release(bench.admission.release(outputID: SymbolicDevice.output))
+            met.stale.insert(way)
+        }
+
+        /// Change the scene and what the images behind it hold, then show it.
+        func step() throws {
+            // What the images take is counted for as long as they exist.
+            let storage = bench.content.storage
+            #expect(device.existingBytes() <= storage.takenBytes)
+            #expect(storage.takenBytes <= storage.limits.ceiling)
+            try edit()
+            if random.next(6) == 0 {
+                let ways = FrameGenerations.Staleness.allCases
+                let way = ways[Int(random.next(UInt64(ways.count)))]
+                // A locked output draws no client.
+                try outdate(way == .resources && isLocked ? .lock : way)
+            } else if random.next(isLocked ? 3 : 16) == 0 {
+                try setLocked(!isLocked)
+            }
+            device.pendingAcquires = random.next(8) == 0 ? [Self.client] : []
+            device.lacksStack = random.next(8) == 0
+            try show(random.next(10) == 0 ? .refused : .accepted)
+            device.finish(allBut: Int(random.next(3)))
+            if random.next(8) == 0 {
+                let evictions = bench.content.storage.evictions
+                bench.content.storage.relieve()
+                met.evicted += bench.content.storage.evictions - evictions
+            }
+        }
+
+        /// Show the scene, once there is room for it, and compare it.
+        func show(_ ending: FrameEnding = .accepted) throws {
+            var isLost = random.next(8) == 0
+            for attempt in 0..<4 {
+                let frame = try bench.prepare(isDirect: isDirect)
+                if frame.drawsNothingNew {
+                    let shown = try #require(shown, "nothing shows the scene")
+                    bench.content.compositions.adoptUnchanged(frame)
+                    device.release(
+                        bench.admission.settleUnchanged(outputID: SymbolicDevice.output))
+                    met.unchanged += 1
+                    try compare(shown, with: "an image that lacks nothing")
+                    return
+                }
+                let slot = Int(random.next(3))
+                guard let drawing = try device.record(frame, slot: slot) else {
+                    // It is still due, with its damage. The device finishes,
+                    // and what it read can give way.
+                    #expect(attempt < 3, "no room for the scene alone")
+                    device.release(bench.admission.release(outputID: SymbolicDevice.output))
+                    met.refused += 1
+                    device.finish()
+                    continue
+                }
+                if isLost {
+                    // The device does not take the recording, so nothing it
+                    // drew is anywhere.
+                    isLost = false
+                    device.discard()
+                    device.release(bench.admission.release(outputID: SymbolicDevice.output))
+                    met.lost += 1
+                    continue
+                }
+                if let group = drawing.scene.group {
+                    met.stacked += 1
+                    if !group.read.subtracting(group.write).isEmpty { met.reused += 1 }
+                    #expect(
+                        frame.prefix?.clients.isDisjoint(with: device.pendingAcquires) == true,
+                        "content that waits for its producer was kept")
+                }
+                if !frame.damage.full { met.repaired += 1 }
+                if !device.pendingAcquires.isEmpty { met.held += 1 }
+                if isLocked { met.locked += 1 }
+                device.show(frame, drawing, ending)
+                if ending == .accepted { shown = slot }
+                try compare(
+                    slot, with: frame.damage.full ? "a whole frame" : "\(frame.damage.repair)")
+                return
+            }
+        }
+
+        private func compare(_ slot: Int, with drawn: String) throws {
+            let wanted = try device.redraw(bench.publication.scene, converts: converts)
+            let symbols = device.targets[slot].symbols
+            guard symbols != wanted,
+                let first = zip(symbols, wanted).enumerated().first(where: { $1.0 != $1.1 })
+            else { return }
+            let width = Int(device.bounds.width)
+            let count = zip(symbols, wanted).count { $0 != $1 }
+            Issue.record(
+                """
+                \(count) pixels differ from the whole scene, the first at \
+                (\(first.offset % width), \(first.offset / width)), after \(drawn)
+                """)
+        }
+    }
+
+    /// Every image can be drawn again, finds no room or goes out of date at
+    /// any time, with frames still in the device's queue.
+    @Test(arguments: [false, true], 1...4 as ClosedRange<UInt64>)
+    func aFrameShowsItsSceneWhateverItsImagesDo(isDirect: Bool, seed: UInt64) throws {
+        // Half of the runs have room to keep the stationary stack. The others
+        // hold little more than one frame draws.
+        let isTight = seed.isMultiple(of: 2)
+        let lane = try Lane(
+            seed: seed, isDirect: isDirect,
+            limits: isTight
+                ? .init(budget: 44 << 10, ceiling: 50 << 10)
+                : .init(budget: 90 << 10, ceiling: 120 << 10))
+        for _ in 0..<120 { try lane.step() }
+        // Every run meets what it is for.
+        let met = lane.met
+        #expect(met.repaired > 40)
+        #expect(met.unchanged > 0)
+        #expect(met.evicted > 0)
+        #expect(met.lost > 0)
+        #expect(met.held > 0)
+        #expect(met.locked > 0)
+        #expect(met.stale.count > 2)
+        if isTight {
+            #expect(met.refused > 0)
+        } else {
+            #expect(met.stacked > met.reused && met.reused > 0)
+        }
+    }
+
+    /// A frame of what has moved on is not drawn, and the one after it shows
+    /// the scene as it is.
+    @Test(arguments: FrameGenerations.Staleness.allCases)
+    func whatMovedOnIsNeverShown(way: FrameGenerations.Staleness) throws {
+        let lane = try Lane(seed: 1, isDirect: false, limits: .init(deviceBytes: 0))
+        try lane.show()
+        try lane.outdate(way)
+        try lane.show()
+        try lane.outdate(way)
+        try lane.show()
+        #expect(lane.met.stale == [way])
+    }
+}

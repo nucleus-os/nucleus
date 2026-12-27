@@ -18,7 +18,7 @@ extension RenderCore {
     package func adopt(_ publication: ScenePublication) {
         let lock = admission.lockGeneration
         evict(admission.adopt(publication.scene))
-        if admission.lockGeneration != lock { frameDriver?.retainedGroup.discard() }
+        if admission.lockGeneration != lock { frameDriver?.stores.retainedGroup.discard() }
     }
 
     /// Record `prepared` into `target`, which holds the frame's content range,
@@ -214,14 +214,14 @@ extension RenderCore {
         telemetry.damageRectCount = UInt64(prepared.damage.repair.rectangleCount)
         telemetry.damagePixelCount = prepared.damagePixelCount
         telemetry.fullDamage = prepared.damage.full
-        if let work = frameDriver?.paintings.takeWork() {
+        if let work = frameDriver?.stores.paintings.takeWork() {
             telemetry.paintRepaintCount = work.paintings
             telemetry.partialPaintRepaintCount = work.partial
             telemetry.fullPaintRepaintCount = work.whole
             telemetry.paintInPlaceCount = work.inPlace
             telemetry.shadowRepaintCount = work.shadows
         }
-        if Trace.enabled, let storage = frameDriver?.storage {
+        if Trace.enabled, let storage = frameDriver?.stores.storage {
             Trace.plot("swift.nucleus.renderer.image_bytes", storage.heldBytes)
             Trace.plot("swift.nucleus.renderer.image_retiring_bytes", storage.retiringBytes)
             Trace.plot("swift.nucleus.renderer.image_evictions", storage.evictions)
@@ -473,7 +473,7 @@ extension RenderCore {
         // output's window drew) presents nothing here: the output keeps
         // its own pace. A present the backend asked for still happens.
         if !claim.isForced, !backend.wantsPresent(outputID), prepared.drawsNothingNew {
-            frameDriver?.compositions.adoptUnchanged(prepared)
+            frameDriver?.stores.compositions.adoptUnchanged(prepared)
             // The copies that asked for a frame show what the output
             // already shows; those waiting for a change keep waiting.
             let taken = takeFrameCopies(outputID, prepared.copies) { !$0.waitsForChange }
@@ -533,7 +533,7 @@ extension RenderCore {
             // backend undo the acquire (WSI: consume the acquire semaphore +
             // return the image via a blank present), so the next acquire does not
             // wait on a still-signaled semaphore and eventually deadlock.
-            frameDriver?.discardSubmittedSnapshot(output: outputID)
+            frameDriver?.stores.refuse(outputID)
             backend.discardAcquiredTarget(outputID)
             return failed(.recording)
         }

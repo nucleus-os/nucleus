@@ -85,7 +85,7 @@ import Testing
                 try requireTrue(
                     unsafe waitForGraphiteSerial(context: context, serial: serial),
                     "submission did not retire")
-                driver.commitSubmittedSnapshot(output: 1)
+                driver.stores.accept(1)
                 let shown = try requireValue(
                     unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
                     "no readback")

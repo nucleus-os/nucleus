@@ -8,11 +8,14 @@ import Testing
 
 /// The shared owners driven as a device's renderer drives them, without a
 /// device: a scene, the outputs that show it, and compositions whose images
-/// hold nothing.
+/// hold nothing until a `SymbolicDevice` draws them.
 @MainActor final class FrameBench {
-    /// What a device would draw a composition into.
+    /// What a device would draw into.
     final class Image {
         let format: CompositionFormat
+        /// What each pixel holds, by rows; see `SymbolicDevice`.
+        var symbols: [UInt64] = []
+
         init(_ format: CompositionFormat) { self.format = format }
     }
 
@@ -21,12 +24,16 @@ import Testing
         var images: [UInt64: UInt64] = [:]
         var clients: [UInt64: UInt64] = [:]
         var range = ContentRange.standard
-        let storage: ImageStorage
-        let compositions: CompositionStore<Image>
+        private(set) var stores: FrameStores<Image, Image>
+        var storage: ImageStorage { stores.storage }
+        var compositions: CompositionStore<Image> { stores.compositions }
 
-        init(limits: ImageStorage.Limits) {
-            storage = ImageStorage(limits: limits)
-            compositions = CompositionStore(storage: storage)
+        init(limits: ImageStorage.Limits) { stores = FrameStores(limits: limits) }
+
+        /// The context is gone, and a new one starts with nothing.
+        func loseContext() {
+            stores.removeAll()
+            stores = FrameStores(limits: storage.limits)
         }
 
         func imageRevision(outputID: UInt64) -> UInt64 { images[outputID] ?? 0 }
@@ -58,10 +65,10 @@ import Testing
     private(set) var records: [FrameRecord] = []
 
     /// A client's surface, a translucent layer over all of it and a small
-    /// translucent one that moves, on `outputs`, whose images take no more
-    /// than `limits`.
+    /// translucent one that moves, on `outputs` of `side` pixels, `scale` to a
+    /// point, whose images take no more than `limits`.
     init(
-        outputs: [UInt64] = [1], side: UInt32 = 64,
+        outputs: [UInt64] = [1], side: UInt32 = 64, scale: Double = 1,
         limits: ImageStorage.Limits = .init(deviceBytes: 0)
     ) throws {
         content = Content(limits: limits)
@@ -82,7 +89,8 @@ import Testing
             MainActor.assumeIsolated { self?.records.append(record) }
         }
         for output in outputs {
-            admission.attach(outputID: output, target: Self.target(output, side: side))
+            admission.attach(
+                outputID: output, target: Self.target(output, side: side, scale: scale))
         }
         dropped = admission.adopt(publication.scene)
     }
@@ -95,12 +103,14 @@ import Testing
             anchorPoint: Point2D(x: 0, y: 0), opacity: 1, bounds: Bounds(w: w, h: h))
     }
 
-    nonisolated static func target(_ output: UInt64, side: UInt32 = 64) -> RenderTarget {
+    nonisolated static func target(
+        _ output: UInt64, side: UInt32 = 64, scale: Double = 1
+    ) -> RenderTarget {
         RenderTargetAssembly.make(
             .init(
                 outputId: output,
-                logicalRect: .init(width: Double(side), height: Double(side)),
-                pixelSize: .init(width: side, height: side), fractionalScale: 1))
+                logicalRect: .init(width: Double(side) / scale, height: Double(side) / scale),
+                pixelSize: .init(width: side, height: side), fractionalScale: scale))
     }
 
     // MARK: - The scene
@@ -168,17 +178,18 @@ import Testing
         return try #require(finish(claim, isDirect: isDirect))
     }
 
-    /// Submit what was drawn for `frame` and give it to its display.
+    /// Submit what was drawn for `frame`, as `drawing` if the stores began it,
+    /// and give it to its display.
     @discardableResult func offer(
-        _ frame: PreparedFrame, commits: [UInt64: ContinuousClock.Instant] = [:]
+        _ frame: PreparedFrame, drawing: FrameDrawing<Image>? = nil,
+        commits: [UInt64: ContinuousClock.Instant] = [:]
     ) -> (offer: FrameOffer, dropped: DroppedLayers) {
         let output = frame.outputID
         let serial = submissions.allocate()
         let submission = SubmissionIdentity(context: 1, serial: serial)
         submissions.submitted(serial, at: .now)
-        content.compositions.settle(submitted: true)
-        content.storage.settle(submitted: serial)
-        content.compositions.submitted(frame.plan.drawn, to: output)
+        content.stores.settle(submitted: serial, drawing: drawing)
+        if drawing == nil { content.compositions.submitted(frame.plan.drawn, to: output) }
         admission.noteSubmission(outputID: output, as: submission)
         let offer = FrameOffer(
             outputID: output, serial: serial, revision: frame.generations.scene)
@@ -199,22 +210,20 @@ import Testing
     ) -> FrameAdmission.Settlement? {
         guard let settled = admission.settle(offer, as: ending) else { return nil }
         if settled.isAccepted {
-            content.compositions.accept(offer.outputID)
+            content.stores.accept(offer.outputID)
         } else {
-            content.compositions.refuse(offer.outputID)
+            content.stores.refuse(offer.outputID)
         }
         return settled
     }
 
     /// What was recorded since the last submission is not submitted.
-    func discardRecording() {
-        content.compositions.settle(submitted: false)
-        content.storage.settle(submitted: nil)
-    }
+    func discardRecording() { content.stores.settle(submitted: nil) }
 
-    /// The device finishes everything it was given.
-    func finishWork() {
-        content.storage.finished(through: submissions.finished(through: submissions.lastSubmitted))
+    /// The device finishes what it was given through `serial`, or all of it.
+    func finishWork(through serial: UInt64? = nil) {
+        content.storage.finished(
+            through: submissions.finished(through: serial ?? submissions.lastSubmitted))
     }
 
     /// Prepare a frame, draw it into the composition it asks for and have it

@@ -77,7 +77,7 @@ private let side = 256
 
         /// How many textures the paintings hold.
         var textures: Int {
-            get throws { try #require(core.frameDriver).paintings.count }
+            get throws { try #require(core.frameDriver).stores.paintings.count }
         }
     }
 

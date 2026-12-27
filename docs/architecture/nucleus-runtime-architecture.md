@@ -719,8 +719,11 @@ decides which frame each output takes next, and settles what the frame
 was to show once its display answers. The [composition store](../../frameworks/rendering/Sources/FrameExecution/CompositionStore.swift)
 and the [retained group](../../frameworks/rendering/Sources/FrameExecution/RetainedGroup.swift)
 decide when an image is made, what of it a frame can build on and when it
-goes. A backend only makes and draws those images. The
-[submission ledger](../../frameworks/rendering/Sources/FrameExecution/SubmissionLedger.swift)
+goes. [Frame stores](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift)
+hold them with the painted images and the storage they share, and settle
+them in one order as a frame begins, is drawn, submitted or discarded,
+and as its display answers. A backend makes those images and draws the
+passes it is given. The [submission ledger](../../frameworks/rendering/Sources/FrameExecution/SubmissionLedger.swift)
 numbers work in the order the queue takes it, across every context a
 renderer has. The [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
 drives them with one device for Graphite drawing and image exchange. It

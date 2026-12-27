@@ -98,7 +98,7 @@ import Testing
                         unsafe context.submitAsync(recording, serial)
                     }, "frame \(serial) failed")
                 try requireTrue(result.submitted, "frame \(serial) was not submitted")
-                driver.commitSubmittedSnapshot(output: 1)
+                driver.stores.accept(1)
                 return try unsafe finish(surface)
             }
             /// The painting's own commands, drawn with its origin at `x`, `y`.
@@ -129,13 +129,13 @@ import Testing
 
             // The corner four tiles share.
             let corner = try show { $0.position = Point2D(x: -900, y: -950) }
-            #expect(driver.paintings.count == 4)
-            #expect(driver.paintings.takeWork().paintings == 4)
+            #expect(driver.stores.paintings.count == 4)
+            #expect(driver.stores.paintings.takeWork().paintings == 4)
             #expect(matches(corner, try reference(1, x: -900, y: -950)))
 
             // A move among the same tiles draws none of them again.
             let moved = try show { $0.position = Point2D(x: -930, y: -940) }
-            #expect(driver.paintings.takeWork().paintings == 0)
+            #expect(driver.stores.paintings.takeWork().paintings == 0)
             #expect(matches(moved, try reference(1, x: -930, y: -940)))
 
             // A change draws the tile it is in, and the others pass to the new
@@ -144,13 +144,13 @@ import Testing
                 $0.content = .paint(PaintContentHandle(raw: 2))
                 $0.contentDamage = [RenderRect(x: 1100, y: 1100, w: 20, h: 20)]
             }
-            #expect(driver.paintings.takeWork() == PaintWork(partial: 1))
-            #expect(driver.paintings.count == 4)
+            #expect(driver.stores.paintings.takeWork() == PaintWork(partial: 1))
+            #expect(driver.stores.paintings.count == 4)
             #expect(matches(changed, try reference(2, x: -930, y: -940)))
 
             // Tiles no longer shown are released.
             let away = try show { $0.position = Point2D(x: -2200, y: -100) }
-            #expect(driver.paintings.count == 1)
+            #expect(driver.stores.paintings.count == 1)
             #expect(matches(away, try reference(2, x: -2200, y: -100)))
 
             // An even, faded painting between pixels shows no seam.
@@ -159,7 +159,7 @@ import Testing
                 $0.content = .paint(PaintContentHandle(raw: 3))
                 $0.opacity = 0.5
             }
-            #expect(driver.paintings.count == 4)
+            #expect(driver.stores.paintings.count == 4)
             let first = Array(faded[0..<4])
             #expect(first[1] > 60 && first[1] < 90)
             #expect(

@@ -471,12 +471,12 @@ extension RenderCore {
             shown = .client(
                 PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: id)))
         case .composition:
-            if let kept = driver.compositions.shown(by: outputID) {
+            if let kept = driver.stores.compositions.shown(by: outputID) {
                 unsafe image = kept.image.presentationImage()
                 shown = .composition(
                     RegionRect(x: 0, y: 0, width: kept.format.width, height: kept.format.height),
                     kept.format.range)
-            } else if driver.compositions.drawsDirectly(outputID) {
+            } else if driver.stores.compositions.drawsDirectly(outputID) {
                 // Only the display's images hold what it shows. The next frame
                 // keeps a composition for the copies.
                 return restoreFrameCopies(copies, outputID: outputID)

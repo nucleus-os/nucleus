@@ -1,0 +1,656 @@
+import NucleusGraphics
+import NucleusRendering
+import RenderModel
+import Testing
+
+@testable import FrameExecution
+@testable import FramePlanning
+
+/// A device that draws symbols in place of colors. A pixel's symbol follows
+/// from everything drawn into it that still shows, in order, so two pixels
+/// agree only where the same was drawn. Nothing rounds and nothing is close
+/// enough.
+///
+/// It runs frames through the same stores and graph as a renderer. Like a GPU
+/// it draws a recording only once that is submitted, and a new image holds
+/// noise until then. `redraw` draws a scene with nothing decided about it.
+@MainActor final class SymbolicDevice {
+    typealias Image = FrameBench.Image
+
+    /// What an operation samples.
+    private enum Source {
+        case none
+        case image(Image)
+        /// A painting's commands, drawn where they show.
+        case commands(PaintContentStore.Content)
+    }
+
+    /// What a composition samples, found before any of it is drawn.
+    private struct Sources {
+        var clients: [PlanTextureReference: Image] = [:]
+        var paintings: [PlanTextureReference: Image] = [:]
+        var shadows: [UInt64: Image] = [:]
+        var commands: [PaintContentHandle: PaintContentStore.Content] = [:]
+    }
+
+    private struct Made {
+        weak var image: Image?
+        let bytes: UInt64
+    }
+
+    static let output: UInt64 = 1
+    private static let background: UInt64 = 7
+
+    let bench: FrameBench
+    /// The display's images, one of which each frame is drawn into.
+    private(set) var targets: [Image] = []
+    private var history = FinalPassHistory()
+    /// What each client's surface shows.
+    private(set) var clients: [UInt64: Image] = [:]
+    /// The clients whose content still waits for its producer.
+    var pendingAcquires: Set<UInt64> = []
+    /// Something the stationary stack samples cannot be had at first, though
+    /// the frame finds it when it asks again.
+    var lacksStack = false
+
+    /// What the recording being made draws, in order.
+    private var recording: [() -> Void] = []
+    /// Recordings the device has yet to finish, which keep every image they
+    /// read or draw.
+    private var unfinished: [(serial: UInt64, work: [() -> Void])] = []
+    private var made: [Made] = []
+    private var noise: UInt64 = 0
+
+    init(_ bench: FrameBench) {
+        self.bench = bench
+        renewTargets()
+    }
+
+    var bounds: RegionRect { RegionRect(x: 0, y: 0, width: side, height: side) }
+    private var side: Int32 {
+        Int32(bench.admission.target(outputID: Self.output)!.pixelSize.width)
+    }
+
+    /// The bytes of the images that exist: those the stores hold, and those a
+    /// recording still reads.
+    func existingBytes() -> UInt64 {
+        made.removeAll { $0.image == nil }
+        return made.reduce(0) { $0 + $1.bytes }
+    }
+
+    // MARK: - Clients
+
+    /// `client` commits `symbols`, of `width` a row.
+    func commit(_ client: UInt64, _ symbols: [UInt64], width: Int32) {
+        let image = Image(
+            CompositionFormat(
+                width: width, height: Int32(symbols.count) / width, range: .standard))
+        image.symbols = symbols
+        clients[client] = image
+        bench.content.clients[client, default: 0] += 1
+    }
+
+    // MARK: - Frames
+
+    /// Record `frame` into the display's image `slot`, as `FrameDriver` does.
+    /// Nil when no room is left for it, with nothing recorded.
+    func record(_ frame: PreparedFrame, slot: Int) throws -> FrameDrawing<Image>? {
+        let stores = bench.content.stores
+        let target = targets[slot]
+        guard
+            var drawing = stores.begin(
+                frame, into: history.target(for: target),
+                hasPendingAcquire: { pendingAcquires.contains($0) }, make: { make($0) })
+        else {
+            discard()
+            return nil
+        }
+        var stack = Sources()
+        if let work = drawing.scene.group {
+            if !lacksStack, let found = resolve(work.materialize, of: frame) {
+                stack = found
+            } else {
+                stores.replay(&drawing)
+            }
+        }
+        guard let sources = resolve(drawing.scene.composition, of: frame) else {
+            discard()
+            return nil
+        }
+        let graph = drawing.graph(of: frame, target: bounds)
+        #expect(graph.violation == nil)
+        #expect(drawing.scene.composition.violation(in: frame.plan) == nil)
+        #expect(drawing.scene.group?.materialize.violation(in: frame.plan) == nil)
+        for pass in graph.passes {
+            let region = pass.write.region
+            switch (pass.work, pass.write.version.resource) {
+            case (.scene(let part), .retained):
+                draw(part, of: frame.plan, into: try #require(drawing.retained), from: stack)
+            case (.scene(let part), .composition):
+                draw(
+                    part, of: frame.plan, into: try #require(drawing.composition), from: sources,
+                    over: drawing.retained)
+            case (.scene(let part), .target):
+                draw(part, of: frame.plan, into: target, from: sources)
+            case (.copy, .target), (.convert, .target):
+                let composition = try #require(drawing.composition)
+                let converts = pass.work == .convert
+                recording.append {
+                    for index in Self.indices(of: region, in: target) {
+                        let symbol = composition.symbols[index]
+                        target.symbols[index] = converts ? Self.converted(symbol) : symbol
+                    }
+                }
+            default: Issue.record("no pass does \(pass.work) into \(pass.write.version.resource)")
+            }
+        }
+        stores.drew(drawing)
+        return drawing
+    }
+
+    /// Submit what was recorded for `frame`, which its display then answers.
+    func show(
+        _ frame: PreparedFrame, _ drawing: FrameDrawing<Image>, _ ending: FrameEnding = .accepted
+    ) {
+        for draw in recording { draw() }
+        let offered = bench.offer(frame, drawing: drawing)
+        unfinished.append((offered.offer.serial, recording))
+        recording = []
+        release(offered.dropped)
+        bench.answer(offered.offer, ending)
+    }
+
+    /// What was recorded is never drawn.
+    func discard() {
+        recording = []
+        bench.discardRecording()
+    }
+
+    /// The device finishes what it was given but for the last `count`
+    /// submissions.
+    func finish(allBut count: Int = 0) {
+        unfinished.removeFirst(max(unfinished.count - count, 0))
+        bench.finishWork(through: unfinished.first.map { $0.serial - 1 })
+    }
+
+    /// Let go of what is cached to draw layers the scene dropped.
+    func release(_ dropped: DroppedLayers) {
+        let paintings = bench.content.stores.paintings
+        for id in dropped.layers { paintings.release(layer: id) }
+        for id in dropped.shadows { paintings.releaseShadows(ofLayer: id) }
+    }
+
+    /// The context is lost, with everything drawn in it.
+    func lose() {
+        unfinished = []
+        recording = []
+        bench.content.loseContext()
+        bench.admission.contextChanged()
+        renewTargets()
+    }
+
+    private func renewTargets() {
+        history = FinalPassHistory()
+        let format = CompositionFormat(width: side, height: side, range: .standard)
+        targets = (0..<3).map { _ in filled(Image(format)) }
+    }
+
+    /// An image within the bound on memory.
+    private func make(_ format: CompositionFormat) -> Image {
+        let image = filled(Image(format))
+        made.append(Made(image: image, bytes: format.bytes))
+        return image
+    }
+
+    /// Noise no other image holds, so that nothing drawn matches it.
+    private func filled(_ image: Image) -> Image {
+        noise += 1
+        let count = Int(image.format.width) * Int(image.format.height)
+        image.symbols = (0..<count).map { Self.mix(~noise, UInt64($0)) }
+        return image
+    }
+
+    // MARK: - What a frame samples
+
+    /// Nil when no room is left for something `composition` samples.
+    private func resolve(_ composition: FrameComposition, of frame: PreparedFrame) -> Sources? {
+        var sources = Sources(commands: frame.content.paints)
+        let paintings = bench.content.stores.paintings
+        for case .draw(let pieces) in composition.passes {
+            for piece in pieces where piece.inPlace {
+                guard case .textureQuad(let quad) = frame.plan.ops[piece.operation] else {
+                    continue
+                }
+                paintings.drawsInPlace(layerID: quad.layerId, outputID: frame.outputID)
+            }
+        }
+        for reference in composition.imports {
+            sources.clients[reference] = clients[reference.handle.raw]
+        }
+        for producer in composition.producers {
+            switch producer {
+            case .shadow(let material):
+                let key = ShadowKey(material)
+                let shadow = paintings.shadow(
+                    key, layerID: material.layerId, outputID: frame.outputID
+                ) {
+                    let image = make(
+                        CompositionFormat(width: key.width, height: key.height, range: .standard))
+                    recording.append { Self.cast(key, into: image) }
+                    return image
+                }
+                guard case .drawn(let image) = shadow else { return nil }
+                sources.shadows[material.layerId] = image
+            case .paint(let request):
+                let handle = PaintContentHandle(raw: request.reference.handle.raw)
+                guard let content = frame.content.paints[handle] else { continue }
+                let production = request.production(
+                    content: content, scale: frame.target.fractionalScale)
+                let painted = paintings.paint(
+                    production, range: .standard, shown: request.shown, outputID: frame.outputID
+                ) { drawing in
+                    let image = make(
+                        CompositionFormat(
+                            width: production.width, height: production.height, range: .standard))
+                    recording.append { Self.paint(production, drawing, into: image) }
+                    return image
+                }
+                guard case .drawn(let parts) = painted else { return nil }
+                sources.paintings[request.reference] = parts.first?.image
+            }
+        }
+        return sources
+    }
+
+    private static func source(of op: PlanOp, inPlace: Bool, among sources: Sources) -> Source {
+        switch op {
+        case .textureQuad(let quad):
+            guard let handle = quad.texture else { return .none }
+            let reference = PlanTextureReference(role: quad.role, handle: handle)
+            if inPlace, let content = sources.commands[PaintContentHandle(raw: handle.raw)] {
+                return .commands(content)
+            }
+            let image = sources.clients[reference] ?? sources.paintings[reference]
+            return image.map(Source.image) ?? .none
+        case .shadowQuad(let quad):
+            let image = quad.material.flatMap { sources.shadows[$0.layerId] }
+            return image.map(Source.image) ?? .none
+        case .fillQuad, .visualStyle, .backdrop: return .none
+        }
+    }
+
+    // MARK: - Drawing
+
+    private func draw(
+        _ pass: FrameComposition.Pass, of plan: FramePlan, into image: Image,
+        from sources: Sources, over stack: Image? = nil
+    ) {
+        recording.append {
+            switch pass {
+            case .clear(let region):
+                for index in Self.indices(of: region, in: image) {
+                    image.symbols[index] = Self.background
+                }
+            case .restore(let region):
+                for index in Self.indices(of: region, in: image) {
+                    image.symbols[index] = stack?.symbols[index] ?? 0
+                }
+            case .draw(let pieces):
+                for piece in pieces {
+                    precondition(piece.texel == nil, "no shadow here has a flat middle")
+                    let op = plan.ops[piece.operation]
+                    Self.draw(
+                        op, from: Self.source(of: op, inPlace: piece.inPlace, among: sources),
+                        inside: piece.area, onto: image)
+                }
+            case .backdrop(let filter):
+                guard case .backdrop(let spec) = plan.ops[filter.operation] else { return }
+                Self.blur(spec, reads: filter.reads, writes: filter.writes, in: image)
+            }
+        }
+    }
+
+    private static func indices(of region: Region, in image: Image) -> [Int] {
+        region.rectangles.flatMap { indices(of: $0, in: image) }
+    }
+
+    private static func indices(of area: RegionRect, in image: Image) -> [Int] {
+        (area.y..<(area.y + area.height)).flatMap { y in
+            (area.x..<(area.x + area.width)).map { Int(y * image.format.width + $0) }
+        }
+    }
+
+    private static func draw(
+        _ op: PlanOp, from source: Source, inside area: RegionRect, onto image: Image
+    ) {
+        let look = look(of: op)
+        let samples = samples(of: source, by: op, inside: area)
+        let hidden = hiddenPixels(under: op)
+        var symbols = image.symbols
+        image.symbols = []
+        var next = 0
+        for y in area.y..<(area.y + area.height) {
+            for x in area.x..<(area.x + area.width) {
+                let index = Int(y * image.format.width + x)
+                let mark = mix(mix(look, UInt64(index)), samples?[next] ?? 0)
+                next += 1
+                let isAlone = hidden.columns.contains(x) && hidden.rows.contains(y)
+                symbols[index] = isAlone ? mark : mix(symbols[index], mark)
+            }
+        }
+        image.symbols = symbols
+    }
+
+    /// Everything the filter reads shows in all it writes.
+    private static func blur(
+        _ spec: ExecSpec, reads: RegionRect, writes: RegionRect, in image: Image
+    ) {
+        let look = look(of: .backdrop(spec))
+        let below = indices(of: reads, in: image).reduce(look) { mix($0, image.symbols[$1]) }
+        for index in indices(of: writes, in: image) {
+            image.symbols[index] = mix(image.symbols[index], UInt64(index), below)
+        }
+    }
+
+    private static func converted(_ symbol: UInt64) -> UInt64 { mix(symbol, 0xC0_1035) }
+
+    /// All that decides how the operation looks but for what it samples, whose
+    /// handles say nothing of what they hold.
+    private static func look(of op: PlanOp) -> UInt64 {
+        func symbol(_ rect: PlanRect?) -> UInt64 {
+            rect.map { Self.symbol($0.x, $0.y, $0.w, $0.h) } ?? 0
+        }
+        func symbol(_ values: Float4) -> UInt64 {
+            Self.symbol(values.0, values.1, values.2, values.3)
+        }
+        func symbol(_ mask: RRectMask?) -> UInt64 {
+            mask.map { mix(symbol($0.rect), symbol($0.radii)) } ?? 0
+        }
+        switch op {
+        case .textureQuad(let quad):
+            return mix(
+                1, symbol(quad.dst), symbol(quad.src), symbol(quad.unclippedPaintDestination),
+                Self.symbol(quad.alpha), symbol(quad.maskRRect))
+        case .fillQuad(let quad):
+            return mix(2, symbol(quad.dst), symbol(quad.color), symbol(quad.maskRRect))
+        case .visualStyle(let quad):
+            return mix(
+                3, symbol(quad.dst), symbol(quad.backgroundColor), symbol(quad.borderWidths),
+                symbol(quad.cornerRadii), Self.symbol(quad.alpha))
+        case .shadowQuad(let quad):
+            return mix(4, symbol(quad.dst), symbol(quad.src), Self.symbol(quad.alpha))
+        case .backdrop(let spec):
+            return mix(
+                5, symbol(spec.region), symbol(spec.tintRgba),
+                Self.symbol(spec.clearBlurSigma ?? -1, spec.materialSigma, spec.alpha))
+        }
+    }
+
+    /// The pixels in which nothing under the operation shows: those it covers
+    /// all of with an opaque color.
+    private static func hiddenPixels(
+        under op: PlanOp
+    ) -> (columns: Range<Int32>, rows: Range<Int32>) {
+        let covered: PlanRect?
+        switch op {
+        case .textureQuad(let quad): covered = quad.alpha == 1 ? quad.opaqueRect : nil
+        case .fillQuad(let quad):
+            covered =
+                quad.maskRRect == nil && (quad.color.3 == 1 || quad.blendMode == .src)
+                ? quad.dst : nil
+        case .visualStyle(let quad):
+            covered =
+                quad.alpha == 1 && quad.backgroundColor.3 == 1
+                && quad.cornerRadii == (0, 0, 0, 0) ? quad.dst : nil
+        case .shadowQuad, .backdrop: covered = nil
+        }
+        guard let covered else { return (0..<0, 0..<0) }
+        func inside(_ start: Float, _ length: Float) -> Range<Int32> {
+            let first = Int32(start.rounded(.up))
+            return first..<max(first, Int32((start + length).rounded(.down)))
+        }
+        return (inside(covered.x, covered.w), inside(covered.y, covered.h))
+    }
+
+    /// What each pixel of `area` shows of the operation's source, by rows: one
+    /// texel where the two lie on each other, otherwise every texel that
+    /// filtering can reach. Nil for an operation that samples nothing.
+    private static func samples(
+        of source: Source, by op: PlanOp, inside area: RegionRect
+    ) -> [UInt64]? {
+        let mapping: SourceMapping
+        switch op {
+        case .textureQuad(let quad): mapping = quad.mapping
+        case .shadowQuad(let quad): mapping = quad.mapping
+        case .fillQuad, .visualStyle, .backdrop: return nil
+        }
+        precondition(mapping.transform == .none, "no content here is turned")
+        let shown = mapping.destination
+        /// The part of `whole` under each column and row.
+        func parts(of whole: PlanRect) -> (columns: [Span], rows: [Span]) {
+            let scaleX = whole.w / shown.w
+            let scaleY = whole.h / shown.h
+            return (
+                (area.x..<(area.x + area.width)).map {
+                    Span(start: whole.x + (Float($0) - shown.x) * scaleX, length: scaleX)
+                },
+                (area.y..<(area.y + area.height)).map {
+                    Span(start: whole.y + (Float($0) - shown.y) * scaleY, length: scaleY)
+                }
+            )
+        }
+        switch source {
+        case .none: return nil
+        case .commands(let content):
+            let parts = parts(of: PlanRect(x: 0, y: 0, w: content.width, h: content.height))
+            return strokes(of: content.commands, columns: parts.columns, rows: parts.rows)
+        case .image(let image):
+            let whole =
+                mapping.source
+                ?? PlanRect(x: 0, y: 0, w: Float(image.format.width), h: Float(image.format.height))
+            let parts = parts(of: whole)
+            let columns = parts.columns.map { $0.texels(from: whole.x, whole.w) }
+            let texels = image.symbols
+            var samples: [UInt64] = []
+            samples.reserveCapacity(parts.rows.count * columns.count)
+            for row in parts.rows {
+                let rows = row.texels(from: whole.y, whole.h)
+                for column in columns {
+                    var symbol: UInt64 = 0
+                    for y in rows {
+                        for x in column {
+                            symbol = mix(symbol, texels[y * Int(image.format.width) + x])
+                        }
+                    }
+                    samples.append(symbol)
+                }
+            }
+            return samples
+        }
+    }
+
+    /// What a pixel covers of one side of its source.
+    private struct Span {
+        let start: Float
+        let length: Float
+
+        /// Whether something from `start` on, `length` long, covers any of it.
+        /// What only touches it, but for float error, does not.
+        func meets(_ start: Float, _ length: Float) -> Bool {
+            start + 0.001 < self.start + self.length && start + length > self.start + 0.001
+        }
+
+        /// The texels that can show, inside the `count` from `first` on that
+        /// the source names.
+        func texels(from first: Float, _ count: Float) -> ClosedRange<Int> {
+            let last = Int((first + count).rounded(.up)) - 1
+            let lowest = Int(first.rounded(.down))
+            func inside(_ texel: Float) -> Int { min(max(Int(texel), lowest), last) }
+            let whole = start.rounded()
+            if abs(length - 1) < 1e-4, abs(start - whole) < 1e-3 {
+                return inside(whole)...inside(whole)
+            }
+            let from = inside((start - 0.5).rounded(.down))
+            return from...max(from, inside((start + length + 0.5).rounded(.up) - 1))
+        }
+    }
+
+    // MARK: - Paintings and shadows
+
+    /// What a painting's commands leave in each pixel of a grid, by rows. Its
+    /// columns and rows are in the painting's own units.
+    private static func strokes(
+        of commands: [PaintCommand], columns: [Span], rows: [Span]
+    ) -> [UInt64] {
+        var symbols = [UInt64](repeating: 0, count: columns.count * rows.count)
+        for command in commands {
+            let color = command.color
+            let look = mix(
+                symbol(command.x, command.y, command.w, command.h, command.radius),
+                symbol(color.r, color.g, color.b, color.a))
+            let across = columns.indices.filter { columns[$0].meets(command.x, command.w) }
+            for row in rows.indices where rows[row].meets(command.y, command.h) {
+                for column in across {
+                    let index = row * columns.count + column
+                    symbols[index] = mix(symbols[index], look)
+                }
+            }
+        }
+        return symbols
+    }
+
+    /// Draw a painting's image: all of it, or what changed over the image of
+    /// the painting before.
+    private static func paint(
+        _ production: PaintProduction, _ drawing: PaintedImages<Image>.Drawing, into image: Image
+    ) {
+        let scale = Float(production.scale)
+        func spans(_ count: Int32) -> [Span] {
+            (0..<count).map { Span(start: Float($0) / scale, length: 1 / scale) }
+        }
+        let drawn = strokes(
+            of: production.commands(for: drawing.key, within: drawing.previous?.damage),
+            columns: spans(image.format.width), rows: spans(image.format.height))
+        guard let previous = drawing.previous else {
+            image.symbols = drawn
+            return
+        }
+        var symbols = previous.image.symbols
+        for y in 0..<image.format.height {
+            for x in 0..<image.format.width where holds(previous.damage, x, y) {
+                let index = Int(y * image.format.width + x)
+                symbols[index] = drawn[index]
+            }
+        }
+        image.symbols = symbols
+    }
+
+    private static func holds(_ rect: PlanRect, _ x: Int32, _ y: Int32) -> Bool {
+        Float(x) + 1 > rect.x && Float(y) + 1 > rect.y && Float(x) < rect.x + rect.w
+            && Float(y) < rect.y + rect.h
+    }
+
+    private static func cast(_ key: ShadowKey, into image: Image) {
+        let look = mix(
+            symbol(key.shape.x, key.shape.y, key.shape.z, key.shape.w),
+            symbol(key.cornerRadii.x, key.cornerRadii.y, key.cornerRadii.z, key.cornerRadii.w),
+            symbol(key.color.x, key.color.y, key.color.z, key.color.w), symbol(key.blurSigma))
+        for index in image.symbols.indices { image.symbols[index] = mix(look, UInt64(index)) }
+    }
+
+    // MARK: - The whole scene
+
+    /// What `scene` looks like on the output: every operation its layers lower
+    /// to, whole and in order. No culling, damage, pieces, retained stack,
+    /// graph or image kept from an earlier frame takes part.
+    func redraw(_ scene: RenderSnapshot, converts: Bool) throws -> [UInt64] {
+        let target = try #require(bench.admission.target(outputID: Self.output))
+        let plan = PresentationWalk.lower(
+            tree: scene.tree, target: target, frame: FrameInfo(outputId: Self.output),
+            lockContexts: scene.allowedContexts(on: Self.output))
+        let image = Image(CompositionFormat(width: side, height: side, range: .standard))
+        image.symbols = [UInt64](repeating: Self.background, count: Int(side) * Int(side))
+        for op in plan.ops {
+            if case .backdrop(let spec) = op {
+                guard let reads = spec.reads?.intersection(bounds),
+                    let writes = Self.area(spec.region)?.intersection(bounds)
+                else { continue }
+                Self.blur(spec, reads: reads, writes: writes, in: image)
+                continue
+            }
+            let (shown, source) = try self.source(of: op, on: target)
+            guard let area = Self.area(shown)?.intersection(bounds) else { continue }
+            Self.draw(op, from: source, inside: area, onto: image)
+        }
+        return converts ? image.symbols.map(Self.converted) : image.symbols
+    }
+
+    /// Where `op` lies, and what it samples, made for it alone.
+    private func source(of op: PlanOp, on target: RenderTarget) throws -> (PlanRect, Source) {
+        switch op {
+        case .fillQuad(let quad): return (quad.dst, .none)
+        case .visualStyle(let quad): return (quad.dst, .none)
+        case .backdrop(let spec): return (spec.region, .none)
+        case .shadowQuad(let quad):
+            let key = ShadowKey(try #require(quad.material))
+            let image = filled(
+                Image(CompositionFormat(width: key.width, height: key.height, range: .standard)))
+            Self.cast(key, into: image)
+            return (quad.dst, .image(image))
+        case .textureQuad(let quad):
+            let handle = try #require(quad.texture)
+            guard quad.role == .paint else {
+                return (quad.dst, clients[handle.raw].map(Source.image) ?? .none)
+            }
+            let content = try #require(
+                bench.store.resourceHost.paintContents.content(PaintContentHandle(raw: handle.raw)))
+            // Commands drawn in place and a texture stretched over the same
+            // pixels sample differently, so this takes the way a frame does.
+            if let direct = content.direct, quad.draws(direct) {
+                return (quad.dst, .commands(content))
+            }
+            let production = PaintProduction(
+                layerID: quad.layerId, revision: handle.raw, content: content,
+                scale: target.fractionalScale, extent: quad.paintExtent, localDamage: nil)
+            let image = filled(
+                Image(
+                    CompositionFormat(
+                        width: production.width, height: production.height, range: .standard)))
+            let key = PaintKey(
+                layerID: production.layerID, revision: production.revision,
+                width: production.width, height: production.height, scale: production.scale)
+            Self.paint(production, .init(key: key, previous: nil), into: image)
+            return (quad.dst, .image(image))
+        }
+    }
+
+    /// The pixels `rect` touches.
+    private static func area(_ rect: PlanRect) -> RegionRect? {
+        guard rect.w > 0, rect.h > 0 else { return nil }
+        let x = Int32(rect.x.rounded(.down))
+        let y = Int32(rect.y.rounded(.down))
+        return RegionRect(
+            x: x, y: y, width: Int32((rect.x + rect.w).rounded(.up)) - x,
+            height: Int32((rect.y + rect.h).rounded(.up)) - y)
+    }
+
+    // MARK: - Symbols
+
+    /// Negative zero is zero.
+    private nonisolated static func symbol(_ values: Float...) -> UInt64 {
+        values.reduce(11) { mix($0, UInt64(($1 + 0).bitPattern)) }
+    }
+
+    private nonisolated static func mix(
+        _ first: UInt64, _ second: UInt64, _ rest: UInt64...
+    ) -> UInt64 {
+        rest.reduce(mix(first, second)) { mix($0, $1) }
+    }
+
+    private nonisolated static func mix(_ a: UInt64, _ b: UInt64) -> UInt64 {
+        var hash = a &* 0x9E37_79B9_7F4A_7C15 &+ b
+        hash = (hash ^ (hash >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        hash = (hash ^ (hash >> 27)) &* 0x94D0_49BB_1331_11EB
+        return hash ^ (hash >> 31)
+    }
+}

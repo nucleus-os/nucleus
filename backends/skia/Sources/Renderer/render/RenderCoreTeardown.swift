@@ -79,7 +79,7 @@ extension RenderCore {
     package func pollCompletedSubmissionSerial() -> UInt64 {
         let completed = submissions.finished(
             through: frameDriver?.pollCompletedSubmissionSerial())
-        frameDriver?.storage.finished(through: completed)
+        frameDriver?.stores.storage.finished(through: completed)
         recordFinished(through: completed)
         return completed
     }
@@ -109,7 +109,7 @@ extension RenderCore {
     package func waitForGpuIdle() {
         gpu.waitForIdle()
         submissions.drained()
-        frameDriver?.storage.finished(through: lastSubmittedSerial)
+        frameDriver?.stores.storage.finished(through: lastSubmittedSerial)
         // A lost device stops waiting for work it never finished.
         if gpu.isDeviceLost {
             admission.frames.abandon()

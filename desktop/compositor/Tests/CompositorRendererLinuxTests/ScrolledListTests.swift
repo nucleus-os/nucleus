@@ -112,14 +112,14 @@ import Testing
                         unsafe context.submitAsync(recording, serial)
                     }, "frame \(serial) failed")
                 try requireTrue(result.submitted, "frame \(serial) was not submitted")
-                driver.commitSubmittedSnapshot(output: 1)
+                driver.stores.accept(1)
                 try requireTrue(
                     unsafe waitForGraphiteSerial(context: context, serial: serial),
                     "frame \(serial) did not complete")
                 let pixels = try requireValue(
                     unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
                     "no readback")
-                return (pixels, frame.damage, driver.paintings.takeWork().paintings)
+                return (pixels, frame.damage, driver.stores.paintings.takeWork().paintings)
             }
 
             // A slow drag, a fling, a reversal and a jump to rows never shown.
@@ -142,7 +142,7 @@ import Testing
                 #expect(
                     frame.painted == UInt64(dense ? exposed.count : 0), "scrolled to \(offset)")
                 #expect(
-                    scrolling.paintings.count
+                    scrolling.stores.paintings.count
                         == (dense ? shown.union(visible).count : 0))
                 if step > 0 {
                     #expect(!frame.damage.full)

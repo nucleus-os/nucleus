@@ -118,9 +118,19 @@ needs, and refuses a frame whose storage cannot be secured. Every host
 relieves its renderer under memory pressure. Randomized repairs on the GPU
 match whole redraws while images give way between frames.
 
-The rebuild costs and the budget are assumptions until the display
-comparison below settles them. Close the [retained group checks](native-render-qualification.md#renderdoc-captures)
-for cold construction, steady reuse, a second target and forced eviction.
+[Frame stores](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift)
+settle all of these in one order, which any backend follows. A
+[symbolic device](../../frameworks/rendering/Tests/FrameExecutionTests/SymbolicDevice.swift)
+runs the same stores, planner and graph without a GPU, and
+[every frame](../../frameworks/rendering/Tests/FrameExecutionTests/FrameStoresTests.swift)
+has to match a redraw that keeps nothing. Scenes change at random while
+images give way, find no room and go out of date, recordings are lost,
+displays refuse frames, clients hold their content back and the output
+locks. The [retained group captures](native-render-qualification.md#renderdoc-captures)
+confirm first use, reuse, a second output and eviction on Vulkan.
+
+The rebuild costs, the budget and how long an unused image stays are
+assumptions until the display comparison below settles them.
 
 **Exit.** A device-free test realizes the same plan with admitted,
 evicted, rejected and stale resources. Replay, reuse and reconstruction
