@@ -11,45 +11,14 @@ extension RenderCore {
     /// The scene had no room for a publication and no release is on its way.
     /// A disposable baseline must never hold the credit needed for its own
     /// replacement.
-    package func releaseSceneBaseline() { frameDriver?.scene = CompiledScene() }
+    package func releaseSceneBaseline() { scene = CompiledScene() }
 
-    /// Take `publication` as what frames show from now on: the roots each
-    /// output enters it by, its lock composition, its damage for every
-    /// output, and the layers it dropped. Every publication reaches the
-    /// renderer, also one for an output that cannot draw it, so no output
-    /// misses a revision's damage.
+    /// Take `publication` as what frames show from now on; see
+    /// `FrameAdmission.adopt`. Every publication reaches the renderer.
     package func adopt(_ publication: ScenePublication) {
-        let scene = publication.scene
-        for id in outputTargets.keys
-        where scene.rootContexts[id] != adoptedRootContexts[id]
-            || scene.rootLayers[id] != adoptedRootLayers[id]
-        {
-            outputsNeedingInitialFrame.insert(id)
-        }
-        adoptedRootContexts = scene.rootContexts
-        adoptedRootLayers = scene.rootLayers
-        adoptedRevision = scene.revision
-        if scene.lockGeneration != lockCompositionGeneration {
-            frameDriver?.retainedGroup.discard()
-        }
-        lockComposition = scene.lockComposition
-        lockCompositionGeneration = scene.lockGeneration
-        outputPresentationLedger.publish(scene)
-        for id in scene.changed {
-            guard let layer = scene.tree.get(id) else {
-                frameDriver?.producer.evict(layerId: id)
-                for output in frameClaims.keys {
-                    frameClaims[output]?.droppedLayers.insert(id)
-                }
-                continue
-            }
-            if layer.model.visualStyle?.shadow == nil {
-                frameDriver?.producer.evictShadows(layerId: id)
-                for output in frameClaims.keys {
-                    frameClaims[output]?.droppedShadows.insert(id)
-                }
-            }
-        }
+        let lock = admission.lockGeneration
+        evict(admission.adopt(publication.scene))
+        if admission.lockGeneration != lock { frameDriver?.retainedGroup.discard() }
     }
 
     /// Record `prepared` into `target`, which holds the frame's content range,
@@ -71,16 +40,14 @@ extension RenderCore {
     ) -> (composed: ComposedFrame, telemetry: RenderFrameTelemetry)? {
         let renderStarted = telemetryClock.now
         let outputID = prepared.outputID
-        if let staleness = staleness(of: prepared) {
+        if let staleness = admission.staleness(of: prepared, holding: frameDriver) {
             Trace.plot("swift.renderer.record.stale.\(staleness)", UInt64(1))
             return nil
         }
         guard let driver = frameDriver else { return nil }
-        let serial = allocateSubmissionSerial()
         let copies = takeFrameCopies(outputID, prepared.copies)
         if Trace.enabled {
             Trace.plot("swift.renderer.record.context", unsafe context.contextID())
-            Trace.plot("swift.renderer.record.serial", serial)
             Trace.plot("swift.renderer.record.output_id", outputID)
             Trace.plot(
                 "swift.renderer.record.prepared_age_ns",
@@ -130,11 +97,9 @@ extension RenderCore {
                 FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
             }
         }
-        // After a scanned-out frame, the composition's damage does not say
-        // what changed.
         let shown = FrameCopySource(
-            frame: shownFrame(outputID: outputID) &+ 1,
-            changed: directFrames[outputID] == nil ? damage : nil)
+            frame: admission.shownFrame(outputID: outputID) &+ 1,
+            changed: admission.changesOfNextFrame(outputID: outputID, damage))
         let ready = readyFrameCopies(
             copies, from: prepared.composition.output, showing: shown, driver: driver)
         guard
@@ -146,18 +111,19 @@ extension RenderCore {
             failCopies()
             return nil
         }
+        // Whoever asked for a copy that failed above can have submitted work
+        // of its own. Serials follow the order the queue takes them in.
+        let serial = submissions.allocate()
+        Trace.plot("swift.renderer.record.serial", serial)
         let submission = unsafe driver.submit(&encoded) { recording, acquiredSurfaceIDs in
             unsafe gpu.submit(
                 recording, into: target, surface: surface,
                 waitingOnClientSurfaces: acquiredSurfaceIDs, submissionSerial: serial)
         }
-        let referenced: [UInt64: ContinuousClock.Instant] =
-            encoded.referencedSurfaceIDs.reduce(into: [:]) {
-                if let instant = clientCommitInstants[$1] { $0[$1] = instant }
-            }
+        let commits = admission.commits(of: encoded.referencedSurfaceIDs)
         var telemetry = telemetry(
             of: prepared, encoded: encoded, serial: serial,
-            commitAges: encoded.referencedSurfaceIDs.compactMap { referenced[$0] }.map {
+            commitAges: encoded.referencedSurfaceIDs.compactMap { commits[$0] }.map {
                 elapsedNanoseconds($0, renderStarted)
             })
         telemetry.targetWrapNs = targetWrapNs
@@ -173,14 +139,16 @@ extension RenderCore {
         }
         // A refused submission can replace the renderer, which withdraws every
         // frame. This one failed before that.
-        if !submission.isOk() { endAttempt(outputID: outputID, .failed(.recording)) }
+        if !submission.isOk() {
+            admission.endAttempt(outputID: outputID, .failed(.recording))
+        }
         guard acceptGraphiteSubmission(submission) else {
             failCopies()
             return nil
         }
-        lastSubmittedSerial = serial
+        submissions.submitted(serial, at: telemetryClock.now)
         let identity = SubmissionIdentity(context: unsafe context.contextID(), serial: serial)
-        frames.submit(frameClaims[outputID]?.attempt, as: identity)
+        admission.noteSubmission(outputID: outputID, as: identity)
         // What each texture held when the recording read it. An upload still
         // waiting, or refused, leaves a surface's earlier content there.
         let contributions = encoded.contributions.map { contribution in
@@ -196,7 +164,7 @@ extension RenderCore {
                 acquiredClientSurfaceIDs: encoded.acquiredSurfaceIDs,
                 changed: encoded.changed, written: encoded.written, cover: prepared.cover),
             copies: trackFrameCopies(ready, failed: encoded.failedCopies, serial: serial),
-            damage: damage, referencedCommitInstants: referenced)
+            damage: damage, commits: commits)
         return (composed, telemetry)
     }
 
@@ -287,14 +255,24 @@ extension RenderCore {
         var black = nucleus.skia.Color()
         black.a = 1
         unsafe surface.getCanvas().clear(black)
-        let serial = allocateSubmissionSerial()
-        let result = unsafe driver.submitRecording { recording in
+        return unsafe submitRecording(of: driver) { recording, serial in
             unsafe gpu.submit(
                 recording, into: target, surface: surface,
                 waitingOnClientSurfaces: [], submissionSerial: serial)
         }
+    }
+
+    /// Submit what `driver` has recorded since its last recording, which is no
+    /// output's frame, under a serial of its own. Returns the serial, or nil
+    /// when nothing was submitted.
+    func submitRecording(
+        of driver: FrameDriver,
+        _ submit: (nucleus.skia.Recording, _ serial: UInt64) -> nucleus.skia.SubmissionResult
+    ) -> UInt64? {
+        let serial = submissions.allocate()
+        let result = unsafe driver.submitRecording { unsafe submit($0, serial) }
         guard let result, acceptGraphiteSubmission(result) else { return nil }
-        lastSubmittedSerial = serial
+        submissions.submitted(serial, at: telemetryClock.now)
         return serial
     }
 
@@ -376,9 +354,7 @@ extension RenderCore {
     private func unavailable(
         _ outputID: UInt64, adopted publication: ScenePublication
     ) -> OutputFrameReport {
-        frames.end(
-            frames.start(output: outputID, revision: publication.scene.revision),
-            .failed(.unavailable))
+        admission.noteUnavailable(outputID: outputID, revision: publication.scene.revision)
         return OutputFrameReport(outputID: outputID, outcome: .failed(.unavailable))
     }
 
@@ -438,67 +414,40 @@ extension RenderCore {
         _ outputID: UInt64, backend: Backend, adopted publication: ScenePublication,
         scanout: ((FrameOffer) -> DirectScanout?)?, isWhole: Bool = false
     ) -> FrameStart where Backend.DrawingTarget == GPU.FrameTarget {
-        let attempt = frames.start(output: outputID, revision: publication.scene.revision)
-        func report(_ outcome: OutputRenderOutcome, _ ending: FrameEnding) -> FrameStart {
-            frames.end(attempt, ending)
+        let scene = publication.scene
+        let due: FrameAdmission.DueFrame
+        switch admission.start(
+            outputID: outputID, scene: scene,
+            imageRevision: frameDriver?.imageRevision(outputID: outputID) ?? 0,
+            isReady: { backend.isReadyToPresent(outputID) },
+            wantsFrame: {
+                backend.wantsPresent(outputID) || backend.samplesAnimation(outputID)
+                    || hasPendingFrameCopies(outputID)
+            })
+        {
+        case .none(let outcome):
             return .reported(OutputFrameReport(outputID: outputID, outcome: outcome))
+        case .due(let frame): due = frame
         }
-        guard let binding = outputPresentationLedger.entries[outputID]?.binding,
-            !hasOfferedFrame(outputID: outputID), frameClaims[outputID] == nil,
-            backend.isReadyToPresent(outputID)
-        else { return report(.blocked, .blocked) }
-        // What changed since, and who may be seen, is known for the scene
-        // adopted last alone.
-        guard publication.scene.revision == adoptedRevision,
-            publication.scene.lockGeneration == lockCompositionGeneration
-        else { return report(.failed(.planning), .failed(.planning)) }
-        let resourceGeneration = frameDriver?.imageResourceRevision(outputID: outputID) ?? 0
-        let invalidation = outputPresentationLedger.invalidation(
-            outputID: outputID,
-            treeRevision: publication.scene.revision,
-            lockGeneration: publication.scene.lockGeneration,
-            resourceGeneration: resourceGeneration)
-        // Force a redraw across outputs while locked (keep the blank present) and on
-        // the frame a lock begins/ends (the composition-time filter is not tree
-        // damage). Otherwise the damage gate decides per output as normal.
-        // Locked outputs redraw continuously. The transition into or out of lock is
-        // acknowledged independently by every output, so a flip-pending output can
-        // never miss the one-shot composition filter change.
-        let forced = publication.scene.lockComposition != nil || invalidation.forceFullDamage
-        guard
-            OutputPresentationLedger.shouldRenderOutput(
-                hasPendingDamage: invalidation.treeRevisionChanged,
-                forced: forced,
-                wantsPresent: backend.wantsPresent(outputID) || backend.samplesAnimation(outputID)
-                    || hasPendingFrameCopies(outputID),
-                needsInitialFrame: outputsNeedingInitialFrame.contains(outputID))
-        else { return report(.unchanged, .unchanged) }
         // Direct scanout: if a fullscreen client buffer can go straight onto the
         // primary plane, present it with no composition and skip the record pass.
         // Any miss falls through to compositing this output normally.
-        if publication.scene.lockComposition == nil, let scanout {
+        if scene.lockComposition == nil, let scanout {
             let offer = FrameOffer(
-                outputID: outputID, serial: allocateSubmissionSerial(),
-                revision: publication.scene.revision)
+                outputID: outputID, serial: submissions.allocate(), revision: scene.revision)
             if let taken = scanout(offer) {
-                let image = unsafe frameDriver?.registry.resolve(
-                    .clientSurface(taken.clientSurfaceID))
                 beginOffer(
-                    offer, binding: binding, attempt: attempt,
-                    direct: unsafe DirectFrame(
-                        clientSurfaceID: taken.clientSurfaceID, image: image,
-                        source: taken.source),
-                    publication: publication, resourceGeneration: resourceGeneration)
+                    offer, client: taken.clientSurfaceID, source: taken.source, for: due, of: scene)
                 return .reported(answered(offer, taken.answer, telemetry: nil))
             }
         }
         guard
             let claim = claimFrame(
-                outputID: outputID, adopted: publication,
-                forceFullDamage: invalidation.forceFullDamage || isWhole, isForced: forced,
-                scansOut: scanout != nil, cursor: backend.cursorComposition(outputID),
-                attempt: attempt)
-        else { return report(.failed(.planning), .failed(.planning)) }
+                outputID: outputID, for: due, adopted: publication, isWhole: isWhole,
+                scansOut: scanout != nil, cursor: backend.cursorComposition(outputID))
+        else {
+            return .reported(OutputFrameReport(outputID: outputID, outcome: .failed(.planning)))
+        }
         return .claimed(claim)
     }
 
@@ -508,19 +457,12 @@ extension RenderCore {
     ) -> OutputFrameReport? where Backend.DrawingTarget == GPU.FrameTarget {
         let outputID = claim.outputID
         func failed(_ failure: OutputRenderOutcome.Failure) -> OutputFrameReport {
-            endAttempt(outputID: outputID, .failed(failure))
+            admission.endAttempt(outputID: outputID, .failed(failure))
             return OutputFrameReport(outputID: outputID, outcome: .failed(failure))
         }
-        /// The output already shows what the claim was for.
-        func settleUnchanged() {
-            endAttempt(outputID: outputID, .unchanged)
-            outputPresentationLedger.settle(
-                endClaim(outputID: outputID)?.binding, accepted: true)
-            finishPresentedRevision()
-        }
-        guard frameClaims[outputID]?.id == claim.id else { return nil }
+        guard admission.holds(claim) else { return nil }
         // Whatever ends the frame before it is offered leaves its damage.
-        defer { if frameClaims[outputID]?.id == claim.id { releaseClaim(outputID: outputID) } }
+        defer { if admission.holds(claim) { releaseClaim(outputID: outputID) } }
         guard
             var prepared = finishFrame(
                 draft, of: claim,
@@ -531,31 +473,34 @@ extension RenderCore {
         // output's window drew) presents nothing here: the output keeps
         // its own pace. A present the backend asked for still happens.
         if !claim.isForced, !backend.wantsPresent(outputID), prepared.drawsNothingNew {
-            frameDriver?.adoptUnchangedFrame(prepared)
+            frameDriver?.compositions.adoptUnchanged(prepared)
             // The copies that asked for a frame show what the output
             // already shows; those waiting for a change keep waiting.
             let taken = takeFrameCopies(outputID, prepared.copies) { !$0.waitsForChange }
             copyShownFrame(taken, outputID: outputID)
-            settleUnchanged()
+            evict(admission.settleUnchanged(outputID: outputID))
             return OutputFrameReport(
                 outputID: outputID, outcome: .unchanged,
                 copies: TakenFrameCopies(
-                    ids: taken.map(\.id), frame: shownFrame(outputID: outputID), damage: nil))
+                    ids: taken.map(\.id), frame: admission.shownFrame(outputID: outputID),
+                    damage: nil))
         }
         if claim.scansOut, prepared.copies.isEmpty, prepared.cursor.image == nil,
             let cover = prepared.plan.clientCover, backend.showsCovered(cover, outputID: outputID)
         {
             // Nothing drawn before counts for a frame that must be whole.
             let mustDraw = claim.isForced || claim.request.frame.fullDamage
-            let kept =
-                mustDraw ? nil : directFrames[outputID]?.cover?.damage(to: prepared, under: cover)
+            var kept: FrameDamage?
+            if !mustDraw, case .covered(let shown) = admission.shown(outputID: outputID) {
+                kept = shown.damage(to: prepared, under: cover)
+            }
             if let kept, !backend.wantsPresent(outputID), kept.presented.isEmpty {
-                settleUnchanged()
+                evict(admission.settleUnchanged(outputID: outputID))
                 return OutputFrameReport(outputID: outputID, outcome: .unchanged)
             }
             if kept != nil || cover.area == nil {
                 let offer = FrameOffer(
-                    outputID: outputID, serial: allocateSubmissionSerial(),
+                    outputID: outputID, serial: submissions.allocate(),
                     revision: prepared.generations.scene)
                 beginOffer(offer, composed: nil, cover: ShownCover(cover, of: prepared))
                 let contributions = prepared.plan.clientDraws.map {
@@ -639,18 +584,6 @@ extension RenderCore {
     /// Whether every output shows `revision`, the latest one adopted. No
     /// output at all shows nothing.
     package func everyOutputShows(_ revision: UInt64) -> Bool {
-        revision == adoptedRevision && outputPresentationLedger.everyOutputShows(revision)
+        admission.everyOutputShows(revision)
     }
-
-    /// Removing the last lagging binding can also finish the revision.
-    /// Removing every output cannot prove any frame was accepted.
-    func finishPresentedRevision() {
-        guard everyOutputShows(adoptedRevision) else { return }
-        for (id, instant) in presentedCommitsAwaitingRevisionAck
-        where clientCommitInstants[id] == instant {
-            clientCommitInstants[id] = nil
-        }
-        presentedCommitsAwaitingRevisionAck.removeAll(keepingCapacity: true)
-    }
-
 }

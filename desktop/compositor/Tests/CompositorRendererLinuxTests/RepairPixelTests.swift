@@ -308,10 +308,12 @@ import Testing
                 replay.shutdown()
                 reference.shutdown()
             }
+            // No renderer owns the compiled scene, so both draw from one.
+            let scene = CompiledScene()
             var serial: UInt64 = 0
             // Repeat the reversal while the client has pending acquires.
             // The group must age out even if the frame geometry still fits.
-            let acquiring = 11..<(11 + OutputAccumulator.heldFrames)
+            let acquiring = 11..<(11 + CompositionRetention.heldFrames)
             let recovered = acquiring.upperBound + 1
             for step in 0...recovered {
                 if step > 0 {
@@ -347,7 +349,8 @@ import Testing
                             frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: whole)),
                         content: resolver, colorPipeline: convert ? FinalPassTests.sRGB8 : nil,
                         generations: FrameGenerations(
-                            lock: step >= 5 ? 1 : 0, clients: [UInt64(Self.client): revision]))
+                            lock: step >= 5 ? 1 : 0, clients: [UInt64(Self.client): revision]),
+                        scene: scene)
                     let surface = unsafe driver.recorder.makeOffscreenSurface(64, 64, .standard)
                     let variant = whole ? "whole" : "partial"
                     let name =
@@ -492,6 +495,8 @@ import Testing
                     in: PreparedFrame.compositionRange(of: .standard, through: pipeline),
                     paintings: Self.paintings, clients: [Self.client: decoded], serial: serial)
             }
+            // No renderer owns the compiled scene, so both draw from one.
+            let scene = CompiledScene()
             /// Draw a frame whole, or repair the display's image `slot`.
             func pixels(
                 _ driver: FrameDriver, _ snapshot: RenderSnapshot, image: ClientImage,
@@ -516,7 +521,8 @@ import Testing
                     content: resolver, colorPipeline: pipeline, cursor: cursor,
                     copies: isCopied ? [1] : [],
                     targetHoldsComposition: isDirect && slot != nil,
-                    generations: FrameGenerations(clients: [UInt64(Self.client): image.revision]))
+                    generations: FrameGenerations(clients: [UInt64(Self.client): image.revision]),
+                    scene: scene)
                 if VulkanFrameCapture.enabled, seed == 1, !capturedReuse, slot != nil,
                     step > 0, step % 3 == 0, !frame.damage.full,
                     frame.damage.repair.rectangleCount > 1, frame.isDirect == isDirect
@@ -695,7 +701,7 @@ import Testing
                 return
             }
             // Each need keeps the composition for the frames after it.
-            let held = OutputAccumulator.heldFrames
+            let held = CompositionRetention.heldFrames
             let kept = [
                 copied..<(copied + 1 + held),
                 blurred.lowerBound..<(converted.upperBound + held),

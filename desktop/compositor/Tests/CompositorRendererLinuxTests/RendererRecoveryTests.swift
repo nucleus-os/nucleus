@@ -459,7 +459,7 @@ import Testing
         try copy(2, in: lane, into: copies, buffer: captured[0])
         try copy(3, in: lane, into: copies, buffer: captured[1])
         try copy(4, in: lane, into: copies)
-        let shown = lane.core.shownFrame(outputID: Self.outputID)
+        let shown = lane.core.admission.shownFrame(outputID: Self.outputID)
         let drawn = try frame(in: lane) {
             let context = unsafe lane.core.gpu.graphiteContext
             switch failure {
@@ -469,7 +469,7 @@ import Testing
             }
         }
         #expect(drawn.offer != nil)
-        #expect(lane.core.shownFrame(outputID: Self.outputID) == shown + 1)
+        #expect(lane.core.admission.shownFrame(outputID: Self.outputID) == shown + 1)
         let ends = try (UInt64(1)...4).map { id in
             guard case .copied = try outcome(of: id, in: copies, lane: lane) else { return false }
             return true

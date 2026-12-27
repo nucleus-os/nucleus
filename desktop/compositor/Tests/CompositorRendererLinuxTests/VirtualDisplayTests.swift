@@ -335,7 +335,7 @@ import Testing
                 let core = frames.renderer.core
                 core.adopt(published)
                 let plan = try requireValue(
-                    core.prepareFrame(outputID: id, adopted: published, forceFullDamage: true),
+                    core.prepareFrame(outputID: id, adopted: published, isWhole: true),
                     "no initial plan")
                 core.adopt(locked)
                 core.adopt(reopened)

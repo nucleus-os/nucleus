@@ -1,96 +1,26 @@
 package import FrameExecution
 internal import FramePlanning
-internal import NucleusGraphics
 internal import NucleusRendering
 internal import RenderModel
 import SkiaGraphiteBridge
 
-/// The composed frame an output's display decides on.
-struct ComposedFrame {
-    let frame: RecordedFrame
-    /// The copies drawn with the frame, by id.
-    let copies: [UInt64]
-    /// The frame's damage in output pixels; nil for all of it.
-    let damage: [FrameCopyRegion]?
-    let referencedCommitInstants: [UInt64: ContinuousClock.Instant]
-}
-
-/// A client buffer scanned out in place of a composed frame.
-@safe struct DirectFrame {
-    /// Whose buffer it is; nil where something lies over it.
-    let clientSurfaceID: UInt64?
+/// A client's buffer scanned out in place of a composed frame.
+@safe struct ScannedOutBuffer {
     // A later commit may retag the same allocation with another
     // color space. Preserve this output's accepted view.
     let image: nucleus.skia.Image?
     let source: ScanoutSource?
-    /// What lies over the buffer, which no one image shows; nil where the
-    /// buffer is all the output shows.
-    let cover: ShownCover?
 
-    init(clientSurfaceID: UInt64, image: nucleus.skia.Image?, source: ScanoutSource?) {
-        self.clientSurfaceID = clientSurfaceID
+    init(image: nucleus.skia.Image?, source: ScanoutSource?) {
         unsafe self.image = image
         self.source = source
-        cover = nil
-    }
-
-    init(_ cover: ShownCover) {
-        clientSurfaceID = nil
-        unsafe image = nil
-        source = nil
-        self.cover = cover
     }
 }
 
-/// What a display shows over a client's buffer, and the frame it was part of.
-struct ShownCover {
-    let cover: ClientCover
-    let layers: [LayerAppearance: DrawnAppearance]
-    let contentRange: ContentRange
-    let colorPipeline: OutputColorPipeline?
-
-    init(_ cover: ClientCover, of frame: PreparedFrame) {
-        self.cover = cover
-        layers = frame.plan.drawn
-        contentRange = frame.contentRange
-        colorPipeline = frame.generations.output?.colorPipeline
-    }
-
-    /// What `frame` changes of the output; nil where its cover must be drawn
-    /// again. A client that changes only where its cover hides it leaves the
-    /// cover as it is.
-    func damage(to frame: PreparedFrame, under cover: ClientCover) -> FrameDamage? {
-        guard cover == self.cover, frame.contentRange == contentRange,
-            frame.generations.output?.colorPipeline == colorPipeline
-        else { return nil }
-        let damage = frame.plan.damage(since: layers, preservesContents: true)
-        guard !damage.full else { return nil }
-        if damage.repair.intersection(cover.composed).isEmpty { return damage }
-        guard let client = frame.plan.clientDraws.first?.view, let layer = client.layerID,
-            !client.backdropInput, client.visible.intersection(cover.composed).isEmpty
-        else { return nil }
-        let hidden = LayerAppearance(layer: layer)
-        let above = FrameDamage.plan(
-            drawn: frame.plan.drawn.filter { $0.key != hidden },
-            previous: layers.filter { $0.key != hidden },
-            backdrops: frame.plan.resourceSummary.backdrops, forceFull: false,
-            width: frame.plan.frame.width, height: frame.plan.frame.height)
-        return above.repair.intersection(cover.composed).isEmpty ? damage : nil
-    }
-}
-
-/// A frame whose display has not answered, with what its answer settles.
-struct OfferedFrame<Target> {
-    let offer: FrameOffer
-    let binding: OutputPresentationLedger.Binding
-    /// The attempt the answer ends; nil while nothing records.
-    let attempt: FrameAttempt?
-    /// Nil where nothing was drawn for the frame. One with `direct` as well
-    /// drew what covers the client.
-    let composed: ComposedFrame?
-    let direct: DirectFrame?
-    /// Whether the output had to show a frame, which a refusal leaves owed.
-    let neededInitialFrame: Bool
+/// What waits for a display to answer the frame it was offered.
+struct AwaitingAnswer<Target> {
+    /// The client's buffer, where the frame is one.
+    var buffer: ScannedOutBuffer?
     /// The copies a client buffer's frame took, drawn once it shows. A
     /// composed frame already drew its own.
     var directCopies: [PendingFrameCopy<Target>] = []
@@ -100,55 +30,35 @@ struct OfferedFrame<Target> {
 }
 
 extension RenderCore {
-    /// Whether `outputID`'s display still decides on a frame.
-    package func hasOfferedFrame(outputID: UInt64) -> Bool { offeredFrames[outputID] != nil }
-
     /// The claimed frame `offer` goes to its output's display. Until
     /// `settle`, the output shows what it did, and what changed since the
     /// claim is damage for the frame after this one.
     /// `cover` says what lies over the client it shows, if it shows one.
     func beginOffer(_ offer: FrameOffer, composed: ComposedFrame?, cover: ShownCover? = nil) {
-        let outputID = offer.outputID
-        guard let claim = endClaim(outputID: outputID), let binding = claim.binding,
-            offeredFrames[outputID] == nil
-        else { preconditionFailure("an output decides on one frame at a time") }
-        offeredFrames[outputID] = OfferedFrame(
-            offer: offer, binding: binding, attempt: claim.attempt, composed: composed,
-            direct: cover.map { DirectFrame($0) },
-            neededInitialFrame: claim.neededInitialFrame)
+        evict(admission.present(offer, composed: composed, cover: cover))
     }
 
     /// A client's buffer goes to its output's display as `offer`'s frame of
-    /// `publication`, which nothing prepares.
+    /// `scene`, which nothing prepares.
     func beginOffer(
-        _ offer: FrameOffer, binding: OutputPresentationLedger.Binding, attempt: FrameAttempt?,
-        direct: DirectFrame, publication: ScenePublication, resourceGeneration: UInt64
+        _ offer: FrameOffer, client: UInt64, source: ScanoutSource?,
+        for due: FrameAdmission.DueFrame, of scene: RenderSnapshot
     ) {
-        let outputID = offer.outputID
-        precondition(offeredFrames[outputID] == nil, "an output decides on one frame at a time")
-        offeredFrames[outputID] = OfferedFrame(
-            offer: offer, binding: binding, attempt: attempt, composed: nil, direct: direct,
-            neededInitialFrame: outputsNeedingInitialFrame.remove(outputID) != nil,
-            directCopies: takeFrameCopies(outputID, nil) {
-                $0.lockGeneration <= publication.scene.lockGeneration
+        admission.present(offer, client: client, for: due, of: scene)
+        awaitingAnswer[offer.outputID] = unsafe AwaitingAnswer(
+            buffer: ScannedOutBuffer(
+                image: frameDriver?.registry.resolve(.clientSurface(client)), source: source),
+            directCopies: takeFrameCopies(offer.outputID, nil) {
+                $0.lockGeneration <= scene.lockGeneration
             })
-        outputPresentationLedger.offer(
-            binding, treeRevision: offer.revision,
-            lockGeneration: publication.scene.lockGeneration,
-            resourceGeneration: resourceGeneration)
     }
 
     /// The copies `outputID`'s offered frame took, as they are once its
     /// display accepts it.
     func copiesTakenByOffer(outputID: UInt64) -> TakenFrameCopies? {
-        guard let offered = offeredFrames[outputID] else { return nil }
-        // A frame after a scanned-out one changes everything the client
-        // buffer showed, whatever the composition's own damage says.
-        let followsScanout = directFrames[outputID] != nil
-        return TakenFrameCopies(
-            ids: offered.composed?.copies ?? offered.directCopies.map(\.id),
-            frame: shownFrame(outputID: outputID) &+ 1,
-            damage: followsScanout ? nil : offered.composed?.damage)
+        admission.copiesTakenByOffer(
+            outputID: outputID,
+            waiting: awaitingAnswer[outputID]?.directCopies.map(\.id) ?? [])
     }
 
     /// The display's one answer to `offer`. An answer about a frame that is no
@@ -159,27 +69,28 @@ extension RenderCore {
 
     /// `ending` is how the offered frame's attempt ends.
     func settle(_ offer: FrameOffer, as ending: FrameEnding) {
-        let accepted = ending == .accepted
         let outputID = offer.outputID
-        guard let offered = offeredFrames[outputID], offered.offer == offer else { return }
-        offeredFrames[outputID] = nil
-        frames.end(offered.attempt, ending)
-        outputPresentationLedger.settle(offered.binding, accepted: accepted)
-        if !accepted, offered.neededInitialFrame { outputsNeedingInitialFrame.insert(outputID) }
-        if let composed = offered.composed {
-            settle(composed, accepted: accepted, over: offered.direct)
-        } else if accepted, let direct = offered.direct {
-            // Direct frames bypass composition. Its old snapshot
-            // cannot prove the next replacement unchanged.
-            frameDriver?.discardSubmittedSnapshot(output: outputID)
-            directFrames[outputID] = direct
-            countShownFrame(outputID)
-            copyShownFrame(offered.directCopies, outputID: outputID)
+        guard let settled = admission.settle(offer, as: ending) else { return }
+        let waiting = awaitingAnswer.removeValue(forKey: outputID)
+        if settled.isAccepted {
+            scannedOutBuffers[outputID] = waiting?.buffer
+            if case .composition = settled.content {
+                frameDriver?.commitSubmittedSnapshot(output: outputID)
+            } else {
+                // The output shows no composition. What the last one held
+                // cannot prove the next frame unchanged.
+                frameDriver?.discardSubmittedSnapshot(output: outputID)
+            }
+            showFrameCopies(settled.composed?.copies ?? [])
+            copyShownFrame(waiting?.directCopies ?? [], outputID: outputID)
         } else {
-            restoreFrameCopies(offered.directCopies, outputID: outputID)
+            if let composed = settled.composed {
+                frameDriver?.discardSubmittedSnapshot(output: outputID)
+                abandonFrameCopies(composed.copies)
+            }
+            restoreFrameCopies(waiting?.directCopies ?? [], outputID: outputID)
         }
-        copyShownFrame(offered.shownFrameCopies, outputID: outputID)
-        if accepted { finishPresentedRevision() }
+        copyShownFrame(waiting?.shownFrameCopies ?? [], outputID: outputID)
     }
 
     /// Take `outputID`'s offered frame back: its display goes away, and no
@@ -187,33 +98,7 @@ extension RenderCore {
     /// nothing.
     func withdrawFrame(outputID: UInt64) {
         releaseClaim(outputID: outputID)
-        guard let offer = offeredFrames[outputID]?.offer else { return }
+        guard let offer = admission.offer(outputID: outputID) else { return }
         settle(offer, as: .withdrawn)
-    }
-
-    /// `direct` is the client's buffer around what the frame drew, if any.
-    private func settle(
-        _ composed: ComposedFrame, accepted: Bool, over direct: DirectFrame?
-    ) {
-        let outputID = composed.frame.outputID
-        guard accepted else {
-            frameDriver?.discardSubmittedSnapshot(output: outputID)
-            abandonFrameCopies(composed.copies)
-            return
-        }
-        if direct == nil {
-            frameDriver?.commitSubmittedSnapshot(output: outputID)
-        } else {
-            frameDriver?.discardSubmittedSnapshot(output: outputID)
-        }
-        directFrames[outputID] = direct
-        countShownFrame(outputID)
-        showFrameCopies(composed.copies)
-        presentedCommitsAwaitingRevisionAck.merge(
-            composed.referencedCommitInstants, uniquingKeysWith: { _, newest in newest })
-    }
-
-    private func countShownFrame(_ outputID: UInt64) {
-        shownFrameCounts[outputID, default: 0] &+= 1
     }
 }

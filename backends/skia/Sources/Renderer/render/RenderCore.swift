@@ -15,11 +15,16 @@ import Tracy
 // the same GPU; `renderReady(backend:adopted:)` drives the loop by asking the
 // backend to acquire the image to record into and to present what was recorded.
 //
+// What it decides without a device belongs to `FrameExecution`: which frame an
+// output takes and what becomes of it (`FrameAdmission`), and which work the
+// device has finished (`SubmissionLedger`). Both outlive the device, as does
+// the compiled scene. The core does to its images and copies what they decide.
+//
 // LIFETIME INVARIANT (mirrors the GPU teardown contract): scanout/swapchain
 // surfaces are transient — the backend hands a borrowed image to `recordFrame`,
 // which wraps a Graphite surface over it for exactly one frame and drops it before
 // returning, so no long-lived Skia surface outlives its backing image. The only
-// long-lived GPU objects the core owns are the frame driver's accumulators/
+// long-lived GPU objects the core owns are the frame driver's compositions and
 // registry; imported client images belong to the GPU. Every one of them keeps
 // the device alive, so they release in any order.
 
@@ -44,8 +49,14 @@ import Tracy
 
     var context: nucleus.skia.GraphiteContext { unsafe gpu.graphiteContext }
     var frameDriver: FrameDriver? {
-        didSet { deviceGeneration &+= 1 }
+        didSet { admission.contextChanged() }
     }
+    /// Which frame each output takes, and what became of it.
+    let admission = FrameAdmission()
+    /// The serials work is submitted under, and which the device finished.
+    var submissions = SubmissionLedger()
+    /// The adopted scene, compiled for its frames.
+    var scene = CompiledScene()
     /// Whoever keeps client content outside the core until something reads
     /// it.
     package weak var clientContentSource: (any ClientContentSource)?
@@ -64,64 +75,25 @@ import Tracy
         shutdownRenderResources()
     }
 
-    // Per-output presentation geometry (the agnostic `RenderTarget` the FramePlan
-    // walk is parameterized by), keyed by output id. The backend registers each
-    // output's geometry via `attachOutputGeometry`; `recordFrame` looks it up.
-    var outputTargets: [UInt64: RenderTarget] = [:]
     #if os(Linux) || os(macOS) || os(Windows)
     lazy var launchCheck = DesktopLaunch.requested()
     var launchCopyID = UInt64.max
     #endif
-    /// Each output's display color and the depth of its buffers, which the
-    /// backend sets; with its adjustment, what its final pass converts its
-    /// composition with. An output without one presents its composition as it
-    /// is.
-    var outputColors: [UInt64: (color: OutputColorState, targetBits: Int)] = [:]
-    /// The adjustment each output's latest frame request carried; none where
-    /// it has no entry.
-    var outputColorAdjustments: [UInt64: OutputColorAdjustment] = [:]
-    /// Headroom an output's host reports for the display it shows on, which
-    /// its own color state cannot know: an application window's.
-    var outputHeadrooms: [UInt64: Float] = [:]
-    /// Each output's `outputScanoutSpace`, cached; a stored nil is an output
-    /// that shows no client space as it is.
-    var outputScanoutSpaces: [UInt64: SurfaceColorSpace?] = [:]
-    var outputsNeedingInitialFrame: Set<UInt64> = []
-    var outputPresentationLedger = OutputPresentationLedger()
-    var frameSerial: UInt64 = 0
-    package internal(set) var lastSubmittedSerial: UInt64 = 0 {
-        didSet {
-            if lastSubmittedSerial > oldValue {
-                unfinishedSubmissions.submitted(lastSubmittedSerial, at: telemetryClock.now)
-            }
-        }
-    }
-    /// The last submission of the context a replacement waited out. The new
-    /// context reports only its own, so what retires before its first one
-    /// completes would otherwise stay held.
-    var serialCompletedAtReplacement: UInt64 = 0
-    /// The submissions the GPU has not been seen to finish.
-    var unfinishedSubmissions = UnfinishedSubmissions()
-    /// What becomes of each attempted frame, while something records it.
-    var frames = FrameRecorder()
+    /// The newest serial the GPU's queue took.
+    package var lastSubmittedSerial: UInt64 { submissions.lastSubmitted }
     /// Hears what becomes of every frame attempted from now on, on the
     /// core's owner.
     package var onFrameRecord: ((FrameRecord) -> Void)? {
-        get { frames.listener }
-        set { frames.listener = newValue }
+        get { admission.frames.listener }
+        set { admission.frames.listener = newValue }
     }
-    /// The frame each output prepares.
-    var frameClaims: [UInt64: HeldClaim] = [:]
-    var claimSequence: UInt64 = 0
-    /// The frame each output's display still decides on.
-    var offeredFrames: [UInt64: OfferedFrame<GPU.FrameTarget>] = [:]
+    /// What waits for each output's display to answer its offered frame.
+    var awaitingAnswer: [UInt64: AwaitingAnswer<GPU.FrameTarget>] = [:]
     let telemetryClock = ContinuousClock()
-    var clientCommitInstants: [UInt64: ContinuousClock.Instant] = [:]
     /// The client's own name for the content each surface's texture holds.
     var clientContents: [UInt64: UInt64] = [:]
     /// Each client surface's declared color space, where it isn't sRGB.
     var clientColors: [UInt64: ClientSurfaceColor] = [:]
-    var presentedCommitsAwaitingRevisionAck: [UInt64: ContinuousClock.Instant] = [:]
 
     /// A staged client image waiting for the next frame, with the content
     /// revision its surface takes when the GPU owner transfers it and the
@@ -186,12 +158,10 @@ import Tracy
     var inFlightFrameCopies: [UInt64: InFlightFrameCopy] = [:]
     var frameCopySequence: UInt64 = 0
     let frameCopyWriter = FrameCopyWriter()
-    /// The client buffer each output that shows one scans out. A direct frame
-    /// without a readable source fails a copy. It can never silently fall
-    /// back to an earlier composited image.
-    var directFrames: [UInt64: DirectFrame] = [:]
-    /// Each output's count of frames shown, which numbers frame copies.
-    var shownFrameCounts: [UInt64: UInt64] = [:]
+    /// The buffer of each output that shows a client's. One without a readable
+    /// source fails a copy. It can never silently fall back to an earlier
+    /// composited image.
+    var scannedOutBuffers: [UInt64: ScannedOutBuffer] = [:]
     var capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
     var rejectedCaptureCount: UInt64 = 0
     /// Whether work the core gave its device went unfinished for longer
@@ -211,33 +181,9 @@ import Tracy
     /// Whether the render device is lost. The core then admits no work, and
     /// stays so until its owner replaces the device.
     package internal(set) var isDeviceLost = false
-    /// Which frame driver the core records with. A frame prepared with one
-    /// names what no other holds.
-    var deviceGeneration: UInt64 = 0
     /// Called on the core's owner once for each device the core finds lost,
     /// after it stopped using it.
     package var onDeviceLost: (() -> Void)?
-
-    /// Session-lock composition, per output. `nil` is the normal unlocked path. When
-    /// non-nil the compositor is locked and `recordFrame` composites only the listed
-    /// lock-surface contexts for the output over the opaque ground; an absent or empty
-    /// entry blanks that output entirely. This is the single scanout choke point that
-    /// enforces the ext-session-lock `locked` invariant — no unlocked pixel can reach
-    /// glass regardless of which scene authority authored it (see `PresentationWalk`).
-    /// Each publication carries it; this is the latest one's.
-    package internal(set) var lockComposition: [UInt64: Set<ContextID>]?
-    /// The revision of the latest publication, and the contexts and layers
-    /// each output enters it by. An output whose roots change draws whole.
-    var adoptedRevision: UInt64 = 0
-    var adoptedRootContexts: [UInt64: [ContextID]] = [:]
-    var adoptedRootLayers: [UInt64: [UInt64]] = [:]
-
-    /// Which lock composition the latest publication carried. A lock beginning need
-    /// not damage the retained tree (non-lock windows stay hosted; the blank is a
-    /// composition-time filter), so the damage gate alone would leave stale unlocked
-    /// content on screen. A change forces each output's transition frame and revokes
-    /// the frames planned before it.
-    var lockCompositionGeneration: UInt64 = 0
 
     /// Bring the core up over `gpu`'s Graphite context. Returns nil when
     /// Graphite cannot record on it.

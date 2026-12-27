@@ -62,20 +62,17 @@ extension RenderCore {
             // Submit as standalone ordered GPU work. A closing client can destroy
             // its surface immediately after capture while serial retirement keeps
             // the source backing alive until this copy finishes.
-            frameSerial &+= 1
-            let captureSerial = frameSerial
-            let submission = unsafe driver.submitRecording { recording in
+            let submitted = unsafe submitRecording(of: driver) { recording, serial in
                 unsafe gpu.submitOffscreen(
                     recording,
                     waitingOnClientSurfaces: [clientSurfaceID],
-                    submissionSerial: captureSerial)
+                    submissionSerial: serial)
             }
-            guard let submission, acceptGraphiteSubmission(submission) else {
+            guard submitted != nil else {
                 // The copy never ran: the texture holds nothing.
                 _ = driver.registry.release(.renderer(textureHandle))
                 return false
             }
-            lastSubmittedSerial = captureSerial
 
             snapshots.fill(
                 snapshot, with: RenderModel.TextureHandle(raw: textureHandle),

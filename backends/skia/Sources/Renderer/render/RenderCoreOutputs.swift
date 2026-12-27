@@ -24,11 +24,6 @@ extension RenderCore {
         frameDriver?.imageFailure(handle: handle)
     }
 
-    /// The number the copies of `outputID`'s latest shown frame carry, one more
-    /// than the frame before. An attached output starts at a random number, so
-    /// none it had earlier, here or in another renderer, names a frame again.
-    func shownFrame(outputID: UInt64) -> UInt64 { shownFrameCounts[outputID] ?? 0 }
-
     package func attachOutputGeometry(
         outputID: UInt64,
         logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
@@ -44,10 +39,7 @@ extension RenderCore {
             pixelSize: PixelSize(width: pixelWidth, height: pixelHeight),
             fractionalScale: fractionalScale)
         withdrawFrame(outputID: outputID)
-        outputTargets[outputID] = RenderTargetAssembly.make(metadata)
-        outputsNeedingInitialFrame.insert(outputID)
-        outputPresentationLedger.attach(outputID)
-        shownFrameCounts[outputID] = .random(in: 1...(.max >> 1))
+        admission.attach(outputID: outputID, target: RenderTargetAssembly.make(metadata))
     }
 
     /// Move or rescale an attached output without reattaching it. Its pixel
@@ -57,29 +49,23 @@ extension RenderCore {
         logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
         fractionalScale: Double
     ) {
-        guard let target = outputTargets[outputID] else { return }
-        outputTargets[outputID] = RenderTargetAssembly.make(
-            OutputTargetMetadata(
-                outputId: outputID,
-                logicalRect: LogicalRect(
-                    x: logicalX, y: logicalY, width: logicalWidth, height: logicalHeight),
-                pixelSize: target.pixelSize,
-                fractionalScale: fractionalScale))
-        outputsNeedingInitialFrame.insert(outputID)
+        guard let target = admission.target(outputID: outputID) else { return }
+        admission.updateTarget(
+            outputID: outputID,
+            RenderTargetAssembly.make(
+                OutputTargetMetadata(
+                    outputId: outputID,
+                    logicalRect: LogicalRect(
+                        x: logicalX, y: logicalY, width: logicalWidth, height: logicalHeight),
+                    pixelSize: target.pixelSize,
+                    fractionalScale: fractionalScale)))
     }
 
     /// Convert `outputID`'s frames for a display showing `color`, into
     /// buffers of `targetBits` per component, through its final pass. The
     /// next frame is drawn whole.
     package func setOutputColor(outputID: UInt64, color: OutputColorState, targetBits: Int) {
-        if let current = outputColors[outputID], current.color == color,
-            current.targetBits == targetBits
-        {
-            return
-        }
-        outputColors[outputID] = (color, targetBits)
-        outputScanoutSpaces[outputID] = nil
-        outputsNeedingInitialFrame.insert(outputID)
+        admission.setColor(outputID: outputID, (color, targetBits))
     }
 
     /// Render images with a gain map on `outputID` for a display with
@@ -87,53 +73,30 @@ extension RenderCore {
     /// one renders at its color state's headroom, one when it has none. The
     /// next frame is drawn whole.
     package func setOutputHeadroom(outputID: UInt64, headroom: Float) {
-        let headroom = headroom.isFinite ? max(1, headroom) : 1
-        guard outputHeadrooms[outputID] != headroom else { return }
-        outputHeadrooms[outputID] = headroom
-        outputsNeedingInitialFrame.insert(outputID)
-    }
-
-    /// The headroom images with a gain map render to on `outputID`.
-    func outputHeadroom(_ outputID: UInt64) -> Float {
-        outputHeadrooms[outputID] ?? Float(outputColors[outputID]?.color.headroom ?? 1)
+        admission.setHeadroom(outputID: outputID, headroom)
     }
 
     /// Present `outputID` as its composition is, without a final pass. The
     /// next frame is drawn whole.
     package func clearOutputColor(outputID: UInt64) {
-        guard outputColors.removeValue(forKey: outputID) != nil else { return }
-        outputScanoutSpaces[outputID] = nil
-        outputsNeedingInitialFrame.insert(outputID)
+        admission.setColor(outputID: outputID, nil)
     }
 
     /// Adjust the colors `outputID`'s final pass converts with. The next frame
     /// is drawn whole where that changes them.
     package func setColorAdjustment(outputID: UInt64, _ adjustment: OutputColorAdjustment) {
-        guard outputColorAdjustments[outputID, default: .init()] != adjustment else { return }
-        outputColorAdjustments[outputID] = adjustment
-        outputScanoutSpaces[outputID] = nil
-        outputsNeedingInitialFrame.insert(outputID)
+        admission.setAdjustment(outputID: outputID, adjustment)
     }
 
     /// What `outputID`'s final pass converts with; nil when it has none.
     package func colorPipeline(outputID: UInt64) -> OutputColorPipeline? {
-        guard let output = outputColors[outputID] else { return nil }
-        let adjustment = outputColorAdjustments[outputID]
-        return OutputColorPipeline(
-            color: output.color, nightLightKelvin: adjustment?.nightLightKelvin,
-            gammaRamp: adjustment?.gammaRamp, targetBits: output.targetBits)
+        admission.colorPipeline(outputID: outputID)
     }
 
     /// `outputID`'s `OutputColorPipeline.scanoutSpace`; sRGB for an output
     /// without a final pass.
     package func outputScanoutSpace(_ outputID: UInt64) -> SurfaceColorSpace? {
-        if let known = outputScanoutSpaces[outputID] { return known }
-        let space: SurfaceColorSpace? =
-            if let pipeline = colorPipeline(outputID: outputID) {
-                pipeline.scanoutSpace
-            } else { .sRGB }
-        outputScanoutSpaces[outputID] = .some(space)
-        return space
+        admission.scanoutSpace(outputID: outputID)
     }
 
     /// The colors `clientSurfaceID`'s buffers hold: what its client declared,
@@ -143,28 +106,13 @@ extension RenderCore {
         clientColors[clientSurfaceID]?.color ?? .sRGB
     }
 
-    /// Drop an output's geometry (the backend detached it) and its persistent GPU
-    /// accumulator, so a removed output leaks neither.
+    /// Forget an output its backend detached, and let go of all that is kept
+    /// for it.
     package func detachOutputGeometry(outputID: UInt64) {
         withdrawFrame(outputID: outputID)
-        outputTargets[outputID] = nil
-        outputColors[outputID] = nil
-        outputHeadrooms[outputID] = nil
-        outputColorAdjustments[outputID] = nil
-        outputScanoutSpaces[outputID] = nil
-        outputsNeedingInitialFrame.remove(outputID)
-        outputPresentationLedger.detach(outputID)
-        frameDriver?.dropAccumulator(output: outputID)
-        directFrames[outputID] = nil
-        shownFrameCounts[outputID] = nil
+        admission.detach(outputID: outputID)
+        frameDriver?.forget(output: outputID)
+        scannedOutBuffers[outputID] = nil
         failFrameCopies(outputID: outputID)
-        finishPresentedRevision()
     }
-
-    // MARK: - The render loop
-
-    /// Record one frame for `outputID` into the backend-acquired `target` image:
-    /// wrap a transient Graphite surface over it, composite the retained tree, and
-    /// submit. Returns true when a frame was presented (the backend then scans it
-    /// out). Does not flip/present — that is the backend's `present`.
 }

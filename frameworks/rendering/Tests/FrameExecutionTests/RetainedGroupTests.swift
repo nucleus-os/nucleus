@@ -1,0 +1,167 @@
+import FramePlanning
+import NucleusGraphics
+import RenderModel
+import Testing
+
+@testable import FrameExecution
+
+/// When the image of the stationary stack is made, what of it a frame reads
+/// and when it goes.
+@MainActor @Suite struct RetainedGroupTests {
+    private final class Lane {
+        let bench: FrameBench
+        let group = RetainedGroup<FrameBench.Image>()
+        var pending: Set<UInt64> = []
+        var images: [CompositionFormat] = []
+        var canMake = true
+
+        init(_ bench: FrameBench) { self.bench = bench }
+
+        /// The group work of a frame, which its display then accepts.
+        /// `submits` says what became of its recording.
+        @MainActor func work(
+            _ output: UInt64 = 1, submits: Bool = true
+        ) throws -> FrameComposition.Group? {
+            let frame = try bench.prepare(output)
+            _ = try #require(bench.content.compositions.begin(frame) { FrameBench.Image($0) })
+            let held = group.prepare(frame, hasPendingAcquire: { pending.contains($0) }) {
+                guard canMake else { return nil }
+                images.append($0)
+                return FrameBench.Image($0)
+            }
+            if frame.damage.full { bench.content.compositions.drewWhole(output) }
+            group.settle(submitted: submits)
+            bench.answer(bench.offer(frame).offer)
+            return held?.work
+        }
+
+        @MainActor func move(_ output: UInt64 = 1, to x: Float) throws -> FrameComposition.Group? {
+            try bench.move(to: x)
+            return try work(output)
+        }
+    }
+
+    /// Moving back and forth over the same pixels draws the stack beneath
+    /// once.
+    @Test func aRepairReadsWhatTheImageHolds() throws {
+        let lane = Lane(try FrameBench())
+        // A frame drawn whole has no use for it.
+        #expect(try lane.work() == nil)
+        #expect(lane.images.isEmpty)
+
+        let first = try #require(try lane.move(to: 8))
+        #expect(first.held.isEmpty)
+        #expect(first.write == first.read)
+        let second = try #require(try lane.move(to: 12))
+        #expect(!second.write.isEmpty && second.write != second.read)
+        #expect(second.held == first.valid)
+        let third = try #require(try lane.move(to: 8))
+        #expect(third.write.isEmpty)
+        #expect(lane.images == [CompositionFormat(width: 64, height: 64, range: .standard)])
+    }
+
+    /// A planned write counts once its recording was submitted. A discarded
+    /// one may have overwritten what was held before.
+    @Test func aDiscardedRecordingLeavesNothingToRead() throws {
+        let lane = Lane(try FrameBench())
+        _ = try lane.work()
+        _ = try lane.move(to: 8)
+        try lane.bench.move(to: 12)
+        #expect(try lane.work(submits: false) != nil)
+        let next = try #require(try lane.move(to: 8))
+        #expect(next.held.isEmpty)
+        #expect(next.write == next.read)
+        #expect(lane.images.count == 1)
+    }
+
+    /// New content under the image, or a change of its layers, has the stack
+    /// drawn again.
+    @Test func contentThatChangesIsDrawnAgain() throws {
+        let lane = Lane(try FrameBench())
+        _ = try lane.work()
+        _ = try lane.move(to: 8)
+        lane.bench.content.clients[FrameBench.client] = 2
+        let next = try #require(try lane.move(to: 12))
+        #expect(next.held.isEmpty)
+        #expect(lane.images.count == 1)
+    }
+
+    /// Nothing drawn under another lock or by another context is read.
+    @Test func aLockOrContextChangeLetsGoOfTheImage() throws {
+        let lane = Lane(try FrameBench())
+        _ = try lane.work()
+        _ = try lane.move(to: 8)
+        try lane.bench.publish(lock: [1: [compositorContextId]], lockGeneration: 1)
+        #expect(try lane.work() == nil)
+        try lane.bench.publish(lockGeneration: 2)
+        #expect(try lane.work() == nil)
+        #expect(try #require(try lane.move(to: 12)).held.isEmpty)
+        #expect(lane.images.count == 2)
+
+        lane.bench.admission.contextChanged()
+        #expect(try #require(try lane.move(to: 8)).held.isEmpty)
+        #expect(lane.images.count == 3)
+    }
+
+    /// A client whose producer has yet to finish cannot be kept. The image
+    /// ages while the frames go on without it.
+    @Test func theImageGoesOnceNothingUsesIt() throws {
+        let lane = Lane(try FrameBench())
+        _ = try lane.work()
+        _ = try lane.move(to: 8)
+        lane.pending = [FrameBench.client]
+        for step in 0..<(CompositionRetention.heldFrames - 1) {
+            #expect(try lane.move(to: Float(10 + step % 2)) == nil)
+        }
+        lane.pending = []
+        _ = try #require(try lane.move(to: 8))
+        #expect(lane.images.count == 1)
+
+        lane.pending = [FrameBench.client]
+        for step in 0..<CompositionRetention.heldFrames {
+            #expect(try lane.move(to: Float(10 + step % 2)) == nil)
+        }
+        lane.pending = []
+        #expect(try #require(try lane.move(to: 8)).held.isEmpty)
+        #expect(lane.images.count == 2)
+    }
+
+    /// Two outputs in turn would each evict the other's image. The first keeps
+    /// it until it falls idle.
+    @Test func anotherOutputDoesNotTakeTheImage() throws {
+        let lane = Lane(try FrameBench(outputs: [1, 2]))
+        _ = try lane.work(1)
+        _ = try lane.work(2)
+        for step in 0..<4 {
+            #expect(try lane.move(1, to: Float(8 + step)) != nil)
+            #expect(try lane.work(2) == nil)
+        }
+        #expect(lane.images.count == 1)
+        // The second output's last frame was the first without a use for it.
+        for step in 1..<CompositionRetention.heldFrames {
+            #expect(try lane.move(2, to: Float(8 + step % 2)) == nil)
+        }
+        #expect(try lane.move(2, to: 14) != nil)
+        #expect(lane.images.count == 2)
+    }
+
+    /// The image is optional: without memory for it the frame is drawn
+    /// without, and an output too large for the budget never asks.
+    @Test func framesGoOnWithoutTheImage() throws {
+        let lane = Lane(try FrameBench())
+        _ = try lane.work()
+        lane.canMake = false
+        #expect(try lane.move(to: 8) == nil)
+        lane.canMake = true
+        #expect(try lane.move(to: 12) != nil)
+
+        let side = UInt32(8192)
+        #expect(
+            UInt64(side) * UInt64(side) * ContentRange.standard.bytesPerPixel
+                > RetainedGroup<FrameBench.Image>.budget)
+        let large = Lane(try FrameBench(side: side))
+        _ = try large.work()
+        #expect(try large.move(to: 8) == nil)
+        #expect(large.images.isEmpty)
+    }
+}

@@ -1,7 +1,7 @@
 # Shared rendering and presentation
 
-Status: active. Phase 1 is complete. Continue with
-[Phase 2](#phase-2--separate-the-renderer-from-skia).
+Status: active. Phase 1 is complete.
+[Phase 2](#phase-2--separate-the-renderer-from-skia) is under way.
 The [Vulkan comparison](native-render-qualification.md#composition-encoders)
 is a test fixture. Production still composes through Graphite. The
 [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
@@ -99,17 +99,22 @@ that submitted nothing from one whose report is missing or contradicted.
 
 Active. [FrameExecution](../../frameworks/rendering/Sources/FrameExecution/PreparedFrame.swift)
 holds the prepared frame, its staleness, the output and image ledgers,
-frame records, output color and the presenter's contract. Its own suite
-runs without a device. Separate admission, retained validity, resource
-uses, output history and completion accounting from the native
-parts of [FrameDriver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
+frame records, output color and the presenter's contract. It also owns
+[admission](../../frameworks/rendering/Sources/FrameExecution/FrameAdmission.swift),
+[output history](../../frameworks/rendering/Sources/FrameExecution/CompositionStore.swift),
+[retained validity](../../frameworks/rendering/Sources/FrameExecution/RetainedGroup.swift)
+and [completion accounting](../../frameworks/rendering/Sources/FrameExecution/SubmissionLedger.swift),
+generic over the images a device makes. The scene, the admission and the
+submissions outlive a device. Its own suite runs without one.
+
+Separate the uses of painted textures, shadows, snapshots and uploads from
+the native parts of [FrameDriver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
 and [RenderCore](../../backends/skia/Sources/Renderer/render/RenderCore.swift).
 Move each portable owner with both its application and desktop callers.
 Split concrete types at the first native handle. Replace backend-specific
-fields in shared values with logical uses. Keep the scene independent of
-device lifetime. Make Skia a paint producer and let host assembly supply
-the selected device and presenter. Keep the existing encoder drawing
-while ownership changes.
+fields in shared values with logical uses. Make Skia a paint producer and
+let host assembly supply the selected device and presenter. Keep the
+existing encoder drawing while ownership changes.
 
 Handle pressure before increasing reuse. Bound bytes and outstanding
 work per device and process. Distinguish the cost of holding a result

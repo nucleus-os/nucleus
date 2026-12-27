@@ -303,7 +303,7 @@ func TestWindowsNative(t *testing.T) {
 			"PaintRasterizer", "SkiaSurfaceRange", "TextureRegistry",
 			"TextureProducer", "Renderer", "Backdrop", "FrameTexturePass",
 			"BlockingSynchronization", "ImageDecodeQueue", "ImageResourceManager",
-			"OutputAccumulator",
+			"CompositionSurface",
 		} {
 			files = append(files, render+"/"+name+".swift")
 		}

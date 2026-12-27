@@ -4,21 +4,6 @@ import Testing
 @testable import FrameExecution
 
 @Suite struct OutputPresentationLedgerTests {
-    @Test func outputRenderGateTreatsCursorAndInitialFrameAsIndependentDemand() {
-        #expect(
-            !OutputPresentationLedger.shouldRenderOutput(
-                hasPendingDamage: false, forced: false,
-                wantsPresent: false, needsInitialFrame: false))
-        #expect(
-            OutputPresentationLedger.shouldRenderOutput(
-                hasPendingDamage: false, forced: false,
-                wantsPresent: true, needsInitialFrame: false))
-        #expect(
-            OutputPresentationLedger.shouldRenderOutput(
-                hasPendingDamage: false, forced: false,
-                wantsPresent: false, needsInitialFrame: true))
-    }
-
     @Test @MainActor func presentationRevisionsAreAcknowledgedPerOutput() throws {
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         var create = Transaction(contextId: compositorContextId)

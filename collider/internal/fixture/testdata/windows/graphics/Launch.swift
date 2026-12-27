@@ -295,10 +295,7 @@ private final class Panel: FrameResourceResolver {
     }
 
     private func needsFrame(_ invalidation: OutputPresentationInvalidation) -> Bool {
-        OutputPresentationLedger.shouldRenderOutput(
-            hasPendingDamage: invalidation.treeRevisionChanged,
-            forced: invalidation.forceFullDamage, wantsPresent: false,
-            needsInitialFrame: accumulator == nil)
+        invalidation.treeRevisionChanged || invalidation.forceFullDamage || accumulator == nil
     }
 
     // The fixture posts one scripted input per available slot. No texture

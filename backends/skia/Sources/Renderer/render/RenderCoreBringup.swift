@@ -28,10 +28,9 @@ extension RenderCore {
         // it again. A read it still made would otherwise never arrive.
         _ = pollCompletedSubmissionSerial()
         // What an undecided frame would settle goes with the old context.
-        for outputID in outputTargets.keys { withdrawFrame(outputID: outputID) }
+        withdrawEveryFrame()
         // Only the context that drew a copy can give it to its reader.
         abandonFrameCopies(drawnFrameCopies.map(\.id))
-        directFrames.removeAll()
         frameDriver?.shutdown()
         frameDriver = nil
         snapshots.releaseAll()
@@ -40,7 +39,7 @@ extension RenderCore {
         for releaseID in gpu.releaseResources(completedThrough: .max) {
             onSurfaceReleaseSync?(releaseID)
         }
-        serialCompletedAtReplacement = lastSubmittedSerial
+        submissions.contextReplaced()
 
         guard gpu.recreateGraphiteContext(),
             let driver = unsafe FrameDriver(
@@ -56,8 +55,16 @@ extension RenderCore {
         if backdropScratchRequested { prepareBackdropScratch() }
         #endif
         pipelineWarmup = unsafe PipelineWarmup(context: driver.context)
-        outputsNeedingInitialFrame.formUnion(outputTargets.keys)
+        admission.oweEveryOutput()
         return true
+    }
+
+    /// Take back every frame an output still has, and forget what the images
+    /// that go with the renderer showed.
+    private func withdrawEveryFrame() {
+        for outputID in admission.outputIDs { withdrawFrame(outputID: outputID) }
+        scannedOutBuffers.removeAll()
+        admission.forgetShownClients()
     }
 
     /// Show each client surface's content again through `driver`, which
@@ -113,11 +120,12 @@ extension RenderCore {
         }
         gpu = replacement
         frameDriver = driver
+        submissions.contextReplaced()
         #if os(Linux)
         if backdropScratchRequested { prepareBackdropScratch() }
         #endif
         pipelineWarmup = unsafe PipelineWarmup(context: driver.context)
-        outputsNeedingInitialFrame.formUnion(outputTargets.keys)
+        admission.oweEveryOutput()
         isDeviceLost = false
         NucleusLogger(subsystem: "render-bringup").info("render device replaced")
         return true
@@ -147,18 +155,11 @@ extension RenderCore {
         // abandoned what was submitted, so a failed copy's destination is
         // no longer written.
         waitForGpuIdle()
-        for outputID in outputTargets.keys { withdrawFrame(outputID: outputID) }
-        directFrames.removeAll()
+        withdrawEveryFrame()
         failFrameCopies()
         frameDriver?.shutdown()
         frameDriver = nil
         snapshots.releaseAll()
         onDeviceLost?()
     }
-
-    // MARK: - Output geometry
-
-    /// Register (or replace) one output's presentation geometry — the agnostic
-    /// `RenderTarget` the FramePlan walk is parameterized by. The presentation
-    /// backend calls this when it attaches an output; `recordFrame` looks it up.
 }

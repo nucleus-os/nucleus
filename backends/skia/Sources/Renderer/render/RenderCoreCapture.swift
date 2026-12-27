@@ -49,15 +49,12 @@ extension RenderCore {
         var paint = nucleus.skia.Paint()
         paint.blend = nucleus.skia.BlendMode.src
         unsafe surface.getCanvas().drawImageRect(image, source, source, paint)
-        var serial: UInt64 = 0
-        let submission = unsafe driver.submitRecording { recording in
-            serial = allocateSubmissionSerial()
-            return unsafe gpu.submitOffscreen(
+        let submitted = unsafe submitRecording(of: driver) { recording, serial in
+            unsafe gpu.submitOffscreen(
                 recording, waitingOnClientSurfaces: [clientSurfaceID],
                 submissionSerial: serial)
         }
-        guard let submission, acceptGraphiteSubmission(submission) else { return false }
-        lastSubmittedSerial = serial
+        guard submitted != nil else { return false }
         let readback = unsafe context.beginSurfaceReadbackBGRA(surface)
         guard unsafe readback.isValid() else { return false }
         pendingPixelCaptureJobs[id] = unsafe PendingPixelCaptureJob(
@@ -157,7 +154,7 @@ extension RenderCore {
     /// stalls it, if it stays unfinished; nil while none is, or once the core
     /// stalled.
     package var stallCheckDelay: UInt64? {
-        guard !isStalled, let oldest = unfinishedSubmissions.oldestSubmitted else { return nil }
+        guard !isStalled, let oldest = submissions.oldestUnfinished else { return nil }
         let age = elapsedNanoseconds(oldest, telemetryClock.now)
         return renderStallNanoseconds - min(age, renderStallNanoseconds)
     }
@@ -170,7 +167,7 @@ extension RenderCore {
         _ = pollCompletedSubmissionSerial()
         let now = telemetryClock.now
         let oldestSubmission =
-            unfinishedSubmissions.oldestSubmitted.map { elapsedNanoseconds($0, now) } ?? 0
+            submissions.oldestUnfinished.map { elapsedNanoseconds($0, now) } ?? 0
         let oldestPixel =
             pendingPixelCaptureJobs.values.map { elapsedNanoseconds($0.startedAt, now) }.max()
             ?? 0
@@ -207,11 +204,5 @@ extension RenderCore {
         Trace.plot(
             "swift.nucleus.renderer.capture.in_flight_frame_copies",
             UInt64(inFlightFrameCopies.count))
-    }
-
-    func allocateSubmissionSerial() -> UInt64 {
-        frameSerial &+= 1
-        precondition(frameSerial != 0, "submission serial space exhausted")
-        return frameSerial
     }
 }

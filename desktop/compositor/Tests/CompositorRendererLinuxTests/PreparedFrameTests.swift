@@ -113,7 +113,7 @@ import Testing
             ) { _ in }, "the copy was refused")
         let frame = try prepare()
         #expect(frame.copies == [7])
-        #expect(core.staleness(of: frame) == nil)
+        #expect(core.admission.staleness(of: frame, holding: core.frameDriver) == nil)
 
         switch staleness {
         case .device:
@@ -136,7 +136,7 @@ import Testing
             #expect(try lane.record(frame))
         }
 
-        #expect(core.staleness(of: frame) == staleness)
+        #expect(core.admission.staleness(of: frame, holding: core.frameDriver) == staleness)
         let submitted = core.lastSubmittedSerial
         #expect(try !lane.record(frame), "a stale frame was recorded")
         #expect(core.lastSubmittedSerial == submitted)
@@ -187,13 +187,13 @@ import Testing
         let report = core.completeFrame(claim.draft(), of: claim, backend: display)
         core.waitForGpuIdle()
         #expect(report?.outcome == (content ? nil : .submitted))
-        #expect(!core.everyOutputShows(core.adoptedRevision))
+        #expect(!core.everyOutputShows(core.admission.adoptedRevision))
 
         let gray: UInt8 = content ? 200 : 90
         let shown = try nextFrame(
             in: lane, on: display, at: [(10, 20), (20, 20), (30, 20), (55, 20), (60, 20)])
         #expect(shown == [0, 0, gray, gray, 0])
-        #expect(core.everyOutputShows(core.adoptedRevision))
+        #expect(core.everyOutputShows(core.admission.adoptedRevision))
     }
 
     /// How a frame that takes copies ends.
@@ -384,7 +384,7 @@ import Testing
         case .notFinalized: display.finalizes = false
         }
         #expect(lane.scene.renderReady(backend: display) == (fate == .accepted))
-        let revision = core.adoptedRevision
+        let revision = core.admission.adoptedRevision
         let serial = core.lastSubmittedSerial
         switch fate {
         case .withdrawn: lane.presenter.detach(1)
@@ -604,7 +604,8 @@ import Testing
                 "output \(output) prepared no frame")
         }
         for frame in frames {
-            #expect(lane.core.staleness(of: frame) == nil)
+            #expect(
+                lane.core.admission.staleness(of: frame, holding: lane.core.frameDriver) == nil)
             #expect(try lane.record(frame), "output \(frame.outputID) was not recorded")
         }
         let validation = try #require(lane.core.gpu.device.instance.validation)

@@ -51,15 +51,19 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
 
 /// The steps a render core takes for one frame, over a driver alone.
 extension FrameDriver {
+    /// `scene` follows the snapshots of every frame it is given for. Without
+    /// one, the snapshot is compiled from nothing.
     func prepare(
         _ request: FramePlanRequest, content: some FrameContentSource,
         colorPipeline: OutputColorPipeline? = nil, cursor: CursorComposition = .init(),
         copies: [UInt64] = [], targetHoldsComposition: Bool = false,
-        generations: FrameGenerations = FrameGenerations()
+        generations: FrameGenerations = FrameGenerations(),
+        scene: CompiledScene = CompiledScene()
     ) -> PreparedFrame {
-        synchronize(with: request.snapshot)
+        scene.update(request.snapshot, paints: resourceHost.paintContents)
+        updateImages(of: scene)
         var request = request
-        request.history = compositionHistory(output: request.target.outputId)
+        request.history = compositionHistory(outputID: request.target.outputId)
         request.cursor = cursor
         let draft = FrameDraft(request, scene: scene.view, content: content)
         return draft.prepared(

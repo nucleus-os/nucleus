@@ -499,7 +499,7 @@ private final class CopyLog {
         #expect(render(1)?.outcome == .submitted)
         #expect(render(2)?.outcome == .submitted)
 
-        let firstShown = core.shownFrame(outputID: 1)
+        let firstShown = core.admission.shownFrame(outputID: 1)
 
         // The display takes its time over the first square's change. The
         // frame names the copy it took before the display answers.
@@ -525,13 +525,13 @@ private final class CopyLog {
         #expect(render(2)?.telemetry?.damagePixelCount == 16 * 16 + 8 * 8)
         core.pollCaptureWork()
         #expect(!drawn.isDone && !shown.isDone)
-        #expect(core.shownFrame(outputID: 1) == firstShown)
+        #expect(core.admission.shownFrame(outputID: 1) == firstShown)
 
         core.settle(offer, accepted: true)
         try waitForCopy(core: core) { drawn.isDone && shown.isDone }
         #expect(square(of: drawn) == Self.bgra(red))
         #expect(square(of: shown) == Self.bgra(red))
-        #expect(core.shownFrame(outputID: 1) == firstShown &+ 1)
+        #expect(core.admission.shownFrame(outputID: 1) == firstShown &+ 1)
         // The frame after it repairs the newer change alone, and the answer
         // counts once.
         #expect(render(1)?.telemetry?.damagePixelCount == 8 * 8)
@@ -546,7 +546,7 @@ private final class CopyLog {
         #expect(render(1, .pending)?.copies?.ids == [4])
         core.settle(try #require(presenter.undecided), accepted: false)
         #expect(refused.outcomes == ["failed"])
-        #expect(core.shownFrame(outputID: 1) == firstShown &+ 2)
+        #expect(core.admission.shownFrame(outputID: 1) == firstShown &+ 2)
         #expect(render(1)?.telemetry?.fullDamage == true)
 
         // An output that goes away takes its undecided frame with it.
@@ -557,10 +557,10 @@ private final class CopyLog {
         core.detachOutputGeometry(outputID: 1)
         #expect(orphaned.outcomes == ["failed"])
         attach(1)
-        let reattached = core.shownFrame(outputID: 1)
+        let reattached = core.admission.shownFrame(outputID: 1)
         #expect(reattached != firstShown &+ 2, "an output's frame numbers do not repeat")
         core.settle(try #require(presenter.undecided), accepted: true)
-        #expect(core.shownFrame(outputID: 1) == reattached)
+        #expect(core.admission.shownFrame(outputID: 1) == reattached)
         #expect(render(1)?.telemetry?.fullDamage == true)
         #expect(drawn.outcomes == ["copied"] && shown.outcomes == ["copied"])
         #expect(!dropped.isDone)
@@ -598,7 +598,7 @@ private final class CopyLog {
         core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 64, logicalHeight: 64,
             pixelWidth: 64, pixelHeight: 64, fractionalScale: 1)
-        let unshown = core.shownFrame(outputID: 1)
+        let unshown = core.admission.shownFrame(outputID: 1)
         var layer = LayerCreated(
             nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
             anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 64, h: 64))
@@ -625,7 +625,7 @@ private final class CopyLog {
         #expect(reports.map(\.outcome) == [.failed(.planning)])
         #expect(reports.first?.copies == nil)
         #expect(!copy.isDone)
-        #expect(core.shownFrame(outputID: 1) == unshown)
+        #expect(core.admission.shownFrame(outputID: 1) == unshown)
 
         core.renderReady(backend: presenter, adopted: current) { reports.append($0) }
         #expect(reports.last?.outcome == .submitted)
@@ -683,7 +683,7 @@ private final class CopyLog {
         }
         try attach("shown", red: true)
         presenter.answer = answer
-        let unshown = core.shownFrame(outputID: 1)
+        let unshown = core.admission.shownFrame(outputID: 1)
         let drawn = core.lastSubmittedSerial
         let accepted = scene.renderWithScanout(backend: presenter)
         #expect(accepted == (answer == .accepted))
@@ -692,13 +692,13 @@ private final class CopyLog {
             // A refused buffer was never shown, and the next frame offers it
             // again.
             core.settle(try #require(presenter.undecided), accepted: false)
-            #expect(core.shownFrame(outputID: 1) == unshown)
+            #expect(core.admission.shownFrame(outputID: 1) == unshown)
             scene.renderWithScanout(backend: presenter)
         }
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
         try attach("successor", red: false)
         if answer == .pending { core.settle(try #require(presenter.undecided), accepted: true) }
-        #expect(core.shownFrame(outputID: 1) == unshown &+ 1)
+        #expect(core.admission.shownFrame(outputID: 1) == unshown &+ 1)
         core.releaseRetiredGpuResources()
         #expect(log.released.isEmpty)
         #expect(!core.gpu.hasRetiringClientImages)
@@ -1439,13 +1439,13 @@ private final class CopyLog {
         let ready = try requireValue(
             DrmRenderSync(device: core.gpu.device),
             "could not create an exportable producer semaphore")
-        core.frameSerial += 1
+        let serial = core.submissions.allocate()
         let signal = unsafe UInt64(
             UInt(bitPattern: UnsafeMutableRawPointer(ready.semaphore.handle.raw)))
         let waits: [UInt64] = []
         let recording = unsafe recorder.snapRecording()
         let submission = unsafe producerContext.submitWithSemaphores(
-            recording, waits.span, signal, core.frameSerial, false)
+            recording, waits.span, signal, serial, false)
         try requireTrue(submission.isOk(), "GBM producer submission failed")
         try requireTrue(ready.exportFence(), "GBM producer did not export a sync_file")
         return ready

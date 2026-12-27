@@ -9,7 +9,7 @@ import Tracy
 
 // One output's frame, in two steps. `encode` turns a prepared frame into a
 // recording for one target: it resolves each texture, composites onto the
-// output's accumulator and converts into the target. `submit` gives the
+// output's composition and converts into the target. `submit` gives the
 // recording to the GPU through the C++ façade.
 
 #if canImport(Glibc)
@@ -53,10 +53,10 @@ import Glibc
     let cursor: OutputCursor?
 }
 
-/// Owns the per-frame GPU state — the Graphite context + recorder, the texture
-/// registry/producer, and per-output accumulators — and renders one frame.
-/// It belongs to its core's owner, with the surfaces and cached C++ RAII
-/// values it holds; `shutdown` drains work before context teardown.
+/// Owns what the renderer keeps on one Graphite context (its recorder, the
+/// texture registry and producer, and the outputs' compositions) and renders
+/// one frame. It belongs to its core's owner, with the surfaces and cached C++
+/// RAII values it holds; `shutdown` drains work before context teardown.
 ///
 /// Everything drawn or uploaded through the recorder is recorded, and reaches
 /// the GPU only when the recording that carries it is submitted. The driver
@@ -65,7 +65,6 @@ import Glibc
 /// became of it: a texture whose recording is discarded was never filled, so
 /// its owner forgets it and fills another.
 @safe final class FrameDriver {
-    var scene = CompiledScene()
     let resourceHost: SwiftResourceHost
     let context: nucleus.skia.GraphiteContext
     private let timesPasses: Bool
@@ -77,16 +76,9 @@ import Glibc
     /// replaced names nothing in the next driver's registry.
     let retiredSnapshots = RetiredTextures()
     let producer: TextureProducer
-    private var accumulators: [UInt64: OutputAccumulator] = [:]
-    let retainedGroup = RetainedGroup()
-    /// What the display's images hold together, for each output whose frames
-    /// are drawn into them. None of these has an accumulator.
-    private var directStates: [UInt64: AccumulatorState] = [:]
-    /// The outputs whose composition was drawn into since the last recording
-    /// was settled.
-    private var unsubmittedCompositions: Set<UInt64> = []
-    private var previousLayerSnapshots: [UInt64: [LayerAppearance: DrawnAppearance]] = [:]
-    private var submittedLayerSnapshots: [UInt64: [LayerAppearance: DrawnAppearance]] = [:]
+    /// What each output's composition holds, for its next frame to build on.
+    let compositions = CompositionStore<CompositionSurface>()
+    let retainedGroup = RetainedGroup<CompositionSurface>()
     /// Owns CPU decode, Graphite upload, resident images, dependency versions,
     /// and the exact outputs waiting on each resource.
     let imageResources: ImageResourceManager
@@ -99,10 +91,6 @@ import Glibc
     private var finalPass: FinalPass?
     /// The pointer image composed into frames and drawn over captures.
     private var cursorTexture: CursorTexture
-    /// What was last known to change about each output's composition, by a
-    /// count no two changes share.
-    private var historyGenerations: [UInt64: UInt64] = [:]
-    private var historyChanges: UInt64 = 0
 
     init?(
         context: nucleus.skia.GraphiteContext,
@@ -142,9 +130,8 @@ import Glibc
         compiledEffects.removeAll()
         finalPass = nil
         cursorTexture.discard()
-        accumulators.removeAll()
+        compositions.removeAll()
         retainedGroup.discard()
-        directStates.removeAll()
     }
 
     // MARK: - Recordings
@@ -178,9 +165,10 @@ import Glibc
     /// discarded one fills none, so what it was to fill is forgotten and
     /// made again: decoded images are uploaded again, paint and shadows are
     /// rasterized again, the final pass and the pointer are rebuilt, and
-    /// the accumulators it drew into are redrawn in full.
+    /// the compositions it drew into are drawn whole.
     private func settleRecording(submitted: Bool) {
         retainedGroup.settle(submitted: submitted)
+        compositions.settle(submitted: submitted)
         if submitted {
             imageResources.recordingSubmitted()
             producer.recordingSubmitted()
@@ -189,13 +177,7 @@ import Glibc
             producer.recordingDiscarded()
             finalPass = nil
             cursorTexture.discard()
-            for output in unsubmittedCompositions {
-                accumulators[output]?.invalidate()
-                directStates[output]?.invalidate()
-                noteHistoryChange(output)
-            }
         }
-        unsubmittedCompositions.removeAll(keepingCapacity: true)
     }
 
     /// The image behind a handle, if it has been decoded.
@@ -231,10 +213,6 @@ import Glibc
         content.needsExtendedRange
             || content.imageDependencies.contains { imageResources.isExtendedRange(handle: $0) }
             ? .extended : .standard
-    }
-
-    func imageResourceRevision(outputID: UInt64) -> UInt64 {
-        imageResources.outputRevision(outputID)
     }
 
     func imageResidency(handle: UInt64) -> RenderImageResidency {
@@ -295,113 +273,22 @@ import Glibc
         return elapsed == 0 ? nil : elapsed
     }
 
-    /// Drop a detached output's persistent accumulator surface (a full output-sized
-    /// GPU render target), so it does not leak for the process lifetime when an
-    /// output is removed. No-op for an unknown output.
-    func dropAccumulator(output: UInt64) {
+    /// Let go of what is kept for `output`, which is gone.
+    func forget(output: UInt64) {
         retainedGroup.discard(output: output)
+        compositions.forget(output)
         producer.dropOutput(output)
-        accumulators[output] = nil
-        directStates[output] = nil
         finalPass?.forget(output)
-        previousLayerSnapshots[output] = nil
-        submittedLayerSnapshots[output] = nil
-        historyGenerations[output] = nil
     }
 
-    /// Make the last GPU-submitted frame authoritative only after its presentation
-    /// backend accepted the image. A failed atomic/WSI present must leave damage
-    /// comparison anchored to the last image accepted for presentation.
-    func commitSubmittedSnapshot(output: UInt64) {
-        guard let submitted = submittedLayerSnapshots.removeValue(forKey: output) else { return }
-        previousLayerSnapshots[output] = submitted
-        noteHistoryChange(output)
-    }
+    /// `output`'s display accepted the frame submitted last.
+    func commitSubmittedSnapshot(output: UInt64) { compositions.accept(output) }
 
+    /// `output`'s display never showed the frame submitted last, or shows a
+    /// client's buffer in place of any composition.
     func discardSubmittedSnapshot(output: UInt64) {
         retainedGroup.discard(output: output)
-        submittedLayerSnapshots[output] = nil
-        // A rejected image may have overwritten the composition.
-        // Comparing the next plan to the accepted snapshot alone could
-        // otherwise prove a false no-op when the client undoes the change.
-        accumulators[output]?.invalidate()
-        directStates[output]?.invalidate()
-        noteHistoryChange(output)
-    }
-
-    private func noteHistoryChange(_ output: UInt64) {
-        historyChanges &+= 1
-        historyGenerations[output] = historyChanges
-    }
-
-    func historyGeneration(output: UInt64) -> UInt64 { historyGenerations[output] ?? 0 }
-
-    /// What `output`'s composition holds for its next frame to build on.
-    func compositionHistory(output: UInt64) -> CompositionHistory {
-        var history = CompositionHistory(generation: historyGeneration(output: output))
-        history.layers = previousLayerSnapshots[output]
-        history.isKept = accumulators[output] != nil
-        history.isHeld = accumulators[output]?.isHeld ?? false
-        if let state = accumulators[output]?.state ?? directStates[output] {
-            history.width = state.width
-            history.height = state.height
-            history.range = state.range
-            history.isIntact = !state.needsFullRedraw
-        }
-        return history
-    }
-
-    /// Take `frame`, which draws nothing new, as its output's presented
-    /// frame: the next frame's damage compares against its layers.
-    func adoptUnchangedFrame(_ frame: PreparedFrame) {
-        previousLayerSnapshots[frame.outputID] = frame.plan.drawn
-        noteHistoryChange(frame.outputID)
-    }
-
-    /// The output's persistent composited accumulator, for screencopy/screenshot
-    /// readback. nil until the output has recorded a frame.
-    func accumulator(for output: UInt64) -> OutputAccumulator? {
-        accumulators[output]
-    }
-
-    /// Whether `output`'s last frame was drawn into the display's image.
-    func drawsDirectly(_ output: UInt64) -> Bool { directStates[output] != nil }
-
-    /// Have `frame` drawn into the display's image, and let go of the image
-    /// the output kept. Returns false when the frame repairs what the images
-    /// no longer hold.
-    private func beginDirect(_ frame: PreparedFrame) -> Bool {
-        let output = frame.outputID
-        let width = Int32(clamping: frame.target.pixelSize.width)
-        let height = Int32(clamping: frame.target.pixelSize.height)
-        var state =
-            directStates[output] ?? accumulators[output]?.state
-            ?? AccumulatorState(width: width, height: height, range: frame.compositionRange)
-        _ = state.resize(width: width, height: height)
-        _ = state.reformat(frame.compositionRange)
-        guard frame.damage.full || !state.needsFullRedraw else { return false }
-        if frame.damage.full { state.markRedrawn() }
-        accumulators[output] = nil
-        directStates[output] = state
-        return true
-    }
-
-    private func ensureAccumulator(
-        output: UInt64, width: Int32, height: Int32, range: ContentRange
-    ) -> OutputAccumulator? {
-        if let existing = accumulators[output] {
-            return unsafe existing.ensure(
-                recorder: recorder, width: width, height: height, range: range)
-                ? existing : nil
-        }
-        guard
-            let created = unsafe OutputAccumulator.create(
-                recorder: recorder, outputId: output, width: width, height: height,
-                range: range)
-        else { return nil }
-        accumulators[output] = created
-        directStates[output] = nil
-        return created
+        compositions.refuse(output)
     }
 
     private func resolveTextures(
@@ -418,35 +305,12 @@ import Glibc
 
     // MARK: - Preparation
 
-    /// Bring the compiled scene and the images it draws up to `snapshot`,
-    /// before any frame of it is drafted.
-    func synchronize(with snapshot: RenderSnapshot) {
-        let updated = scene.update(snapshot, paints: resourceHost.paintContents)
-        if Trace.enabled { Trace.plot("swift.renderer.scene.compiled", UInt64(updated)) }
+    /// Take the changes made to the images `scene` draws, before any frame of
+    /// it is drafted. What was painted from them is painted again.
+    func updateImages(of scene: CompiledScene) {
         let mutations = resourceHost.images.takeMutations()
         imageResources.apply(mutations)
         for id in scene.affected(by: mutations) { producer.evictPaint(layerId: id) }
-    }
-
-    /// The colors `draft` draws: a layer's own colors, its client surfaces,
-    /// its paint content and the images that draws, which are known once
-    /// decoded.
-    func contentRange(of draft: FrameDraft) -> ContentRange {
-        let extended =
-            draft.plan.needsExtendedRange
-            || draft.plan.resourceSummary.clientSurfaceIDs.contains {
-                registry.isExtendedRange(.clientSurface($0))
-            }
-            || draft.content.paints.values.contains { paintRange($0) == .extended }
-        return extended ? .extended : .standard
-    }
-
-    /// The generation of each client surface's content, as a frame of
-    /// `clientSurfaceIDs` would sample it now.
-    func clientGenerations(_ clientSurfaceIDs: some Sequence<UInt64>) -> [UInt64: UInt64?] {
-        clientSurfaceIDs.reduce(into: [:]) {
-            $0.updateValue(registry.contentRevision(.clientSurface($1)), forKey: $1)
-        }
     }
 
     // MARK: - Recording
@@ -579,28 +443,16 @@ import Glibc
         // Settle what each image lacks before anything is made for it. From
         // here on, the frame follows from what it was prepared from and from
         // the images it was given.
-        var accumulator: OutputAccumulator?
-        if !frame.isDirect {
-            guard
-                let kept = ensureAccumulator(
-                    output: target.outputId,
-                    width: Int32(target.pixelSize.width),
-                    height: Int32(target.pixelSize.height),
-                    range: frame.compositionRange),
-                damage.full || frame.cover != nil || !kept.needsFullRedraw
-            else {
-                discardRecording()
-                return nil
-            }
-            unsubmittedCompositions.insert(target.outputId)
-            kept.noteFrame(needed: frame.needsComposition)
-            accumulator = kept
-        } else if frame.cover == nil {
-            guard beginDirect(frame) else {
-                discardRecording()
-                return nil
-            }
-            unsubmittedCompositions.insert(target.outputId)
+        let destination = compositions.begin(frame) {
+            unsafe CompositionSurface(recorder: recorder, format: $0)
+        }
+        let kept: CompositionSurface?
+        switch destination {
+        case .kept(let image): kept = image
+        case .target: kept = nil
+        case nil:
+            discardRecording()
+            return nil
         }
         // The display's image lacks what changed since it was last drawn
         // into, which can be more than the last frame lacks.
@@ -622,7 +474,9 @@ import Glibc
 
         // Resolve everything each pass samples before drawing.
         phaseStart = clock.now
-        let retained = unsafe retainedGroup.prepare(frame, recorder: recorder, resolver: resolver)
+        let retained = retainedGroup.prepare(
+            frame, hasPendingAcquire: { resolver.hasPendingAcquire(forClientSurfaceID: $0) },
+            make: { unsafe CompositionSurface(recorder: recorder, format: $0) })
         var inputs = FrameResources()
         if let (work, _) = retained {
             inputs = resolveTextures(
@@ -685,7 +539,7 @@ import Glibc
         }
 
         var work = unsafe GraphWork(
-            frame: frame, scene: scene, target: scanout, composition: accumulator,
+            frame: frame, scene: scene, target: scanout, composition: kept,
             retained: scene.group == nil ? nil : retained?.image, resources: resources,
             retainedResources: inputs, copies: CopyWork(copies))
         let executed = execute(graph, with: &work)
@@ -694,8 +548,7 @@ import Glibc
             discardRecording()
             return nil
         }
-        // Every image the frame was to complete now holds it.
-        if composition.repair == nil { accumulator?.markRedrawn() }
+        if composition.repair == nil { compositions.drewWhole(frame.outputID) }
         let composedAt = work.composedAt ?? executionEnd
         timings.compositeNs = elapsedNanoseconds(phaseStart, composedAt)
         timings.blitNs = elapsedNanoseconds(composedAt, executionEnd)
@@ -705,7 +558,7 @@ import Glibc
         var attachments: FrameAttachments?
         if unsafe context.observesRenderPasses() {
             attachments = unsafe FrameAttachments(
-                composition: accumulator?.bind(.composition, to: recording) ?? 0,
+                composition: kept?.bind(.composition, to: recording) ?? 0,
                 target: recording.bindAttachment(.target, scanout),
                 pointerBlend: work.pointerBlend.map {
                     unsafe recording.bindAttachment(.pointerBlend, $0)
@@ -731,9 +584,9 @@ import Glibc
         let scene: FrameGraph.Scene
         let target: nucleus.skia.Surface
         /// Nil for a frame drawn into the target itself.
-        let composition: OutputAccumulator?
+        let composition: CompositionSurface?
         /// Nil for a scene with no stationary stack.
-        let retained: OutputAccumulator?
+        let retained: CompositionSurface?
         var resources: FrameResources
         let retainedResources: FrameResources
         var copies: CopyWork
@@ -886,10 +739,35 @@ import Glibc
         settleRecording(submitted: result.isOk())
         if result.isOk() {
             encoded.finalPassTarget?.submitted()
-            submittedLayerSnapshots[encoded.outputID] = encoded.layers
-            noteHistoryChange(encoded.outputID)
+            compositions.submitted(encoded.layers, to: encoded.outputID)
         }
         encoded.timings.totalNs &+= elapsedNanoseconds(started, clock.now)
         return result
+    }
+}
+
+extension FrameDriver: HeldContent {
+    func imageRevision(outputID: UInt64) -> UInt64 { imageResources.outputRevision(outputID) }
+
+    func clientGenerations(_ clientSurfaceIDs: some Sequence<UInt64>) -> [UInt64: UInt64?] {
+        clientSurfaceIDs.reduce(into: [:]) {
+            $0.updateValue(registry.contentRevision(.clientSurface($1)), forKey: $1)
+        }
+    }
+
+    /// A layer's own colors, its client surfaces, its paint content and the
+    /// images that draws, which are known once decoded.
+    func contentRange(of draft: FrameDraft) -> ContentRange {
+        let extended =
+            draft.plan.needsExtendedRange
+            || draft.plan.resourceSummary.clientSurfaceIDs.contains {
+                registry.isExtendedRange(.clientSurface($0))
+            }
+            || draft.content.paints.values.contains { paintRange($0) == .extended }
+        return extended ? .extended : .standard
+    }
+
+    func compositionHistory(outputID: UInt64) -> CompositionHistory {
+        compositions.history(of: outputID)
     }
 }

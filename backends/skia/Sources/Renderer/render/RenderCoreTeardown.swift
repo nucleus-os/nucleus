@@ -16,17 +16,14 @@ extension RenderCore {
 
     // MARK: - Teardown
 
-    /// Drop the render resources (snapshots, frame driver accumulators and
+    /// Drop the render resources (snapshots, frame driver compositions and
     /// registry images, the GPU's client imports) and report each client
     /// surface whose import released. Releasing the core runs it.
     func shutdownRenderResources() {
         failFrameCopies()
-        for offered in offeredFrames.values { frames.end(offered.attempt, .withdrawn) }
-        for claim in frameClaims.values { frames.end(claim.attempt, .withdrawn) }
-        frames.abandon()
-        offeredFrames.removeAll()
-        frameClaims.removeAll()
-        directFrames.removeAll()
+        admission.shutDown()
+        awaitingAnswer.removeAll()
+        scannedOutBuffers.removeAll()
         snapshots.releaseAll()
         Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(0))
         pipelineWarmup = nil
@@ -37,16 +34,12 @@ extension RenderCore {
         for pending in pendingClientUploads.values { pending.upload.receipt.resolve(.refused) }
         pendingClientUploads.removeAll()
         clientUploadStats.pendingBytes = 0
-        clientCommitInstants.removeAll()
         clientContents.removeAll()
-        presentedCommitsAwaitingRevisionAck.removeAll()
         outputAcquisitionCount = 0
         frameDriver = nil
         for releaseID in gpu.releaseAllClientResources() {
             onSurfaceReleaseSync?(releaseID)
         }
-        outputTargets.removeAll()
-        outputPresentationLedger.removeAll()
     }
 
     /// Fail every copy that waits for a frame, for the frame a display shows
@@ -84,9 +77,8 @@ extension RenderCore {
     /// use the same serial authority to retire objects from submissions that never
     /// reached their normal presentation-completion path.
     package func pollCompletedSubmissionSerial() -> UInt64 {
-        let completed = max(
-            frameDriver?.pollCompletedSubmissionSerial() ?? .max, serialCompletedAtReplacement)
-        unfinishedSubmissions.finished(through: completed)
+        let completed = submissions.finished(
+            through: frameDriver?.pollCompletedSubmissionSerial())
         recordFinished(through: completed)
         return completed
     }
@@ -94,7 +86,7 @@ extension RenderCore {
     /// Record what the device measured of the frames it finished. A
     /// measurement is read once, and this is its only reader.
     private func recordFinished(through serial: UInt64) {
-        frames.finish(through: serial) { [frameDriver] serial in
+        admission.frames.finish(through: serial) { [frameDriver] serial in
             // The elapsed time is read last, which forgets the submission.
             let passes = frameDriver?.completedSubmissionPassTimes(serial) ?? []
             return (frameDriver?.takeCompletedSubmissionGpuElapsedNs(serial), passes)
@@ -105,8 +97,12 @@ extension RenderCore {
     /// objects are destroyed during shutdown or exceptional presentation recovery.
     package func waitForGpuIdle() {
         gpu.waitForIdle()
-        unfinishedSubmissions.removeAll()
+        submissions.drained()
         // A lost device stops waiting for work it never finished.
-        if gpu.isDeviceLost { frames.abandon() } else { recordFinished(through: .max) }
+        if gpu.isDeviceLost {
+            admission.frames.abandon()
+        } else {
+            recordFinished(through: .max)
+        }
     }
 }

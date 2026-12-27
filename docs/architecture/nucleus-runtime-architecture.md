@@ -708,10 +708,20 @@ The [rendering architecture](../graphics/rendering-architecture.md)
 defines the intended split between portable frame ownership, painting
 and native composition. [FrameExecution](../../frameworks/rendering/Sources/FrameExecution/PreparedFrame.swift)
 owns what a frame's execution decides without a device: the prepared
-frame and its staleness, each output's claims and damage, image
-residency, frame records, output color and the contract with a presenter.
-It names no Skia, kernel or window system type. The [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
-still uses one device for queue retirement, Graphite drawing and image exchange.
+frame and its staleness, image residency, frame records, output color and
+the contract with a presenter. It names no Skia, kernel or window system
+type. [Admission](../../frameworks/rendering/Sources/FrameExecution/FrameAdmission.swift)
+decides which frame each output takes next, and settles what the frame
+was to show once its display answers. The [composition store](../../frameworks/rendering/Sources/FrameExecution/CompositionStore.swift)
+and the [retained group](../../frameworks/rendering/Sources/FrameExecution/RetainedGroup.swift)
+decide when an image is made, what of it a frame can build on and when it
+goes. A backend only makes and draws those images. The
+[submission ledger](../../frameworks/rendering/Sources/FrameExecution/SubmissionLedger.swift)
+numbers work in the order the queue takes it, across every context a
+renderer has. The [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
+drives them with one device for Graphite drawing and image exchange. It
+keeps the compiled scene, the admission and the submissions when that
+device is lost, and gives up every image.
 The [presenter](../../frameworks/rendering/Sources/FrameExecution/PresentationBackend.swift)
 agrees with drawing on the borrowed target type. DRM also supplies a
 direct scanout decision paired with the device's ability to pin the
@@ -1251,7 +1261,7 @@ client appearance keeps its operation index through culling. Only draws
 actually sampled count as reads for submission and release, even when
 the same client appears twice.
 
-The [group image](../../backends/skia/Sources/Renderer/render/RetainedGroup.swift)
+The [group image](../../frameworks/rendering/Sources/FrameExecution/RetainedGroup.swift)
 holds working pixels independently of accepted output history. Its key
 includes the ordered drawings, client revisions, target, topology, color
 range, device and lock generation. Rebuild missing pixels from the bottom,
@@ -1353,7 +1363,7 @@ exactly one matching view identifies the destination. Unobserved,
 ambiguous and backend-private targets stay unknown. These bindings
 neither own images nor establish what a shader sampled.
 
-The [output accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
+An output's [composition](../../backends/skia/Sources/Renderer/render/CompositionSurface.swift)
 stays on one Graphite recorder. After composition, presentation samples
 its backing directly with `SkSurfaces::AsImage`. Record the read into a
 different target and submit it before the next frame writes the source.
@@ -1369,20 +1379,20 @@ fractional source rectangle. Keep the destination, shape and tint in
 output coordinates. Clear blur uses the canvas backdrop filter directly.
 Keep legacy cached snapshots off these surfaces.
 
-An application window keeps no accumulator while its frames need none.
+An application window keeps no composition while its frames need none.
 Each frame draws into the buffer the compositor will read and
 repairs what that buffer lacks, which its
 [history](../../frameworks/rendering/Sources/FrameExecution/FinalPassHistory.swift)
 tracks across skipped buffers. A conversion, a copy or a backdrop reads the
-composition, so such a frame draws into an accumulator, whole the first time.
-The accumulator stays until 60 frames in a row could do without it. Returning
+composition, so such a frame draws into a kept image, whole the first time.
+The image stays until 60 frames in a row could do without it. Returning
 to the buffers costs no full draw. A backend allows this through
 `PresentationBackend.holdsComposition`, only for images that keep their
 contents and hold the frame's colors. Kept images and buffers share the
 `BGRA8` and `RGBA16F` formats, so the warmed pipelines draw into both.
 
 A failed recording, finalization or presentation invalidates the affected
-accumulator. A copy of what the output shows waits while that accumulator
+composition. A copy of what the output shows waits while that composition
 holds a frame its display has not answered, and fails once those pixels are
 refused. The last accepted direct source remains available until its replacement
 succeeds. Returning to composition requires full repair. See the

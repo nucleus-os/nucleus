@@ -21,7 +21,8 @@ on the display GPU with virtual KMS. Keep the Collider log and trace
 together. Load the [frame inspector](render-benchmarking.md#frame-inspector).
 The [test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameControlTests.swift)
 drives the presenter directly. Pair its accepted and presented serials
-with the corresponding paint miss in this single-output recording. This
+with the corresponding paint miss in this single-output recording. A
+frame takes its serial as it is submitted, after its paint. This
 checks that the inspector names the stage each input overloads. Its
 durations say nothing about the desktop's own cost, which only the
 physical display measures.
@@ -2499,7 +2500,7 @@ and run [PresentationWalk](../../frameworks/rendering/Sources/FramePlanning/Pres
 for the view root in the publisher's context. Keep one panel recorder
 per device. Run the frame driver's [texture resolution](../../backends/skia/Sources/Renderer/render/FrameTexturePass.swift)
 and [damage planning](../../frameworks/rendering/Sources/FramePlanning/FrameDamage.swift).
-Repair a transparent [output accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
+Repair a transparent [output accumulator](../../backends/skia/Sources/Renderer/render/CompositionSurface.swift)
 and blend its snapshot over the direct producer's pixels. This adds a
 full-surface draw on each frame. The imported surface stays inside Dawn
 write access. The persistent accumulator and cached textures are separate
@@ -3124,7 +3125,7 @@ The December 20 run at 033429 UTC repeated the 032353 workload with
 the same automatic clocks, physical output and conversion. The
 [frame driver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
 sampled the finished accumulator directly. The
-[render-node test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/OutputAccumulatorTests.swift)
+[render-node test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/CompositionSurfaceTests.swift)
 queued three successive colors without waiting between submissions and
 verified their separate results and a copy saved before all three.
 
@@ -3242,7 +3243,7 @@ coalesces pending uploads. Earlier submission could overlap some transfers
 with the wait but cannot recover the entire gap. A trial must preserve
 coalescing, last-reader retirement and the committed texture on failure.
 
-The [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
+The [accumulator](../../backends/skia/Sources/Renderer/render/CompositionSurface.swift)
 recorded two `renderer.backdrop_snapshot` slices per resize and 95 across
 32 replacement frames. Each requested an independent full-image copy.
 At 3840 × 2160 in RGBA16F the two requests cover 126.56 MiB of source
@@ -3537,7 +3538,7 @@ arrives during a release and distinguish the timing of the first
 request from the cost of that frame.
 
 Separate a direct composition trial from client direct scanout. The current
-[accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
+[composition](../../backends/skia/Sources/Renderer/render/CompositionSurface.swift)
 supplies cursor-free snapshots for captures and for sampling earlier
 layers under backdrop effects. A rotating scanout slot cannot replace
 that image without valid history, equivalent working-space precision

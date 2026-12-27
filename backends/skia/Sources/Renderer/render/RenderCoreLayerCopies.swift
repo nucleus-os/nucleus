@@ -53,9 +53,9 @@ extension RenderCore {
         adopted publication: ScenePublication,
         completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
-        guard lockComposition == nil, !isStalled, let driver = frameDriver,
-            outputTargets[request.outputID] != nil, request.width > 0, request.height > 0,
-            request.scale > 0
+        guard admission.lockComposition == nil, !isStalled, let driver = frameDriver,
+            admission.target(outputID: request.outputID) != nil, request.width > 0,
+            request.height > 0, request.scale > 0
         else {
             rejectCapture()
             return false
@@ -80,18 +80,16 @@ extension RenderCore {
                 pixelSize: PixelSize(
                     width: UInt32(request.width), height: UInt32(request.height)),
                 fractionalScale: request.scale))
-        target.headroom = outputHeadroom(request.outputID)
-        let serial = allocateSubmissionSerial()
-        driver.synchronize(with: publication.scene)
+        target.headroom = admission.headroom(outputID: request.outputID)
+        synchronize(with: publication.scene, through: driver)
         let draft = FrameDraft(
             FramePlanRequest(
                 snapshot: publication.scene, target: target,
                 frame: FrameInfo(
                     outputId: request.outputID, width: target.pixelSize.width,
-                    height: target.pixelSize.height, scale: target.scale, frameSerial: serial,
-                    fullDamage: true),
+                    height: target.pixelSize.height, scale: target.scale, fullDamage: true),
                 roots: ([ContextID(raw: request.contextID)], [request.rootLayerID])),
-            scene: driver.scene.view, content: resourceHost)
+            scene: scene.view, content: resourceHost)
         // The layers draw the client content committed so far, whether or not
         // an output frame has drawn it yet.
         let clients = draft.plan.resourceSummary.clientSurfaceIDs
@@ -115,14 +113,13 @@ extension RenderCore {
             driver.discardRecording()
             return false
         }
-        let submitted = unsafe driver.submitRecording { recording in
+        let submitted = unsafe submitRecording(of: driver) { recording, serial in
             unsafe gpu.submitOffscreen(
                 recording, waitingOnClientSurfaces: drawn.acquiredSurfaceIDs,
                 submissionSerial: serial)
         }
-        guard let submitted, acceptGraphiteSubmission(submitted) else { return false }
-        lastSubmittedSerial = serial
-        showFrameCopies(trackFrameCopies([ready], failed: [], serial: serial))
+        guard let submitted else { return false }
+        showFrameCopies(trackFrameCopies([ready], failed: [], serial: submitted))
         // One that could not be given to its reader has already failed.
         guard ready.report.isAwaited else { return false }
         submission.submitted = true

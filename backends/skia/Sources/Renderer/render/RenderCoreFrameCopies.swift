@@ -131,7 +131,7 @@ extension RenderCore {
                 "the device stalled"
             } else if frameDriver == nil {
                 "no frame driver"
-            } else if outputTargets[request.outputID] == nil {
+            } else if admission.target(outputID: request.outputID) == nil {
                 "no such output"
             } else if request.width <= 0 || request.height <= 0 {
                 "an empty size"
@@ -169,7 +169,7 @@ extension RenderCore {
         completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
         let outputID = request.outputID
-        guard !isStalled, frameDriver != nil, outputTargets[outputID] != nil,
+        guard !isStalled, frameDriver != nil, admission.target(outputID: outputID) != nil,
             request.width > 0, request.height > 0
         else {
             rejectCapture()
@@ -177,8 +177,10 @@ extension RenderCore {
         }
         let copy = PendingFrameCopy(
             id: id, request: request, report: FrameCopyReport(completion))
-        if offeredFrames[outputID]?.composed != nil, directFrames[outputID] == nil {
-            offeredFrames[outputID]?.shownFrameCopies.append(copy)
+        if admission.offersComposition(outputID: outputID),
+            case .composition = admission.shown(outputID: outputID)
+        {
+            awaitingAnswer[outputID, default: AwaitingAnswer()].shownFrameCopies.append(copy)
         } else {
             copyShownFrame([copy], outputID: outputID)
         }
@@ -195,9 +197,9 @@ extension RenderCore {
             publishCaptureQueueTelemetry()
             return
         }
-        for outputID in offeredFrames.keys {
-            offeredFrames[outputID]?.shownFrameCopies.removeAll { $0.id == id }
-            offeredFrames[outputID]?.directCopies.removeAll { $0.id == id }
+        for outputID in awaitingAnswer.keys {
+            awaitingAnswer[outputID]?.shownFrameCopies.removeAll { $0.id == id }
+            awaitingAnswer[outputID]?.directCopies.removeAll { $0.id == id }
         }
         inFlightFrameCopies[id]?.report.cancel()
     }
@@ -210,8 +212,8 @@ extension RenderCore {
             pendingFrameCopies[outputID]?.release(id, cursor: cursor)
         }
         // It waits again if the display refuses the client's buffer.
-        for outputID in offeredFrames.keys {
-            offeredFrames[outputID]?.directCopies.release(id, cursor: cursor)
+        for outputID in awaitingAnswer.keys {
+            awaitingAnswer[outputID]?.directCopies.release(id, cursor: cursor)
         }
     }
 
@@ -223,7 +225,7 @@ extension RenderCore {
 
     var pendingFrameCopyCount: Int {
         pendingFrameCopies.values.reduce(0) { $0 + $1.count }
-            + offeredFrames.values.reduce(0) { $0 + $1.directCopies.count }
+            + awaitingAnswer.values.reduce(0) { $0 + $1.directCopies.count }
     }
 
     /// Take `outputID`'s waiting copies for the frame that serves them: those
@@ -254,11 +256,11 @@ extension RenderCore {
     func takeWaitingFrameCopies() -> [PendingFrameCopy<GPU.FrameTarget>] {
         var waiting = pendingFrameCopies.values.flatMap { $0 }
         pendingFrameCopies.removeAll()
-        for outputID in offeredFrames.keys {
-            waiting += offeredFrames[outputID]?.shownFrameCopies ?? []
-            waiting += offeredFrames[outputID]?.directCopies ?? []
-            offeredFrames[outputID]?.shownFrameCopies = []
-            offeredFrames[outputID]?.directCopies = []
+        for outputID in awaitingAnswer.keys {
+            waiting += awaitingAnswer[outputID]?.shownFrameCopies ?? []
+            waiting += awaitingAnswer[outputID]?.directCopies ?? []
+            awaitingAnswer[outputID]?.shownFrameCopies = []
+            awaitingAnswer[outputID]?.directCopies = []
         }
         return waiting
     }
@@ -384,13 +386,10 @@ extension RenderCore {
     private func handOver(_ target: nucleus.skia.Surface) -> CopyHandOver {
         guard GPU.handsOverCopies else { return .notNeeded }
         guard let driver = frameDriver else { return .failed }
-        let serial = allocateSubmissionSerial()
-        let result = unsafe driver.submitRecording {
-            unsafe gpu.handOver(target, recording: $0, submissionSerial: serial)
+        let submitted = unsafe submitRecording(of: driver) { recording, serial in
+            unsafe gpu.handOver(target, recording: recording, submissionSerial: serial)
         }
-        guard let result, acceptGraphiteSubmission(result) else { return .failed }
-        lastSubmittedSerial = serial
-        return .submitted(serial: serial)
+        return submitted.map { .submitted(serial: $0) } ?? .failed
     }
 
     /// What the tracked copies `ids` hold was shown: give the targets to the
@@ -455,61 +454,57 @@ extension RenderCore {
         guard !copies.isEmpty else { return }
         func fail() { for copy in copies { copy.report.send(.failed) } }
         guard let driver = frameDriver else { return fail() }
-        let direct = directFrames[outputID]
-        if direct?.cover != nil {
-            // No one image holds what the output shows. A frame with copies
-            // to serve is composed whole.
-            restoreFrameCopies(copies, outputID: outputID)
-            return
-        }
         let image: nucleus.skia.Image
         let shown: FrameGraph.Shown
-        if let direct {
-            guard direct.source != nil, let buffer = unsafe direct.image,
-                let id = direct.clientSurfaceID
+        var source: ScanoutSource?
+        switch admission.shown(outputID: outputID) {
+        case .covered:
+            // No one image holds what the output shows. A frame with copies
+            // to serve is composed whole.
+            return restoreFrameCopies(copies, outputID: outputID)
+        case .client(let id):
+            guard let buffer = scannedOutBuffers[outputID], buffer.source != nil,
+                let pixels = unsafe buffer.image
             else { return fail() }
-            unsafe image = buffer
+            unsafe image = pixels
+            source = buffer.source
             shown = .client(
                 PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: id)))
-        } else if let accumulator = driver.accumulator(for: outputID), !accumulator.needsFullRedraw
-        {
-            unsafe image = accumulator.presentationImage()
-            shown = .composition(
-                RegionRect(
-                    x: 0, y: 0, width: accumulator.state.width, height: accumulator.state.height),
-                accumulator.state.range)
-        } else if driver.drawsDirectly(outputID) {
-            // Only the display's images hold what it shows. The next frame
-            // keeps a composition for the copies.
-            restoreFrameCopies(copies, outputID: outputID)
-            return
-        } else {
-            // A rejected offer may already have overwritten the last
-            // composed image. Never deliver those unaccepted pixels.
-            return fail()
+        case .composition:
+            if let kept = driver.compositions.shown(by: outputID) {
+                unsafe image = kept.image.presentationImage()
+                shown = .composition(
+                    RegionRect(x: 0, y: 0, width: kept.format.width, height: kept.format.height),
+                    kept.format.range)
+            } else if driver.compositions.drawsDirectly(outputID) {
+                // Only the display's images hold what it shows. The next frame
+                // keeps a composition for the copies.
+                return restoreFrameCopies(copies, outputID: outputID)
+            } else {
+                // A rejected offer may already have overwritten the last
+                // composed image. Never deliver those unaccepted pixels.
+                return fail()
+            }
         }
         guard unsafe image.isValid() else { return fail() }
         let ready = unsafe readyFrameCopies(
             copies, from: RegionRect(x: 0, y: 0, width: image.width(), height: image.height()),
-            showing: FrameCopySource(frame: shownFrame(outputID: outputID)), driver: driver)
+            showing: FrameCopySource(frame: admission.shownFrame(outputID: outputID)),
+            driver: driver)
         guard !ready.isEmpty else { return }
         let failed = unsafe driver.draw(ready.map(\.target), of: shown, from: image)
         guard failed.count < ready.count else {
             driver.discardRecording()
             return fail()
         }
-        let serial = allocateSubmissionSerial()
-        let result = unsafe driver.submitRecording { recording in
-            if let source = direct?.source {
-                return unsafe source.submit(recording, serial)
-            }
+        // A client import replaced from now on retires after this copy.
+        let submitted = unsafe submitRecording(of: driver) { recording, serial in
+            if let source { return unsafe source.submit(recording, serial) }
             return unsafe gpu.submitOffscreen(
                 recording, waitingOnClientSurfaces: [], submissionSerial: serial)
         }
-        guard let result, acceptGraphiteSubmission(result) else { return fail() }
-        // A client import replaced from now on retires after this copy.
-        lastSubmittedSerial = serial
-        showFrameCopies(trackFrameCopies(ready, failed: failed, serial: serial))
+        guard let submitted else { return fail() }
+        showFrameCopies(trackFrameCopies(ready, failed: failed, serial: submitted))
     }
 
     // MARK: - Completion

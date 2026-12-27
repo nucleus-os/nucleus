@@ -16,15 +16,6 @@ package struct OutputPresentationInvalidation: Sendable, Equatable {
 
 /// What each output has shown of the scene, and what it still lacks.
 package struct OutputPresentationLedger {
-    /// The per-output render gate: an output records a frame when its tree
-    /// revision changed, a composition-time transition forces it, the backend
-    /// wants a present, or it has never presented.
-    package static func shouldRenderOutput(
-        hasPendingDamage: Bool, forced: Bool, wantsPresent: Bool, needsInitialFrame: Bool
-    ) -> Bool {
-        hasPendingDamage || forced || wantsPresent || needsInitialFrame
-    }
-
     package struct Binding: Sendable, Equatable {
         package let outputID: UInt64
         package let generation: UInt64

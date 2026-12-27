@@ -64,7 +64,7 @@ extension RenderCore {
             extendedRange: shown.extendedRange)
         dropPendingClientUpload(clientSurfaceID: clientSurfaceID)
         clientContents[clientSurfaceID] = content
-        clientCommitInstants[clientSurfaceID] = commitInstant
+        admission.noteCommit(clientSurfaceID, at: commitInstant)
         return true
     }
 
@@ -115,7 +115,7 @@ extension RenderCore {
             Trace.plot("swift.renderer.transfer.enqueued_bytes", upload.transferBytes)
         }
         clientUploadStats.pendingBytes &+= upload.transferBytes
-        clientCommitInstants[clientSurfaceID] = commitInstant
+        admission.noteCommit(clientSurfaceID, at: commitInstant)
         return true
     }
 
@@ -225,7 +225,7 @@ extension RenderCore {
     /// Drop a client surface's imported texture (surface destroyed / content
     /// detached). Evicts the registry entry and retires the GPU import.
     package func releaseSurfaceTexture(clientSurfaceID: UInt64) where GPU: GraphiteImageExchange {
-        clientCommitInstants[clientSurfaceID] = nil
+        admission.noteCommit(clientSurfaceID, at: nil)
         clientColors[clientSurfaceID] = nil
         evictClientSurfaceContent(clientSurfaceID: clientSurfaceID)
     }

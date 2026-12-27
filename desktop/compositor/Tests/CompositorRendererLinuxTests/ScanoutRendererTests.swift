@@ -466,7 +466,8 @@ import Testing
         // The window's older content went with those, so the slow output shows
         // the newest instead of a mixture.
         #expect(try show(waiting, in: lane) == [10])
-        #expect(lane.renderer.core.everyOutputShows(lane.renderer.core.adoptedRevision))
+        let core = lane.renderer.core
+        #expect(core.everyOutputShows(core.admission.adoptedRevision))
         #expect(!lane.renderer.core.awaitsFrame)
     }
 
@@ -481,9 +482,10 @@ import Testing
         let offer = try requireValue(complete(refused, in: lane).offer, "no frame was offered")
         lane.frames.settle(offer, accepted: false)
         #expect(try show(other, in: lane) == [6])
-        #expect(!lane.renderer.core.everyOutputShows(lane.renderer.core.adoptedRevision))
+        let core = lane.renderer.core
+        #expect(!core.everyOutputShows(core.admission.adoptedRevision))
         #expect(try show(try start(Self.fast, in: lane), in: lane) == [6])
-        #expect(lane.renderer.core.everyOutputShows(lane.renderer.core.adoptedRevision))
+        #expect(core.everyOutputShows(core.admission.adoptedRevision))
     }
 
     /// An output that goes while its frame is prepared takes the frame with

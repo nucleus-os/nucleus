@@ -78,9 +78,8 @@ package struct CompositionHistory: Sendable {
     /// Advances whenever what the composition holds, or what is known of it,
     /// changes.
     package var generation: UInt64
-    package var width: Int32 = 0
-    package var height: Int32 = 0
-    package var range = ContentRange.standard
+    /// The size and colors it was drawn in; nil before the first frame.
+    package var format: CompositionFormat?
     /// Whether every pixel is of the frame `layers` describes.
     package var isIntact = false
     /// Whether an image of the output's own holds the composition. Without
@@ -94,11 +93,12 @@ package struct CompositionHistory: Sendable {
 
     package init(generation: UInt64 = 0) { self.generation = generation }
 
-    /// Whether a frame of this size and range can repair the composition
-    /// instead of drawing all of it.
-    func preserves(width: UInt32, height: UInt32, range: ContentRange) -> Bool {
-        isIntact && Int64(self.width) == Int64(width) && Int64(self.height) == Int64(height)
-            && self.range == range
+    /// Whether a frame of `size` whose colors it holds can repair the
+    /// composition instead of drawing all of it.
+    func preserves(_ size: PixelSize) -> Bool {
+        guard isIntact, let format else { return false }
+        return Int64(format.width) == Int64(size.width)
+            && Int64(format.height) == Int64(size.height)
     }
 }
 
@@ -235,6 +235,13 @@ package struct PreparedFrame: Sendable {
         Self.compositionRange(of: contentRange, through: colorPipeline)
     }
 
+    /// The image that would hold the frame's composition.
+    package var compositionFormat: CompositionFormat {
+        CompositionFormat(
+            width: Int32(clamping: target.pixelSize.width),
+            height: Int32(clamping: target.pixelSize.height), range: compositionRange)
+    }
+
     /// The range an output composes `contentRange` in: half-float extended
     /// sRGB where its final pass converts it, which carries every color and
     /// the headroom its dither needs; otherwise the frame's own colors.
@@ -364,11 +371,9 @@ package struct FrameDraft: Sendable {
         self.plan = plan
         self.content = content
         self.planNs = planNs
-        let size = request.target.pixelSize
         repair = Repair(
             plan, content: content, of: request,
-            preservesContents: request.history.preserves(
-                width: size.width, height: size.height, range: request.history.range))
+            preservesContents: request.history.preserves(request.target.pixelSize))
         damageNs = elapsedNanoseconds(started, clock.now)
     }
 
@@ -410,9 +415,11 @@ package struct FrameDraft: Sendable {
         let isDirect = !needsComposition && !request.history.isHeld
         // Colors the composition's range does not hold, or no longer needs,
         // have it drawn whole, and so has an image that did not get the
-        // frames before.
+        // frames before. The draft already draws whole what is not intact.
+        let history = request.history
         let repair =
-            range == request.history.range && (isDirect || request.history.isKept)
+            !history.isIntact
+                || range == history.format?.range && (isDirect || history.isKept)
             ? repair : Repair(plan, content: content, of: request, preservesContents: false)
         var generations = facts.generations
         generations.history = request.history.generation

@@ -104,7 +104,7 @@ extension RenderCore {
     /// retain the returned receipt until the matching display outcome.
     package func beginLaunchCheck(outputID: UInt64) -> DesktopLaunchCheck? {
         guard let launch = launchCheck, !launch.claimed.load(ordering: .relaxed),
-            let size = outputTargets[outputID]?.pixelSize
+            let size = admission.target(outputID: outputID)?.pixelSize
         else {
             return nil
         }
