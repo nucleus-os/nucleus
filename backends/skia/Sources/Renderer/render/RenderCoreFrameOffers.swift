@@ -47,7 +47,7 @@ extension RenderCore {
         admission.present(offer, client: client, for: due, of: scene)
         awaitingAnswer[offer.outputID] = unsafe AwaitingAnswer(
             buffer: ScannedOutBuffer(
-                image: frameDriver?.registry.resolve(.clientSurface(client)), source: source),
+                image: frameDriver?.clients.image(of: client), source: source),
             directCopies: takeFrameCopies(offer.outputID, nil) {
                 $0.lockGeneration <= scene.lockGeneration
             })

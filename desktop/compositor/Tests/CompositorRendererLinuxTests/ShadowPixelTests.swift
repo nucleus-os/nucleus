@@ -1,3 +1,4 @@
+import FrameExecution
 import NucleusGraphics
 import RenderModel
 import SkiaGraphiteBridge
@@ -79,9 +80,7 @@ import Testing
             let warmup = try requireValue(
                 unsafe PipelineWarmup(context: context), "could not start the warm-up")
             warmup.wait()
-            let registry = TextureRegistry()
-            defer { registry.clear() }
-            let producer = TextureProducer(registry: registry)
+            let producer = unsafe PaintProducer(recorder: recorder)
             var serial: UInt64 = 0
             func submit() throws {
                 serial += 1
@@ -94,16 +93,9 @@ import Testing
                 let quad = try Self.quad(shown)
                 let material = try requireValue(quad.material, "no material")
                 let flat = try requireValue(quad.flatMiddle, "case \(index) has no middle")
-                let handle = try requireValue(
-                    unsafe producer.produceShadow(
-                        recorder: recorder, layerId: 1, outputID: 1,
-                        shadow: ShadowDecoration(
-                            width: material.rasterWidth, height: material.rasterHeight,
-                            shapeRect: material.shapeRect, cornerRadii: material.cornerRadii,
-                            blurSigma: material.blurSigma, color: material.color)),
-                    "no shadow")
                 let image = try unsafe requireValue(
-                    registry.resolve(.renderer(handle)), "no shadow image")
+                    producer.image(of: ShadowKey(material)), "no shadow image"
+                ).image
                 try submit()
 
                 let white = nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1)

@@ -4,7 +4,8 @@ internal import RenderModel
 
 /// One image per device that keeps the stationary stack beneath what changes,
 /// so that a repair draws only what moved. It is optional: no frame needs it,
-/// and nothing a frame needs is given up for it.
+/// and nothing a frame needs is given up for it. It gives way to other images
+/// before they do to it.
 ///
 /// `Image` is whatever a device draws compositions into. The group decides
 /// when one is made, what of it can be read and when it goes.
@@ -45,12 +46,14 @@ package final class RetainedGroup<Image> {
 
     private struct Held {
         let image: Image
+        let lease: ImageStorage.Lease
         let output: UInt64
         let format: CompositionFormat
         /// How many of the device's frames in a row had no use for it.
         var unneededFrames = 0
     }
 
+    private let storage: ImageStorage
     private var held: Held?
     private var key: Key?
     /// Where the image shows the stack of `key`.
@@ -58,11 +61,16 @@ package final class RetainedGroup<Image> {
     /// Where it will once the recording being made is submitted.
     private var pending: Region?
 
-    package init() {}
+    package init(storage: ImageStorage) { self.storage = storage }
 
     /// Let go of the image; `output` limits that to the output it is for.
     package func discard(output: UInt64? = nil) {
         if let output, held?.output != output { return }
+        if let held { storage.release(held.lease) }
+        forget()
+    }
+
+    private func forget() {
         held = nil
         key = nil
         valid = Region()
@@ -106,14 +114,25 @@ package final class RetainedGroup<Image> {
         }
         if held?.format != format {
             discard()
-            held = make(format).map { Held(image: $0, output: frame.outputID, format: format) }
+            guard
+                let lease = storage.admit(
+                    .group, bytes: format.bytes, need: .optional,
+                    evict: { [weak self] _ in self?.forget() })
+            else { return nil }
+            guard let image = make(format) else {
+                storage.release(lease)
+                return nil
+            }
+            held = Held(image: image, lease: lease, output: frame.outputID, format: format)
         }
-        guard let image = held?.image else { return nil }
+        guard let held else { return nil }
+        let image = held.image
+        storage.read(held.lease)
         if key != next {
             key = next
             valid = Region()
         }
-        held?.unneededFrames = 0
+        self.held?.unneededFrames = 0
         let group = FrameComposition.Group(
             next.prefix, of: frame.plan, output: output, repair: frame.damage.repair,
             valid: valid, paints: frame.content.paints)

@@ -438,6 +438,10 @@ package final class WindowRenderShutdown {
 
     package var surfaceIDs: Set<UInt64> { Set(outputs.keys) }
 
+    /// The machine is short of memory: have the renderer let go of what it can
+    /// draw again.
+    package func relieveMemory() { mailbox.send(.relieve) }
+
     package func observeRendering(_ observer: @escaping @Sendable (WindowRenderMilestone) -> Void) {
         mailbox.send(.observe(observer))
     }

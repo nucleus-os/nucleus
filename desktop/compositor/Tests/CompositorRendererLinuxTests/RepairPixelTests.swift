@@ -306,7 +306,6 @@ import Testing
             defer {
                 cached.shutdown()
                 replay.shutdown()
-                reference.shutdown()
             }
             // No renderer owns the compiled scene, so both draw from one.
             let scene = CompiledScene()
@@ -463,7 +462,6 @@ import Testing
             let whole = try makeDriver()
             defer { whole.shutdown() }
             let reference = unsafe WholeRedraw(context: context, recorder: recorder)
-            defer { reference.shutdown() }
             func makeSurface(_ driver: FrameDriver) -> nucleus.skia.Surface {
                 unsafe driver.recorder.makeOffscreenSurface(
                     Int32(Self.side), Int32(Self.side), .standard)
@@ -582,6 +580,8 @@ import Testing
             }
 
             var random = Random(state: seed)
+            // When the system runs short of memory, apart from the edits.
+            var pressure = Random(state: seed + 100)
             var image = ClientImage()
             var sizes: [UInt64: Bounds] = [:]
             var sparse = 0
@@ -634,6 +634,12 @@ import Testing
                 } else {
                     repairing.commitSubmittedSnapshot(output: 1)
                     pointer = next
+                }
+                // Every submission has finished, so all that can be drawn
+                // again goes. The next repair must not show that.
+                if pressure.next(8) == 0 {
+                    repairing.storage.finished(through: serial)
+                    repairing.relieveMemory()
                 }
                 if repaired.written != nil { reused += 1 }
                 if !repaired.damage.full {
@@ -693,6 +699,7 @@ import Testing
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(partial > 20, "only \(partial) frames were repaired in part")
             #expect(sparse > 5, "only \(sparse) client edits were repaired as separate areas")
+            #expect(repairing.storage.evictions > 0, "no image gave way")
             for situation in Situation.allCases {
                 #expect(situations[situation] != nil, "no frame repaired in part had \(situation)")
             }

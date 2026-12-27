@@ -7,40 +7,6 @@ import Testing
 @testable import Renderer
 
 @Suite struct PaintDamageTests {
-    @Test func localPaintDamageCannotPreservePixelsFromAReplacedImage() {
-        let previous = PaintCacheKey(
-            layerId: 7, revision: 3,
-            imageDependencies: PaintImageDependencies(versions: [
-                ImageDependencyVersion(handle: 1, version: 2, phase: .ready(generation: 1))
-            ]),
-            width: 40, height: 8)
-        var next = previous
-        next.revision += 1
-        let damage = PaintDamage(
-            rect: RenderRect(x: 0, y: 0, w: 1, h: 1), paintings: [PaintContentHandle(raw: 3)])
-        #expect(next.canPreservePixels(from: previous, damage: damage))
-        next.imageDependencies.versions[0] = ImageDependencyVersion(
-            handle: 1, version: 4, phase: .ready(generation: 2))
-        #expect(!next.canPreservePixels(from: previous, damage: damage))
-        next.imageDependencies = previous.imageDependencies
-        next.imageDependencies.headroom = 2
-        #expect(!next.canPreservePixels(from: previous, damage: damage))
-    }
-
-    /// A covered layer is not painted, so its cached pixels can be older than
-    /// what its display showed last.
-    @Test func damageSinceAnotherPaintingPreservesNothing() {
-        let cached = PaintCacheKey(layerId: 7, revision: 3, width: 40, height: 8)
-        let next = PaintCacheKey(layerId: 7, revision: 5, width: 40, height: 8)
-        func since(_ paintings: UInt64...) -> PaintDamage {
-            PaintDamage(
-                rect: RenderRect(x: 0, y: 0, w: 1, h: 1),
-                paintings: paintings.map { PaintContentHandle(raw: $0) })
-        }
-        #expect(!next.canPreservePixels(from: cached, damage: since(4)))
-        #expect(next.canPreservePixels(from: cached, damage: since(3, 4)))
-    }
-
     @Test func revealingPaintPreservesBackingCoordinatesAndCornerMask() throws {
         var tree = LayerTree()
         var transaction = Transaction(contextId: compositorContextId)
@@ -99,33 +65,6 @@ import Testing
         }
     }
 
-    @Test func rasterDamageRoundsOutwardAndClipsToTheBacking() {
-        let damage = TextureProducer.rasterDamage(
-            RenderRect(x: 1.25, y: -2, w: 3.5, h: 4.5),
-            scale: 2,
-            width: 16,
-            height: 8)
-
-        #expect(damage == PlanRect(x: 2, y: 0, w: 8, h: 5))
-        #expect(
-            TextureProducer.rasterDamage(
-                RenderRect(x: 0, y: 0, w: 8, h: 4),
-                scale: 2,
-                width: 16,
-                height: 8) == nil)
-    }
-
-    @Test func aPaintingIsDrawnAgainWhereItsScaleChangesButNotItsPixels() {
-        let cached = PaintCacheKey(layerId: 7, revision: 3, width: 10, height: 10, scale: 1.25)
-        var next = cached
-        next.scale = 1.3
-        #expect(next != cached)
-        next.revision = 4
-        let damage = PaintDamage(
-            rect: RenderRect(x: 0, y: 0, w: 1, h: 1), paintings: [PaintContentHandle(raw: 3)])
-        #expect(!next.canPreservePixels(from: cached, damage: damage))
-    }
-
     @Test func localizedRepaintPreservesPixelsOutsideTheDamageClip() {
         let width: Int32 = 8
         let height: Int32 = 4
@@ -138,10 +77,9 @@ import Testing
         let previousImage = unsafe previous.snapshotImage()
 
         let next = unsafe nucleus.skia.makeRasterSurface(width, height)
-        let localized = unsafe TextureProducer.repaint(
-            canvas: next.getCanvas(),
-            previousImage: previousImage,
-            damage: PlanRect(x: 2, y: 0, w: 2, h: 4),
+        unsafe PaintProducer.repaint(
+            next.getCanvas(),
+            over: (SampledImage(previousImage), PlanRect(x: 2, y: 0, w: 2, h: 4)),
             width: width,
             height: height
         ) { canvas, _ in
@@ -165,7 +103,6 @@ import Testing
             count: Int(width * height) * 4)
         var pixelSpan = pixels.mutableSpan
         let read = unsafe next.readPixelsRGBA(&pixelSpan, width * 4)
-        #expect(localized)
         #expect(read)
         #expect(pixel(pixels, x: 0, y: 1, width: Int(width)) == (255, 0, 0, 255))
         #expect(pixel(pixels, x: 2, y: 1, width: Int(width)) == (0, 0, 255, 255))

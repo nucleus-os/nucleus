@@ -115,8 +115,7 @@ import TextBackend
             }
             let decoded = nucleus.skia.makeRasterImageRGBA(8, 8, texels.span)
             var serial: UInt64 = 0
-            func draw(padding: Int) throws -> (pixels: [UInt8], work: ProducerWorkStats, kept: Int)
-            {
+            func draw(padding: Int) throws -> (pixels: [UInt8], work: PaintWork, kept: Int) {
                 let driver = try requireValue(
                     unsafe FrameDriver(
                         context: context, resourceHost: SwiftResourceHost(),
@@ -156,9 +155,7 @@ import TextBackend
                     try VulkanFrameCapture.save(
                         name, shown: pixels, repair: frame.damage.repair,
                         written: result.encoded.written)
-                    return (
-                        pixels, driver.producer.drainStats(), driver.producer.cachedTextureCount
-                    )
+                    return (pixels, driver.paintings.takeWork(), driver.paintings.count)
                 }
             }
 
@@ -177,11 +174,11 @@ import TextBackend
                 compiled == 0,
                 "the frame compiled \(compiled):\n\(labels.joined(separator: "\n"))")
             let textured = try draw(padding: DirectPainting.maximumCommands)
-            #expect(textured.work.paintInPlace == 0)
+            #expect(textured.work.inPlace == 0)
             #expect(textured.kept == 6)
             // Only drawings that cover themselves are composed on their own,
             // for the tiles that fade or cross a corner of the window.
-            #expect(inPlace.work.paintInPlace >= 20)
+            #expect(inPlace.work.inPlace >= 20)
             #expect(inPlace.kept == 2)
 
             var worst = 0

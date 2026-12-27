@@ -21,7 +21,13 @@ import Testing
         var images: [UInt64: UInt64] = [:]
         var clients: [UInt64: UInt64] = [:]
         var range = ContentRange.standard
-        let compositions = CompositionStore<Image>()
+        let storage: ImageStorage
+        let compositions: CompositionStore<Image>
+
+        init(limits: ImageStorage.Limits) {
+            storage = ImageStorage(limits: limits)
+            compositions = CompositionStore(storage: storage)
+        }
 
         func imageRevision(outputID: UInt64) -> UInt64 { images[outputID] ?? 0 }
 
@@ -43,7 +49,7 @@ import Testing
 
     let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
     let admission = FrameAdmission()
-    let content = Content()
+    let content: Content
     let scene = CompiledScene()
     private(set) var submissions = SubmissionLedger()
     private(set) var publication: ScenePublication
@@ -52,8 +58,13 @@ import Testing
     private(set) var records: [FrameRecord] = []
 
     /// A client's surface, a translucent layer over all of it and a small
-    /// translucent one that moves, on `outputs`.
-    init(outputs: [UInt64] = [1], side: UInt32 = 64) throws {
+    /// translucent one that moves, on `outputs`, whose images take no more
+    /// than `limits`.
+    init(
+        outputs: [UInt64] = [1], side: UInt32 = 64,
+        limits: ImageStorage.Limits = .init(deviceBytes: 0)
+    ) throws {
+        content = Content(limits: limits)
         var setup = Transaction(contextId: compositorContextId)
         let extent = Float(side)
         var base = Self.layer(1, w: extent, h: extent)
@@ -166,6 +177,7 @@ import Testing
         let submission = SubmissionIdentity(context: 1, serial: serial)
         submissions.submitted(serial, at: .now)
         content.compositions.settle(submitted: true)
+        content.storage.settle(submitted: serial)
         content.compositions.submitted(frame.plan.drawn, to: output)
         admission.noteSubmission(outputID: output, as: submission)
         let offer = FrameOffer(
@@ -192,6 +204,17 @@ import Testing
             content.compositions.refuse(offer.outputID)
         }
         return settled
+    }
+
+    /// What was recorded since the last submission is not submitted.
+    func discardRecording() {
+        content.compositions.settle(submitted: false)
+        content.storage.settle(submitted: nil)
+    }
+
+    /// The device finishes everything it was given.
+    func finishWork() {
+        content.storage.finished(through: submissions.finished(through: submissions.lastSubmitted))
     }
 
     /// Prepare a frame, draw it into the composition it asks for and have it

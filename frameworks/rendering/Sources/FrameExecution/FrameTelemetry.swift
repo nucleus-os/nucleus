@@ -93,9 +93,6 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var paintInPlaceCount: UInt64 = 0
     package var fullPaintRepaintCount: UInt64 = 0
     package var shadowRepaintCount: UInt64 = 0
-    package var producerDrawCount: UInt64 = 0
-    package var producerTexturePassCount: UInt64 = 0
-    package var producerInvalidationCount: UInt64 = 0
     package var oldestCommitToRenderNs: UInt64 = 0
     package var clientCommitToRenderNs: [UInt64] = []
     package var acquireTargetNs: UInt64 = 0

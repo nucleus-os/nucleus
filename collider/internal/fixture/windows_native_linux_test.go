@@ -300,8 +300,8 @@ func TestWindowsNative(t *testing.T) {
 	t.Run("Swift", func(t *testing.T) {
 		files := []string{fixture + "/Launch.swift"}
 		for _, name := range []string{
-			"PaintRasterizer", "SkiaSurfaceRange", "TextureRegistry",
-			"TextureProducer", "Renderer", "Backdrop", "FrameTexturePass",
+			"PaintRasterizer", "SkiaSurfaceRange", "PaintProducer",
+			"Renderer", "Backdrop", "FrameTexturePass",
 			"BlockingSynchronization", "ImageDecodeQueue", "ImageResourceManager",
 			"CompositionSurface",
 		} {

@@ -58,10 +58,9 @@ extension RenderCore {
                 retiringPreviousAt: retirement.submissionSerial)
         else { return fail("gpu-import") }
         let shown = unsafe shownImage(wrapped, clientSurfaceID: clientSurfaceID)
-        unsafe driver.registry.register(
-            key: .clientSurface(clientSurfaceID), image: shown.image,
-            width: Int32(width), height: Int32(height), contentRevision: contentGeneration,
-            extendedRange: shown.extendedRange)
+        unsafe driver.clients.show(
+            shown.image, on: clientSurfaceID, revision: contentGeneration,
+            isExtendedRange: shown.extendedRange)
         dropPendingClientUpload(clientSurfaceID: clientSurfaceID)
         clientContents[clientSurfaceID] = content
         admission.noteCommit(clientSurfaceID, at: commitInstant)
@@ -200,11 +199,9 @@ extension RenderCore {
             // this submission.
             transfers.retireClientImage(forClientSurface: id, at: retirement.submissionSerial)
             let shown = unsafe shownImage(entry.image, clientSurfaceID: id)
-            unsafe driver.registry.register(
-                key: .clientSurface(id), image: shown.image,
-                width: upload.width, height: upload.height,
-                contentRevision: entry.pending.generation,
-                extendedRange: shown.extendedRange)
+            unsafe driver.clients.show(
+                shown.image, on: id, revision: entry.pending.generation,
+                isExtendedRange: shown.extendedRange)
             clientContents[id] = entry.pending.content
             clientUploadStats.stagedBytes &+= upload.transferBytes
             clientUploadStats.uploaded &+= 1
@@ -223,7 +220,7 @@ extension RenderCore {
     }
 
     /// Drop a client surface's imported texture (surface destroyed / content
-    /// detached). Evicts the registry entry and retires the GPU import.
+    /// detached), and retire the GPU import.
     package func releaseSurfaceTexture(clientSurfaceID: UInt64) where GPU: GraphiteImageExchange {
         admission.noteCommit(clientSurfaceID, at: nil)
         clientColors[clientSurfaceID] = nil
@@ -237,7 +234,7 @@ extension RenderCore {
     package func evictClientSurfaceContent(clientSurfaceID: UInt64)
     where GPU: GraphiteImageExchange {
         clientContents[clientSurfaceID] = nil
-        _ = frameDriver?.registry.release(.clientSurface(clientSurfaceID))
+        frameDriver?.clients.release(clientSurfaceID)
         dropPendingClientUpload(clientSurfaceID: clientSurfaceID)
         gpu.releaseClientSurface(
             clientSurfaceID,
@@ -268,14 +265,14 @@ extension RenderCore {
         let read = ClientSurfaceColor(color: wanted, skia: skia)
         clientColors[clientSurfaceID] =
             wanted.space.isSRGB && wanted.alpha == .premultiplied ? nil : read
-        let key = TextureRegistryKey.clientSurface(clientSurfaceID)
-        guard let registry = frameDriver?.registry, let current = unsafe registry.resolve(key)
+        guard let clients = frameDriver?.clients,
+            let current = unsafe clients.image(of: clientSurfaceID)
         else { return converted }
         let image = unsafe read.reading(current)
         guard unsafe image.isValid() else { return converted }
-        unsafe registry.replaceImage(
-            key, with: image, contentRevision: nextGeneration(),
-            extendedRange: !wanted.space.isSRGB || image.isExtendedRange())
+        unsafe clients.show(
+            image, on: clientSurfaceID, revision: nextGeneration(),
+            isExtendedRange: !wanted.space.isSRGB)
         return converted
     }
 

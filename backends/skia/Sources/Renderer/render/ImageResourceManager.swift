@@ -26,6 +26,8 @@ package enum RenderImageResidency: Sendable, Equatable {
     /// Owns a resident Graphite image until replacement or renderer teardown.
     @safe private struct Record {
         var resident: nucleus.skia.Image?
+        /// The storage of `resident`.
+        var lease: ImageStorage.Lease?
         /// Whether the resident image is half-float extended sRGB.
         var isExtendedRange = false
     }
@@ -35,6 +37,7 @@ package enum RenderImageResidency: Sendable, Equatable {
     private static let maximumUploadBytesPerFrame = 64 * 1024 * 1024
 
     private let decodeQueue: ImageDecodeQueue
+    private let storage: ImageStorage
     // Handles only. The existing ledger owns each source. Replacement
     // and eviction remove the handle before changing its generation.
     private var waiting: [UInt64] = []
@@ -50,9 +53,11 @@ package enum RenderImageResidency: Sendable, Equatable {
 
     init(
         recorder: nucleus.skia.Recorder,
-        decodeQueue: ImageDecodeQueue
+        decodeQueue: ImageDecodeQueue,
+        storage: ImageStorage
     ) {
         self.decodeQueue = decodeQueue
+        self.storage = storage
         unsafe self.uploadOperation = { decoded in
             let resident = unsafe recorder.makeTextureImage(decoded)
             return unsafe resident.isValid() ? resident : nil
@@ -61,9 +66,11 @@ package enum RenderImageResidency: Sendable, Equatable {
 
     init(
         decodeQueue: ImageDecodeQueue,
+        storage: ImageStorage = ImageStorage(limits: .init(deviceBytes: 0)),
         uploadOperation: @escaping UploadOperation
     ) {
         self.decodeQueue = decodeQueue
+        self.storage = storage
         unsafe self.uploadOperation = uploadOperation
     }
 
@@ -124,8 +131,13 @@ package enum RenderImageResidency: Sendable, Equatable {
     func retry(handle: UInt64) -> Bool {
         guard ledger.phase(for: handle) != nil else { return false }
         cancelOutstanding(handle)
-        unsafe records[handle]?.resident = nil
+        dropResident(handle)
         return ledger.retry(handle) != nil
+    }
+
+    private func dropResident(_ handle: UInt64) {
+        if let lease = records[handle]?.lease.take() { storage.release(lease) }
+        unsafe records[handle]?.resident = nil
     }
 
     @discardableResult
@@ -135,7 +147,7 @@ package enum RenderImageResidency: Sendable, Equatable {
     ) -> Bool {
         guard ledger.phase(for: handle) != nil else { return false }
         cancelOutstanding(handle)
-        unsafe records[handle]?.resident = nil
+        dropResident(handle)
         return ledger.replace(handle, with: source) != nil
     }
 
@@ -152,7 +164,7 @@ package enum RenderImageResidency: Sendable, Equatable {
             // Preserving a handle across source identity changes is an explicit
             // mutation. Never draw the prior resident image for mismatched data.
             cancelOutstanding(handle)
-            unsafe records[handle]?.resident = nil
+            dropResident(handle)
             _ = ledger.failCurrent(
                 handle: handle,
                 reason: .decodeFailure)
@@ -189,6 +201,7 @@ package enum RenderImageResidency: Sendable, Equatable {
             guard let resident = unsafe records[handle]?.resident,
                 unsafe resident.isValid()
             else { return nil }
+            if let lease = records[handle]?.lease { storage.read(lease) }
             return unsafe resident
         }
     }
@@ -246,12 +259,28 @@ package enum RenderImageResidency: Sendable, Equatable {
                 if exceedsBudget {
                     break drain
                 }
+                // Its publisher may let go of others and ask for it again.
+                guard
+                    let lease = storage.admit(
+                        .picture, bytes: UInt64(clamping: bytes), need: .required)
+                else {
+                    decodeQueue.retire(completion)
+                    changed.formUnion(
+                        finishFailure(
+                            handle: completion.handle,
+                            generation: completion.generation,
+                            reason: .limitExceeded))
+                    consumed += 1
+                    continue
+                }
                 let adoption = Trace.beginZone("renderer.image_adoption")
                 defer { adoption.end() }
                 if let resident = unsafe uploadOperation(decoded.image),
                     unsafe resident.isValid()
                 {
+                    dropResident(completion.handle)
                     unsafe records[completion.handle]?.resident = resident
+                    records[completion.handle]?.lease = lease
                     records[completion.handle]?.isExtendedRange =
                         decoded.image.isExtendedRange()
                     unsubmittedUploads.append(completion)
@@ -260,6 +289,7 @@ package enum RenderImageResidency: Sendable, Equatable {
                             handle: completion.handle,
                             generation: completion.generation))
                 } else {
+                    storage.release(lease)
                     decodeQueue.retire(completion)
                     changed.formUnion(
                         finishFailure(
@@ -322,7 +352,7 @@ package enum RenderImageResidency: Sendable, Equatable {
                 decodeQueue.retire(upload)
                 continue
             }
-            unsafe records[upload.handle]?.resident = nil
+            dropResident(upload.handle)
             changed.formUnion(
                 ledger.returnToDecoding(handle: upload.handle, generation: upload.generation))
             again.append(upload)
@@ -341,6 +371,7 @@ package enum RenderImageResidency: Sendable, Equatable {
 
     func evict(_ handle: UInt64) {
         cancelOutstanding(handle)
+        dropResident(handle)
         records[handle] = nil
         ledger.evict(handle)
     }
@@ -350,6 +381,7 @@ package enum RenderImageResidency: Sendable, Equatable {
         decodeQueue.shutdown()
         deferredCompletions.removeAll()
         unsubmittedUploads.removeAll()
+        for handle in Array(records.keys) { dropResident(handle) }
         records.removeAll()
         ledger.removeAll()
     }

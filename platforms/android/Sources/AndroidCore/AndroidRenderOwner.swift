@@ -94,6 +94,9 @@ package final class AndroidRenderChannel: Sendable {
         var stall = ReferenceStall.none
         var claimed: UInt64 = 0
         var surfaceLoss: ReferenceHold?
+        /// The system is short of memory, which the render owner has yet to
+        /// hear.
+        var isMemoryShort = false
     }
     let resources = SwiftResourceHost()
     let images = AndroidImageStore()
@@ -102,6 +105,23 @@ package final class AndroidRenderChannel: Sendable {
     func requestFrame() {
         let wake = state.withLock { $0.lease?.wake }
         wake?.signalRenderWork()
+    }
+
+    /// Have the renderer let go of what it can draw again, before its next
+    /// frame. Without a window there is no renderer.
+    func relieveMemory() {
+        let wake = state.withLock {
+            $0.isMemoryShort = $0.lease != nil
+            return $0.lease?.wake
+        }
+        wake?.signalRenderWork()
+    }
+
+    fileprivate func takeMemoryShortage() -> Bool {
+        state.withLock { state in
+            defer { state.isMemoryShort = false }
+            return state.isMemoryShort
+        }
     }
 
     let state = Lock(State())
@@ -318,6 +338,7 @@ package final class AndroidRenderOwner {
                 resourceHost: channel.resources, images: channel.images,
                 asyncRenderWakeSink: wake)
         }
+        if channel.takeMemoryShortage() { engine?.relieveMemory() }
         _ = request.checkpoint?(channel, generation, .queued)
         let result =
             engine?.frame(

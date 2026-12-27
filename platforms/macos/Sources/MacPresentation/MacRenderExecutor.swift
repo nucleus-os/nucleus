@@ -17,6 +17,8 @@ final class MacRenderExecutor: Sendable {
         case dropBaseline
         case image(UInt64, MetalClientImage)
         case release(UInt64)
+        /// The system is short of memory.
+        case relieve
         case stop
     }
 
@@ -199,6 +201,7 @@ final class MacRenderExecutor: Sendable {
                         inbox.withLock { $0.images -= 1 }
                     }
                 case .release(let id): core.releaseSurfaceTexture(clientSurfaceID: id)
+                case .relieve: core.relieveMemory()
                 case .stop:
                     for output in outputs.values { output.invalidate() }
                     outputs.removeAll()

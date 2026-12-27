@@ -2,29 +2,28 @@ import NucleusGraphics
 import RenderModel
 import SkiaGraphiteBridge
 
+@testable import FrameExecution
 @testable import FramePlanning
 @testable import Renderer
 
 /// Draws a scene with nothing decided about it: every operation its layers
 /// lower to, whole and in order, over the background.
 ///
-/// No culling, damage, pieces, retained stack or pass graph takes part, so a
-/// mistake in any of them shows as a difference from this. It shares with a
+/// No culling, damage, pieces, retained stack, pass graph or image kept from
+/// an earlier frame takes part, so a mistake in any of them shows as a
+/// difference from this. It shares with a
 /// frame only how each operation lies on the output and how it is drawn, which
 /// other tests check. It leaves the pointer out.
 @safe final class WholeRedraw {
     private let context: nucleus.skia.GraphiteContext
     private let recorder: nucleus.skia.Recorder
-    private let registry = TextureRegistry()
-    private let producer: TextureProducer
+    private let producer: PaintProducer
 
     init(context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder) {
         unsafe self.context = context
         unsafe self.recorder = recorder
-        producer = TextureProducer(registry: registry)
+        producer = unsafe PaintProducer(recorder: recorder)
     }
-
-    func shutdown() { registry.clear() }
 
     /// What `snapshot` looks like on `target`, where the client surfaces show
     /// `clients`. It composes in `range`, as the frame it is compared with
@@ -91,7 +90,10 @@ import SkiaGraphiteBridge
             }
             var shadow: nucleus.skia.Image?
             if case .shadowQuad(let quad) = op, let material = quad.material {
-                unsafe shadow = try unsafe image(of: material, on: target)
+                unsafe shadow = try unsafe requireValue(
+                    producer.image(of: ShadowKey(material)),
+                    "no shadow of layer \(material.layerId)"
+                ).image
             }
             _ = unsafe FramePlanRenderer.composite(
                 ops: [op], onto: surface, resolveTexture: { unsafe clients[$0] },
@@ -103,29 +105,17 @@ import SkiaGraphiteBridge
         of painting: PaintContentStore.Content, for quad: TextureQuad, _ handle: PlanTextureHandle,
         on target: RenderTarget
     ) throws -> nucleus.skia.Image {
-        let parts = unsafe producer.producePaintCommands(
-            recorder: recorder, outputID: target.outputId,
-            production: PaintProduction(
-                layerID: quad.layerId, revision: handle.raw, content: painting,
-                scale: target.fractionalScale, extent: quad.paintExtent, localDamage: nil),
-            range: .standard, resolveImage: { _ in nil }, resolveEffect: { _ in nil })
-        let part = try requireValue(parts.first, "painting \(handle.raw) drew nothing")
+        let production = PaintProduction(
+            layerID: quad.layerId, revision: handle.raw, content: painting,
+            scale: target.fractionalScale, extent: quad.paintExtent, localDamage: nil)
+        let whole = PaintKey(
+            layerID: production.layerID, revision: production.revision, width: production.width,
+            height: production.height, scale: production.scale)
         return try unsafe requireValue(
-            registry.resolve(.renderer(part.handle)), "no texture of painting \(handle.raw)")
-    }
-
-    private func image(
-        of material: ShadowMaterial, on target: RenderTarget
-    ) throws -> nucleus.skia.Image {
-        let handle = try requireValue(
-            unsafe producer.produceShadow(
-                recorder: recorder, layerId: material.layerId, outputID: target.outputId,
-                shadow: ShadowDecoration(
-                    width: material.rasterWidth, height: material.rasterHeight,
-                    shapeRect: material.shapeRect, cornerRadii: material.cornerRadii,
-                    blurSigma: material.blurSigma, color: material.color)),
-            "no shadow of layer \(material.layerId)")
-        return try unsafe requireValue(
-            registry.resolve(.renderer(handle)), "no image of layer \(material.layerId)'s shadow")
+            producer.image(
+                of: production, as: .init(key: whole, previous: nil), resolveImage: { _ in nil },
+                resolveEffect: { _ in nil }),
+            "painting \(handle.raw) drew nothing"
+        ).image
     }
 }

@@ -42,9 +42,8 @@ import Testing
             let decoded = nucleus.skia.makeRasterImageRGBA(16, 16, pixels.span)
             let driver = try requireValue(core.frameDriver, "no renderer")
             let image = unsafe driver.recorder.makeTextureImage(decoded)
-            unsafe driver.registry.register(
-                key: .clientSurface(PreparedFrameTests.client), image: image, width: 16,
-                height: 16, contentRevision: core.freshContentGeneration())
+            unsafe driver.clients.show(
+                image, on: PreparedFrameTests.client, revision: core.freshContentGeneration())
         }
 
         @MainActor

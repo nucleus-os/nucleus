@@ -91,7 +91,7 @@ extension FrameDriver {
         #expect(encoded.graph.violation == nil)
         #expect(encoded.scene.composition.violation(in: frame.plan) == nil)
         #expect(encoded.scene.group?.materialize.violation(in: frame.plan) == nil)
-        let result = unsafe self.submit(&encoded, submit)
+        let result = unsafe self.submit(&encoded, as: frame.plan.frame.frameSerial, submit)
         return (encoded, result.isOk())
     }
 }
@@ -208,6 +208,66 @@ extension FrameDriver {
         }
     }
 
+    /// A composition the device has no room for is refused before anything is
+    /// submitted. The driver still draws one that fits.
+    @Test @MainActor
+    func gpuHeadless_aFrameWithoutRoomIsRefused() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var fill = Self.layer(1, x: 0, y: 0, w: 128, h: 128)
+        fill.visualStyle = VisualStyle(backgroundColor: Color(0.2, 0.4, 0.6, 1))
+        var setup = Transaction(contextId: compositorContextId)
+        setup.created = [fill]
+        setup.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: .max)]
+        try store.ingest(setup).get()
+        let snapshot = try requireValue(store.publish(), "no scene")
+        let room = CompositionFormat(width: 64, height: 64, range: .standard).bytes
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "Refused frame"
+        ) { _, context, _ in
+            let driver = try requireValue(
+                unsafe FrameDriver(
+                    context: context, resourceHost: SwiftResourceHost(),
+                    wakeSink: RendererTestWakeSink(), limits: .init(budget: room, ceiling: room)),
+                "no frame driver")
+            defer { driver.shutdown() }
+            var serial: UInt64 = 0
+            func draw(side: UInt32) throws -> [UInt8]? {
+                serial += 1
+                let target = RenderTargetAssembly.make(
+                    .init(
+                        outputId: 1,
+                        logicalRect: .init(width: Double(side), height: Double(side)),
+                        pixelSize: .init(width: side, height: side), fractionalScale: 1))
+                let surface = unsafe driver.recorder.makeOffscreenSurface(
+                    Int32(side), Int32(side), .standard)
+                let resolver = TestFrameResourceResolver()
+                let frame = driver.prepare(
+                    FramePlanRequest(
+                        snapshot: snapshot, damage: snapshot.damage, target: target,
+                        frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
+                    content: resolver)
+                guard
+                    let drawn = unsafe driver.render(
+                        frame, into: surface, resolver: resolver,
+                        submit: { recording, _ in unsafe context.submitAsync(recording, serial) })
+                else { return nil }
+                #expect(drawn.submitted)
+                try requireTrue(
+                    unsafe waitForGraphiteSerial(context: context, serial: serial),
+                    "the frame did not complete")
+                return try requireValue(
+                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
+                    "no readback")
+            }
+            #expect(try draw(side: 128) == nil)
+            #expect(driver.storage.takenBytes == 0 && driver.storage.refusals == 1)
+            let pixels = try draw(side: 64)
+            #expect(
+                pixels == [[UInt8]](repeating: [51, 102, 153, 255], count: 64 * 64).flatMap { $0 })
+            #expect(driver.storage.takenBytes == room)
+        }
+    }
+
     @Test @MainActor
     func gpuHeadless_endToEndFrame() throws {
         // Build a tree: a backdrop root with an external-content child + a paint
@@ -310,7 +370,6 @@ extension FrameDriver {
                 Self.order(of: result.encoded.graph) == [
                     "clear", "filter 0", "draw [1, 2]", "copy",
                 ])
-            _ = driver.producer.drainStats()
 
             // A second frame reuses the persistent accumulator (no re-create).
             resolver.textureCalls.removeAll()
@@ -327,7 +386,6 @@ extension FrameDriver {
                 },
                 "second end-to-end frame failed")
             resolveCalls += resolver.textureCalls.count
-            _ = driver.producer.drainStats()
 
             #expect(resolveCalls == 2)
             #expect(second.submitted)

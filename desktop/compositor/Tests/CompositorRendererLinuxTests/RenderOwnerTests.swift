@@ -33,9 +33,9 @@ import VulkanC
         var hidden: [ClientUploadReceipt.State] = []
         var leaseReturned = false
         var snapshotResolved = false
-        /// Textures the renderer held with the snapshot alive, after another
-        /// thread let go of it, and after the renderer released it.
-        var textures: [Int] = []
+        /// Snapshots the renderer held with one alive, after another thread let
+        /// go of it, and after the renderer released it.
+        var snapshots: [Int] = []
         var released = false
     }
 
@@ -83,9 +83,8 @@ import VulkanC
             "a frame transfers only the images it draws")
         #expect(outcome.leaseReturned, "the transfer keeps the client's lease")
         #expect(outcome.snapshotResolved)
-        let held = try #require(outcome.textures.first)
         #expect(
-            outcome.textures == [held, held, held - 1],
+            outcome.snapshots == [1, 1, 0],
             "another thread let go of the snapshot, and the renderer released its texture")
         #expect(outcome.released, "the renderer left its device alive")
     }
@@ -135,16 +134,15 @@ import VulkanC
         let snapshots = resourceHost.snapshots
         let snapshot = snapshots.reserve()
         let driver = try requireValue(core.frameDriver, "the core has no driver")
-        let registry = driver.registry
         try requireTrue(
             core.captureSurfaceSnapshot(snapshot, of: surface), "the snapshot was refused")
         outcome.snapshotResolved =
             snapshots.resolve(snapshot, in: driver.retiredSnapshots) != nil
-        outcome.textures = [registry.count]
+        outcome.snapshots = [driver.snapshots.count]
         try onAnotherThread { snapshots.release(snapshot) }
-        outcome.textures.append(registry.count)
+        outcome.snapshots.append(driver.snapshots.count)
         core.releaseRetiredSnapshots()
-        outcome.textures.append(registry.count)
+        outcome.snapshots.append(driver.snapshots.count)
 
         core.waitForGpuIdle()
         core.releaseRetiredGpuResources()

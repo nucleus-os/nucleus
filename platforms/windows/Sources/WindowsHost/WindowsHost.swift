@@ -56,6 +56,7 @@ import WinSDK
         for controller in controllers.values {
             controller.scene.uiContext.handleMemoryPressure()
         }
+        services.relieveMemory()
     }
 
     // MARK: PlatformAppHost

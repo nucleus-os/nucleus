@@ -115,6 +115,7 @@ import WindowsImages
                 latest = nil
                 core.releaseSceneBaseline()
             }
+            if batch.relieve { core.relieveMemory() }
             if let scene = batch.publication {
                 latest = scene
                 core.adopt(scene)

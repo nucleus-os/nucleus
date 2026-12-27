@@ -119,6 +119,9 @@ package final class AndroidRenderEngine {
 
     deinit { core.waitForGpuIdle() }
 
+    /// Let go of what can be drawn again. Call this between frames.
+    package func relieveMemory() { core.relieveMemory() }
+
     /// Keep the report alive through destruction of the instance and its device.
     package static func retire(_ engine: inout AndroidRenderEngine?) {
         let report = engine?.core.gpu.device.instance.validation

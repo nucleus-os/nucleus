@@ -285,11 +285,12 @@ import Darwin
             clear.a = 0
             let canvas = unsafe surface.getCanvas()
             unsafe canvas.clear(clear)
-            unsafe TextureProducer.drawShadow(
-                ShadowDecoration(
-                    width: 96, height: 96,
-                    shapeRect: PlanRect(x: 16, y: 16, w: 64, h: 64),
-                    cornerRadii: (10, 10, 10, 10), blurSigma: sigma, color: (0, 0, 0, 0.4)),
+            unsafe PaintProducer.draw(
+                ShadowKey(
+                    ShadowMaterial(
+                        layerId: 0, rasterWidth: 96, rasterHeight: 96,
+                        shapeRect: PlanRect(x: 16, y: 16, w: 64, h: 64),
+                        cornerRadii: (10, 10, 10, 10), blurSigma: sigma, color: (0, 0, 0, 0.4))),
                 on: canvas)
             unsafe images.append(surface.imageView())
             unsafe surfaces.append(surface)

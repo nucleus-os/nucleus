@@ -210,6 +210,19 @@ package struct ShadowMaterial: Sendable {
     package var cornerRadii: Float4
     package var blurSigma: Float
     package var color: Float4
+
+    package init(
+        layerId: UInt64, rasterWidth: Int32, rasterHeight: Int32, shapeRect: PlanRect,
+        cornerRadii: Float4, blurSigma: Float, color: Float4
+    ) {
+        self.layerId = layerId
+        self.rasterWidth = rasterWidth
+        self.rasterHeight = rasterHeight
+        self.shapeRect = shapeRect
+        self.cornerRadii = cornerRadii
+        self.blurSigma = blurSigma
+        self.color = color
+    }
 }
 
 /// A padded shadow draw. `material` is rasterized before command recording.

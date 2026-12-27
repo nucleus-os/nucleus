@@ -107,20 +107,19 @@ and [completion accounting](../../frameworks/rendering/Sources/FrameExecution/Su
 generic over the images a device makes. The scene, the admission and the
 submissions outlive a device. Its own suite runs without one.
 
-Separate the uses of painted textures, shadows, snapshots and uploads from
-the native parts of [FrameDriver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
-and [RenderCore](../../backends/skia/Sources/Renderer/render/RenderCore.swift).
-Move each portable owner with both its application and desktop callers.
-Split concrete types at the first native handle. Replace backend-specific
-fields in shared values with logical uses. Make Skia a paint producer and
-let host assembly supply the selected device and presenter. Keep the
-existing encoder drawing while ownership changes.
+[Painted images](../../frameworks/rendering/Sources/FrameExecution/PaintedImages.swift)
+decide which paintings and shadows are drawn, what of an older image still
+holds and when each goes. Skia is the [paint producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
+that draws them, and each host supplies the device and presenter.
+[Image storage](../../frameworks/rendering/Sources/FrameExecution/ImageStorage.swift)
+bounds the bytes of every image a renderer makes. It weighs the cost of
+rebuilding one against how recently it was read, keeps what a reader still
+needs, and refuses a frame whose storage cannot be secured. Every host
+relieves its renderer under memory pressure. Randomized repairs on the GPU
+match whole redraws while images give way between frames.
 
-Handle pressure before increasing reuse. Bound bytes and outstanding
-work per device and process. Distinguish the cost of holding a result
-from the cost of rebuilding it. Reserve required storage, evict unused
-entries, retire outstanding readers and reconstruct after rejection
-or device loss. Close the [retained group checks](native-render-qualification.md#renderdoc-captures)
+The rebuild costs and the budget are assumptions until the display
+comparison below settles them. Close the [retained group checks](native-render-qualification.md#renderdoc-captures)
 for cold construction, steady reuse, a second target and forced eviction.
 
 **Exit.** A device-free test realizes the same plan with admitted,

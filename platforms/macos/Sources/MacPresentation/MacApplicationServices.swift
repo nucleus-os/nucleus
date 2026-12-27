@@ -131,6 +131,10 @@ package final class MacApplicationServices {
         if store.revision == revision { store.markPresented() }
     }
 
+    /// The system is short of memory: have the renderer let go of what it can
+    /// draw again.
+    package func relieveMemory() { executor.send(.relieve) }
+
     package func whenStopped(_ reply: @escaping @MainActor @Sendable () -> Void) {
         executor.whenStopped(reply)
     }

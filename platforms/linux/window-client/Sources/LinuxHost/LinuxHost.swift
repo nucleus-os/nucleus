@@ -84,6 +84,7 @@ final class NucleusLinuxHost: PlatformAppHost {
             for controller in controllers.values {
                 controller.scene.uiContext.handleMemoryPressure()
             }
+            desktop.renderer.relieveMemory()
         }
         configureSelection()
         desktop.wayland.onGlobalChanged = { [weak self] kind in

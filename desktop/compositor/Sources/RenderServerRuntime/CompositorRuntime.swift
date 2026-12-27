@@ -54,6 +54,7 @@ final class CompositorRuntime {
         case bufferReadiness = 31
         case xwaylandTransfer = 32
         case wakeRequests = 33
+        case memoryPressure = 34
     }
 
     private let scheduling = DesktopScheduling.detect()
@@ -64,6 +65,8 @@ final class CompositorRuntime {
     /// The desktop this session shows, over the seat's DRM connectors.
     let desktop: Desktop<DRMOutputBackend>
     let policyServices: CompositorPolicyServices
+    /// Nil when the kernel reports no memory pressure.
+    private let memoryPressure = LinuxMemoryPressure()
     var readinessReporter: SessionReadinessReporter?
     let configuration: SessionConfiguration
     var liveConfiguration: RenderServerConfiguration
@@ -186,6 +189,9 @@ final class CompositorRuntime {
         }
         desktop.backend.onRendererJoined = { [weak self] place in
             self?.desktop.wayland.rendererJoined(place)
+        }
+        memoryPressure?.onPressure = { [weak self] in
+            self?.desktop.backend.renderService?.relieveMemory()
         }
         if let sessionBus {
             do {
@@ -479,6 +485,11 @@ final class CompositorRuntime {
             events: wakeRequests?.pollEvents ?? 0,
             to: &interests)
         appendInterest(
+            .memoryPressure,
+            fileDescriptor: memoryPressure?.fileDescriptor ?? -1,
+            events: memoryPressure?.pollEvents ?? 0,
+            to: &interests)
+        appendInterest(
             .udev,
             fileDescriptor: desktop.backend.hotplugFileDescriptor,
             mode: .multishot,
@@ -759,6 +770,15 @@ final class CompositorRuntime {
             serveWakeRequests()
             return
         }
+        // The desktop goes on without the signal.
+        if kind == .memoryPressure {
+            if event.failureCode == nil, event.returnedEvents & Int16(POLLERR) == 0 {
+                memoryPressure?.process()
+            } else {
+                memoryPressure?.transportDidFail(operation: "polling memory pressure")
+            }
+            return
+        }
         if let failure = event.failureCode {
             descriptorFailure(kind: kind, result: failure)
             return
@@ -790,7 +810,7 @@ final class CompositorRuntime {
                     kind: kind,
                     result: event.result)
             }
-        case .bufferReadiness, .xwaylandTransfer, .wakeRequests:
+        case .bufferReadiness, .xwaylandTransfer, .wakeRequests, .memoryPressure:
             break
         case .controlService:
             if result.isReadable {

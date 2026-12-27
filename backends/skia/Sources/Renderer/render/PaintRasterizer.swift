@@ -1,7 +1,7 @@
 // Paint-command rasterization: decode a stored command list + payload blob and
 // draw it onto a canvas.
 //
-// Split out of `TextureProducer` so it does not require a Graphite recorder.
+// Kept apart from `PaintProducer` so it does not require a Graphite recorder.
 // The producer needs a GPU-backed offscreen surface, but *this* logic — payload
 // decode, point scaling, shading construction — is where the authoring side and
 // the rasterizing side can silently disagree, and a disagreement here yields a

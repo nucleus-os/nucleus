@@ -57,6 +57,10 @@ package final class WindowsApplicationServices {
 
     package func request(_ id: UInt64) { bridge.request(id) }
 
+    /// The system is short of memory: have the renderer let go of what it can
+    /// draw again.
+    package func relieveMemory() { bridge.relieveMemory() }
+
     package func configure(
         _ id: UInt64, window: HWND, instance: HINSTANCE,
         width: Int32, height: Int32, scale: Double, interval: UInt64

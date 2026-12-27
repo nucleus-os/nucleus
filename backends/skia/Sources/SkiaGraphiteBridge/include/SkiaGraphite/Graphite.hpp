@@ -919,6 +919,9 @@ public:
 #endif
 #endif
     Recording snapRecording() const noexcept;
+    /// Let go of the textures and buffers the recorder keeps for reuse. What
+    /// is recorded and not yet snapped keeps those it uses.
+    void freeUnusedResources() const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;
@@ -1083,6 +1086,9 @@ public:
     /// or on a backend that keeps no pipeline cache data. On the context's
     /// thread.
     void syncPipelineData() const noexcept;
+    /// Let go of the textures and buffers the context keeps for reuse and no
+    /// submission still uses. On the context's thread.
+    void freeUnusedResources() const noexcept;
 #if !defined(__APPLE__)
     /// A borrowed `VkSemaphore`'s handle bits. Spelled `unsigned long long`
     /// because Swift imports that as `UInt64` on every platform, where a

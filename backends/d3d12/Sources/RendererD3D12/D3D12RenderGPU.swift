@@ -126,6 +126,15 @@ package typealias D3D12ClientImage = D3D12LentImage
 
     package var isDeviceLost: Bool { unsafe graphiteContext.isDeviceLost() }
 
+    package var memoryBytes: UInt64 {
+        unsafe dawn.__d3d12DeviceUnsafe().flatMap { unsafe D3D12Device.memoryBudget(of: $0) } ?? 0
+    }
+
+    package var sharesSystemMemory: Bool {
+        unsafe dawn.__d3d12DeviceUnsafe().map { unsafe D3D12Device.sharesSystemMemory($0) }
+            ?? false
+    }
+
     package func waitForIdle() {
         unsafe dawn.waitForIdle()
         reportErrors()

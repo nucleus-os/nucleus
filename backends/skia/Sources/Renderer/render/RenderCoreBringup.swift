@@ -45,7 +45,8 @@ extension RenderCore {
             let driver = unsafe FrameDriver(
                 context: context,
                 resourceHost: resourceHost,
-                wakeSink: asyncRenderWakeSink)
+                wakeSink: asyncRenderWakeSink,
+                limits: .init(deviceBytes: gpu.memoryBytes))
         else {
             return false
         }
@@ -74,10 +75,9 @@ extension RenderCore {
         guard let exchange = gpu as? any GraphiteImageExchange else { return }
         for surface in unsafe exchange.wrapClientSurfaces(for: driver.recorder) {
             let shown = unsafe shownImage(surface.image, clientSurfaceID: surface.clientSurfaceID)
-            unsafe driver.registry.register(
-                key: .clientSurface(surface.clientSurfaceID), image: shown.image,
-                width: surface.width, height: surface.height, contentRevision: nextGeneration(),
-                extendedRange: shown.extendedRange)
+            unsafe driver.clients.show(
+                shown.image, on: surface.clientSurfaceID, revision: nextGeneration(),
+                isExtendedRange: shown.extendedRange)
         }
     }
 
@@ -112,7 +112,8 @@ extension RenderCore {
         guard
             let driver = unsafe FrameDriver(
                 context: replacement.graphiteContext, resourceHost: resourceHost,
-                wakeSink: asyncRenderWakeSink)
+                wakeSink: asyncRenderWakeSink,
+                limits: .init(deviceBytes: replacement.memoryBytes))
         else { return false }
         // The lost device's queue was waited on, so nothing it was given runs.
         for releaseID in gpu.releaseResources(completedThrough: .max) {

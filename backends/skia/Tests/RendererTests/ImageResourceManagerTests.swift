@@ -113,6 +113,31 @@ import Testing
                 == 1)
     }
 
+    /// A picture the device has no room for fails without an upload. One that
+    /// fits is still shown.
+    @Test func aPictureWithoutRoomFails() {
+        let uploads = Lock(0)
+        let storage = ImageStorage(limits: .init(budget: 8, ceiling: 8))
+        let resident = unsafe residentImage()
+        let manager = unsafe ImageResourceManager(
+            decodeQueue: ImageDecodeQueue(wakeSink: TestWakeSink()), storage: storage,
+            uploadOperation: { _ in
+                uploads.withLock { $0 += 1 }
+                return unsafe resident
+            })
+        defer { manager.shutdown() }
+        for (handle, side) in [(11 as UInt64, 2), (12, 1)] {
+            _ = unsafe manager.image(
+                handle: handle, source: rawSource(width: side, height: side), outputID: 1)
+        }
+        #expect(
+            wait(
+                for: .failed(generation: 1, reason: .limitExceeded), handle: 11, manager: manager))
+        #expect(wait(for: .ready(generation: 1), handle: 12, manager: manager))
+        #expect(uploads.withLock { $0 } == 1)
+        #expect(storage.heldBytes == 4 && storage.refusals == 1)
+    }
+
     @Test func explicitRetryCanTransitionFailureToReady() {
         let decodeCount = Lock(0)
         let valid = rawSource()

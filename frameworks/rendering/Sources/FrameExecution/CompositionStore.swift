@@ -12,6 +12,8 @@ package struct CompositionFormat: Sendable, Equatable {
         self.height = height
         self.range = range
     }
+
+    package var bytes: UInt64 { imageBytes(width, height, range) }
 }
 
 /// How long an image outlasts the frames that need it.
@@ -39,6 +41,8 @@ package final class CompositionStore<Image> {
     private struct Output {
         /// Nil while the display's images hold the composition.
         var image: Image?
+        /// The storage of `image`.
+        var lease: ImageStorage.Lease?
         var format: CompositionFormat?
         /// Whether every pixel is of the frame drawn last.
         var isIntact = false
@@ -56,10 +60,11 @@ package final class CompositionStore<Image> {
         var isHeld: Bool { image != nil && unneededFrames < CompositionRetention.heldFrames }
     }
 
+    private let storage: ImageStorage
     private var outputs: [UInt64: Output] = [:]
     private var changes: UInt64 = 0
 
-    package init() {}
+    package init(storage: ImageStorage) { self.storage = storage }
 
     // MARK: - What a composition holds
 
@@ -77,11 +82,13 @@ package final class CompositionStore<Image> {
 
     package func generation(of output: UInt64) -> UInt64 { outputs[output]?.generation ?? 0 }
 
-    /// The image that holds all of what `output` shows, if it keeps one.
+    /// The image that holds all of what `output` shows, if it keeps one, for
+    /// the recording being made to read.
     package func shown(by output: UInt64) -> (image: Image, format: CompositionFormat)? {
         guard let known = outputs[output], known.isIntact, let image = known.image,
-            let format = known.format
+            let lease = known.lease, let format = known.format
         else { return nil }
+        storage.read(lease)
         return (image, format)
     }
 
@@ -93,8 +100,10 @@ package final class CompositionStore<Image> {
     // MARK: - Drawing a frame
 
     /// Settle where `frame` is drawn. `make` makes an image where the output
-    /// keeps none that fits. Nil, with nothing changed, when it cannot, or
-    /// when the frame repairs pixels that nothing holds any more.
+    /// keeps none that fits. Nil when it cannot, when no memory is left for
+    /// one, or when the frame repairs pixels that nothing holds any more.
+    /// What the output holds then stays, unless it took the room an image of
+    /// another format needs.
     package func begin(
         _ frame: PreparedFrame, make: (CompositionFormat) -> Image?
     ) -> Destination? {
@@ -107,11 +116,29 @@ package final class CompositionStore<Image> {
             return nil
         }
         if frame.isDirect {
+            if let lease = output.lease.take() { storage.release(lease) }
             output.image = nil
         } else if !isKept {
-            guard let image = make(format) else { return nil }
+            var admitted = storage.admit(.composition, bytes: format.bytes, need: .required)
+            if admitted == nil, output.lease != nil {
+                // Both do not fit, and this frame draws every pixel, so the
+                // image it replaces goes first. While the device still reads
+                // that one, only a later frame finds the room.
+                dropImage(of: frame.outputID)
+                output = outputs[frame.outputID] ?? Output()
+                admitted = storage.admit(.composition, bytes: format.bytes, need: .required)
+            }
+            guard let lease = admitted else { return nil }
+            guard let image = make(format) else {
+                storage.release(lease)
+                return nil
+            }
+            if let old = output.lease { storage.release(old) }
             output.image = image
+            output.lease = lease
             output.unneededFrames = 0
+        } else if let lease = output.lease {
+            storage.read(lease)
         }
         if !isKept { output.isIntact = false }
         output.format = format
@@ -168,9 +195,21 @@ package final class CompositionStore<Image> {
     }
 
     /// Let go of all that is held for `output`, which is gone.
-    package func forget(_ output: UInt64) { outputs[output] = nil }
+    package func forget(_ output: UInt64) {
+        if let lease = outputs.removeValue(forKey: output)?.lease { storage.release(lease) }
+    }
 
-    package func removeAll() { outputs.removeAll() }
+    package func removeAll() {
+        for output in Array(outputs.keys) { forget(output) }
+    }
+
+    /// Let go of the image `output` keeps. Its next frame is drawn whole.
+    private func dropImage(of output: UInt64) {
+        if let lease = outputs[output]?.lease.take() { storage.release(lease) }
+        outputs[output]?.image = nil
+        outputs[output]?.format = nil
+        invalidate(output)
+    }
 
     private func invalidate(_ output: UInt64) {
         outputs[output]?.isIntact = false

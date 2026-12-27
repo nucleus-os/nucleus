@@ -1591,6 +1591,13 @@ Recording Recorder::snapRecording() const noexcept {
     });
 }
 
+void Recorder::freeUnusedResources() const noexcept {
+    interopOr(0, [&] {
+        if (isValid()) impl_->recorder->freeGpuResources();
+        return 0;
+    });
+}
+
 uint64_t Recording::bindAttachment(FrameAttachment role, const Surface &surface) const noexcept {
 #if defined(__APPLE__)
     return 0;
@@ -1655,6 +1662,14 @@ void GraphiteContext::syncPipelineData() const noexcept {
     if (!impl_ || !impl_->context || !impl_->pipelineStorage) return;
     interopOr(0, [&] {
         impl_->context->syncPipelineData();
+        return 0;
+    });
+}
+
+void GraphiteContext::freeUnusedResources() const noexcept {
+    if (!impl_ || !impl_->context) return;
+    interopOr(0, [&] {
+        impl_->context->freeGpuResources();
         return 0;
     });
 }

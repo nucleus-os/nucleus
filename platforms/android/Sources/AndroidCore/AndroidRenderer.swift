@@ -121,6 +121,7 @@ struct AndroidRenderer {
     /// The system asks this of applications in the background most of all.
     func trimMemory() {
         MainActor.assumeIsolated { [scene] in scene.trimMemory() }
+        channel.relieveMemory()
     }
 
     func receiveTouch(_ event: TouchEvent) {

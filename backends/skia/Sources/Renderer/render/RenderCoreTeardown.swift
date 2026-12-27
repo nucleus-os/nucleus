@@ -16,8 +16,8 @@ extension RenderCore {
 
     // MARK: - Teardown
 
-    /// Drop the render resources (snapshots, frame driver compositions and
-    /// registry images, the GPU's client imports) and report each client
+    /// Drop the render resources (snapshots, the frame driver's images, the
+    /// GPU's client imports) and report each client
     /// surface whose import released. Releasing the core runs it.
     func shutdownRenderResources() {
         failFrameCopies()
@@ -79,8 +79,19 @@ extension RenderCore {
     package func pollCompletedSubmissionSerial() -> UInt64 {
         let completed = submissions.finished(
             through: frameDriver?.pollCompletedSubmissionSerial())
+        frameDriver?.storage.finished(through: completed)
         recordFinished(through: completed)
         return completed
+    }
+
+    /// The system is short of memory: let go of every image that can be drawn
+    /// again and that no unfinished submission reads. A later frame that needs
+    /// one draws it anew. A device with memory of its own keeps them, since
+    /// the system would get nothing back. Call this between frames.
+    package func relieveMemory() {
+        guard gpu.sharesSystemMemory else { return }
+        _ = pollCompletedSubmissionSerial()
+        frameDriver?.relieveMemory()
     }
 
     /// Record what the device measured of the frames it finished. A
@@ -98,6 +109,7 @@ extension RenderCore {
     package func waitForGpuIdle() {
         gpu.waitForIdle()
         submissions.drained()
+        frameDriver?.storage.finished(through: lastSubmittedSerial)
         // A lost device stops waiting for work it never finished.
         if gpu.isDeviceLost {
             admission.frames.abandon()

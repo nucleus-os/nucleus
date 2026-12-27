@@ -223,9 +223,8 @@ truncating; truncating loses half a level on every channel of every pixel, which
 a uniform darkening of anything semi-transparent. The D-Bus spec sends straight alpha and
 the GPU wants premultiplied, so the conversion is not optional.
 
-Raw pixels become an image rather than going to `TextureRegistry.uploadShm`. The plan
-named the upload path, but the decode seam wants an image; routing through the registry
-would allocate a texture handle nothing asked for.
+Raw pixels become an image rather than a client upload. The plan named the upload path,
+but the decode seam wants an image, and an upload belongs to a client surface.
 
 **A decoded raw image exists once.** `makeRasterPixelsRGBA` allocates the image's memory
 zeroed, `RawPixelBuffer.writePremultipliedRGBA(into:)` converts the sender's bytes into
@@ -271,8 +270,8 @@ mutex, and a condition variable. The work is one long CPU job per item with no o
 between items, which is the shape that wants a queue rather than a scheduler — and there
 was no existing threading infrastructure to reuse, because there was none at all.
 
-**Decode happens on the worker; nothing else does.** `TextureRegistry` and the driver's
-decoded-image cache are unsynchronized and owned by the render thread, so the worker only
+**Decode happens on the worker; nothing else does.** The driver's images, decoded ones
+included, are unsynchronized and owned by the render thread, so the worker only
 ever produces an immutable image. Completions are adopted before each frame is prepared,
 which is the single point the cache is written — that is what keeps leaving it
 unsynchronized correct rather than merely lucky.

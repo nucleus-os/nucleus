@@ -54,9 +54,9 @@ import Glibc
 }
 
 /// Owns what the renderer keeps on one Graphite context (its recorder, the
-/// texture registry and producer, and the outputs' compositions) and renders
-/// one frame. It belongs to its core's owner, with the surfaces and cached C++
-/// RAII values it holds; `shutdown` drains work before context teardown.
+/// images frames sample and the outputs' compositions) and renders one frame.
+/// It belongs to its core's owner, with the surfaces and cached C++ RAII
+/// values it holds; `shutdown` drains work before context teardown.
 ///
 /// Everything drawn or uploaded through the recorder is recorded, and reaches
 /// the GPU only when the recording that carries it is submitted. The driver
@@ -70,15 +70,20 @@ import Glibc
     private let timesPasses: Bool
     /// Records draws, uploads and surfaces. Only the driver snaps it.
     let recorder: nucleus.skia.Recorder
-    let registry = TextureRegistry()
-    /// Snapshot textures of `registry` that nothing shows any more. They
-    /// belong to this driver: one that retires after the context was
-    /// replaced names nothing in the next driver's registry.
+    /// What the images below may take of the device's memory. What clients
+    /// lend is theirs, and what Graphite keeps for its own use has a budget of
+    /// its own.
+    let storage: ImageStorage
+    let clients = ClientImages()
+    let snapshots: SnapshotImages
+    /// The `snapshots` that nothing shows any more. They belong to this
+    /// driver: one that retires after the context was replaced names nothing
+    /// the next driver holds.
     let retiredSnapshots = RetiredTextures()
-    let producer: TextureProducer
+    let paintings: PaintedImages<SampledImage>
     /// What each output's composition holds, for its next frame to build on.
-    let compositions = CompositionStore<CompositionSurface>()
-    let retainedGroup = RetainedGroup<CompositionSurface>()
+    let compositions: CompositionStore<CompositionSurface>
+    let retainedGroup: RetainedGroup<CompositionSurface>
     /// Owns CPU decode, Graphite upload, resident images, dependency versions,
     /// and the exact outputs waiting on each resource.
     let imageResources: ImageResourceManager
@@ -92,10 +97,13 @@ import Glibc
     /// The pointer image composed into frames and drawn over captures.
     private var cursorTexture: CursorTexture
 
+    /// `limits` bound the images the driver makes. A device of unknown memory
+    /// is taken for a small one.
     init?(
         context: nucleus.skia.GraphiteContext,
         resourceHost: SwiftResourceHost,
-        wakeSink: any AsyncRenderWakeSink
+        wakeSink: any AsyncRenderWakeSink,
+        limits: ImageStorage.Limits = .init(deviceBytes: 0)
     ) {
         guard unsafe context.isValid() else { return nil }
         let recorder = unsafe context.makeRecorder()
@@ -103,10 +111,15 @@ import Glibc
         unsafe self.context = unsafe context
         self.resourceHost = resourceHost
         unsafe self.recorder = unsafe recorder
+        let storage = ImageStorage(limits: limits)
+        self.storage = storage
+        self.snapshots = SnapshotImages(storage: storage)
+        self.paintings = PaintedImages(storage: storage)
+        self.compositions = CompositionStore(storage: storage)
+        self.retainedGroup = RetainedGroup(storage: storage)
         self.imageResources = unsafe ImageResourceManager(
             recorder: recorder,
-            decodeQueue: ImageDecodeQueue(wakeSink: wakeSink))
-        self.producer = TextureProducer(registry: registry)
+            decodeQueue: ImageDecodeQueue(wakeSink: wakeSink), storage: storage)
         self.cursorTexture = unsafe CursorTexture(recorder: recorder)
         // Pass timestamps change the command stream. Ordinary system traces
         // and Tracy captures leave it alone, including after device recovery.
@@ -126,7 +139,9 @@ import Glibc
     /// Drop GPU-backed images before the context tears down (lifetime invariant).
     func shutdown() {
         imageResources.shutdown()
-        registry.clear()
+        clients.removeAll()
+        snapshots.removeAll()
+        paintings.removeAll()
         compiledEffects.removeAll()
         finalPass = nil
         cursorTexture.discard()
@@ -137,19 +152,20 @@ import Glibc
     // MARK: - Recordings
 
     /// Make everything recorded since the last recording into one and give
-    /// it to `submit`. Returns what `submit` returned, or nil when the
-    /// recorder had no valid recording to give it. The recording counts as
-    /// submitted when that result is ok; otherwise it is discarded.
+    /// it to `submit`, which submits it as `serial`. Returns what `submit`
+    /// returned, or nil when the recorder had no valid recording to give it.
+    /// The recording counts as submitted when that result is ok; otherwise it
+    /// is discarded.
     func submitRecording(
-        _ submit: (nucleus.skia.Recording) -> nucleus.skia.SubmissionResult
+        as serial: UInt64, _ submit: (nucleus.skia.Recording) -> nucleus.skia.SubmissionResult
     ) -> nucleus.skia.SubmissionResult? {
         let recording = unsafe recorder.snapRecording()
         guard unsafe recording.isValid() else {
-            settleRecording(submitted: false)
+            settleRecording(submitted: nil)
             return nil
         }
         let result = unsafe submit(recording)
-        settleRecording(submitted: result.isOk())
+        settleRecording(submitted: result.isOk() ? serial : nil)
         return result
     }
 
@@ -157,27 +173,30 @@ import Glibc
     /// target that will not be shown, or it could not be completed.
     func discardRecording() {
         _ = unsafe recorder.snapRecording()
-        settleRecording(submitted: false)
+        settleRecording(submitted: nil)
     }
 
     /// Tell each owner of recorded content what became of the recording
-    /// that carried it. A submitted recording fills its textures. A
-    /// discarded one fills none, so what it was to fill is forgotten and
-    /// made again: decoded images are uploaded again, paint and shadows are
-    /// rasterized again, the final pass and the pointer are rebuilt, and
-    /// the compositions it drew into are drawn whole.
-    private func settleRecording(submitted: Bool) {
-        retainedGroup.settle(submitted: submitted)
-        compositions.settle(submitted: submitted)
-        if submitted {
+    /// that carried it: it was submitted as `serial`, or discarded when that
+    /// is nil. A submitted recording fills its textures. A discarded one fills
+    /// none, so what it was to fill is forgotten and made again: decoded
+    /// images are uploaded again, paint and shadows are rasterized again, the
+    /// final pass and the pointer are rebuilt, and the compositions it drew
+    /// into are drawn whole.
+    private func settleRecording(submitted serial: UInt64?) {
+        let isSubmitted = serial != nil
+        retainedGroup.settle(submitted: isSubmitted)
+        compositions.settle(submitted: isSubmitted)
+        paintings.settle(submitted: isSubmitted)
+        if isSubmitted {
             imageResources.recordingSubmitted()
-            producer.recordingSubmitted()
         } else {
             imageResources.recordingDiscarded()
-            producer.recordingDiscarded()
             finalPass = nil
             cursorTexture.discard()
         }
+        // What the owners let go of is accounted for by now.
+        storage.settle(submitted: serial)
     }
 
     /// The image behind a handle, if it has been decoded.
@@ -243,8 +262,12 @@ import Glibc
         compiledEffects[handle] = nil
     }
 
-    func takeProducerWorkStats() -> ProducerWorkStats {
-        producer.drainStats()
+    /// The system is short of memory: let go of every image that can be drawn
+    /// again and that nothing reads, and of what Graphite keeps for reuse.
+    func relieveMemory() {
+        storage.relieve()
+        unsafe recorder.freeUnusedResources()
+        unsafe context.freeUnusedResources()
     }
 
     /// Poll Graphite's internal submission completion and return the newest
@@ -277,7 +300,7 @@ import Glibc
     func forget(output: UInt64) {
         retainedGroup.discard(output: output)
         compositions.forget(output)
-        producer.dropOutput(output)
+        paintings.dropOutput(output)
         finalPass?.forget(output)
     }
 
@@ -294,8 +317,10 @@ import Glibc
     private func resolveTextures(
         _ composition: FrameComposition, of plan: FramePlan, content: FrameContent,
         target: RenderTarget, resolver: any FrameResourceResolver
-    ) -> FrameResources {
-        unsafe FrameTexturePass(recorder: recorder, producer: producer).resolve(
+    ) -> FrameResources? {
+        unsafe FrameTexturePass(
+            producer: PaintProducer(recorder: recorder), paintings: paintings
+        ).resolve(
             composition, of: plan, paints: content.paints, target: target, resolver: resolver,
             dependencies: imageResources.dependencies, paintRange: paintRange,
             resolvePaintEffect: { handle in
@@ -310,7 +335,7 @@ import Glibc
     func updateImages(of scene: CompiledScene) {
         let mutations = resourceHost.images.takeMutations()
         imageResources.apply(mutations)
-        for id in scene.affected(by: mutations) { producer.evictPaint(layerId: id) }
+        for id in scene.affected(by: mutations) { paintings.releasePaintings(ofLayer: id) }
     }
 
     // MARK: - Recording
@@ -326,9 +351,11 @@ import Glibc
         // Drafted without a history, it composes everything.
         let composition = draft.repair.composition
         let graph = FrameGraph(composition, of: draft.plan, for: copies.map(\.copy))
-        let resources = resolveTextures(
-            composition, of: draft.plan, content: draft.content, target: draft.target,
-            resolver: resolver)
+        guard
+            let resources = resolveTextures(
+                composition, of: draft.plan, content: draft.content, target: draft.target,
+                resolver: resolver)
+        else { return nil }
         let surface = unsafe recorder.makeOffscreenSurface(
             composition.output.width, composition.output.height, .standard)
         guard unsafe surface.isValid() else { return nil }
@@ -479,20 +506,26 @@ import Glibc
             make: { unsafe CompositionSurface(recorder: recorder, format: $0) })
         var inputs = FrameResources()
         if let (work, _) = retained {
-            inputs = resolveTextures(
-                work.materialize, of: plan, content: frame.content, target: target,
-                resolver: resolver)
             // Missing imports and failed producers can recover on the next
             // frame. Never bake their absence into the retained image.
-            if inputs.supplies(work.materialize) {
+            if let found = resolveTextures(
+                work.materialize, of: plan, content: frame.content, target: target,
+                resolver: resolver), found.supplies(work.materialize)
+            {
+                inputs = found
                 scene = .retained(work)
             } else {
                 retainedGroup.discard()
             }
         }
         let composition = scene.composition
-        let resources = resolveTextures(
-            composition, of: plan, content: frame.content, target: target, resolver: resolver)
+        guard
+            let resources = resolveTextures(
+                composition, of: plan, content: frame.content, target: target, resolver: resolver)
+        else {
+            discardRecording()
+            return nil
+        }
         timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
@@ -720,12 +753,12 @@ import Glibc
         return true
     }
 
-    /// Give `encoded` to `submit`, which submits it under its target's
-    /// contract: a swapchain presents, DRM signals the fence KMS waits on, and
-    /// an offscreen target signals nothing. A frame the GPU refuses has
+    /// Give `encoded` to `submit`, which submits it as `serial` under its
+    /// target's contract: a swapchain presents, DRM signals the fence KMS waits
+    /// on, and an offscreen target signals nothing. A frame the GPU refuses has
     /// discarded what it recorded by the time this returns.
     func submit(
-        _ encoded: inout EncodedFrame,
+        _ encoded: inout EncodedFrame, as serial: UInt64,
         _ submit: (
             _ recording: nucleus.skia.Recording, _ acquiredSurfaceIDs: [UInt64]
         ) -> nucleus.skia.SubmissionResult
@@ -736,7 +769,7 @@ import Glibc
         // from Graphite.
         let result = unsafe submit(encoded.recording, encoded.acquiredSurfaceIDs)
         encoded.timings.submitNs = elapsedNanoseconds(started, clock.now)
-        settleRecording(submitted: result.isOk())
+        settleRecording(submitted: result.isOk() ? serial : nil)
         if result.isOk() {
             encoded.finalPassTarget?.submitted()
             compositions.submitted(encoded.layers, to: encoded.outputID)
@@ -751,7 +784,7 @@ extension FrameDriver: HeldContent {
 
     func clientGenerations(_ clientSurfaceIDs: some Sequence<UInt64>) -> [UInt64: UInt64?] {
         clientSurfaceIDs.reduce(into: [:]) {
-            $0.updateValue(registry.contentRevision(.clientSurface($1)), forKey: $1)
+            $0.updateValue(clients.revision(of: $1), forKey: $1)
         }
     }
 
@@ -761,7 +794,7 @@ extension FrameDriver: HeldContent {
         let extended =
             draft.plan.needsExtendedRange
             || draft.plan.resourceSummary.clientSurfaceIDs.contains {
-                registry.isExtendedRange(.clientSurface($0))
+                clients.isExtendedRange($0)
             }
             || draft.content.paints.values.contains { paintRange($0) == .extended }
         return extended ? .extended : .standard

@@ -167,9 +167,9 @@ import TextBackend
             }
 
             let shown = try show(at: scale)
-            let work = driver.producer.drainStats()
-            #expect(work.paintInPlace == (textured ? 0 : 3))
-            #expect(work.paintRepaint == (textured ? 3 : 0))
+            let work = driver.paintings.takeWork()
+            #expect(work.inPlace == (textured ? 0 : 3))
+            #expect(work.paintings == (textured ? 3 : 0))
 
             let row = Int(Double(Self.side) * scale)
             func offset(_ x: Int32, _ y: Int32) -> Int { (Int(y) * row + Int(x)) * 4 }
@@ -228,10 +228,10 @@ import TextBackend
             moved.propertyUpdates = [update]
             try store.ingest(moved).get()
             _ = try show(at: scale)
-            #expect(driver.producer.drainStats().paintRepaint == 0)
+            #expect(driver.paintings.takeWork().paintings == 0)
 
             _ = try show(at: 2)
-            #expect(driver.producer.drainStats().paintRepaint == 3)
+            #expect(driver.paintings.takeWork().paintings == 3)
         }
     }
 }

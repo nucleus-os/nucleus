@@ -55,7 +55,6 @@ import Testing
                     wakeSink: RendererTestWakeSink()), "no frame driver")
             defer { driver.shutdown() }
             let reference = unsafe WholeRedraw(context: context, recorder: recorder)
-            defer { reference.shutdown() }
             let pixels = [[UInt8]](repeating: [200, 120, 40, 255], count: 16 * 16).flatMap { $0 }
             let image = nucleus.skia.makeRasterImageRGBA(16, 16, pixels.span)
             var serial: UInt64 = 0

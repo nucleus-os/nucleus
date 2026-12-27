@@ -24,9 +24,9 @@ import Tracy
 // surfaces are transient — the backend hands a borrowed image to `recordFrame`,
 // which wraps a Graphite surface over it for exactly one frame and drops it before
 // returning, so no long-lived Skia surface outlives its backing image. The only
-// long-lived GPU objects the core owns are the frame driver's compositions and
-// registry; imported client images belong to the GPU. Every one of them keeps
-// the device alive, so they release in any order.
+// long-lived GPU objects the core owns are the frame driver's images; imported
+// client images belong to the GPU. Every one of them keeps the device alive, so
+// they release in any order.
 
 /// The agnostic render core. Constructed once at bring-up over its GPU (no
 /// platform fd); a `PresentationBackend` is supplied per render pass. It shows
@@ -113,7 +113,6 @@ import Tracy
         var pending: PendingClientUpload
         var image: nucleus.skia.Image
     }
-    var nextSnapshotContentRevision: UInt64 = 1
     package internal(set) var snapshotTelemetry = RenderCoreSnapshotTelemetry()
     package internal(set) var outputAcquisitionCount: UInt64 = 0
     package internal(set) var clientUploadStats = ClientUploadStats()
@@ -171,7 +170,7 @@ import Tracy
     /// may never return: only the end of the process gives the device up.
     package internal(set) var isStalled = false
 
-    // Snapshot registry: refcounted snapshot handles over the texture registry.
+    /// Which of the renderer's copies each snapshot shows, and who shows it.
     let snapshots: SnapshotService
 
     /// External image hosts that release their own ordered stream use
@@ -196,7 +195,8 @@ import Tracy
             let driver = unsafe FrameDriver(
                 context: gpu.graphiteContext,
                 resourceHost: resourceHost,
-                wakeSink: asyncRenderWakeSink)
+                wakeSink: asyncRenderWakeSink,
+                limits: .init(deviceBytes: gpu.memoryBytes))
         else { return nil }
         self.gpu = gpu
         self.asyncRenderWakeSink = asyncRenderWakeSink

@@ -35,28 +35,8 @@ extension RenderCore {
             clientContentSource?.provideClientContent([clientSurfaceID], forOutput: nil)
             guard submitPendingClientUploads(for: [clientSurfaceID]), clientSurfaceID != 0,
                 let driver = frameDriver,
-                let source = unsafe driver.registry.resolve(.clientSurface(clientSurfaceID)),
-                unsafe source.isValid()
-            else { return false }
-            let width = unsafe source.width()
-            let height = unsafe source.height()
-            guard width > 0, height > 0 else { return false }
-
-            let revision = nextSnapshotContentRevision
-            nextSnapshotContentRevision &+= 1
-            if nextSnapshotContentRevision == 0 {
-                nextSnapshotContentRevision = 1
-            }
-            guard
-                let textureHandle = unsafe SnapshotCapture.captureDeviceRect(
-                    recorder: driver.recorder,
-                    source: source,
-                    srcX: 0,
-                    srcY: 0,
-                    width: width,
-                    height: height,
-                    into: driver.registry,
-                    contentRevision: revision)
+                let source = unsafe driver.clients.image(of: clientSurfaceID),
+                let copy = unsafe driver.snapshots.copy(source, recorder: driver.recorder)
             else { return false }
 
             // Submit as standalone ordered GPU work. A closing client can destroy
@@ -70,13 +50,13 @@ extension RenderCore {
             }
             guard submitted != nil else {
                 // The copy never ran: the texture holds nothing.
-                _ = driver.registry.release(.renderer(textureHandle))
+                driver.snapshots.release(copy)
                 return false
             }
 
             snapshots.fill(
-                snapshot, with: RenderModel.TextureHandle(raw: textureHandle),
-                size: Bounds(w: Float(width), h: Float(height)),
+                snapshot, with: RenderModel.TextureHandle(raw: copy),
+                size: Bounds(w: Float(unsafe source.width()), h: Float(unsafe source.height())),
                 provenance: .renderTexture, retiringInto: driver.retiredSnapshots)
             Trace.plot(
                 "swift.nucleus.renderer.live_snapshots",
@@ -101,7 +81,7 @@ extension RenderCore {
         guard let driver = frameDriver else { return }
         let retired = driver.retiredSnapshots.take()
         guard !retired.isEmpty else { return }
-        for texture in retired { _ = driver.registry.release(.renderer(texture.raw)) }
+        for texture in retired { driver.snapshots.release(texture.raw) }
         snapshotTelemetry.retirements &+= UInt64(retired.count)
         Trace.plot("swift.nucleus.renderer.snapshot_retirements", snapshotTelemetry.retirements)
         Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(snapshots.liveCount))

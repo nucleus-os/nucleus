@@ -51,9 +51,9 @@ struct RenderResult {
     }
 
     /// Composite `plan`'s ordered ops onto `canvas`. `resolveTexture` maps a plan
-    /// texture reference to a façade source image (the renderer-owned texture
-    /// registry in the live path). Returns the number of ops drawn. Pure
-    /// recording — no submit, no Swift callback beyond `resolveTexture`.
+    /// texture reference to a façade source image. Returns the number of ops
+    /// drawn. Pure recording — no submit, no Swift callback beyond
+    /// `resolveTexture`.
     static func composite(
         plan: FramePlan, onto canvas: nucleus.skia.Canvas,
         resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?

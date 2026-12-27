@@ -101,6 +101,10 @@ package final class DesktopRenderService {
     /// Give the desktop every answer that waits.
     package func deliverAnswers() { answers.deliver() }
 
+    /// The machine is short of memory: have every renderer let go of what it
+    /// can draw again.
+    package func relieveMemory() { everywhere { $0.relieveMemory() } }
+
     /// Hands what the renderer says of the copy `id` to whoever asked.
     private func copyReport(_ id: UInt64) -> @Sendable (RenderFrameCopyOutcome) -> Void {
         { [answers, weak self] outcome in

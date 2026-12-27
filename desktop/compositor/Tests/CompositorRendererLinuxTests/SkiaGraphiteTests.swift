@@ -526,4 +526,16 @@ import VulkanC
             #expect(pending == 0)
         }
     }
+
+    @Test func gpuHeadless_aDescriptorWithoutAnImageWrapsNothing() throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "SkiaGraphiteTests wrap"
+        ) { _, _, recorder in
+            var descriptor = unsafe nucleus.skia.VulkanImageDescriptor()
+            unsafe descriptor.width = 64
+            unsafe descriptor.height = 64
+            let isValid = unsafe recorder.wrapBackendImage(descriptor).isValid()
+            #expect(!isValid)
+        }
+    }
 }

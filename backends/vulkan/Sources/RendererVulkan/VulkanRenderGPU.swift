@@ -1037,6 +1037,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         if result == VK_ERROR_DEVICE_LOST { device.markLost() }
     }
 
+    package var memoryBytes: UInt64 { device.localMemoryBytes }
+
+    package var sharesSystemMemory: Bool { device.sharesSystemMemory }
+
     /// Whether Skia, or any of this device's own submissions, transfers,
     /// copies and waits, found the device lost.
     package var isDeviceLost: Bool {
@@ -1056,6 +1060,32 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
 }
 
 extension VulkanDeviceLifetime {
+    /// The largest heap of the device's own memory, which is the system's where
+    /// the GPU shares it; 0 when the driver does not say.
+    fileprivate var localMemoryBytes: UInt64 {
+        guard
+            let getProperties = unsafe instance.dispatch.vkGetPhysicalDeviceMemoryProperties
+        else { return 0 }
+        var properties = VkPhysicalDeviceMemoryProperties()
+        unsafe getProperties(physicalDevice, &properties)
+        let count = Int(properties.memoryHeapCount)
+        return withUnsafeBytes(of: properties.memoryHeaps) { bytes in
+            unsafe bytes.bindMemory(to: VkMemoryHeap.self).prefix(count)
+                .filter { $0.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT.rawValue != 0 }
+                .map(\.size).max() ?? 0
+        }
+    }
+
+    /// An integrated GPU, and a software one, has no memory of its own.
+    fileprivate var sharesSystemMemory: Bool {
+        guard let getProperties = unsafe instance.dispatch.vkGetPhysicalDeviceProperties
+        else { return false }
+        var properties = VkPhysicalDeviceProperties()
+        unsafe getProperties(physicalDevice, &properties)
+        return properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+            || properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU
+    }
+
     /// Build a Graphite context over the device, which the context retains for
     /// as long as any of its objects lives, with its pipeline cache synced
     /// to `pipelineCachePath` when one is given, after loading

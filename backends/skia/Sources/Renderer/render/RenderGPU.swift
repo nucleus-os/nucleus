@@ -27,6 +27,14 @@ package protocol RenderDevice: AnyObject {
 
     /// Block until every submitted command on the queue has completed.
     func waitForIdle()
+
+    /// How much memory the device has for images, shared with every other
+    /// program on it; 0 when it does not say.
+    var memoryBytes: UInt64 { get }
+
+    /// Whether that memory is the system's, so that an image the device lets
+    /// go of leaves more of it for other programs.
+    var sharesSystemMemory: Bool { get }
 }
 
 package protocol GraphiteDrawing: AnyObject {

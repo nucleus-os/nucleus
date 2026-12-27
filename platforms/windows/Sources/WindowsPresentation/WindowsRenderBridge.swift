@@ -87,6 +87,8 @@ struct WindowsBatch: Sendable {
     var publication: ScenePublication?
     var animated = false
     var release = false
+    /// The system is short of memory.
+    var relieve = false
     /// In the order the UI sent them.
     var images: [WindowsImageCommand] = []
     var stopping = false
@@ -197,6 +199,12 @@ struct WindowsBatch: Sendable {
         notify()
     }
 
+    /// Have the renderer let go of what it can draw again.
+    func relieveMemory() {
+        state.withLock { $0.batch.relieve = true }
+        notify()
+    }
+
     func signalRenderWork() {
         state.withLock { state in
             for id in state.batch.windows.keys { state.batch.windows[id]?.requested = true }
@@ -210,6 +218,7 @@ struct WindowsBatch: Sendable {
             state.batch.removed.removeAll()
             state.batch.publication = nil
             state.batch.release = false
+            state.batch.relieve = false
             state.batch.images.removeAll()
             for id in batch.windows.keys {
                 state.batch.windows[id]?.requested = false

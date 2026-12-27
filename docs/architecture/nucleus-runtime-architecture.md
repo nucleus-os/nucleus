@@ -666,9 +666,13 @@ replacement under the same handle evicts affected native paint textures.
 Device residency and per-output presentation history stay with their
 existing owners.
 
-The native [texture producer](../../backends/skia/Sources/Renderer/render/TextureProducer.swift)
-shares a shadow within one renderer when its physical raster extent,
-fractional shape rectangle, corner radii, blur sigma and color match.
+[PaintedImages](../../frameworks/rendering/Sources/FrameExecution/PaintedImages.swift)
+decides which paintings and shadows are drawn into images of their own,
+what of an older image still holds and when each goes. It names no device.
+The [Graphite producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
+draws what it asks for. A shadow is shared within one renderer when its
+physical raster extent, fractional shape rectangle, corner radii, blur
+sigma and color match.
 Rasterize the visible portion of the resolved layer bounds at output
 density. Apply the layer's scale to the whole quad, including offset,
 spread and blur padding, consistent with its damage footprint. Placement
@@ -1275,8 +1279,32 @@ and retains submitted references through retirement.
 Each device holds at most one optional image with a 64 MiB limit on logical
 color storage. Another output draws normally until the slot ages out
 after 60 frames without use. Replay the ordinary plan when allocation or
-a required input fails. The budget excludes internal GPU padding,
+a required input fails. That limit excludes internal GPU padding,
 scratch and resources retiring from earlier submissions.
+
+[Image storage](../../frameworks/rendering/Sources/FrameExecution/ImageStorage.swift)
+accounts for the images one renderer makes on its device: paintings,
+shadows, the group image, what each output shows, client snapshots and
+decoded pictures. An image takes its bytes from admission until the device
+finishes the last submission that may read it, so an image and its
+replacement both count while they overlap. The budget is an eighth of the
+device's memory, between 256 MiB and 1 GiB, and the ceiling is half of it.
+Paintings, shadows and the group can be drawn again. They give way when an
+admission would exceed the budget, the cheapest to rebuild first and then
+the one read longest ago. An image that the recording or an unfinished
+submission reads never does. An optional image is refused beyond the
+budget and the frame is drawn without it. A required one may use the space
+up to the ceiling. Beyond that the frame is refused, and its output keeps
+its damage and its demand. The ledger does not count client buffers,
+display buffers or what Graphite allocates for itself.
+
+Every host, the compositor included, passes its system's memory pressure to
+its renderer, which then lets go of every idle image it can draw again and
+of what Graphite keeps for reuse. It does so only where the GPU draws from
+the system's memory. A device with memory of its own would give the system
+nothing back and pay for the redraws. The images a renderer reports in
+`swift.nucleus.renderer.image_bytes`, `image_retiring_bytes`,
+`image_evictions` and `image_refusals` show what the ledger decided.
 
 The [frame graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
 orders every pass of one recording: the group image, the scene and its

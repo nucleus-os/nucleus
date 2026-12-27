@@ -105,9 +105,11 @@ WHERE c.evidence='producer';
 
 Run the [planner tests](../../frameworks/rendering/Tests/FramePlanningTests/PresentationWalkTests.swift)
 at fractional output density. Check that scaling changes the destination
-and a bounds resize changes the source. Run the [producer tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/TextureProducerTests.swift)
-in `gpu-headless.linux-x86_64` for sharing, fractional geometry, independent
-output and layer retirement, and discard before submission. Run
+and a bounds resize changes the source. Run the [image tests](../../frameworks/rendering/Tests/FrameExecutionTests/PaintedImagesTests.swift)
+for sharing, independent output and layer retirement, discard before
+submission and eviction under pressure. They need no device. Run the
+[producer tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/PaintProducerTests.swift)
+in `gpu-headless.linux-x86_64` for the pixels. Run
 `gpu-drm.linux-x86_64 --filter gpuDRM_shadowReuse` for virtual display
 writeback. Require the initial blue shadow and its replacement in red
 to rasterize once each. Repainting the content, changing the offset

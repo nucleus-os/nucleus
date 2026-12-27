@@ -1,7 +1,7 @@
 // `ScanoutSurface` assembles a `nucleus.skia.VulkanImageDescriptor` from a borrowed
 // Vulkan scanout image and wraps it as a Graphite render-target `Surface` — the BO the compositor
 // composites into and KMS flips. This is the render-target analog of
-// `TextureRegistry.wrapBackendImage` (which produces a sampleable `Image`).
+// `Recorder.wrapBackendImage` (which produces a sampleable `Image`).
 //
 // The marshaling (`descriptor`) is hardware-independent and the verifiable unit.
 // The wrap (`wrap`) couples to a live recorder. The bridge is image-source-

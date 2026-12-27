@@ -40,6 +40,7 @@ final class NucleusMacHost: PlatformAppHost {
                 for controller in self.controllers.values {
                     controller.scene.uiContext.handleMemoryPressure()
                 }
+                self.services.relieveMemory()
             }
         }
         memoryPressure.activate()

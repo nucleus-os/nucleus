@@ -80,6 +80,57 @@ import Testing
         #expect(try !bench.show().damage.full)
     }
 
+    /// A second output finds no room. The first keeps what it shows, and the
+    /// second is still due once there is some.
+    @Test func anOutputWithoutRoomIsStillDue() throws {
+        let bytes = CompositionFormat(width: 64, height: 64, range: .standard).bytes
+        let bench = try FrameBench(outputs: [1, 2], limits: .init(budget: bytes, ceiling: bytes))
+        let compositions = bench.content.compositions
+        try bench.show(1)
+        let image = try #require(compositions.shown(by: 1)?.image)
+        var made: [CompositionFormat] = []
+        #expect(begin(try bench.prepare(2), in: bench, made: &made) == nil)
+        #expect(made.isEmpty)
+        #expect(compositions.shown(by: 2) == nil)
+        #expect(compositions.shown(by: 1)?.image === image)
+        #expect(bench.content.storage.refusals == 1)
+
+        bench.discardRecording()
+        _ = bench.admission.release(outputID: 2)
+        compositions.forget(1)
+        bench.finishWork()
+        #expect(try bench.show(2).damage.full)
+        #expect(compositions.shown(by: 2) != nil)
+    }
+
+    /// An image of another format does not fit beside the one it replaces,
+    /// which therefore goes first, even if the device must finish with it
+    /// before the output can show anything new.
+    @Test(arguments: [false, true])
+    func anImageGoesFirstWhereItsReplacementDoesNotFitBesideIt(isRead: Bool) throws {
+        let bytes = CompositionFormat(width: 64, height: 64, range: .extended).bytes
+        let bench = try FrameBench(limits: .init(budget: bytes, ceiling: bytes))
+        let compositions = bench.content.compositions
+        try bench.show()
+        if !isRead { bench.finishWork() }
+        bench.content.range = .extended
+        try bench.move(to: 8)
+        if isRead {
+            var made: [CompositionFormat] = []
+            let frame = try bench.prepare()
+            #expect(begin(frame, in: bench, made: &made) == nil)
+            #expect(made.isEmpty)
+            #expect(compositions.shown(by: 1) == nil)
+            #expect(bench.admission.staleness(of: frame, holding: bench.content) == .history)
+            bench.discardRecording()
+            _ = bench.admission.release(outputID: 1)
+            bench.finishWork()
+        }
+        #expect(try bench.show().damage.full)
+        #expect(compositions.shown(by: 1)?.format.range == .extended)
+        #expect(bench.content.storage.takenBytes == bytes)
+    }
+
     /// A discarded recording may have left anything in the image. A frame that
     /// repairs it is refused, and one drawn whole takes it.
     @Test func aDiscardedRecordingLeavesNothingToRepair() throws {

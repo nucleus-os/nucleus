@@ -62,7 +62,7 @@ extension RenderCore {
         let clients = draft.plan.resourceSummary.clientSurfaceIDs
         func content(_ client: UInt64) -> UInt64? {
             pendingClientUploads[client]?.generation
-                ?? driver.registry.contentRevision(.clientSurface(client))
+                ?? driver.clients.revision(of: client)
         }
         guard clients.allSatisfy({ (content($0) ?? 0) < claim.nextContentGeneration })
         else { return nil }
@@ -110,7 +110,7 @@ extension RenderCore {
 
     /// Let go of what is cached to draw layers the scene dropped.
     func evict(_ dropped: DroppedLayers) {
-        for id in dropped.layers { frameDriver?.producer.evict(layerId: id) }
-        for id in dropped.shadows { frameDriver?.producer.evictShadows(layerId: id) }
+        for id in dropped.layers { frameDriver?.paintings.release(layer: id) }
+        for id in dropped.shadows { frameDriver?.paintings.releaseShadows(ofLayer: id) }
     }
 }

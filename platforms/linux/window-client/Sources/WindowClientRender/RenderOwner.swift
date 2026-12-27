@@ -52,6 +52,8 @@ enum RenderCommand: Sendable {
     /// Fingers moved what a waiting surface shows.
     case moved(UInt64)
     case baseline
+    /// The machine is short of memory.
+    case relieve
     case poll
 }
 
@@ -353,6 +355,7 @@ private final class RenderOwner {
         case .release(let id): core.releaseSurfaceTexture(clientSurfaceID: id)
         case .baseline:
             if turns.pending.isEmpty { latest = nil; core.releaseSceneBaseline() }
+        case .relieve: core.relieveMemory()
         case .poll: break
         }
     }

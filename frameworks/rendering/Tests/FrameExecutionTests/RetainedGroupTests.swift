@@ -10,12 +10,15 @@ import Testing
 @MainActor @Suite struct RetainedGroupTests {
     private final class Lane {
         let bench: FrameBench
-        let group = RetainedGroup<FrameBench.Image>()
+        let group: RetainedGroup<FrameBench.Image>
         var pending: Set<UInt64> = []
         var images: [CompositionFormat] = []
         var canMake = true
 
-        init(_ bench: FrameBench) { self.bench = bench }
+        @MainActor init(_ bench: FrameBench) {
+            self.bench = bench
+            group = RetainedGroup(storage: bench.content.storage)
+        }
 
         /// The group work of a frame, which its display then accepts.
         /// `submits` says what became of its recording.
@@ -143,6 +146,43 @@ import Testing
         }
         #expect(try lane.move(2, to: 14) != nil)
         #expect(lane.images.count == 2)
+    }
+
+    /// A system short of memory gets the image back once the device finished
+    /// reading it. The next repair draws the stack again, into the
+    /// composition, which nothing could draw again.
+    @Test func anImageThatGaveWayIsDrawnAgain() throws {
+        let lane = Lane(try FrameBench())
+        let storage = lane.bench.content.storage
+        _ = try lane.work()
+        let shown = try #require(lane.bench.content.compositions.shown(by: 1)?.image)
+        _ = try lane.move(to: 8)
+        storage.relieve()
+        #expect(try !#require(try lane.move(to: 12)).held.isEmpty)
+        #expect(lane.images.count == 1)
+
+        lane.bench.finishWork()
+        storage.relieve()
+        #expect(storage.bytes(of: .group) == 0)
+        let next = try #require(try lane.move(to: 8))
+        #expect(next.held.isEmpty && next.write == next.read)
+        #expect(lane.images.count == 2)
+        #expect(lane.bench.content.compositions.shown(by: 1)?.image === shown)
+    }
+
+    /// What an output shows takes the image's room, and the image never takes
+    /// any beyond the budget.
+    @Test func theImageGivesWayToACompositionAndStaysWithinTheBudget() throws {
+        let bytes = CompositionFormat(width: 64, height: 64, range: .standard).bytes
+        let lane = Lane(
+            try FrameBench(outputs: [1, 2], limits: .init(budget: 2 * bytes, ceiling: 4 * bytes)))
+        _ = try lane.work(1)
+        #expect(try lane.move(1, to: 8) != nil)
+        lane.bench.finishWork()
+        _ = try lane.work(2)
+        #expect(lane.bench.content.storage.bytes(of: .group) == 0)
+        #expect(try lane.move(1, to: 12) == nil)
+        #expect(lane.images.count == 1)
     }
 
     /// The image is optional: without memory for it the frame is drawn

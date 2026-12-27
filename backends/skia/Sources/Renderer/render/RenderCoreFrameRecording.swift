@@ -115,7 +115,8 @@ extension RenderCore {
         // of its own. Serials follow the order the queue takes them in.
         let serial = submissions.allocate()
         Trace.plot("swift.renderer.record.serial", serial)
-        let submission = unsafe driver.submit(&encoded) { recording, acquiredSurfaceIDs in
+        let submission = unsafe driver.submit(&encoded, as: serial) {
+            recording, acquiredSurfaceIDs in
             unsafe gpu.submit(
                 recording, into: target, surface: surface,
                 waitingOnClientSurfaces: acquiredSurfaceIDs, submissionSerial: serial)
@@ -213,15 +214,18 @@ extension RenderCore {
         telemetry.damageRectCount = UInt64(prepared.damage.repair.rectangleCount)
         telemetry.damagePixelCount = prepared.damagePixelCount
         telemetry.fullDamage = prepared.damage.full
-        if let work = frameDriver?.takeProducerWorkStats() {
-            telemetry.paintRepaintCount = work.paintRepaint
-            telemetry.partialPaintRepaintCount = work.paintPartialRepaint
-            telemetry.fullPaintRepaintCount = work.paintFullRepaint
-            telemetry.paintInPlaceCount = work.paintInPlace
-            telemetry.shadowRepaintCount = work.shadowRepaint
-            telemetry.producerDrawCount = work.drawQuad
-            telemetry.producerTexturePassCount = work.texturePass
-            telemetry.producerInvalidationCount = work.invalidate
+        if let work = frameDriver?.paintings.takeWork() {
+            telemetry.paintRepaintCount = work.paintings
+            telemetry.partialPaintRepaintCount = work.partial
+            telemetry.fullPaintRepaintCount = work.whole
+            telemetry.paintInPlaceCount = work.inPlace
+            telemetry.shadowRepaintCount = work.shadows
+        }
+        if Trace.enabled, let storage = frameDriver?.storage {
+            Trace.plot("swift.nucleus.renderer.image_bytes", storage.heldBytes)
+            Trace.plot("swift.nucleus.renderer.image_retiring_bytes", storage.retiringBytes)
+            Trace.plot("swift.nucleus.renderer.image_evictions", storage.evictions)
+            Trace.plot("swift.nucleus.renderer.image_refusals", storage.refusals)
         }
         Trace.plot("swift.nucleus.renderer.paint_repaints", telemetry.paintRepaintCount)
         Trace.plot(
@@ -229,10 +233,6 @@ extension RenderCore {
         Trace.plot("swift.nucleus.renderer.paint_full_repaints", telemetry.fullPaintRepaintCount)
         Trace.plot("swift.nucleus.renderer.paints_in_place", telemetry.paintInPlaceCount)
         Trace.plot("swift.nucleus.renderer.shadow_repaints", telemetry.shadowRepaintCount)
-        Trace.plot("swift.nucleus.renderer.producer_draws", telemetry.producerDrawCount)
-        Trace.plot("swift.nucleus.renderer.texture_passes", telemetry.producerTexturePassCount)
-        Trace.plot(
-            "swift.nucleus.renderer.producer_invalidations", telemetry.producerInvalidationCount)
         Trace.plot("swift.nucleus.renderer.damage_regions", telemetry.damageRectCount)
         Trace.plot("swift.nucleus.renderer.damage_pixels", telemetry.damagePixelCount)
         telemetry.clientCommitToRenderNs = commitAges
@@ -270,7 +270,7 @@ extension RenderCore {
         _ submit: (nucleus.skia.Recording, _ serial: UInt64) -> nucleus.skia.SubmissionResult
     ) -> UInt64? {
         let serial = submissions.allocate()
-        let result = unsafe driver.submitRecording { unsafe submit($0, serial) }
+        let result = unsafe driver.submitRecording(as: serial) { unsafe submit($0, serial) }
         guard let result, acceptGraphiteSubmission(result) else { return nil }
         submissions.submitted(serial, at: telemetryClock.now)
         return serial

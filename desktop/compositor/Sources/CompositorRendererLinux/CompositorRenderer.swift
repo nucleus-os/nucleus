@@ -920,6 +920,10 @@ package struct RenderDeviceIdentity: Sendable {
         Trace.plot("frame.duplicates", after.duplicates &- before.duplicates)
     }
 
+    /// The machine is short of memory: let go of every image that can be drawn
+    /// again and that the GPU no longer reads.
+    package func relieveMemory() { core.relieveMemory() }
+
     /// Wait for the device to finish every submission.
     package func waitForGpuIdle() { core.waitForGpuIdle() }
 }

@@ -111,6 +111,10 @@ package final class MetalRenderGPU:
 
     package var isDeviceLost: Bool { unsafe graphiteContext.isDeviceLost() }
 
+    package var memoryBytes: UInt64 { device.recommendedMaxWorkingSetSize }
+
+    package var sharesSystemMemory: Bool { device.hasUnifiedMemory }
+
     /// The façade descriptor for a borrowed texture. The façade never retains
     /// the texture; the caller keeps it alive while a wrap is in use.
     private static func describe(

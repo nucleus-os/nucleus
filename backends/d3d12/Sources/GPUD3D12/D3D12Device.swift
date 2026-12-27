@@ -63,6 +63,38 @@ public struct D3D12Device: RenderDevice, ~Copyable {
         return UInt64(UInt32(bitPattern: luid.HighPart)) << 32 | UInt64(luid.LowPart)
     }
 
+    /// How much of the memory nearest its GPU the system lets this process
+    /// use on the adapter an `ID3D12Device` runs on. That is the adapter's own
+    /// memory, or the system's where the GPU shares it. Nil when the adapter
+    /// does not say.
+    package static func memoryBudget(of device: UnsafeMutableRawPointer) -> UInt64? {
+        do {
+            let runsOn = try adapter(of: unsafe D3D12.Device(retaining: device))
+            var info = DXGI_QUERY_VIDEO_MEMORY_INFO()
+            try unsafe runsOn.queryVideoMemoryInfo(
+                nodeIndex: 0, memorySegmentGroup: DXGI_MEMORY_SEGMENT_GROUP_LOCAL,
+                videoMemoryInfo: &info)
+            return UInt64(info.Budget)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Whether an `ID3D12Device` has no memory of its own and uses the
+    /// system's.
+    package static func sharesSystemMemory(_ device: UnsafeMutableRawPointer) -> Bool {
+        var architecture = D3D12_FEATURE_DATA_ARCHITECTURE()
+        do {
+            try unsafe D3D12.Device(retaining: device).checkFeatureSupport(
+                feature: D3D12_FEATURE_ARCHITECTURE, featureSupportData: &architecture,
+                featureSupportDataSize: UInt32(
+                    MemoryLayout<D3D12_FEATURE_DATA_ARCHITECTURE>.size))
+        } catch {
+            return false
+        }
+        return architecture.UMA.boolValue
+    }
+
     /// Draw on `device`, an `ID3D12Device` another owner made, which this
     /// one retains, so the two can share textures. The queue is this
     /// device's own.
@@ -373,16 +405,19 @@ private func describe(_ adapter: borrowing DXGI.Adapter4) throws(WindowsError) -
     }
 }
 
+/// The adapter `device` runs on.
+private func adapter(of device: borrowing D3D12.Device) throws(WindowsError) -> DXGI.Adapter4 {
+    var iid = DXGI.Factory6.iid
+    var created: UnsafeMutableRawPointer? = nil
+    try check(unsafe CreateDXGIFactory2(0, &iid, &created))
+    let factory = unsafe DXGI.Factory6(owning: created!)
+    return try factory.enumAdapterByLuid(adapterLuid: device.getAdapterLuid())
+}
+
 /// The name of the adapter `device` runs on.
 private func nameOfAdapter(_ device: borrowing D3D12.Device) throws(GPUError) -> String {
     do {
-        var iid = DXGI.Factory6.iid
-        var created: UnsafeMutableRawPointer? = nil
-        try check(unsafe CreateDXGIFactory2(0, &iid, &created))
-        let factory = unsafe DXGI.Factory6(owning: created!)
-        let adapter: DXGI.Adapter4 = try factory.enumAdapterByLuid(
-            adapterLuid: device.getAdapterLuid())
-        return try describe(adapter)
+        return try describe(try adapter(of: device))
     } catch {
         throw .deviceUnavailable("The adopted device's adapter: \(error)")
     }
