@@ -127,6 +127,18 @@ Swift applies its prefix map before splitting off a common drive root.
 This run establishes reproducibility. Compare setup costs on equivalent
 fresh runners before changing how routine jobs obtain Swift.
 
+The read grant on the checkout must also be complete before anything is
+extracted there. Windows passes it on to one file after another, and a
+directory made while it does can stay closed to every container. In
+[run 52059779474](https://github.com/nucleus-os/nucleus/actions/runs/52059779474)
+the first action brought the grant 7 s into the 14 s extraction of Skia's
+tree. Clang then reported Dawn's and the Vulkan allocator's headers as
+missing, though the tree held them. The runs before had built Skia
+themselves, long after the grant. The planner now has a container read the
+checkout before the first task starts.
+`TestConcurrentTasksShareOneExtractedTree` holds that order on every host,
+and `TestAContainedHostOpensTheCheckout` the grant on Windows.
+
 When the [Windows development checks](../platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
 land, change Proton alone and require unchanged executable and DLL keys.
 Change the Linux cross-toolchain alone and retain the native Windows
@@ -871,6 +883,7 @@ whole.
 | Linux | Every framework task of the debug and the release Tracy configurations, 93 programs and suites in each | All 1,030 outputs of each configuration agree with each other. Every lowered command equals the driver's job. CI stores neither configuration |
 | macOS | Every framework task of the release and SDK configurations, 27 programs and suites among them | All 640 outputs agree with each other. Every lowered command equals the driver's job |
 | macOS | Every framework task of the debug configuration | All 396 outputs agree with each other. Every lowered command equals the driver's job. CI does not store this configuration |
+| Linux and macOS | Every framework task of the debug configuration again on 2026-12-26, once its libraries compiled each source apart | All 1,030 Linux and 448 macOS outputs agree with each other. Every lowered command equals the driver's job |
 
 Every library, program and test suite built for Linux, macOS and Windows
 [compiles through these frontends](../../collider/internal/framework/frontend.go)
@@ -1204,6 +1217,55 @@ share is low.
 
 A plan adds to what a run records: the inputs of the 1,565 framework tasks
 grew from 13 MB to 18 MB, and the largest plan is 65 KB.
+
+### Local edits and the compiler's own reuse
+
+Measure what an edit costs from the edit to its test result:
+`collider test --debug UITests.linux-x86_64` after a change to a function
+body in NucleusUI. On 2026-12-26, on the i9-13900KF limited to eight threads
+on separate performance cores, one run each:
+
+| Build | NucleusUI compiles in | Edit to result |
+| --- | --- | --- |
+| Optimized | 50 s | 60.7 s |
+| `--debug`, library compiled whole | 15.2 s | 30.2 s |
+| `--debug`, each source its own object | 2.7 s | 18.7 s |
+
+The suite's own run is 10 s to 12 s of each, so the last build had the
+program linked 7 s after the edit. An edit to a UI test alone took 28.0 s,
+because the suite's sources compile again in their four batches.
+
+NucleusUI took 16 s of processor time either way on separate cores. Where
+its frontends shared cores with each other they took 27 s.
+
+The compiler's own ways to reuse work were tried on the same day, on the
+same eight threads and outside Collider, with the options Collider compiles
+those modules with:
+
+| Mode | Module | Complete compile | After an edit to one file |
+| --- | --- | --- | --- |
+| Batches, as Collider runs them | UITests | 14.4 s | 14.4 s |
+| `-cache-compile-job` with explicit modules | UITests | 13.1 s | 10.8 s |
+| `-incremental` | UITests | 14.4 s | 0.7 s |
+| `-incremental`, unoptimized | NucleusUI | 3.4 s | 1.4 s for a body, 3.4 s for a new declaration |
+
+**The compile cache is not adopted.** It keys a job on every source the job
+reads, and a frontend reads its whole module, so an edit to any file missed
+in all eight jobs. Only an unchanged compile hit, in 0.2 s, and Collider
+starts no such compile. The cache of that one suite took 191 MB. Try it
+again when the compiler keys a job on less than its module.
+
+**Incremental state is deferred.** It serves unoptimized code alone, since
+the optimizer reads a module whole, so no hosted or published build gains.
+Its default mode is also unsound where Collider would use it. A change to
+NucleusUI's interface broke 15 calls in the UI tests, and `-incremental`
+reported success from the objects it already had, where a clean compile
+reported 15 errors. `-enable-incremental-imports` found the errors by
+compiling every file again. What remains is an edit to a test alone, which
+could save most of its suite's compile. It needs state that Collider
+discards whenever an import, an option or the toolchain changes, and that
+no key can describe. Reconsider it when that edit is what local work waits
+for.
 
 ### Linux compiler reproduction
 

@@ -363,12 +363,14 @@ func (in invocation) objectMode() string {
 	return "-c"
 }
 
-// lowerProgram lowers the compile of a program's or a test suite's sources,
-// each into its own of objects. Batch mode shares the sources out among a
-// fixed count of frontends, in order, the first ones taking the remainder.
-// Without it each source has its own frontend. The module serves the
-// debugger alone. Off macOS it links as an object that holds it.
-func (in invocation) lowerProgram(driver compile.Command, objects []string, frontend func(string, []string, ...[]string) compile.Command) ([]compile.Command, error) {
+// starter makes one frontend command of a lowering.
+type starter func(name string, after []string, args ...[]string) compile.Command
+
+// separate are the frontends that compile each source into its own of
+// objects, with the common arguments. Batch mode shares the sources out among
+// a fixed count of frontends, in order, the first ones taking the remainder.
+// Without it each source has its own frontend.
+func (in invocation) separate(driver compile.Command, objects, common []string, frontend starter) ([]compile.Command, error) {
 	count := len(objects)
 	if in.has("-enable-batch-mode") {
 		batches, err := strconv.Atoi(in.given["-driver-batch-count"])
@@ -377,7 +379,6 @@ func (in invocation) lowerProgram(driver compile.Command, objects []string, fron
 		}
 		count = min(count, batches)
 	}
-	common := in.common(driver.Path, false)
 	var commands []compile.Command
 	for part, first := 0, 0; part < count; part++ {
 		last := first + len(objects)/count
@@ -391,6 +392,18 @@ func (in invocation) lowerProgram(driver compile.Command, objects []string, fron
 		commands = append(commands, frontend(name, driver.After, []string{in.objectMode()}, []string{compile.Primary(first, last)},
 			common, in.runtimeLibrary(), in.output(objects[first:last]...)))
 		first = last
+	}
+	return commands, nil
+}
+
+// lowerProgram lowers the compile of a program's or a test suite's sources,
+// each into its own of objects. The module serves the debugger alone. Off
+// macOS it links as an object that holds it.
+func (in invocation) lowerProgram(driver compile.Command, objects []string, frontend starter) ([]compile.Command, error) {
+	common := in.common(driver.Path, false)
+	commands, err := in.separate(driver, objects, common, frontend)
+	if err != nil {
+		return nil, err
 	}
 	module := in.given["-emit-module-path"]
 	stem := strings.TrimSuffix(module, path.Ext(module))
@@ -435,11 +448,8 @@ func lower(_ string, driver compile.Command, objects []string) ([]compile.Comman
 	if !in.has("-c") || !in.has("-emit-module-path") || !in.has("-avoid-emit-module-source-info") {
 		return nil, fmt.Errorf("only a compile that emits its module has a qualified lowering")
 	}
-	if len(objects) > 0 && !in.has("-wmo") {
-		return in.lowerProgram(driver, objects, frontend)
-	}
-	if !in.has("-wmo") || !in.has("-parse-as-library") {
-		return nil, fmt.Errorf("only a library's whole module or a program's separate objects have a qualified lowering")
+	if in.has("-wmo") == (len(objects) > 0) {
+		return nil, fmt.Errorf("only a whole module's one object or an object for each source has a qualified lowering")
 	}
 	module := in.given["-emit-module-path"]
 	stem := strings.TrimSuffix(module, path.Ext(module))
@@ -455,6 +465,12 @@ func lower(_ string, driver compile.Command, objects []string) ([]compile.Comman
 	if printed != 0 && printed != len(interfaceOptions) {
 		return nil, fmt.Errorf("a module with some of its interfaces has no qualified lowering")
 	}
+	if len(objects) > 0 && printed == 0 {
+		return in.lowerProgram(driver, objects, frontend)
+	}
+	if !in.has("-parse-as-library") || len(objects) > 0 && in.combined() {
+		return nil, fmt.Errorf("a library with a main file, or whose separate objects are optimized, has no qualified lowering")
+	}
 	var descriptor []string
 	if in.described() {
 		descriptor = []string{"-emit-abi-descriptor-path", stem + ".abi.json"}
@@ -468,11 +484,16 @@ func lower(_ string, driver compile.Command, objects []string) ([]compile.Comman
 			object, []string{"-emit-module-path", module}, emitted, descriptor, common, in.runtimeLibrary(), output))
 	} else {
 		emitter = moduleCommand
-		commands = append(commands,
-			frontend(driver.Name, driver.After, object, common, in.runtimeLibrary(), output),
-			frontend(emitter, driver.After,
-				[]string{"-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types", compile.Sources}, common,
-				emitted, []string{"-parse-as-library", "-o", module}, descriptor))
+		if len(objects) > 0 {
+			if commands, err = in.separate(driver, objects, common, frontend); err != nil {
+				return nil, err
+			}
+		} else {
+			commands = append(commands, frontend(driver.Name, driver.After, object, common, in.runtimeLibrary(), output))
+		}
+		commands = append(commands, frontend(emitter, driver.After,
+			[]string{"-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types", compile.Sources}, common,
+			emitted, []string{"-parse-as-library", "-o", module}, descriptor))
 	}
 	if printed == 0 || in.has("-no-verify-emitted-module-interface") {
 		return commands, nil

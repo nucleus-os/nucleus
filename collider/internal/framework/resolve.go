@@ -33,6 +33,10 @@ type Configuration struct {
 	// Clients compile in the layouts and bodies they import, so they key
 	// on binary modules.
 	Bundled bool
+	// Separate compiles each source of a first-party Swift library into an
+	// object of its own, in several frontends at once. The optimizer reads a
+	// whole module, so only an unoptimized configuration can.
+	Separate bool
 	// Static links every library a program reaches into the program.
 	Static bool
 	// LTO is the Swift driver's link-time optimization mode, for Static
@@ -67,7 +71,7 @@ var (
 		Bundled: true, Static: true, DisableTesting: true, Group: "tests",
 	}
 	Release   = Configuration{Name: "release", Swift: []string{"-O"}, C: []string{"-Os"}, Group: "tests"}
-	Debug     = Configuration{Name: "debug", Swift: []string{"-Onone", "-DDEBUG"}, C: []string{"-O0", "-DDEBUG=1"}, Group: "tests"}
+	Debug     = Configuration{Name: "debug", Swift: []string{"-Onone", "-DDEBUG"}, C: []string{"-O0", "-DDEBUG=1"}, Separate: true, Group: "tests"}
 	Address   = sanitized("address")
 	Thread    = sanitized("thread")
 	Undefined = sanitized("undefined")

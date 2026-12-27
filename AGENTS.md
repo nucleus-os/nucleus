@@ -182,9 +182,12 @@ implementation and qualification records.
   runs gopls for Collider.
 - Scope test runs to what a change affects: `collider test --changed` runs the
   lanes that cover changed code and lists those it leaves out. Run a lane it
-  lists when the change touches what that lane checks. Run wide only when
-  asked, or for a change to the toolchain, build flags or a contract many
-  modules share. Hosted CI runs every suite that needs no GPU or seat.
+  lists when the change touches what that lane checks. Add `--debug` while
+  iterating: an edit compiles several times sooner without optimization, and
+  hosted CI tests the optimized code. Leave it out for a lane that measures
+  time, allocations or frames. Run wide only when asked, or for a change to
+  the toolchain, build flags or a contract many modules share. Hosted CI runs
+  every suite that needs no GPU or seat.
 - Build and test only through the `collider` command; the `collider` skill
   documents it. On a fresh clone, `tools/collider setup --install` installs
   the command; after that, run `collider`, never `tools/collider`. The

@@ -23,7 +23,7 @@ func bspCommand() *cobra.Command {
 		Use:   "bsp",
 		Short: "Serve this host's frameworks to SourceKit-LSP over the Build Server Protocol",
 		Long: "Answer an editor's Build Server Protocol requests on standard input and output. " +
-			"Each module of this host's debug configuration is a target; preparing one resolves " +
+			"Each module of this host's release configuration is a target; preparing one resolves " +
 			"its dependencies as build would, and each source's compiler arguments are the ones " +
 			"its compile passes. SourceKit-LSP starts it through .bsp/collider.json.",
 		Args: cobra.NoArgs,

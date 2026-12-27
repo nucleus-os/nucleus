@@ -246,7 +246,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.StringVar(&resultsPath, "results", "", "Write each task's result, with its key's canonical inputs, as JSON")
-	flags.BoolVar(&debug, "debug", false, "Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them")
+	flags.BoolVar(&debug, "debug", false, "Build the tests and the runtime without optimization, which compiles an edit several times sooner and lets a debugger step through it; nothing published serves them")
 	flags.StringVar(&expectPath, "expect-keys", "", "Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them")
 	if mode == modePlan {
 		flags.BoolVar(&asJSON, "json", false, "Print the results as JSON instead of a table")

@@ -136,10 +136,12 @@ func jobDifferences(printed string, lowered []task.Action) (started int, differe
 		label := name(args)
 		mine, found := remaining[label]
 		if !found {
-			// The build discards a library's wrapped module.
-			if len(args) > 0 && args[0] == "-modulewrap" && !slices.ContainsFunc(lowered, func(action task.Action) bool {
-				return slices.Contains(action.Command.Args, "-primary-file")
-			}) {
+			// The build discards a library's wrapped module. A program's
+			// links, and only a library prints interfaces.
+			uses := func(option string) bool {
+				return slices.ContainsFunc(lowered, func(action task.Action) bool { return slices.Contains(action.Command.Args, option) })
+			}
+			if len(args) > 0 && args[0] == "-modulewrap" && (!uses("-primary-file") || uses("-emit-module-interface-path")) {
 				continue
 			}
 			differences = append(differences, "the driver also runs "+label)
@@ -343,6 +345,48 @@ func TestProgramsShareTheirSourcesOut(t *testing.T) {
 	} {
 		if _, err := lowered(test.objects, test.args...); err == nil {
 			t.Errorf("%v %v has a lowering", test.args, test.objects)
+		}
+	}
+}
+
+// A library whose sources have objects of their own still writes its module
+// and interfaces from one frontend, which clients start on, and wraps no
+// module.
+func TestALibraryCanShareItsSourcesOut(t *testing.T) {
+	objects := []string{"A.o", "B.o", "C.o"}
+	args := []string{"-c", "-parse-as-library", "-module-name", "Probe", "-emit-module-path", "Probe.swiftmodule",
+		"-avoid-emit-module-source-info", "-enable-library-evolution", "-emit-module-interface-path", "Probe.swiftinterface",
+		"-emit-private-module-interface-path", "Probe.private.swiftinterface", "-emit-package-module-interface-path", "Probe.package.swiftinterface",
+		"-enable-batch-mode", "-driver-batch-count", "2"}
+	commands, err := probe(objects, slices.Concat(args, []string{"-Onone", compile.Sources})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, command := range commands {
+		names = append(names, command.Name)
+	}
+	if want := []string{"compile", "compile.1", "module", "interface.public", "interface.private", "interface.package"}; !slices.Equal(names, want) {
+		t.Fatalf("lowers to %v, want %v", names, want)
+	}
+	for i, want := range []struct{ sources, writes string }{
+		{compile.Primary(0, 2), "-o A.o -o B.o"}, {compile.Primary(2, 3), "-o C.o"},
+	} {
+		if got := strings.Join(commands[i].Args, " "); commands[i].Args[2] != want.sources || !strings.HasSuffix(got, want.writes) {
+			t.Errorf("%s runs %s, want %s into %s", commands[i].Name, got, want.sources, want.writes)
+		}
+	}
+	for _, option := range []string{"-emit-module-interface-path", "-emit-private-module-interface-path", "-emit-package-module-interface-path"} {
+		for _, command := range commands {
+			if writes := slices.Contains(command.Args, option); writes != (command.Name == "module") {
+				t.Errorf("%s has %s: %t", command.Name, option, writes)
+			}
+		}
+	}
+	// The optimizer reads a whole module.
+	for _, rejected := range [][]string{{"-Onone", "-wmo"}, {"-O", "-no-emit-module-separately-wmo"}} {
+		if _, err := probe(objects, slices.Concat(args, rejected, []string{compile.Sources})...); err == nil {
+			t.Errorf("%v has a lowering", rejected)
 		}
 	}
 }

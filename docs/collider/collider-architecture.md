@@ -767,7 +767,12 @@ its order, and refuses an option it has not qualified. It never falls back
 to the driver. Programs and test suites compile this way too: a frontend
 for each of a suite's four batches or each of a program's sources, one
 that emits the module the debugger reads, and off macOS one that wraps
-that module into an object to link. `swiftc` still links programs and
+that module into an object to link. A first-party library compiles whole
+wherever it is optimized or sanitized. The debug configuration, which only
+local work builds, gives each of its sources an object of its own and up to
+16 sources to a frontend. The number of frontends follows from the sources
+and never from the host's processors, so hosts derive one key. `swiftc`
+still links programs and
 checks that a public interface loads, and it compiles everything built for
 Android and the web, for the
 [reasons the plan records](swift-compiler-execution-plan.md#phase-3--qualify-the-same-model-across-targets).

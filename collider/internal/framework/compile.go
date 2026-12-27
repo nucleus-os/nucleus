@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -77,6 +78,7 @@ type compilation struct {
 	Swift         []string
 	BinaryImports bool
 	Bundled       bool
+	Separate      bool
 	LTO           string
 	Profile       string
 	StaticTesting string
@@ -102,7 +104,7 @@ func (build Build) compilation(module Module) compilation {
 	}
 	c.LTO = build.Configuration.LTO
 	if c.Kind == Library && c.Package == "" {
-		c.Profile = build.Configuration.Profile
+		c.Profile, c.Separate = build.Configuration.Profile, build.Configuration.Separate
 	}
 	if (c.Kind == Library || c.program()) && c.Package == "" {
 		c.StaticTesting = build.Configuration.Testing
@@ -483,16 +485,39 @@ func (c compilation) plan(baseline role.Baseline, held []identity.Source, read f
 	return plan, nil
 }
 
+// sourcesPerFrontend is how many of a library's sources one frontend compiles
+// when each has an object of its own. The count of frontends follows from the
+// sources alone, never from the host's processors. Every frontend loads the
+// module's imports again, which this many sources outweigh.
+const sourcesPerFrontend = 16
+
+// objectPaths are where sources compile to when each has an object of its
+// own: numbered in source order, which is the order they link in.
+func objectPaths(sources []string) []string {
+	written := make([]string, len(sources))
+	for i, source := range sources {
+		written[i] = fmt.Sprintf("%s/objects/%03d-%s.o", compile.Out, i, strings.TrimSuffix(path.Base(source), ".swift"))
+	}
+	return written
+}
+
 // planLibrary states a Swift library's compile.
 func (c compilation) planLibrary(plan *compile.Plan, chain toolchain, read func(string) ([]byte, error), objects compile.Archive) error {
 	args := []string{
-		"-c", "-wmo", "-parse-as-library", "-module-name", c.Module,
+		"-c", "-parse-as-library", "-module-name", c.Module,
 		"-emit-module-path", compile.Task + "/module/" + c.Module + ".swiftmodule",
 		// SourceKit indexes the editor's checkout. A producer's source
 		// info embeds absolute paths and timestamps that do not travel.
 		"-avoid-emit-module-source-info",
 		"-module-cache-path", compile.Modules,
-		"-o", compile.Out + "/objects/" + c.Module + ".o",
+	}
+	var written []string
+	if c.Separate {
+		written = objectPaths(plan.Sources.Paths)
+		frontends := (len(written) + sourcesPerFrontend - 1) / sourcesPerFrontend
+		args = append(args, "-enable-batch-mode", "-driver-batch-count", strconv.Itoa(frontends))
+	} else {
+		args = append(args, "-wmo", "-o", compile.Out+"/objects/"+c.Module+".o")
 	}
 	interfaces := compile.Task + "/interface"
 	if c.Package == "" && !c.Bundled {
@@ -552,7 +577,7 @@ func (c compilation) planLibrary(plan *compile.Plan, chain toolchain, read func(
 		{Slot: "module", Directory: compile.Task + "/module", Early: true},
 		objects,
 	}
-	if err := c.planSwift(plan, chain, args, nil); err != nil {
+	if err := c.planSwift(plan, chain, args, written); err != nil {
 		return err
 	}
 	// Clients compile against the module while its object still compiles,
@@ -592,12 +617,8 @@ func (c compilation) planProgram(plan *compile.Plan, chain toolchain, objects co
 	if library {
 		args = append(args, "-parse-as-library")
 	}
-	// Each source compiles into its own object, numbered in source order,
-	// which is the order they link in. Under LTO the object holds bitcode.
-	written := make([]string, len(sources))
-	for i, source := range sources {
-		written[i] = fmt.Sprintf("%s/objects/%03d-%s.o", compile.Out, i, strings.TrimSuffix(path.Base(source), ".swift"))
-	}
+	// Under LTO each object holds bitcode.
+	written := objectPaths(sources)
 	// Only the program's objects and debugger module reach the link.
 	args = append(args, "-emit-module-path", compile.Task+"/objects/"+name+".swiftmodule",
 		"-avoid-emit-module-source-info",

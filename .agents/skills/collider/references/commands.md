@@ -43,7 +43,7 @@ Flags:
 
 ## `collider bsp`
 
-Answer an editor's Build Server Protocol requests on standard input and output. Each module of this host's debug configuration is a target; preparing one resolves its dependencies as build would, and each source's compiler arguments are the ones its compile passes. SourceKit-LSP starts it through .bsp/collider.json.
+Answer an editor's Build Server Protocol requests on standard input and output. Each module of this host's release configuration is a target; preparing one resolves its dependencies as build would, and each source's compiler arguments are the ones its compile passes. SourceKit-LSP starts it through .bsp/collider.json.
 
 Usage: `collider bsp`
 
@@ -56,7 +56,7 @@ Usage: `collider build PATTERN... [flags]`
 Flags:
 
 - `--await` `<duration>`: Execute only the named tasks of this role, and wait up to this long for every other task's product, published or shared with the run by the job that names it (default `0s`)
-- `--debug`: Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them
+- `--debug`: Build the tests and the runtime without optimization, which compiles an edit several times sooner and lets a debugger step through it; nothing published serves them
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--fetch-only`: Fail instead of executing a miss
 - `--interrupt-desktop`: Run a task that takes over this machine's display without asking; a task that needs the user at the machine skips that part
@@ -361,7 +361,7 @@ Usage: `collider plan PATTERN... [flags]`
 
 Flags:
 
-- `--debug`: Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them
+- `--debug`: Build the tests and the runtime without optimization, which compiles an edit several times sooner and lets a debugger step through it; nothing published serves them
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--filter` `<stringArray>`: Run only the tests matching this filter (repeatable)
 - `--json`: Print the results as JSON instead of a table
@@ -520,7 +520,7 @@ Flags:
 
 - `--await` `<duration>`: Execute only the named tasks of this role, and wait up to this long for every other task's product, published or shared with the run by the job that names it (default `0s`)
 - `--changed`: Run the lanes that judge the checkout's changes: those that cover a changed module, or one that compiles against a changed interface, and the SDK's interface check when they reach it
-- `--debug`: Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them
+- `--debug`: Build the tests and the runtime without optimization, which compiles an edit several times sooner and lets a debugger step through it; nothing published serves them
 - `--downstream`: With --changed, also run the lanes that only link the change
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--fetch-only`: Fail instead of executing a miss

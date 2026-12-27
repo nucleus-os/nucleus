@@ -11,7 +11,8 @@ test suite for Linux, macOS and Windows compiles this way, and Android and
 the web keep the driver for recorded reasons. Phase 4 is complete:
 consumers start on a module while its object compiles. Phase 5 is in
 progress: a compile and an interface check key on their exact commands and
-inputs.
+inputs. Phase 6 is complete: debug libraries compile each source apart, and
+neither the compiler's cache nor its incremental state is adopted.
 
 ## Invariant
 
@@ -291,24 +292,22 @@ local builds and cold hosted runners. Remove splits that fail the gate.
 
 ## Phase 6 — Qualify compiler-assisted incremental builds
 
-Start with local debug and test edits. Compare compiler-supported
-dependency scanning, explicit module builds, compilation caching and
-incremental primary-file jobs against Phase 5 individually. Prefer
-compiler-reported dependencies to source heuristics. Track additions,
-removals, generated files, conditional imports and transitive Clang
-dependencies. Treat absent or incompatible state as a cold build.
-Keep mutable compiler state private to its toolchain and workspace.
+**Achieved.** The debug configuration compiles each source of a first-party
+library into an object of its own, in as many frontends as the sources call
+for. That took most of the time out of
+[a local edit](collider-build-qualification.md#local-edits-and-the-compilers-own-reuse)
+without any state to keep: every compile still starts from its declared
+inputs, so reversion, interruption, eviction and a new toolchain need no
+rule of their own. The
+[driver comparison](collider-build-qualification.md#swift-frontend-comparison)
+holds its outputs to the driver's.
 
-Hold optimized whole-module builds to identical optimization semantics.
-Keep the [LLVM reuse hash exclusion](collider-build-qualification.md#linux-compiler-reproduction)
-until a candidate reproduces across output paths and improves real edits.
-Never strip differences to pass a digest check. Extend sharing only for
-immutable relocatable results with complete keys and proven provenance.
-
-**Gate.** Replay edit sequences, reversions, interrupted writes, cache
-eviction, toolchain changes and clean builds at different roots. Require
-matching diagnostics and products at every step. Report actual edit to
-test and edit to runnable application cost. Retain only qualified wins.
+The compiler's cache and its incremental state are not adopted. The same
+section records what each did with an edit and what would reopen it.
+Optimized modules compile whole, with the
+[LLVM reuse hash excluded](collider-build-qualification.md#linux-compiler-reproduction),
+since neither mode reuses any part of them. Never strip differences to pass
+a digest check.
 
 ## Phase 7 — Consolidate and maintain
 
