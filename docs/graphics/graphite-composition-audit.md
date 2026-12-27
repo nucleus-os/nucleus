@@ -129,10 +129,12 @@ image needs an ordered handoff. A ready image needs no paint submission.
 
 ## What would change the decision
 
-The [paired captures](native-render-qualification.md#composition-encoders)
-turned three repeated-source draws into one. The converted bar went
-from eleven draws to nine and one queue submission to two. The native
-pipelines were created before capture. The [repair captures](native-render-qualification.md#paired-painting-and-repair)
+The [paired captures](native-render-qualification.md#recorded-commands)
+show the native composer and Graphite taking as many passes and
+submissions, conversion included. Draws are equal but for a bordered
+shape, which takes Graphite two and the composer one. Where images of
+different kinds stack, the composer binds one more pipeline.
+The [repair captures](native-render-qualification.md#paired-painting-and-repair)
 also show Graphite clearing eight separate rectangles in **one** draw.
 Use these as controls for batching and handoff. None establishes a
 physical speedup.

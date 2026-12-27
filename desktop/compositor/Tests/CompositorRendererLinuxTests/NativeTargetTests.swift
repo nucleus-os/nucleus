@@ -160,7 +160,6 @@ import VulkanC
                     #expect(screen.drawn.use == before)
                     try frames.edit(RepairPixelTests.showBackdrops(false))
                 }
-                let handovers = frames.composer.work.handovers
                 let rendered = try frames.render(
                     frames.prepare(cursor: cursor, isCopied: true), into: screen.drawn,
                     history: history,
@@ -169,12 +168,13 @@ import VulkanC
                             .init(
                                 id: 1, source: frames.output, width: frames.output.width,
                                 height: frames.output.height), into: captured.drawn)
-                    ], signals: [drawn.point])
+                    ], signals: [drawn.point], named: step == 3 ? "native-lent-buffers" : nil,
+                    reading: { $0 === screen.drawn ? screen.sampled : captured.sampled })
                 // Each buffer goes back, and one whose pixels are kept is taken
                 // first. No pixel shows that on a device that needs neither.
                 let keptPixels = rendered.clients.sampled.count + (rendered.written == nil ? 0 : 1)
                 #expect(
-                    frames.composer.work.handovers - handovers
+                    frames.counted["handovers"]
                         == rendered.clients.sampled.count + 2 + keptPixels, "step \(step)")
                 #expect(rendered.clients.acquired == (isCommitted ? [5] : []))
                 // The submission consumed it.

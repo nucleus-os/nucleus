@@ -1,5 +1,6 @@
 #if os(Linux) || os(Android) || os(Windows)
 package import FrameExecution
+internal import FramePlanning
 package import Vulkan
 package import VulkanC
 
@@ -78,6 +79,7 @@ package import VulkanC
 
     private var uploads: [Upload] = []
     private var counted = Work()
+    private var labels: CommandLabels?
 
     // A frame's scratch, kept for its storage.
     private var targets: [CompositionImage] = []
@@ -142,6 +144,13 @@ package import VulkanC
     /// frame waits for one.
     package func prepare(_ format: VkFormat) throws(CompositionError) {
         try pipelines.prepare(format)
+    }
+
+    /// Name the passes of every later frame in captures. Returns false where the
+    /// instance was created without debug labels.
+    package func labelPasses() -> Bool {
+        labels = CommandLabels(device)
+        return labels != nil
     }
 
     /// What a later run can make its pipelines from.
@@ -287,7 +296,7 @@ package import VulkanC
         let before = counted
         do throws(CompositionError) {
             let recorded = slot.commands.record(with: commands.encoding) { recording in
-                record(recording, draws, conversion, slot, placement)
+                record(recording, draws, as: serial, conversion, slot, placement)
             }
             try device.check(recorded, .vkEndCommandBuffer)
             try submit(slot, as: serial, waits, signals)
@@ -420,7 +429,7 @@ package import VulkanC
     }
 
     private func record(
-        _ recording: borrowing VulkanRecording, _ draws: FrameDraws,
+        _ recording: borrowing VulkanRecording, _ draws: FrameDraws, as serial: UInt64,
         _ conversion: OutputConversion?, _ slot: FrameSlot, _ placement: Placement
     ) {
         upload(recording, slot, placement)
@@ -449,6 +458,12 @@ package import VulkanC
             let isStale = target.isScratch && !journal.contains { $0.image === target }
             move(target, to: .drawn, discarding: run.load != .keep && (isWhole || isStale))
             flushBarriers(recording)
+            labels?.begin(
+                recording.commandBuffer,
+                """
+                Nucleus serial=\(serial) pass=\(index + 1) \(run.area.width)x\(run.area.height) \
+                attachment=\(run.image.label)
+                """)
             begin(recording, run, target)
             var constants = converts ? conversion?.constants ?? .init() : .init()
             constants.scale = SIMD2(2 / Float(target.width), 2 / Float(target.height))
@@ -459,6 +474,7 @@ package import VulkanC
                     &bound)
             }
             unsafe commands.vkCmdEndRendering(recording.commandBuffer.raw)
+            labels?.end(recording.commandBuffer)
             counted.passes += 1
             if run.load == .keep { counted.loads += 1 }
         }
@@ -616,6 +632,20 @@ package import VulkanC
         counted.barriers += 1
         unsafe counted.transitions += barriers.count
         unsafe barriers.removeAll(keepingCapacity: true)
+    }
+}
+
+extension FrameGraph.Resource {
+    /// What a capture calls it. No pass draws into the pointers' pictures.
+    fileprivate var label: String {
+        switch self {
+        case .retained: "retained"
+        case .composition: "composition"
+        case .pointer, .copyPointer: "pointer"
+        case .pointerBlend: "pointer_blend"
+        case .target: "target"
+        case .copy: "copy"
+        }
     }
 }
 #endif

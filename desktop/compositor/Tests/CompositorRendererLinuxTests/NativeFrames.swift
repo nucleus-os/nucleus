@@ -11,6 +11,22 @@ import VulkanC
 @testable import FrameExecution
 @testable import FramePlanning
 
+extension Composer.Work {
+    /// What was counted after `earlier`, by name.
+    func since(_ earlier: Self) -> [String: Int] {
+        func counts(_ work: Self) -> [String: Int] {
+            Dictionary(
+                uniqueKeysWithValues: Mirror(reflecting: work).children.compactMap { child in
+                    guard let name = child.label, let count = child.value as? Int else {
+                        return nil
+                    }
+                    return (name, count)
+                })
+        }
+        return counts(self).merging(counts(earlier), uniquingKeysWith: -)
+    }
+}
+
 /// The images a scene's content is shown by.
 final class NativeInputs: FrameInputs, FrameContentSource {
     var images: [FrameComposition.Content: CompositionImage] = [:]
@@ -54,6 +70,8 @@ final class NativeInputs: FrameInputs, FrameContentSource {
     private var shownCursor: OutputCursor?
     private var offeredCursor: OutputCursor?
     private(set) var serial: UInt64 = 0
+    /// The work of the last frame, by name.
+    private(set) var counted: [String: Int] = [:]
     private var shadows: [ShadowKey: CompositionImage] = [:]
     private let context: nucleus.skia.GraphiteContext
     private let recorder: nucleus.skia.Recorder
@@ -68,6 +86,7 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         unsafe self.recorder = recorder
         self.scale = scale
         renderer = try FrameRenderer(gpu, limits: limits)
+        try requireTrue(renderer.composer.labelPasses(), "no Vulkan capture labels")
         (target, output) = Self.output(side, scale)
         try store.ingest(scene).get()
         snapshot = try requireValue(store.publish(), "no scene")
@@ -163,17 +182,35 @@ final class NativeInputs: FrameInputs, FrameContentSource {
     }
 
     /// Draw `frame`, whose passes must keep every rule of their graph and
-    /// scene, in one submission.
+    /// scene, in one submission. Where captures are taken, one named `name`
+    /// comes with the pixels it shows and copies, and the work it counts.
+    /// `reading` gives the image that an image drawn into is read through.
     func render(
         _ frame: PreparedFrame, into image: CompositionImage, history: FinalPassHistory? = nil,
         copies: [FrameRenderer.CopyTarget] = [], waits: [Composer.SemaphorePoint] = [],
-        signals: [Composer.SemaphorePoint] = []
+        signals: [Composer.SemaphorePoint] = [], named name: String? = nil,
+        reading: (CompositionImage) -> CompositionImage = { $0 }
     ) throws -> FrameRenderer.Rendered {
-        let before = composer.work.submissions
+        if let name, VulkanFrameCapture.enabled {
+            return try VulkanFrameCapture.record(name, device: gpu) {
+                let rendered = try render(
+                    frame, into: image, history: history, copies: copies, waits: waits,
+                    signals: signals)
+                let work = counted
+                try composer.wait(for: serial)
+                try VulkanFrameCapture.save(
+                    name, shown: pixels(of: reading(image)),
+                    copied: copies.first.map { try pixels(of: reading($0.image)) } ?? [],
+                    repair: frame.damage.repair, written: rendered.written, work: work)
+                return rendered
+            }
+        }
+        let before = composer.work
         let rendered = try renderer.render(
             frame, as: nextSerial(), into: .init(image, waits: waits, signals: signals),
             history: history?.target(for: image), copies: copies, inputs: inputs)
-        #expect(composer.work.submissions == before + 1)
+        counted = composer.work.since(before)
+        #expect(counted["submissions"] == 1)
         #expect(rendered.graph.violation == nil)
         #expect(rendered.scene.composition.violation(in: frame.plan) == nil)
         #expect(rendered.scene.group?.materialize.violation(in: frame.plan) == nil)

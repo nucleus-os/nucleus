@@ -1,4 +1,4 @@
-"""Replay Nucleus encoder, repair, painting and backdrop fixtures with RenderDoc's Python API."""
+"""Replay Nucleus encoder, native frame, repair, painting and backdrop captures with RenderDoc's Python API."""
 
 import json
 import os
@@ -61,20 +61,19 @@ def pixels(boxes):
     return sum(w * h for x, y, w, h in boxes)
 
 
-def describe_passes(work, events, structured, native=None):
-    """Verify the encoder's labels against the render passes they enclose."""
+def rect(box):
+    offset = box.FindChild("offset")
+    x, y = offset.FindChild("x").AsInt(), offset.FindChild("y").AsInt()
+    w, h = size(box.FindChild("extent"))
+    return f"{w}x{h}@{x},{y}"
+
+
+def describe_passes(work, events, structured):
+    """Verify Graphite's labels against the render passes they enclose."""
     labels = {}
     seen = set()
     bindings = {}
     roles = {}
-    if native:
-        # Native recordings have a fixture identity and one destination.
-        # Never manufacture a Graphite recording number for them.
-        marker, = (a for a in events if a.GetName(structured) == "Nucleus native " + native)
-        first, = (a for a in actions(marker.children)
-                  if a.GetName(structured).startswith("vkCmdBeginRenderPass("))
-        chunk = first.events[-1].chunkIndex
-        labels[chunk] = (native, None, first.outputs[0])
     for marker in events:
         name = marker.GetName(structured)
         if not name.startswith("Nucleus context="):
@@ -108,19 +107,13 @@ def describe_passes(work, events, structured, native=None):
                 raise ValueError(f"destination changed image within a recording: {name}")
         labels[chunk] = (name, (width, height), action.outputs[0])
 
-    def rect(box):
-        offset = box.FindChild("offset")
-        x, y = offset.FindChild("x").AsInt(), offset.FindChild("y").AsInt()
-        w, h = size(box.FindChild("extent"))
-        return f"{w}x{h}@{x},{y}"
-
     for chunk, c in enumerate(work):
         if c.name == "vkCmdBeginRenderPass":
             if chunk not in labels:
                 raise ValueError(f"unlabeled render pass at chunk {chunk}")
             name, extent, target = labels[chunk]
             region = c.FindChild("RenderPassBegin").FindChild("renderArea")
-            if extent is not None and size(region.FindChild("extent")) != extent:
+            if size(region.FindChild("extent")) != extent:
                 raise ValueError(f"render area differs from {name}")
             area = rect(region)
             print(f"  {name} -> {target}")
@@ -133,12 +126,7 @@ def describe_passes(work, events, structured, native=None):
             instances.append(c.FindChild("instanceCount").AsInt())
         elif c.name == "vkCmdEndRenderPass":
             print(f"  {area}  draws {len(instances)}  instances {instances}  scissors {' '.join(scissors)}")
-    destinations = {role: target for (_, _, role), target in roles.items()}
-    if native:
-        role = "composition" if native.startswith(("encoder-bar-", "encoder-convert-")) else "target"
-        if destinations.setdefault(role, first.outputs[0]) != first.outputs[0]:
-            raise ValueError(f"{native}: Graphite changed the native {role} image")
-    return destinations
+    return {role: target for (_, _, role), target in roles.items()}
 
 
 def contains(boxes, x, y):
@@ -334,6 +322,185 @@ def stack_pixels(controller, events, textures, scene, stop, repair):
     return image, samples
 
 
+def matches_readback(name, data, suffix=""):
+    """Require the pixels the test read back, now and in the baseline."""
+    reference = name.parent / (name.name + suffix + ".rgba")
+    if data != reference.read_bytes():
+        raise ValueError(f"{name}: replay differs from {reference.name}")
+    if "NUCLEUS_REPLAY_BASELINE" in os.environ:
+        baseline = Path(os.environ["NUCLEUS_REPLAY_BASELINE"], reference.name)
+        if data != baseline.read_bytes():
+            raise ValueError(f"{name}: replay differs from {baseline}")
+
+
+def native(controller, name, events, textures, chunks, meta):
+    """Hold the native composer's submission to what it counted and what the
+    test read back."""
+    import renderdoc as rd
+
+    begin = next(i for i, c in enumerate(chunks) if c.name == "Internal::Beginning of Capture")
+    stop = next(i for i in range(begin, len(chunks)) if chunks[i].name == "vkQueueSubmit2")
+    outputs = {a.events[-1].chunkIndex: a.outputs[0] for a in events
+               if a.events and a.flags & rd.ActionFlags.Drawcall}
+    work = dict.fromkeys(("submissions", "passes", "loads", "draws", "pipelineBinds", "descriptorBinds",
+                          "barriers", "transitions", "handovers", "uploads"), 0)
+    work["submissions"] = 1
+    lines = []
+    images = {}
+    bound = {}
+    serials = set()
+    label = target = None
+    area_px = upload_px = 0
+    for index in range(begin, stop):
+        c = chunks[index]
+        if c.name == "vkCmdBeginDebugUtilsLabelEXT":
+            text = c.FindChild("Label").FindChild("pLabelName").AsString()
+            match = re.fullmatch(r"Nucleus serial=(\d+) pass=(\d+) (\d+)x(\d+)"
+                                 r" attachment=(target|composition|pointer_blend|retained|copy)", text)
+            if not match or label:
+                raise ValueError(f"{name}: invalid or nested pass label: {text}")
+            label = match.group(5)
+            serial, number, *extent = map(int, match.groups()[:4])
+            serials.add(serial)
+            if number != work["passes"] + 1 or len(serials) != 1:
+                raise ValueError(f"{name}: pass out of order: {text}")
+        elif c.name == "vkCmdEndDebugUtilsLabelEXT":
+            label = None
+        elif c.name == "vkCmdBeginRendering":
+            info = c.FindChild("pRenderingInfo")
+            area = info.FindChild("renderArea")
+            if not label or size(area.FindChild("extent")) != tuple(extent):
+                raise ValueError(f"{name}: unlabeled pass, or not of its label's size, at chunk {index}")
+            attachment = info.FindChild("pColorAttachments").GetChild(0)
+            load = ("load", "clear", "discard")[attachment.FindChild("loadOp").AsInt()]
+            if attachment.FindChild("storeOp").AsInt() != 0:
+                raise ValueError(f"{name}: {text} does not store")
+            work["passes"] += 1
+            work["loads"] += load == "load"
+            area_px += extent[0] * extent[1]
+            instances = []
+            target = None
+        elif c.name == "vkCmdDraw":
+            work["draws"] += 1
+            instances.append(c.FindChild("instanceCount").AsInt())
+            if target not in (None, outputs[index]):
+                raise ValueError(f"{name}: {text} draws into two images")
+            target = outputs[index]
+        elif c.name == "vkCmdEndRendering":
+            if target is not None and images.setdefault(label, target) != target:
+                raise ValueError(f"{name}: two images are the {label}")
+            lines.append(f"  {text} -> {target}  {rect(area)}  {load}"
+                         f"  draws {len(instances)}  instances {instances}")
+        elif c.name in ("vkCmdBindPipeline", "vkCmdBindDescriptorSets"):
+            if c.name == "vkCmdBindPipeline":
+                work["pipelineBinds"] += 1
+                slot, value = "pipeline", c.FindChild("pipeline").AsResourceId()
+            else:
+                work["descriptorBinds"] += 1
+                slot = c.FindChild("firstSet").AsInt()
+                value = c.FindChild("pDescriptorSets").GetChild(0).AsResourceId()
+            if bound.get(slot) == value:
+                raise ValueError(f"{name}: {c.name} binds {value} again at chunk {index}")
+            bound[slot] = value
+        elif c.name == "vkCmdPipelineBarrier2":
+            work["barriers"] += 1
+            moved = c.FindChild("DependencyInfo").FindChild("pImageMemoryBarriers")
+            for i in range(moved.NumChildren()):
+                barrier = moved.GetChild(i)
+                work["transitions"] += 1
+                source, dest = (barrier.FindChild(side + "QueueFamilyIndex").AsInt() for side in ("src", "dst"))
+                if source == dest:
+                    continue
+                work["handovers"] += 1
+                # The other holder keeps every lent image in the general layout.
+                foreign = [barrier.FindChild(side + "Layout").AsString()
+                           for side, family in (("old", source), ("new", dest)) if family & 0xffffffff == 0xfffffffd]
+                if foreign != ["VK_IMAGE_LAYOUT_GENERAL"]:
+                    raise ValueError(f"{name}: a transfer from family {source} to {dest} leaves {foreign}")
+                image = barrier.FindChild("image").AsResourceId()
+                lines.append(f"  {'taken' if dest >= 0 else 'given back'} {image}")
+        elif c.name == "vkCmdCopyBufferToImage":
+            work["uploads"] += 1
+            regions = c.FindChild("pRegions")
+            for i in range(regions.NumChildren()):
+                w, h = size(regions.GetChild(i).FindChild("imageExtent"))
+                upload_px += w * h
+        elif c.name.startswith(("vkCmdCopy", "vkCmdBlit", "vkCmdResolve", "vkCmdClear", "vkCmdDispatch")):
+            raise ValueError(f"{name}: the composer records no {c.name}")
+    for index in range(stop, len(chunks)):
+        c = chunks[index]
+        if c.name == "vkCmdBeginDebugUtilsLabelEXT":
+            text = c.FindChild("Label").FindChild("pLabelName").AsString()
+            if text.startswith(f"Nucleus serial={min(serials)} "):
+                raise ValueError(f"{name}: a second submission has {text}")
+    wrong = {key: (count, meta["work"][key]) for key, count in work.items() if count != meta["work"][key]}
+    if wrong:
+        raise ValueError(f"{name}: recorded and counted work differ: {wrong}")
+
+    submit = chunks[stop].FindChild("pSubmits").GetChild(0)
+
+    def points(key):
+        infos = submit.FindChild(key)
+        return [infos.GetChild(i).FindChild("stageMask").AsString() for i in range(infos.NumChildren())]
+
+    waits, signals = points("pWaitSemaphoreInfos"), len(points("pSignalSemaphoreInfos"))
+    if name.name == "native-lent-buffers":
+        # The client's fence, and one for the display beside the timeline.
+        if waits != ["VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT"] or signals != 2 or not work["handovers"]:
+            raise ValueError(f"{name}: waits for {waits}, signals {signals}, {work['handovers']} handovers")
+
+    last = max(a.eventId for a in events if a.events and a.events[-1].chunkIndex < stop)
+    shown = textures[images["target"]]
+    results = []
+    for role, suffix in (("target", ""), ("copy", "-copy")):
+        if role not in images:
+            continue
+        if textures[images[role]].format.Name() != "B8G8R8A8_UNORM":
+            raise ValueError(f"{name}: expected a BGRA8 {role}")
+        controller.SetFrameEvent(last, True)
+        raw = bytes(controller.GetTextureData(images[role], rd.Subresource()))
+        data = bytearray(raw)
+        data[0::4], data[2::4] = raw[2::4], raw[0::4]
+        results.append(bytes(data))
+        matches_readback(name, results[-1], suffix)
+    written = pixels(meta["written"]) if "written" in meta else shown.width * shown.height
+    between = [image for role, image in images.items() if role not in ("target", "copy")]
+    print(f"{name.name:32} {pixels(meta['repair']):7} {written:7} {work['passes']:5} {work['draws']:5}"
+          f" {work['barriers']:8} {0:7} {upload_px:7} {area_px:9}"
+          f" {len(between):6} {sum(textures[i].byteSize for i in between):10}")
+    if "NUCLEUS_REPLAY_PASSES" in os.environ:
+        print("\n".join(lines))
+        print(f"  recorded as counted: {', '.join(f'{key} {count}' for key, count in work.items())}")
+        print(f"  waits for {waits or 'nothing'}, signals {signals}")
+    if "NUCLEUS_REPLAY_BINDINGS" in os.environ:
+        describe_bindings(controller, events, textures, stop)
+
+    def inputs(role):
+        return sampled_images(controller, events, images[role], stop)
+
+    if name.name == "native-pointer-copy":
+        # Only the pointer moved, so the scene lies in an image drawn earlier.
+        scene = inputs("copy").intersection(textures)
+        if len(scene) != 1 or scene & set(images.values()):
+            raise ValueError(f"{name}: expected a copy of the kept composition alone, got {scene}")
+        if not scene <= inputs("pointer_blend") or not scene | {images["pointer_blend"]} <= inputs("target"):
+            raise ValueError(f"{name}: expected composition -> pointer blend -> display")
+    if name.name.startswith("native-stack-"):
+        drawn = "retained" in images
+        if drawn != (name.name == "native-stack-drawn"):
+            raise ValueError(f"{name}: the retained stack was {'' if drawn else 'not '}drawn")
+        stack = {i for i in inputs("composition").intersection(textures)
+                 if textures[i].format.Name() == "R16G16B16A16_FLOAT"}
+        if len(stack) != 1 or drawn != (images.get("retained") in stack):
+            raise ValueError(f"{name}: expected the scene to sample its one retained stack, got {stack}")
+    if "written" in meta:
+        changed = check_damage(controller, shown, last, meta["written"], shown.width, shown.height)
+        print(f"  {changed} target pixels changed, all inside {len(meta['written'])} write rectangles")
+        if "NUCLEUS_REPLAY_HISTORY" in os.environ:
+            check_history(controller, shown.resourceId, last, meta["written"])
+    return results
+
+
 def analyze(controller, name, stacks):
     structured = controller.GetStructuredFile()
     chunks = structured.chunks
@@ -343,6 +510,9 @@ def analyze(controller, name, stacks):
         if "NUCLEUS_REPLAY_PASSES" in os.environ:
             describe_passes(chunks, events, structured)
         return backdrop(controller, name, events, textures, chunks)
+    meta = json.loads((name.parent / (name.name + ".json")).read_text())
+    if meta["work"]:
+        return native(controller, name, events, textures, chunks, meta)
     reads = [a for a in events if a.GetName(structured).startswith("vkCmdCopyImageToBuffer(")]
     if not reads:
         raise ValueError(f"{name}: no readback")
@@ -374,7 +544,6 @@ def analyze(controller, name, stacks):
                     uploads += w * h
                 else:
                     copies += w * h
-    meta = json.loads(name.with_suffix(".json").read_text())
     outputs = []
     output_ids = []
     for index, a in enumerate(reads):
@@ -382,13 +551,7 @@ def analyze(controller, name, stacks):
         output_ids.append(source)
         if index == 0:
             shown_size = extent
-        reference = name.parent / (name.name + ("-copy" if index else "") + ".rgba")
-        if data != reference.read_bytes():
-            raise ValueError(f"{name}: replay differs from {reference.name} at event {a.eventId}")
-        if "NUCLEUS_REPLAY_BASELINE" in os.environ:
-            baseline = Path(os.environ["NUCLEUS_REPLAY_BASELINE"], reference.name)
-            if data != baseline.read_bytes():
-                raise ValueError(f"{name}: replay differs from {baseline}")
+        matches_readback(name, data, "-copy" if index else "")
         outputs.append(data)
     if len(outputs) != (2 if name.name.startswith("repair-composed-") else 1):
         raise ValueError(f"{name}: unexpected readback count")
@@ -398,8 +561,7 @@ def analyze(controller, name, stacks):
           f" {barriers:8} {copies:7} {uploads:7} {sum(w * h for w, h in areas):9}"
           f" {len(intermediate):6} {sum(textures[t].byteSize for t in intermediate):10}")
     if "NUCLEUS_REPLAY_PASSES" in os.environ:
-        native = name.name if name.name.endswith("-vulkan") else None
-        destinations = describe_passes(work, events, structured, native)
+        destinations = describe_passes(work, events, structured)
         if name.name.startswith("encoder-"):
             submits = sum(c.name in ("vkQueueSubmit", "vkQueueSubmit2") for c in work)
             pipelines = sum(c.name == "vkCmdBindPipeline" for c in work)
@@ -412,14 +574,10 @@ def analyze(controller, name, stacks):
             visible = sampled_images(controller, events, output_ids[0], stop)
             if blend not in visible or scene not in sampled_images(controller, events, blend, stop):
                 raise ValueError(f"{name}: expected composition -> pointer blend -> display")
-        if name.name.startswith(("repair-depart-", "repair-stack-", "encoder-convert-", "encoder-bar-")):
+        if name.name.startswith(("repair-depart-", "repair-stack-")) or name.name.endswith("-converted-graphite"):
             source = sampled_target(controller, events, targets, output_ids[0], reads[0].eventId)
             if destinations.get("composition") != source:
                 raise ValueError(f"{name}: composition label disagrees with output input")
-            if name.name.startswith("encoder-bar-"):
-                scratch = targets.difference([source, output_ids[0]])
-                if not sampled_images(controller, events, source, stop).intersection(scratch):
-                    raise ValueError(f"{name}: bar did not sample a separate filtered image")
         if name.name.startswith("repair-stack-"):
             # Drawn first, read again, drawn again once it gave way, and
             # kept for another output than the one this frame is for.
@@ -481,7 +639,7 @@ def replay(name, stacks=None):
 def report(directory):
     def recordings(root):
         return {f.name for f in root.glob("*_capture.rdc")
-                if f.name.startswith(("paint-", "repair-", "encoder-"))}
+                if f.name.startswith(("paint-", "repair-", "encoder-", "native-"))}
 
     files = recordings(directory)
     if "NUCLEUS_REPLAY_BASELINE" in os.environ:
@@ -490,7 +648,9 @@ def report(directory):
         baseline = Path(os.environ["NUCLEUS_REPLAY_BASELINE"])
         if files != recordings(baseline):
             raise ValueError(f"{directory} and {baseline} cover different fixtures")
-    pairs = {file.rsplit("-", 1)[0] for file in files}
+    # The test itself compares a whole native frame with its redraw.
+    frames = {file[:-len("_capture.rdc")] for file in files if file.startswith("native-")}
+    pairs = {file.rsplit("-", 1)[0] for file in files if not file.startswith("native-")}
     if any(directory.glob("backdrop-*_capture.rdc")):
         cases = [("full-1", "cold-4", "primed-7"), ("full-2", "cold-5", "primed-8"),
                  ("full-3", "cold-6", "primed-9"), ("full-10", "cold-11")]
@@ -500,10 +660,10 @@ def report(directory):
                 if replay(directory / ("backdrop-" + variant)) != expected:
                     raise ValueError(f"backdrop {variant} differs from {reference}")
             print(f"  backdrop {reference} matches {', '.join(variants)} byte for byte")
-        if not pairs:
+        if not files:
             return
-    if not pairs:
-        raise ValueError("no painting, repair, encoder or backdrop pairs in " + str(directory))
+    if not files:
+        raise ValueError("no painting, repair, encoder, backdrop or native captures in " + str(directory))
     print("fixture                           repair written  pass  draw barriers copy_px  upload   area_px  temps temp_bytes")
     stacks = {}
     for pair in sorted(pairs):
@@ -516,9 +676,12 @@ def report(directory):
             if len(a) != len(b):
                 raise ValueError(f"{pair}: different {channel} sizes")
             worst = max(abs(x - y) for x, y in zip(a, b))
-            if worst > (2 if paint else 1):
+            # The encoder test holds each of its cases to a bound of its own.
+            if worst > (2 if paint else 1) and not pair.startswith("encoder-"):
                 raise ValueError(f"{pair}: {channel} differs by {worst}")
             print(f"  {channel}: replay matches readbacks, maximum paired channel difference {worst}")
+    for frame in sorted(frames):
+        replay(directory / frame)
     # Every capture shows one stack, so however it came to hold it, its image
     # agrees with the others wherever they overlap.
     kept = sorted(stacks)

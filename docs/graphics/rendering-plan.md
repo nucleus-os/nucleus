@@ -192,7 +192,7 @@ desktop fixture and its GPL implementation outside the SDK.
    through Metal command buffers and drawable lifetimes. Choose binding
    and memory strategies on each device. Run the same comparison there.
 
-Step 1 is in progress. [Frame draws](../../frameworks/rendering/Sources/FrameExecution/FrameDraws.swift)
+Step 1 is complete. [Frame draws](../../frameworks/rendering/Sources/FrameExecution/FrameDraws.swift)
 lower a whole graph into records, batches and runs that any device's
 encoder takes. The Vulkan
 [composer](../../backends/vulkan/Sources/CompositionVulkan/Composer.swift)
@@ -215,8 +215,9 @@ An image that others hold in between names the use they leave it in and
 get it back in. The submission that uses it takes it and gives it back, and
 keeps it and its semaphores until it completes. Client, display and capture
 [buffers](native-render-qualification.md#native-frames) change hands so,
-with sync files on both sides. What remains of this step is the inspection
-of recorded commands. Swapchain images follow in step 2, with the Android
+with sync files on both sides. The [recorded commands](native-render-qualification.md#recorded-commands)
+agree with the work the composer counts, and match Graphite's passes and
+submissions. Swapchain images follow in step 2, with the Android
 applications that present them: on the RTX 4090, the Linux driver offers no
 graphics queue that presents to a headless surface.
 

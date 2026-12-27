@@ -50,6 +50,7 @@ import VulkanC
         unsafe self.context = context
         unsafe self.recorder = recorder
         composer = try Composer(gpu)
+        try requireTrue(composer.labelPasses(), "no Vulkan capture labels")
         for (reference, plan) in [
             Self.client: Self.pattern(1, alpha: 0.75), Self.other: Self.pattern(2, alpha: 1),
             Self.shadow: Self.shade(),
@@ -98,6 +99,7 @@ import VulkanC
             title, device: gpu, target: ("display", display.image.borrowed)
         ) {
             let shown = unsafe wrap(display)
+            let before = composer.work
             switch encoder {
             case .vulkan:
                 try drawNative(plan, repair, route, composed: composed, target: target)
@@ -112,7 +114,8 @@ import VulkanC
                 "unexpected readback size")
             if let title {
                 try VulkanFrameCapture.save(
-                    title, shown: pixels, repair: repair ?? Region(Self.output), written: repair)
+                    title, shown: pixels, repair: repair ?? Region(Self.output), written: repair,
+                    work: encoder == .vulkan ? composer.work.since(before) : [:])
             }
             return pixels
         }
@@ -228,6 +231,11 @@ import VulkanC
         }
         let serial = nextSerial()
         let recording = unsafe recorder.snapRecording()
+        // Captures name what each pass draws into.
+        let isNamed =
+            unsafe recording.bindAttachment(.target, shown) != 0
+            && (route == .direct || recording.bindAttachment(.composition, composed) != 0)
+        try requireTrue(isNamed, "no attachment identity")
         try requireTrue(
             unsafe submitGraphiteAndWait(context: context, recording: recording, serial: serial),
             "reference did not retire")

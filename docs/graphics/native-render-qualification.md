@@ -559,53 +559,53 @@ collider test gpu-headless.linux-x86_64 --filter FrameRendererTests
 collider test gpu-drm.linux-x86_64 --filter NativeTargetTests
 ```
 
+##### Recorded commands
+
 Use the RenderDoc environment above. For Nsight use the
 [capture setup](#nsight-graphics-captures) and one case per invocation.
 
 ```sh
-collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuHeadless_nativeComposition
-python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings
+collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter 'gpuHeadless_nativeComposition|gpuHeadless_aRetainedStackShows|gpuHeadless_aRepeatedFrame'
+collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuDRM_buffersKeepTheirPixels
+python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings --history
 collider test gpu-headless.linux-x86_64 --filter gpuHeadless_nativeComposition --nsight encoder-stack-vulkan
 collider test gpu-headless.linux-x86_64 --filter gpuHeadless_nativeComposition --nsight encoder-stack-graphite
 ```
 
-An earlier fixture, which drew unscaled images alone and returned to
-Graphite for conversion, gave the captures below. On the RTX 4090,
-RenderDoc 1.47 replayed all sixteen of the 96×64 target. All eight pairs
-matched byte for byte. Counts exclude source setup, target reset and the
-readback command buffer.
+The report holds each native submission to the composer's own counts of
+passes, loads, draws, binds, barriers, transitions, ownership transfers and
+uploads. The tests judge work by those counts, so a capture shows whether
+they can be believed. It also requires one label around every pass, one
+submission for the frame, the pixels that the test read back and no write
+outside the planned region. A lent image must pass between the foreign queue
+family and ours in the general layout.
 
-| Work | Graphite draws | Native path draws | Passes on each path | Queue submissions, Graphite / native |
-| --- | ---: | ---: | ---: | ---: |
-| Premultiplied blend | 1 | 1 | 1 | 1 / 1 |
-| Overlap with repeated source | 3 | 1 | 1 | 1 / 1 |
-| Second client texture | 4 | 2 | 1 | 1 / 1 |
-| Source replacement over the second client | 5 | 3 | 1 | 1 / 1 |
-| Sampled shadow | 5 | 3 | 1 | 1 / 1 |
-| Two repair rectangles | 6 | 3 | 1 | 1 / 1 |
-| FP16 scene and 3400 K output conversion | 6 | 4 | 2 | 1 / 2 |
-| Bar blur and output conversion | 11 | 9 | 6 | 1 / 2 |
+RenderDoc 1.47 on the RTX 4090 replayed 32 encoder pairs and four native
+frames. All of it agreed. Counts leave out the readback.
 
-The native encoder batches consecutive integral quads by texture and
-blend. Each instance keeps the original source mapping. Only a replacement
-covering the entire render area can initialize it with a load clear.
-Both encoders preserved all 3,200 pixels outside the two repair rectangles.
-The shadow case samples an existing image. It excludes shadow generation.
+| Native frame | Passes | Draws | Pixels in passes | What it shows |
+| --- | ---: | ---: | ---: | --- |
+| Pointer moved, with a scaled copy | 3 | 5 | 6,736 | The scene is not drawn again. The display takes 192 pixels, and the copy samples the scene without the pointer |
+| Retained stack drawn | 3 | 5 | 2,352 | Each pass covers the 784 repaired pixels |
+| Retained stack read | 2 | 3 | 1,568 | The scene samples a stack that no pass of the frame writes |
+| Lent buffers | 3 | 11 | 42,526 | The client's and the display's buffers are taken, and those two and the capture given back. The submission waits for the client at the fragment shader and signals the display |
 
-The last two cases continue in Graphite on the same FP16 image after
-a Vulkan barrier. Nsight Graphics 2026.4.1 independently showed the
-native bar's three draws in one submission and the remaining six in
-the next, with no intervening host fence wait. Graphite submitted all
-eleven together. Each path then submitted a separate readback. Both
-used three intermediate images totaling 114,688 bytes and uploaded
-4,097 table pixels.
+Only the last loads what its images held, because its seven repaired
+rectangles leave gaps. Every other pass draws all of its area and begins
+with a clear or a discard. No frame binds the same pipeline or image twice in
+a row.
 
-The fixture creates both native pipelines per format before capture.
-The Graphite bar ran first and issued four graphics pipeline creation
-calls. The hybrid bar reused the warmed context and issued none.
-Use independent contexts for a cold comparison. Cold pipeline cost and
-physical presentation performance remain open. Keep the comparison
-out of the desktop until the [native adoption gate](rendering-plan.md#phase-6--reuse-filtered-content-and-adopt-native-composition).
+Both encoders submit each comparison once, with as many passes. They record
+equal draws in every case but the bordered shape, where Graphite takes two
+draws and the composer one. An opaque fill between blended images splits a
+batch in both, because it replaces what it covers. The composer binds one
+pipeline more than Graphite in the stacked cases. Conversion records three
+barriers natively and four through Graphite. The fixture gives Graphite new
+conversion tables each time, so do not compare uploads.
+
+These counts say nothing about time. Cold pipeline cost and physical
+presentation performance remain open. Keep the comparison out of the desktop
+until the [native adoption gate](rendering-plan.md#phase-6--reuse-filtered-content-and-adopt-native-composition).
 
 #### Paired painting and repair
 
@@ -5795,9 +5795,10 @@ Graphite operation. Establish that evidence in the controlled comparison.
 ### Graphite composition
 
 Graphite is the production composition control. The
-[paired Vulkan fixture](#composition-encoders) reduced some draw counts
-but added a submission when returning to Graphite. It establishes
-neither physical latency nor parity for a complete native path.
+[paired captures](#recorded-commands) show the Vulkan composer doing the
+same work in as many passes, draws and submissions, conversion included.
+They establish neither physical latency nor parity for a complete native
+path.
 
 - The [native probe](#native-frames-on-the-compositor-device) found its
   large gain in client uploads, which already

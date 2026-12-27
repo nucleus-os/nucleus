@@ -41,19 +41,24 @@ enum VulkanFrameCapture {
     }
 
     /// Pair the replay with the actual Swift readback and the planner's
-    /// disjoint rectangles. A nil write region means the entire target.
+    /// disjoint rectangles. A nil write region means the entire target. `work`
+    /// is what the native composer counted, by name.
     static func save(
         _ name: String, shown: [UInt8], copied: [UInt8] = [],
-        repair: Region, written: Region?
+        repair: Region, written: Region?, work: [String: Int] = [:]
     ) throws {
+        struct Record: Encodable {
+            let repair: [[Int32]]
+            let written: [[Int32]]?
+            let work: [String: Int]
+        }
         guard let directory = unsafe getenv("NUCLEUS_RENDERDOC_DIRECTORY") else { return }
         let root = URL(fileURLWithPath: unsafe String(cString: directory))
         func boxes(_ region: Region) -> [[Int32]] {
             region.rectangles.map { [$0.x, $0.y, $0.width, $0.height] }
         }
-        var regions = ["repair": boxes(repair)]
-        regions["written"] = written.map(boxes)
-        try JSONEncoder().encode(regions).write(to: root.appendingPathComponent(name + ".json"))
+        let record = Record(repair: boxes(repair), written: written.map(boxes), work: work)
+        try JSONEncoder().encode(record).write(to: root.appendingPathComponent(name + ".json"))
         try Data(shown).write(to: root.appendingPathComponent(name + ".rgba"))
         if !copied.isEmpty {
             try Data(copied).write(to: root.appendingPathComponent(name + "-copy.rgba"))

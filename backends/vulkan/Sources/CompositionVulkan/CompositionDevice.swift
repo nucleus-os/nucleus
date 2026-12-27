@@ -65,6 +65,36 @@ package enum CompositionError: Error, Equatable, Sendable {
     }
 }
 
+/// Names stretches of a command buffer for a debugger that captures it.
+@safe struct CommandLabels {
+    private let vkCmdBegin: PFN_vkCmdBeginDebugUtilsLabelEXT
+    private let vkCmdEnd: PFN_vkCmdEndDebugUtilsLabelEXT
+
+    /// Nil where the instance was created without debug labels.
+    init?(_ device: VulkanDeviceLifetime) {
+        guard let loader = unsafe device.instance.dispatch.vkGetDeviceProcAddr else { return nil }
+        let table = unsafe VK.DeviceDispatch(
+            device.handle, commands: [.vkCmdBeginDebugUtilsLabelEXT, .vkCmdEndDebugUtilsLabelEXT],
+            loader: loader)
+        guard let begin = unsafe table.vkCmdBeginDebugUtilsLabelEXT,
+            let end = unsafe table.vkCmdEndDebugUtilsLabelEXT
+        else { return nil }
+        unsafe vkCmdBegin = begin
+        unsafe vkCmdEnd = end
+    }
+
+    func begin(_ buffer: VK.CommandBuffer, _ name: String) {
+        name.withCString { name in
+            var label = unsafe VkDebugUtilsLabelEXT()
+            unsafe label.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT
+            unsafe label.pLabelName = name
+            unsafe vkCmdBegin(buffer.raw, &label)
+        }
+    }
+
+    func end(_ buffer: VK.CommandBuffer) { unsafe vkCmdEnd(buffer.raw) }
+}
+
 extension VulkanDeviceLifetime {
     /// Throws what `result`, which `command` returned, says went wrong.
     func check(_ result: VkResult, _ command: VK.DeviceDispatch.Command)

@@ -189,8 +189,12 @@ import VulkanC
                     try frames.finish()
                     frames.renderer.relieveMemory()
                 }
+                // The stack is drawn in the second frame and read alone in the
+                // fourth.
+                let names = [1: "native-stack-drawn", 3: "native-stack-read"]
                 let rendered = try frames.render(
-                    frames.prepare(), into: image, history: history)
+                    frames.prepare(), into: image, history: history,
+                    named: converts ? names[step] : nil)
                 frames.answer(isAccepted: step != 6)
                 let shown = try frames.converted(frames.redraw())
                 guard try frames.compare(image, shown, "step \(step)") else { return }
@@ -304,11 +308,11 @@ import VulkanC
             let image = try frames.makeImage()
             let history = FinalPassHistory()
             @MainActor
-            func frame(_ x: Int32) throws -> Composer.Work {
+            func frame(_ x: Int32, named name: String? = nil) throws -> Composer.Work {
                 let copy = FrameGraph.Copy(id: 1, source: frames.output, width: 80, height: 80)
                 _ = try frames.render(
                     frames.prepare(cursor: Self.arrow(x, 40), isCopied: true), into: image,
-                    history: history, copies: [.init(copy, into: copied)])
+                    history: history, copies: [.init(copy, into: copied)], named: name)
                 frames.answer()
                 try frames.finish()
                 return frames.composer.work
@@ -323,6 +327,7 @@ import VulkanC
             #expect(after.descriptorWrites == before.descriptorWrites)
             // The pointer's image, the display's and the copy's.
             #expect(after.passes - before.passes == 3)
+            _ = try frame(24, named: "native-pointer-copy")
 
             // What no frame used for a while is let go of, and made again.
             for _ in 0..<CompositionRetention.heldFrames {
