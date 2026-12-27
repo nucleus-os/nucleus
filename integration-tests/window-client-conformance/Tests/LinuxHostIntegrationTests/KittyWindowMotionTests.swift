@@ -10,10 +10,10 @@ import Testing
 
 /// Window motion with a real terminal as the client: kitty, which the Linux
 /// role installs, draws with EGL on the lane's GPU, and answers a resize on
-/// its own schedule, debouncing its redraws. The compositor serves it in
-/// real time. kitty draws its whole window in one color, so at every refresh
-/// the capture shows exactly where the window's content is, and any copy of
-/// it outside the window's content rect.
+/// its own schedule. The compositor serves it in real time. kitty draws its
+/// whole window in one color, so at every refresh the capture shows exactly
+/// where the window's content is, and any copy of it outside the window's
+/// content rect.
 @MainActor
 @Suite(.serialized)
 struct KittyWindowMotionTests {
@@ -75,6 +75,11 @@ struct KittyWindowMotionTests {
                 "-o", "cursor=\(color)", "-o", "cursor_text_color=\(color)",
                 "-o", "window_padding_width=0", "-o", "confirm_os_window_close=0",
                 "-o", "update_check_interval=0",
+                // kitty answers a resize with a buffer of the new size that
+                // still holds its old layout, its tab bar partway up, and
+                // lays out again once this passes. By default that can
+                // outlast the old content's dissolve and look like cropping.
+                "-o", "resize_debounce_time=0 0",
                 "-o", "tab_bar_edge=bottom", "-o", "tab_bar_min_tabs=1",
                 "-o", "tab_bar_margin_height=0 0", "-o", "tab_bar_background=\(tabBar)",
                 "-o", "tab_bar_margin_color=\(tabBar)",
