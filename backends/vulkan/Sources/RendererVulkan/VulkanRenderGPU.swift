@@ -1069,9 +1069,11 @@ extension VulkanDeviceLifetime {
         var properties = VkPhysicalDeviceMemoryProperties()
         unsafe getProperties(physicalDevice, &properties)
         let count = Int(properties.memoryHeapCount)
+        // Windows imports C enumerations as signed.
+        let local = VkMemoryHeapFlags(VK_MEMORY_HEAP_DEVICE_LOCAL_BIT.rawValue)
         return withUnsafeBytes(of: properties.memoryHeaps) { bytes in
             unsafe bytes.bindMemory(to: VkMemoryHeap.self).prefix(count)
-                .filter { $0.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT.rawValue != 0 }
+                .filter { $0.flags & local != 0 }
                 .map(\.size).max() ?? 0
         }
     }
