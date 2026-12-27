@@ -138,6 +138,35 @@ extension PresentationClock {
         }
     }
 
+    @Test(arguments: [false, true])
+    func deadlineDecisionTravelsWithItsOriginalTarget(delayed: Bool) throws {
+        for extra: UInt64 in [0, 1] {
+            var clock = Self.clock()
+            clock.request(.surfaceDamage, nowNs: Self.flip)
+            let tick = try #require(clock.nextTickNs)
+            let issued = clock.tick(nowNs: tick)
+            let target = try #require(issued)
+            _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+            let request = try #require(clock.flight?.timing.request)
+            let active = target + Self.refresh / 2 + extra
+            let event = clock.presented(
+                request, atNs: delayed ? active + 100 : active, readyNs: tick, nowNs: active + 100,
+                receiptOnly: delayed)
+            let completed = try #require(event)
+            let image: FrameTiming
+            if delayed {
+                #expect(completed.presentationNs == nil)
+                #expect(completed.missedDeadline == nil)
+                image = clock.imagePresented(completed, atNs: active)
+            } else {
+                image = completed
+            }
+            #expect(image.presentationNs == active)
+            #expect(image.missedDeadline == (extra == 1))
+            #expect(clock.missedFrames == extra)
+        }
+    }
+
     @Test func receiptRetiresFlightWithoutPhasingOrCountingAMiss() throws {
         var clock = Self.clock()
         clock.request(.surfaceDamage, nowNs: Self.flip)
@@ -157,7 +186,10 @@ extension PresentationClock {
         clock.request(.surfaceDamage, nowNs: receipt)
         let next = try #require(clock.nextTickNs)
         let completed = try #require(clock.lastCompleted)
-        clock.imagePresented(completed, atNs: receipt + 1)
+        #expect(completed.missedDeadline == nil)
+        let image = clock.imagePresented(completed, atNs: receipt + 1)
+        #expect(image.missedDeadline == true)
+        #expect(clock.lastCompleted == image)
         #expect(clock.missedFrames == 1)
         #expect(clock.nextTickNs == next)
         #expect(clock.lastCompleted?.presentationNs == receipt + 1)
@@ -224,18 +256,21 @@ extension PresentationClock {
         successor.presented(
             following, atNs: next + Self.refresh, readyNs: next, nowNs: next + Self.refresh,
             receiptOnly: true)
-        successor.imagePresented(timing, atNs: receipt + Self.refresh)
+        let delayed = successor.imagePresented(timing, atNs: receipt + Self.refresh)
+        #expect(delayed.missedDeadline == true)
         #expect(successor.missedFrames == 1)
         #expect(successor.lastCompleted?.request == following)
         #expect(successor.lastCompleted?.presentationNs == nil)
         var changed = clock
         changed.setRefresh(Self.refresh / 2, nowNs: receipt)
         changed.setRefresh(Self.refresh, nowNs: receipt)
-        changed.imagePresented(timing, atNs: receipt + Self.refresh)
+        let rebound = changed.imagePresented(timing, atNs: receipt + Self.refresh)
+        #expect(rebound.missedDeadline == nil)
         #expect(changed.missedFrames == 0)
         clock.setVariableRefresh(true, nowNs: receipt)
         clock.setVariableRefresh(false, nowNs: receipt)
-        clock.imagePresented(timing, atNs: receipt + Self.refresh)
+        let reset = clock.imagePresented(timing, atNs: receipt + Self.refresh)
+        #expect(reset.missedDeadline == nil)
         #expect(clock.missedFrames == 0)
     }
 

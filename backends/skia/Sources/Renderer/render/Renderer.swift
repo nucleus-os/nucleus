@@ -127,8 +127,9 @@ struct RenderResult {
         var drawn = 0
         var backdropDraws = 0
         unsafe canvas.setHeadroom(resources.headroom)
-        func compose(_ index: Int) -> Int {
-            if composition.direct.contains(index), case .textureQuad(let quad) = plan.ops[index] {
+        func compose(_ item: FrameComposition.Draw) -> Int {
+            let index = item.operation
+            if item.inPlace, case .textureQuad(let quad) = plan.ops[index] {
                 return unsafe paint(quad, onto: canvas, resources: resources)
             }
             if case .textureQuad(let quad) = plan.ops[index], quad.role == .paint,
@@ -159,12 +160,12 @@ struct RenderResult {
                         resolveShadow: { _ in nil }
                     ).backdropDraws
             case .draw(let operations):
-                for index in operations {
-                    let op = plan.ops[index]
-                    guard let repair = composition.clips[index] ?? composition.repair,
+                for item in operations {
+                    let op = plan.ops[item.operation]
+                    guard let repair = item.clip ?? composition.repair,
                         let footprint = op.footprint
                     else {
-                        drawn += compose(index)
+                        drawn += compose(item)
                         continue
                     }
                     var count = 0
@@ -173,9 +174,9 @@ struct RenderResult {
                         // Clipping an operation that ends inside changes
                         // nothing, and costs a state change.
                         if part == footprint {
-                            count = compose(index)
+                            count = compose(item)
                         } else {
-                            unsafe clipped(canvas, to: rect) { count = compose(index) }
+                            unsafe clipped(canvas, to: rect) { count = compose(item) }
                         }
                     }
                     drawn += count

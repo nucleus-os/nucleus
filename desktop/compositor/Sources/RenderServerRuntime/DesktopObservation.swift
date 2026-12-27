@@ -263,8 +263,21 @@ package final class DesktopObservation: DesktopModelObserver {
             output: OutputID(rawValue: id), sequence: presentation.sequence,
             presentationNanoseconds: presentation.presentationNs)
         shown.cursor = presentation.cursor.map { ControlCursorPlace(x: $0.x, y: $0.y) }
-        if let timing, timing.presentationNs == presentation.presentationNs {
+        if let timing {
+            let outcome: ControlComposition.Outcome
+            if !presentation.hardwareFlip {
+                outcome = .virtual
+            } else if presentation.receiptOnly {
+                outcome = .receipt
+            } else if let missed = timing.missedDeadline {
+                outcome = missed ? .missed : .onTime
+            } else {
+                outcome = .unscored
+            }
             shown.composition = ControlComposition(
+                generation: presentation.outputGeneration, submission: presentation.submissionID,
+                path: plane.overlayPlane ? .covered : (plane.direct ? .direct : .composed),
+                outcome: outcome,
                 requestedNanoseconds: timing.requestedNs, armedNanoseconds: timing.armedNs,
                 earliestNanoseconds: timing.earliestNs,
                 previousCutoffNanoseconds: timing.previousCutoffNs,

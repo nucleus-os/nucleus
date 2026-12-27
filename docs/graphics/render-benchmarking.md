@@ -294,6 +294,33 @@ one case at a time there, for example
 Rows are dark, of nearly equal brightness and
 muted, so a fling never flashes.
 
+### Recording contract
+
+The physical output watch judges the result. Start with a release run
+without a profiler. Keep the workload, input, observer and display fixed
+across comparisons. Save the run log and distinguish the first response
+after idle from sustained work. A recorded run of the same build can
+explain a mechanism. It cannot substitute for that control.
+
+| Question | Recording | Evidence |
+| --- | --- | --- |
+| Did the image meet its target? | Physical window fixture without capture flags | Clock verdict, path and ready time per primary, checked against the output counters |
+| What ran or waited on the host? | `--trace --trace-markers=false` | Perfetto scheduling, DRM, fence and available display events without Nucleus markers or compositor GPU timers |
+| Which work led to this submission? | `--trace` | Frame inspector, application and kernel events and aggregate Graphite duration |
+| How much did the individual GPU passes cost? | Add `--trace-passes` | Vulkan timestamp queries change the command stream. Compare against a separate aggregate trace |
+| Did a sampled stack or GPU state explain a stall? | Add `--trace-stacks` or `--trace-gpu-state` separately | Samples can perturb the measured work. Keep them out of deadline comparisons |
+| Where is CPU time spent within an owner? | `collider run --profile` | Native Tracy zones, threads and frame ranges in a separate build |
+| Did the encoder produce the expected pixels and resource transitions? | RenderDoc capture of the deterministic frame | Inspect actual draws, attachments, blend state, copies and contents |
+| What limited GPU execution? | Separate Nsight capture or GPU Trace of the same workload | Check execution, synchronization and available counters on the physical GPU. A frame replay alone gives no live scheduling evidence |
+
+Record only the sources that answer the question. Both `run` and `test`
+keep the requested trace configuration beside the Perfetto file. Verify
+actual availability, trace loss and missing rows. Keep untraced and traced
+samples separate even with both samplers off. For example, the two active
+windows of the [resident drag](#resident-window-drag) contained 43,898
+compositor print events for 60 primary submissions. This counts writes,
+without estimating their cost.
+
 ### Frame inspector
 
 Record release sessions with system tracing configured. Use the render
@@ -407,7 +434,7 @@ response. Using the last flip would have reported 107.145 ms.
   (`outside_gpu_min_ns`). Zero proves no upper bound. Separate queue
   delay from notification latency only with independent start and end
   evidence. Never place an inferred GPU interval against a fence signal.
-- Split `gpu_ns` by render pass with `nucleus_passes`, one row for each
+- Request `--trace-passes` to split `gpu_ns` with `nucleus_passes`, one row for each
   pass of a composed frame in drawing order. The first draws the scene up
   to its first backdrop. Small ones then filter that backdrop, and another
   draws the scene above it. The output's pass follows the last of these,
@@ -415,8 +442,10 @@ response. Using the last flip would have reported 107.145 ms.
   order. Each pass is timed from the end of the work before it, so
   the passes of a frame never overlap. What their sum leaves of `gpu_ns`
   went to copies, barriers and transfers outside every pass. The timestamps
-  are written only while the process traces. A submission with more than
-  64 passes, or made with eight timed ones still in flight, has no rows.
+  require explicit pass timing. A submission with more than 64 passes,
+  or made with eight timed ones still in flight, has no rows. The inspector
+  drops a submission with an incomplete or disordered width, height and
+  duration sequence. Check for trace loss before interpreting a pass count.
 - Read a frame's graph in its `nucleus_stages` row. `damage_pixels`,
   `damage_rects` and `full_damage` are what it repaired,
   `drawn_operations` what the walk back from the repair kept,
@@ -613,12 +642,12 @@ the difference to sibling-list traversal.
 Run the [seat fixture](../../integration-tests/session/Tests/SessionIntegrationTests/WaylandDeliveryTests.swift)
 on the display GPU. Keep the normal clock policy. Record the physical
 mode, GPU placement, driver, concurrent activity and clocks. Run once
-with tracing and once without it to check the measurement path before
+without tracing and once with it to check the measurement path before
 collecting [same-build pairs](#acceptance-and-reporting).
 
 ```sh
-collider test session-seat.linux-x86_64 --trace --filter windowTransitionsAfterIdle
 collider test session-seat.linux-x86_64 --filter windowTransitionsAfterIdle
+collider test session-seat.linux-x86_64 --trace --filter windowTransitionsAfterIdle
 ```
 
 Follow the [open and disconnect order](native-render-qualification.md#window-texture-lifetime-during-clock-changes).
@@ -629,21 +658,27 @@ against the output counters, matches opening feedback to the first flip
 and checks window presence after each action. The observation ends
 one second after opening feedback or disconnect.
 
-Each `Transition frame` row gives composition start, display commit,
-readiness, target and flip in monotonic ns. Zero means unavailable.
+Each `Transition frame` row carries the step and a JSON presentation.
+Within the session match the output, `composition.generation` and
+`composition.submission`. The path distinguishes composed, covered and
+direct primaries. The clock scores `onTime` and `missed` only on the
+original fixed grid. Count `unscored` images and `receipt` events separately.
+For a receipt, `presentationNanoseconds` holds the event time and visibility
+remains unknown. Optional fields are absent when unavailable. All times
+are monotonic ns. Check the scored miss count against the output delta.
 Group by step within a session. Use `start` for connection setup or
 disconnect, `commit` for the client's first buffer send and `trigger`
 for the start of the optional input lead. Use the [inspector](#frame-inspector)
-with the first and last flip and the number of rows. For example, the
-first opening on December 20 at 015352 UTC had 50 frames.
+with the binding, first and last submission and primary count.
 
 ```sql
-SELECT * FROM nucleus_transition(452360886817000,452361295127000,50)
-ORDER BY flip_ns;
+SELECT * FROM nucleus_transition($output,$generation,$first,$last,$count)
+ORDER BY submission;
 ```
 
-Require one output generation and compare every flip and ready margin
-with the log. Missing rows, different timestamps or incomplete
+Require one matching process and compare every key, outcome, flip and
+ready margin with the log. `missed_deadline` is null for older traces and
+unscored submissions. Missing rows, different timestamps or incomplete
 dispatch coverage leave the corresponding measurement unresolved.
 Match measured graphics and memory clocks to the trigger and the
 first two flips. Use GPU timestamps to judge execution. Historical
@@ -734,9 +769,9 @@ dimensions and exposed background in both directions.
 **Partial occlusion.** Run `20261226T235120.790Z-2171335561` used the
 RTX 4090 for rendering and scanout at fixed 3840×2160 120 Hz. The driver
 controlled clocks, with P8 at 285/405 MHz before takeover and the state
-monitor override still set. Chrome and a terminal were open. Add
-`--trace-stacks=false --trace-gpu-state=false` to the physical command
-above. Match each composed presentation in the log to its observed flip
+monitor override still set. Chrome and a terminal were open. Both samplers
+were off and pass timing was enabled. Add `--trace-passes` to reproduce
+that capture. Match each composed presentation in the log to its observed flip
 and join stages and GPU results on process, output, generation and submission.
 
 All 30 moves in each direction had a matched presentation and GPU
@@ -818,7 +853,8 @@ to the larger size and back. Each step replaces the SHM pool and
 buffer on one surface after release and waits for presentation feedback.
 Finally map a fresh 480×300 client before disconnecting its predecessor.
 Repeat with advance input. Match each `Transition frame` row to
-`nucleus_frames` by latch, KMS acceptance, readiness, target and
+`nucleus_frames` by output, generation and submission in one process.
+Cross-check latch, KMS acceptance, readiness, target and
 presentation. Count misses inside these steps separately from initial
 mapping and the final window removal. The [full-output redraw](native-render-qualification.md#full-output-redraw-after-the-fixture-closes)
 can dominate the session tail. Each `Window change` row gives width in

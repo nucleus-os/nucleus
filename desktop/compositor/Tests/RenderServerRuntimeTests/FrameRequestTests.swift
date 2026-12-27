@@ -487,6 +487,13 @@ private final class RequestScene {
         let after = try #require(scene.desktop.observation.path(for: 1))
         #expect(after.acceptedDirect == before.acceptedDirect + 1)
         #expect(after.presentedDirect == before.presentedDirect + 1)
+        let frame = try #require(
+            scene.desktop.observation.controlFrames.first { $0.output.rawValue == 1 }?
+                .latest?.composition)
+        #expect(frame.generation == submission.outputGeneration)
+        #expect(frame.submission == submission.submissionID)
+        #expect(frame.path == .direct)
+        #expect((frame.outcome == .receipt) == receiptOnly)
         #expect(scene.discarded(commit) == 0)
         #expect(try scene.clock(1).flight == nil)
         #expect(scene.presented(commit) == 1)

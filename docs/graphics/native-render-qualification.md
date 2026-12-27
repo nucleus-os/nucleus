@@ -592,9 +592,9 @@ before using the event as evidence of scanout phase.
 
 Load [the frame inspector](../../tools/frame-inspector.sql). Form
 `watched_run` with `UNION ALL` over one
-`SELECT i AS step, * FROM nucleus_transition(first_ns, last_ns, count)`
-per action, substituting its index for `i` and
-using its first and last watched flip and frame count. Check for exactly
+`SELECT i AS step, * FROM nucleus_transition(output, generation, first_id, last_id, count)`
+per action, substituting its index for `i` and using its first and last
+watched primary submission IDs and primary count. Check for exactly
 one delivery per flip. Convert trace time to the monotonic clock used by
 the compositor before matching deliveries or bounding GPU samples.
 Times below are ns.
@@ -1741,7 +1741,8 @@ preceded readiness or escaped the uncertainty check. Perfetto skipped
 13 perf samples. Niri returned at 4K 120 Hz with the same mapping warning
 and no flip timeout.
 
-Match every logged `Transition frame` by latch, acceptance, readiness,
+Match every logged `Transition frame` by output, generation and submission
+within its session. Compare latch, acceptance, readiness,
 target and presentation. The first full-screen transfer precedes step 0.
 After step 7 the client windows close. Count the whole session and the
 eight interaction windows separately.
@@ -1969,10 +1970,12 @@ coverage. The graph starts every nonempty repair with a clear even when
 it can omit every operation below a texture.
 
 **The wallpaper can now scan out under the bar.** Run
-`collider test session-seat.linux-x86_64 --trace --trace-stacks=false --trace-gpu-state=false --filter fullOutputDepartureAfterIdle`.
+`collider test session-seat.linux-x86_64 --filter fullOutputDepartureAfterIdle`.
+For attribution repeat with `--trace` and add `--trace-passes` to
+reproduce the pass measurements below.
 Compare `nucleus_frames` with `nucleus_stages` by output, generation
 and submission within the compositor process. Use the fixture's reported
-intervals to select frames. Check `direct`, `covered` and `receipt_only`
+keys to select frames. Check `direct`, `covered` and `receipt_only`
 before joining GPU times. A receipt alone has no image timestamp.
 
 Run `20261226T233517.707Z-3670744395` rendered and scanned out on the

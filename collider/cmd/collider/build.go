@@ -48,7 +48,8 @@ func resolveCommand(mode mode) *cobra.Command {
 	var repositoryName, trustedRoot, resultsPath, expectPath string
 	var shareWithRun bool
 	var outputs []string
-	var asJSON, debug, interruptDesktop, trace, traceGPUState, traceStacks, changed, downstream bool
+	var asJSON, debug, interruptDesktop, changed, downstream bool
+	var trace traceOptions
 	var since, renderDoc, nsight string
 	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
 	switch mode {
@@ -155,12 +156,12 @@ func resolveCommand(mode mode) *cobra.Command {
 			// One run is the default: it shares the default's records.
 			options.Test.Repetitions = 0
 		}
-		if trace {
+		if err := trace.validate(cmd); err != nil {
+			return err
+		}
+		if trace.enabled {
 			options.Test.Trace = filepath.Join(options.Workspace, ".nucleus", "traces", time.Now().UTC().Format("20060102T150405.000Z"))
-			options.Test.TraceWithoutGPUState = !traceGPUState
-			options.Test.TraceWithoutStacks = !traceStacks
-		} else if cmd.Flags().Changed("trace-gpu-state") || cmd.Flags().Changed("trace-stacks") {
-			return errors.New("--trace-gpu-state and --trace-stacks go with --trace")
+			options.Test.Sources = trace.sources
 		}
 		patterns := args
 		if mode == modeTest {
@@ -271,9 +272,7 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.StringArrayVar(&options.Test.Filters, "filter", nil, "Run only the tests matching this filter (repeatable)")
 		flags.StringArrayVar(&options.Test.Skips, "skip", nil, "Skip the tests matching this filter (repeatable)")
 		flags.IntVar(&options.Test.Repetitions, "repeat", 0, "Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter")
-		flags.BoolVar(&trace, "trace", false, "Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs")
-		flags.BoolVar(&traceGPUState, "trace-gpu-state", true, "With --trace, sample an NVIDIA GPU's clocks and state through nvidia-smi; =false shows whether the sampling disturbs the work")
-		flags.BoolVar(&traceStacks, "trace-stacks", true, "With --trace, sample the call stacks of the lane's programs; =false when judging frame deadlines, since a sample can stop a thread for milliseconds")
+		trace.bind(command, "Record a Perfetto system trace of each lane under .nucleus/traces. A traced lane always runs")
 		flags.StringVar(&renderDoc, "renderdoc", "", "Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .nucleus/renderdoc using this unpacked RenderDoc directory")
 		flags.StringVar(&nsight, "nsight", "", "Capture one named Vulkan frame under .nucleus/nsight with ngfx-capture on PATH and one gpu-headless.linux-x86_64 --filter")
 		command.MarkFlagsMutuallyExclusive("renderdoc", "nsight", "trace")

@@ -70,11 +70,23 @@ package struct ControlWindow: Codable, Equatable, Sendable {
     }
 }
 
-/// When the compositor composed a presented frame, on `CLOCK_MONOTONIC`: a
-/// frame that started after `scheduledNanoseconds` waited on the
-/// compositor's main thread; one whose `readyNanoseconds` came after its
-/// target was slow to compose.
+/// The work behind a primary submission. All times use CLOCK_MONOTONIC.
 package struct ControlComposition: Codable, Equatable, Sendable {
+    package enum Path: String, Codable, Sendable {
+        case composed, covered, direct
+    }
+
+    /// Only the clock that issued the target can judge it. An observed
+    /// image may lack a fixed target, for example after a mode change.
+    package enum Outcome: String, Codable, Sendable {
+        case onTime, missed, unscored, receipt, virtual
+    }
+
+    /// Together with the output, identifies the same submission in a trace.
+    package var generation: UInt64
+    package var submission: UInt64
+    package var path: Path
+    package var outcome: Outcome
     /// First redraw request consumed at the tick, absent for a timer alone.
     package var requestedNanoseconds: UInt64?
     /// When the clock selected the target and when work could first start.
@@ -98,12 +110,17 @@ package struct ControlComposition: Codable, Equatable, Sendable {
     package var compiledPipelines: UInt64
 
     package init(
+        generation: UInt64, submission: UInt64, path: Path, outcome: Outcome,
         requestedNanoseconds: UInt64?, armedNanoseconds: UInt64, earliestNanoseconds: UInt64,
         previousCutoffNanoseconds: UInt64?,
         targetNanoseconds: UInt64, scheduledNanoseconds: UInt64, startNanoseconds: UInt64,
         sceneNanoseconds: UInt64?, commitNanoseconds: UInt64?, readyNanoseconds: UInt64?,
         compiledPipelines: UInt64
     ) {
+        self.generation = generation
+        self.submission = submission
+        self.path = path
+        self.outcome = outcome
         self.requestedNanoseconds = requestedNanoseconds
         self.armedNanoseconds = armedNanoseconds
         self.earliestNanoseconds = earliestNanoseconds
@@ -178,12 +195,13 @@ package struct ControlPresentation: Codable, Equatable, Sendable {
     package var output: OutputID
     /// The output's flip counter for this presentation.
     package var sequence: UInt64
-    /// When the frame became visible, on `CLOCK_MONOTONIC`. For a cursor move
+    /// Event time on `CLOCK_MONOTONIC`. For a primary with outcome `receipt`
+    /// only completion is known. For a cursor move
     /// it is an estimate where the display's driver tells no vblank, which the
     /// frame after it can precede by microseconds.
     package var presentationNanoseconds: UInt64
-    /// How the compositor composed the frame; nil for a presentation that
-    /// showed no composed frame of its own, such as a cursor move.
+    /// Primary work, including direct scanout. Absent on cursor-only
+    /// updates and on copies without the original clock record.
     package var composition: ControlComposition?
     /// Where the cursor plane shows the cursor from this presentation on; nil
     /// where it shows none, as when the frame holds the cursor.

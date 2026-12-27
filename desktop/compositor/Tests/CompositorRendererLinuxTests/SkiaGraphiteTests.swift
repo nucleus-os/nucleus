@@ -372,6 +372,9 @@ import VulkanC
             }
             let untimed = try passes(of: 22, timed: false)
             #expect(untimed.areas.isEmpty, "an untimed submission reported passes")
+            #expect(untimed.elapsed == 0)
+            let pending = unsafe context.completedSubmissionTimingCount()
+            #expect(pending == 0)
         }
     }
 }

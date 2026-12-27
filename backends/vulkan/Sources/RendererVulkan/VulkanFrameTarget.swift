@@ -51,6 +51,9 @@ package enum FrameTargetKind {
     /// Premultiplied alpha vs opaque (false for an XRGB-style scanout BO).
     package var hasAlpha: Bool
     package var kind: FrameTargetKind
+    /// Request elapsed GPU time only when the presenter consumes it.
+    /// Every submission still reports completion for resource retirement.
+    package let measureGPU: Bool
     /// WSI swapchain only (`kind == .swapchainColor`): the acquire semaphore the
     /// GPU work waits on before rendering, and the semaphore signaled when it
     /// completes (the one `vkQueuePresentKHR` waits on). DRM scanout requires
@@ -81,6 +84,7 @@ package enum FrameTargetKind {
         queueFamily: UInt32,
         hasAlpha: Bool,
         kind: FrameTargetKind,
+        measureGPU: Bool = false,
         waitSemaphore: VkBorrowed<VK.Semaphore>? = nil,
         signalSemaphore: VkBorrowed<VK.Semaphore>? = nil
     ) {
@@ -94,6 +98,7 @@ package enum FrameTargetKind {
         self.queueFamily = queueFamily
         self.hasAlpha = hasAlpha
         self.kind = kind
+        self.measureGPU = measureGPU
         self.waitSemaphore = waitSemaphore
         self.signalSemaphore = signalSemaphore
     }

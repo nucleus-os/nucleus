@@ -10,18 +10,17 @@ import Tracy
 Trace.setThreadName("render")
 Trace.zone("frame") {
     // … work …
-    Trace.plot("fps", 60.0)
+    Trace.plot("fps", Int64(60))
 }
 ```
 
 ## Off by default
 
-The whole Tracy client is **inert unless `TRACY_ENABLE` is defined** — both C++ TUs compile to
-nothing and the Swift API is a set of safe no-ops, so release builds pay nothing. Turn it on for a
-build:
+The Tracy client requires `TRACY_ENABLE`. To record a native Tracy capture,
+run
 
 ```sh
-collider run --tracy --seconds 20
+collider run --profile --seconds 20
 ```
 
 Collider enables the Tracy frameworks consistently for the complete
@@ -32,9 +31,10 @@ runtime build, launch, capture, and export workflow.
 On Linux and Android, `NUCLEUS_TRACE_MARKERS=1` makes every build write the
 same zones, plots, messages, and frame ranges as atrace markers to tracefs's
 `trace_marker`, where a system trace (Perfetto's `traced_probes`, or
-`trace-cmd`) records them beside the kernel's own events. Without the
-variable each call returns after one atomic load. `collider run --trace` and
-`collider test LANE --trace` set it and record the trace.
+`trace-cmd`) records them beside the kernel's own events.
+`collider run --trace` and `collider test LANE --trace` set it unless
+`--trace-markers=false` is given. Record a native Tracy profile separately.
+See the [recording contract](../../docs/graphics/render-benchmarking.md#recording-contract).
 
 ## Layout
 

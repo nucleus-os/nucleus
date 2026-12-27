@@ -88,7 +88,7 @@ extension RenderCore {
     }
 
     /// The passes the GPU drew for one completed composite submission, in
-    /// order; empty unless the process traces. Read them before
+    /// order. Empty unless pass timing was enabled. Read them before
     /// `takeCompletedSubmissionGpuElapsedNs`, which forgets the submission.
     package func completedSubmissionPassTimes(_ submissionSerial: UInt64) -> [RenderPassTime] {
         frameDriver?.completedSubmissionPassTimes(submissionSerial) ?? []

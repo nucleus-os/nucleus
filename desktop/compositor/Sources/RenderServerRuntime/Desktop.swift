@@ -501,14 +501,14 @@ extension Desktop: OutputPresentationSink {
             outputID: outputID, outputGeneration: presentation.outputGeneration,
             submissionID: presentation.submissionID)
         guard var completion = completions.removeValue(forKey: key) else { return }
-        completion.timing?.presentationNs = presentation.presentationNs
         if !presentation.receiptOnly,
             outputs.bindings[outputID] == presentation.outputGeneration,
             let display = server.layout.display(id: outputID),
-            let timing = completion.timing
+            var timing = completion.timing
         {
             if completion.receiptOnly {
-                display.clock.imagePresented(timing, atNs: presentation.presentationNs)
+                timing = display.clock.imagePresented(timing, atNs: presentation.presentationNs)
+                completion.timing = timing
             }
             frameDemand.didPresent(display, atNs: presentation.presentationNs, timing: timing)
         }
@@ -528,6 +528,11 @@ extension Desktop: OutputPresentationSink {
             Trace.plot("frame.present", presentation.presentationNs)
             Trace.plot("frame.feedback_ns", feedbackNs)
             Trace.plot("frame.receipt_only", UInt64(presentation.receiptOnly ? 1 : 0))
+            if presentation.hardwareFlip, !presentation.receiptOnly,
+                let missed = completion.timing?.missedDeadline
+            {
+                Trace.plot("frame.missed_deadline", UInt64(missed ? 1 : 0))
+            }
             if let ready = presentation.readyNs { Trace.plot("frame.ready", ready) }
             zone.end()
         }

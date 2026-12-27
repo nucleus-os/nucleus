@@ -93,10 +93,10 @@ func TestSeedDistinguishesReplaysWithTheSameSelection(t *testing.T) {
 }
 
 func TestATraceKeepsItsChoiceOfSamplers(t *testing.T) {
-	for _, without := range []bool{false, true} {
-		got := Lane{}.selection(&task.Env{Test: task.TestSelection{Trace: "traces", TraceWithoutGPUState: without, TraceWithoutStacks: !without}})
-		if got.Trace != "traces" || got.TraceWithoutGPUState != without || got.TraceWithoutStacks == without {
-			t.Fatalf("without GPU state %v selected %+v", without, got)
+	for _, sources := range []task.TraceSources{{}, {Markers: true, Passes: true}, {GPUState: true}, {CallStacks: true}} {
+		got := Lane{}.selection(&task.Env{Test: task.TestSelection{Trace: "traces", Sources: sources}})
+		if got.Trace != "traces" || got.Sources != sources {
+			t.Fatalf("requested %+v, selected %+v", sources, got)
 		}
 	}
 }

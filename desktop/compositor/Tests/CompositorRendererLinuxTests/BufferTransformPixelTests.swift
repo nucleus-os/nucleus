@@ -127,12 +127,19 @@ import Testing
             }
             for repair: Region? in [nil, Region(RegionRect(x: 7, y: 8, width: 62, height: 45))] {
                 let composition = FrameComposition(plan, output: output, repair: repair)
-                try #require(composition.clips[1]?.rectangleCount == 4)
+                guard case .draw(let draws) = composition.passes.first else {
+                    Issue.record("the solid first draw did not initialize the repair")
+                    return
+                }
+                try #require(draws.count == 3)
+                try #require(draws[1].clip?.rectangleCount == 4)
                 #expect(composition.coverage(in: plan).clear == 0)
-                #expect(composition.clips[0] == nil)
+                #expect(draws[0].clip == nil)
                 let reference = FrameComposition(
                     output: output, repair: repair, imports: composition.imports, producers: [],
-                    passes: [.clear(repair ?? Region(output)), .draw([0, 1, 2])])
+                    passes: [
+                        .clear(repair ?? Region(output)), .draw([.init(0), .init(1), .init(2)]),
+                    ])
                 let actual = try draw(composition)
                 let expected = try draw(reference)
                 try requireTrue(actual == expected, "clipped draws changed the picture")

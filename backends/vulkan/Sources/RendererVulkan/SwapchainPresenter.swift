@@ -607,7 +607,7 @@ package final class SwapchainAudit {
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: Self.requiredImageUsage,
             queueFamily: device.graphicsQueueFamily,
-            hasAlpha: hasAlpha, kind: .swapchainColor,
+            hasAlpha: hasAlpha, kind: .swapchainColor, measureGPU: true,
             waitSemaphore: slot.acquireBorrow,
             signalSemaphore: generation.images[Int(imageIndex)].ready.borrowed)
     }

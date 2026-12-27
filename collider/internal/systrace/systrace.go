@@ -17,10 +17,20 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// Variable turns on a Nucleus process's trace markers.
-const Variable = "NUCLEUS_TRACE_MARKERS=1"
+// Variables makes the process's instrumentation match the recording.
+func Variables(s task.TraceSources) []string {
+	flag := func(enabled bool) string {
+		if enabled {
+			return "1"
+		}
+		return "0"
+	}
+	return []string{"NUCLEUS_TRACE_MARKERS=" + flag(s.Markers), "NUCLEUS_TRACE_PASSES=" + flag(s.Passes)}
+}
 
 const (
 	perfetto      = "/usr/bin/perfetto"
@@ -34,7 +44,7 @@ const (
 // missing, its services or traced_perf not running, the consumer socket or trace_marker
 // not writable by this user, or an installation of tools/system-tracing
 // missing or older than the workspace's.
-func Ready(workspace string) error {
+func Ready(workspace string, requested task.TraceSources) error {
 	installed, err := os.ReadFile(installStamp)
 	if err != nil {
 		return fmt.Errorf("system tracing is not installed%s", installAdvice)
@@ -52,11 +62,15 @@ func Ready(workspace string) error {
 	if err := writable(consumer); err != nil {
 		return fmt.Errorf("traced's consumer socket %s is not writable by this user (is traced running?)%s", consumer, installAdvice)
 	}
-	if err := writable(traceMarker); err != nil {
-		return fmt.Errorf("%s is not writable by this user%s", traceMarker, installAdvice)
+	if requested.Markers {
+		if err := writable(traceMarker); err != nil {
+			return fmt.Errorf("%s is not writable by this user%s", traceMarker, installAdvice)
+		}
 	}
-	if err := exec.Command("systemctl", "is-active", "--quiet", "nucleus-traced-perf.service").Run(); err != nil {
-		return fmt.Errorf("traced_perf, which samples call stacks, is not running%s", installAdvice)
+	if requested.CallStacks {
+		if err := exec.Command("systemctl", "is-active", "--quiet", "nucleus-traced-perf.service").Run(); err != nil {
+			return fmt.Errorf("traced_perf, which samples call stacks, is not running%s", installAdvice)
+		}
 	}
 	return nil
 }
@@ -90,10 +104,10 @@ func Sums(directory string) (string, error) {
 // session's own processes and its clients a thousand times a second of
 // CPU time, kernel frames included, so a slow stretch shows the code that
 // ran in it. programs names the executables the traced work can launch
-// besides Nucleus's own and kitty. Without callStacks nothing is sampled.
-func Config(callStacks bool, programs []string, tracefs string) string {
+// besides Nucleus's own and kitty.
+func Config(s task.TraceSources, programs []string, tracefs string) string {
 	var stacks string
-	if callStacks {
+	if s.CallStacks {
 		var scope strings.Builder
 		for _, name := range append([]string{"*Nucleus*", "*nucleus*", "*kitty*"}, programs...) {
 			fmt.Fprintf(&scope, "          target_cmdline: %q\n", name)
@@ -101,6 +115,11 @@ func Config(callStacks bool, programs []string, tracefs string) string {
 		stacks = strings.Replace(stackSource, sampledPrograms, scope.String(), 1)
 	}
 	result := strings.Replace(config, "STACK_SOURCE\n", stacks, 1)
+	if !s.Markers {
+		result = strings.Replace(result, "      ftrace_events: \"ftrace/print\"\n", "", 1)
+	}
+	// Preserve the requested instrumentation outside Perfetto's data sources.
+	result = fmt.Sprintf("# Graphite pass timestamps requested=%t, GPU state requested=%t\n", s.Passes, s.GPUState) + result
 	// The paired display modules register this event at load. Ask traced_probes
 	// for it only on kernels that expose it, leaving other captures unchanged.
 	const event = "nucleus/nucleus_display"
@@ -185,27 +204,18 @@ type Recording struct {
 	gpu     *gpuSampler
 }
 
-// Samplers are the parts of a trace that interrupt or query what they
-// measure. Leaving one out shows whether it disturbs the work.
-type Samplers struct {
-	// GPUState samples an NVIDIA GPU's clocks and state.
-	GPUState bool
-	// CallStacks samples the call stacks of the traced programs.
-	CallStacks bool
-}
-
 // Start records a system trace into path, beside the configuration it
 // records, and returns once every data source has started, so what runs
 // after it is in the trace. renderNode is the DRM render node of the GPU
 // the traced work renders on, or empty for the GPU that drives the
 // console, whose state samplers can include. programs are the executables,
 // besides Nucleus's own, whose call stacks they can include.
-func Start(ctx context.Context, path, renderNode string, samplers Samplers, programs []string) (*Recording, error) {
+func Start(ctx context.Context, path, renderNode string, sources task.TraceSources, programs []string) (*Recording, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
 	configPath := filepath.Join(filepath.Dir(path), "config.pbtxt")
-	if err := os.WriteFile(configPath, []byte(Config(samplers.CallStacks, programs, "/sys/kernel/tracing")), 0o644); err != nil {
+	if err := os.WriteFile(configPath, []byte(Config(sources, programs, "/sys/kernel/tracing")), 0o644); err != nil {
 		return nil, err
 	}
 	started, notify, err := os.Pipe()
@@ -255,7 +265,11 @@ func Start(ctx context.Context, path, renderNode string, samplers Samplers, prog
 		recording.Stop()
 		return nil, fmt.Errorf("perfetto did not start tracing in 45 s; its log is %s", log.Name())
 	}
-	if address, ok := nvidiaGPU("/sys/class/drm", renderNode); ok && samplers.GPUState {
+	if sources.GPUState {
+		address, ok := nvidiaGPU("/sys/class/drm", renderNode)
+		if !ok {
+			return recording, nil
+		}
 		// The sampler outlives ctx like the recording, until Stop.
 		sampler, err := startGPUSampler(context.WithoutCancel(ctx), address)
 		if err != nil {

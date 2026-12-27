@@ -10,7 +10,7 @@ struct CompositionCost: Equatable {
     var latestClientAcquireNs: UInt64?
     /// How long the GPU drew the frame, where it measures that.
     var gpuElapsedNs: UInt64?
-    /// The passes that took, in order, where the process traces.
+    /// Passes in submission order when pass timing was requested and available.
     var passes: [RenderPassTime] = []
 }
 

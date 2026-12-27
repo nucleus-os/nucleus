@@ -2,7 +2,8 @@
 
 Status: active. Phases 1 through 6, 8 and 10 established the baseline.
 Phases 7, 9 and 13 recorded the initial decisions. The
-[retained composition work](#retained-composition) revisits the execution
+[retained composition work](#retained-composition) integrates presentation
+evidence with the draw plan and revisits the execution
 decisions of Phases 3, 4, 6, 7 and 10 before Phase 14.
 Phase 12's scheduling gate passed.
 Phase 12 enforces NVIDIA display admission. Complete the
@@ -1198,22 +1199,27 @@ The [closing workload](native-render-qualification.md#closing-snapshot-command-r
 reopens composition planning. Its last frame is a useful control for the
 cost of the desktop. Compare first response after idle separately from
 sustained animation. Keep the same display, scene, color contract and
-destination. Run without stack sampling. Report actual missed presentations
-alongside readiness, GPU duration, intervals and memory.
+destination. Use the [recording contract](render-benchmarking.md#recording-contract).
+Judge the result by untraced presentations. Attribute a change with separate
+captures. Preserve the identity of the work across the two paths within
+each run. Compare distributions across runs, never individual frame IDs.
 
 1. **Surface roles.** Output backgrounds share the screen's edges. Panels
    keep their style. The presenter checks the rendered frame before
    declaring coverage and the scene checks clip and opacity. Protocol,
    layout and scale tests cover these boundaries. All six physical closes
    ended in covered scanout. Preserve this case in subsequent comparisons.
-2. **Account for drawing.** [Frame inspection](render-benchmarking.md#frame-inspector)
-   now exposes initialization, planned draw area and the area saved by
-   partial occlusion alongside sampled resources and intermediate bytes.
-   Compare these frame totals with actual passes and per-pass timestamps.
-   Separate time waiting to start, work on the GPU and completion
-   delivery using calibrated GPU
-   endpoints with uncertainty. Keep unobservable intervals unresolved.
-3. **Plan coverage.** The reverse walk retains tighter clips for partially
+2. **Account for drawing.** Each primary carries its binding, submission,
+   path and clock verdict to the output watch without a profiler. The
+   [inspector](render-benchmarking.md#frame-inspector) joins these identities
+   to initialization, draw area, partial occlusion, sampled resources
+   and intermediate bytes. Pass queries and sampling are opt-in.
+   The clock tests cover late image delivery and invalidated targets.
+   Keep those decisions in the clock as execution changes.
+3. **Plan coverage.** Each planned draw carries its operation, clip
+   and in-place paint decision. Resource resolution, encoding, validation
+   and optional coverage accounting consume the same ordered draws.
+   The reverse walk retains tighter clips for partially
    covered draws, restores backdrop samples and permits a solid first
    draw to initialize the repair. A single rectangular hole can produce
    four pieces. More fragmented draws keep the repair. All 60 frames
@@ -1223,21 +1229,36 @@ alongside readiness, GPU duration, intervals and memory.
    the randomized repair, transform, blur and reused destination checks.
    Compare the cost of additional clips with drawing through before
    changing the bound, including many small windows.
-4. **Retain group results.** Compare the cost of replay with reading an
+4. **Retain group results.** Give the prepared graph one description of
+   a group's inputs, repair, reads, writes and materialization. Derive
+   execution, the full-redraw comparison and optional recording from it.
+   Keep trace formatting and timestamps out of planning. Bind an immutable
+   plan to a device submission at encoding and to a display submission
+   only at acceptance. A reused group still names its contributing content.
+   Compare the cost of replay with reading an
    intermediate for a stationary stack beneath a moving window. Key
    validity by contributing revisions, transforms within the group,
    sampled backdrop, scale, color and device generation. Repair exposed
    pixels. Budget residency per device, evict only after last use and
    invalidate across security boundaries. Verify reuse, eviction, reversal
    and recovery under pressure. A lone wallpaper already has a texture.
-5. **Choose the encoder.** Compare native Vulkan composition with Graphite
+5. **Choose the encoder.** Use the graph's pass and resource identities
+   for Vulkan labels, GPU queries and Perfetto tracks. Record typed
+   submission facts and flows at their owners. Remove the corresponding
+   marker counters and ordinal joins as their producers move. A planned
+   pass may split or merge during encoding. Verify actual attachment
+   contents and dependencies in RenderDoc and execution in Nsight.
+   Compare native Vulkan composition with Graphite
    on the same prepared work and allocations. Include a simple blend,
    overlapping windows, shadows, bar blur and color conversion. Count
    extra submissions, synchronization and cold pipelines. Keep complex
    painting with Graphite. Adopt a replacement only for a repeatable
    end-to-end gain with equivalent pixels and lifetimes. Remove the
    losing implementation from production.
-6. **Qualify execution deadlines.** Follow the exported rendering fence
+6. **Qualify execution deadlines.** Separate queue delay, GPU execution
+   and completion delivery using calibrated endpoints with uncertainty.
+   Leave gaps unresolved when the device cannot supply those endpoints.
+   Follow the exported rendering fence
    through the [driver plan](../desktop/compositor/nvidia-display-driver-plan.md).
    Verify that its owner receives a useful deadline before evaluating
    a driver response. Distinguish queueing from notification delay and

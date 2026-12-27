@@ -2572,29 +2572,36 @@ record. `tools/system-tracing/install` sets the machine up once, as root:
 Perfetto's services, the developer's access to the consumer socket and
 tracefs's `trace_marker`, and `traced_perf` from Perfetto's pinned release.
 
+The output clock owns the verdict for each primary. Its watch exposes
+output, generation, submission, path and outcome with no trace running.
+Only an image on its original fixed grid gets a scored physical deadline.
+Receipts, unscored images and virtual presentations remain distinct.
+Use the [recording contract](../graphics/render-benchmarking.md#recording-contract)
+to select additional observations.
+
 - **Markers.** With `NUCLEUS_TRACE_MARKERS=1`, the `Trace` facade's zones,
   integer plots, messages, and frame ranges become atrace markers in
-  `trace_marker`, at one atomic load each when off, and Skia's trace points
+  `trace_marker`, and Skia's trace points
   reach them through the Graphite bridge's `SkEventTracer`. No Perfetto SDK,
-  producer thread, or shared memory enters a Nucleus process.
+  producer thread, or shared memory enters a Nucleus process. Use
+  `--trace-markers=false` to omit both these writes and the print source.
 - **Kernel.** Scheduling, DRM vblank, dma-fence, and CPU frequency and idle
   events, on the same clock.
-- **GPU work.** `Trace.interval` records a finished interval, such as a
-  composite pass ending at its render fence's kernel signal time and lasting
-  the GPU time Graphite measured, as a marker of Nucleus's own. Collider,
-  finishing the trace, turns each into a slice on its process's track on the
-  trace's boot clock, places those slices ahead of the recorded packets since
-  the trace processor sorts within a sliding window, and drops the markers.
-- **GPU state.** On an NVIDIA GPU, the clocks, performance state,
+- **GPU work.** The scanout presenter requests aggregate Graphite elapsed
+  time only while tracing. `--trace-passes` additionally requests Vulkan
+  timestamps around each render pass. Neither duration locates execution
+  on the CPU timeline. The kernel fence signal cannot supply a missing
+  endpoint. Graphite's successful completion serial governs retirement
+  in every mode.
+- **GPU state.** `--trace-gpu-state` requests the clocks, performance state,
   utilization, power, temperature, and clock-event reasons of the GPU the
   traced work renders on, every 20 ms through `nvidia-smi`, as counter
-  tracks. `collider test --trace --trace-gpu-state=false` leaves them out,
-  to tell the sampler's own effect from the work's.
-- **Call stacks.** `traced_perf` samples the session's processes, kitty, and
+  tracks on NVIDIA.
+- **Call stacks.** With `--trace-stacks`, `traced_perf` samples the session's processes, kitty, and
   every program in a traced lane's products at 1 kHz of CPU time, kernel
   frames included. A sample can
   [stop its thread for milliseconds](../graphics/native-render-qualification.md#closing-snapshot-command-replay),
-  so judge frame deadlines with `--trace-stacks=false`.
+  so keep this separate from deadline checks.
 
 ## Verification boundary
 

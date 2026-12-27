@@ -142,6 +142,7 @@ verification below.
     [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) it
     arbitrates through are complete. Preserve their rules. Phases 1 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
     established the baseline. Complete [retained composition](graphics/rendering-pipeline-plan.md#retained-composition)
+    with its [recording contract](graphics/render-benchmarking.md#recording-contract)
     and Phase 12 timing before host qualification. Windowed content on
     planes waits for a display that scales it. The
     [NVIDIA display driver plan](desktop/compositor/nvidia-display-driver-plan.md)

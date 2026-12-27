@@ -1,4 +1,5 @@
 import ControlProtocol
+import Foundation
 import SessionTestSupport
 import Testing
 
@@ -44,14 +45,14 @@ struct WindowTransition {
         // with the output's counters and check the event stream.
         try await Task.sleep(for: .seconds(1))
         let after = try #require(try session.frames().first { $0.output == output })
-        let last = try #require(after.latest?.presentationNanoseconds)
+        let latest = try #require(after.latest)
+        let last = latest.presentationNanoseconds
         try #require(last >= start)
         TestSession.report(
             "Transition \(step) \(action) advance=\(advance) trigger=\(trigger) start=\(start) commit=\(commit) last=\(last) refresh=\(after.refreshNanoseconds) variable=\(after.variableRefresh)"
         )
         _ = try await recorder.awaitEvent {
-            $0.kind == .framePresented && $0.output == output
-                && $0.presentation?.presentationNanoseconds == last
+            $0.kind == .framePresented && $0.output == output && $0.presentation == latest
         }
         let events = recorder.events.compactMap { event -> ControlPresentation? in
             guard event.kind == .framePresented, event.output == output,
@@ -61,8 +62,8 @@ struct WindowTransition {
             return frame
         }
         let frames = events.filter { $0.composition != nil }
-        TestSession.report("Transition events \(events.count) composed=\(frames.count)")
-        try #require(events.last?.presentationNanoseconds == last)
+        try #require(events.last == latest)
+        try #require(after.presentedFrames >= before.presentedFrames)
         try #require(UInt64(events.count) == after.presentedFrames - before.presentedFrames)
         try #require(!frames.isEmpty)
         if let path {
@@ -75,14 +76,27 @@ struct WindowTransition {
         } else {
             #expect(frames.count == events.count)
         }
-        for frame in frames {
-            let timing = try #require(frame.composition)
-            let sample = [
-                timing.startNanoseconds, timing.commitNanoseconds ?? 0,
-                timing.readyNanoseconds ?? 0, timing.targetNanoseconds,
-                frame.presentationNanoseconds,
-            ]
-            TestSession.report("Transition frame \(step) ns=\(sample)")
+        if TestSession.measures {
+            let records = frames.compactMap(\.composition)
+            try #require(Set(records.map(\.generation)).count == 1)
+            try #require(Set(records.map(\.submission)).count == records.count)
+            try #require(!records.contains { $0.outcome == .virtual })
+            let missed = records.count { $0.outcome == .missed }
+            let scored = missed + records.count { $0.outcome == .onTime }
+            let receipts = records.count { $0.outcome == .receipt }
+            try #require(after.missedDeadlines >= before.missedDeadlines)
+            #expect(after.missedDeadlines - before.missedDeadlines == UInt64(missed))
+            TestSession.report(
+                "Transition events \(events.count) primary=\(frames.count) missed=\(missed)/\(scored) receipts=\(receipts) unscored=\(frames.count - scored - receipts)"
+            )
+            // Encode only after the observation window. Keep missing times
+            // absent and use the same primary identity as the frame inspector.
+            let encoder = JSONEncoder()
+            for frame in frames {
+                let row = try encoder.encode(frame)
+                TestSession.report(
+                    "Transition frame \(step) \(String(decoding: row, as: UTF8.self))")
+            }
         }
         return frames
     }

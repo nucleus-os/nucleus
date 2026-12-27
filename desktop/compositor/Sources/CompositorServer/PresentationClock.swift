@@ -67,7 +67,10 @@ package struct FrameTiming: Sendable, Equatable {
     /// Primary completion is activity even when visibility is unknown.
     fileprivate var completionNs: UInt64?
     /// When the frame presented. A receipt alone leaves this unknown.
-    package var presentationNs: UInt64?
+    package fileprivate(set) var presentationNs: UInt64?
+    /// The decision that fed missedFrames. Only an image on the same
+    /// fixed grid as its issued target has a deadline to judge.
+    package fileprivate(set) var missedDeadline: Bool?
 
     init(
         request: FrameRequestID, requestedNs: UInt64?, armedNs: UInt64, earliestNs: UInt64,
@@ -690,7 +693,6 @@ package struct PresentationClock: Sendable {
         let scheduledNs = timing.scheduledNs
         timing.readyNs = readyNs
         timing.completionNs = presentationNs
-        if !receiptOnly { timing.presentationNs = presentationNs }
         flight = nil
         presentedSerial = max(presentedSerial, serial)
         // Exclude bring-up once. Subsequent primary readiness measures
@@ -700,7 +702,7 @@ package struct PresentationClock: Sendable {
             receiptOnly && !variableRefresh && (imageErrorNs != nil || refreshEstimateNs != nil)
             ? presentationNs : nil
         if !receiptOnly {
-            accountPresentation(timing, atNs: presentationNs)
+            accountPresentation(&timing, atNs: presentationNs)
             lastFlipNs = presentationNs
             imageErrorNs = nil
         }
@@ -721,17 +723,25 @@ package struct PresentationClock: Sendable {
     /// The binding consumed the completion exactly once and later matched
     /// its image. Charge the original target even if a successor has flown.
     /// Phase and ownership have already been handled independently.
-    package mutating func imagePresented(_ timing: FrameTiming, atNs active: UInt64) {
-        accountPresentation(timing, atNs: active)
+    @discardableResult
+    package mutating func imagePresented(
+        _ completed: FrameTiming, atNs active: UInt64
+    ) -> FrameTiming {
+        var timing = completed
+        accountPresentation(&timing, atNs: active)
         if lastCompleted?.request == timing.request {
             primaryReceiptNs = nil
-            lastCompleted?.presentationNs = active
+            lastCompleted = timing
         }
+        return timing
     }
 
-    private mutating func accountPresentation(_ timing: FrameTiming, atNs active: UInt64) {
-        guard timing.fixedGrid == grid, active > timing.targetNs else { return }
-        if active - timing.targetNs > refreshNs / 2 { missedFrames &+= 1 }
+    private mutating func accountPresentation(_ timing: inout FrameTiming, atNs active: UInt64) {
+        timing.presentationNs = active
+        guard timing.fixedGrid == grid else { return }
+        let missed = active > timing.targetNs && active - timing.targetNs > refreshNs / 2
+        timing.missedDeadline = missed
+        if missed { missedFrames &+= 1 }
     }
 
     /// The backend abandoned the submission before it flipped. Preserve

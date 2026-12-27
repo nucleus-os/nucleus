@@ -442,7 +442,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             result = unsafe graphiteContext.submitTransitioningTarget(
                 surface, recording, waits.span, signal,
                 VK.bits(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR), target.queueFamily,
-                submissionSerial, true)
+                submissionSerial, target.measureGPU)
         case .copySource:
             guard let signalSemaphore = target.signalSemaphore else {
                 return nucleus.skia.SubmissionResult()
@@ -452,7 +452,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             result = unsafe graphiteContext.submitTransitioningTarget(
                 surface, recording, waits.span, signal,
                 VK.bits(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL), target.queueFamily,
-                submissionSerial, true)
+                submissionSerial, target.measureGPU)
         case .drmScanout:
             guard let signalSemaphore = target.signalSemaphore else {
                 return nucleus.skia.SubmissionResult()
@@ -462,7 +462,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             // The next reservation rewraps this image with the same layout.
             result = unsafe graphiteContext.submitTransitioningTarget(
                 surface, recording, waits.span, signal,
-                VK.bits(VK_IMAGE_LAYOUT_GENERAL), target.queueFamily, submissionSerial, true)
+                VK.bits(VK_IMAGE_LAYOUT_GENERAL), target.queueFamily, submissionSerial,
+                target.measureGPU)
         case .clientBackingStore:
             let signal =
                 target.signalSemaphore.map {
@@ -476,7 +477,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                 result = unsafe graphiteContext.submitTransitioningTarget(
                     surface, recording, waits.span, signal,
                     VK.bits(VK_IMAGE_LAYOUT_GENERAL), VK_QUEUE_FAMILY_FOREIGN_EXT,
-                    submissionSerial, false)
+                    submissionSerial, target.measureGPU)
                 if result.isOk() {
                     submittedBackings.append((submissionSerial, backing.image, backing.signal))
                 }
@@ -484,10 +485,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             }
             #endif
             result = unsafe graphiteContext.submitWithSemaphores(
-                recording, waits.span, signal, submissionSerial, false)
+                recording, waits.span, signal, submissionSerial, target.measureGPU)
         case .offscreen:
             result = unsafe graphiteContext.submitWithSemaphores(
-                recording, waits.span, 0, submissionSerial, false)
+                recording, waits.span, 0, submissionSerial, target.measureGPU)
         }
         if result.isOk() {
             #if os(Linux)

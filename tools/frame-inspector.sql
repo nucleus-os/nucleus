@@ -85,6 +85,7 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.previous_cutoff_ns' THEN m.value END) AS previous_cutoff_ns,
        max(CASE WHEN m.name='frame.phase_ns' THEN m.value END) AS phase_ns,
        max(CASE WHEN m.name='frame.receipt_only' THEN m.value END) AS receipt_marker,
+       max(CASE WHEN m.name='frame.missed_deadline' THEN m.value END) AS deadline_marker,
        max(CASE WHEN m.name='frame.feedback_ns' THEN m.value END) AS feedback,
        max(CASE WHEN m.name='frame.cursor_only' THEN m.value END) AS cursor_only,
        max(CASE WHEN m.name='frame.cursor_x' THEN m.value END) AS cursor_x,
@@ -186,13 +187,15 @@ CREATE PERFETTO TABLE nucleus_frames AS
 WITH ends AS (
   SELECT upid, output, generation, submission, count(*) AS matches,
          max(name) AS outcome, max(present) AS presented, max(ready) AS ready_at,
-         max(receipt_marker) AS fallback, max(feedback) AS dispatched
+         max(receipt_marker) AS fallback, max(feedback) AS dispatched,
+         max(deadline_marker) AS missed
   FROM nucleus_events WHERE name IN ('desktop.flip','desktop.discard')
   GROUP BY upid, output, generation, submission
 )
 SELECT a.*, CASE WHEN matches=1 THEN outcome ELSE 'unresolved' END AS terminal,
        CASE WHEN matches=1 THEN presented END AS reported_flip_ns,
        CASE WHEN matches=1 THEN fallback END AS receipt_only,
+       CASE WHEN matches=1 AND fallback=0 THEN missed END AS missed_deadline,
        CASE WHEN matches=1 THEN dispatched END AS feedback_ns,
        CASE WHEN matches=1 AND coalesce(fallback,0)=0 AND presented>=a.submit
                  AND (ready_at IS NULL OR presented>=ready_at)
@@ -457,25 +460,35 @@ WHERE g.reports=1 AND f.direct=0 AND f.serial>0;
 -- Each starts once the one before it is done. A backdrop splits the scene:
 -- small passes filter it and another draws what lies above. The output's
 -- pass follows, then any screen copy's. The frame's gpu_ns also holds the
--- copies and barriers outside every pass.
+-- copies and barriers outside every pass. Reject the whole submission if
+-- a truncated or misplaced triple would shift subsequent pass identities.
 CREATE PERFETTO TABLE nucleus_passes AS
 WITH stream AS (
   SELECT ts, utid, id, name, NULL AS value FROM nucleus_spans WHERE name='renderer.completion'
   UNION ALL
-  SELECT ts, utid, NULL, name, value FROM nucleus_points WHERE name GLOB 'frame.pass_*'
+  SELECT ts, utid, NULL, name, value FROM nucleus_points
+  WHERE name IN ('frame.pass_width','frame.pass_height','frame.pass_ns')
 ), marked AS (
   SELECT *, max(id) OVER (PARTITION BY utid ORDER BY ts, id IS NULL) AS event FROM stream
 ), numbered AS (
-  SELECT event, name, value, row_number() OVER (PARTITION BY event, name ORDER BY ts) AS pass
+  SELECT event, ts, name, value, row_number() OVER (PARTITION BY event ORDER BY ts) - 1 AS pos,
+         count(*) OVER (PARTITION BY event) AS fields,
+         count(*) OVER (PARTITION BY event,ts) AS simultaneous
   FROM marked WHERE id IS NULL
+), checked AS (
+  SELECT n.*,g.upid,g.output,g.generation,g.submission,
+         min(n.ts>=g.ts AND n.ts<g.ts+g.dur AND simultaneous=1 AND value IS NOT NULL
+             AND n.name=CASE pos%3 WHEN 0 THEN 'frame.pass_width'
+                                  WHEN 1 THEN 'frame.pass_height' ELSE 'frame.pass_ns' END)
+             OVER (PARTITION BY event) AS intact
+  FROM numbered n JOIN nucleus_events g ON g.id=n.event
 )
-SELECT g.upid,g.output,g.generation,g.submission,n.pass,
-       count(*) OVER (PARTITION BY n.event) AS passes,
-       max(CASE WHEN n.name='frame.pass_width' THEN n.value END) AS width,
-       max(CASE WHEN n.name='frame.pass_height' THEN n.value END) AS height,
-       max(CASE WHEN n.name='frame.pass_ns' THEN n.value END) AS pass_ns
-FROM numbered n JOIN nucleus_events g ON g.id=n.event
-GROUP BY n.event, n.pass;
+SELECT upid,output,generation,submission,pos/3+1 AS pass,fields/3 AS passes,
+       max(CASE WHEN name='frame.pass_width' THEN value END) AS width,
+       max(CASE WHEN name='frame.pass_height' THEN value END) AS height,
+       max(CASE WHEN name='frame.pass_ns' THEN value END) AS pass_ns
+FROM checked WHERE intact AND fields%3=0
+GROUP BY event,pos/3;
 
 -- A client upload may retire after a later frame begins. The tracing
 -- callback reports the sequence of the first image in the submission.
@@ -646,33 +659,33 @@ SELECT *, CASE WHEN boundary IN ('submit','render fence','ready by target') THEN
     ELSE 'unresolved' END AS evidence
 FROM samples;
 
--- Bound a single-output transition by exact observed flips. Require a
--- unique output generation and a complete run of composed submissions.
--- No rows means unresolved. Check every timestamp against the event log.
+-- Select a single session by its primary submissions, including covered
+-- and direct scanout. Cross-check the returned keys against the watch.
+-- Receipts and unscored images still belong to the transition.
 CREATE PERFETTO FUNCTION nucleus_transition(
-    first_ns LONG, last_ns LONG, expected_frames LONG
+    output_id LONG, binding LONG, first_id LONG, last_id LONG, expected_frames LONG
 ) RETURNS TABLE (
     upid LONG, output LONG, generation LONG, submission LONG, flip_ns LONG,
+    receipt_only LONG, missed_deadline LONG,
     interval_ns LONG, ready_margin_ns LONG, boundary STRING, gpu_ns LONG,
     dispatch_ns LONG, blocked_ns LONG
 ) AS
 WITH candidates AS (
   SELECT upid,output,generation
   FROM nucleus_frames
-  WHERE flip_ns BETWEEN $first_ns AND $last_ns
+  WHERE output=$output_id AND generation=$binding AND submission BETWEEN $first_id AND $last_id
   GROUP BY upid,output,generation
-  HAVING min(flip_ns)=$first_ns AND max(flip_ns)=$last_ns
-     AND count(*)=$expected_frames AND count(DISTINCT flip_ns)=$expected_frames
+  HAVING min(submission)=$first_id AND max(submission)=$last_id
+     AND count(*)=$expected_frames
      AND count(DISTINCT submission)=$expected_frames
-     AND max(submission)-min(submission)+1=$expected_frames
-     AND sum(CASE WHEN direct=0 THEN 1 ELSE 0 END)=$expected_frames
+     AND sum(CASE WHEN terminal='desktop.flip' THEN 1 ELSE 0 END)=$expected_frames
 )
-SELECT f.upid,f.output,f.generation,f.submission,f.flip_ns,
-       f.flip_ns-lag(f.flip_ns) OVER (ORDER BY f.flip_ns) AS interval_ns,
+SELECT f.upid,f.output,f.generation,f.submission,f.flip_ns,f.receipt_only,f.missed_deadline,
+       f.flip_ns-lag(f.flip_ns) OVER (ORDER BY f.submission) AS interval_ns,
        f.ready_margin_ns,d.boundary,d.gpu_ns,s.dispatch_ns,
        CASE WHEN c.covered_ns=s.dispatch_ns THEN c.blocked_ns END AS blocked_ns
 FROM candidates JOIN nucleus_frames f USING(upid,output,generation)
 LEFT JOIN nucleus_deadlines d USING(upid,output,generation,submission)
 LEFT JOIN nucleus_stages s USING(upid,output,generation,submission)
 LEFT JOIN nucleus_dispatch_cost c USING(request_id)
-WHERE (SELECT count(*) FROM candidates)=1 AND f.flip_ns BETWEEN $first_ns AND $last_ns;
+WHERE (SELECT count(*) FROM candidates)=1 AND f.submission BETWEEN $first_id AND $last_id;

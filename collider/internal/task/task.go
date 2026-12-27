@@ -166,15 +166,19 @@ type TestSelection struct {
 	Repetitions int `json:"repetitions,omitempty"`
 	// Trace is the directory a run records each lane's system trace in,
 	// named for the run so a traced run never reuses a passing record.
-	Trace string `json:"trace,omitempty"`
-	// TraceWithoutGPUState leaves the GPU's sampled state out of the trace,
-	// to show whether reading it disturbs the work.
-	TraceWithoutGPUState bool `json:"trace_without_gpu_state,omitempty"`
-	// TraceWithoutStacks leaves the sampled call stacks out, likewise.
-	TraceWithoutStacks bool `json:"trace_without_stacks,omitempty"`
+	Trace   string       `json:"trace,omitempty"`
+	Sources TraceSources `json:"trace_sources,omitzero"`
 
 	RenderDoc *RenderDocCapture `json:"renderdoc,omitempty"`
 	Nsight    *NsightCapture    `json:"nsight,omitempty"`
+}
+
+// TraceSources selects diagnostics in addition to kernel events.
+type TraceSources struct {
+	Markers    bool `json:"markers,omitempty"`
+	Passes     bool `json:"passes,omitempty"`
+	GPUState   bool `json:"gpu_state,omitempty"`
+	CallStacks bool `json:"call_stacks,omitempty"`
 }
 
 // NsightCapture records one named offscreen frame per launch.

@@ -31,7 +31,8 @@ func runCommand() *cobra.Command {
 	var selection devruntime.Selection
 	launch := devruntime.Launch{Scale: 1}
 	var seconds, profilePort int
-	var valgrind, profile, trace bool
+	var valgrind, profile bool
+	var trace traceOptions
 	var profileName string
 	command := &cobra.Command{
 		Use:   "run [-- COMPOSITOR-ARGUMENTS...]",
@@ -42,7 +43,7 @@ func runCommand() *cobra.Command {
 			"not inside another Wayland or X11 session. --profile builds the runtime " +
 			"with Tracy, records the session with Tracy's capture tool, and summarizes " +
 			"the capture under .nucleus/profiles.",
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) (result error) {
 			if runtime.GOOS != "linux" {
 				return errors.New("collider run starts a DRM session, which only Linux hosts")
 			}
@@ -54,6 +55,9 @@ func runCommand() *cobra.Command {
 			}
 			if profile && valgrind {
 				return errors.New("--profile and --valgrind cannot be combined")
+			}
+			if err := trace.validate(cmd); err != nil {
+				return err
 			}
 			selection.Tracy = profile
 			if seconds < 0 {
@@ -124,18 +128,20 @@ func runCommand() *cobra.Command {
 				launch.Valgrind = valgrindLog
 				fmt.Fprintf(cmd.ErrOrStderr(), "valgrind log: %s\n", valgrindLog)
 			}
-			if trace {
-				if err := systrace.Ready(options.Workspace); err != nil {
+			if trace.enabled {
+				if err := systrace.Ready(options.Workspace, trace.sources); err != nil {
 					return err
 				}
-				recording, err := systrace.Start(cmd.Context(), filepath.Join(options.Workspace, ".nucleus", "traces", time.Now().UTC().Format("20060102T150405Z"), "session.pftrace"), launch.RenderDevice, systrace.Samplers{GPUState: true, CallStacks: true}, nil)
+				recording, err := systrace.Start(cmd.Context(), filepath.Join(options.Workspace, ".nucleus", "traces", time.Now().UTC().Format("20060102T150405Z"), "session.pftrace"), launch.RenderDevice, trace.sources, nil)
 				if err != nil {
 					return err
 				}
 				fmt.Fprintf(cmd.ErrOrStderr(), "system trace: %s\n", recording.Path)
-				defer recording.Stop()
-				variables = append(variables, systrace.Variable)
+				defer func() { result = errors.Join(result, recording.Stop()) }()
 			}
+			// The launcher inherits the shell. An untraced session must
+			// not pick up marker or pass requests from an earlier capture.
+			variables = append(variables, systrace.Variables(trace.selected())...)
 			if !profile {
 				path, arguments, err := launch.Command(prefix)
 				if err != nil {
@@ -180,7 +186,8 @@ func runCommand() *cobra.Command {
 	flags.BoolVar(&valgrind, "valgrind", false, "Run the compositor under Valgrind's memcheck")
 	flags.StringVar(&valgrindLog, "valgrind-log", "", "Valgrind log path (default: under .nucleus/profiles)")
 	flags.BoolVar(&profile, "profile", false, "Build with Tracy and record the session with Tracy's capture tool")
-	flags.BoolVar(&trace, "trace", false, "Record a system trace of the session with Perfetto: the kernel's scheduling, vblank, and fence events beside the session's trace markers, under .nucleus/traces")
+	trace.bind(command, "Record a Perfetto system trace of the session under .nucleus/traces")
+	command.MarkFlagsMutuallyExclusive("profile", "trace")
 	flags.StringVar(&profileName, "profile-name", "", "Profile directory name under .nucleus/profiles (default: the start time)")
 	flags.IntVar(&profilePort, "profile-port", 8086, "First TCP port to try for the Tracy client")
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")

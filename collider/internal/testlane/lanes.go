@@ -126,15 +126,14 @@ func (lane Lane) selection(env *task.Env) task.TestSelection {
 		}
 	}
 	return task.TestSelection{
-		Seed:                 env.Test.Seed,
-		Filters:              filters,
-		Skips:                append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
-		Repetitions:          env.Test.Repetitions,
-		Trace:                env.Test.Trace,
-		TraceWithoutGPUState: env.Test.TraceWithoutGPUState,
-		TraceWithoutStacks:   env.Test.TraceWithoutStacks,
-		RenderDoc:            env.Test.RenderDoc,
-		Nsight:               env.Test.Nsight,
+		Seed:        env.Test.Seed,
+		Filters:     filters,
+		Skips:       append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
+		Repetitions: env.Test.Repetitions,
+		Trace:       env.Test.Trace,
+		Sources:     env.Test.Sources,
+		RenderDoc:   env.Test.RenderDoc,
+		Nsight:      env.Test.Nsight,
 	}
 }
 
@@ -365,10 +364,10 @@ func (lane Lane) Task() task.Task {
 			}
 			selection := lane.selection(env)
 			if selection.Trace != "" {
-				if err := systrace.Ready(env.Workspace); err != nil {
+				if err := systrace.Ready(env.Workspace, selection.Sources); err != nil {
 					return nil, fmt.Errorf("%s: %w", lane.Name, err)
 				}
-				variables = append(variables, systrace.Variable)
+				variables = append(variables, systrace.Variables(selection.Sources)...)
 			}
 			results := filepath.Join(directory, "results")
 			var actions []task.Action
@@ -429,7 +428,7 @@ func (lane Lane) Task() task.Task {
 					})
 					environment = append(environment, "TMPDIR="+shared)
 				}
-				if selection.Trace != "" {
+				if selection.Sources.CallStacks {
 					// The test and every application it can launch.
 					entries, err := os.ReadDir(filepath.Join(tree, "bin"))
 					if err != nil {
@@ -483,8 +482,7 @@ func (lane Lane) Task() task.Task {
 				}
 			}
 			if selection.Trace != "" {
-				samplers := systrace.Samplers{GPUState: !selection.TraceWithoutGPUState, CallStacks: !selection.TraceWithoutStacks}
-				recording, err := systrace.Start(ctx, filepath.Join(selection.Trace, lane.Name+".pftrace"), os.Getenv(testGPUVariable), samplers, programs)
+				recording, err := systrace.Start(ctx, filepath.Join(selection.Trace, lane.Name+".pftrace"), os.Getenv(testGPUVariable), selection.Sources, programs)
 				if err != nil {
 					return nil, fmt.Errorf("%s: %w", lane.Name, err)
 				}

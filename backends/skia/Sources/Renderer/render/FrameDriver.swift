@@ -152,6 +152,7 @@ func elapsedNanoseconds(
     var scene = CompiledScene()
     let resourceHost: SwiftResourceHost
     let context: nucleus.skia.GraphiteContext
+    private let timesPasses: Bool
     /// Records draws, uploads and surfaces. Only the driver snaps it.
     let recorder: nucleus.skia.Recorder
     let registry = TextureRegistry()
@@ -202,7 +203,19 @@ func elapsedNanoseconds(
             decodeQueue: ImageDecodeQueue(wakeSink: wakeSink))
         self.producer = TextureProducer(registry: registry)
         self.cursorTexture = unsafe CursorTexture(recorder: recorder)
-        if Trace.enabled { _ = unsafe context.timeRenderPasses() }
+        // Pass timestamps change the command stream. Ordinary system traces
+        // and Tracy captures leave it alone, including after device recovery.
+        #if canImport(Glibc)
+        if Trace.enabled, let requested = unsafe getenv("NUCLEUS_TRACE_PASSES"),
+            unsafe String(cString: requested) == "1"
+        {
+            timesPasses = unsafe context.timeRenderPasses()
+        } else {
+            timesPasses = false
+        }
+        #else
+        timesPasses = false
+        #endif
     }
 
     /// Drop GPU-backed images before the context tears down (lifetime invariant).
@@ -355,9 +368,9 @@ func elapsedNanoseconds(
     }
 
     /// The passes the GPU drew for a completed submission, in order; empty
-    /// unless the process traces. Read them before its elapsed time.
+    /// unless pass timing was enabled. Read them before its elapsed time.
     func completedSubmissionPassTimes(_ submissionSerial: UInt64) -> [RenderPassTime] {
-        guard Trace.enabled else { return [] }
+        guard timesPasses else { return [] }
         // The bridge times no submission of more passes than this.
         var times = [nucleus.skia.RenderPassTime](repeating: .init(), count: 64)
         var destination = times.mutableSpan

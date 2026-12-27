@@ -64,18 +64,22 @@ package protocol FrameResourceResolver: AnyObject {
         resources.scale = target.fractionalScale
         var resolvedPaintImages: [UInt64: nucleus.skia.Image] = unsafe [:]
         var attemptedPaintImages: Set<UInt64> = []
-        for index in composition.direct {
-            guard case .textureQuad(let quad) = plan.ops[index], let handle = quad.texture else {
-                continue
+        for case .draw(let draws) in composition.passes {
+            for draw in draws where draw.inPlace {
+                guard case .textureQuad(let quad) = plan.ops[draw.operation],
+                    let handle = quad.texture
+                else { continue }
+                producer.drawsInPlace(layerId: quad.layerId, outputID: target.outputId)
+                let paint = PaintContentHandle(raw: handle.raw)
+                guard resources.paintings[paint] == nil, let content = paints[paint] else {
+                    continue
+                }
+                resources.paintings[paint] = unsafe FrameResources.Painting(
+                    content: content,
+                    images: Self.resolvePaintImages(
+                        content.imageDependencies, outputID: target.outputId, resolver: resolver,
+                        attempted: &attemptedPaintImages, resolved: &resolvedPaintImages))
             }
-            producer.drawsInPlace(layerId: quad.layerId, outputID: target.outputId)
-            let paint = PaintContentHandle(raw: handle.raw)
-            guard resources.paintings[paint] == nil, let content = paints[paint] else { continue }
-            resources.paintings[paint] = unsafe FrameResources.Painting(
-                content: content,
-                images: Self.resolvePaintImages(
-                    content.imageDependencies, outputID: target.outputId, resolver: resolver,
-                    attempted: &attemptedPaintImages, resolved: &resolvedPaintImages))
         }
         for production in composition.producers {
             let request: FramePaintRequest
