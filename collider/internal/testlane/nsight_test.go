@@ -3,6 +3,7 @@ package testlane
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -13,6 +14,9 @@ import (
 func TestNsightCapturesOneFrameAfterTheCompleteTest(t *testing.T) {
 	root := t.TempDir()
 	launcher := filepath.Join(root, "ngfx-capture")
+	if runtime.GOOS == "windows" {
+		launcher += ".exe"
+	}
 	if err := os.WriteFile(launcher, nil, 0700); err != nil {
 		t.Fatal(err)
 	}
