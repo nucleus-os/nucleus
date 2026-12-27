@@ -84,7 +84,8 @@ extension RenderCore {
         #if os(Linux)
         if backdropScratchRequested { prepareBackdropScratch() }
         #endif
-        pipelineWarmup = unsafe PipelineWarmup(context: driver.context)
+        pipelineWarmup = unsafe PipelineWarmup(
+            context: driver.context, after: composer?.warmup())
         admission.oweEveryOutput()
         return true
     }
@@ -154,7 +155,8 @@ extension RenderCore {
         #if os(Linux)
         if backdropScratchRequested { prepareBackdropScratch() }
         #endif
-        pipelineWarmup = unsafe PipelineWarmup(context: driver.context)
+        pipelineWarmup = unsafe PipelineWarmup(
+            context: driver.context, after: composer?.warmup())
         admission.oweEveryOutput()
         isDeviceLost = false
         NucleusLogger(subsystem: "render-bringup").info("render device replaced")

@@ -29,11 +29,15 @@ import Darwin
     private let state: State
     private var thread: WorkerThread?
 
-    /// Start warming `context`'s pipeline cache. Call on the context's thread.
-    init?(context: nucleus.skia.GraphiteContext) {
+    /// Start warming `context`'s pipeline cache, after `composer`, which makes
+    /// the pipelines of the composer that draws its frames, if one does. Call on
+    /// the context's thread.
+    init?(
+        context: nucleus.skia.GraphiteContext, after composer: (@Sendable () -> Int)? = nil
+    ) {
         let recorder = unsafe context.makePipelineWarmupRecorder()
         guard unsafe recorder.isValid() else { return nil }
-        let state = unsafe State(context: context, recorder: recorder)
+        let state = unsafe State(context: context, recorder: recorder, composer: composer)
         guard
             let thread = unsafe WorkerThread.start(
                 retainedState: Unmanaged.passRetained(state).toOpaque())
@@ -59,23 +63,35 @@ import Darwin
     @safe private final class State: @unchecked Sendable {
         let context: nucleus.skia.GraphiteContext
         let recorder: nucleus.skia.Recorder
+        let composer: (@Sendable () -> Int)?
         let cancelled = Atomic(false)
 
-        init(context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder) {
+        init(
+            context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder,
+            composer: (@Sendable () -> Int)?
+        ) {
             unsafe self.context = context
             unsafe self.recorder = recorder
+            self.composer = composer
         }
 
         func run() {
-            let started = ContinuousClock.now
+            let clock = ContinuousClock()
+            if let composer {
+                let started = clock.now
+                log("composer", composer(), clock.now - started)
+            }
+            let started = clock.now
             for range in [nucleus.skia.SurfaceRange.standard, .extended] {
                 guard !cancelled.load(ordering: .relaxed) else { return }
                 unsafe PipelineWarmup.warmFrames(range: range, recorder: recorder)
             }
-            let elapsed = ContinuousClock.now - started
+            log("pipeline", unsafe context.warmedPipelineCount(), clock.now - started)
+        }
+
+        private func log(_ name: String, _ count: some BinaryInteger, _ elapsed: Duration) {
             NucleusLogger(subsystem: "renderer").info(
-                "pipeline warm-up compiled \(unsafe context.warmedPipelineCount()) pipelines "
-                    + "in \(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000) ms"
+                "\(name) warm-up compiled \(count) pipelines in \(Int(elapsed / .milliseconds(1))) ms"
             )
         }
     }

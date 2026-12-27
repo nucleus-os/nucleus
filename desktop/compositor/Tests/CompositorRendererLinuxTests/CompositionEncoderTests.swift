@@ -531,8 +531,10 @@ import VulkanC
     @Test func gpuHeadless_preparedPipelinesServeEveryFrame() throws {
         try withComparison { comparison in
             let composer = try Composer(comparison.gpu)
-            try composer.prepare(VK_FORMAT_B8G8R8A8_UNORM)
-            let prepared = composer.work.pipelines
+            let preparation = composer.preparation(for: [VK_FORMAT_B8G8R8A8_UNORM])
+            let prepared = preparation.run()
+            #expect(prepared > 0)
+            #expect(composer.work.pipelines == prepared)
             let target = try composer.makeImage(
                 width: Self.output.width, height: Self.output.height,
                 format: VK_FORMAT_B8G8R8A8_UNORM)
@@ -545,13 +547,28 @@ import VulkanC
                 }
             }
             #expect(composer.work.pipelines == prepared)
+            #expect(composer.takeLatePipelines() == [])
+
+            // One that nothing prepared is named, once.
+            let wide = try composer.makeImage(
+                width: Self.output.width, height: Self.output.height,
+                format: VK_FORMAT_R16G16B16A16_SFLOAT)
+            let plan = Self.plan(Self.stack)
+            for _ in 0..<2 {
+                try composer.submit(
+                    comparison.draws(EncoderComparison.graph(plan), of: plan),
+                    as: comparison.nextSerial()
+                ) { $0 == .image(.target) ? wide : comparison.image($0) }
+            }
+            #expect(composer.takeLatePipelines().count == composer.work.pipelines - prepared)
+            #expect(composer.work.pipelines > prepared)
+            #expect(composer.takeLatePipelines() == [])
 
             // A later run starts from what this one made.
-            let cache = composer.pipelineCache
+            let cache = preparation.cacheData()
             #expect(!cache.isEmpty)
             let later = try Composer(comparison.gpu, cachedPipelines: cache)
-            try later.prepare(VK_FORMAT_B8G8R8A8_UNORM)
-            #expect(later.work.pipelines == prepared)
+            #expect(later.preparation(for: [VK_FORMAT_B8G8R8A8_UNORM]).run() == prepared)
         }
     }
 

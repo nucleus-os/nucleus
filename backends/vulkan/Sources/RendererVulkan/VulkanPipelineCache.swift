@@ -96,6 +96,66 @@ package struct VulkanPipelineCache: Sendable, Equatable {
         #endif
     }
 
+    #if !os(Windows)
+    // MARK: - A composer's
+
+    /// Every composer makes the same pipelines, so all programs share one file.
+    private func composerPath(for device: VulkanDeviceIdentity) -> String {
+        directory + "/composition-" + Self.hex(device.vendorID) + "-"
+            + Self.hex(device.deviceID) + ".vkcomposition"
+    }
+
+    /// The pipelines that a composer on `device` stored in an earlier run; none
+    /// where there are none that its driver wrote.
+    package func composerPipelines(for device: VulkanDeviceIdentity) -> [UInt8] {
+        let descriptor = unsafe open(composerPath(for: device), O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { return [] }
+        defer { close(descriptor) }
+        var status = stat()
+        // A file past this is not one a composer wrote.
+        guard unsafe fstat(descriptor, &status) == 0, (32...(64 << 20)).contains(status.st_size)
+        else { return [] }
+        let size = Int(status.st_size)
+        let data = unsafe [UInt8](unsafeUninitializedCapacity: size) { buffer, count in
+            while count < size {
+                let taken = unsafe read(descriptor, buffer.baseAddress! + count, size - count)
+                guard taken > 0 else { break }
+                count += taken
+            }
+        }
+        guard data.count == size, Self.written(Array(data.prefix(32)), by: device)
+        else { return [] }
+        return data
+    }
+
+    /// Keep `pipelines`, which a composer on `device` made, for later runs. A run
+    /// that reads meanwhile finds the old file or the new one, whole.
+    package func storeComposerPipelines(_ pipelines: [UInt8], for device: VulkanDeviceIdentity) {
+        guard PipelineCacheDirectory.make(directory) else { return }
+        let path = composerPath(for: device)
+        var temporary = Array((path + ".XXXXXX").utf8CString)
+        let descriptor = temporary.withUnsafeMutableBufferPointer {
+            unsafe mkostemp($0.baseAddress!, O_CLOEXEC)
+        }
+        guard descriptor >= 0 else { return }
+        var written = 0
+        pipelines.withUnsafeBytes { bytes in
+            while written < bytes.count {
+                let taken = unsafe write(
+                    descriptor, bytes.baseAddress! + written, bytes.count - written)
+                guard taken > 0 else { break }
+                written += taken
+            }
+        }
+        let isWhole = written == pipelines.count && fsync(descriptor) == 0
+        close(descriptor)
+        temporary.withUnsafeBufferPointer {
+            let isStored = unsafe isWhole && rename($0.baseAddress!, path) == 0
+            if !isStored { _ = unsafe unlink($0.baseAddress!) }
+        }
+    }
+    #endif
+
     /// What ends the name of every program's cache for `device`.
     private static func suffix(for device: VulkanDeviceIdentity) -> String {
         "-" + hex(device.vendorID) + "-" + hex(device.deviceID) + ".vkpipelines"

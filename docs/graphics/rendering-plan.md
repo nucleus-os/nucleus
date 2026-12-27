@@ -228,9 +228,10 @@ Text, curves and shadows keep an image, which a
 [painter](../../backends/vulkan/Sources/CompositionVulkan/FramePainter.swift)
 draws. The [Graphite painter](../../backends/vulkan/Sources/PaintingVulkan/GraphitePainter.swift)
 draws all that a frame needs into images the native renderer owns, in one
-submission right before the frame's on the same queue. It leaves each as the
-composer samples it, so the handoff takes no semaphore, copy, host wait or
-barrier of the composer's. A frame with nothing new to paint submits once.
+submission right before the frame's on the same queue. The composer takes
+them all over in one step of its own commands, so the handoff takes no
+semaphore, copy or host wait, and the frame's time covers it. A frame with
+nothing new to paint submits once.
 Images go back to a [pool](../../backends/vulkan/Sources/CompositionVulkan/PaintSurfaces.swift)
 within the image budget once nothing shows or reads them, so changing content
 allocates none. [Painted frames](native-render-qualification.md#painted-frames)
@@ -262,7 +263,13 @@ by name:
 - copies of a window, which the application launch check takes;
 - materials, which are [Phase 5](#phase-5--implement-material-filtering).
 
-The pipeline cache is not kept between runs yet.
+The composer's pipelines are made on the
+[warm-up's](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)
+thread before the first frame, and kept for later runs. A frame that still
+waits for one reports it, as it does Graphite's. Those that convert follow
+from the display's colors, so they need preparing where an output is set up.
+No application converts. The catalog that Graphite compiles there still
+serves its own composition, and lacks what paintings draw besides text.
 
 The composer [times](../../backends/vulkan/Sources/CompositionVulkan/SubmissionTimer.swift)
 its submissions and passes between the same pipeline stages as Graphite, and

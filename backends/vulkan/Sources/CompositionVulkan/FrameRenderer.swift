@@ -135,7 +135,7 @@ package final class FrameRenderer {
 
     /// `painter` draws on `device`'s queue, for this alone. `storage` bounds the
     /// images it makes, among others of the device. `cachedPipelines` is what
-    /// `Composer.pipelineCache` held in an earlier run.
+    /// `PipelinePreparation.cacheData` held in an earlier run.
     package init(
         _ device: VulkanDeviceLifetime, painter: any FramePainter, storage: ImageStorage,
         cachedPipelines: [UInt8] = []
@@ -144,6 +144,15 @@ package final class FrameRenderer {
         stores = FrameStores(storage: storage)
         self.painter = painter
         surfaces = PaintSurfaces(in: stores.storage)
+    }
+
+    /// What makes the pipelines of frames for displays whose images have one of
+    /// `formats`, on any thread.
+    package func preparation(for formats: [VkFormat]) -> PipelinePreparation {
+        // Frames are composed in images of their own, too.
+        let composed = [ContentRange.standard, .extended].map(Self.format)
+        return composer.preparation(
+            for: composed + formats.filter { !composed.contains($0) })
     }
 
     /// Look at what completed, and let go of what that kept. Every submission

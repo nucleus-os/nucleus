@@ -1,22 +1,16 @@
 #if os(Linux) || os(Android) || os(Windows)
 internal import FrameExecution
+internal import NucleusSynchronization
 internal import Vulkan
 internal import VulkanC
 
 /// The pipelines that draw `FrameDraws`' records.
 ///
 /// There are few. Each depends on nothing but what a record's batch says, the
-/// format drawn into and, for a conversion, the steps it takes, so they can all
-/// be made before the first frame.
-@safe final class CompositionPipelines {
-    private struct Key: Hashable {
-        let program: FrameDraws.Program
-        let replaces: Bool
-        let format: UInt32
-        /// Of `Program.convert` alone.
-        let steps: OutputConversion.Steps?
-    }
-
+/// format drawn into and, for a conversion, the steps it takes, so they can be
+/// made before the first frame, by a `PipelinePreparation`. The thread that
+/// records frames makes any other when it first needs it.
+final class CompositionPipelines {
     /// What the shaders read for a whole run, as they lay it out.
     struct Constants: BitwiseCopyable, Equatable {
         var scale = SIMD2<Float>()
@@ -34,6 +28,79 @@ internal import VulkanC
         static let stages: VK.ShaderStageFlags = [.vertexBit, .fragmentBit]
     }
 
+    let maker: PipelineMaker
+    private var pipelines: [PipelineMaker.Key: PipelineMaker.Pipeline] = [:]
+    /// What frames had to wait for since somebody last asked.
+    private var late: [String] = []
+
+    init(_ maker: PipelineMaker) { self.maker = maker }
+
+    /// `steps` are those of a conversion.
+    func pipeline(
+        _ program: FrameDraws.Program, replaces: Bool, into format: VkFormat,
+        steps: OutputConversion.Steps? = nil
+    ) throws(CompositionError) -> VK.Pipeline {
+        precondition((program == .convert) == (steps != nil), "only a conversion has steps")
+        let key = PipelineMaker.Key(
+            program: program, replaces: replaces, format: VK.bits(format), steps: steps)
+        if let made = pipelines[key] { return made.handle.handle }
+        let pipeline: PipelineMaker.Pipeline
+        if let prepared = maker.takePrepared(key) {
+            pipeline = prepared
+        } else {
+            pipeline = try maker.make(key)
+            late.append("composition \(program)\(replaces ? "" : ", blended") into \(key.format)")
+        }
+        pipelines[key] = pipeline
+        return pipeline.handle.handle
+    }
+
+    /// Name the pipelines made for the frames since the last call.
+    func takeLate() -> [String] {
+        defer { late.removeAll() }
+        return late
+    }
+}
+
+/// Makes a composer's pipelines ahead of its frames, on whichever thread.
+package struct PipelinePreparation: Sendable {
+    let maker: PipelineMaker
+    let formats: [VkFormat]
+
+    /// Make all of them. Returns how many there are. The first frame that needs
+    /// one that fails makes it again, and says why.
+    @discardableResult
+    package func run() -> Int { formats.reduce(0) { $0 + maker.prepare($1) } }
+
+    /// What a later run can make its pipelines from.
+    package func cacheData() -> [UInt8] { maker.cacheData() }
+}
+
+/// Makes pipelines for frames, and for the thread that prepares them.
+///
+/// Whoever makes one writes nothing here but what `state` locks. The device
+/// synchronizes its pipeline cache itself, and the rest stays as it was made.
+@safe final class PipelineMaker: @unchecked Sendable {
+    struct Key: Hashable, Sendable {
+        let program: FrameDraws.Program
+        let replaces: Bool
+        let format: UInt32
+        /// Of `Program.convert` alone.
+        let steps: OutputConversion.Steps?
+    }
+
+    /// Nothing but its last owner uses the handle to destroy it.
+    final class Pipeline: @unchecked Sendable {
+        let handle: VkOwned<VK.Pipeline>
+        init(_ handle: consuming VkOwned<VK.Pipeline>) { self.handle = handle }
+    }
+
+    private struct State {
+        /// Those that no frame has needed yet.
+        var prepared: [Key: Pipeline] = [:]
+        var made = 0
+    }
+
     /// Set 0 holds the image a batch reads, and set 1 a conversion's tables.
     let layout: VkOwned<VK.PipelineLayout>
     private let device: VulkanDeviceLifetime
@@ -41,9 +108,10 @@ internal import VulkanC
     private let modules: [String: ShaderModule]
     private let create: PFN_vkCreateGraphicsPipelines
     private let destroy: PFN_vkDestroyPipeline
-    private var pipelines: [Key: Pipeline] = [:]
+    private let state = Lock(State())
+
     /// Pipelines made since the start.
-    var made: Int { pipelines.count }
+    var made: Int { state.withLock { $0.made } }
 
     /// `cached` is what `cacheData` held in an earlier run, or empty. The
     /// driver ignores another driver's.
@@ -67,8 +135,8 @@ internal import VulkanC
         defer { withExtendedLifetime(nested) {} }
         let sets = unsafe [Optional(images.layout.handle.raw), tables.layout.handle.raw]
         var constants = VkPushConstantRange()
-        constants.stageFlags = Constants.stages.rawValue
-        constants.size = UInt32(MemoryLayout<Constants>.size)
+        constants.stageFlags = CompositionPipelines.Constants.stages.rawValue
+        constants.size = UInt32(MemoryLayout<CompositionPipelines.Constants>.size)
         var info = unsafe VkPipelineLayoutCreateInfo()
         unsafe info.setLayoutCount = UInt32(sets.count)
         unsafe info.pSetLayouts = nested.array(sets)
@@ -81,26 +149,24 @@ internal import VulkanC
     }
 
     /// Make every pipeline that draws into an image of `format`, but those that
-    /// convert.
-    func prepare(_ format: VkFormat) throws(CompositionError) {
+    /// convert, whose steps follow from a display. Returns how many are made.
+    func prepare(_ format: VkFormat) -> Int {
+        var count = 0
         for program in FrameDraws.Program.allCases where program != .convert {
-            _ = try pipeline(program, replaces: true, into: format)
-            _ = try pipeline(program, replaces: false, into: format)
+            for replaces in [true, false] {
+                let key = Key(
+                    program: program, replaces: replaces, format: VK.bits(format), steps: nil)
+                guard let pipeline = try? make(key) else { continue }
+                state.withLock { $0.prepared[key] = pipeline }
+                count += 1
+            }
         }
+        return count
     }
 
-    /// `steps` are those of a conversion.
-    func pipeline(
-        _ program: FrameDraws.Program, replaces: Bool, into format: VkFormat,
-        steps: OutputConversion.Steps? = nil
-    ) throws(CompositionError) -> VK.Pipeline {
-        precondition((program == .convert) == (steps != nil), "only a conversion has steps")
-        let key = Key(
-            program: program, replaces: replaces, format: VK.bits(format), steps: steps)
-        if let made = pipelines[key] { return made.handle.handle }
-        let made = try makePipeline(program, replaces: replaces, into: format, steps: steps)
-        pipelines[key] = made
-        return made.handle.handle
+    /// The pipeline that was prepared for `key`, if one was.
+    func takePrepared(_ key: Key) -> Pipeline? {
+        state.withLock { $0.prepared.removeValue(forKey: key) }
     }
 
     /// What a later run can start from.
@@ -120,11 +186,6 @@ internal import VulkanC
     }
 
     // MARK: - Making
-
-    private final class Pipeline {
-        let handle: VkOwned<VK.Pipeline>
-        init(_ handle: consuming VkOwned<VK.Pipeline>) { self.handle = handle }
-    }
 
     private final class ShaderModule {
         let handle: VkOwned<VK.ShaderModule>
@@ -186,16 +247,13 @@ internal import VulkanC
             ? MemoryLayout<FrameDraws.Styled>.stride : MemoryLayout<FrameDraws.Quad>.stride
     }
 
-    private func makePipeline(
-        _ program: FrameDraws.Program, replaces: Bool, into format: VkFormat,
-        steps: OutputConversion.Steps?
-    ) throws(CompositionError) -> Pipeline {
-        let names = Self.stages(of: program)
+    func make(_ key: Key) throws(CompositionError) -> Pipeline {
+        let names = Self.stages(of: key.program)
         guard let vertex = modules[names.vertex], let fragment = modules[names.fragment] else {
-            preconditionFailure("no shaders draw \(program)")
+            preconditionFailure("no shaders draw \(key.program)")
         }
         // A record is an array of four-component vectors, one attribute each.
-        let stride = UInt32(Self.stride(of: program))
+        let stride = UInt32(Self.stride(of: key.program))
         let attributes = (0..<stride / 16).map {
             VkVertexInputAttributeDescription(
                 location: $0, binding: 0, format: VK_FORMAT_R32G32B32A32_SFLOAT, offset: $0 * 16)
@@ -204,7 +262,7 @@ internal import VulkanC
             binding: 0, stride: stride, inputRate: VK_VERTEX_INPUT_RATE_INSTANCE)
         // Colors are premultiplied.
         var blending = VkPipelineColorBlendAttachmentState()
-        blending.blendEnable = replaces ? 0 : 1
+        blending.blendEnable = key.replaces ? 0 : 1
         blending.srcColorBlendFactor = VK_BLEND_FACTOR_ONE
         blending.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
         blending.colorBlendOp = VK_BLEND_OP_ADD
@@ -219,7 +277,7 @@ internal import VulkanC
         defer { withExtendedLifetime(nested) {} }
         let main = unsafe nested.array("main".utf8CString.map { $0 })
         var specialization: UnsafePointer<VkSpecializationInfo>?
-        if let steps {
+        if let steps = key.steps {
             // In the order of the shader's constants, each of which takes four
             // bytes.
             let values = [
@@ -275,7 +333,8 @@ internal import VulkanC
         unsafe dynamic.pDynamicStates = nested.array(changing)
         var target = unsafe VkPipelineRenderingCreateInfo()
         unsafe target.colorAttachmentCount = 1
-        unsafe target.pColorAttachmentFormats = nested.copy(format)
+        unsafe target.pColorAttachmentFormats = nested.copy(
+            VkFormat(rawValue: .init(key.format)))
 
         var stages = unsafe [
             stage(VK_SHADER_STAGE_VERTEX_BIT, vertex),
@@ -303,6 +362,7 @@ internal import VulkanC
             try device.check(result, .vkCreateGraphicsPipelines)
             throw .outOfMemory
         }
+        state.withLock { $0.made += 1 }
         let destroy = unsafe destroy
         return unsafe Pipeline(
             VkOwned(adopting: VK.Pipeline(made), device: device) {

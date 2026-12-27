@@ -88,6 +88,23 @@ import Glibc
         #expect(cache.source(for: device) == own)
     }
 
+    /// Programs share what their composers stored, apart from Graphite's caches,
+    /// for as long as the driver that wrote it stays.
+    @Test func composersShareWhatOneOfThemStored() throws {
+        let cache = VulkanPipelineCache(directory: try Self.directory().directory + "/pipelines")
+        let device = Self.device(driver: Self.driver)
+        #expect(cache.composerPipelines(for: device) == [])
+
+        let header =
+            [UInt8]([32, 0, 0, 0, 1, 0, 0, 0, 0xde, 0x10, 0, 0, 0x84, 0x26, 0, 0]) + Self.driver
+        for pipelines in [header + Array(repeating: 7, count: 100_000), header + [8]] {
+            cache.storeComposerPipelines(pipelines, for: device)
+            #expect(cache.composerPipelines(for: device) == pipelines)
+        }
+        #expect(cache.source(for: device) == nil)
+        #expect(cache.composerPipelines(for: Self.device(driver: Self.laterDriver)) == [])
+    }
+
     @Test func afterADriverUpdateAProgramStartsFromTheFirstCacheTheNewDriverStored() throws {
         let cache = try Self.directory()
         let updated = Self.device(driver: Self.laterDriver)

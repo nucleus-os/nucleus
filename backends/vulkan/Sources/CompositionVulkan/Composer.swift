@@ -108,12 +108,13 @@ package import VulkanC
 
     package var work: Work {
         var work = counted
-        work.pipelines = pipelines.made
+        work.pipelines = pipelines.maker.made
         work.descriptorWrites = images.written + tables.written
         return work
     }
 
-    /// `cachedPipelines` is what `pipelineCache` held in an earlier run.
+    /// `cachedPipelines` is what `PipelinePreparation.cacheData` held in an
+    /// earlier run.
     package init(_ device: VulkanDeviceLifetime, cachedPipelines: [UInt8] = [])
         throws(CompositionError)
     {
@@ -125,8 +126,8 @@ package import VulkanC
         let tables = try ImageBindings(device, sampler: sampler, count: 4)
         self.images = images
         self.tables = tables
-        pipelines = try CompositionPipelines(
-            device, images: images, tables: tables, cached: cachedPipelines)
+        pipelines = CompositionPipelines(
+            try PipelineMaker(device, images: images, tables: tables, cached: cachedPipelines))
         timeline = try device.createTimeline()
         func make(_ table: FinalPassParameters.Table) throws(CompositionError) -> Upload {
             try Self.upload(table, device, images)
@@ -146,11 +147,16 @@ package import VulkanC
 
     // MARK: - What frames draw with
 
-    /// Make every pipeline that draws into an image of `format`, so that no
-    /// frame waits for one.
-    package func prepare(_ format: VkFormat) throws(CompositionError) {
-        try pipelines.prepare(format)
+    /// What makes every pipeline that draws into images of `formats`, but for
+    /// conversions, so that no frame waits for one. Any thread can run it, while
+    /// frames are drawn too.
+    package func preparation(for formats: [VkFormat]) -> PipelinePreparation {
+        PipelinePreparation(maker: pipelines.maker, formats: formats)
     }
+
+    /// Name the pipelines that frames waited for since the last call: those that
+    /// no preparation had made by then.
+    package func takeLatePipelines() -> [String] { pipelines.takeLate() }
 
     /// Name the passes of every later frame in captures. Returns false where the
     /// instance was created without debug labels.
@@ -158,9 +164,6 @@ package import VulkanC
         labels = CommandLabels(device)
         return labels != nil
     }
-
-    /// What a later run can make its pipelines from.
-    package var pipelineCache: [UInt8] { pipelines.cacheData() }
 
     /// A new image, which holds nothing until a frame draws into it.
     /// `isScratch` says that nothing it holds outlasts the submission that draws
@@ -628,7 +631,7 @@ package import VulkanC
         if bound.constants != constants {
             withUnsafeBytes(of: constants) { bytes in
                 unsafe commands.vkCmdPushConstants(
-                    buffer.raw, pipelines.layout.handle.raw,
+                    buffer.raw, pipelines.maker.layout.handle.raw,
                     CompositionPipelines.Constants.stages.rawValue, 0,
                     UInt32(MemoryLayout<CompositionPipelines.Constants>.size), bytes.baseAddress)
             }
@@ -656,8 +659,8 @@ package import VulkanC
     private func bind(_ buffer: VK.CommandBuffer, _ set: VK.DescriptorSet, at index: UInt32) {
         var set = unsafe Optional(set.raw)
         unsafe commands.vkCmdBindDescriptorSets(
-            buffer.raw, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.layout.handle.raw, index, 1,
-            &set, 0, nil)
+            buffer.raw, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.maker.layout.handle.raw, index,
+            1, &set, 0, nil)
         counted.descriptorBinds += 1
     }
 

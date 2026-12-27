@@ -140,14 +140,18 @@ extension RenderCore {
                 elapsedNanoseconds($0, renderStarted)
             })
         telemetry.targetWrapNs = targetWrapNs
-        telemetry.compiledPipelines =
-            unsafe driver.context.onDemandPipelineCount() &- pipelinesBefore
+        // Each is a compile the frame waited on: a draw that neither
+        // precompiled set covers.
+        let compiled = unsafe driver.context.onDemandPipelineCount() &- pipelinesBefore
+        telemetry.compiledPipelines = compiled + UInt64(drawn.compiledPipelines.count)
         if telemetry.compiledPipelines > 0 {
-            // Each is a compile the frame waited on: a draw the renderer's
-            // precompiled set does not cover.
-            for label in unsafe driver.context.takeOnDemandPipelineLabels() {
+            var labels = drawn.compiledPipelines
+            if compiled > 0 {
+                labels += unsafe driver.context.takeOnDemandPipelineLabels().map { String($0) }
+            }
+            for label in labels {
                 NucleusLogger(subsystem: "renderer").warning(
-                    "output \(outputID) frame \(serial) compiled a pipeline: \(String(label))")
+                    "output \(outputID) frame \(serial) compiled a pipeline: \(label)")
             }
         }
         let identity = SubmissionIdentity(context: unsafe context.contextID(), serial: serial)

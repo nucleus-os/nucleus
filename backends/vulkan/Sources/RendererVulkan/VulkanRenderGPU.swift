@@ -278,9 +278,9 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         )] = []
     #endif
 
-    /// Where the Graphite context's pipeline cache is kept between runs; nil
-    /// keeps none.
-    private let pipelineCache: VulkanPipelineCache?
+    /// Where the pipelines of the Graphite context, and of a composer, are kept
+    /// between runs; nil keeps none.
+    package let pipelineCache: VulkanPipelineCache?
 
     private init(
         device: VulkanDeviceLifetime, waitQueue: @escaping PFN_vkQueueWaitIdle,

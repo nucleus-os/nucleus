@@ -214,7 +214,8 @@ import Tracy
         self.makeComposer = makeComposer
         self.composer = renderer.composer
         self.frameDriver = renderer.driver
-        self.pipelineWarmup = unsafe PipelineWarmup(context: gpu.graphiteContext)
+        self.pipelineWarmup = unsafe PipelineWarmup(
+            context: gpu.graphiteContext, after: renderer.composer?.warmup())
         self.resourceHost = resourceHost
         self.snapshots = resourceHost.snapshots
     }

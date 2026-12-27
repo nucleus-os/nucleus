@@ -103,6 +103,33 @@ import WindowClientRender
         func didPresentFrame() {}
     }
 
+    /// Draws as the composer it holds does, but makes nothing ahead of frames.
+    private final class UnpreparedComposer: FrameComposer {
+        let composer: VulkanFrameComposer
+        init(_ composer: VulkanFrameComposer) { self.composer = composer }
+
+        func warmup() -> @Sendable () -> Int { { 0 } }
+
+        var kept: any FrameKeeper { composer.kept }
+        func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage> {
+            composer.upload(raster)
+        }
+        func render(
+            _ frame: PreparedFrame, as serial: UInt64, into target: VulkanFrameTarget,
+            history: FinalPassHistory.Target?, showing source: any ComposerSource
+        ) throws(ComposerFailure) -> DrawnFrame {
+            try composer.render(
+                frame, as: serial, into: target, history: history, showing: source)
+        }
+        func finished(through graphite: UInt64) -> UInt64 { composer.finished(through: graphite) }
+        func takeTime(of serial: UInt64, with graphite: SubmissionTime) -> SubmissionTime {
+            composer.takeTime(of: serial, with: graphite)
+        }
+        func forget(output: UInt64) { composer.forget(output: output) }
+        func relieveMemory() { composer.relieveMemory() }
+        func shutdown() { composer.shutdown() }
+    }
+
     /// A window's renderer and what it shows.
     @MainActor private final class Window {
         let node: ExternalImageDmaBufTests.NodeCore
@@ -115,11 +142,17 @@ import WindowClientRender
         private var lent: [(ScanoutBuffer, DrmRenderSync)] = []
         var core: RenderCore<VulkanRenderGPU> { node.core }
         private var host: SwiftResourceHost { node.scene.store.resourceHost }
+        /// How many pipelines its frames had to wait for.
+        private(set) var compiled: UInt64 = 0
 
-        init(isNative: Bool) throws {
+        init(isNative: Bool, isPrepared: Bool = true) throws {
             node = try ExternalImageDmaBufTests.NodeCore(
                 applicationName: "Native windows", enableValidation: true,
-                makeComposer: isNative ? { VulkanFrameComposer($0, $1) } : nil)
+                makeComposer: isNative
+                    ? { gpu, driver in
+                        let composer = VulkanFrameComposer(gpu, driver)
+                        return isPrepared ? composer : composer.map(UnpreparedComposer.init)
+                    } : nil)
             images = WindowClientExternalImages(core: node.core, renderDevice: node.renderDevice)
             buffers = try Buffers(node.core.gpu, on: node.drm)
             surface = images.makeSurface()
@@ -272,7 +305,10 @@ import WindowClientRender
         func ask() throws -> OutputRenderOutcome {
             let published = try requireValue(node.scene.publish(), "no room for the scene")
             var outcome: OutputRenderOutcome?
-            core.renderReady(backend: buffers, adopted: published) { outcome = $0.outcome }
+            core.renderReady(backend: buffers, adopted: published) {
+                outcome = $0.outcome
+                compiled += $0.telemetry?.compiledPipelines ?? 0
+            }
             return try requireValue(outcome, "the window has no report")
         }
 
@@ -532,6 +568,33 @@ import WindowClientRender
         // The white square moved while no frame could show it.
         #expect(Self.pixel(after, 22, 30) == [255, 255, 255, 255])
         try window.expectNoValidationErrors()
+    }
+
+    /// The composer's pipelines are made before a window's first frame. A frame
+    /// that has to wait for one of them reports it, as it does Graphite's.
+    @Test func gpuDRM_aFrameReportsThePipelinesItWaitsFor() throws {
+        /// How many pipelines the frames of a window waited for, and how many
+        /// its composer made.
+        func pipelines(isPrepared: Bool) throws -> (waited: UInt64, made: Int) {
+            let window = try Window(isNative: true, isPrepared: isPrepared)
+            defer { window.close() }
+            try window.lend(Self.color(0.2, 0.6, 0.4), named: "lent")
+            try window.settle()
+            for step in 1..<3 {
+                try window.repaint(step)
+                #expect(try window.show() == .submitted)
+            }
+            try window.expectNoValidationErrors()
+            let composer =
+                window.core.composer as? VulkanFrameComposer
+                ?? (window.core.composer as? UnpreparedComposer)?.composer
+            return (window.compiled, try requireValue(composer, "no composer").work.pipelines)
+        }
+        // Both wait for the same ones of Graphite's.
+        let prepared = try pipelines(isPrepared: true)
+        let unprepared = try pipelines(isPrepared: false)
+        #expect(unprepared.made > 0 && unprepared.made < prepared.made)
+        #expect(unprepared.waited == prepared.waited + UInt64(unprepared.made))
     }
 
     /// The queue has nothing of the paintings that Graphite refuses. A window

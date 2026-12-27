@@ -17,6 +17,10 @@ package protocol FrameComposer<Target>: AnyObject {
     /// The images it keeps, within the driver's `storage`.
     var kept: any FrameKeeper { get }
 
+    /// Whatever makes the pipelines of its frames, for a thread of its own to
+    /// run before the first of them. It returns how many it made.
+    func warmup() -> @Sendable () -> Int
+
     /// Have the recording being made fill an image that paintings and frames
     /// both sample with `raster`.
     func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage>
@@ -100,11 +104,14 @@ package struct DrawnFrame {
     package var backdropDraws: Int
     package var timings: RenderFrameTimings
     package var attachments: FrameAttachments?
+    /// The pipelines of its own that a composer had to make first, by name.
+    package var compiledPipelines: [String]
 
     package init(
         scene: FrameGraph.Scene, graph: FrameGraph, clients: FrameClients, written: Region?,
         failedCopies: Set<UInt64> = [], backdropDraws: Int = 0,
-        timings: RenderFrameTimings = RenderFrameTimings(), attachments: FrameAttachments? = nil
+        timings: RenderFrameTimings = RenderFrameTimings(), attachments: FrameAttachments? = nil,
+        compiledPipelines: [String] = []
     ) {
         self.scene = scene
         self.graph = graph
@@ -114,5 +121,6 @@ package struct DrawnFrame {
         self.backdropDraws = backdropDraws
         self.timings = timings
         self.attachments = attachments
+        self.compiledPipelines = compiledPipelines
     }
 }

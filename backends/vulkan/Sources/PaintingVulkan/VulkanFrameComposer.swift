@@ -22,15 +22,27 @@ import VulkanC
     /// The submissions Graphite and the composer both made as one serial, the
     /// paintings and the frame, that the composer has not seen complete.
     private var shared: [UInt64] = []
+    /// How much of its pipelines an earlier run had stored.
+    private let cachedBytes: Int
+
+    /// The formats that windows' images have, besides those that frames are
+    /// composed in.
+    #if os(Android)
+    private static let windowFormats = [VK_FORMAT_R8G8B8A8_UNORM]
+    #else
+    private static let windowFormats: [VkFormat] = []
+    #endif
 
     /// Nil when the device lacks something it needs.
     package init?(_ gpu: VulkanRenderGPU, _ driver: FrameDriver) {
         self.gpu = gpu
         self.driver = driver
         painter = GraphitePainter(driver, on: gpu.device)
+        let cached = gpu.pipelineCache?.composerPipelines(for: gpu.deviceIdentity) ?? []
+        cachedBytes = cached.count
         guard
             let renderer = try? FrameRenderer(
-                gpu.device, painter: painter, storage: driver.storage)
+                gpu.device, painter: painter, storage: driver.storage, cachedPipelines: cached)
         else { return nil }
         renderer.composer.timesPasses = driver.timesPasses
         self.renderer = renderer
@@ -40,6 +52,18 @@ import VulkanC
 
     /// What it asked of the device since the start.
     package var work: Composer.Work { renderer.composer.work }
+
+    package func warmup() -> @Sendable () -> Int {
+        let preparation = renderer.preparation(for: Self.windowFormats)
+        let (cache, device, cachedBytes) = (gpu.pipelineCache, gpu.deviceIdentity, cachedBytes)
+        return {
+            let count = preparation.run()
+            // A driver only ever adds to what it was given.
+            let made = preparation.cacheData()
+            if made.count != cachedBytes { cache?.storeComposerPipelines(made, for: device) }
+            return count
+        }
+    }
 
     // MARK: - Pictures
 
@@ -90,7 +114,8 @@ import VulkanC
         return DrawnFrame(
             scene: drawn.scene, graph: drawn.graph, clients: drawn.clients,
             written: drawn.written, failedCopies: drawn.failedCopies, timings: timings,
-            attachments: driver.timesPasses ? drawn.attachments : nil)
+            attachments: driver.timesPasses ? drawn.attachments : nil,
+            compiledPipelines: renderer.composer.takeLatePipelines())
     }
 
     private func failure(
