@@ -68,7 +68,8 @@ extension FrameDriver {
                 targetHoldsComposition: targetHoldsComposition))
     }
 
-    /// Encode and submit `frame`. Nil when it could not be drawn.
+    /// Encode and submit `frame`, whose passes must keep every rule of their
+    /// graph and scene. Nil when it could not be drawn.
     func render(
         _ frame: PreparedFrame, into surface: nucleus.skia.Surface,
         resolver: any FrameResourceResolver, finalPassTarget: FinalPassHistory.Target? = nil,
@@ -82,6 +83,9 @@ extension FrameDriver {
         else {
             return nil
         }
+        #expect(encoded.graph.violation == nil)
+        #expect(encoded.scene.composition.violation(in: frame.plan) == nil)
+        #expect(encoded.scene.group?.materialize.violation(in: frame.plan) == nil)
         let result = unsafe self.submit(&encoded, submit)
         return (encoded, result.isOk())
     }

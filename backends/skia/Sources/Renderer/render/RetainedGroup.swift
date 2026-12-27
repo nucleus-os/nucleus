@@ -73,10 +73,9 @@ final class RetainedGroup {
         // Do not let alternating outputs continually evict each other.
         // Age on device activity so an idle output can yield its slot.
         let output = frame.composition.output
-        let bytes: UInt64 = frame.compositionRange == .extended ? 8 : 4
         guard image == nil || image?.outputId == frame.outputID,
             output.width > 0, output.height > 0,
-            UInt64(output.width) * UInt64(output.height) <= Self.budget / bytes,
+            output.pixelCount <= Self.budget / frame.compositionRange.bytesPerPixel,
             let next = Key(frame, resolver: resolver)
         else {
             if let image {

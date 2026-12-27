@@ -109,9 +109,23 @@ struct RenderResult {
         _ composition: FrameComposition, of plan: FramePlan, onto surface: nucleus.skia.Surface,
         background: nucleus.skia.Color, resources: FrameResources
     ) -> (drawn: Int, backdropDraws: Int) {
+        composition.passes.reduce(into: (0, 0)) { total, pass in
+            let count = unsafe draw(
+                pass, of: composition, in: plan, onto: surface, background: background,
+                resources: resources)
+            total.0 += count.drawn
+            total.1 += count.backdropDraws
+        }
+    }
+
+    /// Draw one pass of `composition`, after those before it. Returns the
+    /// operations and the backdrops it drew.
+    static func draw(
+        _ pass: FrameComposition.Pass, of composition: FrameComposition, in plan: FramePlan,
+        onto surface: nucleus.skia.Surface, background: nucleus.skia.Color,
+        resources: FrameResources
+    ) -> (drawn: Int, backdropDraws: Int) {
         let canvas = unsafe surface.getCanvas()
-        var drawn = 0
-        var backdropDraws = 0
         unsafe canvas.setHeadroom(resources.headroom)
         /// Draw all of the operation `piece` is part of.
         func compose(_ piece: FrameComposition.Piece) -> Int {
@@ -141,49 +155,51 @@ struct RenderResult {
             unsafe canvas.drawImageRect(image, rectF(texel), rectF(PlanRect(piece.area)), paint)
             return 1
         }
-        for pass in composition.passes {
-            switch pass {
-            case .restore(let region):
-                // Both images have the output's exact extent and working
-                // color range. Replace the repair before any backdrop reads.
-                guard let image = unsafe resources.prefix else {
-                    preconditionFailure("a restore pass requires its prefix image")
-                }
-                for rect in region.rectangles {
-                    unsafe clipped(canvas, to: rect) {
-                        _ = unsafe present(image, source: nil, onto: surface)
-                    }
-                }
-            case .clear(let region):
-                if region.rectangles == [composition.output] {
-                    unsafe canvas.clear(background)
-                } else {
-                    for rect in region.rectangles {
-                        unsafe clipped(canvas, to: rect) { unsafe canvas.clear(background) }
-                    }
-                }
-            case .backdrop(let filter):
-                guard case .backdrop(let spec) = plan.ops[filter.operation] else { continue }
-                backdropDraws +=
-                    unsafe Backdrop.draw(spec, reading: filter.reads, on: surface, onto: canvas)
-            case .draw(let pieces):
-                var operation: Int?
-                for piece in pieces {
-                    let count =
-                        if let texel = piece.texel {
-                            compose(texel, of: piece)
-                        } else if composition.cuts(piece, in: plan) {
-                            unsafe clipped(canvas, to: piece.area) { compose(piece) }
-                        } else {
-                            compose(piece)
-                        }
-                    // An operation counts once, however many pieces it takes.
-                    if piece.operation != operation { drawn += count }
-                    operation = piece.operation
+        switch pass {
+        case .restore(let region):
+            // Both images have the output's exact extent and working
+            // color range. Replace the repair before any backdrop reads.
+            guard let image = unsafe resources.prefix else {
+                preconditionFailure("a restore pass requires its prefix image")
+            }
+            for rect in region.rectangles {
+                unsafe clipped(canvas, to: rect) {
+                    _ = unsafe present(image, source: nil, onto: surface)
                 }
             }
+            return (0, 0)
+        case .clear(let region):
+            if region.rectangles == [composition.output] {
+                unsafe canvas.clear(background)
+            } else {
+                for rect in region.rectangles {
+                    unsafe clipped(canvas, to: rect) { unsafe canvas.clear(background) }
+                }
+            }
+            return (0, 0)
+        case .backdrop(let filter):
+            guard case .backdrop(let spec) = plan.ops[filter.operation] else { return (0, 0) }
+            return (
+                0, unsafe Backdrop.draw(spec, reading: filter.reads, on: surface, onto: canvas)
+            )
+        case .draw(let pieces):
+            var drawn = 0
+            var operation: Int?
+            for piece in pieces {
+                let count =
+                    if let texel = piece.texel {
+                        compose(texel, of: piece)
+                    } else if composition.cuts(piece, in: plan) {
+                        unsafe clipped(canvas, to: piece.area) { compose(piece) }
+                    } else {
+                        compose(piece)
+                    }
+                // An operation counts once, however many pieces it takes.
+                if piece.operation != operation { drawn += count }
+                operation = piece.operation
+            }
+            return (drawn, 0)
         }
-        return (drawn, backdropDraws)
     }
 
     /// Where a painting's texture of `width` by `height` lies to show it over

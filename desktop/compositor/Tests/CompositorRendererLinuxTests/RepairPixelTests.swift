@@ -272,7 +272,7 @@ import Testing
                         }
                         return (result.encoded, pixels)
                     }
-                    let group = encoded.group
+                    let group = encoded.scene.group
                     if whole {
                         expected = pixels
                         #expect(group == nil)

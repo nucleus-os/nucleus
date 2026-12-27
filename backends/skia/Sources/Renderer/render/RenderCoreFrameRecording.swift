@@ -204,13 +204,14 @@ extension RenderCore {
         of prepared: PreparedFrame, encoded: borrowing EncodedFrame, serial: UInt64,
         commitAges: [UInt64]
     ) -> RenderFrameTelemetry {
-        let composition = encoded.composition
+        let composition = encoded.scene.composition
+        let graph = encoded.graph
         var telemetry = RenderFrameTelemetry()
         telemetry.outputID = prepared.outputID
         telemetry.frameSerial = serial
         telemetry.operationCount = UInt64(prepared.plan.ops.count)
         telemetry.referencedSurfaceCount = UInt64(encoded.referencedSurfaceIDs.count)
-        let prefix = encoded.group?.materialize
+        let prefix = encoded.scene.group?.materialize
         telemetry.drawnOperationCount = UInt64(
             composition.drawnOperationCount + (prefix?.drawnOperationCount ?? 0))
         if Trace.enabled {
@@ -222,29 +223,21 @@ extension RenderCore {
             telemetry.drawPixels = coverage.draw + (extra?.draw ?? 0)
             telemetry.skippedDrawPixels = coverage.skipped + (extra?.skipped ?? 0)
         }
-        if let group = encoded.group {
+        if let group = encoded.scene.group {
             telemetry.groupReadPixels = group.read.pixelCount
             telemetry.groupWritePixels = group.write.pixelCount
             telemetry.groupBytes =
-                Region(composition.output).pixelCount
-                * (prepared.compositionRange == .extended ? 8 : 4)
+                composition.output.pixelCount * prepared.compositionRange.bytesPerPixel
         }
-        telemetry.passCount = UInt64(
-            composition.passes.count + encoded.graph.passes.count + (prefix?.passes.count ?? 0))
-        telemetry.intermediateBytes =
-            (composition.intermediatePixelCount + encoded.graph.intermediatePixelCount)
-            * (prepared.compositionRange == .extended ? 8 : 4)
-        for producer in composition.producers {
+        telemetry.passCount = UInt64(graph.passes.count)
+        telemetry.intermediateBytes = graph.intermediateBytes
+        for producer in graph.producers {
             switch producer {
             case .paint: telemetry.paintRequestCount += 1
             case .shadow: telemetry.shadowMaterialCount += 1
             }
         }
-        telemetry.shadowMaterialCount += UInt64(prefix?.producers.count ?? 0)
-        let imported =
-            prefix.map { Set($0.imports).union(composition.imports).count }
-            ?? composition.imports.count
-        telemetry.uniqueTextureCount = UInt64(imported) + telemetry.paintRequestCount
+        telemetry.uniqueTextureCount = UInt64(graph.imports.count) + telemetry.paintRequestCount
         telemetry.backdropBlurRegionCount = UInt64(encoded.backdropDraws)
         telemetry.changedSurfaceCount = UInt64(commitAges.count)
         telemetry.damageRectCount = UInt64(prepared.damage.repair.rectangleCount)

@@ -1241,6 +1241,26 @@ after 60 frames without use. Replay the ordinary plan when allocation or
 a required input fails. The budget excludes internal GPU padding,
 scratch and resources retiring from earlier submissions.
 
+The [frame graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
+orders every pass of one recording: the group image, the scene and its
+filters, then the pointer, the conversion, the display's image and copies.
+Each write makes the image's next version, which keeps the last one's
+pixels outside the written region. A pass reads the newest version and
+names the paintings, shadows and imported images it samples. Each image
+states its bounds, the color range it must hold, where it shows the frame
+beforehand, and where a display, a copy or a later frame needs it
+afterwards. Dependencies and last readers follow from the versions.
+A frame drawn into the display's image writes no composition. One drawn
+over a scanned-out client relies on nothing either image held and leaves
+neither whole.
+
+The driver settles what the composition and the acquired image lack
+before it resolves a resource or records a pass. The acquired image can
+lack more than the last frame changed. A frame drawn straight into it is
+then planned again for that repair, from what the frame was prepared from
+and nothing newer. Settling consumes the image's history, so a frame
+dropped afterwards costs a full draw and never shows old pixels.
+
 The renderer reports the chosen composition against its Vulkan context
 and submission serial. A display receipt adds the output generation and
 display submission. Graphite assigns each observed recording its own ID

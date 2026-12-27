@@ -50,13 +50,13 @@ coverage accounting and validation all use
 [those decisions](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 Keep an independent full redraw as the pixel control.
 
-Connect ordered composition to the
-[output graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
-by resource version. Traverse both from the same roots and remove
-redundant discovery of reads and writes.
-Name paint, retained group, shadow, filter, composition, conversion,
-capture, cursor and plane uses. Carry initialization, precision, bounds,
-access, dependency and last reader. Preserve the distinction between a
+One [frame graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
+holds every pass of a recording, from the retained group through the
+scene, its filters, the pointer and conversion to the display plane and
+copies. Each pass names the
+[versions it reads and makes](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+The driver settles what every image lacks before it builds the graph and
+records nothing the graph omits. Preserve the distinction between a
 logical pass and the physical passes that implement it.
 
 Extract reusable frame, pass and completion records from the desktop's

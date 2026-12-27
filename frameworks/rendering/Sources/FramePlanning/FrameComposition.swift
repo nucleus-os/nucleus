@@ -97,6 +97,9 @@ package struct FrameComposition: Sendable {
     package struct Group: Sendable {
         package let read: Region
         package let write: Region
+        /// Where the image shows the stack before this frame writes it.
+        package let held: Region
+        /// Where it does once the frame has.
         package let valid: Region
         package let materialize: FrameComposition
         package let foreground: FrameComposition
@@ -107,6 +110,7 @@ package struct FrameComposition: Sendable {
             paints: [PaintContentHandle: PaintContentStore.Content]
         ) {
             read = repair
+            held = valid
             let missing = repair.subtracting(valid)
             // Bound fragmentation by replaying the repair. Never round
             // validity outward across pixels the cache hasn't written.
@@ -191,6 +195,16 @@ package struct FrameComposition: Sendable {
     ) {
         self.init(
             plan, output: output, repair: repair, paints: paints, operations: plan.ops.indices)
+    }
+
+    /// The same frame over `repair`, which is all an image acquired since
+    /// lacks. It takes what the frame was prepared from and nothing newer.
+    package func repairing(
+        _ repair: Region?, of plan: FramePlan,
+        paints: [PaintContentHandle: PaintContentStore.Content]
+    ) -> FrameComposition {
+        repair == self.repair
+            ? self : FrameComposition(plan, output: output, repair: repair, paints: paints)
     }
 
     private init(
@@ -366,14 +380,6 @@ package struct FrameComposition: Sendable {
         return (clear, draw, coveredPixelCount)
     }
 
-    /// The pixels the filters read, including shared views of the composition.
-    package var intermediatePixelCount: UInt64 {
-        passes.reduce(0) { count, pass in
-            guard case .backdrop(let filter) = pass else { return count }
-            return count + filter.reads.pixelCount
-        }
-    }
-
     package enum Violation: Error, Equatable {
         /// Pixels in the repair lack a clear or an unconditional first write.
         case unclearedRepair
@@ -530,16 +536,24 @@ extension PlanOp {
 
     /// What drawing the operation samples.
     package var content: [FrameComposition.Content] {
+        var content: [FrameComposition.Content] = []
+        forEachContent { content.append($0) }
+        return content
+    }
+
+    /// Visit what drawing the operation samples, without making a list of it.
+    func forEachContent(_ visit: (FrameComposition.Content) -> Void) {
         switch self {
         case .textureQuad(let quad):
-            quad.texture.map {
-                [.texture(PlanTextureReference(role: quad.role, handle: $0))]
-            } ?? []
+            if let handle = quad.texture {
+                visit(.texture(PlanTextureReference(role: quad.role, handle: handle)))
+            }
         case .shadowQuad(let quad):
-            (quad.texture.map {
-                [.texture(PlanTextureReference(role: .shadow, handle: $0))]
-            } ?? []) + (quad.material.map { [.shadow(layer: $0.layerId)] } ?? [])
-        case .fillQuad, .visualStyle, .backdrop: []
+            if let handle = quad.texture {
+                visit(.texture(PlanTextureReference(role: .shadow, handle: handle)))
+            }
+            if let material = quad.material { visit(.shadow(layer: material.layerId)) }
+        case .fillQuad, .visualStyle, .backdrop: break
         }
     }
 }

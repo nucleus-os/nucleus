@@ -261,8 +261,15 @@ import Testing
                 .draw([Self.piece(2, 34, 34, 6, 32)]),
             ])
         #expect(composition.drawnOperationCount == 3)
-        #expect(composition.intermediatePixelCount == 32 * 32)
         #expect(composition.violation(in: plan) == nil)
+        // An image that lacks more than the frame changed has all of that
+        // drawn, as if the frame had been prepared for it.
+        let wider = Self.region(0, 0, 80, 80)
+        let bound = composition.repairing(wider, of: plan, paints: [:])
+        #expect(bound.repair == wider)
+        #expect(
+            bound.passes == FrameComposition(plan, output: Self.output, repair: wider).passes)
+        #expect(composition.repairing(repair, of: plan, paints: [:]).passes == composition.passes)
         // One that lies elsewhere, or is off, is left out.
         let corner = Self.region(0, 0, 10, 10)
         #expect(

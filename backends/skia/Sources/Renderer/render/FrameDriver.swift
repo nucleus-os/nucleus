@@ -149,12 +149,9 @@ func elapsedNanoseconds(
     /// What was written into the target; nil when it was drawn whole.
     let written: Region?
     fileprivate let finalPassTarget: FinalPassHistory.Target?
-    /// The passes that drew the scene, over what the image they drew into
-    /// lacked.
-    let composition: FrameComposition
-    /// Additional passes and image reads selected for this recording.
-    let group: FrameComposition.Group?
-    /// The passes that took the composition to its target and copies.
+    /// How the scene was drawn, over what the image it was drawn into lacked.
+    let scene: FrameGraph.Scene
+    /// Every pass of the recording.
     let graph: FrameGraph
     let attachments: FrameAttachments?
 }
@@ -635,55 +632,14 @@ func elapsedNanoseconds(
         let plan = frame.plan
         let target = frame.target
         let damage = frame.damage
-        let cursor = frame.cursor
         var timings = RenderFrameTimings()
         timings.planNs = frame.planNs
         timings.damageNs = frame.damageNs
         timings.resourceSummaryNs = plan.resourceSummaryConstructionNs
 
-        // The display's image lacks what changed since it was last drawn
-        // into, which can be more than the last frame lacks.
-        var composition = frame.composition
-        var repair: Region?
-        if frame.cover != nil {
-            // Neither image is asked for anything it held, and neither holds
-            // a whole frame afterwards.
-            repair = finalPassTarget?.beginCover(damage.presented) ?? damage.presented
-        } else if frame.isDirect {
-            guard beginDirect(frame) else {
-                discardRecording()
-                return nil
-            }
-            unsubmittedCompositions.insert(target.outputId)
-            repair = finalPassTarget?.begin(
-                pipeline: nil, damage: damage.full ? nil : damage.presented)
-            if repair != composition.repair {
-                composition = FrameComposition(
-                    plan, output: composition.output, repair: repair, paints: frame.content.paints)
-            }
-        }
-
-        // Resolve everything each pass samples before drawing.
-        var group = unsafe retainedGroup.prepare(frame, recorder: recorder, resolver: resolver)
-        var inputs = FrameResources()
-        if let (work, _) = group {
-            inputs = resolveTextures(
-                work.materialize, of: plan, content: frame.content, target: target,
-                resolver: resolver)
-            // Missing imports and failed producers can recover on the next
-            // frame. Never bake their absence into the retained image.
-            if !inputs.supplies(work.materialize) {
-                retainedGroup.discard()
-                group = nil
-            } else {
-                composition = work.foreground
-            }
-        }
-        var resources = resolveTextures(
-            composition, of: plan, content: frame.content, target: target, resolver: resolver)
-        timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
-
-        phaseStart = clock.now
+        // Settle what each image lacks before anything is made for it. From
+        // here on, the frame follows from what it was prepared from and from
+        // the images it was given.
         var accumulator: OutputAccumulator?
         if !frame.isDirect {
             guard
@@ -700,10 +656,67 @@ func elapsedNanoseconds(
             unsubmittedCompositions.insert(target.outputId)
             kept.noteFrame(needed: frame.needsComposition)
             accumulator = kept
+        } else if frame.cover == nil {
+            guard beginDirect(frame) else {
+                discardRecording()
+                return nil
+            }
+            unsubmittedCompositions.insert(target.outputId)
+        }
+        // The display's image lacks what changed since it was last drawn
+        // into, which can be more than the last frame lacks.
+        let repair: Region?
+        var scene = FrameGraph.Scene.replayed(frame.composition)
+        if frame.cover != nil {
+            // Neither image is asked for anything it held, and neither holds
+            // a whole frame afterwards.
+            repair = finalPassTarget?.beginCover(damage.presented) ?? damage.presented
+        } else {
+            repair = finalPassTarget?.begin(
+                pipeline: frame.colorPipeline, damage: damage.full ? nil : damage.presented)
+            if frame.isDirect {
+                scene = .replayed(
+                    frame.composition.repairing(repair, of: plan, paints: frame.content.paints))
+            }
         }
         timings.accumulatorNs = elapsedNanoseconds(phaseStart, clock.now)
 
+        // Resolve everything each pass samples before drawing.
         phaseStart = clock.now
+        let retained = unsafe retainedGroup.prepare(frame, recorder: recorder, resolver: resolver)
+        var inputs = FrameResources()
+        if let (work, _) = retained {
+            inputs = resolveTextures(
+                work.materialize, of: plan, content: frame.content, target: target,
+                resolver: resolver)
+            // Missing imports and failed producers can recover on the next
+            // frame. Never bake their absence into the retained image.
+            if inputs.supplies(work.materialize) {
+                scene = .retained(work)
+            } else {
+                retainedGroup.discard()
+            }
+        }
+        let composition = scene.composition
+        let resources = resolveTextures(
+            composition, of: plan, content: frame.content, target: target, resolver: resolver)
+        timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
+
+        phaseStart = clock.now
+        let graph = FrameGraph(
+            .init(
+                scene, range: frame.compositionRange,
+                route: frame.isDirect
+                    ? .direct
+                    : .composed(
+                        repair: repair, converts: frame.colorPipeline != nil,
+                        servesCopies: unsafe copying != nil),
+                target: RegionRect(
+                    x: 0, y: 0, width: unsafe scanout.width(), height: unsafe scanout.height()),
+                pointer: frame.cursor.image.map {
+                    RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                }, isCover: frame.cover != nil),
+            of: plan)
         let contributions = plan.clientDraws.compactMap { draw -> FrameContribution? in
             let view = draw.view
             let reference = PlanTextureReference(
@@ -713,7 +726,7 @@ func elapsedNanoseconds(
             {
                 return view
             }
-            if group?.work.materialize.clientOperations.contains(draw.operation) == true,
+            if scene.group?.materialize.clientOperations.contains(draw.operation) == true,
                 unsafe inputs.textures[reference] != nil
             {
                 return view
@@ -726,63 +739,12 @@ func elapsedNanoseconds(
         }
         // Only the ordered resource set needs deduplication. Each
         // appearance survives independently for visibility and timing.
-        var remaining = Set(contributions.filter { $0.path == .sampled }.map(\.clientSurfaceID))
-        var referencedSurfaceIDs =
-            group?.work.materialize.clientSurfaceIDs.filter {
-                remaining.remove($0) != nil
-            } ?? []
-        for id in composition.clientSurfaceIDs where remaining.remove(id) != nil {
-            referencedSurfaceIDs.append(id)
-        }
+        let sampled = Set(contributions.filter { $0.path == .sampled }.map(\.clientSurfaceID))
+        let referencedSurfaceIDs = graph.clientSurfaceIDs.filter(sampled.contains)
         let acquiredSurfaceIDs = referencedSurfaceIDs.filter {
             resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }
-        var background = nucleus.skia.Color()
-        background.a = 1
-        var materialized = 0
-        if let (work, image) = group {
-            if !work.write.isEmpty {
-                materialized =
-                    image.composite(
-                        work.materialize, of: plan, background: background, resources: inputs
-                    ).drawn
-            }
-            let view = unsafe image.presentationImage()
-            guard unsafe view.isValid() else {
-                discardRecording()
-                return nil
-            }
-            unsafe resources.prefix = view
-        }
-        let (drawn, backdropDraws) =
-            if let accumulator {
-                accumulator.composite(
-                    composition, of: plan, background: background, resources: resources)
-            } else {
-                unsafe FramePlanRenderer.draw(
-                    composition, of: plan, onto: scanout, background: background,
-                    resources: resources)
-            }
-        timings.compositeNs = elapsedNanoseconds(phaseStart, clock.now)
 
-        // Present the composited accumulator into the scanout surface,
-        // through the output's final pass when it has one.
-        phaseStart = clock.now
-        let presented: Bool
-        if !frame.isDirect, frame.cover == nil {
-            repair = finalPassTarget?.begin(
-                pipeline: frame.colorPipeline,
-                damage: damage.full ? nil : damage.presented)
-        }
-        let graph = FrameGraph(
-            .init(
-                output: RegionRect(
-                    x: 0, y: 0, width: unsafe scanout.width(), height: unsafe scanout.height()),
-                repair: repair, converts: frame.colorPipeline != nil,
-                pointer: cursor.image.map {
-                    RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                }, servesCopies: unsafe copying != nil,
-                isDirect: frame.isDirect))
         // Copies of the composed frame draw in the same recording, knowing
         // what the frame changed.
         let changed: [FrameCopyRegion]? =
@@ -791,15 +753,22 @@ func elapsedNanoseconds(
             : damage.presented.rectangles.map {
                 FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
             }
-        var blend: (surface: nucleus.skia.Surface, area: RegionRect)?
-        presented = unsafe execute(
-            graph, composition: accumulator, target: scanout, frame: frame, blend: &blend,
-            serveCopies: { unsafe copying?($0, changed) })
-        timings.blitNs = elapsedNanoseconds(phaseStart, clock.now)
-        guard presented else {
+        var work = unsafe GraphWork(
+            frame: frame, scene: scene, target: scanout, composition: accumulator,
+            retained: scene.group == nil ? nil : retained?.image, resources: resources,
+            retainedResources: inputs)
+        let executed = unsafe execute(
+            graph, with: &work, serveCopies: { unsafe copying?($0, changed) })
+        let executionEnd = clock.now
+        guard executed else {
             discardRecording()
             return nil
         }
+        // Every image the frame was to complete now holds it.
+        if composition.repair == nil { accumulator?.markRedrawn() }
+        let composedAt = work.composedAt ?? executionEnd
+        timings.compositeNs = elapsedNanoseconds(phaseStart, composedAt)
+        timings.blitNs = elapsedNanoseconds(composedAt, executionEnd)
 
         phaseStart = clock.now
         let recording = unsafe recorder.snapRecording()
@@ -808,10 +777,10 @@ func elapsedNanoseconds(
             attachments = unsafe FrameAttachments(
                 composition: accumulator?.bind(.composition, to: recording) ?? 0,
                 target: recording.bindAttachment(.target, scanout),
-                pointerBlend: blend.map {
-                    unsafe recording.bindAttachment(.pointerBlend, $0.surface)
+                pointerBlend: work.pointerBlend.map {
+                    unsafe recording.bindAttachment(.pointerBlend, $0)
                 } ?? 0,
-                retained: group?.image.bind(.retained, to: recording) ?? 0)
+                retained: work.retained?.bind(.retained, to: recording) ?? 0)
         }
         let finished = clock.now
         timings.frameSnapNs = elapsedNanoseconds(phaseStart, finished)
@@ -819,20 +788,79 @@ func elapsedNanoseconds(
         return unsafe EncodedFrame(
             recording: recording, acquiredSurfaceIDs: acquiredSurfaceIDs,
             referencedSurfaceIDs: referencedSurfaceIDs, contributions: contributions,
-            opsDrawn: drawn + materialized, backdropDraws: backdropDraws, timings: timings,
+            opsDrawn: work.drawn, backdropDraws: work.backdropDraws, timings: timings,
             outputID: target.outputId, layers: plan.drawn,
             changed: damage.full ? nil : damage.presented, written: repair,
-            finalPassTarget: finalPassTarget, composition: composition, group: group?.work,
-            graph: graph, attachments: attachments)
+            finalPassTarget: finalPassTarget, scene: scene, graph: graph,
+            attachments: attachments)
+    }
+
+    /// The images and textures a frame's graph names, and what its passes did.
+    @safe private struct GraphWork {
+        let frame: PreparedFrame
+        let scene: FrameGraph.Scene
+        let target: nucleus.skia.Surface
+        /// Nil for a frame drawn into the target itself.
+        let composition: OutputAccumulator?
+        /// Nil for a scene with no stationary stack.
+        let retained: OutputAccumulator?
+        var resources: FrameResources
+        let retainedResources: FrameResources
+        var pointerBlend: nucleus.skia.Surface?
+        var drawn = 0
+        var backdropDraws = 0
+        /// When the last pass of the scene was recorded; nil while none after
+        /// it was.
+        var composedAt: ContinuousClock.Instant?
+    }
+
+    /// Draw a part of the scene into `image`. Returns false when the
+    /// stationary stack it starts from cannot be sampled.
+    private func draw(
+        _ pass: FrameComposition.Pass, into image: FrameGraph.Resource, with work: inout GraphWork
+    ) -> Bool {
+        let plan = work.frame.plan
+        var background = nucleus.skia.Color()
+        background.a = 1
+        let count: (drawn: Int, backdropDraws: Int)
+        if image == .retained {
+            guard let retained = work.retained, let group = work.scene.group else { return false }
+            count = retained.draw(
+                pass, of: group.materialize, in: plan, background: background,
+                resources: work.retainedResources)
+        } else {
+            if case .restore = pass {
+                // The stack is complete by now, and nothing writes it again
+                // before this recording is submitted.
+                guard let view = unsafe work.retained?.presentationImage(), unsafe view.isValid()
+                else { return false }
+                unsafe work.resources.prefix = view
+            }
+            if image == .composition {
+                guard let composition = work.composition else { return false }
+                count = composition.draw(
+                    pass, of: work.scene.composition, in: plan, background: background,
+                    resources: work.resources)
+            } else {
+                count = unsafe FramePlanRenderer.draw(
+                    pass, of: work.scene.composition, in: plan, onto: work.target,
+                    background: background, resources: work.resources)
+            }
+        }
+        work.drawn += count.drawn
+        work.backdropDraws += count.backdropDraws
+        return true
     }
 
     /// Record `graph`'s passes. Returns whether all of them drew; the
     /// recording is worth nothing otherwise.
     private func execute(
-        _ graph: FrameGraph, composition: OutputAccumulator?, target: nucleus.skia.Surface,
-        frame: PreparedFrame, blend: inout (surface: nucleus.skia.Surface, area: RegionRect)?,
+        _ graph: FrameGraph, with work: inout GraphWork,
         serveCopies: (nucleus.skia.Image) -> Void
     ) -> Bool {
+        let frame = work.frame
+        let composition = work.composition
+        let target = unsafe work.target
         func clipped(
             _ surface: nucleus.skia.Surface, to region: Region, _ body: () -> Bool
         ) -> Bool {
@@ -851,17 +879,23 @@ func elapsedNanoseconds(
         }
         for pass in graph.passes {
             let region = pass.write.region
+            let resource = pass.write.version.resource
+            if case .scene(let part) = pass.work {
+                guard draw(part, into: resource, with: &work) else { return false }
+                continue
+            }
+            if work.composedAt == nil { work.composedAt = ContinuousClock.now }
             let drawn: Bool
-            switch (pass.work, pass.write.resource) {
-            case (.drawScene, .target):
-                // What the target shows came first, straight into it.
-                drawn = true
+            switch (pass.work, resource) {
             case (.copy, .pointerBlend):
-                guard let composition, let area = region.bounds else { return false }
+                guard let composition, let storage = graph.storage[.pointerBlend],
+                    let range = storage.range
+                else { return false }
+                let area = storage.bounds
                 let surface = unsafe recorder.makeOffscreenSurface(
-                    area.width, area.height, frame.compositionRange.surfaceRange)
+                    area.width, area.height, range.surfaceRange)
                 guard unsafe surface.isValid() else { return false }
-                unsafe blend = (surface, area)
+                unsafe work.pointerBlend = surface
                 var source = nucleus.skia.RectF()
                 source.x = Float(area.x)
                 source.y = Float(area.y)
@@ -869,10 +903,11 @@ func elapsedNanoseconds(
                 source.height = Float(area.height)
                 drawn = unsafe composition.present(onto: surface, source: source)
             case (.blendPointer, .pointerBlend):
-                guard let image = frame.cursor.image, let blend = unsafe blend else { return false }
-                let area = unsafe blend.area
+                guard let image = frame.cursor.image, let blend = unsafe work.pointerBlend,
+                    let area = graph.storage[.pointerBlend]?.bounds
+                else { return false }
                 drawn = unsafe drawCursor(
-                    image, onto: blend.surface,
+                    image, onto: blend,
                     source: FrameCopyRegion(
                         x: area.x, y: area.y, width: area.width, height: area.height),
                     sourceWidth: target.width(), sourceHeight: target.height())
@@ -892,12 +927,13 @@ func elapsedNanoseconds(
                 guard let pipeline = frame.colorPipeline else { return false }
                 if finalPass == nil { finalPass = unsafe FinalPass(recorder: recorder) }
                 guard let finalPass else { return false }
-                if pass.reads.contains(where: { $0.resource == .pointerBlend }) {
-                    guard let blend = unsafe blend else { return false }
+                if pass.reads.contains(where: { $0.version.resource == .pointerBlend }) {
+                    guard let blend = unsafe work.pointerBlend,
+                        let area = graph.storage[.pointerBlend]?.bounds
+                    else { return false }
                     drawn = unsafe finalPass.draw(
-                        blend.surface.imageView(), at: (blend.area.x, blend.area.y),
-                        onto: target, outputID: frame.outputID, pipeline: pipeline,
-                        repair: region)
+                        blend.imageView(), at: (area.x, area.y), onto: target,
+                        outputID: frame.outputID, pipeline: pipeline, repair: region)
                 } else {
                     guard let composition else { return false }
                     drawn = unsafe finalPass.draw(
@@ -911,7 +947,7 @@ func elapsedNanoseconds(
                 unsafe serveCopies(composition.presentationImage())
                 drawn = true
             default:
-                preconditionFailure("no pass does \(pass.work) into \(pass.write.resource)")
+                preconditionFailure("no pass does \(pass.work) into \(resource)")
             }
             guard drawn else { return false }
         }

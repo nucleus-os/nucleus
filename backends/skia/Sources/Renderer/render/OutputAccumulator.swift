@@ -120,16 +120,15 @@ struct AccumulatorState: Equatable {
         unsafe recording.bindAttachment(role, surface)
     }
 
-    /// Draw `composition`'s passes, which bring the surface up to `plan`.
-    func composite(
-        _ composition: FrameComposition, of plan: FramePlan, background: nucleus.skia.Color,
-        resources: FrameResources
+    /// Draw one pass of `composition`, whose passes bring the surface up to
+    /// `plan`.
+    func draw(
+        _ pass: FrameComposition.Pass, of composition: FrameComposition, in plan: FramePlan,
+        background: nucleus.skia.Color, resources: FrameResources
     ) -> (drawn: Int, backdropDraws: Int) {
-        let result = unsafe FramePlanRenderer.draw(
-            composition, of: plan, onto: surface, background: background,
+        unsafe FramePlanRenderer.draw(
+            pass, of: composition, in: plan, onto: surface, background: background,
             resources: resources)
-        if composition.repair == nil { markRedrawn() }
-        return result
     }
 
     /// Sample only after composition, into a different target. The current
