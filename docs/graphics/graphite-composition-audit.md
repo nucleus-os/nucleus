@@ -117,6 +117,15 @@ image needs an ordered handoff. A ready image needs no paint submission.
   queue family and the obligation to return a borrowed image through its
   **last** consumer. The bridge's `returnLentImages` currently runs before
   Graphite submits. Do not return a loan there if native work still needs it.
+
+  The [Graphite painter](../../backends/vulkan/Sources/PaintingVulkan/GraphitePainter.swift)
+  shares the composer's queue, so submission order replaces the semaphore. The
+  [mutable state](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/include/gpu/graphite/Context.h)
+  it sets after the recording leaves each image ready to sample, with a
+  barrier whose second scope covers later submissions to that queue. Graphite
+  keeps a wrapped image's owner until no command buffer has it. A context
+  that fails still ends the command buffer it never submitted, so tie the
+  image to that rather than to the last submission known to complete.
 - **Metal.** [MetalRenderGPU](../../backends/metal/Sources/RendererMetal/MetalRenderGPU.swift)
   shares Graphite's queue and supplies event waits. Prefer ordered
   command buffers on that queue with the required resource dependencies.

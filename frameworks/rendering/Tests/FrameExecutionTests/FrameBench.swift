@@ -220,6 +220,14 @@ import Testing
     /// What was recorded since the last submission is not submitted.
     func discardRecording() { content.stores.settle(submitted: nil) }
 
+    /// Of what was recorded, only the paintings are submitted. Returns as what.
+    func submitPaintings() -> UInt64 {
+        let serial = submissions.allocate()
+        submissions.submitted(serial, at: .now)
+        content.stores.settle(submitted: nil, painted: serial)
+        return serial
+    }
+
     /// The device finishes what it was given through `serial`, or all of it.
     func finishWork(through serial: UInt64? = nil) {
         content.storage.finished(

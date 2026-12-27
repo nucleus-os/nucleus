@@ -56,6 +56,9 @@ struct Surface::Impl {
     std::shared_ptr<Recorder::Impl> recorder;
     sk_sp<SkSurface> surface;
     uint64_t resource = 0;
+    // The borrowed Vulkan image it draws into, whose layout it shares; invalid
+    // for every other surface.
+    skgpu::graphite::BackendTexture borrowed;
 };
 
 struct Canvas::Impl {

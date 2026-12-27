@@ -665,6 +665,43 @@ private enum PaintFixtureResources {
             "after restore the clip no longer applies")
     }
 
+    /// One canvas takes one list of commands after another. Whatever a list
+    /// saves, restores or clips too often, the next finds the canvas as the
+    /// first did, and the canvas's own clip stays.
+    @Test func commandsLeaveTheCanvasAsTheyFoundIt() throws {
+        var payload: [UInt8] = []
+        let (verbs, points) = rectPath(0, 0, 4, 8)
+        let slice = try #require(PaintPayload.append(to: &payload, verbs: verbs, points: points))
+        let clip = PaintCommand(
+            kind: .clipPath, x: 0, y: 0, w: 0, h: 0, payloadOffset: slice.offset,
+            payloadLength: slice.length, antialias: false)
+        let save = PaintCommand(kind: .save, x: 0, y: 0, w: 0, h: 0)
+        let restore = PaintCommand(kind: .restore, x: 0, y: 0, w: 0, h: 0)
+        let fill = PaintCommand(
+            kind: .rect, x: 0, y: 0, w: 8, h: 8, color: Color(r: 1, g: 1, b: 1, a: 1))
+
+        for unbalanced in [[clip], [save, clip], [save, save, clip], [restore, restore, clip]] {
+            let surface = unsafe nucleus.skia.makeRasterSurface(8, 8)
+            let canvas = unsafe surface.getCanvas()
+            var black = nucleus.skia.Color()
+            black.a = 1
+            unsafe canvas.clear(black)
+            unsafe canvas.save()
+            unsafe canvas.clipRect(nucleus.skia.RectF(x: 0, y: 0, width: 6, height: 8), false)
+            for commands in [unbalanced, [fill]] {
+                unsafe PaintRasterizer.draw(
+                    commands: commands, payload: payload, onto: canvas, scaleX: 1, scaleY: 1,
+                    resolveImage: { _ in nil }, resolveEffect: { _ in nil })
+            }
+            var pixels = [UInt8](repeating: 0, count: 8 * 8 * 4)
+            var span = pixels.mutableSpan
+            let isRead = unsafe surface.readPixelsRGBA(&span, 8 * 4)
+            #expect(isRead)
+            let shown = (0..<8).map { pixel(pixels, $0, 4, width: 8).0 }
+            #expect(shown == [255, 255, 255, 255, 255, 255, 0, 0], "after \(unbalanced.count)")
+        }
+    }
+
     // MARK: - Malformed input
 
     /// A payload slice that does not decode must drop that draw, not paint

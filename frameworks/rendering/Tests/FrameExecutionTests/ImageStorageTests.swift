@@ -243,6 +243,39 @@ import Testing
         #expect(storage.heldBytes == 10)
     }
 
+    /// A spare image takes only what is left over, and is the first to go.
+    @Test func aSpareImageNeverCostsAnotherItsPlace() throws {
+        let storage = ledger()
+        let evicted = Evicted()
+        func keep(_ bytes: UInt64) -> ImageStorage.Lease? {
+            storage.keep(.spare, bytes: bytes) { _ in evicted.names.append("spare") }
+        }
+        _ = try #require(
+            storage.admit(.group, bytes: 40, need: .required) { _ in
+                evicted.names.append("group")
+            })
+        run(storage, 1)
+        #expect(keep(70) == nil && keep(.max) == nil)
+        let reused = try #require(keep(30))
+        #expect(storage.bytes(of: .spare) == 30)
+        // Nothing reads it, so its place is free at once.
+        storage.release(reused)
+        #expect(storage.takenBytes == 40)
+
+        _ = try #require(keep(30))
+        _ = try #require(storage.admit(.painting, bytes: 60, need: .required))
+        #expect(evicted.names == ["spare"])
+        #expect(storage.refusals == 0)
+
+        // While the ledger runs short, nothing is spared.
+        run(storage, 2)
+        #expect(storage.admit(.composition, bytes: 200, need: .required) != nil)
+        #expect(storage.admit(.composition, bytes: 10, need: .required) == nil)
+        run(storage, 3)
+        storage.relieve()
+        #expect(storage.isShort && keep(0) == nil)
+    }
+
     @Test func aHoldGoesWithItsLastOwner() throws {
         let storage = ledger()
         var hold: ImageStorage.Hold? = ImageStorage.Hold(

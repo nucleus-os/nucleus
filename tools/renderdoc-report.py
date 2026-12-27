@@ -333,25 +333,57 @@ def matches_readback(name, data, suffix=""):
             raise ValueError(f"{name}: replay differs from {baseline}")
 
 
+def paintings(controller, name, events, textures, chunks, begin, start, stop):
+    """The images Graphite draws for a native frame, whose commands lie from
+    `start` to `stop`: in one submission before it, that nobody waits for."""
+    import renderdoc as rd
+
+    work = [c.name for c in chunks[begin:start]]
+    submits = [i for i, c in enumerate(work) if c in ("vkQueueSubmit", "vkQueueSubmit2")]
+    if len(submits) != (name.name == "native-painted"):
+        raise ValueError(f"{name}: {len(submits)} submissions before the frame")
+    if not submits:
+        return set(), []
+    waits = [c.name for c in chunks[begin + submits[0]:stop]
+             if c.name.startswith(("vkWait", "vkQueueWaitIdle", "vkDeviceWaitIdle"))]
+    copies = [c for c in work if c.startswith(("vkCmdCopyImage", "vkCmdBlit", "vkCmdResolve"))]
+    if waits or copies:
+        raise ValueError(f"{name}: the frame's paintings need {waits + copies}")
+    # Curves go through a multisampled attachment, which resolves into the image.
+    own = [a.eventId for a in events if a.events and begin <= a.events[-1].chunkIndex < start]
+    written = (rd.ResourceUsage.ColorTarget, rd.ResourceUsage.ResolveDst)
+    images = {i for i in textures if any(min(own) <= use.eventId <= max(own) and use.usage in written
+                                         for use in controller.GetUsage(i))}
+    counts = [(what, sum(c.startswith(prefix) for c in work)) for what, prefix in (
+        ("passes", "vkCmdBeginRender"), ("draws", "vkCmdDraw"), ("barriers", "vkCmdPipelineBarrier"))]
+    sizes = [f"{i} {textures[i].width}x{textures[i].height}, {textures[i].msSamp} samples" for i in images]
+    return images, [f"  Graphite first: {', '.join(f'{key} {count}' for key, count in counts)}"
+                    f" into {' and '.join(sorted(sizes))}"]
+
+
 def native(controller, name, events, textures, chunks, meta):
     """Hold the native composer's submission to what it counted and what the
     test read back."""
     import renderdoc as rd
 
     begin = next(i for i, c in enumerate(chunks) if c.name == "Internal::Beginning of Capture")
-    stop = next(i for i in range(begin, len(chunks)) if chunks[i].name == "vkQueueSubmit2")
+    labeled = next(i for i in range(begin, len(chunks)) if chunks[i].name == "vkCmdBeginDebugUtilsLabelEXT"
+                   and chunks[i].FindChild("Label").FindChild("pLabelName").AsString().startswith("Nucleus serial="))
+    start = max(i for i in range(begin, labeled) if chunks[i].name == "vkBeginCommandBuffer")
+    stop = next(i for i in range(labeled, len(chunks)) if chunks[i].name == "vkQueueSubmit2")
+    painted, described = paintings(controller, name, events, textures, chunks, begin, start, stop)
     outputs = {a.events[-1].chunkIndex: a.outputs[0] for a in events
                if a.events and a.flags & rd.ActionFlags.Drawcall}
     work = dict.fromkeys(("submissions", "passes", "loads", "draws", "pipelineBinds", "descriptorBinds",
                           "barriers", "transitions", "handovers", "uploads"), 0)
     work["submissions"] = 1
-    lines = []
+    lines = described
     images = {}
     bound = {}
     serials = set()
     label = target = None
     area_px = upload_px = 0
-    for index in range(begin, stop):
+    for index in range(start, stop):
         c = chunks[index]
         if c.name == "vkCmdBeginDebugUtilsLabelEXT":
             text = c.FindChild("Label").FindChild("pLabelName").AsString()
@@ -408,6 +440,8 @@ def native(controller, name, events, textures, chunks, meta):
             for i in range(moved.NumChildren()):
                 barrier = moved.GetChild(i)
                 work["transitions"] += 1
+                if barrier.FindChild("image").AsResourceId() in painted:
+                    raise ValueError(f"{name}: Graphite left a painting where the composer cannot sample it")
                 source, dest = (barrier.FindChild(side + "QueueFamilyIndex").AsInt() for side in ("src", "dst"))
                 if source == dest:
                     continue
@@ -478,6 +512,8 @@ def native(controller, name, events, textures, chunks, meta):
     def inputs(role):
         return sampled_images(controller, events, images[role], stop)
 
+    if painted and not painted & inputs("target"):
+        raise ValueError(f"{name}: the frame shows none of the paintings Graphite drew for it")
     if name.name == "native-pointer-copy":
         # Only the pointer moved, so the scene lies in an image drawn earlier.
         scene = inputs("copy").intersection(textures)

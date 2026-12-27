@@ -74,7 +74,7 @@ package import VulkanC
     private var slots: [FrameSlot] = []
     /// The serials of the last submission, and of the last known to have
     /// completed; 0 before the first.
-    private var submitted: UInt64 = 0
+    package private(set) var submitted: UInt64 = 0
     package private(set) var completed: UInt64 = 0
 
     private var uploads: [Upload] = []
@@ -165,6 +165,15 @@ package import VulkanC
         try makeImage(
             width: width, height: height, format: format,
             usage: [.colorAttachmentBit, .sampledBit], ignoresAlpha: false, isScratch: isScratch)
+    }
+
+    /// A new image for a `FramePainter` to draw into, and frames to sample.
+    func makePaintedImage(
+        width: Int32, height: Int32, format: VkFormat
+    ) throws(CompositionError) -> CompositionImage {
+        try makeImage(
+            width: width, height: height, format: format, usage: CompositionImage.paintedUsage,
+            ignoresAlpha: false, isScratch: false)
     }
 
     /// A new image of `pixels`, whose rows follow each other. The next frame

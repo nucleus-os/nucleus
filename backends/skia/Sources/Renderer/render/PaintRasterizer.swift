@@ -40,6 +40,9 @@ internal import FramePlanning
     /// cover one another, and for text. `edges` moves what meets the painting's
     /// far edges to those of its last whole pixels, and rules, rectangles'
     /// strokes and images to whole pixels.
+    ///
+    /// Commands restore only what they saved themselves, and no clip of theirs
+    /// outlasts them.
     static func draw(
         commands: [PaintCommand],
         payload: [UInt8],
@@ -51,7 +54,22 @@ internal import FramePlanning
         resolveImage: (UInt64) -> nucleus.skia.Image?,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
     ) {
+        unsafe canvas.save()
+        var saved = 1
+        defer { for _ in 0..<saved { unsafe canvas.restore() } }
         for var command in commands {
+            // Save and restore keep the canvas's state, and have no geometry.
+            if command.kind == .save {
+                unsafe canvas.save()
+                saved += 1
+                continue
+            }
+            if command.kind == .restore {
+                guard saved > 1 else { continue }
+                unsafe canvas.restore()
+                saved -= 1
+                continue
+            }
             command.alpha *= alpha
             let edges = edges?.local(to: command.transform)
             edges?.align(&command)
@@ -63,7 +81,7 @@ internal import FramePlanning
         }
     }
 
-    static func drawPaintCommand(
+    private static func drawPaintCommand(
         _ command: PaintCommand,
         payload: [UInt8],
         onto canvas: nucleus.skia.Canvas,
@@ -73,17 +91,6 @@ internal import FramePlanning
         resolveImage: (UInt64) -> nucleus.skia.Image?,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
     ) {
-        // Save/restore are recording-state commands, not paint operations with
-        // local geometry.
-        if command.kind == .save {
-            unsafe canvas.save()
-            return
-        }
-        if command.kind == .restore {
-            unsafe canvas.restore()
-            return
-        }
-
         // A clip must survive after its command-local matrix is gone. Applying a
         // matrix inside save/restore would restore the clip too, so map the path
         // through the complete device transform and clip without changing the CTM.

@@ -557,12 +557,38 @@ of ownership transfers in every frame. Pixels and validation do not
 show a missing one: on the RTX 4090 both passed with every transfer left out.
 
 The scenes leave out backdrops. One painting draws its commands in place
-in every sequence. Those that need a texture, and shadows, are ready images.
+in every sequence, and Graphite draws every shadow.
 
 ```sh
 collider test gpu-headless.linux-x86_64 --filter FrameRendererTests
 collider test gpu-drm.linux-x86_64 --filter NativeTargetTests
 ```
+
+##### Painted frames
+
+The [painting tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/PaintedFrameTests.swift)
+show labels with a curve, text and a picture, which only Graphite draws. Their
+control has a painter of its own that draws each painting whole, in one image.
+Require zero validation errors to the end of the Graphite context, and that:
+
+- Labels that change, turn brighter than white, fade, move, scale and lie
+  beneath, over and inside other layers equal the control, byte for byte.
+  Name only the changed square as damage, with none of its antialiasing.
+- A painting too large for one image draws only the tiles that show, and
+  then only the one that changed.
+- No image is drawn into while a held frame still shows it. After that,
+  changing content allocates nothing and writes no descriptor, and spare
+  images go once unused for the retention period.
+- A changed painting without room for a second image waits for the frame that
+  shows the first, and then takes its place.
+- When the device refuses what Graphite drew, it gets no frame either, and
+  the next one draws it again. A context that failed for good is named.
+
+This found damage that was too small in the shared planner, which the desktop's
+Graphite renderer follows too. A view names what it draws, and antialiasing and
+filtering reach past that, so a moved shape could leave a faint edge behind.
+The [damage rule](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+now adds both margins.
 
 ##### Recorded commands
 
@@ -570,7 +596,7 @@ Use the RenderDoc environment above. For Nsight use the
 [capture setup](#nsight-graphics-captures) and one case per invocation.
 
 ```sh
-collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter 'gpuHeadless_nativeComposition|gpuHeadless_aRetainedStackShows|gpuHeadless_aRepeatedFrame'
+collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter 'gpuHeadless_nativeComposition|gpuHeadless_aRetainedStackShows|gpuHeadless_aRepeatedFrame|gpuHeadless_aChangingPainting'
 collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuDRM_buffersKeepTheirPixels
 python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings --history
 collider test gpu-headless.linux-x86_64 --filter gpuHeadless_nativeComposition --nsight encoder-stack-vulkan
@@ -583,9 +609,12 @@ uploads. The tests judge work by those counts, so a capture shows whether
 they can be believed. It also requires one label around every pass, one
 submission for the frame, the pixels that the test read back and no write
 outside the planned region. A lent image must pass between the foreign queue
-family and ours in the general layout.
+family and ours in the general layout. Only the painted frame may have a
+submission before its own, and just one. No wait on the host or image copy may
+stand between the two, and the composer must sample what Graphite drew without
+a barrier of its own on it.
 
-RenderDoc 1.47 on the RTX 4090 replayed 54 encoder pairs and four native
+RenderDoc 1.47 on the RTX 4090 replayed 54 encoder pairs and five native
 frames. All of it agreed. Counts leave out the readback.
 
 | Native frame | Passes | Draws | Pixels in passes | What it shows |
@@ -594,8 +623,9 @@ frames. All of it agreed. Counts leave out the readback.
 | Retained stack drawn | 3 | 5 | 2,352 | Each pass covers the 784 repaired pixels |
 | Retained stack read | 2 | 3 | 1,568 | The scene samples a stack that no pass of the frame writes |
 | Lent buffers | 3 | 9 | 42,526 | The client's and the display's buffers are taken, and those two and the capture given back. The submission waits for the client at the fragment shader and signals the display |
+| Painted label | 1 | 2 | 25,600 | Graphite first takes one pass and five draws. It copies the older label by sampling it, and its curve makes the pass multisampled, resolving into the label's 60×38 image |
 
-Only the last loads what its images held, because its seven repaired
+Only the frame with lent buffers loads what its images held, because its seven repaired
 rectangles leave gaps. Every other pass draws all of its area and begins
 with a clear or a discard. No frame binds the same pipeline or image twice in
 a row.

@@ -37,11 +37,15 @@ package final class ImageStorage {
         case capture
         /// What one recording draws into and reads, and no other.
         case scratch
+        /// An image that shows nothing any more, kept to draw the next painting
+        /// of its size into.
+        case spare
 
         /// What drawing a byte of the image again costs, next to a byte of a
         /// stack of finished images; nil for one that cannot give way.
         var rebuildCost: Double? {
             switch self {
+            case .spare: 0
             case .group: 1
             case .painting: 4
             case .shadow: 8
@@ -192,12 +196,30 @@ package final class ImageStorage {
             }
             makeRoom(within: limits.budget > bytes ? limits.budget - bytes : 0, from: idle)
         }
+        let lease = hold(use, bytes: bytes, evict: evict)
+        recorded.insert(lease.id)
+        return lease
+    }
+
+    /// Take `bytes` for an image that is there already, and that nothing reads.
+    /// It is kept only where there is room to spare: nil otherwise, with
+    /// nothing changed.
+    package func keep(
+        _ use: Use, bytes: UInt64, evict: @escaping (Lease) -> Void
+    ) -> Lease? {
+        guard !isShort, bytes <= limits.budget, takenBytes <= limits.budget - bytes
+        else { return nil }
+        return hold(use, bytes: bytes, evict: evict)
+    }
+
+    private func hold(
+        _ use: Use, bytes: UInt64, evict: @escaping (Lease) -> Void
+    ) -> Lease {
         admitted += 1
         reads += 1
         held[admitted] = Held(
             use: use, bytes: bytes, worth: worth(of: use), readAt: reads, lastRead: nil,
             evict: evict)
-        recorded.insert(admitted)
         heldBytes += bytes
         peakBytes = max(peakBytes, takenBytes)
         return Lease(id: admitted)

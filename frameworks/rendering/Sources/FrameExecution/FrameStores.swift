@@ -88,13 +88,19 @@ package final class FrameStores<Surface, Sampled> {
     /// queue took it as `serial`, or it was discarded when that is nil, and
     /// filled nothing. `drawing` is the frame it drew, if it drew one. Other
     /// owners of `storage` settle first.
-    package func settle(submitted serial: UInt64?, drawing: FrameDrawing<Surface>? = nil) {
+    ///
+    /// A device that draws paintings in a submission of their own can have
+    /// `painted` them, and still discard what was to show them.
+    package func settle(
+        submitted serial: UInt64?, painted: UInt64? = nil,
+        drawing: FrameDrawing<Surface>? = nil
+    ) {
         let isSubmitted = serial != nil
         retainedGroup.settle(submitted: isSubmitted)
         compositions.settle(submitted: isSubmitted)
-        paintings.settle(submitted: isSubmitted)
+        paintings.settle(submitted: isSubmitted || painted != nil)
         // What the owners let go of is accounted for by now.
-        storage.settle(submitted: serial)
+        storage.settle(submitted: serial ?? painted)
         if isSubmitted, let drawing {
             drawing.target?.submitted()
             compositions.submitted(drawing.layers, to: drawing.outputID)

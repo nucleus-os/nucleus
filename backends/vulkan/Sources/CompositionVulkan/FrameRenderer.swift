@@ -7,9 +7,10 @@ package import RenderModel
 package import Vulkan
 import VulkanC
 
-/// Finds the images a frame's content is shown by.
+/// Finds the images that others lend a frame.
 package protocol FrameInputs: AnyObject {
-    /// The image that shows `content`; nil while nothing does.
+    /// The image that shows `content`, a client's or a decoded picture; nil
+    /// while nothing does.
     func image(of content: FrameComposition.Content) -> CompositionImage?
     /// What a submission that samples the client surface has to wait for; nil
     /// once its producer is done.
@@ -17,10 +18,12 @@ package protocol FrameInputs: AnyObject {
 }
 
 /// Draws what the shared owners prepared with one device's composer. A frame,
-/// what its display is given and the copies of it are one submission.
+/// what its display is given and the copies of it are one submission. The
+/// paintings and shadows it lacks are drawn right before that, in one more.
 ///
 /// What cannot be drawn is not submitted in part: every image then holds what
-/// it did, and the next frame of the output is drawn whole.
+/// it did, and the next frame of the output is drawn whole. An attempt that
+/// failed used up its serial.
 ///
 /// Only the thread that owns the device's queue uses it.
 package final class FrameRenderer {
@@ -88,6 +91,8 @@ package final class FrameRenderer {
 
     package let composer: Composer
     package let stores: FrameStores<CompositionImage, CompositionImage>
+    private let painter: any FramePainter
+    private let surfaces: PaintSurfaces
 
     private struct Conversion {
         let pipeline: OutputColorPipeline
@@ -105,18 +110,34 @@ package final class FrameRenderer {
 
     // A submission's own, kept for their storage.
     private var draws = FrameDraws()
-    private var contents: [FrameComposition.Content: CompositionImage] = [:]
+    private var contents: [FrameComposition.Content: Contents.Shown] = [:]
+    /// The images the painter draws for it.
+    private var painted: [CompositionImage] = []
     /// Why the device could not make an image, where that was no lack of
     /// memory.
     private var fault: CompositionError?
 
-    /// `limits` bound the images it makes. `cachedPipelines` is what
-    /// `Composer.pipelineCache` held in an earlier run.
+    private typealias Contents = PaintedImages<CompositionImage>
+
+    /// `painter` draws on `device`'s queue, for this alone. `limits` bound the
+    /// images it makes. `cachedPipelines` is what `Composer.pipelineCache` held
+    /// in an earlier run.
     package init(
-        _ device: VulkanDeviceLifetime, limits: ImageStorage.Limits, cachedPipelines: [UInt8] = []
+        _ device: VulkanDeviceLifetime, painter: any FramePainter, limits: ImageStorage.Limits,
+        cachedPipelines: [UInt8] = []
     ) throws(CompositionError) {
         composer = try Composer(device, cachedPipelines: cachedPipelines)
         stores = FrameStores(limits: limits)
+        self.painter = painter
+        surfaces = PaintSurfaces(in: stores.storage)
+    }
+
+    /// Look at what completed, and let go of what that kept. Every submission
+    /// begins with this.
+    package func retire() throws(CompositionError) {
+        try composer.retire()
+        painter.retire()
+        stores.storage.finished(through: composer.completed)
     }
 
     // MARK: - Drawing
@@ -130,6 +151,7 @@ package final class FrameRenderer {
         inputs: some FrameInputs
     ) throws(Failure) -> Rendered {
         precondition(copies.isEmpty || !frame.isDirect, "a frame with copies keeps a composition")
+        try begin()
         let isPending = { (id: UInt64) in inputs.acquire(ofClientSurfaceID: id) != nil }
         let begun = stores.begin(frame, into: history, hasPendingAcquire: isPending) { format in
             made { () throws(CompositionError) in
@@ -139,17 +161,29 @@ package final class FrameRenderer {
             }
         }
         guard var drawing = begun else { throw discarded(.unavailable) }
-        if let group = drawing.scene.group, !Self.supplies(inputs, group.materialize) {
+        // A stationary stack that lacks something must not be kept.
+        if let group = drawing.scene.group,
+            resolve(
+                group.materialize, of: frame.plan, content: frame.content, target: frame.target,
+                inputs) != .complete
+        {
             stores.replay(&drawing)
         }
+        guard
+            resolve(
+                drawing.scene.composition, of: frame.plan, content: frame.content,
+                target: frame.target, inputs) != .refused
+        else { throw discarded(.unavailable) }
         var (work, failed) = ready(copies)
         let graph = drawing.graph(
             of: frame,
             target: RegionRect(x: 0, y: 0, width: target.image.width, height: target.image.height),
             copies: work.copies)
         let clients = drawing.clients(
-            of: frame, in: graph, hasImage: { inputs.image(of: .texture($0)) != nil },
-            hasPendingAcquire: isPending)
+            of: frame, in: graph,
+            hasImage: {
+                contents[.texture($0)] != nil || inputs.image(of: .texture($0)) != nil
+            }, hasPendingAcquire: isPending)
 
         work.images[.composition] = drawing.composition
         work.images[.retained] = drawing.retained
@@ -174,10 +208,8 @@ package final class FrameRenderer {
         work.scale = frame.target.fractionalScale
 
         stores.drew(drawing)
-        do throws(Failure) {
-            try submit(graph, of: frame.plan, over: (0, 0, 0, 1), work, as: serial, inputs)
-        } catch { throw discarded(error) }
-        settle(submitted: serial, drawing: drawing)
+        try submit(
+            graph, of: frame.plan, over: (0, 0, 0, 1), work, as: serial, drawing: drawing, inputs)
         return Rendered(
             graph: graph, scene: drawing.scene, written: drawing.written, clients: clients,
             failedCopies: failed)
@@ -188,18 +220,22 @@ package final class FrameRenderer {
     package func renderOffscreen(
         _ draft: FrameDraft, as serial: UInt64, copies: [CopyTarget], inputs: some FrameInputs
     ) throws(Failure) -> Set<UInt64> {
+        try begin()
         // Drafted without a history, it composes everything.
+        let composition = draft.repair.composition
+        guard
+            resolve(
+                composition, of: draft.plan, content: draft.content, target: draft.target, inputs)
+                != .refused
+        else { throw discarded(.unavailable) }
         var (work, failed) = ready(copies)
-        let graph = FrameGraph(draft.repair.composition, of: draft.plan, for: work.copies)
+        let graph = FrameGraph(composition, of: draft.plan, for: work.copies)
         guard let storage = graph.storage[.composition], let image = scratchImage(storage)
         else { throw discarded(.unavailable) }
         work.images[.composition] = image
         work.paints = draft.content.paints
         work.scale = draft.target.fractionalScale
-        do throws(Failure) {
-            try submit(graph, of: draft.plan, over: (0, 0, 0, 0), work, as: serial, inputs)
-        } catch { throw discarded(error) }
-        settle(submitted: serial)
+        try submit(graph, of: draft.plan, over: (0, 0, 0, 0), work, as: serial, inputs)
         return failed
     }
 
@@ -208,6 +244,7 @@ package final class FrameRenderer {
     package func copy(
         _ copies: [CopyTarget], of shown: Shown, as serial: UInt64, inputs: some FrameInputs
     ) throws(Failure) -> Set<UInt64> {
+        try begin()
         var (work, failed) = ready(copies)
         let graph: FrameGraph
         switch shown {
@@ -222,10 +259,7 @@ package final class FrameRenderer {
                     RegionRect(x: 0, y: 0, width: format.width, height: format.height),
                     format.range))
         }
-        do throws(Failure) {
-            try submit(graph, of: FramePlan(), over: (0, 0, 0, 1), work, as: serial, inputs)
-        } catch { throw discarded(error) }
-        settle(submitted: serial)
+        try submit(graph, of: FramePlan(), over: (0, 0, 0, 1), work, as: serial, inputs)
         return failed
     }
 
@@ -243,9 +277,103 @@ package final class FrameRenderer {
         pointers.removeAll()
         scratch.removeAll()
         stores.storage.relieve()
+        surfaces.removeAll()
+        painter.relieveMemory()
+    }
+
+    // MARK: - Painting
+
+    /// Has the painter draw what a frame lacks into images of the composer's.
+    private struct Painting: ContentPainter {
+        let renderer: FrameRenderer
+
+        func dependencies(on pictures: [UInt64], headroom: Float) -> PaintImageDependencies {
+            renderer.painter.dependencies(on: pictures, headroom: headroom)
+        }
+
+        func range(of content: PaintContentStore.Content) -> ContentRange {
+            renderer.painter.range(of: content)
+        }
+
+        func image(
+            of production: PaintProduction, as drawing: Contents.Drawing
+        ) -> MadeImage<CompositionImage> {
+            let held = drawing.key.held
+            let size = CompositionFormat(
+                width: held.width, height: held.height, range: drawing.key.range)
+            return renderer.paint(size) { image throws(CompositionError) in
+                try renderer.painter.draw(production, as: drawing, into: image)
+            }
+        }
+
+        func image(of shadow: ShadowKey) -> MadeImage<CompositionImage> {
+            let size = CompositionFormat(
+                width: shadow.width, height: shadow.height, range: shadow.range)
+            return renderer.paint(size) { image throws(CompositionError) in
+                try renderer.painter.draw(shadow, into: image)
+            }
+        }
+    }
+
+    private func paint(
+        _ size: CompositionFormat,
+        _ draw: (CompositionImage) throws(CompositionError) -> Void
+    ) -> MadeImage<CompositionImage> {
+        outcome { () throws(CompositionError) in
+            let format = Self.format(of: size.range)
+            let image = try surfaces.image(size, format: format) { () throws(CompositionError) in
+                try composer.makePaintedImage(
+                    width: size.width, height: size.height, format: format)
+            }
+            try draw(image)
+            painted.append(image)
+            return image
+        }
+    }
+
+    /// Whether the images of what a composition samples are there.
+    private enum Resolution {
+        case complete
+        /// The frame shows nothing where some of it lies.
+        case partial
+        /// No memory is left for some of it now.
+        case refused
+    }
+
+    /// Find the images of all that `composition` samples, and have the painter
+    /// draw those of its paintings and shadows that are missing.
+    private func resolve(
+        _ composition: FrameComposition, of plan: FramePlan, content: FrameContent,
+        target: RenderTarget, _ inputs: some FrameInputs
+    ) -> Resolution {
+        guard
+            let drawn = stores.paintings.images(
+                for: composition, of: plan, paints: content.paints, target: target,
+                by: Painting(renderer: self))
+        else { return .refused }
+        contents.merge(drawn) { _, last in last }
+        var isComplete = composition.producers.allSatisfy { drawn[$0.content] != nil }
+        for reference in composition.imports
+        where !lend(.texture(reference), from: inputs) { isComplete = false }
+        return isComplete ? .complete : .partial
+    }
+
+    /// Have the submission sample what `inputs` has of `content`. Returns
+    /// whether that is anything.
+    @discardableResult
+    private func lend(
+        _ content: FrameComposition.Content, from inputs: some FrameInputs
+    ) -> Bool {
+        guard let image = inputs.image(of: content) else { return false }
+        contents[content] = Contents.Shown(image, width: image.width, height: image.height)
+        return true
     }
 
     // MARK: - Submitting
+
+    private func begin() throws(Failure) {
+        do throws(CompositionError) { try retire() } catch { throw discarded(.device(error)) }
+    }
 
     /// What a submission takes besides its graph.
     private struct Work {
@@ -279,20 +407,23 @@ package final class FrameRenderer {
         return (work, failed)
     }
 
+    /// Submit what the painter drew, and then `graph`. `drawing` is the frame it
+    /// draws, if any.
     private func submit(
         _ graph: FrameGraph, of plan: FramePlan, over background: Float4, _ work: Work,
-        as serial: UInt64, _ inputs: some FrameInputs
+        as serial: UInt64, drawing: FrameDrawing<CompositionImage>? = nil,
+        _ inputs: some FrameInputs
     ) throws(Failure) {
-        defer { contents.removeAll(keepingCapacity: true) }
-        for reference in graph.imports {
-            contents[.texture(reference)] = inputs.image(of: .texture(reference))
+        for reference in graph.imports where contents[.texture(reference)] == nil {
+            lend(.texture(reference), from: inputs)
         }
-        for producer in graph.producers {
-            contents[producer.content] = inputs.image(of: producer.content)
-        }
-        for image in graph.images {
-            contents[.image(image)] = inputs.image(of: .image(image))
-        }
+        for image in graph.images { lend(.image(image), from: inputs) }
+        do throws(FrameDraws.Refusal) {
+            try draws.draw(
+                graph, of: plan, paints: work.paints, scale: work.scale, over: background,
+                copies: work.copies
+            ) { contents[$0]?.layout }
+        } catch { throw discarded(.refused(error)) }
         var waits = work.waits
         for id in graph.clientSurfaceIDs {
             guard contents[.texture(.init(role: .content, handle: .init(raw: id)))] != nil,
@@ -300,44 +431,61 @@ package final class FrameRenderer {
             else { continue }
             waits.append(acquire)
         }
-        do throws(FrameDraws.Refusal) {
-            try draws.draw(
-                graph, of: plan, paints: work.paints, scale: work.scale, over: background,
-                copies: work.copies
-            ) {
-                contents[$0].map { .init(width: $0.width, height: $0.height) }
-            }
-        } catch { throw .refused(error) }
+        var paintedAs: UInt64?
         do throws(CompositionError) {
+            if !painted.isEmpty {
+                try painter.submit(as: serial)
+                paintedAs = serial
+                // The frame follows on the same queue, and waits for nothing
+                // more before it samples them.
+                for image in painted { image.use = .sampled }
+                painted.removeAll(keepingCapacity: true)
+            }
             try composer.submit(
                 draws, as: serial, conversion: work.conversion, waits: waits,
                 signals: work.signals
             ) { source in
                 switch source {
-                case .content(let content, tile: _): contents[content]
+                case .content(let content, let tile):
+                    contents[content].flatMap {
+                        $0.parts.indices.contains(tile) ? $0.parts[tile].image : nil
+                    }
                 case .image(let image): work.images[image]
                 }
             }
         } catch {
-            guard error == .outOfMemory else { throw .device(error) }
+            guard error == .outOfMemory else {
+                throw discarded(.device(error), painted: paintedAs)
+            }
             stores.storage.deviceRefused()
-            throw .unavailable
+            throw discarded(.unavailable, painted: paintedAs)
         }
+        settle(submitted: serial, drawing: drawing)
     }
 
-    /// Nothing was submitted. Returns why.
-    private func discarded(_ failure: Failure) -> Failure {
-        settle(submitted: nil)
+    /// No frame was submitted. The device has what the painter drew for it all
+    /// the same where that was `painted`. Returns why.
+    private func discarded(_ failure: Failure, painted serial: UInt64? = nil) -> Failure {
+        if !painted.isEmpty {
+            painter.discard()
+            painted.removeAll(keepingCapacity: true)
+        }
+        settle(submitted: nil, painted: serial)
         return fault.take().map(Failure.device) ?? failure
     }
 
     private func settle(
-        submitted serial: UInt64?, drawing: FrameDrawing<CompositionImage>? = nil
+        submitted serial: UInt64?, painted: UInt64? = nil,
+        drawing: FrameDrawing<CompositionImage>? = nil
     ) {
+        contents.removeAll(keepingCapacity: true)
         let isShort = stores.storage.isShort
         pointers.settle(submitted: serial != nil, isShort: isShort)
         scratch.settle(submitted: serial != nil, isShort: isShort)
-        stores.settle(submitted: serial, drawing: drawing)
+        let isFull = stores.storage.deviceIsFull
+        stores.settle(submitted: serial, painted: painted, drawing: drawing)
+        surfaces.settle(submitted: serial != nil)
+        if isFull { painter.relieveMemory() }
     }
 
     // MARK: - Images
@@ -349,21 +497,23 @@ package final class FrameRenderer {
         }
     }
 
-    /// Whether everything a stationary stack samples is there. One that lacks
-    /// something must not be kept.
-    private static func supplies(_ inputs: some FrameInputs, _ stack: FrameComposition) -> Bool {
-        stack.imports.allSatisfy { inputs.image(of: .texture($0)) != nil }
-            && stack.producers.allSatisfy { inputs.image(of: $0.content) != nil }
-    }
-
+    /// Make something that the storage found room for. What that counts as gone
+    /// goes first.
     private func made<Value>(
         _ make: () throws(CompositionError) -> Value
+    ) -> MadeImage<Value> {
+        surfaces.collect()
+        return outcome(of: make)
+    }
+
+    private func outcome<Value>(
+        of make: () throws(CompositionError) -> Value
     ) -> MadeImage<Value> {
         do throws(CompositionError) { return .made(try make()) } catch {
             switch error {
             case .unsupportedSize: return .unsupported
             case .outOfMemory: return .unavailable
-            case .missingCommands, .deviceLost, .failed, .missingImage:
+            case .missingCommands, .deviceLost, .failed, .missingImage, .painterFailed:
                 fault = error
                 return .unavailable
             }

@@ -30,8 +30,10 @@ import Testing
         var refused = 0
         /// Frames that a device without memory kept from being drawn.
         var denied = 0
-        /// Recordings the device did not take.
+        /// Recordings the device did not take, and those it took only the
+        /// paintings of.
         var lost = 0
+        var painted = 0
         var held = 0
         var locked = 0
         var stale: Set<FrameGenerations.Staleness> = []
@@ -331,11 +333,17 @@ import Testing
                 }
                 if isLost {
                     // The device does not take the recording, so nothing it
-                    // drew is anywhere.
+                    // drew is anywhere. A device that takes paintings by
+                    // themselves can have those, as it does every other time.
                     isLost = false
-                    device.discard()
+                    if met.lost <= met.painted {
+                        device.discard()
+                        met.lost += 1
+                    } else {
+                        device.discardAllButPaintings()
+                        met.painted += 1
+                    }
                     device.release(bench.admission.release(outputID: SymbolicDevice.output))
-                    met.lost += 1
                     continue
                 }
                 if let group = drawing.scene.group {
@@ -392,7 +400,7 @@ import Testing
         #expect(met.repaired > 40)
         #expect(met.unchanged > 0)
         #expect(met.evicted > 0)
-        #expect(met.lost > 0)
+        #expect(met.lost > 0 && met.painted > 0)
         #expect(met.denied > 0)
         #expect(met.held > 0)
         #expect(met.locked > 0)

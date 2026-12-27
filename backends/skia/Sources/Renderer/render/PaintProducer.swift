@@ -1,34 +1,71 @@
-internal import FrameExecution
-internal import FramePlanning
-internal import NucleusGraphics
-internal import RenderModel
+package import FrameExecution
+package import FramePlanning
+package import NucleusGraphics
+package import RenderModel
 import SkiaGraphiteBridge
 
 /// An image that frames sample, confined to its recorder. Skia keeps the
 /// backing for submitted uses after its last owner lets go.
-@safe struct SampledImage {
+@safe package struct SampledImage {
     let image: nucleus.skia.Image
 
-    init(_ image: nucleus.skia.Image) { unsafe self.image = image }
+    package init(_ image: nucleus.skia.Image) { unsafe self.image = image }
 }
 
 /// What paintings draw besides their commands.
-@safe struct PaintSources {
+@safe package struct PaintSources {
     /// Decoded images. One still decoding is missing, and draws nothing.
+    ///
+    /// Swift does not import a declaration of another module that has a
+    /// dictionary of C++ values in its type, so `show` sets them there.
     var pictures: [UInt64: nucleus.skia.Image] = unsafe [:]
-    var effect: (UInt64) -> nucleus.skia.RuntimeEffect? = { _ in nil }
+    /// The sources of the effects they draw with.
+    package var effects: [UInt64: RuntimeEffectSource]
+    private let compiled: CompiledEffects
     /// Which images some handles stand for now.
-    var dependencies: ([UInt64]) -> PaintImageDependencies = { _ in .init() }
+    package var versions: ([UInt64]) -> PaintImageDependencies
     /// The colors a painting draws, its pictures' included.
-    var range: (PaintContentStore.Content) -> ContentRange = {
-        $0.needsExtendedRange ? .extended : .standard
+    package var range: (PaintContentStore.Content) -> ContentRange
+
+    package init(
+        effects: [UInt64: RuntimeEffectSource] = [:],
+        compiled: CompiledEffects = CompiledEffects(),
+        versions: @escaping ([UInt64]) -> PaintImageDependencies = { _ in .init() },
+        range: @escaping (PaintContentStore.Content) -> ContentRange = {
+            $0.needsExtendedRange ? .extended : .standard
+        }
+    ) {
+        self.effects = effects
+        self.compiled = compiled
+        self.versions = versions
+        self.range = range
+    }
+
+    /// Have `handle` draw `picture`, or nothing.
+    package mutating func show(_ picture: nucleus.skia.Image?, for handle: UInt64) {
+        unsafe pictures[handle] = unsafe picture
+    }
+
+    func effect(_ handle: UInt64) -> nucleus.skia.RuntimeEffect? {
+        effects[handle].flatMap { compiled.program(handle, of: $0) }
+    }
+
+    /// What `handles` stand for, shown at `headroom` where one has a gain map.
+    package func dependencies(
+        on handles: [UInt64], headroom: Float
+    ) -> PaintImageDependencies {
+        var found = versions(handles)
+        if handles.contains(where: { unsafe pictures[$0]?.hasGainmap() == true }) {
+            found.headroom = headroom
+        }
+        return found
     }
 }
 
 /// Draws paintings and shadows into images of their own. `PaintedImages`
 /// decides which are drawn, what of an older image still holds and how long
 /// each is kept.
-@safe struct PaintProducer: ContentPainter {
+@safe package struct PaintProducer: ContentPainter {
     let recorder: nucleus.skia.Recorder
     let sources: PaintSources
 
@@ -37,17 +74,15 @@ import SkiaGraphiteBridge
         self.sources = sources
     }
 
-    func dependencies(on pictures: [UInt64], headroom: Float) -> PaintImageDependencies {
-        var found = sources.dependencies(pictures)
-        if pictures.contains(where: { unsafe sources.pictures[$0]?.hasGainmap() == true }) {
-            found.headroom = headroom
-        }
-        return found
+    package func dependencies(
+        on pictures: [UInt64], headroom: Float
+    ) -> PaintImageDependencies { sources.dependencies(on: pictures, headroom: headroom) }
+
+    package func range(of content: PaintContentStore.Content) -> ContentRange {
+        sources.range(content)
     }
 
-    func range(of content: PaintContentStore.Content) -> ContentRange { sources.range(content) }
-
-    func image(
+    package func image(
         of production: PaintProduction, as drawing: PaintedImages<SampledImage>.Drawing
     ) -> MadeImage<SampledImage> {
         let held = drawing.key.held
@@ -57,7 +92,7 @@ import SkiaGraphiteBridge
         }
     }
 
-    func image(of shadow: ShadowKey) -> MadeImage<SampledImage> {
+    package func image(of shadow: ShadowKey) -> MadeImage<SampledImage> {
         unsafe image(width: shadow.width, height: shadow.height, range: shadow.range) {
             unsafe Self.draw(shadow, on: $0)
         }
@@ -77,14 +112,17 @@ import SkiaGraphiteBridge
     // MARK: - Drawing
 
     /// Cover `canvas`, which has the pixels `key` holds of `production`: all
-    /// of them drawn, or `previous` with its damage alone drawn again.
-    static func draw(
+    /// of them drawn, or `previous` with its damage alone drawn again. The
+    /// canvas can take another drawing afterwards.
+    package static func draw(
         _ production: PaintProduction, as key: PaintKey,
         over previous: (image: SampledImage, damage: PlanRect)?, from sources: PaintSources,
         on canvas: nucleus.skia.Canvas
     ) {
         let held = key.held
         let scale = Float(production.scale)
+        unsafe canvas.save()
+        defer { unsafe canvas.restore() }
         unsafe repaint(canvas, over: previous, width: held.width, height: held.height) {
             canvas, damage in
             if key.area != nil {
@@ -96,12 +134,12 @@ import SkiaGraphiteBridge
                 commands: production.commands(for: key, within: damage),
                 payload: production.content.payload, onto: canvas, scaleX: scale, scaleY: scale,
                 edges: production.edges, resolveImage: { unsafe sources.pictures[$0] },
-                resolveEffect: sources.effect)
+                resolveEffect: { sources.effect($0) })
         }
     }
 
-    /// Draw a cleared `canvas` whole, or `previous` with its damage alone
-    /// drawn again.
+    /// Draw all of `canvas`, whatever it held, or `previous` with its damage
+    /// alone drawn again.
     ///
     /// The damage clips the complete command list, so nested save, restore and
     /// clip commands cannot escape it.
@@ -111,8 +149,8 @@ import SkiaGraphiteBridge
     ) {
         var clear = nucleus.skia.Color()
         clear.a = 0
+        unsafe canvas.clear(clear)
         guard let previous else {
-            unsafe canvas.clear(clear)
             unsafe draw(canvas, nil)
             return
         }
@@ -131,7 +169,7 @@ import SkiaGraphiteBridge
     }
 
     /// Cover `canvas` with `shadow`'s blurred rounded rect.
-    static func draw(_ shadow: ShadowKey, on canvas: nucleus.skia.Canvas) {
+    package static func draw(_ shadow: ShadowKey, on canvas: nucleus.skia.Canvas) {
         unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
         let rect = nucleus.skia.RectF(
             x: shadow.shape.x, y: shadow.shape.y, width: shadow.shape.z, height: shadow.shape.w)

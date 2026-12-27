@@ -1,6 +1,6 @@
-import CompositionVulkan
 import NucleusGraphics
 internal import NucleusRendering
+import PaintingVulkan
 import RenderModel
 import RendererVulkan
 import SkiaGraphiteBridge
@@ -8,6 +8,7 @@ import Testing
 import Vulkan
 import VulkanC
 
+@testable import CompositionVulkan
 @testable import FrameExecution
 @testable import FramePlanning
 
@@ -27,11 +28,10 @@ extension Composer.Work {
     }
 }
 
-/// The images a scene's content is shown by.
+/// The images a scene's clients lend it, and what its paintings draw.
 final class NativeInputs: FrameInputs, FrameContentSource {
     var images: [FrameComposition.Content: CompositionImage] = [:]
     var acquires: [UInt64: Composer.SemaphorePoint] = [:]
-    /// What the paintings draw where they need no image.
     var paints = RepairPixelTests.paintings
 
     func image(of content: FrameComposition.Content) -> CompositionImage? { images[content] }
@@ -45,6 +45,47 @@ final class NativeInputs: FrameInputs, FrameContentSource {
     func runtimeEffect(for handle: UInt64) -> RuntimeEffectSource? { nil }
 }
 
+/// Draws a client's content for as long as a test wants.
+final class HeldProducer {
+    private let timeline: VkOwned<VK.Semaphore>
+    private let gpu: VulkanDeviceLifetime
+    var isDone: Composer.SemaphorePoint {
+        .init(timeline.handle, value: 1, stages: .fragmentShaderBit, of: self)
+    }
+
+    init(_ gpu: VulkanDeviceLifetime) throws {
+        self.gpu = gpu
+        timeline = try gpu.createTimeline()
+    }
+
+    func finish() {
+        var info = unsafe VkSemaphoreSignalInfo()
+        unsafe info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO
+        unsafe info.semaphore = timeline.handle.raw
+        unsafe info.value = 1
+        #expect(unsafe vkSignalSemaphore(gpu.handle, &info) == VK_SUCCESS)
+    }
+}
+
+/// Run `body` with a device whose validation finds nothing wrong, down to the
+/// end of the Graphite context.
+@MainActor func withNativeFrames(
+    _ scene: Transaction, side: UInt32, scale: Double = 1,
+    limits: ImageStorage.Limits = .init(deviceBytes: 0, stackSaving: 1),
+    _ body: @MainActor (NativeFrames) throws -> Void
+) throws {
+    let report = try unsafe withRequiredVulkanGraphite(
+        presentation: .headless, applicationName: "Native frames", labelPasses: true
+    ) { gpu, context, recorder in
+        let report = try requireValue(gpu.instance.validation, "no Vulkan validation")
+        let frames = try unsafe NativeFrames(
+            gpu, context, recorder, showing: scene, side: side, scale: scale, limits: limits)
+        try body(frames)
+        return report
+    }
+    #expect(report.errorCount == 0)
+}
+
 /// Draws one output of a scene with the native renderer, and the same scene
 /// again with nothing decided about it.
 @MainActor @safe final class NativeFrames {
@@ -54,6 +95,10 @@ final class NativeInputs: FrameInputs, FrameContentSource {
     private nonisolated static let pointer = PlanTextureHandle(raw: 999)
 
     let renderer: FrameRenderer
+    /// Draws the paintings and shadows of frames.
+    let painter: GraphitePainter
+    /// Draws those of redraws, each whole and into an image of its own.
+    let redrawer: GraphitePainter
     let gpu: VulkanDeviceLifetime
     let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
     let inputs = NativeInputs()
@@ -75,9 +120,11 @@ final class NativeInputs: FrameInputs, FrameContentSource {
     private(set) var serial: UInt64 = 0
     /// The work of the last frame, by name.
     private(set) var counted: [String: Int] = [:]
+    /// What was drawn for redraws. Neither changes once it has a key.
+    private var paintings: [PaintKey: CompositionImage] = [:]
     private var shadows: [ShadowKey: CompositionImage] = [:]
-    private let context: nucleus.skia.GraphiteContext
-    private let recorder: nucleus.skia.Recorder
+    let context: nucleus.skia.GraphiteContext
+    let recorder: nucleus.skia.Recorder
 
     init(
         _ gpu: VulkanDeviceLifetime, _ context: nucleus.skia.GraphiteContext,
@@ -88,23 +135,14 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         unsafe self.context = context
         unsafe self.recorder = recorder
         self.scale = scale
-        renderer = try FrameRenderer(gpu, limits: limits)
+        painter = try unsafe GraphitePainter(context, on: gpu)
+        redrawer = try unsafe GraphitePainter(context, on: gpu)
+        renderer = try FrameRenderer(gpu, painter: painter, limits: limits)
         try requireTrue(renderer.composer.labelPasses(), "no Vulkan capture labels")
         (target, output) = Self.output(side, scale)
         try store.ingest(scene).get()
         snapshot = try requireValue(store.publish(), "no scene")
         store.markPresented()
-        for raw: UInt64 in [6, 10] {
-            let shades = (0..<58 * 50).flatMap { index -> [UInt8] in
-                let alpha = 128 + index % 58
-                return [
-                    UInt8(index / 58 * 2), UInt8(index % 7 * 16), UInt8(alpha / 2), UInt8(alpha),
-                ]
-            }
-            inputs.images[.texture(.init(role: .paint, handle: .init(raw: raw)))] =
-                try composer.makeImage(
-                    width: 58, height: 50, format: VK_FORMAT_B8G8R8A8_UNORM, pixels: shades)
-        }
     }
 
     private static func output(_ side: UInt32, _ scale: Double) -> (RenderTarget, RegionRect) {
@@ -164,20 +202,18 @@ final class NativeInputs: FrameInputs, FrameContentSource {
             drawsTextInPlace: false)
     }
 
-    func draft(isWhole: Bool = false, cursor: OutputCursor? = nil) throws -> FrameDraft {
-        let draft = FrameDraft(
+    func draft(isWhole: Bool = false, cursor: OutputCursor? = nil) -> FrameDraft {
+        FrameDraft(
             request(
                 cursor: CursorComposition(previous: shownCursor, image: cursor), isWhole: isWhole),
             scene: scene.view, content: inputs)
-        try makeShadows(of: draft.plan)
-        return draft
     }
 
     func prepare(
         cursor: OutputCursor? = nil, isCopied: Bool = false, isWhole: Bool = false
-    ) throws -> PreparedFrame {
+    ) -> PreparedFrame {
         offeredCursor = cursor
-        return try draft(isWhole: isWhole, cursor: cursor).prepared(
+        return draft(isWhole: isWhole, cursor: cursor).prepared(
             with: FrameDraft.Facts(
                 generations: FrameGenerations(
                     clients: [UInt64(RepairPixelTests.client): clientRevision]),
@@ -233,54 +269,84 @@ final class NativeInputs: FrameInputs, FrameContentSource {
 
     /// Have every submission finish.
     func finish() throws {
-        try composer.wait(for: serial)
-        renderer.stores.storage.finished(through: serial)
-    }
-
-    /// A shadow that grows denser from its raster's edge inward, and is one
-    /// color where the planner takes it to be.
-    private func makeShadows(of plan: FramePlan) throws {
-        for case .shadowQuad(let quad) in plan.ops {
-            guard let material = quad.material else { continue }
-            let key = ShadowKey(material)
-            if shadows[key] == nil {
-                let reach = 2 * key.blurSigma
-                func share(_ position: Int32, _ start: Float, _ length: Float) -> Float {
-                    let at = Float(position) + 0.5 - start
-                    return min(max((min(at, length - at) + reach) / (2 * reach), 0), 1)
-                }
-                var pixels: [UInt8] = []
-                for y in 0..<key.height {
-                    for x in 0..<key.width {
-                        let alpha =
-                            share(x, key.shape.x, key.shape.z) * share(y, key.shape.y, key.shape.w)
-                            * key.color.w
-                        pixels += [key.color.z, key.color.y, key.color.x, 1].map {
-                            UInt8(($0 * alpha * 255).rounded())
-                        }
-                    }
-                }
-                shadows[key] = try composer.makeImage(
-                    width: key.width, height: key.height, format: VK_FORMAT_B8G8R8A8_UNORM,
-                    pixels: pixels)
-            }
-            inputs.images[.shadow(layer: material.layerId)] = shadows[key]
-        }
+        try composer.wait(for: composer.submitted)
+        try requireTrue(
+            unsafe waitForGraphiteSerial(context: context, serial: painter.submitted),
+            "the paintings of \(painter.submitted) never completed")
+        try renderer.retire()
     }
 
     // MARK: - With nothing decided
 
+    /// The painting or shadow that each operation of `plan` samples, whole and
+    /// in one image, however large it is and whatever it follows. Commands and
+    /// an image of them cover an edge's pixels differently, so one that a frame
+    /// draws in place has none.
+    private func content(of plan: FramePlan) throws -> [Int: CompositionImage] {
+        redrawer.retire()
+        var images: [Int: CompositionImage] = [:]
+        var drawn: [CompositionImage] = []
+        func image(_ width: Int32, _ height: Int32, _ range: ContentRange) throws
+            -> CompositionImage
+        {
+            let made = try composer.makePaintedImage(
+                width: width, height: height,
+                format: range == .standard
+                    ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT)
+            drawn.append(made)
+            return made
+        }
+        for (index, op) in plan.ops.enumerated() {
+            switch op {
+            case .shadowQuad(let quad):
+                guard let material = quad.material else { continue }
+                let key = ShadowKey(material)
+                if shadows[key] == nil {
+                    let made = try image(key.width, key.height, key.range)
+                    try redrawer.draw(key, into: made)
+                    shadows[key] = made
+                }
+                images[index] = shadows[key]
+            case .textureQuad(let quad) where quad.role == .paint:
+                guard let handle = quad.texture,
+                    let content = inputs.paints[PaintContentHandle(raw: handle.raw)],
+                    content.keepingTextInTexture.direct.map(quad.draws) != true
+                else { continue }
+                let production = FramePaintRequest(
+                    layerID: quad.layerId, reference: .init(role: .paint, handle: handle),
+                    extent: quad.paintExtent
+                ).production(content: content, scale: target.fractionalScale)
+                let key = PaintKey(
+                    layerID: production.layerID, revision: production.revision,
+                    width: production.width, height: production.height, scale: production.scale,
+                    range: redrawer.range(of: content))
+                if paintings[key] == nil {
+                    let made = try image(key.width, key.height, key.range)
+                    try redrawer.draw(production, as: .init(key: key, previous: nil), into: made)
+                    paintings[key] = made
+                }
+                images[index] = paintings[key]
+            default: continue
+            }
+        }
+        if !drawn.isEmpty {
+            try redrawer.submit(as: nextSerial())
+            for image in drawn { image.use = .sampled }
+        }
+        return images
+    }
+
     /// What the scene looks like when every operation its layers lower to is
     /// drawn whole and alone, in order, over `ground`. No culling, damage,
-    /// pieces, retained stack, batch or image kept from an earlier frame takes
-    /// part. It shares with a frame how each operation lies on the output and
-    /// how it is drawn, which other tests check.
+    /// pieces, tiles, retained stack, batch or image kept from an earlier frame
+    /// takes part. It shares with a frame how each operation lies on the output
+    /// and how it is drawn, which other tests check.
     func redraw(
         with cursor: OutputCursor? = nil, over ground: Float4 = (0, 0, 0, 1)
     ) throws -> CompositionImage {
         var plan = PresentationWalk.lower(
             tree: snapshot.tree, target: target, frame: FrameInfo(outputId: 1))
-        try makeShadows(of: plan)
+        let content = try content(of: plan)
         if let cursor {
             plan.appendTextureQuad(
                 TextureQuad(
@@ -304,21 +370,15 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         for index in plan.ops.indices {
             guard let area = plan.ops[index].footprint?.intersection(output) else { continue }
             let region = Region(area)
-            // Commands and an image of them cover an edge's pixels differently,
-            // so this takes the way a frame does.
-            var inPlace = false
-            if case .textureQuad(let quad) = plan.ops[index], quad.role == .paint,
-                let handle = quad.texture,
-                let painting = inputs.paints[PaintContentHandle(raw: handle.raw)]?.direct
-            {
-                inPlace = quad.draws(painting)
-            }
+            var isPainting = false
+            if case .textureQuad(let quad) = plan.ops[index] { isPainting = quad.role == .paint }
+            let inPlace = isPainting && content[index] == nil
             try submit(
                 .init(
                     .scene(.draw([.init(operation: index, area: area, inPlace: inPlace)])),
                     reads: [.init(.init(.composition, 0), region, .blend)],
                     write: .init(.init(.composition, 1), region)),
-                of: plan, over: ground, into: composed)
+                of: plan, over: ground, showing: content[index], into: composed)
         }
         return composed
     }
@@ -374,10 +434,13 @@ final class NativeInputs: FrameInputs, FrameContentSource {
             of: FramePlan(), from: image, into: other, signals: signals)
     }
 
+    /// Submit one pass, whose operation samples `content`, or what a client
+    /// lends.
     private func submit(
         _ pass: FrameGraph.Pass, of plan: FramePlan, over ground: Float4 = (0, 0, 0, 1),
-        from source: CompositionImage? = nil, into image: CompositionImage,
-        conversion: OutputConversion? = nil, signals: [Composer.SemaphorePoint] = []
+        showing content: CompositionImage? = nil, from source: CompositionImage? = nil,
+        into image: CompositionImage, conversion: OutputConversion? = nil,
+        signals: [Composer.SemaphorePoint] = []
     ) throws {
         let bounds = RegionRect(x: 0, y: 0, width: image.width, height: image.height)
         let storage = FrameGraph.Storage(bounds: bounds, held: Region(bounds))
@@ -385,14 +448,14 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         try draws.draw(
             FrameGraph(storage: [.composition: storage, .target: storage], passes: [pass]),
             of: plan, paints: inputs.paints, scale: target.fractionalScale, over: ground
-        ) { content in
-            inputs.image(of: content).map { .init(width: $0.width, height: $0.height) }
+        ) {
+            (content ?? inputs.image(of: $0)).map { .init(width: $0.width, height: $0.height) }
         }
         try composer.submit(
             draws, as: nextSerial(), conversion: conversion, signals: signals
         ) { wanted in
             switch wanted {
-            case .content(let content, tile: _): inputs.image(of: content)
+            case .content(let sampled, tile: _): content ?? inputs.image(of: sampled)
             case .image(let resource):
                 source != nil && resource == .composition ? source : image
             }
@@ -433,6 +496,11 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         let first = wrong[0]
         let (x, y) = (Int32(first / 4) % image.width, Int32(first / 4) / image.width)
         let largest = wrong.map { abs(Int(shown[$0]) - Int(expected[$0])) }.max() ?? 0
+        let pixels = Set(wrong.map { $0 / 4 }).sorted().prefix(8).map { at in
+            let place = "(\(at % Int(image.width)), \(at / Int(image.width)))"
+            return "\(place) \(shown[(at * 4)..<(at * 4 + 4)]) for "
+                + "\(expected[(at * 4)..<(at * 4 + 4)])"
+        }
         let drawn = PresentationWalk.lower(
             tree: snapshot.tree, target: target, frame: FrameInfo(outputId: 1)
         ).ops.filter {
@@ -440,8 +508,8 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         }
         Issue.record(
             """
-            \(name): \(wrong.count) channels differ, by \(largest) at most, first at \
-            (\(x), \(y)): \(shown[first]) for \(expected[first]), drawn by \(drawn)
+            \(name): \(wrong.count) channels differ, by \(largest) at most: \
+            \(pixels.joined(separator: ", ")). The first is drawn by \(drawn)
             """, sourceLocation: sourceLocation)
         return false
     }

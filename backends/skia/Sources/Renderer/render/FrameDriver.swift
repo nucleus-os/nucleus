@@ -85,10 +85,7 @@ import Glibc
     /// Owns CPU decode, Graphite upload, resident images, dependency versions,
     /// and the exact outputs waiting on each resource.
     let imageResources: ImageResourceManager
-    /// Compiled SkSL programs keyed by runtime-effect handle. Compilation is
-    /// the expensive half and is uniform-independent, so it is cached here
-    /// while uniforms are re-bound per draw.
-    private var compiledEffects: [UInt64: nucleus.skia.RuntimeEffect] = [:]
+    let compiledEffects = CompiledEffects()
     /// Made at the first output frame with a color pipeline, and again after
     /// a discarded recording took its uploads.
     private var finalPass: FinalPass?
@@ -254,26 +251,6 @@ import Glibc
         imageResources.failure(for: handle)
     }
 
-    func compiledEffect(handle: UInt64, source: RuntimeEffectSource) -> nucleus.skia.RuntimeEffect?
-    {
-        if let existing = compiledEffects[handle] {
-            return existing.isValid() ? existing : nil
-        }
-        let compile = Trace.beginZone("renderer.runtime_effect_compile")
-        defer { compile.end() }
-        let sourceBytes = Array(source.sksl.utf8)
-        let effect = nucleus.skia.makeRuntimeEffect(sourceBytes.span)
-        compiledEffects[handle] = effect
-        guard effect.isValid() else { return nil }
-        return effect
-    }
-
-    /// Drop a compiled-program cache entry after the render owner drains its
-    /// source store's eviction queue. No-op for an unknown handle.
-    func evictCompiledEffect(_ handle: UInt64) {
-        compiledEffects[handle] = nil
-    }
-
     /// The system is short of memory: let go of every image that can be drawn
     /// again and that nothing reads, and of what Graphite keeps for reuse.
     func relieveMemory() {
@@ -320,9 +297,8 @@ import Glibc
         unsafe FrameTexturePass(recorder: recorder, paintings: stores.paintings).resolve(
             composition, of: plan, paints: content.paints, target: target, resolver: resolver,
             sources: PaintSources(
-                effect: { [self] handle in
-                    content.effects[handle].flatMap { compiledEffect(handle: handle, source: $0) }
-                }, dependencies: imageResources.dependencies, range: paintRange))
+                effects: content.effects, compiled: compiledEffects,
+                versions: imageResources.dependencies, range: paintRange))
     }
 
     // MARK: - Preparation

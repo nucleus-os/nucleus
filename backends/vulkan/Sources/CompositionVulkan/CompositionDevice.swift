@@ -16,6 +16,8 @@ package enum CompositionError: Error, Equatable, Sendable {
     case failed(VK.DeviceDispatch.Command, Int32)
     /// An image a frame needs was not given.
     case missingImage
+    /// The painter cannot draw or submit any more, though the device is there.
+    case painterFailed
 }
 
 /// The functions recording and submission call, resolved once.

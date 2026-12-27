@@ -76,15 +76,23 @@ import VulkanC
             applicationName: "ScanoutSurfaceTests"
         ) { device, context, recorder in
             // A descriptor with a null image wraps to an invalid Surface
-            // (fail-closed) — mirrors the registry's wrap-null check.
-            var nullDesc = unsafe nucleus.skia.VulkanImageDescriptor()
-            unsafe nullDesc.width = 64
-            unsafe nullDesc.height = 64
-            unsafe nullDesc.imageUsageFlags =
-                VK.ImageUsageFlags.colorAttachmentBit.rawValue
-            let nullSurface = unsafe recorder.wrapBackendSurface(nullDesc)
+            // (fail-closed) — mirrors the registry's wrap-null check. It keeps
+            // no owner either.
+            final class Owner {}
+            var owner: Owner? = Owner()
+            weak let kept = owner
+            let nullSurface = unsafe ScanoutSurface.wrap(
+                recorder: recorder,
+                params: ScanoutImageParams(
+                    image: nil, memory: nil, allocSize: 0, width: 64, height: 64,
+                    format: VK_FORMAT_B8G8R8A8_UNORM, tiling: VK_IMAGE_TILING_OPTIMAL,
+                    initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+                    usageFlags: [.colorAttachmentBit], queueFamilyIndex: 0, hasAlpha: false),
+                owner: owner)
+            owner = nil
             let nullSurfaceIsValid = unsafe nullSurface.isValid()
             #expect(!nullSurfaceIsValid)
+            #expect(kept == nil)
 
             try unsafe Self.runScanoutGPU(
                 device: device, context: context, recorder: recorder)

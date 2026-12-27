@@ -71,7 +71,8 @@ package import VulkanC
 /// Bridges a borrowed Vulkan scanout image to a Graphite render-target `Surface`.
 ///
 /// LIFETIME CONTRACT: the borrowed `VkImage` (and its `VkDeviceMemory`) MUST
-/// outlive the returned `Surface` — the façade never owns them. The `VkOwned`
+/// outlive the returned `Surface` and every command buffer that uses it. Pass
+/// their owner to have Graphite keep it that long. Without one, the `VkOwned`
 /// holding the image must be destroyed only AFTER the Surface's scope ends, and
 /// the whole chain torn down before the Graphite context. A Surface backed by a
 /// backend texture faults if used after its backing is freed.
@@ -107,10 +108,17 @@ package enum ScanoutSurface {
     /// Wrap the borrowed image as a Graphite render-target `Surface`. The returned
     /// Surface is invalid (`isValid() == false`) on an unusable descriptor (e.g. a
     /// null image, or `usageFlags` lacking `VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT`).
+    ///
+    /// `owner` keeps the image and its memory. Graphite lets go of it on any
+    /// thread, once nothing it recorded uses the image.
     package static func wrap(
-        recorder: nucleus.skia.Recorder, params: ScanoutImageParams
+        recorder: nucleus.skia.Recorder, params: ScanoutImageParams, owner: AnyObject? = nil
     ) -> nucleus.skia.Surface {
-        unsafe recorder.wrapBackendSurface(descriptor(params))
+        let retained = unsafe owner.map { unsafe Unmanaged.passRetained($0).toOpaque() }
+        return unsafe recorder.wrapBackendSurface(descriptor(params), retained) { owner in
+            guard let owner = unsafe owner else { return }
+            unsafe Unmanaged<AnyObject>.fromOpaque(owner).release()
+        }
     }
 }
 #endif

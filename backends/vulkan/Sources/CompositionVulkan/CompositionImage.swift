@@ -72,7 +72,12 @@ package struct ImageUse: Equatable, Sendable {
 /// The composer keeps it until the submissions that use it complete. Only the
 /// thread that records frames uses it.
 @safe package final class CompositionImage {
-    let image: VkBorrowed<VK.Image>
+    /// What a `FramePainter` can do with an image that is made for it.
+    package static let paintedUsage: VK.ImageUsageFlags = [
+        .colorAttachmentBit, .inputAttachmentBit, .sampledBit, .transferSrcBit, .transferDstBit,
+    ]
+
+    package let image: VkBorrowed<VK.Image>
     let view: VkOwned<VK.ImageView>
     /// Nil for one that no frame samples.
     let binding: ImageBinding?
@@ -90,8 +95,11 @@ package struct ImageUse: Equatable, Sendable {
     let home: ImageUse?
     /// The last use a submitted frame made of it.
     package internal(set) var use: ImageUse
-    /// Whose image it is: an `OwnedImage`, or whoever lent it.
-    private let owner: AnyObject
+    /// Whatever its painter draws into it through, made once.
+    package var canvas: AnyObject?
+    /// Whose image it is: an `OwnedImage`, or whoever lent it. The device's
+    /// image lives as long as this.
+    package let owner: AnyObject
 
     /// A new image, which holds nothing yet.
     convenience init(

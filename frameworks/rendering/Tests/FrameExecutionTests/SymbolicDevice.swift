@@ -57,6 +57,8 @@ import Testing
 
     /// What the recording being made draws, in order.
     private var recording: [() -> Void] = []
+    /// How much of that draws paintings and shadows, which comes first.
+    private var painted = 0
     /// Recordings the device has yet to finish, which keep every image they
     /// read or draw.
     private var unfinished: [(serial: UInt64, work: [() -> Void])] = []
@@ -119,6 +121,7 @@ import Testing
             discard()
             return nil
         }
+        painted = recording.count
         let graph = drawing.graph(of: frame, target: bounds)
         #expect(graph.violation == nil)
         #expect(drawing.scene.composition.violation(in: frame.plan) == nil)
@@ -166,6 +169,15 @@ import Testing
     func discard() {
         recording = []
         bench.discardRecording()
+    }
+
+    /// The paintings and shadows that were recorded are submitted by
+    /// themselves, and the frame that was to show them never is.
+    func discardAllButPaintings() {
+        let paintings = Array(recording.prefix(painted))
+        for draw in paintings { draw() }
+        unfinished.append((bench.submitPaintings(), paintings))
+        recording = []
     }
 
     /// The device finishes what it was given but for the last `count`

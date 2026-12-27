@@ -30,7 +30,7 @@ extension RenderCore {
         ) {
             if let driver {
                 for handle in resourceHost.runtimeEffects.takeEvictedHandles() {
-                    driver.evictCompiledEffect(handle)
+                    driver.compiledEffects.remove(handle)
                 }
                 releaseRetiredSnapshots()
                 synchronize(with: publication.scene, through: driver)

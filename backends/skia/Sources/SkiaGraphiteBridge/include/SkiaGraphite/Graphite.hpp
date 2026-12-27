@@ -825,6 +825,11 @@ public:
     /// Associate an encoded destination with this recording before insertion.
     /// The resource number identifies a surface lifetime within the process.
     uint64_t bindAttachment(FrameAttachment role, const Surface &surface) const noexcept;
+    /// Have the submission of this recording leave `surface`, which wraps a
+    /// Vulkan image, as fragment shaders sample it. Later submissions to the
+    /// queue then read what it drew without a barrier or a semaphore of their
+    /// own. Returns false for a surface that wraps none.
+    bool leaveSampled(const Surface &surface) const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;
@@ -905,10 +910,15 @@ public:
     /// compositor render texture). Invalid on an unusable descriptor.
     Image wrapBackendImage(const VulkanImageDescriptor &descriptor) const noexcept;
     /// Wrap a borrowed Vulkan image as a render-target `Surface` — the GBM scanout
-    /// BO the compositor composites into and KMS flips. The façade never owns the
-    /// image or its memory; the Swift owner outlives the surface. Invalid if the
+    /// BO the compositor composites into and KMS flips. Invalid if the
     /// descriptor lacks `VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT`.
-    Surface wrapBackendSurface(const VulkanImageDescriptor &descriptor) const noexcept;
+    ///
+    /// `owner` is a retained reference to whoever keeps the image and its
+    /// memory. This takes it on every path, and passes it to `releaseOwner`
+    /// once no surface, recording or command buffer uses the image, whether it
+    /// was ever submitted or not. Null for an image that outlives all of them.
+    Surface wrapBackendSurface(const VulkanImageDescriptor &descriptor, void *owner,
+                               void (*releaseOwner)(void *)) const noexcept;
 #if defined(_WIN32)
     /// Wrap a shared texture as a render-target `Surface`, which keeps it
     /// alive. What the surface records is submitted during the texture's

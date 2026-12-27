@@ -15,21 +15,19 @@ import VulkanC
 /// scene is drawn, and whatever was refused or gave way before.
 @MainActor
 @Suite struct FrameRendererTests {
-    /// Run `body` with a device whose validation finds nothing wrong.
-    private func withFrames(
-        _ scene: Transaction, side: UInt32, scale: Double = 1,
-        limits: ImageStorage.Limits = .init(deviceBytes: 0, stackSaving: 1),
-        _ body: @MainActor (NativeFrames) throws -> Void
-    ) throws {
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "Native frames", labelPasses: true
-        ) { gpu, context, recorder in
-            let report = try requireValue(gpu.instance.validation, "no Vulkan validation")
-            let frames = try unsafe NativeFrames(
-                gpu, context, recorder, showing: scene, side: side, scale: scale, limits: limits)
-            try body(frames)
-            #expect(report.errorCount == 0)
-        }
+    /// A client that fills the output, a translucent layer over all of it, and
+    /// a small translucent window.
+    private static func stack() -> Transaction {
+        var scene = Transaction(contextId: compositorContextId)
+        var base = FrameDriverTests.layer(1, x: 0, y: 0, w: 64, h: 64)
+        base.initialContent = .external(ClientSurfaceID(raw: RepairPixelTests.client))
+        var middle = FrameDriverTests.layer(2, x: 0, y: 0, w: 64, h: 64)
+        middle.visualStyle = VisualStyle(backgroundColor: Color(0.2, 0.4, 0.6, 0.4))
+        var window = FrameDriverTests.layer(3, x: 4, y: 8, w: 24, h: 28)
+        window.visualStyle = VisualStyle(backgroundColor: Color(0.8, 0.2, 0.4, 0.6))
+        scene.created = [base, middle, window]
+        scene.inserted = (1...3).map { LayerInserted(nodeId: $0, parentId: 0, index: .max) }
+        return scene
     }
 
     private static func arrow(_ x: Int32, _ y: Int32, side: Int32 = 12) -> OutputCursor {
@@ -56,7 +54,7 @@ import VulkanC
     private func compareWithRedraws(seed: UInt64, steps: Int, isDirect: Bool) throws {
         let copied = 12
         let converted = 82..<88
-        try withFrames(
+        try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
             try frames.edit(RepairPixelTests.showBackdrops(false))
@@ -105,7 +103,7 @@ import VulkanC
                     random.next(4) == 0
                     ? nil : Self.arrow(Int32(random.next(170)) - 10, Int32(random.next(170)) - 10)
                 let isCopied = !isDirect || step == copied
-                let frame = try frames.prepare(cursor: cursor, isCopied: isCopied)
+                let frame = frames.prepare(cursor: cursor, isCopied: isCopied)
                 let copies = [
                     FrameRenderer.CopyTarget(
                         .init(
@@ -171,16 +169,7 @@ import VulkanC
     /// its image gave way.
     @Test(arguments: [false, true])
     func gpuHeadless_aRetainedStackShowsWhatARedrawDoes(converts: Bool) throws {
-        var scene = Transaction(contextId: compositorContextId)
-        var base = FrameDriverTests.layer(1, x: 0, y: 0, w: 64, h: 64)
-        base.initialContent = .external(ClientSurfaceID(raw: RepairPixelTests.client))
-        var middle = FrameDriverTests.layer(2, x: 0, y: 0, w: 64, h: 64)
-        middle.visualStyle = VisualStyle(backgroundColor: Color(0.2, 0.4, 0.6, 0.4))
-        var window = FrameDriverTests.layer(3, x: 4, y: 8, w: 24, h: 28)
-        window.visualStyle = VisualStyle(backgroundColor: Color(0.8, 0.2, 0.4, 0.6))
-        scene.created = [base, middle, window]
-        scene.inserted = (1...3).map { LayerInserted(nodeId: $0, parentId: 0, index: .max) }
-        try withFrames(scene, side: 64) { frames in
+        try withNativeFrames(Self.stack(), side: 64) { frames in
             var client = RepairPixelTests.ClientImage()
             try frames.commit(client.rgba)
             frames.pipeline = converts ? FinalPassTests.sRGB8 : nil
@@ -230,7 +219,7 @@ import VulkanC
     func gpuHeadless_aCornerIsTheSameHoweverItsDrawIsCut(
         _ cut: RoundedMaskPixelTests.Cut, _ content: RoundedMaskPixelTests.Content
     ) throws {
-        try withFrames(RoundedMaskPixelTests.scene(cut, content), side: 64) { frames in
+        try withNativeFrames(RoundedMaskPixelTests.scene(cut, content), side: 64) { frames in
             frames.isDirect = true
             try frames.commit(
                 [[UInt8]](repeating: [200, 120, 40, 255], count: 16 * 16).flatMap { $0 })
@@ -261,7 +250,7 @@ import VulkanC
     /// A copy taken once a frame is shown is of that frame, and so is one of a
     /// client's buffer. A layer drawn by itself has nothing beneath it.
     @Test func gpuHeadless_copiesShowWhatTheyAreTakenOf() throws {
-        try withFrames(
+        try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
             try frames.edit(RepairPixelTests.showBackdrops(false))
@@ -309,7 +298,7 @@ import VulkanC
     /// From the second time on, a frame makes, uploads and binds nothing new,
     /// though its pointer blends into an image of its own.
     @Test func gpuHeadless_aRepeatedFrameMakesNothing() throws {
-        try withFrames(
+        try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
             try frames.edit(RepairPixelTests.showBackdrops(false))
@@ -358,16 +347,14 @@ import VulkanC
     /// Where an image finds no room, nothing of the frame is submitted. A copy
     /// that lacks its pointer is left out, and costs the frame nothing.
     @Test func gpuHeadless_whatFindsNoRoomIsLeftWhole() throws {
-        let side = RepairPixelTests.side
+        let side: UInt32 = 64
         let composition = UInt64(side) * UInt64(side) * 8
         // Room for a composition of extended range, its conversion and a
         // pointer, but not for what the pointer blends into.
         let limit = composition + 4096
-        try withFrames(
-            RepairPixelTests.scene(), side: side, scale: 1.25,
-            limits: .init(budget: limit, ceiling: limit)
+        try withNativeFrames(
+            Self.stack(), side: side, limits: .init(budget: limit, ceiling: limit)
         ) { frames in
-            try frames.edit(RepairPixelTests.showBackdrops(false))
             try frames.commit(RepairPixelTests.ClientImage().rgba)
             frames.pipeline = FinalPassTests.sRGB8
             let image = try frames.makeImage()
@@ -394,7 +381,7 @@ import VulkanC
                             RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
                         }), into: copied[Int(id) - 1], cursor: cursor)
             }
-            let frame = try frames.prepare(isCopied: true)
+            let frame = frames.prepare(isCopied: true)
             #expect(frame.damage.full)
             let rendered = try frames.render(
                 frame, into: image, history: history, copies: copies)
@@ -408,7 +395,7 @@ import VulkanC
     /// Nothing samples a client before its producer is done, and no image is
     /// kept of it until then.
     @Test func gpuHeadless_aFrameWaitsForTheClientsItShows() throws {
-        try withFrames(
+        try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
             try frames.edit(RepairPixelTests.showBackdrops(false))
@@ -420,7 +407,7 @@ import VulkanC
             try frames.finish()
 
             let id = UInt64(RepairPixelTests.client)
-            let producer = try Producer(frames.gpu)
+            let producer = try HeldProducer(frames.gpu)
             frames.inputs.acquires[id] = producer.isDone
             let rendered = try frames.render(frames.prepare(isWhole: true), into: image)
             #expect(rendered.clients.sampled == [id])
@@ -436,47 +423,25 @@ import VulkanC
         }
     }
 
-    /// Draws a client's content for as long as a test wants.
-    private final class Producer {
-        private let timeline: VkOwned<VK.Semaphore>
-        private let gpu: VulkanDeviceLifetime
-        var isDone: Composer.SemaphorePoint {
-            .init(timeline.handle, value: 1, stages: .fragmentShaderBit, of: self)
-        }
-
-        init(_ gpu: VulkanDeviceLifetime) throws {
-            self.gpu = gpu
-            timeline = try gpu.createTimeline()
-        }
-
-        func finish() {
-            var info = unsafe VkSemaphoreSignalInfo()
-            unsafe info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO
-            unsafe info.semaphore = timeline.handle.raw
-            unsafe info.value = 1
-            #expect(unsafe vkSignalSemaphore(gpu.handle, &info) == VK_SUCCESS)
-        }
-    }
-
     /// A display's image that is replaced, and the semaphore that says it is
     /// drawn, stay until the frame that uses them completes, and no longer.
     @Test func gpuHeadless_aFrameKeepsWhatItUsesUntilItCompletes() throws {
-        try withFrames(
+        try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
             try frames.edit(RepairPixelTests.showBackdrops(false))
             try frames.commit(RepairPixelTests.ClientImage().rgba)
-            let producer = try Producer(frames.gpu)
+            let producer = try HeldProducer(frames.gpu)
             frames.inputs.acquires[UInt64(RepairPixelTests.client)] = producer.isDone
 
             weak var image: ComparisonImage?
-            weak var signal: Producer?
+            weak var signal: HeldProducer?
             do {
                 let side = RepairPixelTests.side
                 let lent = try ComparisonImage(
                     frames.gpu, extent: VkExtent2D(width: side, height: side),
                     format: VK_FORMAT_B8G8R8A8_UNORM)
-                let drawn = try Producer(frames.gpu)
+                let drawn = try HeldProducer(frames.gpu)
                 (image, signal) = (lent, drawn)
                 let target = try frames.composer.adopt(
                     lent.image.borrowed, of: lent, width: Int32(side), height: Int32(side),
@@ -497,7 +462,7 @@ import VulkanC
     /// Work the native renderer does not draw yet is refused by name, before
     /// anything of it is submitted.
     @Test func gpuHeadless_aBackdropIsRefused() throws {
-        try withFrames(
+        try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
             try frames.commit(RepairPixelTests.ClientImage().rgba)
@@ -512,7 +477,7 @@ import VulkanC
 
     /// Once the device is lost, a frame says so, and nothing waits for it.
     @Test func gpuHeadless_aLostDeviceEndsEveryFrame() throws {
-        try withFrames(
+        try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
             try frames.edit(RepairPixelTests.showBackdrops(false))

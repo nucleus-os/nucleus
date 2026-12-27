@@ -224,8 +224,20 @@ graphics queue that presents to a headless surface.
 Step 2 is under way. The native renderer draws a painting's rectangles,
 strokes and images [in place](../../frameworks/rendering/Sources/FrameExecution/PaintingDraws.swift),
 without a texture or a submission of their own. Plain ones share a draw with
-the fills and images around them. A painting with text keeps a texture there,
-which Graphite has still to hand over.
+the fills and images around them.
+
+Text, curves and shadows keep an image, which a
+[painter](../../backends/vulkan/Sources/CompositionVulkan/FramePainter.swift)
+draws. The [Graphite painter](../../backends/vulkan/Sources/PaintingVulkan/GraphitePainter.swift)
+draws all that a frame needs into images the native renderer owns, in one
+submission right before the frame's on the same queue. It leaves each as the
+composer samples it, so the handoff takes no semaphore, copy, host wait or
+barrier of the composer's. A frame with nothing new to paint submits once.
+Images go back to a [pool](../../backends/vulkan/Sources/CompositionVulkan/PaintSurfaces.swift)
+within the image budget once nothing shows or reads them, so changing content
+allocates none. [Painted frames](native-render-qualification.md#painted-frames)
+hold this to a redraw. Linux applications, Android swapchains and the
+comparison remain.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

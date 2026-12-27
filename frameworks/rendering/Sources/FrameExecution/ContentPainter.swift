@@ -25,13 +25,24 @@ package protocol ContentPainter<Image> {
 }
 
 extension PaintedImages {
-    /// The images all of a painting or shadow is shown from.
+    /// The images all of some content is shown from.
     package struct Shown {
         /// The pixels of all of it.
         package let width: Int32
         package let height: Int32
         /// One image, or those of a large painting's tiles that are needed.
         package let parts: [Part]
+
+        init(width: Int32, height: Int32, parts: [Part]) {
+            self.width = width
+            self.height = height
+            self.parts = parts
+        }
+
+        /// Content that `image`, of its own size, holds all of.
+        package init(_ image: Image, width: Int32, height: Int32) {
+            self.init(width: width, height: height, parts: [Part(image: image, tile: nil)])
+        }
 
         /// What there is to draw from.
         package var layout: FrameDraws.Shown {
@@ -71,11 +82,7 @@ extension PaintedImages {
                     return shadow(key, layerID: material.layerId, outputID: output) {
                         drew = true
                         return painter.image(of: key)
-                    }.map {
-                        Shown(
-                            width: key.width, height: key.height,
-                            parts: [Part(image: $0, tile: nil)])
-                    }
+                    }.map { Shown($0, width: key.width, height: key.height) }
                 }
             case .paint(let request):
                 let handle = PaintContentHandle(raw: request.reference.handle.raw)
