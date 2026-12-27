@@ -168,6 +168,138 @@ import Testing
         return transaction
     }
 
+    /// The lower client stays visible beneath the moving translucent
+    /// foreground. A reversal can read the entire repair from the group.
+    @Test(arguments: [false, true], [false, true])
+    func gpuHeadless_retainedStackMatchesReplay(convert: Bool, repeatClient: Bool) throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var setup = Transaction(contextId: compositorContextId)
+        var base = FrameDriverTests.layer(1, x: 0, y: 0, w: 64, h: 64)
+        base.initialContent = .external(ClientSurfaceID(raw: Self.client))
+        var middle = FrameDriverTests.layer(2, x: 0, y: 0, w: 64, h: 64)
+        middle.visualStyle = VisualStyle(backgroundColor: Color(0.2, 0.4, 0.6, 0.4))
+        var window = FrameDriverTests.layer(3, x: 4, y: 8, w: 24, h: 28)
+        window.visualStyle = VisualStyle(backgroundColor: Color(0.8, 0.2, 0.4, 0.6))
+        if repeatClient {
+            window.initialContent = .external(ClientSurfaceID(raw: Self.client))
+        }
+        setup.created = [base, middle, window]
+        setup.inserted = (1...3).map { LayerInserted(nodeId: UInt64($0), parentId: 0, index: .max) }
+        try store.ingest(setup).get()
+        let target = RenderTargetAssembly.make(
+            .init(
+                outputId: 1, logicalRect: .init(width: 64, height: 64),
+                pixelSize: .init(width: 64, height: 64), fractionalScale: 1))
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "Retained stack"
+        ) { _, context, _ in
+            func makeDriver() throws -> FrameDriver {
+                try requireValue(
+                    unsafe FrameDriver(
+                        context: context, resourceHost: SwiftResourceHost(),
+                        wakeSink: RendererTestWakeSink()), "no frame driver")
+            }
+            let cached = try makeDriver()
+            let replay = try makeDriver()
+            defer {
+                cached.shutdown()
+                replay.shutdown()
+            }
+            var serial: UInt64 = 0
+            // Repeat the reversal while the client has pending acquires.
+            // The group must age out even if the frame geometry still fits.
+            let acquiring = 11..<(11 + OutputAccumulator.heldFrames)
+            let recovered = acquiring.upperBound + 1
+            for step in 0...recovered {
+                if step > 0 {
+                    var update = LayerPropertyUpdate(nodeId: 3)
+                    update.position = Point2D(x: step.isMultiple(of: 2) ? 12 : 8, y: 8)
+                    var change = Transaction(contextId: compositorContextId)
+                    change.propertyUpdates = [update]
+                    try store.ingest(change).get()
+                }
+                let snapshot = try requireValue(store.publish(), "no scene")
+                store.markPresented()
+                var expected: [UInt8] = []
+                for driver in [replay, cached] {
+                    serial += 1
+                    let whole = driver === replay
+                    let resolver = TestFrameResourceResolver()
+                    if acquiring.contains(step) {
+                        resolver.pendingAcquires.insert(UInt64(Self.client))
+                    }
+                    let revision: UInt64 = step >= 4 ? 2 : 1
+                    // Change the client beneath the foreground inside the
+                    // known repair. Only the resource generation exposes
+                    // this dependency to the stationary stack.
+                    var rgba = [[UInt8]](repeating: [80, 40, 70, 255], count: 64 * 64).flatMap {
+                        $0
+                    }
+                    rgba[(16 * 64 + 16) * 4] = UInt8(revision * 80)
+                    let decoded = nucleus.skia.makeRasterImageRGBA(64, 64, rgba.span)
+                    unsafe resolver.textures[
+                        .init(role: .content, handle: .init(raw: UInt64(Self.client)))] =
+                        unsafe driver.recorder.makeTextureImage(decoded)
+                    let frame = driver.prepare(
+                        .init(
+                            snapshot: snapshot, damage: snapshot.damage, target: target,
+                            frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: whole)),
+                        content: resolver, colorPipeline: convert ? FinalPassTests.sRGB8 : nil,
+                        generations: FrameGenerations(
+                            lock: step >= 5 ? 1 : 0, clients: [UInt64(Self.client): revision]))
+                    let surface = unsafe driver.recorder.makeOffscreenSurface(64, 64, .standard)
+                    let result = try unsafe requireValue(
+                        driver.render(frame, into: surface, resolver: resolver) { recording, _ in
+                            unsafe context.submitAsync(recording, serial)
+                        }, "recording failed")
+                    try requireTrue(result.submitted, "submission failed")
+                    try requireTrue(
+                        unsafe waitForGraphiteSerial(context: context, serial: serial),
+                        "submission did not retire")
+                    let pixels = try requireValue(
+                        unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
+                        "no readback")
+                    let group = result.encoded.group
+                    if whole {
+                        expected = pixels
+                        #expect(group == nil)
+                    } else {
+                        try requireTrue(pixels == expected, "step \(step) differs from full replay")
+                        if acquiring.contains(step) {
+                            #expect(group == nil)
+                            #expect(result.encoded.acquiredSurfaceIDs == [UInt64(Self.client)])
+                        } else if step == 0 || step == 8 {
+                            #expect(group == nil)
+                        } else {
+                            let work = try requireValue(group, "no group for step \(step)")
+                            if step == 2 {
+                                #expect(!work.write.isEmpty && work.write != work.read)
+                            } else if [3, 6, 7, 10, recovered].contains(step) {
+                                #expect(work.write.isEmpty)
+                                let clients = result.encoded.referencedSurfaceIDs
+                                let paths = result.encoded.contributions.map(\.path)
+                                if repeatClient {
+                                    #expect(clients == [UInt64(Self.client)])
+                                    #expect(paths == [.retained, .sampled])
+                                } else {
+                                    #expect(clients.isEmpty)
+                                    #expect(paths == [.retained])
+                                }
+                            } else {
+                                #expect(work.write == work.read)
+                            }
+                        }
+                    }
+                    if step == 7 && !whole {
+                        driver.discardSubmittedSnapshot(output: 1)
+                    } else {
+                        driver.commitSubmittedSnapshot(output: 1)
+                    }
+                }
+            }
+        }
+    }
+
     @Test(arguments: 1...12 as ClosedRange<UInt64>)
     func gpuHeadless_aRepairedFrameMatchesOneDrawnWhole(seed: UInt64) throws {
         try compareWithWholeFrames(seed: seed, steps: 40, isDirect: false)

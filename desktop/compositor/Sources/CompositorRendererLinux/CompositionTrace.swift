@@ -53,6 +53,11 @@ extension RenderFrameTelemetry {
         Trace.plot("swift.renderer.frame.clear_pixels", clearPixels)
         Trace.plot("swift.renderer.frame.draw_pixels", drawPixels)
         Trace.plot("swift.renderer.frame.skipped_draw_pixels", skippedDrawPixels)
+        if groupReadPixels > 0 {
+            Trace.plot("swift.renderer.frame.group_read_pixels", groupReadPixels)
+            Trace.plot("swift.renderer.frame.group_write_pixels", groupWritePixels)
+            Trace.plot("swift.renderer.frame.group_bytes", groupBytes)
+        }
         Trace.plot("swift.renderer.frame.passes", passCount)
         Trace.plot("swift.renderer.frame.intermediate_bytes", intermediateBytes)
         Trace.plot("swift.renderer.frame.referenced_surfaces", referencedSurfaceCount)

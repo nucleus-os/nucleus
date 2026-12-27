@@ -98,6 +98,6 @@ package enum FrameSampling {
                 outputId: outputID, width: pixelSize.width, height: pixelSize.height,
                 scale: Float(fractionalScale)),
             lockContexts: lockContexts)
-        return plan.contributions
+        return plan.clientDraws.map(\.view)
     }
 }

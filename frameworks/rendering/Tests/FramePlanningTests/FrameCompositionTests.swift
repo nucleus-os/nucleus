@@ -31,6 +31,47 @@ import Testing
         Region(RegionRect(x: x, y: y, width: w, height: h))
     }
 
+    @Test func aBackdropReadsTheRestoredStackAndOnlyMissingPixelsAreRebuilt() throws {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        let area = Self.rect(0, 0, 100, 100)
+        plan.beginAppearance(of: 1)
+        plan.appendTextureQuad(Self.texture(.content, 1, area))
+        plan.beginAppearance(of: 2)
+        plan.appendFillQuad(FillQuad(dst: area, color: (1, 0, 0, 0.5)))
+        plan.beginAppearance(of: 3)
+        plan.appendBackdropExecSpec(Self.backdrop(Self.rect(40, 40, 20, 20), sigma: 2))
+        plan.cullOccludedOps()
+        let repair = Self.region(10, 10, 80, 80)
+        let composition = FrameComposition(plan, output: Self.output, repair: repair)
+        #expect(composition.stationaryPrefix(of: plan, since: nil) == nil)
+        let baseOnly = plan.drawn.filter { $0.key.layer == 1 }
+        #expect(composition.stationaryPrefix(of: plan, since: baseOnly) == nil)
+        let prefix = try #require(composition.stationaryPrefix(of: plan, since: plan.drawn))
+        #expect(prefix.clients == [1])
+        func group(_ valid: Region) -> FrameComposition.Group {
+            .init(prefix, of: plan, output: Self.output, repair: repair, valid: valid, paints: [:])
+        }
+        let partial = group(Self.region(0, 0, 50, 100))
+        #expect(partial.write == Self.region(50, 10, 40, 80))
+        #expect(partial.materialize.clientSurfaceIDs == [1])
+        #expect(partial.foreground.clientSurfaceIDs.isEmpty)
+        #expect(partial.materialize.violation(in: plan) == nil)
+        #expect(partial.foreground.violation(in: plan) == nil)
+        #expect(partial.foreground.passes.first == .restore(repair))
+        #expect(partial.foreground.passes.count == 2)
+        let hit = group(partial.valid)
+        #expect(hit.materialize.passes.isEmpty)
+        #expect(hit.materialize.imports.isEmpty)
+
+        var stripes = Region()
+        for x in stride(from: Int32(12), through: 72, by: 4) {
+            stripes.formUnion(Self.region(x, 0, 1, 100))
+        }
+        let fragmented = group(stripes)
+        #expect(fragmented.write == repair)
+        #expect(fragmented.valid == repair)
+    }
+
     /// A repair inside an opaque window needs nothing that lies under it,
     /// though the frame shows that elsewhere.
     @Test func anOpaqueWindowEndsTheNeedForWhatItCovers() {
@@ -228,7 +269,7 @@ import Testing
             #expect(composition.violation(in: plan) == nil)
             let kept = composition.passes.flatMap { pass -> [FrameComposition.Draw] in
                 switch pass {
-                case .clear: []
+                case .clear, .restore: []
                 case .draw(let operations): operations
                 case .backdrop(let index, _): [.init(index)]
                 }

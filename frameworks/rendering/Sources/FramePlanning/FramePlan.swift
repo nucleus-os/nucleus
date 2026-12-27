@@ -558,8 +558,51 @@ package struct FramePlan: Sendable {
     /// hidden, has no entry.
     package private(set) var drawn: [LayerAppearance: DrawnAppearance] = [:]
     package private(set) var resourceSummary = FrameResourceSummary()
-    package private(set) var contributions: [FrameContribution] = []
+    /// An image can appear in several draws, each with its own path to
+    /// the display. Keep the operation alongside its visible contribution.
+    package struct ClientDraw: Sendable, Equatable {
+        package fileprivate(set) var operation: Int
+        package let view: FrameContribution
+    }
+    package private(set) var clientDraws: [ClientDraw] = []
     package private(set) var resourceSummaryConstructionNs: UInt64 = 0
+
+    /// The longest stationary bottom stack. Stop at the first operation
+    /// whose pixels depend on anything outside this key. In particular a
+    /// backdrop stays above the split, reading the restored prefix.
+    package func stationaryPrefix(
+        since previous: [LayerAppearance: DrawnAppearance]
+    ) -> FrameComposition.Prefix? {
+        var prefix = FrameComposition.Prefix()
+        var last: Int?
+        for index in ops.indices {
+            guard let owner = owners[index] else { break }
+            let id = appearances[owner].id
+            guard let layer = drawn[id], layer == previous[id], layer.content == .none
+            else { break }
+            switch ops[index] {
+            case .fillQuad, .visualStyle: break
+            case .textureQuad(let quad):
+                guard quad.role == .content, let handle = quad.texture, handle.isValid,
+                    quad.foregroundVibrancy == nil
+                else { return prefix.candidate }
+                prefix.clients.insert(handle.raw)
+            case .shadowQuad(let quad):
+                guard quad.texture == nil, let material = quad.material else {
+                    return prefix.candidate
+                }
+                prefix.shadows.append(material.layerId)
+            case .backdrop: return prefix.candidate
+            }
+            if last != owner {
+                prefix.layers.append(id)
+                prefix.drawings.append(layer.drawing)
+                last = owner
+            }
+            prefix.end = index + 1
+        }
+        return prefix.end == ops.count ? nil : prefix.candidate
+    }
 
     var counters = PlanCounters()
     /// Whether an emitted color lies beyond sRGB.
@@ -643,7 +686,7 @@ package struct FramePlan: Sendable {
             RegionRect(
                 x: 0, y: 0, width: Int32(clamping: frame.width),
                 height: Int32(clamping: frame.height)))
-        contributions.removeAll(keepingCapacity: true)
+        clientDraws.removeAll(keepingCapacity: true)
         var kept: [PlanOp] = []
         kept.reserveCapacity(ops.count)
         var keptOwners: [Int?] = []
@@ -671,14 +714,14 @@ package struct FramePlan: Sendable {
                 {
                     let src = quad.src
                     let dst = quad.dst
-                    contributions.append(
-                        FrameContribution(
-                            clientSurfaceID: handle.raw, layerID: quad.layerId,
-                            source: src.w > 0 && src.h > 0
-                                ? RenderRect(x: src.x, y: src.y, w: src.w, h: src.h) : nil,
-                            destination: RenderRect(x: dst.x, y: dst.y, w: dst.w, h: dst.h),
-                            visible: footprint.subtracting(opaque), backdropInput: readsBackdrop,
-                            path: .sampled))
+                    let view = FrameContribution(
+                        clientSurfaceID: handle.raw, layerID: quad.layerId,
+                        source: src.w > 0 && src.h > 0
+                            ? RenderRect(x: src.x, y: src.y, w: src.w, h: src.h) : nil,
+                        destination: RenderRect(x: dst.x, y: dst.y, w: dst.w, h: dst.h),
+                        visible: footprint.subtracting(opaque), backdropInput: readsBackdrop,
+                        path: .sampled)
+                    clientDraws.append(ClientDraw(operation: kept.count, view: view))
                 }
                 if case .backdrop(let effect) = op, effect.enabled {
                     // A live prefix is sampled before later opaque draws.
@@ -696,7 +739,10 @@ package struct FramePlan: Sendable {
                 if !backdropInputs.isEmpty { backdropInputs.subtract(rect) }
             }
         }
-        contributions.reverse()
+        clientDraws.reverse()
+        for index in clientDraws.indices {
+            clientDraws[index].operation = kept.count - 1 - clientDraws[index].operation
+        }
         ops = kept.reversed()
         owners = keptOwners.reversed()
         recordAppearances()

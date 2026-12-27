@@ -38,10 +38,27 @@ package protocol FrameResourceResolver: AnyObject {
     var textures: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
     var shadows: [UInt64: nucleus.skia.Image] = unsafe [:]
     var paintings: [PaintContentHandle: Painting] = [:]
+    /// Present only when a restore pass reads a materialized prefix.
+    var prefix: nucleus.skia.Image?
     /// The headroom images with a gain map draw at.
     var headroom: Float = 1
     /// The output's pixels per logical unit.
     var scale: Double = 1
+
+    /// Only client images and generated shadows can enter a retained stack.
+    func supplies(_ prefix: FrameComposition) -> Bool {
+        for reference in prefix.imports {
+            guard let image = unsafe textures[reference], unsafe image.isValid() else {
+                return false
+            }
+        }
+        for producer in prefix.producers {
+            guard case .shadow(let shadow) = producer,
+                let image = unsafe shadows[shadow.layerId], unsafe image.isValid()
+            else { return false }
+        }
+        return true
+    }
 }
 
 /// Make and find what a composition samples, on the recorder that will draw

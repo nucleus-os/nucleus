@@ -145,6 +145,17 @@ struct RenderResult {
         }
         for pass in composition.passes {
             switch pass {
+            case .restore(let region):
+                // Both images have the output's exact extent and working
+                // color range. Replace the repair before any backdrop reads.
+                guard let image = unsafe resources.prefix else {
+                    preconditionFailure("a restore pass requires its prefix image")
+                }
+                for rect in region.rectangles {
+                    unsafe clipped(canvas, to: rect) {
+                        _ = unsafe present(image, source: nil, onto: surface)
+                    }
+                }
             case .clear(let region):
                 if composition.repair == nil {
                     unsafe canvas.clear(background)

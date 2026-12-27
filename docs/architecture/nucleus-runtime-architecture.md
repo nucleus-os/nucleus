@@ -1203,6 +1203,33 @@ draw is a solid fill or style background that covers the entire repair
 unconditionally. Keep the clear for external images even with opaque
 coverage, since a texture lookup can fail.
 
+For a partial repair of a retained output, the planner can split off
+unchanged bottom draws. Require at least two operations whose combined
+clipped area exceeds the area of the repair. Stop at the first changed
+appearance, backdrop or unsupported source. Fills, styles, generated
+shadows and client images with known revisions and settled acquires can
+participate. A backdrop samples the reconstructed scene in order. Each
+client appearance keeps its operation index through culling. Only draws
+actually sampled count as reads for submission and release, even when
+the same client appears twice.
+
+The [group image](../../backends/skia/Sources/Renderer/render/RetainedGroup.swift)
+holds working pixels independently of accepted output history. Its key
+includes the ordered drawings, client revisions, target, topology, color
+range, device and lock generation. Rebuild missing pixels from the bottom,
+then replace the repair from the image before drawing the foreground.
+Publish validity only on successful submission. Bound fragmentation by
+redrawing the repair or forgetting coverage. Never fill gaps in the
+valid region by rounding out. Drop the image on lock transitions, output
+removal or rejected presentation. The recorder orders writes and reads
+and retains submitted references through retirement.
+
+Each device holds at most one optional image with a 64 MiB limit on logical
+color storage. Another output draws normally until the slot ages out
+after 60 frames without use. Replay the ordinary plan when allocation or
+a required input fails. The budget excludes internal GPU padding,
+scratch and resources retiring from earlier submissions.
+
 The [output accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
 stays on one Graphite recorder. After composition, presentation samples
 its backing directly with `SkSurfaces::AsImage`. Record the read into a

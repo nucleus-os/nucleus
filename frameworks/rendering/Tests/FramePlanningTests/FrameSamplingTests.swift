@@ -77,11 +77,11 @@ import Testing
             FillQuad(
                 dst: PlanRect(x: 0, y: 0, w: 50, h: 80), color: (0, 0, 0, 1), blendMode: .src))
         plan.cullOccludedOps()
-        let view = try #require(plan.contributions.first)
+        let view = try #require(plan.clientDraws.first?.view)
         #expect(view.backdropInput)
         #expect(view.visible == Region(RegionRect(x: 50, y: 0, width: 50, height: 80)))
         #expect(view.source == RenderRect(x: 0, y: 0, w: 100, h: 80))
-        let hidden = try #require(plan.contributions.last)
+        let hidden = try #require(plan.clientDraws.last?.view)
         #expect(hidden.clientSurfaceID == 18)
         #expect(hidden.visible.isEmpty && hidden.backdropInput)
     }

@@ -148,6 +148,8 @@ package struct PreparedFrame: Sendable {
     let damage: FrameDamage
     /// The passes that bring the composition up to the frame.
     let composition: FrameComposition
+    /// A stationary stack worth retaining if the device can supply its image.
+    var prefix: FrameComposition.Prefix? = nil
     /// The pointer drawn over the composition.
     let cursor: CursorComposition
     /// The waiting copies the frame may serve.
@@ -233,6 +235,7 @@ package struct FrameDraft: Sendable {
     struct Repair: Sendable {
         let damage: FrameDamage
         let composition: FrameComposition
+        let prefix: FrameComposition.Prefix?
 
         /// Over what `request`'s composition holds, or over nothing where it
         /// does not hold the frame's pixels.
@@ -250,6 +253,7 @@ package struct FrameDraft: Sendable {
                     x: 0, y: 0, width: Int32(clamping: size.width),
                     height: Int32(clamping: size.height)),
                 repair: damage.full ? nil : damage.repair, paints: content.paints)
+            prefix = composition.stationaryPrefix(of: plan, since: request.history.layers)
         }
     }
 
@@ -344,7 +348,8 @@ package struct FrameDraft: Sendable {
             lease: request.snapshot.lease, contentRange: facts.contentRange,
             colorPipeline: facts.colorPipeline, isDirect: isDirect,
             needsComposition: needsComposition, damage: repair.damage,
-            composition: repair.composition, cursor: request.cursor, copies: facts.copies,
+            composition: repair.composition, prefix: isDirect ? nil : repair.prefix,
+            cursor: request.cursor, copies: facts.copies,
             presentationNs: request.snapshot.presentationNs,
             publicationNs: request.publicationNs, planNs: planNs, damageNs: damageNs,
             preparedAt: ContinuousClock().now)

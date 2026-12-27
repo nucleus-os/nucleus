@@ -128,7 +128,7 @@ struct ShownCover {
         let damage = frame.plan.damage(since: layers, preservesContents: true)
         guard !damage.full else { return nil }
         if damage.repair.intersection(cover.composed).isEmpty { return damage }
-        guard let client = frame.plan.contributions.first, let layer = client.layerID,
+        guard let client = frame.plan.clientDraws.first?.view, let layer = client.layerID,
             !client.backdropInput, client.visible.intersection(cover.composed).isEmpty
         else { return nil }
         let hidden = LayerAppearance(layer: layer)

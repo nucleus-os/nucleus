@@ -68,6 +68,8 @@ struct DrawingHasher {
             combine(quad.src)
             combine(quad.alpha)
             if let material = quad.material {
+                combine(UInt64(bitPattern: Int64(material.rasterWidth)))
+                combine(UInt64(bitPattern: Int64(material.rasterHeight)))
                 combine(material.shapeRect)
                 combine(material.cornerRadii)
                 combine(material.blurSigma)

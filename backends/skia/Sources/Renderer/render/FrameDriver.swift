@@ -66,6 +66,9 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var clearPixels: UInt64 = 0
     package var drawPixels: UInt64 = 0
     package var skippedDrawPixels: UInt64 = 0
+    package var groupReadPixels: UInt64 = 0
+    package var groupWritePixels: UInt64 = 0
+    package var groupBytes: UInt64 = 0
     /// The passes that composed the frame and took it to its target and
     /// copies, and their logical intermediate coverage in bytes.
     package var passCount: UInt64 = 0
@@ -133,6 +136,8 @@ func elapsedNanoseconds(
     /// The passes that drew the scene, over what the image they drew into
     /// lacked.
     let composition: FrameComposition
+    /// Additional passes and image reads selected for this recording.
+    let group: FrameComposition.Group?
     /// The passes that took the composition to its target and copies.
     let graph: FrameGraph
 }
@@ -162,6 +167,7 @@ func elapsedNanoseconds(
     let retiredSnapshots = RetiredTextures()
     let producer: TextureProducer
     private var accumulators: [UInt64: OutputAccumulator] = [:]
+    let retainedGroup = RetainedGroup()
     /// What the display's images hold together, for each output whose frames
     /// are drawn into them. None of these has an accumulator.
     private var directStates: [UInt64: AccumulatorState] = [:]
@@ -226,6 +232,7 @@ func elapsedNanoseconds(
         finalPass = nil
         cursorTexture.discard()
         accumulators.removeAll()
+        retainedGroup.discard()
         directStates.removeAll()
     }
 
@@ -273,6 +280,7 @@ func elapsedNanoseconds(
     /// rasterized again, the final pass and the pointer are rebuilt, and
     /// the accumulators it drew into are redrawn in full.
     private func settleRecording(submitted: Bool) {
+        retainedGroup.settle(submitted: submitted)
         if submitted {
             imageResources.recordingSubmitted()
             producer.recordingSubmitted()
@@ -389,6 +397,7 @@ func elapsedNanoseconds(
     /// GPU render target), so it does not leak for the process lifetime when an
     /// output is removed. No-op for an unknown output.
     func dropAccumulator(output: UInt64) {
+        retainedGroup.discard(output: output)
         producer.dropOutput(output)
         accumulators[output] = nil
         directStates[output] = nil
@@ -408,6 +417,7 @@ func elapsedNanoseconds(
     }
 
     func discardSubmittedSnapshot(output: UInt64) {
+        retainedGroup.discard(output: output)
         submittedLayerSnapshots[output] = nil
         // A rejected image may have overwritten the composition.
         // Comparing the next plan to the accepted snapshot alone could
@@ -634,9 +644,23 @@ func elapsedNanoseconds(
             }
         }
 
-        // Make and find what the passes sample, all of it before drawing. Each
-        // is named once, so a missing one is attempted only once.
-        let resources = resolveTextures(
+        // Resolve everything each pass samples before drawing.
+        var group = unsafe retainedGroup.prepare(frame, recorder: recorder, resolver: resolver)
+        var inputs = FrameResources()
+        if let (work, _) = group {
+            inputs = resolveTextures(
+                work.materialize, of: plan, content: frame.content, target: target,
+                resolver: resolver)
+            // Missing imports and failed producers can recover on the next
+            // frame. Never bake their absence into the retained image.
+            if !inputs.supplies(work.materialize) {
+                retainedGroup.discard()
+                group = nil
+            } else {
+                composition = work.foreground
+            }
+        }
+        var resources = resolveTextures(
             composition, of: plan, content: frame.content, target: target, resolver: resolver)
         timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
 
@@ -661,16 +685,17 @@ func elapsedNanoseconds(
         timings.accumulatorNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
-        let contributions = plan.contributions.compactMap { view -> FrameContribution? in
+        let contributions = plan.clientDraws.compactMap { draw -> FrameContribution? in
+            let view = draw.view
             let reference = PlanTextureReference(
                 role: .content, handle: PlanTextureHandle(raw: view.clientSurfaceID))
-            if unsafe resources.textures[reference] != nil,
-                composition.repair.map({ repair in
-                    PlanRect(
-                        x: view.destination.x, y: view.destination.y, w: view.destination.w,
-                        h: view.destination.h
-                    ).outwardRect.map({ Region($0).intersection(repair).isEmpty }) == false
-                }) ?? true
+            if composition.clientOperations.contains(draw.operation),
+                unsafe resources.textures[reference] != nil
+            {
+                return view
+            }
+            if group?.work.materialize.clientOperations.contains(draw.operation) == true,
+                unsafe inputs.textures[reference] != nil
             {
                 return view
             }
@@ -682,13 +707,34 @@ func elapsedNanoseconds(
         }
         // Only the ordered resource set needs deduplication. Each
         // appearance survives independently for visibility and timing.
-        let sampled = Set(contributions.filter { $0.path == .sampled }.map(\.clientSurfaceID))
-        let referencedSurfaceIDs = composition.clientSurfaceIDs.filter { sampled.contains($0) }
+        var remaining = Set(contributions.filter { $0.path == .sampled }.map(\.clientSurfaceID))
+        var referencedSurfaceIDs =
+            group?.work.materialize.clientSurfaceIDs.filter {
+                remaining.remove($0) != nil
+            } ?? []
+        for id in composition.clientSurfaceIDs where remaining.remove(id) != nil {
+            referencedSurfaceIDs.append(id)
+        }
         let acquiredSurfaceIDs = referencedSurfaceIDs.filter {
             resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }
         var background = nucleus.skia.Color()
         background.a = 1
+        var materialized = 0
+        if let (work, image) = group {
+            if !work.write.isEmpty {
+                materialized =
+                    image.composite(
+                        work.materialize, of: plan, background: background, resources: inputs
+                    ).drawn
+            }
+            let view = unsafe image.presentationImage()
+            guard unsafe view.isValid() else {
+                discardRecording()
+                return nil
+            }
+            unsafe resources.prefix = view
+        }
         let (drawn, backdropDraws) =
             if let accumulator {
                 accumulator.composite(
@@ -743,10 +789,11 @@ func elapsedNanoseconds(
         return unsafe EncodedFrame(
             recording: recording, acquiredSurfaceIDs: acquiredSurfaceIDs,
             referencedSurfaceIDs: referencedSurfaceIDs, contributions: contributions,
-            opsDrawn: drawn, backdropDraws: backdropDraws, timings: timings,
+            opsDrawn: drawn + materialized, backdropDraws: backdropDraws, timings: timings,
             outputID: target.outputId, layers: plan.drawn,
             changed: damage.full ? nil : damage.presented, written: repair,
-            finalPassTarget: finalPassTarget, composition: composition, graph: graph)
+            finalPassTarget: finalPassTarget, composition: composition, group: group?.work,
+            graph: graph)
     }
 
     /// Record `graph`'s passes. Returns whether all of them drew; the

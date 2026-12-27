@@ -154,7 +154,7 @@ import Testing
                 tree: snapshot.tree, damage: snapshot.damage,
                 target: target, frame: frame)
             #expect(a.drawn == b.drawn)
-            #expect(a.contributions == b.contributions)
+            #expect(a.clientDraws == b.clientDraws)
             #expect(a.resourceSummary.textureReferences == b.resourceSummary.textureReferences)
             #expect(a.ops.count == b.ops.count)
             for (left, right) in zip(a.ops, b.ops) {

@@ -2,8 +2,8 @@
 
 Status: active. Phases 1 through 6, 8 and 10 established the baseline.
 Phases 7, 9 and 13 recorded the initial decisions. The
-[retained composition work](#retained-composition) integrates presentation
-evidence with the draw plan and revisits the execution
+[retained composition work](#retained-composition) is at step 4. It
+integrates presentation evidence with the draw plan and revisits the execution
 decisions of Phases 3, 4, 6, 7 and 10 before Phase 14.
 Phase 12's scheduling gate passed.
 Phase 12 enforces NVIDIA display admission. Complete the
@@ -1229,19 +1229,23 @@ each run. Compare distributions across runs, never individual frame IDs.
    the randomized repair, transform, blur and reused destination checks.
    Compare the cost of additional clips with drawing through before
    changing the bound, including many small windows.
-4. **Retain group results.** Give the prepared graph one description of
-   a group's inputs, repair, reads, writes and materialization. Derive
-   execution, the full-redraw comparison and optional recording from it.
-   Keep trace formatting and timestamps out of planning. Bind an immutable
-   plan to a device submission at encoding and to a display submission
-   only at acceptance. A reused group still names its contributing content.
-   Compare the cost of replay with reading an
-   intermediate for a stationary stack beneath a moving window. Key
-   validity by contributing revisions, transforms within the group,
-   sampled backdrop, scale, color and device generation. Repair exposed
-   pixels. Budget residency per device, evict only after last use and
-   invalidate across security boundaries. Verify reuse, eviction, reversal
-   and recovery under pressure. A lone wallpaper already has a texture.
+4. **Retain group results.** The prepared plan identifies a stationary
+   stack beneath a changing foreground. At encoding the device supplies
+   its valid region. One description of missing draws, writes, reads and
+   foreground drives execution and optional recording. The first
+   [group image](../../backends/skia/Sources/Renderer/render/RetainedGroup.swift)
+   stops before backdrop reads and paint commands. A lone wallpaper
+   already has a texture. The planner checks fragmented validity and
+   blur order. Vulkan pixel comparisons against full replay cover
+   movement, reversal, client replacement, repeated clients, lock changes
+   and rejection with and without final conversion. Simulated pending
+   acquires force sampling for 60 frames, then the next two frames
+   rebuild and reuse the evicted group.
+   Verify recovery under allocation pressure. Compare replay with
+   reuse on the physical display, including first use and the cost of
+   a second target. Preserve contributing content across reuse. Bind
+   the immutable plan to a device submission at encoding and to a
+   display submission only at acceptance.
 5. **Choose the encoder.** Use the graph's pass and resource identities
    for Vulkan labels, GPU queries and Perfetto tracks. Record typed
    submission facts and flows at their owners. Remove the corresponding

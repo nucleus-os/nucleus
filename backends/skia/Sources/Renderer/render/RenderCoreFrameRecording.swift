@@ -28,6 +28,9 @@ extension RenderCore {
         adoptedRootContexts = scene.rootContexts
         adoptedRootLayers = scene.rootLayers
         adoptedRevision = scene.revision
+        if scene.lockGeneration != lockCompositionGeneration {
+            frameDriver?.retainedGroup.discard()
+        }
         lockComposition = scene.lockComposition
         lockCompositionGeneration = scene.lockGeneration
         outputPresentationLedger.publish(scene)
@@ -207,14 +210,25 @@ extension RenderCore {
         telemetry.frameSerial = serial
         telemetry.operationCount = UInt64(prepared.plan.ops.count)
         telemetry.referencedSurfaceCount = UInt64(encoded.referencedSurfaceIDs.count)
-        telemetry.drawnOperationCount = UInt64(composition.drawnOperationCount)
+        let prefix = encoded.group?.materialize
+        telemetry.drawnOperationCount = UInt64(
+            composition.drawnOperationCount + (prefix?.drawnOperationCount ?? 0))
         if Trace.enabled {
             let coverage = composition.coverage(in: prepared.plan)
-            telemetry.clearPixels = coverage.clear
-            telemetry.drawPixels = coverage.draw
-            telemetry.skippedDrawPixels = coverage.skipped
+            let extra = prefix?.coverage(in: prepared.plan)
+            telemetry.clearPixels = coverage.clear + (extra?.clear ?? 0)
+            telemetry.drawPixels = coverage.draw + (extra?.draw ?? 0)
+            telemetry.skippedDrawPixels = coverage.skipped + (extra?.skipped ?? 0)
         }
-        telemetry.passCount = UInt64(composition.passes.count + encoded.graph.passes.count)
+        if let group = encoded.group {
+            telemetry.groupReadPixels = group.read.pixelCount
+            telemetry.groupWritePixels = group.write.pixelCount
+            telemetry.groupBytes =
+                Region(composition.output).pixelCount
+                * (prepared.compositionRange == .extended ? 8 : 4)
+        }
+        telemetry.passCount = UInt64(
+            composition.passes.count + encoded.graph.passes.count + (prefix?.passes.count ?? 0))
         telemetry.intermediateBytes =
             (composition.intermediatePixelCount + encoded.graph.intermediatePixelCount)
             * (prepared.compositionRange == .extended ? 8 : 4)
@@ -224,8 +238,11 @@ extension RenderCore {
             case .shadow: telemetry.shadowMaterialCount += 1
             }
         }
-        telemetry.uniqueTextureCount =
-            UInt64(composition.imports.count) + telemetry.paintRequestCount
+        telemetry.shadowMaterialCount += UInt64(prefix?.producers.count ?? 0)
+        let imported =
+            prefix.map { Set($0.imports).union(composition.imports).count }
+            ?? composition.imports.count
+        telemetry.uniqueTextureCount = UInt64(imported) + telemetry.paintRequestCount
         telemetry.backdropBlurRegionCount = UInt64(encoded.backdropDraws)
         telemetry.changedSurfaceCount = UInt64(commitAges.count)
         telemetry.damageRectCount = UInt64(prepared.damage.repair.rectangleCount)
@@ -529,10 +546,10 @@ extension RenderCore {
                     outputID: outputID, serial: allocateSubmissionSerial(),
                     revision: prepared.generations.scene)
                 beginOffer(offer, composed: nil, cover: ShownCover(cover, of: prepared))
-                let contributions = prepared.plan.contributions.map {
-                    var contribution = $0
+                let contributions = prepared.plan.clientDraws.map {
+                    var contribution = $0.view
                     contribution.path = .retained
-                    contribution.content = clientContents[$0.clientSurfaceID]
+                    contribution.content = clientContents[contribution.clientSurfaceID]
                     return contribution
                 }
                 return answered(

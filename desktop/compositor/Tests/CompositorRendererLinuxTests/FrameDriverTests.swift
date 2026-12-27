@@ -18,9 +18,10 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
     var textures: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
     var paintImageCalls: [UInt64] = []
     var textureCalls: [PlanTextureReference] = []
+    var pendingAcquires: Set<UInt64> = []
 
     func hasPendingAcquire(forClientSurfaceID surfaceID: UInt64) -> Bool {
-        false
+        pendingAcquires.contains(surfaceID)
     }
 
     func paintContent(
@@ -52,7 +53,8 @@ extension FrameDriver {
     func prepare(
         _ request: FramePlanRequest, content: some FrameContentSource,
         colorPipeline: OutputColorPipeline? = nil, cursor: CursorComposition = .init(),
-        copies: [UInt64] = [], targetHoldsComposition: Bool = false
+        copies: [UInt64] = [], targetHoldsComposition: Bool = false,
+        generations: FrameGenerations = FrameGenerations()
     ) -> PreparedFrame {
         synchronize(with: request.snapshot)
         var request = request
@@ -61,7 +63,7 @@ extension FrameDriver {
         let draft = FrameDraft(request, scene: scene.view, content: content)
         return draft.prepared(
             with: FrameDraft.Facts(
-                generations: FrameGenerations(), contentRange: contentRange(of: draft),
+                generations: generations, contentRange: contentRange(of: draft),
                 colorPipeline: colorPipeline, copies: copies,
                 targetHoldsComposition: targetHoldsComposition))
     }

@@ -463,6 +463,12 @@ response. Using the last flip would have reported 107.145 ms.
   Each draw counts separately. Both exclude removed operations and
   backdrop passes. Neither measures fragment invocations or bandwidth.
   Masks, shadow pieces and Graphite's own culling can change actual work.
+- For a retained group, `group_read_pixels` counts the replacement area
+  and `group_write_pixels` the part rebuilt first. A zero write means
+  all requested pixels were available. A missing pair means no group
+  was reported. `group_bytes` is the logical size of the selected image.
+  Draw and clear counts include materialization and foreground. Count
+  the replacement separately. Use hardware counters to measure traffic.
 - Inspect request attempts even without an accepted frame. The renderer
   draws a frame, the display commits it and the desktop accepts it in three
   separate intervals, so `nucleus_stages` joins them by request

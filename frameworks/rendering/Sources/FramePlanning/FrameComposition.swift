@@ -42,9 +42,75 @@ package struct FrameComposition: Sendable {
         }
     }
 
+    /// Identity of the lowered operations below a moving foreground. The
+    /// renderer binds client revisions and the target's generation separately.
+    package struct Prefix: Equatable, Sendable {
+        var layers: [LayerAppearance] = []
+        var drawings: [UInt64] = []
+        package internal(set) var clients: Set<UInt64> = []
+        var shadows: [UInt64] = []
+        package internal(set) var end = 0
+
+        var candidate: Self? { end >= 2 ? self : nil }
+    }
+
+    /// Reconstruct the bottom stack only where the next read lacks it.
+    package struct Group: Sendable {
+        package let read: Region
+        package let write: Region
+        package let valid: Region
+        package let materialize: FrameComposition
+        package let foreground: FrameComposition
+
+        package init(
+            _ prefix: Prefix, of plan: FramePlan, output: RegionRect,
+            repair: Region, valid: Region,
+            paints: [PaintContentHandle: PaintContentStore.Content]
+        ) {
+            read = repair
+            let missing = repair.subtracting(valid)
+            // Bound fragmentation by replaying the repair. Never round
+            // validity outward across pixels the cache hasn't written.
+            write = missing.rectangleCount > FrameDamage.maximumRectangles ? repair : missing
+            let combined = valid.union(repair)
+            self.valid = combined.rectangleCount > FrameDamage.maximumRectangles ? repair : combined
+            materialize = FrameComposition(
+                plan, output: output, repair: write, operations: 0..<prefix.end)
+            foreground = FrameComposition(
+                plan, output: output, repair: read, paints: paints,
+                operations: prefix.end..<plan.ops.count)
+        }
+    }
+
+    /// A lone background or draws covering at most one replacement's
+    /// worth of pixels do not warrant another image.
+    package func stationaryPrefix(
+        of plan: FramePlan, since previous: [LayerAppearance: DrawnAppearance]?
+    ) -> Prefix? {
+        guard let previous, let repair, !repair.isEmpty,
+            let prefix = plan.stationaryPrefix(since: previous)
+        else { return nil }
+        let replacement = repair.pixelCount
+        var pixels: UInt64 = 0
+        for case .draw(let draws) in passes {
+            for draw in draws {
+                guard draw.operation < prefix.end else { return nil }
+                if let clip = draw.clip {
+                    pixels += clip.pixelCount
+                } else if let footprint = plan.ops[draw.operation].footprint {
+                    pixels += repair.intersection(Region(footprint)).pixelCount
+                }
+                if pixels > replacement { return prefix }
+            }
+        }
+        return nil
+    }
+
     package enum Pass: Sendable, Equatable {
         /// Start these pixels again from the background.
         case clear(Region)
+        /// Replace these pixels with the stationary stack below this pass.
+        case restore(Region)
         /// Draw operations in order, inside the repair alone.
         case draw([Draw])
         /// Filter what the operations before this one drew in `samples`.
@@ -56,16 +122,19 @@ package struct FrameComposition: Sendable {
     package let repair: Region?
     /// Content others made, in the order it is first drawn.
     package let imports: [PlanTextureReference]
+    /// The appearances actually read, before deduplicating their imports.
+    package let clientOperations: Set<Int>
     package let producers: [Producer]
     package let passes: [Pass]
 
     package init(
         output: RegionRect, repair: Region?, imports: [PlanTextureReference],
-        producers: [Producer], passes: [Pass]
+        producers: [Producer], passes: [Pass], clientOperations: Set<Int> = []
     ) {
         self.output = output
         self.repair = repair
         self.imports = imports
+        self.clientOperations = clientOperations
         self.producers = producers
         self.passes = passes
     }
@@ -77,6 +146,14 @@ package struct FrameComposition: Sendable {
         _ plan: FramePlan, output: RegionRect, repair: Region?,
         paints: [PaintContentHandle: PaintContentStore.Content] = [:]
     ) {
+        self.init(
+            plan, output: output, repair: repair, paints: paints, operations: plan.ops.indices)
+    }
+
+    private init(
+        _ plan: FramePlan, output: RegionRect, repair: Region?,
+        paints: [PaintContentHandle: PaintContentStore.Content] = [:], operations: Range<Int>
+    ) {
         let whole = Region(output)
         let repair = repair.map { $0.intersection(whole) }
         let started = repair ?? whole
@@ -86,7 +163,7 @@ package struct FrameComposition: Sendable {
         // a backdrop needs everything it samples.
         var needed = started
         var reached: [Draw] = []
-        for index in plan.ops.indices.reversed() {
+        for index in operations.reversed() {
             if needed.isEmpty { break }
             let op = plan.ops[index]
             guard op.reaches(needed) else { continue }
@@ -111,11 +188,14 @@ package struct FrameComposition: Sendable {
         }
 
         var imports: [PlanTextureReference] = []
+        var clientOperations: Set<Int> = []
         var producers: [Producer] = []
         /// Where each painting's producer is.
         var painted: [PlanTextureReference: Int] = [:]
         var passes: [Pass] = []
-        if let first = reached.last, plan.ops[first.operation].initializes(started) {
+        if operations.lowerBound > 0 {
+            passes.append(.restore(started))
+        } else if let first = reached.last, plan.ops[first.operation].initializes(started) {
             // A single solid background replaces both the clear and the
             // pieces we would otherwise draw around the foreground.
             reached[reached.count - 1].clip = nil
@@ -149,6 +229,7 @@ package struct FrameComposition: Sendable {
             switch op {
             case .textureQuad(let quad):
                 guard let handle = quad.texture else { continue }
+                if quad.role == .content { clientOperations.insert(draw.operation) }
                 let reference = PlanTextureReference(role: quad.role, handle: handle)
                 let shown = quad.role == .paint ? quad.shownPainting(on: output) : nil
                 guard known.insert(.texture(reference)).inserted else {
@@ -190,7 +271,8 @@ package struct FrameComposition: Sendable {
         }
         endRun()
         self.init(
-            output: output, repair: repair, imports: imports, producers: producers, passes: passes)
+            output: output, repair: repair, imports: imports, producers: producers, passes: passes,
+            clientOperations: clientOperations)
     }
 
     private static func samples(of spec: ExecSpec, within output: Region) -> Region {
@@ -205,7 +287,7 @@ package struct FrameComposition: Sendable {
     package var drawnOperationCount: Int {
         passes.reduce(0) { count, pass in
             switch pass {
-            case .clear: count
+            case .clear, .restore: count
             case .draw(let operations): count + operations.count
             case .backdrop: count + 1
             }
@@ -222,7 +304,7 @@ package struct FrameComposition: Sendable {
         for pass in passes {
             switch pass {
             case .clear(let region): clear += region.pixelCount
-            case .backdrop: continue
+            case .backdrop, .restore: continue
             case .draw(let operations):
                 for item in operations {
                     guard let footprint = plan.ops[item.operation].footprint else { continue }
@@ -272,7 +354,7 @@ package struct FrameComposition: Sendable {
         var unused = available
         for pass in passes {
             switch pass {
-            case .clear(let region): cleared.formUnion(region)
+            case .clear(let region), .restore(let region): cleared.formUnion(region)
             case .draw(let operations):
                 for item in operations {
                     let index = item.operation
