@@ -1,4 +1,4 @@
-#if os(Linux)
+#if os(Linux) || os(Android)
 package import CompositionVulkan
 package import FrameExecution
 import FramePlanning
@@ -133,37 +133,42 @@ import VulkanC
             return known.image
         }
         let image = try composer.adopt(
-            shared.image.borrowed, of: shared.image, width: shared.width, height: shared.height,
+            shared.image, of: shared.owner, width: shared.width, height: shared.height,
             format: shared.format, use: use, home: home, isSampled: isSampled,
             ignoresAlpha: shared.ignoresAlpha)
         shared.composed = Adopted(image, home: home, by: composer)
         return image
     }
 
-    /// Where a window's frame goes: its buffer, which its compositor takes, or
-    /// one that a copy then reads on this queue.
+    /// Where a window's frame goes: a swapchain's image, a buffer that its
+    /// compositor takes, or one that a copy then reads on this queue.
     private func display(
         _ target: VulkanFrameTarget
     ) throws(FrameRenderer.Failure) -> FrameRenderer.Target {
         guard target.belongs(to: gpu.device), let backing = target.backing
         else { throw .unsupported(UnsupportedContent("into \(target.kind)")) }
+        // What the frame draws waits until the image is free.
+        let drawing: VK.PipelineStageFlags2 = .colorAttachmentOutputBit
         let home: ImageUse =
-            target.kind == .copySource
-            ? ImageUse(
-                layout: VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stages: .copyBit,
-                access: .transferReadBit)
-            : .lent(until: .colorAttachmentOutputBit)
+            switch target.kind {
+            case .swapchainColor: .presented(until: drawing)
+            case .copySource:
+                ImageUse(
+                    layout: VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stages: .copyBit,
+                    access: .transferReadBit)
+            case .clientBackingStore, .drmScanout, .offscreen: .lent(until: drawing)
+            }
+        var last = home
+        last.layout = target.initialLayout
         do throws(CompositionError) {
-            let image = try adopt(
-                backing.target.shared,
-                use: target.initialLayout == VK_IMAGE_LAYOUT_UNDEFINED ? .untouched : home,
-                home: home, isSampled: false)
+            let image = try adopt(backing.image, use: last, home: home, isSampled: false)
             return FrameRenderer.Target(
                 image,
-                signals: [
-                    .init(
-                        backing.completion.semaphore.handle, stages: .allCommandsBit, of: backing)
-                ])
+                waits: target.waitSemaphore.map { [.init($0.handle, stages: drawing, of: backing)] }
+                    ?? [],
+                signals: target.signalSemaphore.map {
+                    [.init($0.handle, stages: .allCommandsBit, of: backing)]
+                } ?? [])
         } catch { throw error == .outOfMemory ? .unavailable : .device(error) }
     }
 

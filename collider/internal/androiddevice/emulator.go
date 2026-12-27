@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -18,6 +19,8 @@ type Emulator struct {
 	Directory, SDK, Target, ImageDir string
 	ServerPort, ConsolePort          int
 	Options                          []string
+	// Env adds to what the emulator itself sees. It inherits nothing.
+	Env []string
 }
 
 // WithEmulator boots a private guest, runs use with its transport, then
@@ -69,7 +72,7 @@ func WithEmulator(ctx context.Context, spec Emulator, use func(context.Context, 
 	}
 	args := append([]string{"-avd", "Nucleus", "-port", console}, spec.Options...)
 	emu := exec.CommandContext(ctx, filepath.Join(sdk, "emulator/emulator"), args...)
-	emu.Env = g.Env
+	emu.Env = append(slices.Clone(g.Env), spec.Env...)
 	log, err := os.Create(filepath.Join(dir, "guest.log"))
 	if err != nil {
 		return err

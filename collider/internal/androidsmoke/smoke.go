@@ -47,118 +47,122 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		return err
 	}
 	build := fmt.Sprintf("%x", hash.Sum(nil))
+	seen := pictures{}
 	var pacing error
-	for pass := 0; pass < 4; pass++ {
-		consumer := "CapeSolis"
-		if pass >= 2 {
-			consumer = "ColorSwitch"
-		}
-		token := rand.Text()
-		launch := []string{"--es", "application", consumer, "--es", "launch", token}
-		start, err := g.Launch(ctx, app+"/.SmokeActivity", launch...)
-		if err != nil {
-			return err
-		}
-		startup, cancel := context.WithTimeout(ctx, 30*time.Second)
-		pid, err := g.AwaitPID(startup, app)
-		cancel()
-		if err != nil {
-			return g.failure(ctx, fmt.Sprintf("application PID on launch %d (%s, pidof: %v)", pass+1, start, err))
-		}
-		session := frameSession{consumer, token, pid, build}
-		if consumer == "ColorSwitch" {
-			if err := g.switchLifecycle(ctx, session, launch); err != nil {
+	// Graphite draws an application, and the native renderer the same one by
+	// another name. Each runs twice, in separate processes.
+	for _, consumer := range []string{"CapeSolis", "ColorSwitch", "CapeSolisNative", "ColorSwitchNative"} {
+		for pass := range 2 {
+			token := rand.Text()
+			launch := []string{"--es", "application", consumer, "--es", "launch", token, "--ez", "validation", strconv.FormatBool(g.validation)}
+			start, err := g.Launch(ctx, app+"/.SmokeActivity", launch...)
+			if err != nil {
 				return err
+			}
+			startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+			pid, err := g.AwaitPID(startup, app)
+			cancel()
+			if err != nil {
+				return g.failure(ctx, fmt.Sprintf("%s PID on launch %d (%s, pidof: %v)", consumer, pass+1, start, err))
+			}
+			session := frameSession{consumer, token, pid, build}
+			if strings.HasPrefix(consumer, "ColorSwitch") {
+				err = g.switchLifecycle(ctx, session, launch)
+			} else {
+				err = g.capeLifecycle(ctx, session, launch, pass, seen, &pacing)
+			}
+			if err != nil {
+				return fmt.Errorf("%s launch %d: %w", consumer, pass+1, err)
 			}
 			if _, err := g.Run(ctx, "shell", "am", "force-stop", app); err != nil {
 				return err
 			}
-			continue
-		}
-		if err := g.await(ctx, pid, "periodic .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
-			return err
-		}
-		if !g.Focused(ctx, app) {
-			return fmt.Errorf("test activity does not have input focus")
-		}
-		if _, err := g.checkFrame(ctx, session, 0, "", initialScene); err != nil {
-			return err
-		}
-		if g.profiling() {
-			pacing = errors.Join(pacing, g.profile(ctx, pid, pass))
-		}
-		if err := g.interact(ctx, pid, 0); err != nil {
-			return err
-		}
-		if strings.HasPrefix(g.Serial, "emulator-") {
-			// Pause with a selected request on one launch and both GPU
-			// slots full on the next. Only revocation can release the hold.
-			name, key, slots := "recording", "F7", uint64(0)
-			if pass == 1 {
-				name, key, slots = "retirement", "F8", 2
-			}
-			if err := g.stage(ctx, key); err != nil {
-				return err
-			}
-			if err := g.awaitLog(ctx, pid, "pressure before pause", func(logs string) bool {
-				r, ok := latestOwner(logs, name, 0)
-				return ok && r.held != 0 && r.slots == slots && r.completions == 1
-			}); err != nil {
-				return err
-			}
-		}
-		if _, err := g.Run(ctx, "shell", "input", "keyevent", "HOME"); err != nil {
-			return err
-		}
-		if err := g.await(ctx, pid, "touch .*touches=[1-9](?s:.*?)pause-after-stop .*runtime\\{attached=false"); err != nil {
-			return err
-		}
-		if pass == 1 && g.profiling() {
-			if err := g.trimBackground(ctx, pid); err != nil {
-				return err
-			}
-		}
-		if _, err := g.Launch(ctx, app+"/.SmokeActivity", launch...); err != nil {
-			return err
-		}
-		if err := g.awaitLog(ctx, pid, "fresh post after resume", resumed); err != nil {
-			return err
-		}
-		if err := g.reference(ctx, selectedScene, true); err != nil {
-			return err
-		}
-		if _, err := g.Launch(ctx, app+"/.SmokeActivity", append(launch, "--activity-single-top", "--ez", "replace", "true")...); err != nil {
-			return err
-		}
-		if err := g.await(ctx, pid, "periodic replacements=1 .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
-			return err
-		}
-		if _, err := g.checkFrame(ctx, session, 1, "", initialScene); err != nil {
-			return err
-		}
-		if strings.HasPrefix(g.Serial, "emulator-") {
-			if err := g.interact(ctx, pid, 1); err != nil {
-				return err
-			}
-			if err := g.lifecycle(ctx, pid); err != nil {
-				return err
-			}
-		}
-		if g.validation || (pass == 1 && g.profiling()) {
-			if err := g.checkStatic(ctx, pid, launch); err != nil {
-				return err
-			}
-		}
-		if g.validation {
-			if err := g.checkValidation(ctx, pid); err != nil {
-				return err
-			}
-		}
-		if _, err := g.Run(ctx, "shell", "am", "force-stop", app); err != nil {
-			return err
 		}
 	}
 	return pacing
+}
+
+func (g guest) capeLifecycle(ctx context.Context, session frameSession, launch []string, pass int, seen pictures, pacing *error) error {
+	pid := session.pid
+	if err := g.await(ctx, pid, "periodic .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
+		return err
+	}
+	if !g.Focused(ctx, app) {
+		return fmt.Errorf("test activity does not have input focus")
+	}
+	if _, err := g.checkFrame(ctx, session, 0, "", initialScene); err != nil {
+		return err
+	}
+	// A trace is judged by its GPU times, which only Graphite reports so far.
+	if g.profiling() && session.consumer == "CapeSolis" {
+		*pacing = errors.Join(*pacing, g.profile(ctx, session, pass))
+	}
+	if err := g.interact(ctx, session, 0, seen); err != nil {
+		return err
+	}
+	if strings.HasPrefix(g.Serial, "emulator-") {
+		// Pause with a selected request on one launch and both GPU
+		// slots full on the next. Only revocation can release the hold.
+		name, key, slots := "recording", "F7", uint64(0)
+		if pass == 1 {
+			name, key, slots = "retirement", "F8", 2
+		}
+		if err := g.stage(ctx, key); err != nil {
+			return err
+		}
+		if err := g.awaitLog(ctx, pid, "pressure before pause", func(logs string) bool {
+			r, ok := latestOwner(logs, name, 0)
+			return ok && r.held != 0 && r.slots == slots && r.completions == 1
+		}); err != nil {
+			return err
+		}
+	}
+	if _, err := g.Run(ctx, "shell", "input", "keyevent", "HOME"); err != nil {
+		return err
+	}
+	if err := g.await(ctx, pid, "touch .*touches=[1-9](?s:.*?)pause-after-stop .*runtime\\{attached=false"); err != nil {
+		return err
+	}
+	if pass == 1 && g.profiling() {
+		if err := g.trimBackground(ctx, pid); err != nil {
+			return err
+		}
+	}
+	if _, err := g.Launch(ctx, app+"/.SmokeActivity", launch...); err != nil {
+		return err
+	}
+	if err := g.awaitLog(ctx, pid, "fresh post after resume", resumed); err != nil {
+		return err
+	}
+	if err := g.reference(ctx, selectedScene, true); err != nil {
+		return err
+	}
+	if _, err := g.Launch(ctx, app+"/.SmokeActivity", append(launch, "--activity-single-top", "--ez", "replace", "true")...); err != nil {
+		return err
+	}
+	if err := g.await(ctx, pid, "periodic replacements=1 .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
+		return err
+	}
+	if _, err := g.checkFrame(ctx, session, 1, "", initialScene); err != nil {
+		return err
+	}
+	if strings.HasPrefix(g.Serial, "emulator-") {
+		if err := g.interact(ctx, session, 1, seen); err != nil {
+			return err
+		}
+		// This turns the display itself and closes the view at the end.
+		if err := g.lifecycle(ctx, pid); err != nil {
+			return err
+		}
+	} else if g.validation || (pass == 1 && g.profiling()) {
+		if err := g.checkStatic(ctx, pid, launch); err != nil {
+			return err
+		}
+	}
+	if g.validation {
+		return g.checkValidation(ctx, pid)
+	}
+	return nil
 }
 
 func (g guest) await(ctx context.Context, pid, pattern string) error {
@@ -237,7 +241,8 @@ func settledRevision(logs string, replacement int) uint64 {
 	return revision
 }
 
-func (g guest) interact(ctx context.Context, pid string, replacement int) error {
+func (g guest) interact(ctx context.Context, session frameSession, replacement int, seen pictures) error {
+	pid := session.pid
 	emulator := strings.HasPrefix(g.Serial, "emulator-")
 	var revision uint64
 	check := func(background color.RGBA, scrolled bool) error {
@@ -261,6 +266,9 @@ func (g guest) interact(ctx context.Context, pid string, replacement int) error 
 		})
 	}
 	if err := check(initialScene, false); err != nil {
+		return err
+	}
+	if err := seen.check(ctx, g, session.consumer, "initial scene"); err != nil {
 		return err
 	}
 	var view geometry
@@ -292,6 +300,9 @@ func (g guest) interact(ctx context.Context, pid string, replacement int) error 
 	}
 	if !emulator {
 		return g.observe(ctx, view, selectedScene)
+	}
+	if err := seen.check(ctx, g, session.consumer, "selected scene"); err != nil {
+		return err
 	}
 	if _, err := g.Run(ctx, "shell", "input", "swipe", "480", "1110", "480", "760", "400"); err != nil {
 		return err

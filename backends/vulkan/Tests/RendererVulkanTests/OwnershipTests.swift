@@ -171,17 +171,48 @@ private final class Driver {
                     OpaquePointer(bitPattern: 11), OpaquePointer(bitPattern: 12),
                     OpaquePointer(bitPattern: 13),
                 ],
-                on: device)
+                of: Swapchain(), extent: VkExtent2D(width: 8, height: 4),
+                format: VK_FORMAT_B8G8R8A8_UNORM, on: device)
             #expect((batch != nil) == (failAt == 0))
             if let batch {
                 #expect(batch.count == 3)
                 #expect(driver.signaled == 3)
                 #expect(driver.live.count == 6)
-                #expect(batch[0].image.belongs(to: device))
-                #expect(!batch[0].image.belongs(to: driver.makeDevice()))
+                #expect(batch[0].shared.image.belongs(to: device))
+                #expect(!batch[0].shared.image.belongs(to: driver.makeDevice()))
+                #expect(batch[0].shared.width == 8 && batch[0].shared.height == 4)
             }
         }
         #expect(driver.live.isEmpty)
+    }
+
+    private final class Swapchain {}
+
+    /// What a composer made of a swapchain's image and keeps for a submission.
+    private final class Composed {
+        let image: AnyObject
+        init(_ image: AnyObject) { self.image = image }
+    }
+
+    @Test func aSwapchainLivesWhileASubmissionUsesItsImage() throws {
+        let device = Driver().makeDevice()
+        var submitted: Composed?
+        weak var swapchain: Swapchain?
+        do {
+            let made = Swapchain()
+            swapchain = made
+            let batch = unsafe SwapchainImage.acquire(
+                [OpaquePointer(bitPattern: 11)], of: made, extent: VkExtent2D(width: 8, height: 8),
+                format: VK_FORMAT_B8G8R8A8_UNORM, on: device)
+            let image = try #require(batch?.first).shared
+            submitted = Composed(image.owner)
+            image.composed = submitted
+        }
+        // The window was resized, and its presenter let go of the images.
+        #expect(swapchain != nil)
+        #expect(submitted?.image === swapchain)
+        submitted = nil
+        #expect(swapchain == nil)
     }
 
     @Test func replacementKeepsOldPresentEvidenceSeparate() throws {
@@ -189,7 +220,10 @@ private final class Driver {
         let device = driver.makeDevice()
         let replacement = driver.makeDevice()
         func acquire(on device: VulkanDeviceLifetime) throws -> SwapchainImage {
-            let batch = unsafe SwapchainImage.acquire([OpaquePointer(bitPattern: 11)], on: device)
+            let batch = unsafe SwapchainImage.acquire(
+                [OpaquePointer(bitPattern: 11)], of: Swapchain(),
+                extent: VkExtent2D(width: 8, height: 8), format: VK_FORMAT_B8G8R8A8_UNORM,
+                on: device)
             return try #require(batch?.first)
         }
         do {
@@ -208,8 +242,9 @@ private final class Driver {
             #expect(current.presentationComplete)
             func frame(_ signal: SwapchainImage) -> VulkanFrameTarget {
                 VulkanFrameTarget(
-                    image: current.image, width: 8, height: 8, format: VK_FORMAT_B8G8R8A8_UNORM,
-                    tiling: VK_IMAGE_TILING_OPTIMAL, initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+                    image: current.shared.image, width: 8, height: 8,
+                    format: VK_FORMAT_B8G8R8A8_UNORM, tiling: VK_IMAGE_TILING_OPTIMAL,
+                    initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
                     usageFlags: [.colorAttachmentBit], queueFamily: 0, hasAlpha: false,
                     kind: .swapchainColor, signalSemaphore: signal.ready.borrowed)
             }

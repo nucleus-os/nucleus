@@ -62,11 +62,9 @@ package enum FrameTargetKind {
     /// signal semaphore whose sync file the presenter exports.
     package let waitSemaphore: VkBorrowed<VK.Semaphore>?
     package let signalSemaphore: VkBorrowed<VK.Semaphore>?
-    #if os(Linux)
-    /// The owners of a window's buffer and of `signalSemaphore`. The presenter
-    /// can retire a Wayland pool before the submission is known to be complete.
+    /// A window's image and the owners of the semaphores. The presenter can
+    /// retire a Wayland pool before the submission is known to be complete.
     package internal(set) var backing: FrameTargetBacking?
-    #endif
 
     package func belongs(to device: VulkanDeviceLifetime) -> Bool {
         image.belongs(to: device) && waitSemaphore?.belongs(to: device) != false

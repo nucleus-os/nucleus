@@ -721,7 +721,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     ) -> nucleus.skia.Image? {
         if let sampled = unsafe storage.sampled { return unsafe sampled }
         let params = unsafe ScanoutImageParams(
-            image: storage.shared.image.borrowed.handle.raw, memory: nil, allocSize: 0,
+            image: storage.shared.image.handle.raw, memory: nil, allocSize: 0,
             width: storage.shared.width, height: storage.shared.height,
             format: storage.shared.format,
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,

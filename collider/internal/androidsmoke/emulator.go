@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,7 +21,10 @@ import (
 const imageDir = "system-images/android-37.2/google_apis"
 
 // virtualDevice is what every emulator lane needs, so each runs only by name.
-const virtualDevice = "KVM and an Android 17 x86_64 virtual device"
+const virtualDevice = "KVM, a Vulkan GPU and an Android 17 x86_64 virtual device"
+
+// limit bounds one lane, with every application on both renderers.
+const limit = 8 * time.Minute
 
 var tools = []androiddevice.Tool{
 	androiddevice.PlatformTools(),
@@ -32,7 +36,7 @@ var tools = []androiddevice.Tool{
 // ephemeral, so only the test result becomes a reusable product.
 func Emulator() task.Task {
 	return lane("android-emulator", func(ctx context.Context, dir, apk string) error {
-		return boot(ctx, dir, apk, smoke)
+		return boot(ctx, dir, apk, false, smoke)
 	})
 }
 
@@ -56,7 +60,7 @@ func device(ctx context.Context, apk string, validation bool, pkg string, verify
 	if serial == "" || strings.HasPrefix(serial, "emulator-") {
 		return fmt.Errorf("set NUCLEUS_TEST_ANDROID_SERIAL to a physical test device")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	transport, err := androiddevice.Select(ctx, "adb", os.Environ(), serial)
 	if err != nil {
@@ -108,7 +112,7 @@ type guest struct {
 	validation bool
 }
 
-func boot(ctx context.Context, dir, apk string, verify func(context.Context, guest, string) error) error {
+func boot(ctx context.Context, dir, apk string, validation bool, verify func(context.Context, guest, string) error) error {
 	if f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err != nil {
 		return err
 	} else {
@@ -119,13 +123,33 @@ func boot(ctx context.Context, dir, apk string, verify func(context.Context, gue
 		return err
 	}
 	return androiddevice.WithSDK(ctx, dir, store, tools, acquire.Fetch, func(sdk string) error {
-		ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 		return androiddevice.WithEmulator(ctx, androiddevice.Emulator{
 			Directory: dir, SDK: sdk, Target: "android-37.2", ImageDir: imageDir, ServerPort: 15037, ConsolePort: 5678,
-			Options: []string{"-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim", "-no-metrics", "-accel", "on", "-gpu", "lavapipe", "-feature", "Vulkan"},
-		}, func(ctx context.Context, d androiddevice.Device) error { return verify(ctx, guest{Device: d}, apk) })
+			Options: []string{"-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim", "-no-metrics", "-accel", "on", "-gpu", "host",
+				// The emulator allocates the memory it shares with the guest.
+				// When the NVIDIA driver did, glyphs and pictures came out torn.
+				"-feature", "Vulkan,VulkanAllocateHostMemory"},
+			// The emulator otherwise opens an X display for OpenGL.
+			Env: []string{"ANDROID_EGL_ON_EGL=1"},
+		}, func(ctx context.Context, d androiddevice.Device) error { return verify(ctx, guest{d, validation}, apk) })
 	})
+}
+
+var deviceName = regexp.MustCompile(`"deviceName" : "Goldfish GFXStream \((.+)\)"`)
+
+// hostGPU names the device that the guest's Vulkan reaches through the
+// emulator. It refuses one that draws on the CPU.
+func hostGPU(vkjson string) (string, error) {
+	match := deviceName.FindStringSubmatch(vkjson)
+	if match == nil {
+		return "", fmt.Errorf("guest names no host Vulkan device")
+	}
+	if strings.Contains(match[1], "llvmpipe") || strings.Contains(match[1], "SwiftShader") {
+		return "", fmt.Errorf("guest draws on the CPU with %s", match[1])
+	}
+	return match[1], nil
 }
 
 func smoke(ctx context.Context, g guest, apk string) error {
@@ -149,6 +173,11 @@ func smoke(ctx context.Context, g guest, apk string) error {
 	if err != nil {
 		return err
 	}
+	gpu, err := hostGPU(vk)
+	if err != nil {
+		return err
+	}
+	fmt.Println("Android guest draws on", gpu)
 	if err := exercise(ctx, g, apk); err != nil {
 		var caps []string
 		for _, line := range strings.Split(vk, "\n") {

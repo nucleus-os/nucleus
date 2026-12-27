@@ -217,9 +217,7 @@ keeps it and its semaphores until it completes. Client, display and capture
 [buffers](native-render-qualification.md#native-frames) change hands so,
 with sync files on both sides. The [recorded commands](native-render-qualification.md#recorded-commands)
 agree with the work the composer counts, and match Graphite's passes and
-submissions. Swapchain images follow in step 2, with the Android
-applications that present them: on the RTX 4090, the Linux driver offers no
-graphics queue that presents to a headless surface.
+submissions.
 
 Step 2 is under way. The native renderer draws a painting's rectangles,
 strokes and images [in place](../../frameworks/rendering/Sources/FrameExecution/PaintingDraws.swift),
@@ -245,10 +243,18 @@ when it is given one, and Graphite then draws only what frames sample. The
 drives the frame renderer, under the same serials, image budget, admission
 and recovery. Decoded pictures go into images that paintings and frames both
 sample. Window buffers and the buffers clients lend are adopted once and
-then found again. Assembly chooses the composer, and today only the
-fixtures of the [window tests](native-render-qualification.md#native-windows)
-do. Until these are native too, a window that needs one is not drawn, or
-its copy is refused by name:
+then found again.
+
+Android applications run on it through the same composer. A frame waits for
+its swapchain image at the stage that draws to it, leaves it ready to
+present and signals the present, all in its one submission. The image keeps
+its swapchain, so a frame still on the GPU outlives a resized or replaced
+surface. [Emulator launches](native-render-qualification.md#native-android-applications)
+check both renderers through the same lifecycle.
+
+Assembly chooses the composer, and today only test fixtures do. Until these
+are native too, a window that needs one is not drawn, or its copy is refused
+by name:
 
 - pixels that a client leaves in memory, YCbCr buffers, and client colors
   other than premultiplied sRGB;
@@ -256,8 +262,7 @@ its copy is refused by name:
 - copies of a window, which the application launch check takes;
 - materials, which are [Phase 5](#phase-5--implement-material-filtering).
 
-The pipeline cache is not kept between runs yet. Android swapchains and the
-comparison remain.
+The pipeline cache is not kept between runs yet. The comparison remains.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

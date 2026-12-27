@@ -21,6 +21,7 @@ class SmokeActivity : Activity() {
     private var sample = 0L
     private val consumer by lazy { intent.getStringExtra("application") ?: "CapeSolis" }
     private val launch by lazy { intent.getStringExtra("launch") ?: "manual" }
+    private val validation by lazy { intent.getBooleanExtra("validation", false) }
     private var resumed = false
     private val diagnosticsReporter = object : Runnable {
         override fun run() {
@@ -152,10 +153,7 @@ class SmokeActivity : Activity() {
 
     private fun installView(idle: Boolean = false) {
         val smokeView = QualificationView(this)
-        if (!idle) {
-            val layer = java.io.File(applicationInfo.nativeLibraryDir, "libVkLayer_khronos_validation.so")
-            smokeView.host().selectApplication(consumer, layer.isFile)
-        }
+        if (!idle) smokeView.host().selectApplication(consumer, validation)
         smokeView.setOnTouchListener { target, _ ->
             target.post { reportDiagnostics("touch") }
             false

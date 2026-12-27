@@ -966,6 +966,10 @@ On Linux, `collider test android-emulator.linux-x86_64` uses the same
 Gradle verification with a disposable signing key. The [guest lane](../../collider/internal/androidsmoke/emulator.go)
 pins platform tools, emulator and Android 17.2 Google APIs image by digest.
 KVM runs the x86_64 guest. Its native bridge loads the arm64 APK.
+The guest draws on the host's GPU without a display, and the lane refuses a
+software Vulkan device. The emulator allocates the memory it shares with the
+guest: when the NVIDIA driver allocated it, ten of ten replaced views on an
+RTX 4090 showed torn glyphs and pictures and missing curves.
 The [device package](../../collider/internal/androiddevice/) leases
 the extracted tools, assembles a temporary SDK and runs a private AVD and
 ADB server. It tears down the guest before releasing the SDK leases.
@@ -976,6 +980,12 @@ checks correctness. Physical GPU and display behavior require the
 The [Android validation lane](../platforms/android/android-swift-java-qualification.md#vulkan-validation-on-the-phone)
 shares the device lock. Its host action stages the pinned Khronos library
 in the task's private smoke project before offline Gradle packaging.
+`android-emulator-validation.linux-x86_64` shares the guest's lock and pushes
+the x86_64 library into the guest, whose Vulkan loader is native. It first
+marks the library so that the guest never unloads it. Otherwise each Vulkan
+instance loads it at another address, and the guest's ARM translator keeps
+calling what an earlier load had there. Applications then crashed within 27
+replaced devices, and none did in 152 once the library stayed.
 
 `collider bsp` serves the host role's release frameworks to SourceKit-LSP over
 the Build Server Protocol, started through the checkout's

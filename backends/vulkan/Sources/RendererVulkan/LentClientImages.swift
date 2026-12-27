@@ -66,19 +66,15 @@ package import VulkanC
     /// costs driver calls, and an application lends the same few in turn.
     @safe private final class Import {
         let identity: UInt
-        let image: VkOwnedImageBox
-        let width: Int
-        let height: Int
-        let format: VkFormat
+        let shared: SharedImage
         /// Graphite's wrap, for the context that made it.
         var sampled: nucleus.skia.Image?
 
         init(_ client: VulkanClientImage, _ image: VkOwnedImageBox) {
             identity = client.identity
-            width = client.width
-            height = client.height
-            format = client.format
-            self.image = image
+            shared = SharedImage(
+                image, width: UInt32(client.width), height: UInt32(client.height),
+                format: client.format)
         }
     }
 
@@ -102,7 +98,12 @@ package import VulkanC
 
     // MARK: Showing
 
-    func isPending(_ clientSurfaceID: UInt64) -> Bool { shown[clientSurfaceID]?.acquire != nil }
+    /// The image `clientSurfaceID` shows, and what the next submission to sample
+    /// it waits for.
+    func image(on clientSurfaceID: UInt64) -> SharedImage? { shown[clientSurfaceID]?.source.shared }
+    func acquire(of clientSurfaceID: UInt64) -> VulkanLentAcquire? {
+        shown[clientSurfaceID]?.acquire
+    }
 
     func show(
         _ client: VulkanClientImage, on clientSurfaceID: UInt64, recorder: nucleus.skia.Recorder,
@@ -142,9 +143,9 @@ package import VulkanC
         let wrapped = unsafe recorder.wrapBackendImage(
             ScanoutSurface.descriptor(
                 ScanoutImageParams(
-                    image: source.image.borrowed.handle.raw, memory: nil, allocSize: 0,
-                    width: Int32(source.width), height: Int32(source.height),
-                    format: source.format, tiling: VK_IMAGE_TILING_OPTIMAL,
+                    image: source.shared.image.handle.raw, memory: nil, allocSize: 0,
+                    width: source.shared.width, height: source.shared.height,
+                    format: source.shared.format, tiling: VK_IMAGE_TILING_OPTIMAL,
                     initialLayout: VK_IMAGE_LAYOUT_GENERAL, usageFlags: Self.usage,
                     queueFamilyIndex: Self.lender, hasAlpha: true)))
         guard unsafe wrapped.isValid() else { return nil }
@@ -223,15 +224,39 @@ package import VulkanC
                 return nil
             }
             return unsafe ClientSurfaceWrap(
-                clientSurfaceID: id, image: sampled, width: Int32(image.source.width),
-                height: Int32(image.source.height))
+                clientSurfaceID: id, image: sampled, width: image.source.shared.width,
+                height: image.source.shared.height)
         }
     }
 }
 
 extension VulkanRenderGPU {
+    // MARK: For a composer
+
+    /// What `clientSurfaceID` shows, for a composer to sample; nil when it
+    /// shows nothing.
+    package func composerClient(_ clientSurfaceID: UInt64) -> ComposerClient? {
+        lentImages.image(on: clientSurfaceID).map { .lent($0) }
+    }
+
+    /// The semaphore that the next submission to sample `clientSurfaceID` waits
+    /// for, and what keeps it.
+    package func composerAcquire(
+        _ clientSurfaceID: UInt64
+    ) -> (semaphore: VK.Semaphore, owner: AnyObject)? {
+        lentImages.acquire(of: clientSurfaceID).map { ($0.semaphore, $0) }
+    }
+
+    /// A composer's submission of `serial` waited for those semaphores of
+    /// `clientSurfaceIDs`.
+    package func composerDidAcquire(_ clientSurfaceIDs: [UInt64], at serial: UInt64) {
+        lentImages.didSubmit(clientSurfaceIDs, at: serial)
+    }
+
+    // MARK: Client surfaces
+
     package func hasPendingAcquire(forClientSurface clientSurfaceID: UInt64) -> Bool {
-        lentImages.isPending(clientSurfaceID)
+        lentImages.acquire(of: clientSurfaceID) != nil
     }
 
     package func importClientImage(

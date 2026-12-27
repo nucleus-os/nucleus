@@ -147,7 +147,9 @@ Require selection and scroll position to survive pause and resume.
 Repeat from the initial state after replacing the view and after process
 restart. Repeat the physical checks below on the Pixel 7 Pro.
 
-Run both consumers twice in separate processes. Reject an unknown app
+Run both consumers on Graphite and on the
+[native renderer](../../graphics/native-render-qualification.md#native-android-applications),
+each twice in separate processes. Reject an unknown app
 and a second selection on the same host. Color Switch starts blue.
 Tap the center and require copper through pause and resume, then blue
 on a replacement host. Require a fresh submission with zero injected
@@ -335,6 +337,13 @@ window-space images into landscape. Reject any other warning or repeated
 advisory. Repeated creation on every suboptimal present used to trigger
 that warning on every frame. Keep the rotated generation until the host
 resizes it or Vulkan reports it out of date.
+
+Without a phone, run `collider test android-emulator-validation.linux-x86_64`.
+It holds the guest to the same report through the emulator's own lifecycle,
+on both renderers. Its density change replaces the landscape swapchain, so
+each launch may report that advisory twice. The launch asks for validation,
+so the APK is the one the uninstrumented lane builds. This checks the
+application's Vulkan use, not a phone's driver.
 
 ### Repeatable UI iteration
 

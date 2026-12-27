@@ -335,8 +335,8 @@ package final class AndroidRenderOwner {
             engine = unsafe AndroidRenderEngine(
                 window: lease.window, cacheDirectory: lease.cache,
                 reference: lease.reference, validation: channel.validates,
-                resourceHost: channel.resources, images: channel.images,
-                asyncRenderWakeSink: wake)
+                composer: channel.registration?.composer, resourceHost: channel.resources,
+                images: channel.images, asyncRenderWakeSink: wake)
         }
         if channel.takeMemoryShortage() { engine?.relieveMemory() }
         _ = request.checkpoint?(channel, generation, .queued)

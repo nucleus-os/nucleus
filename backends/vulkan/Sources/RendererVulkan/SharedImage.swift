@@ -1,45 +1,59 @@
 // What a frame composer needs of the images this device shares with others:
-// the buffers that windows are drawn into, and those that clients lend.
+// those that windows are drawn into, and those that clients lend.
 
-#if os(Linux)
+#if os(Linux) || os(Android) || os(Windows)
 package import Vulkan
 package import VulkanC
 
-/// An image that this device draws into or samples by turns with another device
-/// or process. Whoever submits work on it keeps `image` until that completes.
+/// An image that this device draws into or samples by turns with another device,
+/// another process or a swapchain. Whoever submits work on it keeps `owner`
+/// until that completes.
 @safe package final class SharedImage {
-    package let image: VkOwnedImageBox
+    package let image: VkBorrowed<VK.Image>
+    /// The image lives as long as this does. It keeps no `SharedImage`.
+    package let owner: AnyObject
     package let width: Int32
     package let height: Int32
     package let format: VkFormat
     /// Whether its producer leaves anything in what the format has of alpha.
     package let ignoresAlpha: Bool
-    /// What a composer knows the image as, made once. It keeps no reference to
-    /// this.
+    /// What a composer knows the image as, made once. It keeps `owner`, and no
+    /// reference to this.
     package var composed: AnyObject?
 
     init(
-        _ image: VkOwnedImageBox, width: UInt32, height: UInt32, format: VkFormat,
-        ignoresAlpha: Bool
+        _ image: VkBorrowed<VK.Image>, of owner: AnyObject, width: UInt32, height: UInt32,
+        format: VkFormat, ignoresAlpha: Bool = false
     ) {
         self.image = image
+        self.owner = owner
         self.width = Int32(width)
         self.height = Int32(height)
         self.format = format
         self.ignoresAlpha = ignoresAlpha
     }
+
+    convenience init(
+        _ image: VkOwnedImageBox, width: UInt32, height: UInt32, format: VkFormat,
+        ignoresAlpha: Bool = false
+    ) {
+        self.init(
+            image.borrowed, of: image, width: width, height: height, format: format,
+            ignoresAlpha: ignoresAlpha)
+    }
 }
 
-/// What a frame drawn into a window's buffer uses until the device is done with
-/// it, though the presenter may have let go of its buffers by then.
+/// What a frame drawn into a window's image uses until the device is done with
+/// it, though the presenter may have let go of it by then.
 package final class FrameTargetBacking {
-    package let target: GbmRenderTarget
-    /// Signals once the frame is drawn.
-    package let completion: RenderCompletionSemaphore
+    package let image: SharedImage
+    /// Whatever keeps the image's memory, and the semaphores that the frame
+    /// waits for and signals.
+    private let owners: [AnyObject]
 
-    init(_ target: GbmRenderTarget, _ completion: RenderCompletionSemaphore) {
-        self.target = target
-        self.completion = completion
+    init(_ image: SharedImage, keeping owners: [AnyObject]) {
+        self.image = image
+        self.owners = owners
     }
 }
 

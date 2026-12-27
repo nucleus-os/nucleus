@@ -31,7 +31,7 @@ data_sources { config { name: "linux.ftrace" ftrace_config {
 
 // Record the focused animation before any capture or input activity.
 // Stream over adb without allocating a named trace on the phone.
-func (g guest) profile(ctx context.Context, pid string, pass int) error {
+func (g guest) profile(ctx context.Context, session frameSession, pass int) error {
 	dir, err := os.MkdirTemp(".nucleus", "android-profile-")
 	if err != nil {
 		return err
@@ -49,8 +49,8 @@ func (g guest) profile(ctx context.Context, pid string, pass int) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	fmt.Println("Android trace", path, "pid", pid, "pass", pass)
-	id, err := strconv.Atoi(pid)
+	fmt.Println("Android trace", path, "app", session.consumer, "pid", session.pid, "pass", pass)
+	id, err := strconv.Atoi(session.pid)
 	if err != nil {
 		return err
 	}

@@ -9,6 +9,8 @@ import Glibc
 /// completion and release by the compositor.
 @safe package final class GbmRenderTarget {
     package let shared: SharedImage
+    /// The image a copy reads the frame from.
+    package let copySource: VkOwnedImageBox
     private let storage: GbmBuffer
     private let queueFamily: UInt32
     package let width: UInt32
@@ -38,9 +40,9 @@ import Glibc
             modifier: storage.modifier, planes: planes, use: .renderTarget)
         guard let imported = importDmaBufImage(device: device, descriptor: descriptor)
         else { return nil }
+        copySource = VkOwnedImageBox(consuming: imported)
         shared = SharedImage(
-            VkOwnedImageBox(consuming: imported), width: width, height: height,
-            format: vulkanFormatForDrm(drmFormat), ignoresAlpha: false)
+            copySource, width: width, height: height, format: vulkanFormatForDrm(drmFormat))
         self.storage = storage
         self.width = width
         self.height = height
@@ -61,7 +63,7 @@ import Glibc
         -> VulkanFrameTarget
     {
         var target = VulkanFrameTarget(
-            image: shared.image.borrowed,
+            image: shared.image,
             width: shared.width,
             height: shared.height,
             format: shared.format,
@@ -73,7 +75,7 @@ import Glibc
             kind: .clientBackingStore,
             measureGPU: measureGPU,
             signalSemaphore: completion.semaphore)
-        target.backing = FrameTargetBacking(self, completion)
+        target.backing = FrameTargetBacking(shared, keeping: [self, completion])
         return target
     }
 
@@ -88,7 +90,7 @@ import Glibc
         -> VulkanFrameTarget
     {
         var target = VulkanFrameTarget(
-            image: shared.image.borrowed,
+            image: shared.image,
             width: shared.width,
             height: shared.height,
             format: shared.format,
@@ -101,11 +103,8 @@ import Glibc
             kind: .copySource,
             measureGPU: measureGPU,
             signalSemaphore: rendered.semaphore)
-        target.backing = FrameTargetBacking(self, rendered)
+        target.backing = FrameTargetBacking(shared, keeping: [self, rendered])
         return target
     }
-
-    /// The image a copy reads the frame from.
-    package var copySource: VkOwnedImageBox { shared.image }
 }
 #endif

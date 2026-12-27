@@ -1,9 +1,14 @@
 package androidsmoke
 
 import (
+	"bytes"
+	"debug/elf"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/draw"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -18,6 +23,47 @@ func TestLiveSurface(t *testing.T) {
 		if surface, _ := s.latest(line+"\n"+strings.Replace(line, old, next, 1), 0); surface != "" {
 			t.Fatalf("accepted stale frame after %s", next)
 		}
+	}
+}
+
+func TestGuestDrawsOnTheHostGPU(t *testing.T) {
+	name := func(device string) string { return `"driverVersion" : 1, "deviceName" : "` + device + `",` }
+	if gpu, err := hostGPU(name("Goldfish GFXStream (NVIDIA GeForce RTX 4090)")); err != nil || gpu != "NVIDIA GeForce RTX 4090" {
+		t.Fatal(gpu, err)
+	}
+	for _, device := range []string{"Goldfish GFXStream (llvmpipe (LLVM 21.1.8, 256 bits))", "Goldfish GFXStream (SwiftShader Device (Subzero))", "Pixel"} {
+		if gpu, err := hostGPU(name(device)); err == nil {
+			t.Fatalf("accepted %s as %s", device, gpu)
+		}
+	}
+}
+
+func TestSameSceneIgnoresOnlyBarsMotionAndRounding(t *testing.T) {
+	picture := func(changes map[image.Point]color.RGBA) image.Image {
+		frame := image.NewRGBA(image.Rect(0, 0, 720, 1280))
+		draw.Draw(frame, frame.Bounds(), image.NewUniform(selectedScene), image.Point{}, draw.Src)
+		for at, c := range changes {
+			frame.Set(at.X, at.Y, c)
+		}
+		return frame
+	}
+	want := picture(nil)
+	rounded, wrong := selectedScene, selectedScene
+	rounded.G -= rounding
+	wrong.B += rounding + 1
+	if unequal, err := sameScene(want, picture(map[image.Point]color.RGBA{
+		{300, 0}: color.RGBA{A: 255}, {300, 47}: color.RGBA{A: 255}, {300, 1232}: color.RGBA{A: 255},
+		{300, 424}: color.RGBA{A: 255}, {400, 550}: color.RGBA{A: 255}, {300, 640}: rounded,
+	}), rounding); err != nil || unequal != 1 {
+		t.Fatal(unequal, err)
+	}
+	for _, at := range []image.Point{{0, 48}, {719, 1231}, {300, 640}, {300, 407}, {100, 574}} {
+		if _, err := sameScene(want, picture(map[image.Point]color.RGBA{at: wrong}), rounding); err == nil {
+			t.Fatalf("accepted a wrong pixel at %v", at)
+		}
+	}
+	if _, err := sameScene(want, image.NewRGBA(image.Rect(0, 0, 1280, 720)), 255); err == nil {
+		t.Fatal("accepted a turned screen")
 	}
 }
 
@@ -40,11 +86,19 @@ func TestValidationRequiresRetirementsAndChecksEveryFinding(t *testing.T) {
 	const clean = "validation errors=0 warnings=0\n"
 	const warning = "validation errors=0 warnings=1\n"
 	const rotation = "[warning][vulkan-validation] vkCreateSwapchainKHR(): pCreateInfo->preTransform (VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) doesn't match the currentTransform (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR)\n"
-	if err := validationResult(strings.Repeat(clean, 4)); err != nil {
+	if err := validationResult(strings.Repeat(clean, 4), 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := validationResult(strings.Repeat(clean, 3) + rotation + warning); err != nil {
+	if err := validationResult(strings.Repeat(clean, 3)+rotation+warning, 1); err != nil {
 		t.Fatal(err)
+	}
+	// One device can make every landscape swapchain.
+	both := strings.Repeat(clean, 3) + strings.Repeat(rotation, 2) + "validation errors=0 warnings=2\n"
+	if err := validationResult(both, 2); err != nil {
+		t.Fatal(err)
+	}
+	if validationResult(both, 1) == nil {
+		t.Fatal("accepted advice for more swapchains than the lane makes")
 	}
 	for _, logs := range []string{
 		strings.Repeat(clean, 3),
@@ -54,9 +108,50 @@ func TestValidationRequiresRetirementsAndChecksEveryFinding(t *testing.T) {
 		strings.Repeat(clean, 3) + strings.Repeat(rotation+warning, 2),
 		strings.Repeat(clean, 3) + rotation + "validation errors=1 warnings=1\n",
 	} {
-		if validationResult(logs) == nil {
+		if validationResult(logs, 1) == nil {
 			t.Fatal("accepted missing or dirty device report")
 		}
+	}
+}
+
+func TestKeepLoadedAddsToTheLoadFlags(t *testing.T) {
+	library := func(entries ...elf.Dyn64) []byte {
+		header := elf.Header64{Type: uint16(elf.ET_DYN), Machine: uint16(elf.EM_X86_64), Version: 1,
+			Phoff: 64, Ehsize: 64, Phentsize: 56, Phnum: 1, Shentsize: 64}
+		copy(header.Ident[:], elf.ELFMAG+"\x02\x01\x01")
+		data, err := binary.Append(nil, binary.LittleEndian, header)
+		if err == nil {
+			data, err = binary.Append(data, binary.LittleEndian, elf.Prog64{
+				Type: uint32(elf.PT_DYNAMIC), Off: 120, Filesz: uint64(16 * len(entries))})
+		}
+		if err == nil {
+			data, err = binary.Append(data, binary.LittleEndian, entries)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	flags := func(value elf.DynFlag1) elf.Dyn64 {
+		return elf.Dyn64{Tag: int64(elf.DT_FLAGS_1), Val: uint64(value)}
+	}
+	name, end := elf.Dyn64{Tag: int64(elf.DT_SONAME), Val: 1}, elf.Dyn64{}
+	path := filepath.Join(t.TempDir(), "layer.so")
+	mark := func(data []byte) ([]byte, error) {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := keepLoaded(path); err != nil {
+			return nil, err
+		}
+		return os.ReadFile(path)
+	}
+	marked, err := mark(library(name, flags(elf.DF_1_NOW), end))
+	if want := library(name, flags(elf.DF_1_NOW|elf.DF_1_NODELETE), end); err != nil || !bytes.Equal(marked, want) {
+		t.Fatalf("marked %x, want %x: %v", marked, want, err)
+	}
+	if _, err := mark(library(name, end)); err == nil {
+		t.Fatal("accepted a library that can still be unloaded")
 	}
 }
 

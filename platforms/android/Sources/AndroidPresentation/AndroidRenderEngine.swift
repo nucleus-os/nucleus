@@ -41,13 +41,14 @@ package final class AndroidRenderEngine {
     package var lastStatus: RenderStatus { presenter.lastStatus }
 
     /// Bring up the render core (Vulkan instance/device + Graphite context) and the
-    /// swapchain presenter over its device. Returns nil if the GPU stack is
-    /// unavailable.
+    /// swapchain presenter over its device. Returns nil if the GPU stack or
+    /// what `composer` makes is unavailable.
     package init?(
         window: UnsafeMutableRawPointer,
         cacheDirectory: String?,
         reference: Bool,
         validation: Bool,
+        composer: WindowComposer?,
         resourceHost: SwiftResourceHost,
         images: AndroidImageStore,
         asyncRenderWakeSink: any AsyncRenderWakeSink
@@ -84,7 +85,8 @@ package final class AndroidRenderEngine {
                 bootstrap: bootstrap,
                 qualification: .surface(surface),
                 resourceHost: resourceHost,
-                asyncRenderWakeSink: asyncRenderWakeSink)
+                asyncRenderWakeSink: asyncRenderWakeSink,
+                makeComposer: composer?.make)
         else { return nil }
         guard
             let presenter = AndroidVulkanPresenter(

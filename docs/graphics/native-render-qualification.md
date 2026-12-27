@@ -627,6 +627,38 @@ collider test gpu-drm.linux-x86_64 --filter 'NativeWindowTests|LinuxHostPresenta
 These runs judge correctness only. Nothing here measures speed, and the
 composer reports no GPU time yet.
 
+##### Native Android applications
+
+The [emulator lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
+launches each qualification application by two names, and the
+[assembly](../../platforms/android/Sources/AndroidDeployment/AndroidDeployment.swift)
+gives the native composer to one of them. An application whose composer
+cannot be made draws nothing, so a launch cannot pass on the wrong renderer.
+Require the same lifecycle of both, including the holds that keep both GPU
+slots full through a pause, a replaced view and a changed size and density.
+
+Compare each settled scene with the
+[first picture](../../collider/internal/androidsmoke/pictures.go) of it.
+Leave out the guest's bars and the beam, boat and glints, which never rest.
+The rest holds text, a photo, curves, gradients and translucent controls.
+On an RTX 4090 every Graphite launch repeated that picture exactly. Every
+native one stayed within 2 of 255, with 607 pixels that were not equal
+before the switch and 656 after it. The validation lane repeats the launches
+under the Khronos layer and requires no error of Cape Solis on either
+renderer.
+
+```sh
+collider test android-emulator.linux-x86_64 android-emulator-validation.linux-x86_64
+```
+
+The guest draws on the host's GPU through the emulator, so this says nothing
+of speed or of a phone's driver. On a Pixel 7 Pro (Android 17
+CP31.260623.005, Mali-G710) both renderers passed the
+[phone lanes](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device),
+with and without validation. In captures of both scenes, everything below
+the moving artwork, from row 1170 of 3120 down, was within 2 of 255 of what
+Graphite drew. Speed on the phone remains open.
+
 ##### Recorded commands
 
 Use the RenderDoc environment above. For Nsight use the

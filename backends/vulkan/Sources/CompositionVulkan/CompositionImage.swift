@@ -35,6 +35,12 @@ package struct ImageUse: Equatable, Sendable {
         ImageUse(layout: VK_IMAGE_LAYOUT_GENERAL, stages: stages, access: [], holder: .foreign)
     }
 
+    /// A swapchain presents it, and says when it is done by a semaphore that
+    /// `stages` wait for.
+    package static func presented(until stages: VK.PipelineStageFlags2) -> ImageUse {
+        ImageUse(layout: VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, stages: stages, access: [])
+    }
+
     /// Nothing has touched it, and what it holds does not matter.
     package static let untouched = ImageUse(
         layout: VK_IMAGE_LAYOUT_UNDEFINED, stages: [], access: [])

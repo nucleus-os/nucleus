@@ -94,10 +94,21 @@ package final class SwapchainAudit {
     /// Owns one acquire semaphore and completion fence. Releasing it waits
     /// for its submission, then destroys both; each retains the device.
     @safe private final class FrameSlot {
+        /// Whoever submits the wait can keep the semaphore on its own, and leave
+        /// the slot to the presenter.
+        final class Acquire {
+            private let owned: VkOwned<VK.Semaphore>
+            var semaphore: VkBorrowed<VK.Semaphore> { owned.borrowed }
+
+            init?(_ device: VulkanDeviceLifetime) {
+                guard let owned = device.createSemaphore() else { return nil }
+                self.owned = owned
+            }
+        }
+
         let commands: SwapchainCommands
-        private let acquire: VkOwned<VK.Semaphore>
+        let acquire: Acquire
         private let completion: VkOwned<VK.Fence>
-        var acquireSemaphore: VkSemaphore { unsafe acquire.handle.raw }
         var completionHandle: VK.Fence { completion.handle }
         var completionFence: VkFence { unsafe completion.handle.raw }
         // Only a successful queue operation arms this fence. A rejected
@@ -110,11 +121,10 @@ package final class SwapchainAudit {
             use?.begin(.submission)
             submission = use
         }
-        var acquireBorrow: VkBorrowed<VK.Semaphore> { acquire.borrowed }
 
         init?(device: VulkanDeviceLifetime, commands: SwapchainCommands) {
             self.commands = commands
-            guard let acquire = device.createSemaphore(),
+            guard let acquire = Acquire(device),
                 let completion = device.createFence(signaled: true)
             else { return nil }
             self.acquire = acquire
@@ -129,33 +139,52 @@ package final class SwapchainAudit {
         }
     }
 
+    /// A swapchain, destroyed once its generation and whatever still uses one
+    /// of its images let go of it. It retains the device and the surface it
+    /// presents to.
+    @safe private final class Swapchain {
+        let handle: VkSwapchainKHR
+        private let device: VulkanDeviceLifetime
+        private let commands: SwapchainCommands
+        private let surface: VulkanSurface
+
+        @unsafe init(
+            adopting handle: VkSwapchainKHR, on device: VulkanDeviceLifetime,
+            commands: SwapchainCommands, surface: VulkanSurface
+        ) {
+            unsafe self.handle = handle
+            self.device = device
+            self.commands = commands
+            self.surface = surface
+        }
+
+        deinit { unsafe commands.vkDestroySwapchainKHR(device.handle, handle, nil) }
+    }
+
     /// Owns one swapchain generation and its per-image synchronization
-    /// handles. It retains the device and the surface the swapchain presents
-    /// to. Releasing it waits for every armed presentation, then destroys the
-    /// handles and the swapchain.
+    /// handles. Releasing it waits for every armed presentation, then destroys
+    /// the handles and lets go of the swapchain.
     @safe private final class Generation {
         let device: VulkanDeviceLifetime
         let commands: SwapchainCommands
-        private let surface: VulkanSurface
-        let swapchain: VkSwapchainKHR
+        private let owner: Swapchain
+        var swapchain: VkSwapchainKHR { unsafe owner.handle }
         let images: [SwapchainImage]
         /// The time domain the swapchain takes absolute present times in;
         /// nil when it presents each image when ready.
         let presentTimeDomain: PresentTimeDomain?
         let presentationRotates: Bool
 
-        /// Adopts `swapchain`, created on `device` for `surface`, and creates
-        /// one present semaphore and fence per image. Returns nil, destroying
-        /// the swapchain, when any of them fails.
+        /// Creates one present semaphore and fence for each image of
+        /// `swapchain`. Returns nil when any of them fails.
         init?(
-            device: VulkanDeviceLifetime, commands: SwapchainCommands, surface: VulkanSurface,
-            swapchain: VkSwapchainKHR,
-            presentTimeDomain: PresentTimeDomain?, presentationRotates: Bool
+            device: VulkanDeviceLifetime, commands: SwapchainCommands, swapchain: Swapchain,
+            extent: VkExtent2D, format: VkFormat, presentTimeDomain: PresentTimeDomain?,
+            presentationRotates: Bool
         ) {
             self.commands = commands
             self.device = device
-            self.surface = surface
-            unsafe self.swapchain = swapchain
+            owner = swapchain
             self.presentTimeDomain = presentTimeDomain
             self.presentationRotates = presentationRotates
             var images: [VkImage?] = unsafe []
@@ -163,17 +192,17 @@ package final class SwapchainAudit {
                 unsafe images = try VkEnumerate.array(
                     VK.DeviceDispatch.Command.vkGetSwapchainImagesKHR.rawValue
                 ) {
-                    unsafe commands.vkGetSwapchainImagesKHR(device.handle, swapchain, $0, $1)
+                    unsafe commands.vkGetSwapchainImagesKHR(
+                        device.handle, swapchain.handle, $0, $1)
                 }
             } catch {
                 NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
-                unsafe commands.vkDestroySwapchainKHR(device.handle, swapchain, nil)
                 return nil
             }
-            guard let acquired = unsafe SwapchainImage.acquire(images, on: device) else {
-                unsafe commands.vkDestroySwapchainKHR(device.handle, swapchain, nil)
-                return nil
-            }
+            guard
+                let acquired = unsafe SwapchainImage.acquire(
+                    images, of: swapchain, extent: extent, format: format, on: device)
+            else { return nil }
             self.images = acquired
         }
 
@@ -182,7 +211,6 @@ package final class SwapchainAudit {
                 unsafe waitForFence(image.completion.handle.raw, on: device, commands: commands)
                 image.retirePresentation()
             }
-            unsafe commands.vkDestroySwapchainKHR(device.handle, swapchain, nil)
         }
 
         /// Whether every armed presentation has completed.
@@ -383,9 +411,12 @@ package final class SwapchainAudit {
             lastStatus = .invalidSurface
             return false
         }
+        let swapchain = unsafe Swapchain(
+            adopting: handle, on: device, commands: commands, surface: self.surface)
         guard
             let generation = unsafe Generation(
-                device: device, commands: commands, surface: self.surface, swapchain: handle,
+                device: device, commands: commands, swapchain: swapchain, extent: newExtent,
+                format: newFormat.format,
                 presentTimeDomain: timed ? presentTimeDomain(of: handle) : nil,
                 presentationRotates: caps.currentTransform != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
         else {
@@ -572,7 +603,8 @@ package final class SwapchainAudit {
 
         var imageIndex: UInt32 = 0
         let result = unsafe commands.vkAcquireNextImageKHR(
-            device.handle, generation.swapchain, 0, slot.acquireSemaphore, nil, &imageIndex)
+            device.handle, generation.swapchain, 0, slot.acquire.semaphore.handle.raw, nil,
+            &imageIndex)
         switch SwapchainAcquisition(result) {
         case .retry:
             acquisitionDeferred = true
@@ -600,16 +632,17 @@ package final class SwapchainAudit {
             slotIndex: slotIndex, rendererSubmitted: false, completionEnqueued: false)
         nextFrameSlot = (slotIndex + 1) % frameSlots.count
 
-        return VulkanFrameTarget(
-            image: generation.images[Int(imageIndex)].image, width: lastExtentWidth,
-            height: lastExtentHeight,
-            format: surfaceFormat.format, tiling: VK_IMAGE_TILING_OPTIMAL,
+        let image = generation.images[Int(imageIndex)]
+        var target = VulkanFrameTarget(
+            image: image.shared.image, width: image.shared.width, height: image.shared.height,
+            format: image.shared.format, tiling: VK_IMAGE_TILING_OPTIMAL,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: Self.requiredImageUsage,
             queueFamily: device.graphicsQueueFamily,
             hasAlpha: hasAlpha, kind: .swapchainColor, measureGPU: true,
-            waitSemaphore: slot.acquireBorrow,
-            signalSemaphore: generation.images[Int(imageIndex)].ready.borrowed)
+            waitSemaphore: slot.acquire.semaphore, signalSemaphore: image.ready.borrowed)
+        target.backing = FrameTargetBacking(image.shared, keeping: [slot.acquire, image])
+        return target
     }
 
     package func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
@@ -806,7 +839,7 @@ package final class SwapchainAudit {
         } else if !acquired.completionEnqueued {
             let waits: [1 of VkSemaphoreSubmitInfo] = unsafe [
                 VkSemaphoreSubmitInfo(
-                    semaphore: slot.acquireBorrow.handle, value: 0, stageMask: .allCommandsBit,
+                    semaphore: slot.acquire.semaphore.handle, value: 0, stageMask: .allCommandsBit,
                     deviceIndex: 0)
             ]
             let submitted =

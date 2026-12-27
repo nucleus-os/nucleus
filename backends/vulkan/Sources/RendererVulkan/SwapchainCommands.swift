@@ -68,7 +68,7 @@ import VulkanC
 /// Dropping a partially constructed array releases exactly the successful
 /// acquisitions. Only the swapchain destroys its images.
 final class SwapchainImage {
-    let image: VkBorrowed<VK.Image>
+    let shared: SharedImage
     let ready: VkOwned<VK.Semaphore>
     let completion: VkOwned<VK.Fence>
     private(set) var armed = false
@@ -96,24 +96,28 @@ final class SwapchainImage {
         return unsafe status(device.handle, completion.handle.raw) == VK_SUCCESS
     }
 
-    private init?(device: VulkanDeviceLifetime, image: VK.Image) {
+    private init?(_ shared: SharedImage, on device: VulkanDeviceLifetime) {
         guard let ready = device.createSemaphore(),
             let completion = device.createFence(signaled: true)
         else { return nil }
-        self.image = unsafe VkBorrowed(image, device: device)
+        self.shared = shared
         self.ready = ready
         self.completion = completion
     }
 
-    @unsafe static func acquire(_ handles: [VkImage?], on device: VulkanDeviceLifetime)
-        -> [SwapchainImage]?
-    {
+    /// The images `handles` of `swapchain`, which keeps them.
+    @unsafe static func acquire(
+        _ handles: [VkImage?], of swapchain: AnyObject, extent: VkExtent2D, format: VkFormat,
+        on device: VulkanDeviceLifetime
+    ) -> [SwapchainImage]? {
         guard unsafe !handles.isEmpty else { return nil }
         var images: [SwapchainImage] = []
         for unsafe handle in unsafe handles {
-            guard let handle = unsafe handle,
-                let image = unsafe SwapchainImage(device: device, image: VK.Image(handle))
-            else { return nil }
+            guard let handle = unsafe handle else { return nil }
+            let shared = unsafe SharedImage(
+                VkBorrowed(VK.Image(handle), device: device), of: swapchain, width: extent.width,
+                height: extent.height, format: format)
+            guard let image = SwapchainImage(shared, on: device) else { return nil }
             images.append(image)
         }
         return images
