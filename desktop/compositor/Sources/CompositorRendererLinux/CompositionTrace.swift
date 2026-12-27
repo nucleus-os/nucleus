@@ -14,13 +14,27 @@ struct CompositionCost: Equatable {
     var passes: [RenderPassTime] = []
 }
 
-/// A composed frame's telemetry as trace plots, which
+/// A composed frame's telemetry as reports and trace plots, which
 /// `tools/frame-inspector.sql` reads by name.
 extension RenderFrameTelemetry {
     /// Plot how the frame was drawn, inside the zone of its request.
-    func traceDrawing(uploads: RenderCoreClientUploadStats) {
-        Trace.plot("swift.renderer.frame.output_id", outputID)
-        Trace.plot("swift.renderer.frame.serial", frameSerial)
+    func traceDrawing(request: UInt64, uploads: RenderCoreClientUploadStats) {
+        Trace.report(
+            track: "Composition", "renderer.composition",
+            flow: .begin(vulkanContextID, frameSerial),
+            ("context", vulkanContextID), ("serial", frameSerial),
+            ("output", outputID), ("request", request),
+            ("operations", operationCount), ("drawn_operations", drawnOperationCount),
+            ("clear_pixels", clearPixels), ("draw_pixels", drawPixels),
+            ("skipped_draw_pixels", skippedDrawPixels), ("passes", passCount),
+            ("intermediate_bytes", intermediateBytes))
+        if groupReadPixels > 0 {
+            Trace.report(
+                track: "Composition", "renderer.retained",
+                ("context", vulkanContextID), ("serial", frameSerial),
+                ("read_pixels", groupReadPixels), ("write_pixels", groupWritePixels),
+                ("bytes", groupBytes))
+        }
         Trace.plot("swift.renderer.frame.acquire_target_ns", acquireTargetNs)
         Trace.plot("swift.renderer.frame.target_wrap_ns", targetWrapNs)
         Trace.plot("swift.renderer.frame.tree_snapshot_ns", treeSnapshotNs)
@@ -48,18 +62,6 @@ extension RenderFrameTelemetry {
             residual(of: recordNs, phases: [targetWrapNs, treeSnapshotNs, timings.totalNs]))
         Trace.plot("swift.renderer.frame.fence_export_ns", backendFinalizeNs)
         Trace.plot("swift.renderer.frame.record_to_offer_ns", recordToOfferNs)
-        Trace.plot("swift.renderer.frame.operations", operationCount)
-        Trace.plot("swift.renderer.frame.drawn_operations", drawnOperationCount)
-        Trace.plot("swift.renderer.frame.clear_pixels", clearPixels)
-        Trace.plot("swift.renderer.frame.draw_pixels", drawPixels)
-        Trace.plot("swift.renderer.frame.skipped_draw_pixels", skippedDrawPixels)
-        if groupReadPixels > 0 {
-            Trace.plot("swift.renderer.frame.group_read_pixels", groupReadPixels)
-            Trace.plot("swift.renderer.frame.group_write_pixels", groupWritePixels)
-            Trace.plot("swift.renderer.frame.group_bytes", groupBytes)
-        }
-        Trace.plot("swift.renderer.frame.passes", passCount)
-        Trace.plot("swift.renderer.frame.intermediate_bytes", intermediateBytes)
         Trace.plot("swift.renderer.frame.referenced_surfaces", referencedSurfaceCount)
         Trace.plot("swift.renderer.frame.unique_textures", uniqueTextureCount)
         Trace.plot("swift.renderer.frame.paint_requests", paintRequestCount)
@@ -86,22 +88,27 @@ extension RenderFrameTelemetry {
         guard Trace.enabled else { return }
         let zone = Trace.beginZone("renderer.completion")
         defer { zone.end() }
-        Trace.plot("frame.output", outputID)
-        Trace.plot("frame.generation", flip.outputGeneration)
-        Trace.plot("frame.submission", flip.submissionID)
-        Trace.plot("frame.serial", frameSerial)
-        Trace.plot("frame.offered_ns", offeredNs)
-        Trace.plot("frame.accepted_ns", flip.acceptedNs)
-        Trace.plot("frame.acquire_count", UInt64(cost.clientAcquireCount))
-        if let acquire = cost.latestClientAcquireNs { Trace.plot("frame.acquire_ns", acquire) }
-        if let gpu = cost.gpuElapsedNs { Trace.plot("frame.gpu_elapsed_ns", gpu) }
-        // One of each per pass, in order: the nth of a name is the nth pass's.
+        Trace.report(
+            track: "Display completions", "renderer.presented",
+            flow: .end(vulkanContextID, frameSerial),
+            ("context", vulkanContextID), ("serial", frameSerial),
+            ("output", outputID), ("generation", flip.outputGeneration),
+            ("submission", flip.submissionID), ("offered_ns", offeredNs),
+            ("accepted_ns", flip.acceptedNs), ("acquires", UInt64(cost.clientAcquireCount)),
+            ("acquire_ns", cost.latestClientAcquireNs), ("gpu_ns", cost.gpuElapsedNs),
+            ("render_complete_ns", flip.renderCompleteNs))
+        // Keep the device's own recording identity through presentation.
+        // Elapsed queries establish no CPU-clock start time for the pass.
         for pass in cost.passes {
-            Trace.plot("frame.pass_width", UInt64(pass.width))
-            Trace.plot("frame.pass_height", UInt64(pass.height))
-            Trace.plot("frame.pass_ns", pass.elapsedNs)
+            Trace.report(
+                track: "Vulkan pass reports", "renderer.vulkan.pass",
+                ("output", outputID), ("generation", flip.outputGeneration),
+                ("submission", flip.submissionID), ("serial", pass.serial),
+                ("context", pass.context), ("recording", pass.recording),
+                ("pass", UInt64(pass.pass)), ("passes", UInt64(cost.passes.count)),
+                ("width", UInt64(pass.width)), ("height", UInt64(pass.height)),
+                ("elapsed_ns", pass.elapsedNs))
         }
-        if let signal = flip.renderCompleteNs { Trace.plot("frame.render_complete_ns", signal) }
 
         guard flip.time.isVblank else { return }
         let flippedNs = flip.time.timestampNs

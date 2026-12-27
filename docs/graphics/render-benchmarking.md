@@ -321,6 +321,11 @@ windows of the [resident drag](#resident-window-drag) contained 43,898
 compositor print events for 60 primary submissions. This counts writes,
 without estimating their cost.
 
+Use a host lane for application events. An isolated Linux test root
+lacks the host's trace marker. A successful test and a nonempty kernel
+trace alone cannot confirm application recording. Check the test log
+and match the process in `nucleus_reports` with `nucleus_points`.
+
 ### Frame inspector
 
 Record release sessions with system tracing configured. Use the render
@@ -422,10 +427,15 @@ response. Using the last flip would have reported 107.145 ms.
   establish when the fence signaled. Join `nucleus_imports` by `upid`
   and use. Count the probe once per storage identity. The first
   observed import need not be the first actual use in a partial trace.
-- For `nucleus_gpu`, require one `renderer.completion` on the process,
+- `nucleus_compositions` includes every reported composition, even if its
+  offer never reached a display. The process, Vulkan context and serial
+  identify it. Follow its Perfetto flow from `renderer.composition` to
+  `renderer.presented`. The latter dates the renderer's observation of
+  completion. The display owns the presentation timestamp. Use the
+  inspector from the recording revision for earlier counter-based traces.
+- For `nucleus_gpu`, require one `renderer.presented` on the process,
   output, generation, submission and composition serial. The receipt can
-  supply GPU time while `flip_ns` remains unknown. A trace without these
-  completion markers needs its own revision of the inspector. Keep the
+  supply GPU time while `flip_ns` remains unknown. Keep the
   renderer's offer separate from the display thread's later receipt of
   the offer. `fence_after_submit_ns` is signed relative to KMS acceptance,
   which can follow the fence. `fence_after_offer_ns` starts at the renderer
@@ -434,18 +444,22 @@ response. Using the last flip would have reported 107.145 ms.
   (`outside_gpu_min_ns`). Zero proves no upper bound. Separate queue
   delay from notification latency only with independent start and end
   evidence. Never place an inferred GPU interval against a fence signal.
-- Request `--trace-passes` to split `gpu_ns` with `nucleus_passes`, one row for each
-  pass of a composed frame in drawing order. The first draws the scene up
-  to its first backdrop. Small ones then filter that backdrop, and another
-  draws the scene above it. The output's pass follows the last of these,
-  and a screen copy's pass can follow that. Tell them apart by area and
-  order. Each pass is timed from the end of the work before it, so
-  the passes of a frame never overlap. What their sum leaves of `gpu_ns`
-  went to copies, barriers and transfers outside every pass. The timestamps
-  require explicit pass timing. A submission with more than 64 passes,
-  or made with eight timed ones still in flight, has no rows. The inspector
-  drops a submission with an incomplete or disordered width, height and
-  duration sequence. Check for trace loss before interpreting a pass count.
+- Request `--trace-passes` to inspect actual Vulkan passes. Each
+  `renderer.vulkan.pass` carries its context, recording, submission serial,
+  one-based pass index, extent and elapsed nanoseconds in one instant.
+  `reported_ns` dates the observation. Keep durations off the CPU timeline.
+  Join `nucleus_passes` to `nucleus_gpu` on `upid`, `context`, `serial`,
+  `output`, `generation` and `submission`. Order by `pass`. Check
+  `nucleus_pass_reports` for incomplete, inconsistent or duplicate sets
+  excluded from the join. More than 64 passes or eight occupied timing
+  slots suppress the set. Copies and barriers may sit outside every pass.
+- RenderDoc and Nsight fixtures enable Vulkan debug labels without
+  requesting timestamp queries. Inspect the commands inside each
+  `Nucleus context=… recording=… serial=… pass=…` region. Serial zero
+  identifies work without a submission receipt. Use attachment contents
+  and dependencies to establish what a pass drew. Graphite can split or
+  merge planned work. Dimensions and order alone cannot identify its role.
+  Compare workloads across captures, never IDs from different processes.
 - Read a frame's graph in its `nucleus_stages` row. `damage_pixels`,
   `damage_rects` and `full_damage` are what it repaired,
   `drawn_operations` what the walk back from the repair kept,

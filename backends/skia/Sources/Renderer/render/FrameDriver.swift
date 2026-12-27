@@ -52,12 +52,17 @@ package struct RenderFrameTimings: Sendable, Equatable {
 /// One render pass of a frame's submission: the area it covered and how long
 /// the GPU spent on it once the pass before it was done.
 package struct RenderPassTime: Sendable, Equatable {
+    package let context: UInt64
+    package let recording: UInt64
+    package let serial: UInt64
+    package let pass: UInt32
     package var width: UInt32
     package var height: UInt32
     package var elapsedNs: UInt64
 }
 
 package struct RenderFrameTelemetry: Sendable, Equatable {
+    package var vulkanContextID: UInt64 = 0
     package var outputID: UInt64 = 0
     package var frameSerial: UInt64 = 0
     /// The operations of the whole plan, and those the frame drew.
@@ -384,7 +389,9 @@ func elapsedNanoseconds(
         var destination = times.mutableSpan
         let count = unsafe context.completedSubmissionPassTimes(submissionSerial, &destination)
         return times.prefix(Int(count)).map {
-            RenderPassTime(width: $0.width, height: $0.height, elapsedNs: $0.elapsedNs)
+            RenderPassTime(
+                context: $0.context, recording: $0.recording, serial: $0.serial, pass: $0.pass,
+                width: $0.width, height: $0.height, elapsedNs: $0.elapsedNs)
         }
     }
 

@@ -85,6 +85,34 @@ package enum Trace {
         plot(name, Int64(clamping: value))
     }
 
+    /// A process-local flow scoped to an owner and its operation.
+    package enum Flow {
+        case begin(UInt64, UInt64)
+        case end(UInt64, UInt64)
+    }
+
+    /// A system trace instant with unsigned integer annotations. The instant
+    /// dates the observation, even for work that finished much earlier.
+    /// Use literal names without separators and keep the payload under 440 bytes.
+    package static func report(
+        track: StaticString, _ name: StaticString, flow: Flow? = nil,
+        _ fields: (StaticString, UInt64?)...
+    ) {
+        guard swift_tracy_system_enabled() else { return }
+        var payload = "\(track)|\(name)"
+        switch flow {
+        case .begin(let owner, let id): payload += "|+\(owner):\(id)"
+        case .end(let owner, let id): payload += "|-\(owner):\(id)"
+        case nil: break
+        }
+        for (key, value) in fields {
+            if let value { payload += "|\(key)=\(value)" }
+        }
+        payload.withCString { bytes in
+            unsafe swift_tracy_report(bytes, payload.utf8.count)
+        }
+    }
+
     /// Records a finished interval named `name` on the track `track`, from
     /// `start` to `end` in CLOCK_MONOTONIC nanoseconds: work whose times are
     /// known only once it is over, such as a submission's on the GPU. Tracy

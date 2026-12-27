@@ -36,6 +36,14 @@ same zones, plots, messages, and frame ranges as atrace markers to tracefs's
 `--trace-markers=false` is given. Record a native Tracy profile separately.
 See the [recording contract](../../docs/graphics/render-benchmarking.md#recording-contract).
 
+Use `Trace.report` for one observation whose integer fields belong
+together. Collider converts each atomic marker into a Perfetto instant
+on a process track. An optional flow joins two observations by process,
+owner and operation. Keep names literal and omit unavailable values.
+The observation time dates the report. Use `Trace.interval` only when
+both clock readings are known. Native Tracy profiles keep their zones
+and receive no system reports.
+
 ## Layout
 
 - **`Sources/TracyBridge`** — the C++ shim: `TraceBridge.cpp` (the `swift_tracy::TraceBridge`

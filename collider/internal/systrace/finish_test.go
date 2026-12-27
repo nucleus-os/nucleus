@@ -62,6 +62,8 @@ type event struct {
 	at, clock, kind, track uint64
 	name                   string
 	value                  float64
+	fields                 []annotation
+	flow                   flow
 }
 
 // decode reads the track descriptors' names and the track events a
@@ -110,7 +112,13 @@ func decode(t *testing.T, trace []byte) (names map[uint64]string, parents map[ui
 					}
 				})
 				parents[uuid] = parent
+				if parent != 0 && (current.at == 0 || current.clock != clockBoottime) {
+					t.Errorf("undated process track %d", uuid)
+				}
 				return eachField(body, func(number protowire.Number, value []byte) error {
+					if number == trackProcess && (current.at == 0 || current.clock != clockBoottime) {
+						t.Errorf("undated process %d", uuid)
+					}
 					if number == trackName {
 						names[uuid] = string(value)
 					}
@@ -125,11 +133,30 @@ func decode(t *testing.T, trace []byte) (names map[uint64]string, parents map[ui
 						current.track = value
 					case eventDoubleCounter:
 						current.value = math.Float64frombits(value)
+					case eventFlow, eventEndFlow:
+						current.flow = flow{id: value, end: number == eventEndFlow}
 					}
 				})
 				err := eachField(body, func(number protowire.Number, value []byte) error {
 					if number == eventName {
 						current.name = string(value)
+					}
+					if number == eventAnnotation {
+						var field annotation
+						scalars(value, func(key protowire.Number, n uint64) {
+							if key == annotationUint {
+								field.value = n
+							}
+						})
+						if err := eachField(value, func(key protowire.Number, b []byte) error {
+							if key == annotationName {
+								field.name = string(b)
+							}
+							return nil
+						}); err != nil {
+							return err
+						}
+						current.fields = append(current.fields, field)
 					}
 					return nil
 				})
@@ -143,6 +170,71 @@ func decode(t *testing.T, trace []byte) (names map[uint64]string, parents map[ui
 		t.Fatal(err)
 	}
 	return names, parents, events
+}
+
+func TestFlowsStayWithinAProcessAndContext(t *testing.T) {
+	var markers []trackMarker
+	for _, text := range []string{
+		"7|100|Composition|start|+3:42|serial=42",
+		"8|101|Composition|start|+3:42|serial=42",
+		"7|102|Composition|start|+4:42|serial=42",
+		"7|103|Completion|finish|-3:42|serial=42",
+	} {
+		m, ok := parseMarker(reportPrefix + text)
+		if !ok {
+			t.Fatal(text)
+		}
+		markers = append(markers, m)
+	}
+	var trace []byte
+	for _, packet := range markerPackets(markers, func(t, _ uint64) (uint64, bool) { return t, true }) {
+		trace = protowire.AppendTag(trace, tracePacketField, protowire.BytesType)
+		trace = protowire.AppendBytes(trace, packet)
+	}
+	_, _, events := decode(t, trace)
+	if len(events) != 4 {
+		t.Fatal(events)
+	}
+	first := events[0].flow
+	if first.id == 0 || first.end || !events[3].flow.end || first.id != events[3].flow.id ||
+		first.id == events[1].flow.id || first.id == events[2].flow.id {
+		t.Fatal(events)
+	}
+}
+
+func TestReportsKeepTheirFieldsAtTheSameInstant(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.pftrace")
+	snapshot := snapshotPacket(map[uint64]uint64{clockBoottime: 1050, clockMonotonic: 50})
+	original := append(slices.Clone(snapshot), printPacket(
+		"nucleus-report|7|100|GPU|pass|serial=9007199254740993|pass=2|elapsed_ns=0\n",
+		"nucleus-report|7|100|GPU|pass|serial=9007199254740993|pass=1|elapsed_ns=4",
+	)...)
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := finish(path, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	trace, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, parents, events := decode(t, trace)
+	if bytes.Contains(trace, []byte(reportPrefix)) || len(events) != 2 {
+		t.Fatalf("expected two consumed reports, got %v", events)
+	}
+	for i, e := range events {
+		want := []annotation{{"serial", 9007199254740993}, {"pass", uint64(2 - i)}, {"elapsed_ns", uint64(i * 4)}}
+		if names[e.track] != "GPU" || parents[e.track] == 0 || e.kind != instant || e.name != "pass" ||
+			e.clock != clockBoottime || e.at != 1100 || !slices.Equal(e.fields, want) {
+			t.Fatalf("unexpected report: %+v", e)
+		}
+	}
+	for _, fields := range []string{"pass=1|pass=2", "pass=-1", "pass=1|width=", "=42"} {
+		if _, ok := parseMarker(reportPrefix + "7|100|GPU|pass|" + fields); ok {
+			t.Errorf("accepted invalid fields %q", fields)
+		}
+	}
 }
 
 // A finished trace places each interval marker as a slice at its own

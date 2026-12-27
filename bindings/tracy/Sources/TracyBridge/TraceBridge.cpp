@@ -2,6 +2,10 @@
 
 #include "SystemTraceMarkers.h"
 
+extern "C" bool swift_tracy_system_enabled(void) {
+  return swift_tracy_markers::enabled();
+}
+
 // Tracy's own switch (`-Xcc -DTRACY_ENABLE`) is the single toggle for the whole
 // tracing stack. When it is set, the Tracy client translation unit
 // compiles the instrumentation and defines the ___tracy_* symbols, so this

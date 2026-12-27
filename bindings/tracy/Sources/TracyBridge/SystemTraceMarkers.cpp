@@ -1,4 +1,5 @@
 #include "SystemTraceMarkers.h"
+#include <TracyBridge/TraceBridge.h>
 
 #if defined(__linux__)
 
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <mutex>
+#include <time.h>
 #include <unistd.h>
 
 namespace swift_tracy_markers {
@@ -150,11 +152,24 @@ void interval(
        static_cast<int>(trackSize), cleanTrack, start, end, static_cast<int>(nameSize), cleanName);
 }
 
+extern "C" void swift_tracy_report(const char *fields, size_t length)
+{
+  int fd = descriptor();
+  // Keep the entire report, including PID and timestamp, in one emit.
+  if (fd < 0 || length > 440) return;
+  timespec now{};
+  if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return;
+  uint64_t at = static_cast<uint64_t>(now.tv_sec) * 1000000000 + now.tv_nsec;
+  emit(fd, "nucleus-report|%d|%" PRIu64 "|%.*s", getpid(), at,
+       static_cast<int>(length), fields);
+}
+
 } // namespace swift_tracy_markers
 
 #else
 
 // Other platforms record no system trace markers.
+extern "C" void swift_tracy_report(const char *, size_t) {}
 namespace swift_tracy_markers {
 bool enabled() { return false; }
 void begin(const char *, size_t) {}

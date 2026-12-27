@@ -15,6 +15,9 @@ typedef struct SwiftTracyZoneContext {
 
 bool swift_tracy_enabled(void);
 bool swift_tracy_connected(void);
+bool swift_tracy_system_enabled(void);
+/// One atomic system-trace report. The bytes are borrowed for this call.
+void swift_tracy_report(const char *fields, size_t length);
 
 SwiftTracyZoneContext swift_tracy_begin_zone(
     const char *name,

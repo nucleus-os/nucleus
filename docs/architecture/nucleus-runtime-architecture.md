@@ -1230,6 +1230,15 @@ after 60 frames without use. Replay the ordinary plan when allocation or
 a required input fails. The budget excludes internal GPU padding,
 scratch and resources retiring from earlier submissions.
 
+The renderer reports the chosen composition against its Vulkan context
+and submission serial. A display receipt adds the output generation and
+display submission. Graphite assigns each observed recording its own ID
+and numbers Vulkan passes at command insertion. Capture labels and timing
+queries use those same identities independently. A planned draw has no
+one-to-one correspondence with a Vulkan pass. Keep elapsed query results
+on the [completion report](../graphics/render-benchmarking.md#frame-inspector)
+until an independent clock reference establishes execution times.
+
 The [output accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
 stays on one Graphite recorder. After composition, presentation samples
 its backing directly with `SkSurfaces::AsImage`. Record the read into a

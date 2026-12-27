@@ -383,6 +383,7 @@ struct GraphiteContext::Impl {
 #if !defined(__APPLE__)
     // What the context was made on, for the pass timer. Null for a context
     // that is not on Vulkan.
+    PassTimer::Context passes;
     VkInstance instance = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
@@ -469,9 +470,10 @@ SubmissionResult insert(
 #if !defined(__APPLE__)
     // The insertion records the passes, and a failed one frees the token.
     std::optional<PassTimer::Recording> timing;
-    if (const auto *token = static_cast<SubmissionCompletionToken *>(info.fFinishedContext);
-        token != nullptr && token->passTimer) {
-        timing.emplace(token->passTimer.get(), token->passSlot);
+    const auto *token = static_cast<SubmissionCompletionToken *>(info.fFinishedContext);
+    if (impl.passes.begin || (token && token->passTimer)) {
+        timing.emplace(impl.passes, token ? token->serial : 0,
+                       token ? token->passTimer.get() : nullptr, token ? token->passSlot : 0);
     }
 #endif
     return insertionResult(impl.context->insertRecording(info));
@@ -1875,6 +1877,22 @@ uint64_t GraphiteContext::takeCompletedSubmissionGpuElapsedNs(
     }
     return uint64_t{0};
     });
+}
+
+uint64_t GraphiteContext::vulkanContextID() const noexcept {
+#if defined(__APPLE__)
+    return 0;
+#else
+    return impl_ && impl_->device ? impl_->passes.id : 0;
+#endif
+}
+
+bool GraphiteContext::labelRenderPasses() const noexcept {
+#if defined(__APPLE__)
+    return false;
+#else
+    return impl_ && impl_->passes.label(impl_->instance);
+#endif
 }
 
 bool GraphiteContext::timeRenderPasses() const noexcept {

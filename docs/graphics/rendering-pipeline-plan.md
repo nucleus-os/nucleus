@@ -1246,11 +1246,17 @@ each run. Compare distributions across runs, never individual frame IDs.
    a second target. Preserve contributing content across reuse. Bind
    the immutable plan to a device submission at encoding and to a
    display submission only at acceptance.
-5. **Choose the encoder.** Use the graph's pass and resource identities
-   for Vulkan labels, GPU queries and Perfetto tracks. Record typed
-   submission facts and flows at their owners. Remove the corresponding
-   marker counters and ordinal joins as their producers move. A planned
-   pass may split or merge during encoding. Verify actual attachment
+5. **Choose the encoder.** The [inspector](render-benchmarking.md#frame-inspector)
+   links typed composition and completion reports by context and serial.
+   Vulkan labels and timestamp queries share the recording's actual pass
+   identity. Equal-size passes kept distinct identities through slot
+   reuse. A synthetic trace preserved all four flows under the kernel's
+   process identity and excluded duplicate and gapped pass sets.
+   [RenderDoc replay](native-render-qualification.md#renderdoc-captures)
+   verified labels and extents across 163 passes of the backdrop and
+   departure fixtures. A planned pass may split or merge during encoding. Bind
+   planned resources to actual attachments before assigning pass roles.
+   Verify actual attachment
    contents and dependencies in RenderDoc and execution in Nsight.
    Compare native Vulkan composition with Graphite
    on the same prepared work and allocations. Include a simple blend,

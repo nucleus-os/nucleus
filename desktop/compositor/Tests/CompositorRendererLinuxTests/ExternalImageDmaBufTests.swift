@@ -173,6 +173,11 @@ private final class CopyLog {
     @Test func gpuDRM_aBufferWithoutAlphaCoversWhatIsBehindIt() throws {
         let node = try NodeCore(
             applicationName: "OpaqueFormatTests", enableValidation: VulkanFrameCapture.enabled)
+        if VulkanFrameCapture.enabled {
+            try requireTrue(
+                unsafe node.core.gpu.graphiteContext.labelRenderPasses(), "no Vulkan capture labels"
+            )
+        }
         let scene = node.scene
         let core = node.core
         defer { withExtendedLifetime(node) {} }

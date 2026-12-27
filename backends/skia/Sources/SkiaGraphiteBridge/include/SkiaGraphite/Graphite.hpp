@@ -1028,6 +1028,10 @@ DawnDevice makeDawnDevice(const char *pipelineCachePath) noexcept;
 /// One render pass of a submission: the area it covered and how long the GPU
 /// spent on it once the pass before it was done.
 struct RenderPassTime {
+    uint64_t context = 0;
+    uint64_t recording = 0;
+    uint64_t serial = 0;
+    uint32_t pass = 0;
     uint32_t width = 0;
     uint32_t height = 0;
     uint64_t elapsedNs = 0;
@@ -1148,6 +1152,11 @@ public:
     /// timing. False when the backend or its queue cannot. The timestamps add
     /// commands around each pass, so only a process that traces asks.
     bool timeRenderPasses() const noexcept;
+    /// Add command-buffer labels for a capture. Requires an instance with
+    /// VK_EXT_debug_utils enabled. Does not request timestamp queries.
+    bool labelRenderPasses() const noexcept;
+    /// Process-local identity shared by captures and submission reports.
+    uint64_t vulkanContextID() const noexcept;
     /// Write the passes of `submissionSerial`, in the order they were drawn,
     /// to `destination` and return how many there were: more than it holds
     /// when it is too short, and zero when they were not timed. Read them

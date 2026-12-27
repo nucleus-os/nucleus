@@ -138,6 +138,7 @@ extension VulkanDeviceLifetime {
 func withRequiredVulkanGraphite<Result>(
     presentation: VkRequirements.PresentationMode,
     applicationName: String,
+    labelPasses: Bool = false,
     queueFamilyQualification: VulkanQueuePresentationProbe? = nil,
     _ body: (
         VulkanDeviceLifetime,
@@ -152,7 +153,7 @@ func withRequiredVulkanGraphite<Result>(
                 base: VK.loadBaseDispatch(),
                 applicationName: applicationName,
                 contract: contract,
-                enableValidation: VulkanFrameCapture.enabled
+                enableValidation: VulkanFrameCapture.enabled || labelPasses
             )
         else {
             throw VulkanLaneTestFailure.instance(presentation)
@@ -176,6 +177,9 @@ func withRequiredVulkanGraphite<Result>(
             contract: selection.contract, pipelineCachePath: nil)
         guard unsafe context.isValid() else {
             throw VulkanLaneTestFailure.graphiteContext
+        }
+        if VulkanFrameCapture.enabled || labelPasses {
+            try requireTrue(unsafe context.labelRenderPasses(), "no Vulkan capture labels")
         }
         let recorder = unsafe context.makeRecorder()
         guard unsafe recorder.isValid() else {

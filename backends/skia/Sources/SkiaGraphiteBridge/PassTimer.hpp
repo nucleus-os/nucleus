@@ -12,6 +12,8 @@
 
 #include <array>
 #include <atomic>
+#include <cinttypes>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -120,9 +122,9 @@ public:
                 result.reserve(recorded.begun);
                 for (uint32_t pass = 0; pass < recorded.begun; ++pass) {
                     const uint64_t ticks = (stamps[pass * 2 + 1] - stamps[pass * 2]) & mask_;
-                    result.push_back({
-                        recorded.areas[pass].width, recorded.areas[pass].height,
-                        static_cast<uint64_t>(static_cast<double>(ticks) * period_)});
+                    auto report = recorded.reports[pass];
+                    report.elapsedNs = static_cast<uint64_t>(static_cast<double>(ticks) * period_);
+                    result.push_back(report);
                 }
             }
         }
@@ -130,23 +132,77 @@ public:
         return result;
     }
 
-    /// Times the passes this thread records while it lives.
+    /// Owned by one Graphite context. Submissions without a completion
+    /// token still have distinct recordings in a capture.
+    struct Context {
+        static inline std::atomic<uint64_t> next{1};
+        const uint64_t id = next.fetch_add(1, std::memory_order_relaxed);
+        uint64_t recording = 0;
+        PFN_vkCmdBeginDebugUtilsLabelEXT begin = nullptr;
+        PFN_vkCmdEndDebugUtilsLabelEXT end = nullptr;
+
+        bool label(VkInstance instance) {
+            if (!instance) return false;
+            auto start = reinterpret_cast<PFN_vkCmdBeginDebugUtilsLabelEXT>(
+                vkGetInstanceProcAddr(instance, "vkCmdBeginDebugUtilsLabelEXT"));
+            auto stop = reinterpret_cast<PFN_vkCmdEndDebugUtilsLabelEXT>(
+                vkGetInstanceProcAddr(instance, "vkCmdEndDebugUtilsLabelEXT"));
+            if (!start || !stop) return false;
+            begin = start;
+            end = stop;
+            return true;
+        }
+    };
+
+    /// Identify actual passes at insertion. Graphite can merge several
+    /// planned draws or split one into many passes.
     class Recording {
     public:
-        Recording(PassTimer *timer, uint32_t slot) {
-            recordingTimer = timer;
-            recordingSlot = slot;
+        Recording(Context &context, uint64_t serial, PassTimer *timer, uint32_t slot)
+            : context_(context), timer_(timer), slot_(slot), previous_(current),
+              report_{context.id, ++context.recording, serial} {
+            current = this;
         }
-        ~Recording() { recordingTimer = nullptr; }
+        ~Recording() { current = previous_; }
         Recording(const Recording &) = delete;
         Recording &operator=(const Recording &) = delete;
+
+        void begin(VkCommandBuffer commands, VkExtent2D area) {
+            ++report_.pass;
+            report_.width = area.width;
+            report_.height = area.height;
+            if (context_.begin) {
+                char name[160];
+                std::snprintf(name, sizeof(name),
+                    "Nucleus context=%" PRIu64 " recording=%" PRIu64 " serial=%" PRIu64
+                    " pass=%u %ux%u", report_.context, report_.recording, report_.serial,
+                    report_.pass, area.width, area.height);
+                VkDebugUtilsLabelEXT label{};
+                label.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
+                label.pLabelName = name;
+                context_.begin(commands, &label);
+            }
+            if (timer_) timer_->begin(commands, slot_, report_);
+        }
+
+        void end(VkCommandBuffer commands) {
+            if (timer_) timer_->end(commands, slot_);
+            if (context_.end) context_.end(commands);
+        }
+
+    private:
+        Context &context_;
+        PassTimer *timer_;
+        uint32_t slot_;
+        Recording *previous_;
+        RenderPassTime report_;
     };
 
 private:
     struct Slot {
         std::atomic<bool> claimed{false};
         uint32_t begun = 0;
-        std::array<VkExtent2D, passes> areas{};
+        std::array<RenderPassTime, passes> reports{};
     };
 
     explicit PassTimer(VkDevice device) : device_(device) {
@@ -166,11 +222,11 @@ private:
 
     // Both stamps wait for the work before them to leave the pipeline. A pass
     // then starts where the one before it ended, and none is counted twice.
-    void begin(VkCommandBuffer commands, uint32_t slot, VkExtent2D area) {
+    void begin(VkCommandBuffer commands, uint32_t slot, const RenderPassTime &report) {
         Slot &recorded = slots_[slot];
         const uint32_t pass = recorded.begun++;
         if (pass >= passes) return;
-        recorded.areas[pass] = area;
+        recorded.reports[pass] = report;
         reset_(commands, pool_, first(slot) + pass * 2, 2);
         write_(commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool_, first(slot) + pass * 2);
     }
@@ -185,21 +241,18 @@ private:
     static VKAPI_ATTR void VKAPI_CALL beginRenderPass(
         VkCommandBuffer commands, const VkRenderPassBeginInfo *info, VkSubpassContents contents) {
         // A query pool resets only outside a render pass.
-        if (recordingTimer) {
-            recordingTimer->begin(commands, recordingSlot, info->renderArea.extent);
-        }
+        if (current) current->begin(commands, info->renderArea.extent);
         driverBegin.load(std::memory_order_relaxed)(commands, info, contents);
     }
 
     static VKAPI_ATTR void VKAPI_CALL endRenderPass(VkCommandBuffer commands) {
         driverEnd.load(std::memory_order_relaxed)(commands);
-        if (recordingTimer) recordingTimer->end(commands, recordingSlot);
+        if (current) current->end(commands);
     }
 
     static inline std::atomic<PFN_vkCmdBeginRenderPass> driverBegin{nullptr};
     static inline std::atomic<PFN_vkCmdEndRenderPass> driverEnd{nullptr};
-    static inline thread_local PassTimer *recordingTimer = nullptr;
-    static inline thread_local uint32_t recordingSlot = 0;
+    static inline thread_local Recording *current = nullptr;
 
     VkDevice device_;
     VkQueryPool pool_ = VK_NULL_HANDLE;

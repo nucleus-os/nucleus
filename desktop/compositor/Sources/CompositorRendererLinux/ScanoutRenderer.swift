@@ -276,7 +276,8 @@ internal import VulkanC
         // Closed sets of outcomes and reasons, none of which names a client.
         Trace.plot("frame.attempt.\(drawing.outcome)", UInt64(1))
         Trace.plot("frame.reason.\(drawing.scanoutReason)", UInt64(1))
-        drawing.telemetry?.traceDrawing(uploads: renderer.clientUploadStats)
+        drawing.telemetry?.traceDrawing(
+            request: request.requestID, uploads: renderer.clientUploadStats)
         return step
     }
 

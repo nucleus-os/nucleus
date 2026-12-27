@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 
@@ -13,7 +14,7 @@ def run():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="Collider's capture directory")
-    parser.add_argument("--passes", action="store_true", help="show each render area and scissor")
+    parser.add_argument("--passes", action="store_true", help="verify Vulkan labels and show targets, areas and scissors")
     parser.add_argument("--bindings", action="store_true", help="trace fragment textures and reject color target feedback")
     parser.add_argument("--history", action="store_true", help="probe target writes inside and between repair rectangles")
     parser.add_argument("--baseline", type=Path, help="match painting and repair readbacks to this run")
@@ -60,16 +61,48 @@ def pixels(boxes):
     return sum(w * h for x, y, w, h in boxes)
 
 
-def describe_passes(work):
+def describe_passes(work, events, structured):
+    """Verify the encoder's labels against the render passes they enclose."""
+    labels = {}
+    seen = set()
+    for marker in events:
+        name = marker.GetName(structured)
+        if not name.startswith("Nucleus context="):
+            continue
+        match = re.fullmatch(r"Nucleus context=(\d+) recording=(\d+) serial=(\d+) pass=(\d+) (\d+)x(\d+)", name)
+        if not match:
+            raise ValueError(f"invalid pass label: {name}")
+        context, recording, _, index, width, height = map(int, match.groups())
+        identity = context, recording, index
+        if not context or not recording or not index or identity in seen:
+            raise ValueError(f"invalid or repeated pass identity: {name}")
+        seen.add(identity)
+        enclosed = [a for a in actions(marker.children)
+                    if a.GetName(structured).startswith("vkCmdBeginRenderPass(")]
+        if len(enclosed) != 1:
+            raise ValueError(f"{name} encloses {len(enclosed)} render passes")
+        action, = enclosed
+        chunk = action.events[-1].chunkIndex
+        if chunk in labels:
+            raise ValueError(f"nested pass labels at {chunk}")
+        labels[chunk] = (name, (width, height), action.outputs[0])
+
     def rect(box):
         offset = box.FindChild("offset")
         x, y = offset.FindChild("x").AsInt(), offset.FindChild("y").AsInt()
         w, h = size(box.FindChild("extent"))
         return f"{w}x{h}@{x},{y}"
 
-    for c in work:
+    for chunk, c in enumerate(work):
         if c.name == "vkCmdBeginRenderPass":
-            area = rect(c.FindChild("RenderPassBegin").FindChild("renderArea"))
+            if chunk not in labels:
+                raise ValueError(f"unlabeled render pass at chunk {chunk}")
+            name, extent, target = labels[chunk]
+            region = c.FindChild("RenderPassBegin").FindChild("renderArea")
+            if size(region.FindChild("extent")) != extent:
+                raise ValueError(f"render area differs from {name}")
+            area = rect(region)
+            print(f"  {name} -> {target}")
             scissors = []
             instances = []
         elif c.name == "vkCmdSetScissor":
@@ -245,6 +278,8 @@ def analyze(controller, name):
     textures = {t.resourceId: t for t in controller.GetTextures()}
     events = list(actions(controller.GetRootActions()))
     if name.name.startswith("backdrop-"):
+        if "NUCLEUS_REPLAY_PASSES" in os.environ:
+            describe_passes(chunks, events, structured)
         return backdrop(controller, name, events, textures, chunks)
     reads = [a for a in events if a.GetName(structured).startswith("vkCmdCopyImageToBuffer(")]
     if not reads:
@@ -301,7 +336,7 @@ def analyze(controller, name):
           f" {barriers:8} {copies:7} {uploads:7} {sum(w * h for w, h in areas):9}"
           f" {len(intermediate):6} {sum(textures[t].byteSize for t in intermediate):10}")
     if "NUCLEUS_REPLAY_PASSES" in os.environ:
-        describe_passes(work)
+        describe_passes(work, events, structured)
     if "NUCLEUS_REPLAY_BINDINGS" in os.environ:
         describe_bindings(controller, events, textures, stop)
     last = max(a.eventId for a in events if a.events and a.events[-1].chunkIndex < stop)

@@ -31,7 +31,7 @@ WITH stream AS (
   SELECT ts, upid, utid, id, name, dur, NULL AS value FROM nucleus_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
-                 'renderer.capture_import','renderer.completion','display.commit','display.flip','display.image',
+                 'renderer.capture_import','display.commit','display.flip','display.image',
                  'display.feedback','desktop.cursor',
                  'display.refresh.request','display.refresh.receive')
   UNION ALL
@@ -102,9 +102,6 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.accepted_ns' THEN m.value END) AS accepted_ns,
        max(CASE WHEN m.name='frame.offered_ns' THEN m.value END) AS offered_ns,
        max(CASE WHEN m.name='frame.render_complete_ns' THEN m.value END) AS render_complete_ns,
-       max(CASE WHEN m.name='frame.gpu_elapsed_ns' THEN m.value END) AS gpu_ns,
-       max(CASE WHEN m.name='frame.acquire_count' THEN m.value END) AS acquires,
-       max(CASE WHEN m.name='frame.acquire_ns' THEN m.value END) AS acquire_ns,
        max(CASE WHEN m.name='frame.cursor_start_ns' THEN m.value END) AS cursor_start_ns,
        max(CASE WHEN m.name='frame.received_ns' THEN m.value END) AS received_ns,
        max(CASE WHEN m.name='frame.raw_ns' THEN m.value END) AS raw_ns,
@@ -331,6 +328,40 @@ FROM (SELECT *, sum(name GLOB '*.queue_depth') OVER (PARTITION BY utid ORDER BY 
       FROM nucleus_points WHERE name GLOB 'swift.owner.*')
 GROUP BY upid, utid, piece;
 
+-- Reports are atomic process-track instants. Include submissions without
+-- a display receipt and never use the time of a report as a join key.
+CREATE PERFETTO TABLE nucleus_reports AS
+SELECT t.upid,s.ts AS reported_ns,s.name,s.arg_set_id,
+       extract_arg(s.arg_set_id,'debug.context') AS context,
+       extract_arg(s.arg_set_id,'debug.serial') AS serial,
+       extract_arg(s.arg_set_id,'debug.output') AS output,
+       extract_arg(s.arg_set_id,'debug.generation') AS generation,
+       extract_arg(s.arg_set_id,'debug.submission') AS submission
+FROM slice s JOIN process_track t ON t.id=s.track_id
+WHERE s.dur=0 AND s.name IN ('renderer.composition','renderer.retained',
+                             'renderer.presented','renderer.vulkan.pass');
+
+CREATE PERFETTO TABLE nucleus_compositions AS
+WITH unique_reports AS (
+  SELECT * FROM nucleus_reports WHERE name IN ('renderer.composition','renderer.retained')
+  GROUP BY upid,context,serial,name HAVING count(*)=1
+)
+SELECT p.upid,p.context,p.serial,p.output,p.reported_ns,
+       extract_arg(p.arg_set_id,'debug.request') AS frame_request,
+       extract_arg(p.arg_set_id,'debug.operations') AS operations,
+       extract_arg(p.arg_set_id,'debug.drawn_operations') AS drawn_operations,
+       extract_arg(p.arg_set_id,'debug.clear_pixels') AS clear_pixels,
+       extract_arg(p.arg_set_id,'debug.draw_pixels') AS draw_pixels,
+       extract_arg(p.arg_set_id,'debug.skipped_draw_pixels') AS skipped_draw_pixels,
+       extract_arg(p.arg_set_id,'debug.passes') AS passes,
+       extract_arg(p.arg_set_id,'debug.intermediate_bytes') AS intermediate_bytes,
+       extract_arg(r.arg_set_id,'debug.read_pixels') AS group_read_pixels,
+       extract_arg(r.arg_set_id,'debug.write_pixels') AS group_write_pixels,
+       extract_arg(r.arg_set_id,'debug.bytes') AS group_bytes
+FROM unique_reports p LEFT JOIN unique_reports r ON r.name='renderer.retained'
+ AND r.upid=p.upid AND r.context=p.context AND r.serial=p.serial
+WHERE p.name='renderer.composition';
+
 -- The display commits a frame after the renderer drew it, and the desktop
 -- accepts it after that, so the request joins the three, never their times.
 -- A client buffer the display refuses has its request drawn again, and the
@@ -362,16 +393,7 @@ WITH commits AS (
        max(CASE WHEN name='swift.renderer.frame.submit_ns' THEN value END) AS submit_ns,
        max(CASE WHEN name='swift.renderer.frame.damage_rects' THEN value END) AS damage_rects,
        max(CASE WHEN name='swift.renderer.frame.damage_pixels' THEN value END) AS damage_pixels,
-       max(CASE WHEN name='swift.renderer.frame.operations' THEN value END) AS operations,
-       max(CASE WHEN name='swift.renderer.frame.drawn_operations' THEN value END) AS drawn_operations,
-       max(CASE WHEN name='swift.renderer.frame.clear_pixels' THEN value END) AS clear_pixels,
-       max(CASE WHEN name='swift.renderer.frame.draw_pixels' THEN value END) AS draw_pixels,
-       max(CASE WHEN name='swift.renderer.frame.skipped_draw_pixels' THEN value END) AS skipped_draw_pixels,
-       max(CASE WHEN name='swift.renderer.frame.group_read_pixels' THEN value END) AS group_read_pixels,
-       max(CASE WHEN name='swift.renderer.frame.group_write_pixels' THEN value END) AS group_write_pixels,
-       max(CASE WHEN name='swift.renderer.frame.group_bytes' THEN value END) AS group_bytes,
-       max(CASE WHEN name='swift.renderer.frame.passes' THEN value END) AS passes,
-       max(CASE WHEN name='swift.renderer.frame.intermediate_bytes' THEN value END) AS intermediate_bytes,
+       max(CASE WHEN name='swift.renderer.record.serial' THEN value END) AS serial,
        max(CASE WHEN name='swift.renderer.frame.full_damage' THEN value END) AS full_damage,
        max(CASE WHEN name='swift.renderer.frame.unique_textures' THEN value END) AS unique_textures,
        max(CASE WHEN name='swift.renderer.frame.paint_requests' THEN value END) AS paint_requests,
@@ -387,9 +409,13 @@ WITH commits AS (
   SELECT *, request_id = max(request_id) OVER (PARTITION BY upid,output,frame_request) AS last_drawing
   FROM requests
 )
-SELECT r.*, c.atomic_commit_ns, f.generation, f.submission, f.direct, f.terminal, f.flip_ns,
+SELECT r.*,p.context,p.operations,p.drawn_operations,p.clear_pixels,p.draw_pixels,
+       p.skipped_draw_pixels,p.group_read_pixels,p.group_write_pixels,p.group_bytes,
+       p.passes,p.intermediate_bytes,
+       c.atomic_commit_ns, f.generation, f.submission, f.direct, f.terminal, f.flip_ns,
        f.ready_margin_ns, f.submit_to_flip_ns
 FROM attempts r
+LEFT JOIN nucleus_compositions p USING(upid,output,frame_request,serial)
 LEFT JOIN nucleus_frames f ON f.upid=r.upid AND f.output=r.output
   AND f.frame_request=r.frame_request AND r.last_drawing
 LEFT JOIN commits c ON c.upid=r.upid AND c.output=r.output
@@ -447,11 +473,17 @@ FROM ranked GROUP BY upid,output,generation,name;
 -- gives only a lower bound on time outside that span between offer and signal.
 CREATE PERFETTO TABLE nucleus_gpu AS
 WITH reports AS (
-  SELECT *, count(*) OVER (PARTITION BY upid,output,generation,submission) AS reports
-  FROM nucleus_events WHERE name='renderer.completion'
+  SELECT *, count(*) OVER (PARTITION BY upid,output,generation,submission) AS reports,
+         extract_arg(arg_set_id,'debug.gpu_ns') AS gpu_ns,
+         extract_arg(arg_set_id,'debug.acquires') AS acquires,
+         extract_arg(arg_set_id,'debug.acquire_ns') AS acquire_ns,
+         extract_arg(arg_set_id,'debug.offered_ns') AS offered_ns,
+         extract_arg(arg_set_id,'debug.accepted_ns') AS accepted_ns,
+         extract_arg(arg_set_id,'debug.render_complete_ns') AS render_complete_ns
+  FROM nucleus_reports WHERE name='renderer.presented'
 )
 SELECT f.upid,f.output,f.generation,f.submission,f.serial,f.flip_ns,f.ready_margin_ns,
-       g.gpu_ns,g.acquires,g.offered_ns,g.accepted_ns,g.render_complete_ns,
+       g.context,g.gpu_ns,g.acquires,g.offered_ns,g.accepted_ns,g.render_complete_ns,
        g.acquire_ns-g.accepted_ns AS acquire_after_submit_ns,
        g.render_complete_ns-g.accepted_ns AS fence_after_submit_ns,
        g.render_complete_ns-g.offered_ns AS fence_after_offer_ns,
@@ -459,39 +491,33 @@ SELECT f.upid,f.output,f.generation,f.submission,f.serial,f.flip_ns,f.ready_marg
 FROM reports g JOIN nucleus_frames f USING(upid,output,generation,submission,serial)
 WHERE g.reports=1 AND f.direct=0 AND f.serial>0;
 
--- The render passes of a composed frame, numbered from 1 in drawing order.
--- Each starts once the one before it is done. A backdrop splits the scene:
--- small passes filter it and another draws what lies above. The output's
--- pass follows, then any screen copy's. The frame's gpu_ns also holds the
--- copies and barriers outside every pass. Reject the whole submission if
--- a truncated or misplaced triple would shift subsequent pass identities.
+-- These instants date the reports. The queries measure duration only.
+-- A recording identifies actual Vulkan passes even when Graphite splits
+-- or merges the scene's draws. Never infer a pass role from its extent.
+CREATE PERFETTO TABLE nucleus_pass_reports AS
+SELECT s.upid,s.reported_ns,s.output,s.generation,s.submission,s.serial,s.context,
+       extract_arg(s.arg_set_id,'debug.recording') AS recording,
+       extract_arg(s.arg_set_id,'debug.pass') AS pass,
+       extract_arg(s.arg_set_id,'debug.passes') AS passes,
+       extract_arg(s.arg_set_id,'debug.width') AS width,
+       extract_arg(s.arg_set_id,'debug.height') AS height,
+       extract_arg(s.arg_set_id,'debug.elapsed_ns') AS pass_ns
+FROM nucleus_reports s WHERE s.name='renderer.vulkan.pass';
+
+-- A dropped, repeated or inconsistent report invalidates the set. Join
+-- nucleus_gpu by upid, output, generation, submission and serial.
 CREATE PERFETTO TABLE nucleus_passes AS
-WITH stream AS (
-  SELECT ts, utid, id, name, NULL AS value FROM nucleus_spans WHERE name='renderer.completion'
-  UNION ALL
-  SELECT ts, utid, NULL, name, value FROM nucleus_points
-  WHERE name IN ('frame.pass_width','frame.pass_height','frame.pass_ns')
-), marked AS (
-  SELECT *, max(id) OVER (PARTITION BY utid ORDER BY ts, id IS NULL) AS event FROM stream
-), numbered AS (
-  SELECT event, ts, name, value, row_number() OVER (PARTITION BY event ORDER BY ts) - 1 AS pos,
-         count(*) OVER (PARTITION BY event) AS fields,
-         count(*) OVER (PARTITION BY event,ts) AS simultaneous
-  FROM marked WHERE id IS NULL
-), checked AS (
-  SELECT n.*,g.upid,g.output,g.generation,g.submission,
-         min(n.ts>=g.ts AND n.ts<g.ts+g.dur AND simultaneous=1 AND value IS NOT NULL
-             AND n.name=CASE pos%3 WHEN 0 THEN 'frame.pass_width'
-                                  WHEN 1 THEN 'frame.pass_height' ELSE 'frame.pass_ns' END)
-             OVER (PARTITION BY event) AS intact
-  FROM numbered n JOIN nucleus_events g ON g.id=n.event
+WITH complete AS (
+  SELECT upid,output,generation,submission
+  FROM nucleus_pass_reports
+  GROUP BY upid,output,generation,submission
+  HAVING count(*)=min(passes) AND max(passes)=count(*)
+     AND count(DISTINCT pass)=count(*) AND min(pass)=1 AND max(pass)=count(*)
+     AND min(context)=max(context) AND min(recording)=max(recording) AND min(serial)=max(serial)
+     AND count(*)=sum(CASE WHEN context>0 AND recording>0 AND serial>0 AND passes BETWEEN 1 AND 64
+                        AND width>0 AND height>0 AND pass_ns>=0 THEN 1 ELSE 0 END)
 )
-SELECT upid,output,generation,submission,pos/3+1 AS pass,fields/3 AS passes,
-       max(CASE WHEN name='frame.pass_width' THEN value END) AS width,
-       max(CASE WHEN name='frame.pass_height' THEN value END) AS height,
-       max(CASE WHEN name='frame.pass_ns' THEN value END) AS pass_ns
-FROM checked WHERE intact AND fields%3=0
-GROUP BY event,pos/3;
+SELECT p.* FROM nucleus_pass_reports p JOIN complete USING(upid,output,generation,submission);
 
 -- A client upload may retire after a later frame begins. The tracing
 -- callback reports the sequence of the first image in the submission.

@@ -436,7 +436,7 @@ manifest. A filter that records nothing fails. Open the `.rdc` files in
 RenderDoc or export the commands with
 `"$RENDERDOC/bin/renderdoccmd" convert -f "$CAPTURE" -c xml -o "$CAPTURE.xml"`.
 
-Run `python3 tools/renderdoc-report.py "$CAPTURES" --bindings` on each
+Run `python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings` on each
 backdrop directory. Compare the final FP16 attachment of each full
 copy (1–3) with its cold (4–6) and primed (7–9) counterparts. The
 blur must sample the composition into a different texture before
@@ -445,6 +445,15 @@ copy 10 with cold 11 for a sigma-one blur followed by zero blur.
 The second effect needs an independent source for saturation. Expect
 two image copies per full reference, zero in 4–9 and one in 11.
 Use `--baseline` only for the painting and repair readbacks below.
+
+With `--passes`, require one capture label enclosing each rendering
+pass. Check its context, recording, pass index and render extent and
+inspect the attached color resource. Use the reporter from the recording
+revision for captures made before labeling. On the RTX 4090, RenderDoc
+1.47 replayed all eleven backdrop captures with 127 labeled passes.
+The reference and optimized images matched byte for byte. Two successive
+512×16 passes of the first reference wrote different scratch images.
+An extent cannot identify a resource or a pass.
 
 Compare the half-alpha green in the client
 ARGB capture with blue at (2, 2) and opaque green at (30, 30) in the
@@ -1800,21 +1809,22 @@ python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings
 collider test gpu-headless.linux-x86_64 --filter gpuHeadless_departureMatchesFullRedraw --nsight repair-depart-3-partial
 ```
 
-On the RTX 4090 all five comparisons matched. RenderDoc replay matched
-the readbacks for all six captures. Each full redraw covered 8,294,400
+On the RTX 4090 all five comparisons matched. RenderDoc 1.47 verified
+36 labeled passes across six captures. Replay matched the readbacks and
+all three pairs agreed byte for byte. Each full redraw covered 8,294,400
 pixels in both the scene and output passes and took nine draws across
 six passes. The incremental frames also used six passes each.
 
 | Step | Scene repair (px) | Output write (px) | Draws |
 | --- | ---: | ---: | ---: |
-| Foreground move | 160,464 | 148,800 | 10 |
+| Foreground move | 160,464 | 148,800 | 9 |
 | First fade | 8,294,400 | 8,294,400 | 9 |
-| Second fade | 8,217,300 | 8,217,300 | 11 |
+| Second fade | 8,217,300 | 8,217,300 | 10 |
 
 Every pixel in the second fade's write region changed. The first pass
 sampled the snapshot into the retained scene. Four local passes filtered
 and blended the backdrop using two 512×512 scratch images. The last pass
-sampled the scene for output conversion. Nsight Graphics independently
+sampled the scene for output conversion. The earlier Nsight Graphics capture
 showed the first and last render areas at (9, 5), each 3822×2150, and
 eleven draws, six pipeline barriers and no image copy in the rendering
 submission. Exclude the subsequent test readback.
