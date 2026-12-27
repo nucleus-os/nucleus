@@ -14,7 +14,6 @@ struct Pass {
     float4 red;
     float4 green;
     float4 blue;
-    float encoding;
     float exponent;
     float knee;
     float curveSize;
@@ -50,14 +49,18 @@ float4 place(uint id, float4 area) {
 // MARK: - Shapes
 
 // How far p lies outside a rounded rectangle, negative inside. Radii go from
-// the top left clockwise.
+// the top left clockwise, and those along a side fit it together. One can then
+// reach past the middle of the side, so p can lie at any corner's arc, or two.
 float roundedRectDistance(float2 p, float4 rect, float4 radii) {
-    float2 center = (rect.xy + rect.zw) * 0.5;
-    float2 halfSize = (rect.zw - rect.xy) * 0.5;
-    float2 d = p - center;
-    float radius = d.y < 0 ? (d.x < 0 ? radii.x : radii.y) : (d.x < 0 ? radii.w : radii.z);
-    float2 q = abs(d) - halfSize + radius;
-    return length(max(q, 0)) + min(max(q.x, q.y), 0) - radius;
+    // Beyond the left, top, right and bottom side.
+    float4 beyond = float4(rect.xy - p, p - rect.zw);
+    float sides = max(max(beyond.x, beyond.y), max(beyond.z, beyond.w));
+    // From the center of each arc toward its corner.
+    float4 across = beyond.xzzx + radii;
+    float4 down = beyond.yyww + radii;
+    float4 arcs = select(
+        min(across, down) > 0, sqrt(across * across + down * down) - radii, sides);
+    return max(sides, max(max(arcs.x, arcs.y), max(arcs.z, arcs.w)));
 }
 
 float roundedRectCoverage(float2 p, float4 rect, float4 radii) {
@@ -274,7 +277,13 @@ float4 styledFragment(Styled style) : SV_Target {
 
 // MARK: - Conversion
 
-// `FinalPassParameters` describes the steps.
+// `FinalPassParameters` describes the steps. A pipeline knows those that stay
+// the same for as long as a display's colors do: this can draw every pixel of
+// the display, and asking each time made that slower.
+[[vk::constant_id(0)]] const uint encoding = 0;
+[[vk::constant_id(1)]] const bool hasRamp = false;
+// The side of the threshold map, a power of two.
+[[vk::constant_id(2)]] const int noiseSize = 1;
 
 float decodeSRGB(float v) {
     float a = abs(v);
@@ -338,11 +347,7 @@ float3 tetrahedral(float3 v) {
         + corner(i + float3(1, 1, 0)) * (f.r - f.b) + c111 * f.b;
 }
 
-float threshold(int2 pixel) {
-    uint2 size;
-    noise.GetDimensions(size.x, size.y);
-    return noise.Load(int3(pixel & (int2(size) - 1), 0)).r;
-}
+float threshold(int2 pixel) { return noise.Load(int3(pixel & (noiseSize - 1), 0)).r; }
 
 [shader("fragment")]
 float4 convertFragment(Quad quad) : SV_Target {
@@ -362,23 +367,23 @@ float4 convertFragment(Quad quad) : SV_Target {
         color *= mapped / largest;
     }
     float3 encoded;
-    if (pass.encoding < 0.5) {
+    if (encoding == 0) {
         encoded = float3(encodeSRGB(color.r), encodeSRGB(color.g), encodeSRGB(color.b));
-    } else if (pass.encoding < 1.5) {
+    } else if (encoding == 1) {
         encoded = pow(color, 1 / pass.exponent);
-    } else if (pass.encoding < 2.5) {
+    } else if (encoding == 2) {
         color *= pass.exponent;
         encoded = float3(encodePQ(color.r), encodePQ(color.g), encodePQ(color.b));
-    } else if (pass.encoding < 3.5) {
+    } else if (encoding == 3) {
         color *= pass.exponent;
         encoded = float3(encodeHLG(color.r), encodeHLG(color.g), encodeHLG(color.b));
-    } else if (pass.encoding < 4.5) {
+    } else if (encoding == 4) {
         encoded = looked(curve, pass.curveSize, color);
     } else {
         encoded = tetrahedral(
             float3(encodeSRGB(color.r), encodeSRGB(color.g), encodeSRGB(color.b)));
     }
-    if (pass.rampSize > 0.5) encoded = looked(ramp, pass.rampSize, encoded);
+    if (hasRamp) encoded = looked(ramp, pass.rampSize, encoded);
     int2 pixel = int2(p);
     float3 dither = float3(
         threshold(pixel), threshold(pixel + int2(21, 37)), threshold(pixel + int2(43, 11)));

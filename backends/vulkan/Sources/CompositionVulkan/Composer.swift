@@ -376,11 +376,13 @@ package import VulkanC
                     source = image(wanted)
                     guard source?.binding != nil else { throw .missingImage }
                 }
-                if batch.program == .convert, conversion == nil { throw .missingImage }
+                let steps = batch.program == .convert ? conversion?.steps : nil
+                if batch.program == .convert, steps == nil { throw .missingImage }
                 batches.append(
                     ResolvedBatch(
                         pipeline: try pipelines.pipeline(
-                            batch.program, replaces: batch.replaces, into: target.format),
+                            batch.program, replaces: batch.replaces, into: target.format,
+                            steps: steps),
                         image: source))
             }
         }

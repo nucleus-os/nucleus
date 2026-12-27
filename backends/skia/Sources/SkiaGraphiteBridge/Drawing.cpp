@@ -91,14 +91,24 @@ uniform half4 leftColor;
 uniform float pixelScale;
 uniform float hasInner;
 
+// How far the point `toCorner` from an arc's center lies outside the arc, or
+// `sides` where it is not at that corner.
+float arcDistance(float2 toCorner, float radius, float sides) {
+    return min(toCorner.x, toCorner.y) > 0 ? length(toCorner) - radius : sides;
+}
+
+// Negative inside. Radii go from the top left clockwise, and those along a side
+// fit it together. One can then reach past the middle of the side, so p can lie
+// at any corner's arc, or two.
 float roundedRectDistance(float2 p, float4 rect, float4 radii) {
-    float2 center = (rect.xy + rect.zw) * 0.5;
-    float2 halfSize = (rect.zw - rect.xy) * 0.5;
-    float2 d = p - center;
-    float radius = d.y < 0 ? (d.x < 0 ? radii.x : radii.y) : (d.x < 0 ? radii.w : radii.z);
-    radius = min(radius, min(halfSize.x, halfSize.y));
-    float2 q = abs(d) - halfSize + radius;
-    return length(max(q, 0)) + min(max(q.x, q.y), 0) - radius;
+    // Beyond the left, top, right and bottom side.
+    float4 beyond = float4(rect.xy - p, p - rect.zw);
+    float sides = max(max(beyond.x, beyond.y), max(beyond.z, beyond.w));
+    float top = max(arcDistance(beyond.xy + radii.x, radii.x, sides),
+                    arcDistance(beyond.zy + radii.y, radii.y, sides));
+    float bottom = max(arcDistance(beyond.zw + radii.z, radii.z, sides),
+                       arcDistance(beyond.xw + radii.w, radii.w, sides));
+    return max(sides, max(top, bottom));
 }
 
 half4 main(float2 p) {
@@ -771,11 +781,15 @@ void Canvas::drawStyledRRect(StyledRRect style, float alpha) const noexcept {
         outerRect.left() + left, outerRect.top() + top,
         std::max(outerRect.left() + left, outerRect.right() - right),
         std::max(outerRect.top() + top, outerRect.bottom() - bottom));
-    RRectRadii innerRadii{
-        std::max(0.0f, style.radii.topLeft - std::max(top, left)),
-        std::max(0.0f, style.radii.topRight - std::max(top, right)),
-        std::max(0.0f, style.radii.bottomRight - std::max(bottom, right)),
-        std::max(0.0f, style.radii.bottomLeft - std::max(bottom, left))};
+    // Corners that overlap shrink together, as the background's did.
+    const RRectRadii radii{
+        outer.radii(SkRRect::kUpperLeft_Corner).x(), outer.radii(SkRRect::kUpperRight_Corner).x(),
+        outer.radii(SkRRect::kLowerRight_Corner).x(), outer.radii(SkRRect::kLowerLeft_Corner).x()};
+    const RRectRadii innerRadii{
+        std::max(0.0f, radii.topLeft - std::max(top, left)),
+        std::max(0.0f, radii.topRight - std::max(top, right)),
+        std::max(0.0f, radii.bottomRight - std::max(bottom, right)),
+        std::max(0.0f, radii.bottomLeft - std::max(bottom, left))};
 
     // The border is one analytic draw: no difference clip and no paths, so
     // the pass it lands in stays single-sampled.
@@ -794,8 +808,7 @@ void Canvas::drawStyledRRect(StyledRRect style, float alpha) const noexcept {
         premultiplied(left > 0 ? style.borderLeftColor : Color{})};
     const float uniforms[] = {
         outerRect.left(), outerRect.top(), outerRect.right(), outerRect.bottom(),
-        style.radii.topLeft, style.radii.topRight, style.radii.bottomRight,
-        style.radii.bottomLeft,
+        radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft,
         innerRect.left(), innerRect.top(), innerRect.right(), innerRect.bottom(),
         innerRadii.topLeft, innerRadii.topRight, innerRadii.bottomRight, innerRadii.bottomLeft,
         top, right, bottom, left,

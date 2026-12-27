@@ -212,6 +212,16 @@ import VulkanC
                         borderBottomColor: (0, 0, 1, 0.5), borderLeftColor: (1, 1, 0, 1),
                         cornerRadii: (12, 6, 18, 0), alpha: 0.9))
             },
+            // The corners along the left side overlap, so all of them shrink.
+            Case("uneven style", tolerance: 8) {
+                $0.appendVisualStyle(
+                    .init(
+                        dst: PlanRect(x: 10, y: 8, w: 60, h: 40),
+                        backgroundColor: (0.2, 0.6, 0.9, 1), borderWidths: (3, 3, 3, 3),
+                        borderTopColor: (1, 0, 0, 1), borderRightColor: (0, 1, 0, 1),
+                        borderBottomColor: (0, 0, 1, 1), borderLeftColor: (1, 1, 0, 1),
+                        cornerRadii: (60, 20, 0, 20), alpha: 1))
+            },
         ]
         + (UInt8(1)..<8).map { raw in
             let transform = BufferTransform(rawValue: raw)!
@@ -308,6 +318,26 @@ import VulkanC
                 self.contains = contains
             }
 
+            /// White borders of `width` around nothing.
+            init(
+                _ name: String, tolerance: Int, borders width: Float, of rect: PlanRect,
+                _ radii: Float4, contains: @escaping (Float, Float) -> Bool
+            ) {
+                self.name = name
+                self.tolerance = tolerance
+                let white: Float4 = (1, 1, 1, 1)
+                plan = CompositionEncoderTests.plan {
+                    $0.appendFillQuad(CompositionEncoderTests.fill(0, 0, 96, 64, (0, 0, 0, 1)))
+                    $0.appendVisualStyle(
+                        .init(
+                            dst: rect, backgroundColor: (0, 0, 0, 0),
+                            borderWidths: (width, width, width, width), borderTopColor: white,
+                            borderRightColor: white, borderBottomColor: white,
+                            borderLeftColor: white, cornerRadii: radii, alpha: 1))
+                }
+                self.contains = contains
+            }
+
             /// `command` drawn in white, by a painting over the whole output.
             init(
                 _ name: String, tolerance: Int, painting command: PaintCommand,
@@ -332,15 +362,18 @@ import VulkanC
         }
         func inside(_ rect: PlanRect, _ radii: Float4) -> (Float, Float) -> Bool {
             { x, y in
-                guard x >= rect.x, y >= rect.y, x < rect.x + rect.w, y < rect.y + rect.h
-                else { return false }
-                let left = x < rect.x + rect.w / 2
-                let top = y < rect.y + rect.h / 2
-                let radius =
-                    top ? (left ? radii.0 : radii.1) : (left ? radii.3 : radii.2)
-                let dx = radius - min(x - rect.x, rect.x + rect.w - x)
-                let dy = radius - min(y - rect.y, rect.y + rect.h - y)
-                return dx <= 0 || dy <= 0 || dx * dx + dy * dy <= radius * radius
+                let (left, top) = (x - rect.x, y - rect.y)
+                let (right, bottom) = (rect.w - left, rect.h - top)
+                guard left >= 0, top >= 0, right > 0, bottom > 0 else { return false }
+                // Every corner cuts what lies beyond its own arc, wherever in
+                // the rectangle that is.
+                return [
+                    (left, top, radii.0), (right, top, radii.1), (right, bottom, radii.2),
+                    (left, bottom, radii.3),
+                ].allSatisfy { across, down, radius in
+                    let (dx, dy) = (radius - across, radius - down)
+                    return dx <= 0 || dy <= 0 || dx * dx + dy * dy <= radius * radius
+                }
             }
         }
         /// Where a point of the output lies in the space `turn` maps from.
@@ -362,7 +395,19 @@ import VulkanC
             outer: inside(PlanRect(x: 9, y: 7, w: 43, h: 33), (9.5, 9.5, 9.5, 9.5)),
             inner: inside(PlanRect(x: 12, y: 10, w: 37, h: 27), (6.5, 6.5, 6.5, 6.5))
         )
+        // One corner reaches past the middle of its side, where another begins.
+        let uneven = PlanRect(x: 10, y: 8, w: 60, h: 40)
+        let border = (
+            outer: inside(uneven, (30, 10, 0, 10)),
+            inner: inside(PlanRect(x: 13, y: 11, w: 54, h: 34), (27, 7, 0, 7))
+        )
         let shapes = [
+            masked("uneven corners", uneven, (30, 10, 0, 10)),
+            // Both arcs cut the pixels between them.
+            masked("corners that pass each other", uneven, (40, 0, 40, 0)),
+            Shape(
+                "uneven borders", tolerance: 13, borders: 3, of: uneven, (30, 10, 0, 10),
+                contains: { border.outer($0, $1) && !border.inner($0, $1) }),
             Shape(
                 "fill", tolerance: 1, FillQuad(dst: between, color: (1, 1, 1, 1)),
                 contains: inside(between, square)),

@@ -5,13 +5,16 @@ internal import VulkanC
 
 /// The pipelines that draw `FrameDraws`' records.
 ///
-/// There are few, and each depends on nothing but what a record's batch says
-/// and the format drawn into, so they can all be made before the first frame.
+/// There are few. Each depends on nothing but what a record's batch says, the
+/// format drawn into and, for a conversion, the steps it takes, so they can all
+/// be made before the first frame.
 @safe final class CompositionPipelines {
     private struct Key: Hashable {
         let program: FrameDraws.Program
         let replaces: Bool
         let format: UInt32
+        /// Of `Program.convert` alone.
+        let steps: OutputConversion.Steps?
     }
 
     /// What the shaders read for a whole run, as they lay it out.
@@ -22,7 +25,6 @@ internal import VulkanC
         var red = SIMD4<Float>()
         var green = SIMD4<Float>()
         var blue = SIMD4<Float>()
-        var encoding: Float = 0
         var exponent: Float = 0
         var knee: Float = 0
         var curveSize: Float = 0
@@ -78,22 +80,25 @@ internal import VulkanC
         self.layout = layout
     }
 
-    /// Make every pipeline that draws into an image of `format`.
+    /// Make every pipeline that draws into an image of `format`, but those that
+    /// convert.
     func prepare(_ format: VkFormat) throws(CompositionError) {
-        for program in FrameDraws.Program.allCases {
+        for program in FrameDraws.Program.allCases where program != .convert {
             _ = try pipeline(program, replaces: true, into: format)
-            if program != .convert {
-                _ = try pipeline(program, replaces: false, into: format)
-            }
+            _ = try pipeline(program, replaces: false, into: format)
         }
     }
 
+    /// `steps` are those of a conversion.
     func pipeline(
-        _ program: FrameDraws.Program, replaces: Bool, into format: VkFormat
+        _ program: FrameDraws.Program, replaces: Bool, into format: VkFormat,
+        steps: OutputConversion.Steps? = nil
     ) throws(CompositionError) -> VK.Pipeline {
-        let key = Key(program: program, replaces: replaces, format: VK.bits(format))
+        precondition((program == .convert) == (steps != nil), "only a conversion has steps")
+        let key = Key(
+            program: program, replaces: replaces, format: VK.bits(format), steps: steps)
         if let made = pipelines[key] { return made.handle.handle }
-        let made = try makePipeline(program, replaces: replaces, into: format)
+        let made = try makePipeline(program, replaces: replaces, into: format, steps: steps)
         pipelines[key] = made
         return made.handle.handle
     }
@@ -182,7 +187,8 @@ internal import VulkanC
     }
 
     private func makePipeline(
-        _ program: FrameDraws.Program, replaces: Bool, into format: VkFormat
+        _ program: FrameDraws.Program, replaces: Bool, into format: VkFormat,
+        steps: OutputConversion.Steps?
     ) throws(CompositionError) -> Pipeline {
         let names = Self.stages(of: program)
         guard let vertex = modules[names.vertex], let fragment = modules[names.fragment] else {
@@ -212,6 +218,23 @@ internal import VulkanC
         let nested = VulkanParameters()
         defer { withExtendedLifetime(nested) {} }
         let main = unsafe nested.array("main".utf8CString.map { $0 })
+        var specialization: UnsafePointer<VkSpecializationInfo>?
+        if let steps {
+            // In the order of the shader's constants, each of which takes four
+            // bytes.
+            let values = [
+                steps.encoding, steps.hasRamp ? 1 : 0, UInt32(bitPattern: steps.noiseSize),
+            ]
+            let entries = values.indices.map {
+                VkSpecializationMapEntry(constantID: UInt32($0), offset: UInt32($0) * 4, size: 4)
+            }
+            var info = unsafe VkSpecializationInfo()
+            unsafe info.mapEntryCount = UInt32(entries.count)
+            unsafe info.pMapEntries = nested.array(entries)
+            unsafe info.dataSize = values.count * 4
+            unsafe info.pData = UnsafeRawPointer(nested.array(values))
+            unsafe specialization = nested.copy(info)
+        }
         func stage(
             _ stage: VkShaderStageFlagBits, _ module: ShaderModule
         ) -> VkPipelineShaderStageCreateInfo {
@@ -254,10 +277,11 @@ internal import VulkanC
         unsafe target.colorAttachmentCount = 1
         unsafe target.pColorAttachmentFormats = nested.copy(format)
 
-        let stages = unsafe [
+        var stages = unsafe [
             stage(VK_SHADER_STAGE_VERTEX_BIT, vertex),
             stage(VK_SHADER_STAGE_FRAGMENT_BIT, fragment),
         ]
+        unsafe stages[1].pSpecializationInfo = specialization
         var info = unsafe VkGraphicsPipelineCreateInfo()
         unsafe info.stageCount = UInt32(stages.count)
         unsafe info.pStages = nested.array(stages)
