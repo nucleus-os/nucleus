@@ -3,6 +3,7 @@ package affected
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"os/exec"
@@ -190,8 +191,12 @@ func TestBeforeFindsWhatTheBaseBuilt(t *testing.T) {
 	source := func(path, object string) identity.Source {
 		return identity.Source{Path: path, Mode: "100644", Object: object}
 	}
-	// A compile's arguments name its sources, as its plan does.
+	// A compile's arguments name its sources, as its plan does. It has none
+	// without a source.
 	arguments := func(sources []identity.Source) ([]string, error) {
+		if len(sources) == 0 {
+			return nil, errors.New("nothing to compile")
+		}
 		var names []string
 		for _, source := range sources {
 			names = append(names, source.Path)
@@ -217,8 +222,10 @@ func TestBeforeFindsWhatTheBaseBuilt(t *testing.T) {
 		result(inputs("shell", "new", source("shell/kept", "5")), map[string]string{"interface": "same", "objects": "same"}, read),
 		result(inputs("app", "new", source("app/kept", "6")), map[string]string{"objects": "now"}, read),
 		result(inputs("other", "", source("other/kept", "7")), map[string]string{"objects": "untouched"}),
+		result(inputs("created", "", source("created/added", "8")), map[string]string{"interface": "new", "objects": "new"}),
 	}
 	edits := []Edit{
+		{Path: "created/added"},
 		{Path: "views/edited", Before: source("views/edited", "1")},
 		{Path: "views/added"},
 		{Path: "views/removed", Before: source("views/removed", "0"), Removed: true},
@@ -229,7 +236,10 @@ func TestBeforeFindsWhatTheBaseBuilt(t *testing.T) {
 		viewsBase: {"interface": "old", "objects": "old"},
 		shellBase: {"interface": "same", "objects": "same"},
 	}
-	before, err := Before(t.Context(), results, edits, map[string]Compile{"views": {Directory: "views", Arguments: arguments}},
+	compiles := map[string]Compile{
+		"views": {Directory: "views", Arguments: arguments}, "created": {Directory: "created", Arguments: arguments},
+	}
+	before, err := Before(t.Context(), results, edits, compiles,
 		func(_ context.Context, key string) (map[string]string, error) { return stored[key], nil })
 	if err != nil {
 		t.Fatal(err)
@@ -237,6 +247,7 @@ func TestBeforeFindsWhatTheBaseBuilt(t *testing.T) {
 	want := map[string]Effect{
 		"views": {Changed, Changed}, "shell": {Unchanged, Unchanged},
 		"app": {Unknown, Unknown}, "other": {Unchanged, Unchanged},
+		"created": {Unknown, Unknown},
 	}
 	for _, result := range results {
 		if got := Compare(result, before); got != want[result.Task] {

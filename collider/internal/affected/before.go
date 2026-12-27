@@ -130,7 +130,8 @@ func Contents(ctx context.Context, workspace string, edits []Edit) func(string) 
 // arguments they give and the consumed digests of the base gives the key of
 // the base, and produced finds its outputs. compiles are by task. A task whose
 // earlier outputs no store holds is absent from the answer, as is one that a
-// change to Collider itself gave other arguments.
+// change to Collider itself gave other arguments, or whose module the base
+// lacked.
 func Before(ctx context.Context, results []plan.Result, edits []Edit, compiles map[string]Compile, produced Produced) (map[string]map[string]string, error) {
 	edited := map[string]Edit{}
 	var submodules []string
@@ -170,6 +171,10 @@ func Before(ctx context.Context, results []plan.Result, edits []Edit, compiles m
 					differs, inputs.Sources = true, append(inputs.Sources, edit.Before)
 				}
 			}
+			// A module the change adds had no compile.
+			known = known && slices.ContainsFunc(inputs.Sources, func(source identity.Source) bool {
+				return within(source.Path, compile.Directory)
+			})
 			if differs && known {
 				if inputs.Arguments, err = compile.Arguments(inputs.Sources); err != nil {
 					return nil, fmt.Errorf("find what %s was: %w", result.Task, err)
