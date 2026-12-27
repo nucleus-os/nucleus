@@ -50,7 +50,7 @@ func (decided judged) failure() error {
 // verdictCommand judges an attempt: its jobs, and each release against what
 // they showed.
 func verdictCommand() *cobra.Command {
-	var trustedRoot, results, candidate string
+	var trustedRoot, results, candidate, tests string
 	var record bool
 	command := &cobra.Command{
 		Use:   "verdict",
@@ -63,6 +63,10 @@ func verdictCommand() *cobra.Command {
 			"candidate and its closed inventory. With --qualify, the qualification workflow " +
 			"requires the original gates, exact products and every independent reproduction " +
 			"before recording qualification. A missing machine leaves its work untested.\n\n" +
+			"With --tests, the attempt's plan says which of Collider's own tests each " +
+			"system had to run. A system with none to run stands on the record that they " +
+			"passed there under this revision's keys, and with --record what a system " +
+			"did run is recorded in turn.\n\n" +
 			"With --results, the attempt publishes nothing, as a pull request's: the " +
 			"results its jobs kept stand for products the store lacks, nothing is " +
 			"repeated, and a release that meets the rest has passed, which qualifies " +
@@ -86,7 +90,13 @@ func verdictCommand() *cobra.Command {
 					return err
 				}
 			}
-			judged, err := judge(cmd.Context(), cmd.ErrOrStderr(), trustedRoot, attempt, built, candidate)
+			var planned map[string]cijobs.Tests
+			if tests != "" {
+				if err := json.Unmarshal([]byte(tests), &planned); err != nil {
+					return fmt.Errorf("read the planned tests of Collider: %w", err)
+				}
+			}
+			judged, err := judge(cmd.Context(), cmd.ErrOrStderr(), trustedRoot, attempt, built, planned, candidate)
 			if err != nil {
 				return err
 			}
@@ -110,6 +120,13 @@ func verdictCommand() *cobra.Command {
 				}
 				if recorder, err = newRecorder(hosted.options.Verifier, signing); err != nil {
 					return err
+				}
+			}
+			if record {
+				for _, tests := range judged.passed {
+					if err := recorder.tested(cmd.Context(), attempt.revision, tests); err != nil {
+						return err
+					}
 				}
 			}
 			recorded := map[string]string{}
@@ -175,6 +192,7 @@ func verdictCommand() *cobra.Command {
 	flags.BoolVar(&record, "record", false, "Record the protected push's tested candidate and closed inventory")
 	flags.StringVar(&candidate, "qualify", "", "Close qualification for this signed candidate digest on protected main")
 	flags.StringVar(&results, "results", "", "Judge an attempt that publishes nothing by the results its jobs kept in this directory")
+	flags.StringVar(&tests, "tests", "", "The tests output of the attempt's plan: which of Collider's own tests each system had to run")
 	command.MarkFlagsMutuallyExclusive("record", "results", "qualify")
 	return command
 }
@@ -205,8 +223,14 @@ func readResults(directory string) (map[string]cijobs.Evidence, error) {
 // the attempt's jobs stood before it, and each release's verdict.
 type judgement struct {
 	hosted *hostedRun
-	// jobs are all the attempt's, and decided holds those that had ended.
+	// jobs are all the attempt's, with each check that stands on a record of
+	// Collider's tests as passed, and decided holds those that had ended.
 	jobs []cirun.Conclusion
+	// passed are the systems that ran every test of Collider this revision
+	// still had to show there, and reused the records that stood for a
+	// check, by its name.
+	passed []ownTests
+	reused map[string]string
 	// built is what the jobs of an attempt that publishes nothing built, by
 	// task, and nil for one that publishes.
 	built map[string]cijobs.Evidence
@@ -217,7 +241,8 @@ type judgement struct {
 
 // judge reads the attempt's jobs and then plans against the store, so every
 // job read as ended had published its products before the plan looked.
-func judge(ctx context.Context, log io.Writer, trustedRoot string, attempt hostedAttempt, built map[string]cijobs.Evidence, candidate string) (*judgement, error) {
+func judge(ctx context.Context, log io.Writer, trustedRoot string, attempt hostedAttempt, built map[string]cijobs.Evidence,
+	planned map[string]cijobs.Tests, candidate string) (*judgement, error) {
 	jobs, err := cirun.Conclusions(ctx, cirun.ReadClient(secrets.coverage), attempt.run, attempt.attempt)
 	if err != nil {
 		return nil, err
@@ -229,10 +254,38 @@ func judge(ctx context.Context, log io.Writer, trustedRoot string, attempt hoste
 	judged := &judgement{hosted: hosted, jobs: jobs, built: built}
 	judged.decided.Outcome = cijobs.Conclude(jobs)
 	judged.decided.Revision, judged.decided.Run, judged.decided.Attempt = attempt.revision, attempt.run, attempt.attempt
-	if err := judged.decide(ctx, attempt, candidate); err != nil {
+	// A qualification carries the gates of the push it completes.
+	if candidate == "" {
+		err = judged.ownTests(ctx, planned)
+	}
+	if err == nil {
+		err = judged.decide(ctx, attempt, candidate)
+	}
+	if err != nil {
 		return nil, errors.Join(err, hosted.session.Close())
 	}
 	return judged, nil
+}
+
+// ownTests reads what the attempt shows of Collider's tests on each system
+// that runs only those a change reaches.
+func (judged *judgement) ownTests(ctx context.Context, planned map[string]cijobs.Tests) error {
+	standing, err := judged.hosted.ownTests(ctx)
+	if err != nil {
+		return err
+	}
+	judged.reused = map[string]string{}
+	for _, tests := range standing {
+		var ran bool
+		judged.jobs, ran = cijobs.Tested(judged.jobs, tests.gate, tests.outstanding, planned[tests.system])
+		switch {
+		case ran:
+			judged.passed = append(judged.passed, tests)
+		case len(tests.outstanding) == 0:
+			judged.reused[tests.gate] = tests.record
+		}
+	}
+	return nil
 }
 
 func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt, candidate string) error {
@@ -295,6 +348,11 @@ func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt, cand
 		if verdict.Qualification != nil {
 			verdict.Qualification.Revision = attempt.revision
 			verdict.Qualification.Attempt.Run, verdict.Qualification.Attempt.Attempt = attempt.run, attempt.attempt
+			for _, gate := range release.Gates {
+				if record, ok := judged.reused[gate]; ok {
+					verdict.Qualification.Attempt.Reuse(gate, record)
+				}
+			}
 			if tested != nil {
 				verdict.Qualification.Attempt = tested[release.Name].Attempt
 				verdict.Qualification.Candidate = candidate

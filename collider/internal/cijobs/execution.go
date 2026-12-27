@@ -11,6 +11,8 @@ import (
 // Execution describes one host's share of verification. The enclosing plan
 // owns the expected keys, including those of reused inputs. Publish is an
 // upper bound. The executor must independently establish signing authority.
+// Check is the job that tests Collider on the host, and empty when the host
+// has none of those tests to run.
 type Execution struct {
 	Host
 	Check   string            `json:"check"`
@@ -22,7 +24,8 @@ type Execution struct {
 // Executions projects the actual job assignment onto one allocation per
 // role. Replay in catalog order so a peer wait always points at an earlier
 // task, even when roles exchange products in both directions. Never wait for
-// a whole peer job. A warm role still owns its mandatory check.
+// a whole peer job. A role with no task still owns its check, which the plan
+// clears once it knows the role has no test to run.
 func (s *Selection) Executions(jobs []Job, keys map[string]string, publish bool) ([]Execution, error) {
 	var out []Execution
 	hosts := map[string]int{}

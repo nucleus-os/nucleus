@@ -2109,19 +2109,35 @@ It ran both consumer configurations but neither NucleusUI compile.
 
 ### Hosted check selection
 
-The [Linguist and documentation push](https://github.com/nucleus-os/nucleus/actions/runs/49005857499)
-finished in 3m34s. The product matrix was empty. Planning, hygiene and
-both Collider jobs ran. Use this and a [warm Wayland test edit](https://github.com/nucleus-os/nucleus/actions/runs/48951321663),
-which selected only the Linux tests and AddressSanitizer jobs, as
-controls for [contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).
-Neither observation establishes the time a selective run would save.
+[CI architecture](ci-architecture.md#selecting-colliders-tests) says what
+Windows and the Mac run of Collider's tests. To check the selection, compare
+the `tests` of a run's `hosted-plan` artifact with what its jobs ran and
+with the record its verdict signed. `collider ci jobs` prints the same
+selection for a checkout, against the store's records.
+
+Two measurements on 2026-12-27 chose its form:
+
+- **One machine or none.** Replaying the import graph over the 69 pushes to
+  `main` before, 21 left the packages that differ by system unchanged. A key
+  for each package and one key for each system spare the same machines. Keys
+  for each package also leave out part of the work of the other pushes: 37%
+  of the packages' seconds remained on Windows and 41% on the Mac.
+- **Linux runs everything.** The 47 packages that judge nothing of the
+  system took 40 s on four cores with the race detector and a warm Go build
+  cache, and another 49 s to build without one. A push needs that machine
+  anyway, and most pushes change something its tests read.
+
+In 400 completed runs, 18 had failing Go tests. A test that failed on
+Windows or the Mac while Linux passed was in a package the selection
+covers, but for one failure of `internal/catalog` on Windows. The weekly
+sweep covers that package there.
 
 The [maintainer fork](https://github.com/nucleus-os/nucleus/pull/2)
-used standard hosted runners with attempt-local products. Compare the
-merge commit's tree with the protected baseline. The following times
+used standard hosted runners with attempt-local products, before any check
+was selected. The following times
 are seconds from creation to completion, the sum of job durations and
-the planning job's duration. Durations include setup. The projections
-are observational. All role and hygiene checks ran.
+the planning job's duration. Durations include setup. All role and hygiene
+checks ran.
 
 | Successful control | Projected checks and product work | Elapsed | Job sum | Plan |
 | --- | --- | ---: | ---: | ---: |
@@ -2149,38 +2165,6 @@ expectations and the invalid role input. Every hygiene section reported
 its own failure. These local controls exercise detection. They do not
 measure a workflow that omits jobs.
 
-### Matched check timings
-
-The maintainer fork ran each arm on separate standard runners at the
-same revision with read-only repository access. Run the full race suite
-and the catalog package separately with `-count=1`. Check the launcher
-from `collider/cmd` on every allocated role. Run full hygiene, Swift
-and docs together, and Go, skills and docs together. Include the Swift
-install where needed. Reuse the Go build cache on warm attempts.
-These trials compare check costs. They have no product or planning
-jobs and cannot supply protected coverage.
-
-Each pair gives the full checks followed by the Swift edit selection
-in seconds. Start is the last runner start relative to the attempt.
-Setup sums cache restore and launcher durations. Elapsed includes
-queue time. The last column is the separate Go hygiene job.
-
-| Attempt | Start | Setup | Summed jobs | Elapsed | Go hygiene |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| [Cold](https://github.com/maddythewisp/nucleus/actions/runs/49191340144/attempts/1) | 28 / 16 | 71 / 55 | 491 / 290 | 300 / 165 | 68 |
-| [Warm](https://github.com/maddythewisp/nucleus/actions/runs/49191340144/attempts/2) | 15 / 11 | 53 / 53 | 308 / 236 | 186 / 166 | 35 |
-| [Shared snapshot, warm](https://github.com/maddythewisp/nucleus/actions/runs/49192199118/attempts/1) | 5 / 6 | 54 / 31 | 241 / 129 | 112 / 59 | 32 |
-| [Shared snapshot, repeat](https://github.com/maddythewisp/nucleus/actions/runs/49192199118/attempts/2) | 6 / 8 | 49 / 57 | 242 / 200 | 116 / 121 | 30 |
-
-All 28 jobs passed. The independent repeat reads a fresh snapshot.
-The Mac full race step took 110s on the first warm control and 52s
-and 56s with the shared snapshot. Runner variation limits attribution.
-Selection saved 112 and 42 runner seconds in the last pair. Elapsed
-time fell by 53s then rose by 5s. Waiting for the 26–48s plans in
-the controls above can consume the saving before a check even starts.
-Keep independent starts and the complete checks. Repeat with actual
-dispatch before relying on the projections for an omission.
-
 ### Selection controls
 
 On 2026-12-14 UTC, `actions/permissions/fork-pr-contributor-approval`
@@ -2196,22 +2180,17 @@ runner group. Test restrictions before adding one.
 
 | Trial | Required outcome |
 | --- | --- |
-| Unchanged inputs or a verified Linguist-only edit | Plan products and omit redundant checks with matching evidence. A checkout-affecting attribute change invalidates every affected check. |
-| Swift leaf edit, source removal or rename | Run affected hygiene, catalog checks and product lanes. Preserve independent Go and launcher results. Check documentation links to removed targets. |
-| Go source, test fixture, module or launcher change | Run affected race and launcher checks on both roles and every affected hygiene section, even with no product work. |
-| Role pin, setup script or formatter configuration change | Exercise every affected role or section in full. Verify unrelated checks remain reusable. |
-| Workflow or selection rule change, unknown scope or missing baseline | Run the full check set on both roles and whole-tree hygiene. |
-| Failed or cancelled push followed by an unrelated edit, or a changed pull request base | Recover outstanding checks against the last verified inputs. Reject evidence supplied by the pull request. |
+| Unchanged inputs, or a Swift edit, removal or rename | Windows and the Mac start for no test of Collider, and the evidence names the record each gate stood on. Linux and hygiene run whole. |
+| Go source, test or test data | Each system runs the packages built from it that differ by system, and no other. A file built for one system alone runs nothing on the other. |
+| Role pin, toolchain declaration, Go version or module, launcher, selection rule or verification workflow | Both systems run every package they answer for. |
+| Failed or cancelled push followed by an unrelated edit, or a changed pull request base | What did not pass is still outstanding, since only a pass is recorded and its key names its inputs. A pull request's own result stands for nothing. |
+| A test that reads a file no key covers | It fails on Windows and the Mac, where the checkout lacks the file. |
 
-Run selection alongside the full checks first. Seed a failure for each
-check and verify the selected run would expose it. Include a cold run,
-a warm push and a pull request with a changing base. Repeat on an approved
+The [selection's tests](../../collider/internal/selftest/selftest_test.go)
+hold the second and third rows on a fixture. Repeat the others on a hosted
+run after changing the rules, the last by adding such a read on a branch.
+Repeat the pull request on an approved
 fork in [contributor CI Phase 1](contributor-ci-plan.md#phase-1-check-every-pull-request-on-hosted-runners).
-Compare role starts,
-queue and setup time, runner minutes, planner overhead and end-to-end
-duration on matched repetitions. Retain selection reasons, missed work
-and unnecessary work separately. Repeat this matrix before enabling
-omissions or changing selection policy.
 
 ### Missing machines
 
@@ -3139,9 +3118,8 @@ passed the lane on both.
   framework comparison holds that prebuilt input fixed. Qualify its
   relocation separately. The [Android comparison](#android-chain)
   covers the pinned arm64 package.
-- **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
-  fork exercises the [selection controls](#selection-controls) and
-  matched dispatch trials show a saving with planning included.
+- **[Contributor CI](contributor-ci-plan.md#omit-work-only-on-signed-evidence).** An approved external
+  fork has yet to exercise the [selection controls](#selection-controls).
 - **[Reproduction beside the build](#reproduction-records).**
   [Run 50405614477](https://github.com/nucleus-os/nucleus/actions/runs/50405614477)
   rebuilt every release input with the reproduction jobs starting beside

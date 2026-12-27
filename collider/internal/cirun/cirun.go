@@ -153,7 +153,7 @@ func Conclusions(ctx context.Context, client *http.Client, run int64, attempt in
 			result = Unstarted
 		}
 		conclusions = append(conclusions, Conclusion{Name: job.Name, Result: result})
-		// A combined runner reports the mandatory check independently. A
+		// A combined runner reports its check of Collider independently. A
 		// product failure must not replace the outcome of the check step.
 		if job.Name == System(role.MacOS) && job.Status == "completed" {
 			check := Conclusion{Name: CheckJob(role.MacOS)}

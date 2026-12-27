@@ -26,8 +26,8 @@ concurrency:
 jobs:
   # The Linux role is the Ubuntu runner with bubblewrap, the host packages the
   # role declares and the files its pinned trees are assembled from. Its
-  # preparation, hygiene and each role's Collider check read nothing of the
-  # plan, so they start beside it and run when it fails.
+  # preparation, hygiene and its tests of Collider read nothing of the plan,
+  # so they start beside it and run when it fails.
   linux-prepare:
     name: linux (prepare)
     runs-on: ubuntu-26.04
@@ -43,11 +43,13 @@ jobs:
         with:
           prepare-only: 'true'
 
-  # Each role tests Collider and compares its runner with the role. The Mac's
-  # one job does so in a step of the same name. The job and step names are
-  # the ones a later run looks for when it asks which push last ran every
-  # role's checks. Each role's work is a chain of jobs of its own, here and
-  # below, so one role's builds wait for no other role's.
+  # Linux runs every test of Collider on every push. Windows and the Mac run
+  # the packages whose code or tests differ by system, and of those only what
+  # the plan finds changed since protected main recorded that it passed there:
+  # collider/internal/selftest decides it. They check out only what the plan
+  # keyed, so a test that reads anything else fails. reproduce.yml runs every
+  # test on both each week. A job that tests Collider also compares its runner
+  # with the role, and the Mac's one job does both in a step of the same name.
   linux-collider:
     needs: linux-prepare
     if: ${{ !cancelled() && needs.linux-prepare.result == 'success' }}
@@ -64,16 +66,24 @@ jobs:
         uses: ./.github/actions/collider-check
 
   windows-collider:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.tests || '{}').windows.packages != '' }}
     name: windows (collider tests)
     runs-on: windows-2025-vs2026
     timeout-minutes: 30
     steps:
-      - name: Check out the revision
+      - name: Check out what the tests read
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+          sparse-checkout: ${{ fromJSON(needs.plan.outputs.tests || '{}').windows.checkout }}
+          sparse-checkout-cone-mode: false
       - name: Test Collider and its launcher
         uses: ./.github/actions/collider-check
+        with:
+          packages: ${{ fromJSON(needs.plan.outputs.tests || '{}').windows.packages }}
+          skip: ${{ fromJSON(needs.plan.outputs.tests || '{}').windows.skip }}
 
   # The whole tree's hygiene, as the pre-push hook checks a push's changes.
   # The pinned Swift tree's swift-format formats as every developer's does:
@@ -111,7 +121,6 @@ jobs:
     # A pull request from a fork receives a read-only token whatever this
     # requests; only protected main records.
     permissions:
-      actions: read
       contents: read
       packages: write
       id-token: write
@@ -126,6 +135,7 @@ jobs:
       keys: ${{ steps.plan.outputs.keys }}
       shares: ${{ steps.plan.outputs.shares }}
       producers: ${{ steps.plan.outputs.producers }}
+      tests: ${{ steps.plan.outputs.tests }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -135,7 +145,6 @@ jobs:
       - name: Plan the run's jobs
         id: plan
         env:
-          COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
           COLLIDER_REGISTRY_TOKEN: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
         run: |
@@ -197,11 +206,14 @@ jobs:
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
 
-  # Run checks even if planning or an independent product failed. The
-  # isolated account checks a fresh checkout after all signing has ended.
+  # One Mac does both kinds of work, and none starts for a push that needs
+  # neither. The tests of Collider run even if a product failed, as an isolated
+  # account in a fresh checkout, after all signing has ended.
   macos:
     needs: plan
-    if: ${{ !cancelled() }}
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.macos != 'null' || fromJSON(needs.plan.outputs.tests || '{}').macos.packages != '')
     permissions:
       contents: read
       actions: read
@@ -217,24 +229,26 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/select-xcode
       - name: Produce this job's tasks
-        if: needs.plan.result == 'success' && needs.plan.outputs.macos != 'null'
+        if: needs.plan.outputs.macos != 'null'
         uses: ./.github/actions/products
         env:
-          # Read before the condition is, so also when the plan failed.
-          COLLIDER_SHARED_TASKS: ${{ fromJSON(needs.plan.outputs.macos || 'null').shared }}
+          COLLIDER_SHARED_TASKS: ${{ fromJSON(needs.plan.outputs.macos).shared }}
           COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
           COLLIDER_PRODUCERS: ${{ needs.plan.outputs.producers }}
         with:
           name: macos
           mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
-          tasks: ${{ fromJSON(needs.plan.outputs.macos || 'null').tasks }}
+          tasks: ${{ fromJSON(needs.plan.outputs.macos).tasks }}
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
       - name: Test Collider and its launcher
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && fromJSON(needs.plan.outputs.tests || '{}').macos.packages != '' }}
         shell: bash
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          PACKAGES: ${{ fromJSON(needs.plan.outputs.tests || '{}').macos.packages }}
+          SKIP: ${{ fromJSON(needs.plan.outputs.tests || '{}').macos.skip }}
+          CHECKOUT: ${{ fromJSON(needs.plan.outputs.tests || '{}').macos.checkout }}
         run: bash .github/actions/collider-check/mac.sh
 
   windows:
@@ -273,11 +287,13 @@ jobs:
   # passed, failed, or was not tested because GitHub had no machine. A
   # release is judged alone against the closed list of what it requires: its
   # gates in this attempt and a product under this revision's key for every
-  # required task. The job fails when a job or a release failed, and a
-  # missing machine is no failure.
+  # required task. A system that had no test of Collider to run stands on the
+  # record that they passed there. The job fails when a job or a release
+  # failed, and a missing machine is no failure.
   #
   # A push signs tested evidence, the candidate that qualify.yml can complete
-  # with independent reproduction records. A pull request signs nothing.
+  # with independent reproduction records, and which of Collider's tests
+  # passed on Windows and the Mac. A pull request signs nothing.
   verdict:
     needs:
       - plan
@@ -323,6 +339,7 @@ jobs:
           COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
           COLLIDER_REGISTRY_TOKEN: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
+          TESTS: ${{ needs.plan.outputs.tests }}
         run: |
           evidence=(--record)
           if [[ "$PROTECTED" != true ]]; then
@@ -330,7 +347,7 @@ jobs:
             mkdir -p "$RUNNER_TEMP/results"
             evidence=(--results "$RUNNER_TEMP/results")
           fi
-          tools/collider ci verdict "${evidence[@]}" > "$RUNNER_TEMP/verdict.json"
+          tools/collider ci verdict --tests "$TESTS" "${evidence[@]}" > "$RUNNER_TEMP/verdict.json"
       - name: Keep the verdict
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

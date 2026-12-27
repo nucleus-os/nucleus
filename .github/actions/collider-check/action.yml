@@ -1,10 +1,16 @@
 name: Test Collider on this role
 description: >-
   Prepare the runner as its role declares, run Collider's tests, with the race
-  detector where the role has one, and compare the runner with the role. A job runs this as one
-  step, named "Test Collider and its launcher": a later run asks, by the
-  job's and that step's name, which push last ran every role's checks in
-  full.
+  detector where the role has one, and compare the runner with the role. A job
+  runs this as one step, named "Test Collider and its launcher", whose result
+  the verdict reads by that name. The Mac runs mac.sh beside this instead.
+inputs:
+  packages:
+    description: The packages to test, separated by spaces, all by default
+    default: ./...
+  skip:
+    description: The pattern of the tests to leave to Linux
+    default: ''
 runs:
   using: composite
   steps:
@@ -16,7 +22,15 @@ runs:
         populate: 'true'
     - name: Run the tests and compare the runner
       shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        SKIP: ${{ inputs.skip }}
       run: |
+        read -ra packages <<< "$PACKAGES"
+        options=(-count=1)
+        if [[ -n "$SKIP" ]]; then
+          options+=(-skip "$SKIP")
+        fi
         # The offline CLI dependency check also loads modules exclusive to other hosts.
         tools/collider --go-tool mod download
         # The catalog reads the checkout through Git, Tracy's public
@@ -43,22 +57,33 @@ runs:
           run_tests() {
             local log=$1
             shift
-            tools/collider --go-tool test -json -count=1 "$@" |
+            tools/collider --go-tool test -json "${options[@]}" "$@" |
               tee "$log" | jq -j --unbuffered 'select(.Output) | .Output'
           }
+          listed=$(tools/collider --go-tool list "${packages[@]}" | tr -d '\r')
+          others=() winroot=false
+          while read -r name; do
+            if [[ "$name" == */internal/winroot ]]; then
+              winroot=true
+            else
+              others+=("$name")
+            fi
+          done <<< "$listed"
+          : > "$events"
+          : > "$events.host"
           # Only winroot requires the installed role. Give each stream
           # its own log and join both even when one suite fails.
           (
             bash .github/actions/windows-role/install.sh
-            run_tests "$events.host" ./internal/winroot
+            if [[ "$winroot" == true ]]; then
+              run_tests "$events.host" ./internal/winroot
+            fi
           ) &
           host=$!
           independent() {
-            local packages
-            local -a selection
-            packages=$(tools/collider --go-tool list ./... | tr -d '\r' | grep -v '/internal/winroot$') || return 1
-            mapfile -t selection <<< "$packages"
-            run_tests "$events" "${selection[@]}"
+            if (( ${#others[@]} > 0 )); then
+              run_tests "$events" "${others[@]}"
+            fi
           }
           status=0
           independent || status=1
@@ -68,14 +93,14 @@ runs:
             echo '### Slowest Windows Collider tests by package'
             jq -sr '
               map(select(.Action == "pass" and .Test and
-                (.Package | test("/internal/(catalog|framework|winroot)$"))))
+                (.Package | test("/internal/(framework|plan|winroot)$"))))
               | group_by(.Package)[]
               | sort_by(-.Elapsed)[:5][]
               | "- \(.Package | split("/") | last) / \(.Test) — \(.Elapsed)s"
             ' "$events" "$events.host"
           } | tee -a "$GITHUB_STEP_SUMMARY"
         else
-          tools/collider --go-tool test -race -count=1 ./...
+          tools/collider --go-tool test -race "${options[@]}" "${packages[@]}"
         fi
         # Setup reports this runner against its role from a subdirectory.
         (cd collider/cmd && ../../tools/collider setup)

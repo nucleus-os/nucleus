@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Only on the disposable hosted Mac, after the product action. Never run
 # test code with the runner's uid or let it write a later publisher's cache.
+# PACKAGES and SKIP select the tests, all of them by default. CHECKOUT holds
+# the lines of a sparse checkout, for a run that must read nothing else.
 set -euo pipefail
 [[ "$RUNNER_OS" == macOS && "$RUNNER_ENVIRONMENT" == github-hosted ]]
 base=$(mktemp -d /private/tmp/nucleus-check.XXXXXXXX)
 mkdir "$base/tmp"
 git clone --quiet --no-hardlinks --no-checkout . "$base/source"
+if [[ -n "${CHECKOUT-}" ]]; then
+  git -C "$base/source" sparse-checkout set --no-cone --stdin <<< "$CHECKOUT"
+fi
 git -C "$base/source" checkout --quiet --detach "$GITHUB_SHA"
 git -C "$base/source" submodule update --init -- third-party/tracy
 
@@ -36,6 +41,7 @@ trap 'kill "$logger" || true; echo "::$marker::"' EXIT
 cd /
 sudo -n -u nucleuscheck /usr/bin/env -i HOME="$base" TMPDIR="$base/tmp" \
   COLLIDER_TEST_SANDBOX_LOG="$reports" PATH=/usr/bin:/bin:/usr/sbin:/sbin GOCACHE="$base/go-build" \
+  PACKAGES="${PACKAGES:-./...}" SKIP="${SKIP-}" \
   /bin/bash -eu -o pipefail -c '
     [[ "$(id -un)" == nucleuscheck ]]
     ! id -Gn | grep -qw admin || exit 1
@@ -47,6 +53,11 @@ sudo -n -u nucleuscheck /usr/bin/env -i HOME="$base" TMPDIR="$base/tmp" \
     cd "$HOME/source"
     # The offline CLI dependency check also loads modules exclusive to other hosts.
     tools/collider --go-tool mod download
-    tools/collider --go-tool test -race -count=1 ./...
+    read -ra packages <<< "$PACKAGES"
+    options=(-race -count=1)
+    if [[ -n "$SKIP" ]]; then
+      options+=(-skip "$SKIP")
+    fi
+    tools/collider --go-tool test "${options[@]}" "${packages[@]}"
     (cd collider/cmd && ../../tools/collider setup)
   ' check "$GITHUB_ENV" "$GITHUB_PATH" "$GITHUB_OUTPUT" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$HOME"

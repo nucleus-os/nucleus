@@ -188,8 +188,8 @@ systems therefore differ on purpose:
 | System | Jobs of a push | Why |
 | --- | --- | --- |
 | Linux | `linux (sdk)`, `linux (tests)`, `linux (android)`, `linux (tracy)` and one for each sanitizer, beside `linux (prepare)` and `linux (collider tests)` | Machines are plentiful. In [one full run](https://github.com/nucleus-os/nucleus/actions/runs/52061811034) six product jobs held 2,774 s of work and the longest took 593 s. |
-| macOS | `macos` | GitHub often has no Mac to give, so one machine runs the products and then Collider's tests. |
-| Windows | `windows` and `windows (collider tests)` | In that run the product job took 739 s and Collider's tests another 337 s, which would have made one Windows job the last to finish. |
+| macOS | `macos` | GitHub often has no Mac to give, so one machine runs the products and then Collider's tests, and a push with neither requests none. |
+| Windows | `windows` and `windows (collider tests)` | In that run the product job took 739 s and Collider's tests another 337 s, which would have made one Windows job the last to finish. Each runs only with work. |
 
 A job is named for its system and what it does there, and a system's only
 job by the system alone. One name serves GitHub's list, the job's run
@@ -209,31 +209,32 @@ never gives it a runner, stops them too: they watch the job the plan names
 for the task. A retried attempt waits afresh.
 
 The retained plan's `executions` projects the same tasks onto one
-invocation per role. Each names a host, runner, mandatory Collider
-check, owned tasks in catalog order and the role producing each pending
+invocation per role. Each names a host, runner, the Collider check it has
+to run, owned tasks in catalog order and the role producing each pending
 foreign input. Import individual products as they arrive. A whole-job
 barrier can deadlock two roles that exchange products in both directions.
 The catalog rejects forward edges, self-dependencies and duplicate names.
-Every miss has one owner. A role with no misses still owns its check.
+Every miss has one owner. A role with no misses still owns a check that has
+[tests to run](#selecting-colliders-tests).
 The plan's `keys` cover every resolved input. A task waiting on an output
 digest derives its key once that input arrives. The plan can limit
 publication to an opened inventory but cannot grant signing authority.
 The projection leaves current job placement and gate names intact.
 
 When changing placement, change the workflow's job and matrix values with
-the names Collider makes, and check the steps that
-[check history](../../collider/internal/cirun/coverage.go) reads. Preserve
-the attempt number across failure records and the verdict. Keep each
-task's key, result, log and blocked dependents available if another task
-on the same runner fails.
+the names Collider makes, and keep the name of the step that tests
+Collider, which the [verdict](../../collider/internal/cirun/cirun.go)
+reads. Preserve the attempt number across failure records and the verdict.
+Keep each task's key, result, log and blocked dependents available if
+another task on the same runner fails.
 
-On ordinary runs the Mac requests one Xcode machine after planning, even
-when the plan fails or has no product misses. Collider verifies that the
-expanded build roots agree with the planner's assignments. Only those
-roots may execute. The Mac produces its tasks first so downstream jobs
-can proceed. The Go race suite and launcher run even after a product
-failure. The verdict reads their step separately as the Mac check and
-recognizes an unassigned runner for both outcomes.
+On ordinary runs the Mac requests one Xcode machine after planning, when
+the plan leaves it products to build or tests of Collider to run. Collider
+verifies that the expanded build roots agree with the planner's
+assignments. Only those roots may execute. The Mac produces its tasks first
+so downstream jobs can proceed. Its tests of Collider and the launcher run
+even after a product failure. The verdict reads their step separately as
+the Mac check and recognizes an unassigned runner for both outcomes.
 
 The hosted Mac checks run as an unprivileged account with an empty
 environment, a disposable clone and private caches. The runner's home,
@@ -243,10 +244,12 @@ reports to a read-only file. This lets the test match a real kernel
 denial to its random report tag without access to the unified log store.
 No product step follows the check.
 
-- Collider checks run the Go suite and check the launcher on each selected
-  role. Linux and macOS enable the race detector. Windows gives the C
+- Collider checks run the Go suite on Linux and
+  [what a change reaches](#selecting-colliders-tests) on macOS and Windows,
+  and check the launcher wherever they run. Linux and macOS enable the race
+  detector. Windows gives the C
   compiler to isolated build actions only. Its job reports the five
-  slowest tests in each of `catalog`, `framework` and `winroot` from the
+  slowest tests in each of `framework`, `plan` and `winroot` from the
   same Go test event stream. Package runs overlap and subtest times are
   included in their parents. Each job reports its runner against its role.
   A test acquires nothing and skips
@@ -271,9 +274,9 @@ No product step follows the check.
   assigns each unresolved task to one job by role and build group.
   Every job resolves its selected tasks and verifies their prerequisites.
   Unrelated hits in the same group need no further lookups. A system
-  without work has no product job, and the Mac's still tests Collider.
-  The Linux role's preparation, `hygiene` and each role's
-  Collider check read nothing of the plan: they start beside it and run
+  without work has no product job.
+  The Linux role's preparation, `hygiene` and the Linux Collider check read
+  nothing of the plan: they start beside it and run
   even when it fails. Plan against declared toolchains even
   on a runner missing those tools. Pass the key map as gzip JSON encoded in
   base64 to fit the role job's environment. Each job decodes it before
@@ -605,7 +608,9 @@ which follows from its targets:
 - **Gates** are the jobs that check the revision itself: `plan`, `hygiene`
   and the Collider check on the Linux role, where planning and hygiene run,
   and the Collider check on each role that hosts one of the release's
-  targets.
+  targets. A Collider check with nothing to run stands on the
+  [record](#selecting-colliders-tests) that its tests passed under this
+  revision's keys, and the evidence names that record.
 - **Checks** are every hosted task whose targets are all among the
   release's, every shared task, and everything the release reads. A task
   for several targets needs each of them.
@@ -723,25 +728,40 @@ software there, which judges no phone and no GPU. The WebAssembly
 comparisons do start headless Chromium: they compare computed results with
 the native build's and draw nothing.
 
-### Check selection trial
+### Selecting Collider's tests
 
-The planning job also compares the complete checked-out tree with a
-successful protected push. The planning step receives its job token
-for read-only Actions and contents queries to this repository. Require
-completed, successful hygiene and role jobs at the protected revision.
-Check the full verification step in each job. A successful job with a
-skipped step or only a subset supplies no coverage, and neither does a run
-without one of the roles' jobs. Compare paths,
-modes and Git objects, so
-deletions, renames, cancelled revisions and a changed merge base count.
-The [coverage reader](../../collider/internal/cirun/coverage.go) ignores
-only changes between two pure Linguist attribute lists. Failures to
-identify a complete baseline require the full set. The
-[check selection report](../../collider/internal/cijobs/checks.go) runs
-alongside product planning and reports the baseline and reason for each
-decision. It cannot omit work. Both roles run full checks, including
-launcher and setup, and hygiene checks every section. [Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input)
-owns qualification of any future omissions.
+Linux runs every test of Collider on every push, beside the plan. It needs
+a machine for them in any case, and most judge nothing of the system.
+Windows and the Mac run only what can differ there and has changed since it
+last passed. [One package](../../collider/internal/selftest/selftest.go)
+holds the rules, and no workflow filters a path:
+
+- **Which packages.** One whose own code or tests Go builds for some systems
+  and not others, or that asks which system it runs on. The tests of keys
+  and commands in such a package judge what every host derives alike, so
+  Linux alone runs them. Each hosted job still holds the keys it derives
+  against the plan's.
+- **When.** Each package has a key for each system: the Git objects of its
+  tests, their data, every package they import or run, and the declared
+  files they read beside those. The Go version and modules, the roles'
+  declarations, what starts the tests, the selection's own rules and the
+  verification workflow are in every key.
+- **What counts as passed.** The verdict of a protected push signs one
+  record for each system with the key of every package that passed. It
+  writes it once that system's job has succeeded and ran everything the
+  record before lacked. A failed Linux job does not undo a pass on Windows.
+  A pull request reads the record and never writes it.
+- **What catches a missing input.** The jobs check out only the files that
+  keys cover, so a test that reads another file of the repository fails.
+  The Linux run and the weekly [sweep](#registry-scheduling), which runs
+  every test on Windows and the Mac in a whole checkout, catch the rest: a
+  changed runner image, and a package that turns out to differ by system.
+
+A gate never passes on a skip alone. The verdict derives the keys again, and
+a job that was skipped with a package outstanding, or that ran less than
+this revision needs, leaves the gate open. The plan's summary names what
+each system runs. `hygiene` checks every section of the whole tree on every
+push.
 
 ### Registry scheduling
 
@@ -825,6 +845,10 @@ from the plan's, a proof that does not verify and a download that differs
 from the stored digest each fail the job. The summary names what each
 role fetches and the tasks the store holds no product for.
 
+Beside the products the sweep runs every test of Collider on Windows and
+the Mac, whatever a push [selected](#selecting-colliders-tests). Dispatch it
+with the `collider` trial to run those alone. They record nothing.
+
 A [delivery](#delivery) can run beside a later push's publishers and takes no
 share of their budget. It writes two small records for a version, which the
 headroom holds.
@@ -889,10 +913,10 @@ launcher builds Collider. A complete download can populate the fresh
 runner's local downloads directory before setup opens the entry. Setup
 checks the SHA-256 pin and fetches a missing or invalid file itself.
 The Windows Collider check initializes Tracy and both Swift Java
-submodules before setup so the catalog reads a stable checkout. Run
-the Go packages listed by the pinned toolchain concurrently with setup,
+submodules before setup so its tests read a stable checkout. Run
+the selected Go packages concurrently with setup,
 except for `internal/winroot`, which requires the installed role. Start
-that package as soon as setup succeeds. Require both test groups to pass
+that package, when it is selected, as soon as setup succeeds. Require both test groups to pass
 and keep their JSON streams separate until both finish.
 
 The SDK and Visual Studio checks can run while Swift installs. Check

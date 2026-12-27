@@ -526,9 +526,8 @@ and the following work independent of each other.
    the tested product digests.
 2. Complete [contributor CI](collider/contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products
-   and handing its own between its jobs. Keep full role checks and hygiene.
-   [Selective execution](collider/contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input)
-   remains deferred independently of the architecture sequence.
+   and handing its own between its jobs, and
+   [omits work only on signed evidence](collider/contributor-ci-plan.md#omit-work-only-on-signed-evidence).
 3. Follow [CI build role placement](collider/ci-build-role-placement-plan.md)
    to reduce dependence on hosted Mac capacity, starting with Vulkan
    generation. Keep selective check execution under contributor CI.

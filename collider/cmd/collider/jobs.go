@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -60,40 +59,6 @@ func jobsCommand() *cobra.Command {
 				return fmt.Errorf("collider ci verdict records the closed inventory, with the attempt's qualifications")
 			default:
 				return fmt.Errorf("--inventory takes %s or %s, not %q", product.Opened, product.Swept, stage)
-			}
-			if githubOutput && candidate == "" && os.Getenv("GITHUB_STEP_SUMMARY") != "" {
-				// Observe alongside planning. A slow baseline service can
-				// never delay a build or turn an unknown scope into a skip.
-				ctx, cancel := context.WithTimeout(cmd.Context(), 20*time.Second)
-				defer cancel()
-				type observation struct {
-					coverage cirun.Coverage
-					err      error
-				}
-				results := make(chan observation, 1)
-				go func() {
-					coverage, err := cirun.CheckCoverage(ctx, cirun.ReadClient(secrets.coverage), os.Getenv("NUCLEUS_WORKSPACE_ROOT"))
-					results <- observation{coverage, err}
-				}()
-				defer func() {
-					file, err := os.OpenFile(os.Getenv("GITHUB_STEP_SUMMARY"), os.O_APPEND|os.O_WRONLY, 0)
-					if err != nil {
-						return
-					}
-					defer file.Close()
-					var coverage cirun.Coverage
-					select {
-					case result := <-results:
-						if result.err != nil {
-							fmt.Fprintf(cmd.ErrOrStderr(), "check selection requires full verification: %v\n", result.err)
-						} else {
-							coverage = result.coverage
-						}
-					default:
-						fmt.Fprintln(cmd.ErrOrStderr(), "check selection requires full verification: coverage not ready when planning finished")
-					}
-					cijobs.ReportCheckScope(io.MultiWriter(file, cmd.ErrOrStderr()), coverage)
-				}()
 			}
 			hosted, err := planHosted(cmd.Context(), cmd.ErrOrStderr(), trustedRoot)
 			if err != nil {
@@ -150,6 +115,23 @@ func jobsCommand() *cobra.Command {
 				decided.Executions, err = selection.Executions(decided.Jobs, decided.Keys, stage == product.Opened)
 				if err != nil {
 					return err
+				}
+				standing, err := hosted.ownTests(cmd.Context())
+				if err != nil {
+					return err
+				}
+				var selected map[string]int
+				decided.Tests, selected = plannedTests(standing)
+				for index := range decided.Executions {
+					execution := &decided.Executions[index]
+					if tests, ok := decided.Tests[cirun.System(execution.Role)]; ok && tests.Packages == "" {
+						execution.Check = ""
+					}
+				}
+				if githubOutput {
+					if err := summarize(cmd.ErrOrStderr(), func(w io.Writer) { cijobs.ReportTests(w, decided.Tests, selected) }); err != nil {
+						return err
+					}
 				}
 			}
 			decided.Jobs, decided.Reproduce, decided.Sweep = listed(decided.Jobs), listed(decided.Reproduce), listed(decided.Sweep)
@@ -209,6 +191,9 @@ type hostedPlan struct {
 	Sweep      []cijobs.Job       `json:"sweep"`
 	Keys       map[string]string  `json:"keys"`
 	Releases   []cijobs.Release   `json:"releases"`
+	// Tests are Collider's own tests each system but Linux, which runs all
+	// of them, has to run, by system.
+	Tests map[string]cijobs.Tests `json:"tests,omitempty"`
 	// Fetches are the releases each role retrieves in a sweep.
 	Fetches []cijobs.Fetch `json:"fetches"`
 	// Inventory is the digest of the inventory the plan recorded, when it
@@ -313,6 +298,7 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 		}
 	}
 	matrix("reproduce", decided.Reproduce)
+	entries = append(entries, entry{"tests", decided.Tests})
 	for _, entry := range entries {
 		text.WriteString(entry.name + "=")
 		if err := json.NewEncoder(&text).Encode(entry.value); err != nil {

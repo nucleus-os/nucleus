@@ -1021,6 +1021,11 @@ are no record.
   when it opened, when it closed, or once a sweep rebuilt it. The sweep
   workflow on protected main signs the swept stage and the verification
   workflow the others. A reader accepts each stage only from its writer.
+- **Collider's tests**, `collider-tests-<system>`. Which packages of
+  Collider's own tests [passed on Windows or the Mac](../../collider/internal/product/tested.go),
+  each under the key of what it is built from and reads. The verdict of a
+  protected push replaces it after that system ran what it
+  [had to](ci-architecture.md#selecting-colliders-tests).
 
 Records sit outside product identity. No key reads one, and none lets a
 reader reuse a product its own proof does not cover.

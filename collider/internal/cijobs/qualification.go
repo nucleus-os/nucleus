@@ -50,6 +50,17 @@ type Gates struct {
 	Run     int64              `json:"run"`
 	Attempt int                `json:"attempt"`
 	Jobs    []cirun.Conclusion `json:"jobs"`
+	// Reused names, for a gate no job had to run, the record that its tests
+	// passed under this revision's keys, by the digest of its manifest.
+	Reused map[string]string `json:"reused,omitempty"`
+}
+
+// Reuse says that a gate stands on record.
+func (gates *Gates) Reuse(gate, record string) {
+	if gates.Reused == nil {
+		gates.Reused = map[string]string{}
+	}
+	gates.Reused[gate] = record
 }
 
 // How an attempt leaves a release.

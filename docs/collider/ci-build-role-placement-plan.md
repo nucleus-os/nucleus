@@ -23,9 +23,9 @@ so the two plans count each removed request once.
 
 Preserve [CI trust and qualification](ci-architecture.md), including
 reproduction, protected publication and fresh external consumers. Keep
-full role checks and hygiene. The existing
-[check selection trial](ci-architecture.md#check-selection-trial) is
-reporting only. This plan grants no permission to skip checks.
+hygiene whole. The [selection of Collider's tests](ci-architecture.md#selecting-colliders-tests)
+decides what the Mac runs of them. This plan grants no permission to skip
+other checks.
 
 ## Phase 1 — Identify Mac dependencies and establish the baseline
 
@@ -107,10 +107,9 @@ and outside consumers.
 Derive scheduling from task keys, trusted products, reproduction records
 and release requirements. Reuse the existing planner. Do not add workflow
 path filters, switches that turn a role off, alternate producers or a
-self-hosted fallback. If the only remaining request is an unconditional
-Collider check, document its cost and refer the decision to
-[contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).
-Its approval and coverage requirements remain in force.
+self-hosted fallback. A push whose only Mac work was Collider's tests
+requests a Mac when [something they read](ci-architecture.md#selecting-colliders-tests)
+has changed.
 
 **Gate.** Each remaining Mac allocation has a documented host or
 verification requirement. Replay the baseline cases with cold and warm

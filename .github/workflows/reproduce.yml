@@ -14,6 +14,9 @@ name: Reproduce products
 # no product cache, executes nothing, and requires the planned key, its proof
 # and the stored digest.
 #
+# Windows and the Mac also run every test of Collider in a whole checkout. A
+# push runs there only the ones a change reaches.
+#
 # The plan is the one a push runs under. Its summary names what each role
 # fetches and the products the store lacks.
 #
@@ -29,7 +32,7 @@ on:
         description: Full sweep or read-only replay of one role
         type: choice
         default: all
-        options: [all, windows-x86_64, windows-ui, windows-frontend, windows-warm, linux-x86_64, linux-pair, macos-arm64]
+        options: [all, collider, windows-x86_64, windows-ui, windows-frontend, windows-warm, linux-x86_64, linux-pair, macos-arm64]
 
 permissions:
   contents: read
@@ -48,6 +51,36 @@ jobs:
       - uses: ./.github/actions/linux-role
         with:
           prepare-only: 'true'
+
+  windows-collider:
+    if: ${{ !inputs.trial || inputs.trial == 'all' || inputs.trial == 'collider' }}
+    name: windows (collider tests)
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test Collider and its launcher
+        uses: ./.github/actions/collider-check
+
+  macos-collider:
+    if: ${{ !inputs.trial || inputs.trial == 'all' || inputs.trial == 'collider' }}
+    name: macos (collider tests)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/select-xcode
+      - name: Test Collider and its launcher
+        shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash .github/actions/collider-check/mac.sh
 
   plan:
     runs-on: ubuntu-26.04
@@ -75,8 +108,8 @@ jobs:
         run: |
           selected=$(jq -ce --arg role "$TRIAL" '
             if $role == "all" then (.sweep // [])
-            # These jobs select their own frameworks.
-            elif $role == "windows-frontend" or $role == "windows-warm" then []
+            # These jobs select their own frameworks, or none.
+            elif $role == "windows-frontend" or $role == "windows-warm" or $role == "collider" then []
             elif $role == "windows-ui" then
               [.sweep[] | select(.role == "windows-x86_64")] as $jobs |
               [$jobs[].tasks | split(" ")[] |

@@ -122,7 +122,7 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, line, ok := strings.Cut(output.String(), "\nkeys=")
-	if !ok || !strings.HasPrefix(before, "shares={}\nlinux-parts=[]\nlinux-jobs={}\nmacos=null\nwindows=null\nreproduce-parts=[]\nreproduce-jobs={}\nproducers=") ||
+	if !ok || !strings.HasPrefix(before, "shares={}\nlinux-parts=[]\nlinux-jobs={}\nmacos=null\nwindows=null\nreproduce-parts=[]\nreproduce-jobs={}\ntests=null\nproducers=") ||
 		strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

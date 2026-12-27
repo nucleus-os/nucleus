@@ -253,6 +253,8 @@ Flags:
 
 Read how the attempt's jobs ended, plan every hosted task again, and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives. With --record, a protected push signs the tested candidate and its closed inventory. With --qualify, the qualification workflow requires the original gates, exact products and every independent reproduction before recording qualification. A missing machine leaves its work untested.
 
+With --tests, the attempt's plan says which of Collider's own tests each system had to run. A system with none to run stands on the record that they passed there under this revision's keys, and with --record what a system did run is recorded in turn.
+
 With --results, the attempt publishes nothing, as a pull request's: the results its jobs kept stand for products the store lacks, nothing is repeated, and a release that meets the rest has passed, which qualifies nothing.
 
 Once it has printed the verdicts, the command fails when a job or a release failed. A missing machine fails nothing.
@@ -264,6 +266,7 @@ Flags:
 - `--qualify` `<string>`: Close qualification for this signed candidate digest on protected main
 - `--record`: Record the protected push's tested candidate and closed inventory
 - `--results` `<string>`: Judge an attempt that publishes nothing by the results its jobs kept in this directory
+- `--tests` `<string>`: The tests output of the attempt's plan: which of Collider's own tests each system had to run
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci verify`

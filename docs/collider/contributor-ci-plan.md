@@ -1,8 +1,8 @@
 # Contributor CI Plan
 
-Status: active. Phase 1's external fork gate remains. Selective execution
-of Collider and hygiene checks is deferred pending approval and timing
-evidence. Full verification remains the default on both events.
+Status: active. Phase 1's external fork gate remains. Windows and the Mac
+run the tests of Collider a change reaches, under one policy on both
+events. Linux runs all of them, and hygiene checks the whole tree.
 Phase 3's product chain is in `ci.yml`, and the gates of Phases 2 and 3
 follow Phase 1's.
 
@@ -40,7 +40,7 @@ Keep loader tests and headless browser execution isolated on disposable
 runners. Use pinned local resources and a test origin with no credentials
 or external network dependency. Treat Wasm, JS and generated bindings
 as contributor code. Validate real GPU and assistive-technology behavior
-separately on reviewed artifacts. Retain full verification on both events.
+separately on reviewed artifacts.
 
 ## Threat Model
 
@@ -72,9 +72,10 @@ Residual risks are accepted and stated:
 
 ## Current State
 
-On each triggered pull request, `.github/workflows/ci.yml` runs both
-`collider` checks, whole-tree hygiene and the product jobs selected by
-`collider ci jobs` with read-only permissions. The planned jobs start at
+On each triggered pull request, `.github/workflows/ci.yml` runs all of
+Collider's tests on Linux, whole-tree hygiene, and the product jobs and
+tests of Collider that `collider ci jobs` selects for each system, with
+read-only permissions. The planned jobs start at
 once and exchange changed products and failures as artifacts of the run.
 The [maintainer fork controls](collider-build-qualification.md#hosted-check-selection)
 verified the standard runners and the protected baseline after the base
@@ -85,53 +86,29 @@ external approval gate.
 
 ## Phase 1: Check Every Pull Request on Hosted Runners
 
-Keep both roles' race and launcher checks and whole-tree hygiene on
-every triggered run. Use standard runners with read-only permissions.
-A pull request cannot supply its own baseline or waive a protected check.
+Run all of Collider's tests with the race detector on Linux and
+whole-tree hygiene on every triggered run. Use standard runners with
+read-only permissions. A pull request cannot supply its own baseline or
+waive a protected check.
 
 **Gate.** After approval for an external contributor, a fork change to
-check selection exercises the full check set. A leaf edit runs the same
-checks and reports the evidence for each projected omission. Verify the absence of
+[the selection of Collider's tests](ci-architecture.md#selecting-colliders-tests)
+runs every test it decides about on both systems. A Swift edit starts
+neither for them, and the verdict names the protected records it stood on.
+Verify the absence of
 additional runners or demonstrate that a fork targeting each restricted
 group starts no job there. Repeat before changing runner access.
 
-### Select Collider and hygiene checks by input
+### Omit work only on signed evidence
 
-Keep the [planner report](ci-architecture.md#check-selection-trial)
-observational. The [matched trials](collider-build-qualification.md#matched-check-timings)
-saved 42–112 runner seconds on warm Swift selections. One finished later
-even before waiting for product planning. Revisit selection only after
-an approved external fork and matched trials of actual dispatch including
-planning. This optimization is independent of framework migrations.
-
-Keep planning on every triggered revision. Apply one policy to protected
-pushes and the tested merge tree on pull requests. Separate the race suite,
-catalog tests and launcher checks by role and Swift, Go, skills, shell and
-docs hygiene by section. Decide before allocating runners or installing
-tools. Preserve independent starts where waiting for planning costs more.
-
-Derive each check's inputs from what it exercises. Include tests, fixtures,
-module files, recipes, launcher and setup scripts, role and toolchain pins,
-workflow and checker policy. Audit [real catalog tests](../../collider/internal/catalog/keys_test.go)
-that read the checkout. Separate those checks from isolated Go tests
-when necessary to preserve coverage on a Swift-only edit. Validate the
-actual runner whenever a job uses it. A previous setup report cannot
-describe a new runner.
-
-Omit work only with verified successful coverage of the same inputs,
-role and policy from a trusted baseline. Account for every change since
-that baseline, including cancelled pushes and changes to the pull
-request's base. Never accept a cache hit, an empty product matrix or a
-contributor's result as proof. Run the affected checks in full on changed
-inputs. Run the complete set when coverage or scope is uncertain or the
-selection policy changes. Keep existing event filters and trust boundaries.
-
-Report each decision, its reason and the supporting revision in the run
-summary. Prove selection against full runs with the
-[hosted check matrix](collider-build-qualification.md#hosted-check-selection)
-before enabling skips. Require equivalent failure detection and measured
-savings on warm revisions without delaying broad rebuilds. Update the
-workflow, CI contract and contributor gates together when this lands.
+One policy covers protected pushes and the tested merge tree of a pull
+request, and the plan decides before a machine is requested. Omit a check
+only when protected main signed that it passed on that system under the
+same key. A contributor's result, an empty product matrix and a restored
+cache prove nothing. Compare the runner with its role whenever a job uses
+one, because an earlier report cannot describe a new machine. Keep Linux's
+tests of Collider and hygiene whole and beside the plan: they need a
+machine on every push, and waiting for the plan would delay them.
 
 ## Phase 2: Fit the Role Jobs to Standard Runners
 
