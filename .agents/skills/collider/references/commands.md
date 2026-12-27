@@ -483,8 +483,8 @@ host: bubblewrap, unprivileged user namespaces and, where AppArmor restricts
 those, a profile that grants them to bubblewrap; and the user's service
 manager, which the tests that start sessions run in. It then compares the
 host's own packages: the ones the role declares, which the tests on the
-host's devices, the tests that start sessions, the Wayland benchmarks and
-the SDK's consumer check load or start, and the development packages the
+host's devices, the tests that start sessions and the Wayland benchmarks
+load or start, and the development packages the
 editor's compiler reads beside the pinned Swift toolchain. A task that
 names a declared package this host has at another version runs under this
 host's key.
@@ -499,7 +499,6 @@ checks what the profile asks of the host: sandbox-exec, the authenticated
 root, which holds the system volume to its system build, and the shell
 /bin/sh starts. A Mac without the declared
 Xcode, or with an unsealed system volume, builds under keys of its own.
-The SDK's consumer check alone builds with the Xcode the host selects.
 The Windows role builds in an AppContainer that shows the Swift toolchain,
 the C++ toolset and the Windows SDK. Setup compares what each holds with
 the role and, with --install, runs the pinned Swift installer. Visual

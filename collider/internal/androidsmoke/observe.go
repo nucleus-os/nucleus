@@ -68,6 +68,8 @@ func (g guest) capture(ctx context.Context, pkg string) ([]byte, error) {
 	return g.Capture(ctx, pkg)
 }
 
+func near(a, b uint8) bool { return max(a, b)-min(a, b) <= 8 }
+
 func (v geometry) verify(frame image.Image, want color.RGBA) error {
 	if frame.Bounds() != image.Rect(0, 0, v.width, v.height) {
 		return fmt.Errorf("screen %v differs from full view %dx%d", frame.Bounds(), v.width, v.height)

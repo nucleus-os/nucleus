@@ -120,9 +120,8 @@ nucleus-sdk version and revision in Package.resolved satisfying
 Package.swift. It leaves the lockfile unchanged.
 
 Use one conventional executable target under `Sources/<target>` with
-only the Nucleus product dependency. Supply `Android/application.json`
-as in [Beacon](../../collider/internal/android/testdata/standalone/Android/application.json).
-The entry names the Swift App type. Place optional assets and resources
+only the Nucleus product dependency. Supply `Android/application.json`,
+as the [samples](https://github.com/nucleus-os/samples) do. The entry names the Swift App type. Place optional assets and resources
 in `Android/assets` and `Android/res`. The SDK supplies the activity and
 manifest. Custom targets, plugins, SwiftPM resources and release signing
 remain outside this build path.

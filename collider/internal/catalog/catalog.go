@@ -12,7 +12,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
 	"github.com/nucleus-os/nucleus/collider/internal/androidrelease"
 	"github.com/nucleus-os/nucleus/collider/internal/androidsmoke"
-	"github.com/nucleus-os/nucleus/collider/internal/androidstandalone"
 	"github.com/nucleus-os/nucleus/collider/internal/applecontract"
 	"github.com/nucleus-os/nucleus/collider/internal/applemodule"
 	"github.com/nucleus-os/nucleus/collider/internal/applesdk"
@@ -20,7 +19,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cxxinterop"
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/dxil"
-	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
 	"github.com/nucleus-os/nucleus/collider/internal/layoutbench"
@@ -46,7 +44,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
-	"github.com/nucleus-os/nucleus/collider/internal/webconsumer"
 	"github.com/nucleus-os/nucleus/collider/internal/webframework"
 	"github.com/nucleus-os/nucleus/collider/internal/webgpuview"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
@@ -114,18 +111,8 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	windowsSDK := Windows(graph)
 	windowsSDK.Configuration = sdkConfiguration
 	local = Merge(local, windowsSDK.Tasks(sdk.Products(graph, framework.Windows)))
-	slice := windowssdk.Slice(windowsSDK, "sdk.slice.windows.linux-x86_64", windowsSDK.Skia)
-	consumer := windowssdk.CrossConsumer("sdk.consumer.windows.linux-x86_64", slice.Name)
-	local = append(local, surface.Report(windowsSDK), surface.Symbols(windowsSDK), slice, consumer, testlane.ProtonLane{
-		Name: "test.windows-sdk.proton." + role.Linux, Build: windowsSDK, Consumer: consumer.Name,
-		Executable: "WindowsConsumer", Seconds: 120, Direct3D12: true,
-		Runs: []testlane.ProtonRun{
-			{Name: "layout", WithoutD3D12: true, Args: []string{"--layout-check"}},
-			{Name: "automatic"},
-			{Name: "vulkan", WithoutD3D12: true, Args: []string{"vulkan"}},
-			{Name: "direct3d12", Args: []string{"direct3d12"}},
-		},
-	}.Task())
+	local = append(local, surface.Report(windowsSDK), surface.Symbols(windowsSDK),
+		windowssdk.Slice(windowsSDK, "sdk.slice.windows.linux-x86_64", windowsSDK.Skia))
 	// The Windows host on the tests' GPU under Proton. The fixture checks
 	// itself and exits 0 only once its check passed and the application
 	// shut down: a click through the system's input queue reaches its
@@ -327,13 +314,9 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		android.AAR(),
 		android.Candidate(),
 		android.Distribution(),
-		android.SDKConsumer(),
-		android.ConsumerAPK("android.sdk-project"),
 		android.Host(graph, "android.host", androidPrebuilt.Name, "android.bindings"),
 		android.Project("android.project", "android.host"),
 		androidsmoke.Emulator(),
-		androidsmoke.SDKEmulator(),
-		androidsmoke.SDKDevice(),
 		androidsmoke.Device(),
 		androidsmoke.Validation(),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
@@ -477,16 +460,6 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 			webkitbindings.Task(), webskia.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
 			webrender.Task(web), webapp.Task(web), webgpuview.Task(), webapp.Package(packageOf(WebTarget)))
-		// On each platform, an application outside the workspace installs the
-		// finished package, whose very files a version carries, builds and
-		// runs. A package qualifies only once its application has, so a
-		// delivery tests no platform again.
-		tasks = append(tasks,
-			fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, packageOf(MacOSTarget)),
-			fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, packageOf(LinuxTarget)),
-			fixture.WindowsConsumer("sdk.consumer.windows-x86_64", packageOf(WindowsTarget)),
-			androidstandalone.Bundle(packageOf(AndroidTarget)), androidsmoke.CLIEmulator(), androidsmoke.CLIDevice(),
-			webconsumer.Consumer("sdk.consumer.web.linux-x86_64", packageOf(WebTarget)))
 	}
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {
@@ -508,13 +481,10 @@ func comparisonPackage(m framework.Module) string {
 // Group the standalone toolchains and the Wayland fixtures. Runtime
 // assembly follows its framework configuration, including in debug.
 var groups = map[string]string{
-	"skia.prebuilt.android-arm64": "android", "android.generator": "android", "android.swift-java": "android", "android.bindings": "android", "android.host": "android", "android.sdk": "android", "android.candidate": "android", "android.distribution": "android", "android.bundle": "android", "android.aar": "android", "android.sdk-project": "android", "android.project": "android",
+	"skia.prebuilt.android-arm64": "android", "android.generator": "android", "android.swift-java": "android", "android.bindings": "android", "android.host": "android", "android.sdk": "android", "android.candidate": "android", "android.distribution": "android", "android.aar": "android", "android.project": "android",
 	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-baseline": "tests",
 	"wayland.libwayland-1.25":      "tests",
 	"tracy.receivers.linux-x86_64": "tracy",
-	// An emulator and a browser that draw in software need a machine to
-	// themselves, without a compiler beside them.
-	"test.android-cli-emulator.linux-x86_64": "applications", "sdk.consumer.web.linux-x86_64": "applications",
 }
 
 // sanitized are the workloads each sanitizer runs on Linux: a suite of a

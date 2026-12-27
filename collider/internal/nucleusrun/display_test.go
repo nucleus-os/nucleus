@@ -13,7 +13,6 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 )
 
 var displayPackage = flag.String("display-package", "", "open a static test window with this SDK package tar")
@@ -40,8 +39,20 @@ let package = Package(
 	if err := os.WriteFile(filepath.Join(project, "Package.swift"), []byte(manifest), 0600); err != nil {
 		t.Fatal(err)
 	}
-	source := "../../../integration-tests/sdk-consumer/Sources/WindowsAppConsumer/WindowsAppConsumer.swift"
-	if err := swiftpmstage.CopyFile(source, filepath.Join(project, "Sources", "StaticWindow", "Window.swift"), 0600); err != nil {
+	const window = `import Nucleus
+
+@main
+struct StaticWindow: App {
+    var body: some Scene {
+        WindowGroup("Static window") { Label("Hello") }
+    }
+}
+`
+	sources := filepath.Join(project, "Sources", "StaticWindow")
+	if err := os.MkdirAll(sources, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sources, "Window.swift"), []byte(window), 0600); err != nil {
 		t.Fatal(err)
 	}
 	build := func(args ...string) string {

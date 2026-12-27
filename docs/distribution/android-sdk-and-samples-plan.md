@@ -134,7 +134,7 @@ and SwiftPM select the same application sources. The qualification assembly
 alone adds the app selector, diagnostic probes, smoke reads, submission
 interruptions and input barriers. It shares the production launch path.
 
-The [consumer fixture](../../collider/internal/android/consumer.go) generates
+An [application's build](../../collider/internal/androidapp/) generates
 a no-argument C entry in the app module. It calls the internal app type's
 `main()` on the UI actor. Check both the Swift entry and the generated
 entry for missing or duplicate definitions before linking. Swift and LLD
@@ -144,8 +144,8 @@ shared image. The [launch scope](../frameworks/application-framework-architectur
 consumes the host before constructing the app. The JVM load hook only
 negotiates the JNI version.
 
-**Native checks passed.** `collider test android-sdk.linux-x86_64`
-compiled and linked debug and release consumers without checkout access,
+**Native checks passed.** Collider compiled and linked debug and release
+probe applications, since retired in favor of the samples, without checkout access,
 binary producer modules, jextract or a Skia rebuild. It checked the local
 app entry, JNI exports, shared runtime, search paths and 16 KiB alignment.
 Linux and macOS AppTests covered independent hosts, reentry, missing and
@@ -158,27 +158,24 @@ pause, resume and replacement using the returning entry.
 **APK and host checks passed.** `android.aar` packages the application
 bindings, shared Kotlin sources, SwiftKitCore and theme without the
 qualification controls, smoke asset or native libraries.
-`collider build android.sdk-project` builds the
-[standalone Gradle fixture](../../collider/internal/android/testdata/apk/)
-offline from a binary AAR and the linked consumer's runtime tree. Its
-Gradle root has no source checkout. The app receives the release Swift
-library, its runtime dependencies and notices. Gradle signs the debug
-APK with a disposable key. Collider checks the packaged arm64 libraries
-and keeps only the verification record for this step.
+A standalone Gradle probe built
+offline from a binary AAR and the linked application's runtime tree. Its
+Gradle root had no source checkout. The app received the release Swift
+library, its runtime dependencies and notices. Gradle signed the debug
+APK with a disposable key and Collider checked the packaged arm64 libraries.
 
-`collider test android-sdk-emulator.linux-x86_64` displayed both roots
-on the headless Android 17 guest. A tap changed only the left subtree.
+The probe displayed both roots
+on a headless Android 17 guest. A tap changed only the left subtree.
 Rotation and surface recreation preserved it. After a tap on the right,
 closing and replacing that host retired its render owner and reset only
-its own state. The fixture still uses explicit toolchain and link inputs
-from Collider. Publication remains open.
+its own state.
 
 **Candidate checks passed.** `android.candidate` binds the native tree
 and release AAR from the same graph in `android-sdk.json`. The manifest
 records SHA-256 for the compiler, Android Swift SDK and each staged file,
 plus Swift 6.4.4, the target, ABI, API floor, NDK, JDK, Gradle and Android
-plugin. The [consumer](../../collider/internal/android/consumer.go)
-verifies the set before starting SwiftPM. Its
+plugin. An application's build
+verifies the set before starting SwiftPM. The
 [negative tests](../../collider/internal/androidapp/manifest_test.go)
 reject a missing ABI, a mismatched compiler or NDK, a swapped AAR and a
 damaged or missing archive.
@@ -226,10 +223,10 @@ as the regression suite when adding the standalone caller.
 
 **Standalone build.** The [CLI](nucleus-command-line-tool-plan.md#android-application-workflow)
 checks the SwiftPM selection against an installed SDK and verifies its
-manifest and files. The [Beacon fixture](../../collider/internal/android/testdata/standalone/)
-builds offline on Linux x86_64 with the SDK launcher and a bundled asset.
-The isolated test verifies the signed APK without mounting the checkout
-or Collider. The candidate uses a synthetic pin for qualification only.
+manifest and files. Beacon, a small application Collider held until the
+samples took over, built offline on Linux x86_64 with the SDK launcher and
+a bundled asset. The isolated test verified the signed APK without
+mounting the checkout or Collider.
 
 **Distribution candidate.** [The release contract](swift-sdk-distribution.md#publication-contract)
 separates immutable archive bytes from the SwiftPM selection. Beacon
@@ -259,8 +256,7 @@ after separate approval for each release.
 **Standalone launch.** The CLI discovers authorized Android 17 arm64
 targets, checks ownership before replacement and verifies the installed
 APK digest. It requires a focused presentation from the new process.
-The [CLI emulator test](../../collider/internal/androidsmoke/cli.go)
-passed on Android 17. Beacon and two asset edits used one private debug
+An emulator test of the CLI passed on Android 17. Beacon and two asset edits used one private debug
 key. Each revision showed the blue scene in a new process, and both
 updates retained the original private file. The Android 17 Pixel 7 Pro
 passed the [device procedure](../platforms/android/android-swift-java-qualification.md)
@@ -339,5 +335,5 @@ Keep Web-only samples scoped to the APIs they require.
 signed debug APKs and verifies launch and interaction on a disposable
 emulator. Save revision, target, logs and failure captures. Preserve the
 separate physical qualification for GPU timing and pacing. Nucleus CI
-continues to use its own external-consumer fixture and never checks out
+builds no application against the SDK and never checks out
 the samples repository.

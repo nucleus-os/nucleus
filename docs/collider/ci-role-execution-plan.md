@@ -157,8 +157,8 @@ independently of ordinary pushes.
 Implement the role invocation in Collider and a thin workflow adapter.
 Keep signing jobs in `ci.yml`. Select Xcode once. Run the Go race suite,
 launcher and role comparison alongside independent setup where safe,
-then the selected native work, packaging and staged SDK consumers. Keep
-the Go race cache separate and preserve clean consumer environments.
+then the selected native work and packaging. Keep
+the Go race cache separate.
 Allow independent tasks to finish after a failure. Block their actual
 dependents and surface each failure to the verdict.
 

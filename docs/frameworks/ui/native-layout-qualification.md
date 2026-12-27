@@ -1280,7 +1280,7 @@ fresh one after every step. Its named seeds once kept an outdated answer.
 
 ## Public module boundaries
 
-Check the [retained SDK consumer](../../../integration-tests/sdk-consumer/Sources/RetainedLayoutConsumer/main.swift)
+Check the [public authoring client](../../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 and [browser fixture](../../../integration-tests/wasm-app/main.swift) on Linux.
 Use the [baseline procedure](../../architecture/system-architecture-qualification.md#baseline-review)
 for any public change. Migrate former standalone consumers with the
@@ -1289,7 +1289,7 @@ for any public change. Migrate former standalone consumers with the
 ```sh
 host=linux-x86_64
 collider graph NucleusApp --platform linux
-collider build test.UITests.$host test.wasm-app.$host sdk.consumer.$host sdk.release-check.$host
+collider build test.UITests.$host test.wasm-app.$host test.PublicSourceContractTests.$host sdk.release-check.$host
 ```
 
 Check fractional placement after a resize, a percentage edit and a clean

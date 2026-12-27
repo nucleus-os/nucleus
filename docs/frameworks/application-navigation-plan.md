@@ -37,9 +37,8 @@ no public ABI for a future navigator. System permission prompts, document
 pickers and authentication can use native presentation. A separately
 requested window has its own scene lifetime.
 
-**Gate passed.** The [isolated fixture](../../collider/internal/android/testdata/apk/)
-ran two live windows through one generated entry on Android 17. The
-[emulator check](../../collider/internal/androidsmoke/sdk.go) observed
+**Gate passed.** An isolated application ran two live windows through one
+generated entry on Android 17. An emulator check, since retired, observed
 independent input and displayed colors. The selected subtree survived
 rotation and a new surface generation under the same host. Closing the
 other host retired its renderer and created a fresh root on replacement.

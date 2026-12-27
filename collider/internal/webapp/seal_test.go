@@ -40,26 +40,16 @@ func TestWebArchiveSelection(t *testing.T) {
 	}
 	tree := filepath.Join(root, "web.tar")
 	version := sdkfixture.Version
-	if err := stage(filepath.Join(counter, "Package.swift"), filepath.Join(project, "Package.swift")); err != nil {
-		t.Fatal(err)
-	}
-	// The external case runs the same installation with the actual compiler.
-	if artifact := os.Getenv("NUCLEUS_WEB_TREE"); artifact != "" {
-		tree = artifact
-		if err := stage(filepath.Join(counter, "Sources"), filepath.Join(project, "Sources")); err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		input := filepath.Join(root, "input")
-		write(filepath.Join(input, "build.py"), []byte(`import pathlib,sys
+	write(filepath.Join(project, "Package.swift"), []byte(manifest))
+	input := filepath.Join(root, "input")
+	write(filepath.Join(input, "build.py"), []byte(`import pathlib,sys
 args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
 site = pathlib.Path(args["--output"])
 site.mkdir()
 (site/"index.html").write_text(args["--sdk-version"]+"@"+args["--sdk-revision"])
 `))
-		if err := archive.Write(input, tree); err != nil {
-			t.Fatal(err)
-		}
+	if err := archive.Write(input, tree); err != nil {
+		t.Fatal(err)
 	}
 	outputs, err := seal(root, tree)
 	if err != nil {
@@ -100,7 +90,7 @@ site.mkdir()
 		t.Fatal(err)
 	}
 	html := read(filepath.Join(result.Site, "index.html"))
-	if result.Revision != revision || result.SDK != version || len(html) == 0 || os.Getenv("NUCLEUS_WEB_TREE") == "" && string(html) != version+"@"+revision {
+	if result.Revision != revision || result.SDK != version || string(html) != version+"@"+revision {
 		t.Fatal("wrong SDK selection")
 	}
 }

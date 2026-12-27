@@ -37,7 +37,7 @@ per checkout per snapshot, independent of the number of modules.
 Its environment case
 reads from every key what the task can see of the system: only a Linux
 task reads a tree, a task that names a host package layers none, the
-tasks that name one are the SDK consumer check, the Wayland benchmarks,
+tasks that name one are the Wayland benchmarks,
 the suite that starts sessions and the three device lanes, and the JDK,
 the Android SDK, Gradle, the Maven repository, the NDK and the browser's
 libraries are each read by their own tasks alone.
@@ -66,12 +66,12 @@ requires each task's key and its run to read one description on both roles.
 | Toolchain: the declared Xcode, or the Swift tree's digest in the lock | The role that builds with it | The other role |
 | One environment tree's digest in the lock | The Linux tasks whose roots hold that tree and what consumes them: a system header reaches every compile, and the test tree reaches the lanes alone | Tasks whose roots hold other trees alone, and every macOS key. Node, the JDK, the NDK and the Android SDK reach no framework, test or sanitizer task |
 | A Mac's own files: a Homebrew package, a file under `/usr/local`, `/Library` or the home, the Command Line Tools, the Metal Toolchain | Nothing | Every key and every macOS output |
-| A second Xcode installed on a Mac, or selected for it, while the declared one is present | Nothing. The SDK consumer check refuses a host that selects another | Every key and every macOS output |
+| A second Xcode installed on a Mac, or selected for it, while the declared one is present | Nothing | Every key and every macOS output |
 | A variable in the caller's environment on a Mac, `DEVELOPER_DIR` and `SDKROOT` included | Nothing | Every key and every macOS output |
 | The directory a Mac keeps the declared Xcode in | Nothing | Every key and every macOS output |
 | A Mac's system volume unsealed | Every macOS task that host executes, under keys of its own. Publication and reproduction refuse it | The keys other hosts derive |
 | The profile's text in `internal/process`, or the fixed environment in `internal/macroot` | Every task of the recipes that import the package | Tasks of recipes that do not |
-| A host package's declared version | The lanes that run on the host and name it, and the SDK consumer check for what the stock toolchain asks of a host and the packages its README names | Every task that runs in a root |
+| A host package's declared version | The lanes that run on the host and name it | Every task that runs in a root |
 | An environment's layers or mounts in `internal/linuxroot` | Every recipe that builds a root | Recipes that import no root |
 | Configuration flags | That configuration's tasks | Other configurations |
 | Import on Linux alone | The importing module's Linux tasks and what consumes them | Every macOS key, the Android host, unrelated Linux frameworks |
@@ -240,22 +240,17 @@ and check reuse. Keep these checks separate from the staged public
 
 ### Native SDK delivery
 
-Compare `collider plan` and the run record for `sdk.consumer` and
-`sdk.release-check` on each role. On macOS follow the `sdk` compiles
+Compare `collider plan` and the run record for `sdk.release-check` on
+each role. On macOS follow the `sdk` compiles
 through the public interface report, framework links and `sdk.slice.macos`.
-Changing a consumed module body can invalidate SDK clients even
-when development release clients reuse their interface keys. Editing
-only the SDK README should reuse all framework products and both surface
-reports. Verify both consumers again when the package digest changes.
+Editing only the SDK README should reuse all framework products and both
+surface reports.
 For Linux runtime prefixes compare the installed interfaces with the
 public modules reachable from that prefix. Reject package and private
-interfaces. Check each staged slice before publication. Change a consumer
-fixture and verify that its check runs again while the package and API
-and ABI reports remain reusable. Reject a published requirement or a
-tracked SDK lockfile even for fixtures that need hardware to run.
+interfaces. Check each staged slice before publication. Reject a published
+requirement or a tracked SDK lockfile in this repository's own packages.
 
-A version is built and run once, as its
-[candidate](#version-publication), and read back once it is public. From
+A version is read back once it is public. From
 `collider/`, set `NUCLEUS_SDK_VERSION` to a public version and
 `NUCLEUS_SDK_COMMIT` to the commit `collider ci versions` lists for it, and run
 `collider --go-tool test -v -count=1 -timeout 15m -run '^TestPublishedSDK$' ./internal/fixture`.
@@ -345,18 +340,12 @@ Assemble a qualified revision's release at its checkout with
 `collider ci assemble FILE`, or a local build's with
 `collider build --output sdk.release:release=FILE sdk.release`.
 In `collider ci jobs` verify that no job builds `sdk.release` and that
-each package requires its
-[platform's application](ci-architecture.md#platform-applications). Run one
-with `collider build`, on the role that runs it:
-`sdk.consumer.linux-x86_64`, `sdk.consumer.macos-arm64`,
-`sdk.consumer.windows-x86_64`, `sdk.consumer.web.linux-x86_64` or
-`test.android-cli-emulator.linux-x86_64`. The first three compile no Nucleus
-sources. Android needs access to `/dev/kvm`, and Web needs Chrome or
-Chromium. Neither needs a GPU.
+each package requires its own target's
+[checks](ci-architecture.md#package-qualification) and no other's.
 
 From `collider/` on Linux, set `NUCLEUS_SDK_RELEASE` to that file and run
 `collider --go-tool test -v -count=1 -timeout 15m -run '^TestJoinedSDK$' ./internal/fixture`:
-a fresh application resolves the joined package through a SwiftPM
+an empty package resolves the joined one through a SwiftPM
 mirror of the public URL and takes the archive's binaries from SwiftPM's
 download cache. It reads each descriptor from the commit SwiftPM resolved,
 installs the Android ZIP with the CLI verifier and checks the Web archive.
@@ -1626,25 +1615,13 @@ The seven Linux traces include Android and exclude setup and the planner.
 
 ### Android chain
 
-Run `collider test android-cli-emulator.linux-x86_64` for the CLI.
-A CLI entry point or Beacon edit invalidates it
-and `android-cli-device.linux-x86_64`.
-Reuse the installation bundle,
-native SDK, AAR and SDK probe APK.
-An SDK Gradle template edit rebuilds the distribution, bundle and SDK probe APK
-without relinking the probe or rebuilding the AAR.
-Check that `android.bundle` consumes the finished `sdk.package.android`. A
-CLI entry point edit reuses it.
-
-Run `collider build android.project android.sdk-project` to exercise
-both application assemblies in one graph. Inspect the two products'
-import actions separately. The [catalog checks](../../collider/internal/catalog/independence_test.go)
-require a standalone Swift edit to relink the consumer and rebuild its
-APK while reusing the SDK, AAR, candidate manifest and qualification
-host. A fixture manifest or asset edit reaches APK verification and both
-SDK device lanes without relinking Swift. A shared Kotlin edit rebuilds
-both wrappers and rechecks the new candidate before linking the consumer.
-A qualification Kotlin edit leaves the release AAR and isolated APK reusable.
+Run `collider build android.project sdk.package.android` to exercise
+the qualification host and the SDK in one graph. The
+[catalog checks](../../collider/internal/catalog/independence_test.go)
+require an SDK Gradle template edit to rebuild the distribution and its
+package without rebuilding the native SDK or the AAR. A shared Kotlin edit
+rebuilds both wrappers and the candidate. A qualification Kotlin edit
+leaves the release AAR reusable. A CLI entry point edit reaches no task.
 
 For a fresh runner, build `android.project` with a verified Android
 Skia prebuilt. Compare the keys and run records after editing
@@ -2173,7 +2150,7 @@ selects. A
 Linux host differs from its role only in the host packages a task names
 when it runs on the host itself: an Ubuntu 26.10 host whose packages are
 newer than the declared ones builds every task that runs in a root under
-the declared keys, and runs the SDK consumer check and the device lanes
+the declared keys, and runs the device lanes
 under its own. `collider setup` lists each fact as declared and as the host
 has it: a package declared by its upstream version matches every Debian
 revision of that version.
@@ -2223,8 +2200,7 @@ setup.
 4. Run `collider build --reproduce` over what the Linux release reads, the
    Android chain, an isolated test lane, a browser check and the Tracy
    receivers. A reproduction repeats the closure of what it names and
-   compares each output with the stored one. Build the SDK consumer check,
-   which runs on the host.
+   compares each output with the stored one.
 5. Reduce each difference to one input. The run keeps both outputs under
    `differences/`. Compare their ELF sections, notes and DWARF strings,
    change the one input they name and reproduce again.
@@ -2454,11 +2430,11 @@ generation:
    file names the variant where the archive builds one, and no version
    changes with it.
 2. Plan the hosted Linux selection. Every Linux key changes.
-3. Build `sdk.consumer.linux-x86_64` and the isolated test lanes on a host
+3. Build the isolated test lanes on a host
    whose own start files name no level. The framework links and the Skia
-   build read the marks they require, and the consumer check finds the
-   SDK's own [processor check](../distribution/swift-sdk-distribution.md#linux-sdk)
-   in programs of both linkers.
+   build read the marks they require. In an application built with each
+   linker, find the SDK's own
+   [processor check](../distribution/swift-sdk-distribution.md#linux-sdk).
 4. Read one linked program and one library with `readelf -n`, and count
    the level's instructions in a Swift library against the previous
    build's.

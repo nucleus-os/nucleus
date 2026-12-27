@@ -17,13 +17,12 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
 
-// TestPublishedSDK resolves a public version as an application does. A fresh
-// copy of the consumer, with SwiftPM state of its own, selects the version
-// from the public URL, which loads its manifest and downloads the binaries
-// the manifest names for this host against their checksums. The lockfile
-// must hold that version at the commit the publisher named. Nothing is
-// built: an application built and ran each platform's package, with these
-// binaries, before that package qualified.
+// TestPublishedSDK resolves a public version as SwiftPM does for anyone. An
+// empty package, with SwiftPM state of its own, selects the version from the
+// public URL, which loads its manifest and downloads the binaries the
+// manifest names for this host against their checksums. The lockfile must
+// hold that version at the commit the publisher named. Nothing is built:
+// the version's tag starts the samples, which build and run applications.
 func TestPublishedSDK(t *testing.T) {
 	version, commit := os.Getenv("NUCLEUS_SDK_VERSION"), os.Getenv("NUCLEUS_SDK_COMMIT")
 	if version == "" {

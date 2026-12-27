@@ -73,7 +73,7 @@ jobs:
               else [($jobs[0] | .tasks = ($ui | join(" ")))] end
             elif $role == "linux-pair" then
               [.sweep[] | select(.role == "linux-x86_64")] |
-              group_by(.name | test("-(tests|tracy|applications|android)$")) |
+              group_by(.name | test("-(tests|tracy|android)$")) |
               if length != 2 then error("expected two Linux allocations")
               else map(.[0] as $first | ($first + {tasks: (map(.tasks) | join(" "))})) end
             else [.sweep[] | select(.role == $role)] as $jobs |

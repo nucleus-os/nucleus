@@ -67,9 +67,7 @@ whatever its distribution installs. The role declares host packages only
 for what it starts on the host itself: the lanes that need a display, a
 seat or a GPU's own driver, the suite that starts sessions, whose
 supervisor starts the host's bus daemon and reads its AT-SPI
-configuration, the SDK consumer check, which builds as an application
-developer does, with the stock toolchain's own demands of a host beside the
-packages the SDK's README names, and the Wayland benchmarks, which measure
+configuration, and the Wayland benchmarks, which measure
 the host beside its own input and X11 libraries. The toolchain's programs
 load the host's curses, curl, SQLite and XML libraries, link with its
 linker and read its C library's and GCC's development files, so the
@@ -175,23 +173,16 @@ Three things stay on the host, as an application developer's Mac runs
 them. A lane that needs an Apple GPU or the window server runs natively.
 `collider lsp` and `collider toolchain` start the declared Xcode's
 programs by path in the caller's environment, and `collider run` starts a
-built program there with that Xcode's libraries. The SDK consumer
-check builds with stock SwiftPM, whose build service asks the host which
-Xcode it selects whatever its environment names, so the check refuses a
-host that selects another than the declared one, and the
+built program there with that Xcode's libraries. The
 [Xcode selection step](../../.github/actions/select-xcode/action.yml)
-switches a hosted runner to it. A host's selection changes nothing else.
+selects the declared Xcode on a hosted runner. No task reads a host's
+selection.
 
 Xcode is installed under Apple's license and is never redistributed: it
 stays a locally provisioned input that its version and build identify. No
 build action runs the Metal compiler, which belongs to a toolchain that
-Xcode downloads separately and no profile shows. The SDK consumer check
-does: it compiles a client's `.metal` source through SwiftPM, as an
-application does. Its host needs the toolchain, as an application
-developer's Mac does, and the check names the command that installs it. A
-hosted runner gets it from the
-[Metal toolchain step](../../.github/actions/metal-toolchain/action.yml),
-in the jobs that build external clients.
+Xcode downloads separately and no profile shows. An application that
+compiles `.metal` sources through SwiftPM needs it on its own machine.
 
 A guest system is not the design. `apple/container` runs Linux guests,
 which hold neither Xcode nor Metal. A macOS guest pins the whole system at
@@ -391,7 +382,7 @@ supplies what it reads.
 | Bootstrap and acquisition | The host. The launcher starts `bash`, `awk`, `git`, `curl`, `shasum` and `tar` and reads the CA certificates. It downloads the pinned Go and builds Collider without cgo, so the program is the same whether or not the host has a C compiler. Collider starts `git`, `bwrap` and `systemd-run`, downloads, and verifies archives and attestations itself. |
 | Compilation, packaging and isolated tests | A root: read-only verified trees, declared sources and products, private writable scratch, explicit outputs and no network. It holds no device of the host: a lane's Vulkan loader finds Mesa's software driver in the test tree, and its result holds on every host. |
 | Device and session tests, and benchmarks | The host, for the render node, the display, the seat, delegated services and the drivers a user runs, with the Swift runtime from its tree and the packages the role declares. A result binds to the digests it tested and to the host's facts. |
-| Applications and external consumers | The host: `collider run`, the language server and the SDK consumer check, each with the Swift toolchain from its tree. The check builds as an application developer does, against the host's own installation of what the toolchain and the SDK's README ask for. |
+| Applications | The host: `collider run` and the language server, each with the Swift toolchain from its tree. |
 
 The macOS role keeps the classes. Its bootstrap and acquisition are the
 host's, with the pinned Go, Git and the search for the declared Xcode. Its
@@ -810,7 +801,7 @@ under `/dev/dri/by-path`, or else the GPU that drives the
 console, or else the machine's only one. Its lanes run with the Vulkan
 loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
 GPUs, such as one reserved for compute, never take a test's work; a lane
-that needs a render node gets that GPU's. SwiftPM builds the SDK package and its consumer fixture.
+that needs a render node gets that GPU's.
 Collider renders the SDK manifest from the same declarations (`internal/sdk`).
 Use Swift tools 6.4 for first-party packages. Target macOS 27 in
 framework builds, the SDK
@@ -869,14 +860,12 @@ SwiftJava library. `android.candidate` records the release AAR and each
 native file by SHA-256 in `android-sdk.json`. The trusted task output
 binds those bytes to the Swift compiler and Android Swift SDK archives,
 target, ABI, API floor, NDK, JDK, Gradle and Android plugin. Before opening
-the compiler the consumer checks the selected pair against that manifest
-and the pinned requirements. A changed AAR invalidates this check and the
-link that consumes it. App assets affect only packaging and device tests.
+the compiler an application's build checks the selected pair against that
+manifest and the pinned requirements.
 The Swift driver extracts autolink requirements from
-both archives. The [consumer test](../../collider/internal/android/consumer.go)
-mounts only the staged tree, pinned tools and an independent SwiftPM fixture.
+both archives.
 The generated Swift file calls the internal application's `main()` in its
-own module. The test checks the static app archive for one Swift entry
+own module. The CLI checks the static app archive for one Swift entry
 and one C entry before linking with Swift and LLD. The SDK linker script
 roots JNI methods reached by name. The export map keeps the app entry
 and Swift implementation local to `libnucleus-android.so`. SwiftPM's debug shared link embeds its local PackageFrameworks path.
@@ -902,37 +891,18 @@ defines the public modules and the layer order.
 The [Gradle tasks](../../collider/internal/android/project.go) separate
 the release AAR, Swift application and APK. `android.aar` compiles the
 application bindings and shared Kotlin sources. Gradle checks the release
-classes and rejects native payloads and qualification code. The SDK
-consumer test stages its linked release library and resolved runtime tree.
-`android.sdk-project` mounts only that runtime, pinned tools, a private
-Gradle project and the binary AAR. A manifest or resource edit reaches
-packaging without relinking Swift. Debug signing keys and APKs remain
-private to each verification run.
+classes and rejects native payloads and qualification code. Debug signing
+keys and APKs remain private to each verification run.
 
-`android.distribution` packages the verified candidate, SDK launcher, Gradle
-inputs and notices as a ZIP and writes the SDK repository descriptor.
-`android.bundle` installs those two files from the finished
-`sdk.package.android` using the CLI verifier and
-the isolated fixture's synthetic SwiftPM selection. The CLI emulator and
-device tests key the [CLI entry point](../../collider/cmd/nucleus/).
-Each build mounts the executable, installed bundle, tool roots and
-consumer in isolation. Only the host task can reach an ADB transport.
+`android.distribution` verifies the candidate, packages it with the SDK
+launcher, Gradle inputs and notices as a ZIP and writes the SDK repository
+descriptor. Collider builds no application against it: the
+[samples](ci-architecture.md#package-qualification) do.
 Collider and the CLI share [verified downloads](../../collider/internal/acquire/),
 [tool archive installation](../../collider/internal/toolarchive/) and
 [offline Maven assembly](../../collider/internal/maven/). Each caller
 selects its own store. The CLI does not open Collider's account cache.
-The CLI shares native linking and runtime verification with the SDK probe.
-
-`collider test android-sdk-emulator.linux-x86_64` runs the
-[standalone app](../../collider/internal/androidsmoke/sdk.go) in a fresh
-guest. Two views report their submitted host and surface identifiers.
-Screen reads check independent input, rotation, surface recreation and
-replacement of one live host. Both emulator lanes take the same lock.
-`collider test android-sdk-device.linux-x86_64` runs the same assertions
-with focused screenshots and shares the physical device lock with the
-[qualification lanes](../platforms/android/android-swift-java-qualification.md#phase-2--qualify-gradle-packaging).
-Both SDK lanes exercise the bundled asset, Android input connection and
-private storage across a forced process restart.
+The CLI shares native linking and runtime verification with the host build.
 
 On Linux, `collider test android-emulator.linux-x86_64` uses the same
 Gradle verification with a disposable signing key. The [guest lane](../../collider/internal/androidsmoke/emulator.go)
@@ -1266,7 +1236,7 @@ time and record each action's output. On Linux a build action runs in a
 [root](#linux-environment): under bubblewrap with every namespace unshared,
 over its environment's trees and the paths its recipe binds, and with
 nothing else of the host. What runs on the host itself, a lane that needs
-its devices and the SDK consumer's build, keeps bubblewrap's network
+its devices, keeps bubblewrap's network
 isolation (`--unshare-net`) and sees the host at its real paths. Such a
 test run also has an empty `/tmp` of its
 own, so lanes that run at once never take each other's machine-wide names

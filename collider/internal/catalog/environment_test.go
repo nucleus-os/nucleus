@@ -99,7 +99,7 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 	}
 	slices.Sort(hosted)
 	if want := []string{
-		"benchmark.wayland.linux-x86_64", "sdk.consumer.linux-x86_64", "test.LinuxSessionTests.linux-x86_64",
+		"benchmark.wayland.linux-x86_64", "test.LinuxSessionTests.linux-x86_64",
 		"test.gpu-drm.linux-x86_64", "test.gpu-headless.linux-x86_64", "test.session-kms.linux-x86_64",
 		"test.session-seat.linux-x86_64",
 	}; !slices.Equal(hosted, want) {
@@ -121,7 +121,7 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 	only(linuxroot.Browser, "test.wasm-")
 	only(linuxroot.Test, "test.", "sanitize.")
 	for _, tree := range []string{linuxroot.Java, linuxroot.AndroidSDK, linuxroot.Gradle, linuxroot.Maven} {
-		only(tree, "android.project", "android.aar", "android.sdk-project", "test.android-")
+		only(tree, "android.project", "android.aar", "test.android-")
 	}
 	only(linuxroot.NDK, "test.android-", "android.", "skia.prebuilt.android-arm64")
 	only(linuxroot.Node, "web.")

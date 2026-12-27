@@ -221,8 +221,8 @@ once the host has returned it too.
 The [tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/GPUViewTests.swift)
 draw through the public interface and read pixels back from the window
 renderer's composition. `collider generate gpu-view-shaders` embeds their
-shaders. The SDK consumer's `GPUViewConsumer` builds a translucent, animated
-view against the packaged SDK, with its shaders compiled by the plugin.
+shaders. The [samples](https://github.com/nucleus-os/samples) build views
+against the packaged SDK, with their shaders compiled by the plugin.
 
 **Gate.** The GPU lane reads back a first frame, a resize, an animation that
 rests, and a transparent edge against a reference. With the GPU held busy,
@@ -240,8 +240,7 @@ its sRGB encoding because the window blends stored values.
 [`GPUViewChecks`](../../integration-tests/gpu-view/Support/GPUViewTestSupport/GPUViewChecks.swift)
 holds what every platform must do. The Linux suite and the macOS
 [suite](../../integration-tests/gpu/Tests/GPUViewportTests/GPUViewTests.swift)
-run all of it on their own window renderers. The SDK consumer builds the same
-view against both packages.
+run all of it on their own window renderers.
 
 The first macOS run found three faults outside the view, now fixed:
 
@@ -326,9 +325,7 @@ Linux their frames matched the ones they drew before, and they used no more
 processor time. Their renderers are final classes that hold
 other classes, and read `pixelSize` for pointer input.
 
-The [SDK consumer](../../integration-tests/sdk-consumer)'s application shows its
-`GPUViewConsumer` on both desktops, and no longer has a Metal producer of its
-own. None of the three needs `ExternalImageView` directly.
+Neither needs `ExternalImageView` directly.
 
 **Gate.** Both applications delete their own lifecycle code, draw matching
 frames and use no more time or idle work than before. Record any case that

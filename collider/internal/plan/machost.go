@@ -24,9 +24,6 @@ const (
 	SandboxExec       = "sandbox-exec"
 	AuthenticatedRoot = "authenticated root"
 	SystemShell       = "/bin/sh"
-	// XcodeSelection is the Xcode the host selects, which no build action
-	// reads and the consumer check's SwiftPM does.
-	XcodeSelection = "selected Xcode"
 )
 
 // shell is what /bin/sh starts on a Mac as Apple ships it.
@@ -129,20 +126,12 @@ func (host mac) confined(ctx context.Context, declared bool) error {
 	return fmt.Errorf("this host cannot start the macOS role's build actions:\n  %s\ncollider setup reports every capability", strings.Join(lacking, "\n  "))
 }
 
-// macSurvey compares the role's Xcode, the host's own selection and the
-// role's capabilities with this host.
+// macSurvey compares the role's Xcode and capabilities with this host.
 func macSurvey(ctx context.Context, declared string) ([]Fact, error) {
 	xcode, err := macroot.Role(declared)
 	if err != nil {
 		return nil, err
 	}
 	facts := []Fact{{"xcode", declared, xcode.Version, xcode.Version == declared}}
-	selection := Fact{Name: XcodeSelection, Declared: xcode.Developer}
-	if selected, err := macroot.Selection(); err == nil {
-		selection.Observed = selected
-		if at, err := macroot.At(selected); err == nil {
-			selection.Observed, selection.Matches = at.Developer, at.Developer == xcode.Developer
-		}
-	}
-	return append(append(facts, selection), MacCapabilities(ctx)...), nil
+	return append(facts, MacCapabilities(ctx)...), nil
 }

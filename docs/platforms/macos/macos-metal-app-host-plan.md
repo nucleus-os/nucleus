@@ -237,7 +237,7 @@ resize, and trackpad scrolling and magnification.
 ## Phase 5 — Composite external GPU content
 
 Status: complete on macOS: it passes its gate on the `macos-arm64` lane, and
-the SDK consumer presents a Metal frame through the exported SDK. The Linux
+an external application presented a Metal frame through the exported SDK. The Linux
 DMA-BUF frame is implemented and `DmaBufImageFrameTests` passes in
 protected-main verification. Its `gpu-drm` gate needs Linux GPU hardware, so it
 moves to Phase 9 of the

@@ -202,12 +202,10 @@ since a Windows SDK without a window host cannot run an application, and
 since the first Windows archive carries the Vulkan and D3D12 paths.
 This phase is the packaging half of that plan's Phase 5.
 
-The local cross-build produces `sdk.slice.windows.linux-x86_64` and
-`sdk.consumer.windows.linux-x86_64`. The isolated consumer builds against
-the textual interfaces and archive alone and presents under Proton with
-automatic selection and each required path. The native Windows role builds
-`sdk.slice.windows` and runs `sdk.consumer.windows-x86_64` in both SwiftPM
-configurations. The initial API and ABI baselines come from the
+The local cross-build produces `sdk.slice.windows.linux-x86_64`. The
+[samples](https://github.com/nucleus-os/samples) build against the textual
+interfaces and archive alone and present under Proton. The native Windows
+role builds `sdk.slice.windows`. The initial API and ABI baselines come from the
 Windows-target digester and the native role verifies them. The unified
 release requires the Windows package and both existing desktop packages.
 The native archive, interface reports and unified assembly passed hosted

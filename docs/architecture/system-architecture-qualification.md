@@ -33,7 +33,7 @@ driver or application host.
 
 The [paint comparison](../platforms/web/web-platform-qualification.md#paint-payload-comparison)
 checks target index width and command length independently. Compile the
-[application client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+[application client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 with the failable size and append operations. Exercise malformed slices
 by corrupting a valid recording after encoding. Verify rejection in
 both the codec and rasterizer, including a valid sibling command.
@@ -45,7 +45,7 @@ passed. Against the time comparison, 706 task keys stayed fixed and
 572 changed. Four Wasm module tasks, the paint executable and its test
 raised the total to 1,284. The final plan scheduled no jobs.
 
-The [portable client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+The [portable client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 exposes Point, Size, Rect and Transform in one public signature. The UI
 aliases alone failed that check. Nucleus and NucleusFoundation now
 re-export NucleusGeometry. The Linux external client passed a Foundation
@@ -245,7 +245,7 @@ generation and resource rejection error before establishing an ABI.
 Run `collider test 'apple-gpu.*'` on a Metal 4 Mac. The device, renderer
 and viewport suites have separate keys. A GPUCore edit reaches the
 device and viewport tests and preserves independent renderer validation.
-Run the public interface checks and staged SDK consumers on both roles.
+Run the public interface checks on both roles.
 Check a missing library, compute output, deferred retirement and foreign
 texture rejection. On hosts without Metal 4, require device rejection.
 The offscreen viewport imports the producer's 16 × 16 BGRA texture into
@@ -268,16 +268,13 @@ repeat the public GPU and sample checks against SDK 0.8.0.
 
 ## Post-split SDK audit
 
-Run `sdk.consumer` and `sdk.release-check` with each native role suffix.
-Both passed after SDK packaging began selecting products from each
-platform's declared roots. The isolated SwiftPM package builds the
-Nucleus application without launching it and runs the NucleusFoundation
-geometry and NucleusGPU clients. The [retained client](../../integration-tests/sdk-consumer/Sources/RetainedLayoutConsumer/main.swift)
-uses only `Nucleus` to check fractional resizes, style changes and clean layout.
-Linux also runs a client of NucleusDesktop
-and NucleusSessionProtocol that checks surface input and standalone shell
-startup without a session supervisor. Neither Linux product is exported
-on macOS. Keep the staged consumer independent of the checkout.
+Run `sdk.release-check` with each native role suffix. It passed after SDK
+packaging began selecting products from each platform's declared roots, as
+did an isolated SwiftPM package that built a Nucleus application and ran
+clients of every product. NucleusDesktop and NucleusSessionProtocol are
+Linux products and macOS exports neither. Applications against the finished
+package now belong to the [samples](https://github.com/nucleus-os/samples),
+independent of this checkout.
 
 The session audit removed the supervisor-only `ShellPolicyAttachmentChannel`,
 `ShellSessionAttachment` and transport's `OwnedFileDescriptor` from the public
@@ -695,9 +692,9 @@ and the separate staged application checks with Web delivery.
 
 ## External surface
 
-Build `'framework.*.public.release.linux-x86_64'` and
-`sdk.consumer.linux-x86_64` on Linux. Use `macos-arm64` in both patterns
-on the Mac. Both staged consumers and all 19 Linux and 15 Mac interface
+Build `'framework.*.public.release.linux-x86_64'` on Linux. Use
+`macos-arm64` in the pattern
+on the Mac. All 19 Linux and 15 Mac interface
 checks passed. Preserve the `interface` archives for declaration diffs.
 For a compact comparison, sort checked module names by UTF-8 bytes and
 hash the concatenation of each name, NUL, its `NAME.swiftinterface` bytes
@@ -753,10 +750,8 @@ of the Android source package and its build key.
 
 The public `Nucleus` facade continues to supply font descriptors, layout,
 text runs and line geometry on Linux and macOS. The
-[external authoring client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
-constructs a layout with the caller's text system. Both staged
-[SDK consumers](../../integration-tests/sdk-consumer/Sources/SDKConsumer/SDKConsumer.swift)
-use the same text run API. Preserve these source signatures and the
+[external authoring client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+constructs a layout with the caller's text system. Preserve these source signatures and the
 re-exports. Recheck binary identity in frameworks Phase 6. The planner,
 paint production, renderer protocols and native layout stay package-only.
 
@@ -868,15 +863,14 @@ Recheck these costs at the UI split.
 
 Run `AppTests`, `ApplicationUmbrellaTests`, `TextEditingTests`, `UITests` and
 `UIEmbedderTests` on both native roles and `MacHostTests`
-on macOS. Preserve the existing [public authoring client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift).
+on macOS. Preserve the existing [public authoring client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift).
 Inspect `collider graph NucleusApp --platform linux`. At the start of
 Phase 5 its 16 modules included UI, layers, diagnostics, secure storage
 and Tracy. The umbrella selected the default host. Application launch
 had no owner for the app after the host returned.
 
-The [staged SDK](../../integration-tests/sdk-consumer/Package.swift)
-compiles the same authoring source on Linux and macOS. Linux
-`PublicSourceContractTests` executes the editing and transfer examples.
+Linux `PublicSourceContractTests` compiles that client and executes its
+editing and transfer examples.
 Both targets preserved the Phase 1 `@main`, `App`, `WindowGroup` and view
 overrides. The title still uses the Phase 4 text run. `TextEditorModel`,
 `TextSelection`, `TextMovement` and `SecureBytes` moved to NucleusTextEditing,
@@ -887,8 +881,7 @@ overrides implement existing view hooks. Pasteboard operations retain
 their signatures. The [styled view migration](../frameworks/ui/native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 breaks source and binary compatibility. Rebuild clients with flex and
 grid styles on `View` and replace flexible spacers with growing views.
-Run the [retained client](../../integration-tests/sdk-consumer/Sources/RetainedLayoutConsumer/main.swift)
-to check fractional results and edits. Inspect linked clients with
+Inspect linked clients with
 `nm --defined-only` on Linux and `otool -L` on macOS. Expect a single
 NucleusUI solver and no standalone layout or reference libraries.
 
@@ -1507,7 +1500,7 @@ Investigate queue ordering if the failure recurs on the split revision.
 
 ### Physical key isolation
 
-Compile the [portable client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+Compile the [portable client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 with only `import Nucleus` and a public signature naming `PhysicalKey`.
 A UI type alias alone required the defining module in the client's
 imports. Swift rejected a scoped re-export in the printed interface.

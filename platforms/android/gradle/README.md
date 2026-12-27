@@ -23,12 +23,8 @@ The release AAR uses the application bindings and the shared sources in
 barriers and test asset from `nucleus/src/debug`. Each assembly must use
 the generated Java and native libraries for its own JNI surface.
 
-Run `collider build android.aar` to verify the release AAR or
-`collider build android.sdk-project` to package the
-[standalone consumer](../../../collider/internal/android/testdata/apk/)
-with that binary AAR. Its Swift entry runs on the UI looper once per host.
-Run `collider test android-sdk-emulator.linux-x86_64` to check both
-views, input, rotation, surface recreation and independent teardown.
+Run `collider build android.aar` to verify the release AAR. An
+application's Swift entry runs on the UI looper once per host.
 
 The qualification APK links Cape Solis and Color Switch against one host.
 Call `view.host().selectApplication(name, validation)` on a

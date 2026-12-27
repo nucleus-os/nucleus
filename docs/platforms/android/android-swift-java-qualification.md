@@ -33,10 +33,9 @@ libraries, and late calls through a retired registry ID fail safely.
 
 ## Phase 2 — Qualify Gradle packaging
 
-Run `collider build android.project android.sdk-project`. The release
+Run `collider build android.project android.aar`. The release
 AAR must contain the application JNI bindings and the shared Kotlin host,
-with no qualification classes or test assets. The isolated Gradle consumer
-loads this AAR as a file. Only the debug qualification AAR carries the
+with no qualification classes or test assets. Only the debug qualification AAR carries the
 test controls. Each AAR must contain classes and
 metadata with no native libraries. The APK must contain exactly the staged
 arm64 libraries and notices, with the extra Vulkan layer only in the
@@ -46,18 +45,12 @@ after packaging. Check both link maps for static Swift runtime inputs.
 The [resolver tests](../../../collider/internal/androidapp/runtime_test.go)
 exercise a missing transitive library and conflicting providers.
 
-Run `collider test android-cli-emulator.linux-x86_64` to build Beacon
-against the installed SDK package without network or repository access and
-run it on a virtual device. It needs `/dev/kvm` and no GPU.
-Require a verified APK signature, the packaged Beacon asset and Beacon's
-color on the screen.
-
-The [Beacon check](../../../collider/internal/androidstandalone/standalone.go)
-also rejects full Foundation, FoundationInternationalization and
-`lib_FoundationICU.so` in every signed revision. SwiftJava loads
-FoundationEssentials. The [isolated SDK consumer](../../../collider/internal/android/testdata/consumer/Sources/Probe/Probe.swift)
-exercises the other case by importing Foundation for file persistence.
-Keep the runtime resolver driven by ELF dependencies for both cases.
+Applications that use the SDK belong to the
+[samples](https://github.com/nucleus-os/samples), whose CI builds them with
+the CLI. In a signed APK of one that imports only Nucleus, expect no full
+Foundation, FoundationInternationalization or `lib_FoundationICU.so`:
+SwiftJava loads FoundationEssentials. One that imports Foundation carries
+them. Keep the runtime resolver driven by ELF dependencies for both cases.
 
 For a dependency audit, inspect `.swift1_autolink_entries` and undefined
 symbols in `libNucleus.a`, then compare `assets/nucleus-runtime.json`
@@ -85,15 +78,11 @@ collider build android.distribution \
 ```
 
 Compare the ZIP and inner manifest digests with the descriptor. Require
-the same verified files to feed the isolated build. The release ZIP
-contains neither an installation receipt nor a fixture pin.
-To inspect the installation, export the tar with
-`collider build android.bundle --output android.bundle:tree=.nucleus/android-bundle.tar`.
-Extract it into an empty directory for `NUCLEUS_ANDROID_SDKS`.
-The synthetic version and all-zero revision match only the fixture.
+the same verified files to feed an application's build. The release ZIP
+contains no installation receipt.
 
 For [tool provisioning](../../distribution/nucleus-command-line-tool-plan.md#android-application-workflow),
-use a private cache and the exported candidate with the Beacon fixture.
+use a private cache and the exported candidate with a sample.
 Keep a JDK 17 available and omit the host Swift and Android tools from
 discovery. Confirm inspection reports missing dependencies without
 installing them. Allow network access for `nucleus doctor --platform
@@ -105,14 +94,14 @@ the candidate when delivery carries the Android descriptor.
 
 For the [installed CLI](../../distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
 check, pin a local Git commit containing the exported descriptor in
-Beacon's `Package.resolved`. Stage that commit in the SDK checkout and
+the application's `Package.resolved`. Stage that commit in the SDK checkout and
 install the matching ZIP with `nucleus sdk install`. Stage only pinned
 download inputs acquired on the host. Start without unpacked tools,
 Gradle state, signing keys, developer credentials or a Nucleus source
 tree. Give the offline environment a JDK 17 and access to the authorized
 ADB server through a local socket. Run `nucleus doctor --platform android --yes`
 and `nucleus run --platform android --device SERIAL --check --json`.
-Repeat the run in fresh processes after each of two Beacon asset edits.
+Repeat the run in fresh processes after each of two asset edits.
 Keep the consumer and its home across runs. Check each packaged asset,
 installed digest, new focused process, presented buffer and retained file.
 
@@ -122,37 +111,16 @@ debug key outside the persisted home. The Pixel rejected the update
 with a signature mismatch and preserved the first build's data. Exercise
 the CLI defaults without setting Android or Gradle user directories.
 Require one debug key under the selected home across all three builds.
-The installed Linux CLI passed this check on the Android 17 Pixel 7 Pro.
-All three APKs carried the expected asset and presented in distinct
-processes. Both updates preserved the private file. Cleanup verified
-the ownership marker and final APK digest before removing Beacon.
+The installed Linux CLI passed this check on the Android 17 Pixel 7 Pro
+with Beacon, a small application Collider then held. All three APKs
+carried the expected asset and presented in distinct processes. Both
+updates preserved the private file. Cleanup verified the ownership marker
+and final APK digest before removing it.
 
-Run `collider test android-cli-emulator.linux-x86_64` for standalone
-launch. Build Beacon offline, edit its asset twice and inspect all three
-signed APKs. Keep one private signing key for the run. Discover the
-disposable guest through `nucleus devices --json`. Use the CLI launch
-package to install each build, verify the installed digest and require
-a new process and a presented SurfaceView buffer. Check the focused PNG
-capture path, independently verify the blue scene and require the
-private file from the first launch to survive both updates.
-
-The Android 17 emulator passed all three revisions. The layer latency
-query returned only a display period. Use the SurfaceFlinger frame
-timeline instead. Match a presented buffer record to the process ID
-and the current SDK activity's SurfaceView buffer layer ID. Reject
-dropped records, stale layers and changes in process or focus.
-
-For the physical check select an authorized, unlocked Android 17 arm64
-phone with `NUCLEUS_TEST_ANDROID_SERIAL`. Confirm screen takeover for
-`collider test android-cli-device.linux-x86_64`. Refuse any existing
-`dev.nucleus.beacon` installation. Check the same presentation records
-and retained file without screen capture. Remove the owned test package
-at teardown.
-
-The Android 17 Pixel 7 Pro passed the initial Beacon install and both
-signed updates. Each installed APK matched its build digest and presented
-a SurfaceView buffer in a new focused process. The private file survived
-both updates. The package was absent after cleanup. No screen was captured.
+The layer latency query returned only a display period. Use the
+SurfaceFlinger frame timeline instead. Match a presented buffer record to
+the process ID and the current SDK activity's SurfaceView buffer layer ID.
+Reject dropped records, stale layers and changes in process or focus.
 
 On launch, compare the [smoke activity](../../../platforms/android/gradle/smoke-app/src/main/kotlin/dev/nucleus/android/smoke/SmokeActivity.kt)'s
 process mappings with the runtime manifest. Count each file once across
@@ -162,25 +130,9 @@ Exercise both JNI arenas through the lifecycle checks below.
 
 ## Phase 3 — Qualify on device
 
-Run `collider test android-sdk-emulator.linux-x86_64` on Linux with KVM.
-The [two-view consumer](../../../collider/internal/androidsmoke/sdk.go)
-checks the release AAR with an independently linked app. Require each
-view to report a distinct live host in the original process. Tap the
-left view, rotate and revoke its surface. Require the selected color to
-survive a new generation on that host. Tap the other view, close it and
-require retirement and a fresh host with the initial color. The left
-view must keep its state throughout.
-
-Repeat with `collider test android-sdk-device.linux-x86_64` on the
-unlocked Android 17 arm64 Pixel in portrait. Set
-`NUCLEUS_TEST_ANDROID_SERIAL` to the authorized ADB serial and
-`NUCLEUS_TEST_ANDROID_CAPTURE=1`.
-The lane refuses an existing `dev.nucleus.probe`, checks focus before
-input and around capture, keeps screenshots in memory and uninstalls the
-probe on exit. Both lanes reopen the editor, check the packaged trail
-asset, focus the Swift text field and compose and commit through Android's
-input connection. Require the private note to contain `Pier`, force-stop
-the package and check both restored views in a new process.
+These lanes run the in-tree host with its qualification controls, which no
+SDK carries, so no sample can replace them. Each needs hardware and runs
+only by name.
 
 Run `collider test android-emulator.linux-x86_64` for the qualification APK.
 The guest exercised the packaged arm64 app through startup, generated

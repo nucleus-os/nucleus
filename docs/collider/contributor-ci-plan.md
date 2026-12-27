@@ -167,13 +167,14 @@ Gate:
 - A pull request that changes NucleusUI runs the macOS lanes.
 - One that changes the compositor runs the Linux lanes.
 - One that changes the Android library builds Android on the Linux role.
-- One that changes the Linux SDK slice builds the Linux consumer against
-  those bytes, and the release joins them, shared within the run.
+- One that changes the Linux SDK slice joins those bytes into its release,
+  shared within the run.
 - Each fetches every product of its merge base that it did not change.
 - A pull request's cache writes are invisible to every other pull request.
-- A change that breaks a supported external client fails the corresponding
-  [staged SDK consumer](collider-build-qualification.md#native-sdk-delivery).
-  Sample builds belong to the samples repository and use published SDKs.
+- A change that breaks a public interface fails its target's
+  [release check](collider-build-qualification.md#native-sdk-delivery).
+  Applications belong to the samples repository, which can build a
+  change's packages before they are published.
 
 ## Explicit Non-Goals
 

@@ -57,7 +57,7 @@ independent consumer or measured reuse justifies the transfer.
 | Link and debugger | Complete ordered objects, native libraries, autolink inputs and required debug artifacts |
 | Publication, testing and SDK assembly | Complete products with all required checks and dependency evidence accepted |
 
-Keep explicit boundaries for SwiftPM, external SDK consumers, linking,
+Keep explicit boundaries for SwiftPM, linking,
 the Swift runtime build, Xcode tools and other projects that own their
 source graphs. Use the driver for operations whose semantics it still
 owns. Never parse printed jobs in production. A diagnostic command can

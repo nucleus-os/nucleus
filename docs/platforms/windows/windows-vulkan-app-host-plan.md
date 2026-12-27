@@ -558,16 +558,14 @@ application selects one at launch:
 - `sdk.slice.windows` builds it, and
   a delivery's `sdk.release` joins the qualified packages. The rule that one
   path holds the same bytes in every slice is unchanged.
-- `sdk.consumer.windows-x86_64` builds and runs the consumer fixture against
-  the Windows slice alone, and `sdk.release-check.windows-x86_64` checks that
-  slice in the release.
+- `sdk.release-check.windows-x86_64` checks that slice in the release.
 
-Gate: on a GitHub-hosted Windows runner the consumer fixture builds against
-the published Windows slice and runs its GPU-free tests. On Linux build the
-same external consumer for Linux and Windows. Check the selected modules,
-runtime DLLs and assets and run the Windows result through the development
-checks before claiming SDK cross-compilation support. Under Proton on the
-development GPU, the consumer launches on each path by forced selection
+Gate: the [samples](https://github.com/nucleus-os/samples) build against
+the Windows slice on a GitHub-hosted Windows runner. On Linux build the
+same sample for Linux and Windows. Check the selected modules,
+runtime DLLs and assets and run the Windows result
+before claiming SDK cross-compilation support. Under Proton on the
+development GPU, the sample launches on each path by forced selection
 and by automatic selection.
 
 ## Phase 6 — Run NitroUI on Windows

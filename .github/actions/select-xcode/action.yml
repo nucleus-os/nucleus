@@ -7,11 +7,9 @@ description: Have the runner select the macOS role's Xcode
 # lists a runner's own when it lacks the declared one. Declare an Xcode
 # once every job lands on an image that installs it.
 #
-# No build action reads the runner's selection: Collider finds the declared
-# Xcode among the runner's applications and runs it by path. The SDK's
-# consumer check builds with stock SwiftPM, whose build service asks the
-# host which Xcode it selects whatever the environment names, so the runner
-# itself selects the declared one.
+# No task reads the runner's selection: Collider finds the declared Xcode
+# among the runner's applications and runs it by path. Selecting it here
+# checks that the image installs it, before any work starts.
 runs:
   using: composite
   steps:

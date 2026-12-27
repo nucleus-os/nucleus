@@ -87,11 +87,10 @@ the probes before moving hardware work to a different runner. Use
 [hardware qualification](hosted-ci-plan.md) for the outstanding records.
 
 Have each macOS runner select the [declared Xcode](../../.github/actions/select-xcode/action.yml)
-before Collider tests, product builds and SDK consumers, and verify both
+before Collider tests and product builds, and verify both
 its version and its build number. No build action reads the selection,
 because the [confinement](collider-architecture.md#macos-confinement)
-finds the declared Xcode among the runner's applications. The SDK consumer
-check does, through stock SwiftPM.
+finds the declared Xcode among the runner's applications.
 Reconsider supplying a separate toolchain only if image availability
 blocks a required compiler.
 Account for distribution permissions, contributor access, transfer cost,
@@ -286,12 +285,11 @@ into more jobs only where independent work saves more elapsed time than
 the added setup and product transfers cost, and keep portable work off
 the Mac runner where its inputs and consumers allow. A test-only
 miss still selects just the outstanding work. The independent Collider
-check and published SDK consumer check retain their own environments.
-Windows uses one product runner for the release tests, SDK and native
-SwiftPM consumer. Collider's action queue charges slots, estimated memory
+check and the published SDK's resolution check retain their own environments.
+Windows uses one product runner for the release tests and the SDK. Collider's action queue charges slots, estimated memory
 and transient disk together. It reserves 2 GiB of available memory and
-5 GiB of free disk at startup. NucleusUI whole-module compiles and nested
-SwiftPM builds share a single heavy slot. Two simultaneous variants once
+5 GiB of free disk at startup. NucleusUI whole-module compiles share a
+single heavy slot. Two simultaneous variants once
 ran for over eleven minutes against about two minutes for one compile.
 Independent light actions can still proceed.
 
@@ -380,9 +378,9 @@ keep a version from going back to an earlier tree. The publisher therefore
 refuses a rerun of its run, whose selection may be older than what has been
 delivered since: retry with the same command.
 
-A delivery tests no platform and needs only Linux runners. CI tested each one
-on the push, on the [very files a version carries](#platform-applications),
-so a delivery never waits for a Mac or a Windows machine.
+A delivery tests no platform and needs only Linux runners. CI
+[checked each package](#package-qualification) on the push, so a delivery
+never waits for a Mac or a Windows machine.
 
 - `select` runs `collider ci undelivered`. It plans nothing and builds
   nothing. Every later job is skipped when the newest version exposes the
@@ -520,8 +518,6 @@ SwiftPM or the CLI installs a platform:
   which binds the download to the commit SwiftPM selects. It has no
   manifest. The job that builds the download also makes the package.
 
-Each also passes its [platform's application](#platform-applications).
-
 A delivery's `sdk.release` reads those packages and the documentation, and
 nothing else of the SDK. `sdk.docs` renders that from the symbols in the
 same packages. It joins each package's manifest section into one manifest,
@@ -637,32 +633,37 @@ Deletion stays with the [collection plan](product-store-collection-plan.md).
 
 The sweep fetches each release on every role that hosts one of its targets.
 
-### Platform applications
+### Package qualification
 
-Qualify each candidate without an existing SDK release. Collider
-[checks the fixture manifests](../../collider/internal/sdkfixture/selection.go)
-for one exact `0.0.0-candidate` requirement. Only scratch projects get
-lockfiles. SwiftPM resolves the exact tag in a local mirror. A directly
-mounted artifact uses a synthetic revision and the task key identifies
-the artifact by digest. Published application pins belong to samples.
+Collider builds and checks the packages. It builds and runs no application
+against a finished one. That belongs to the
+[samples](https://github.com/nucleus-os/samples) and other external
+projects, which use the SDK as any developer does, and no package or
+release waits for them.
 
-A package qualifies only once an application outside the workspace has
-installed it as a developer does, built against it and run. The test reads
-the finished package, so it uses the files a
-version carries, by the checksums it names. A changed package is tested
-again, and an unchanged one keeps its result.
+A package qualifies on what CI checks of its own target: the tests of the
+code it holds, its interfaces and symbols against their baselines, and
+the contents of its archive. `sdk.release-check` judges the Linux, macOS
+and Windows slices, `android.distribution` verifies the Android candidate
+against its manifest, and `web.distribution` seals the browser's.
 
-| Platform | Task | What runs |
-| --- | --- | --- |
-| Linux, macOS | `sdk.consumer.linux-x86_64`, `sdk.consumer.macos-arm64` | SwiftPM resolves the package from a local stand-in for the public repository. The headless clients run, debug and release. |
-| Windows | `sdk.consumer.windows-x86_64` | The same with the installed Windows toolchain, and the application checks its layout. |
-| Android | `test.android-cli-emulator.linux-x86_64` | The CLI verifier installs the package and the CLI builds Beacon, which must draw on a virtual device. |
-| Web | `sdk.consumer.web.linux-x86_64` | The CLI's builder makes Counter from the package, which must present a frame in headless Chrome. |
+- Before a release, the samples'
+  [candidate workflow](https://github.com/nucleus-os/samples/actions/workflows/candidates.yml)
+  builds and exercises every sample on each platform and under Proton
+  against the packages a run joined. Someone starts it.
+- After a release, the version's tag starts the samples against it.
+- Collider only resolves a release, before and after it is public, because
+  a version that SwiftPM cannot resolve must never be published. The
+  resolving package has no sources.
 
-The virtual device and Chrome draw in software, because no hosted Linux
-runner has a GPU. The SDK refuses a browser's software adapter, and only
-this check hides that it is one. The two share a job of their own, without
-a compiler beside them. No hosted test covers a real GPU or phone.
+A framework's own test may need the package to compile: the browser has no
+Swift Testing, so `test.gpu-view.web` builds the GPUView scenarios with the
+browser SDK. It tests GPUView, needs a hardware GPU and runs only by name.
+
+No hosted task starts an emulator, or a browser to draw in. Both draw in
+software there, which judges no phone and no GPU. The WebAssembly
+comparisons do start headless Chromium: they compare computed results with
+the native build's and draw nothing.
 
 ### Check selection trial
 

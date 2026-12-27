@@ -22,11 +22,10 @@ func capacity(p trace.Pressure) admission.Resources {
 // windowsCost keeps the SDK and release whole-module compilers apart,
 // including when both are ready in separate task graphs. The observed
 // peak for one NucleusUI process exceeded 1 GiB. Allow room for its
-// compiler children. SwiftPM launches its own build graph as well.
+// compiler children.
 func windowsCost(action, class string) (admission.Resources, bool) {
 	switch {
-	case strings.HasPrefix(action, "framework.NucleusUI.") && strings.HasSuffix(action, "."+role.Windows+".compile"),
-		strings.HasPrefix(action, "sdk.consumer."+role.Windows+".build-"):
+	case strings.HasPrefix(action, "framework.NucleusUI.") && strings.HasSuffix(action, "."+role.Windows+".compile"):
 		return admission.Resources{Memory: 4096, Scratch: 2048}, true
 	case class == "compile" || class == "link":
 		return admission.Resources{Memory: 1024, Scratch: 512}, false

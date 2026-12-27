@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
@@ -34,49 +33,35 @@ var Repositories = maven.Init(linuxroot.MavenRoot)
 // the same versions and the build checks them. It reads the checkout and
 // writes only the task's own directory.
 func Project(name, host string) task.Task {
-	return gradleProject(name, host, "")
+	return gradleProject(name, host, false)
 }
 
 // AAR builds the reusable release wrapper directly from the application bindings.
 func AAR() task.Task {
-	return gradleProject("android.aar", "android.bindings", "release")
+	return gradleProject("android.aar", "android.bindings", true)
 }
 
-// ConsumerAPK packages the isolated SwiftPM consumer against the binary AAR.
-func ConsumerAPK(name string) task.Task {
-	return gradleProject(name, "test.android-sdk.linux-x86_64", "consumer")
+func licenses(root string) map[string]string {
+	return map[string]string{"Nucleus": filepath.Join(root, "LICENSE"), "SwiftJava": filepath.Join(root, javapackage.Source, "LICENSE.txt"), "SwiftJavaJNICore": filepath.Join(root, javapackage.Core, "LICENSE.txt")}
 }
 
-const apkFixture = "collider/internal/android/testdata/apk/probe"
-const integration = "sdk/android/gradle"
-
-func gradleProject(name, host, assembly string) task.Task {
-	needs := []string{host}
-	output := "aar"
+func gradleProject(name, host string, release bool) task.Task {
 	paths := []string{project}
-	if assembly == "release" {
+	if release {
 		// Configure the root project but never stage debug code, tests or smoke assets.
 		paths = []string{project + "/build.gradle.kts", project + "/settings.gradle.kts",
 			project + "/gradle.properties", project + "/gradle/libs.versions.toml",
 			project + "/gradle/verification-metadata.xml", project + "/smoke-app/build.gradle.kts",
 			project + "/nucleus/build.gradle.kts", project + "/nucleus/src/main"}
 	}
-	if assembly == "consumer" {
-		needs = append(needs, "android.aar")
-		output = "record"
-		paths = []string{apkFixture, integration, project + "/gradle/verification-metadata.xml", project + "/gradle/libs.versions.toml", project + "/gradle.properties"}
-	}
-	inputs := paths
-	if assembly != "consumer" {
-		inputs = append(inputs, javapackage.Source)
-	}
+	inputs := append(paths, javapackage.Source)
 
 	return linuxroot.AndroidPackage.Reads(task.Task{
 		Name:    name,
 		Role:    role.Linux,
-		Needs:   needs,
+		Needs:   []string{host},
 		Recipe:  recipe,
-		Outputs: []string{output},
+		Outputs: []string{"aar"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			// Gradle compiles SwiftKitCore Java sources directly from the checkout.
 			sources, err := identity.GitSources(ctx, env.Workspace, inputs)
@@ -87,15 +72,7 @@ func gradleProject(name, host, assembly string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			consumed := map[string]string{"host": digest}
-			if assembly == "consumer" {
-				aar, err := env.Digest("android.aar", "aar")
-				if err != nil {
-					return identity.Inputs{}, err
-				}
-				consumed["aar"] = aar
-			}
-			return identity.Inputs{Sources: sources, Consumed: consumed}, nil
+			return identity.Inputs{Sources: sources, Consumed: map[string]string{"host": digest}}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			tree, err := env.Tree(ctx, host)
@@ -120,18 +97,9 @@ func gradleProject(name, host, assembly string) task.Task {
 			}
 			staged := filepath.Join(directory, "project")
 			for _, file := range sources {
-				base := project
-				if assembly == "consumer" && strings.HasPrefix(file.Path, apkFixture+"/") {
-					base = apkFixture
-				} else if assembly == "consumer" && strings.HasPrefix(file.Path, integration+"/") {
-					base = integration
-				}
-				relative, err := filepath.Rel(base, file.Path)
+				relative, err := filepath.Rel(project, file.Path)
 				if err != nil {
 					return nil, err
-				}
-				if base == apkFixture {
-					relative = filepath.Join("app", relative)
 				}
 				mode := os.FileMode(0644)
 				if file.Mode == "100755" {
@@ -147,29 +115,15 @@ func gradleProject(name, host, assembly string) task.Task {
 			const work = "/mnt/work"
 			source := filepath.Join(linuxroot.Checkout, project)
 			goal := "verifyDebug"
-			if assembly == "consumer" {
-				goal = ":app:assembleDebug"
-				aar, err := env.Fetch(ctx, "android.aar", "aar")
-				if err != nil {
-					return nil, err
-				}
-				if err := swiftpmstage.CopyFile(aar, filepath.Join(staged, "nucleus.aar"), 0644); err != nil {
-					return nil, err
-				}
-				source = work + "/project"
-				root = root.With(process.Bind{Source: directory, Target: work, Writable: true}, process.Bind{Source: tree, Target: "/mnt/runtime"})
-				tree = "/mnt/runtime"
-			} else {
-				root = root.With(
-					process.Bind{Source: env.Workspace, Target: linuxroot.Checkout},
-					process.Bind{Source: staged, Target: source, Writable: true},
-					process.Bind{Source: directory, Target: work, Writable: true},
-				)
-				tree = filepath.Join(linuxroot.Checkout, extracted)
-				if assembly == "release" {
-					goal = ":nucleus:verifyReleaseAar"
-					tree = filepath.Join(tree, "application")
-				}
+			root = root.With(
+				process.Bind{Source: env.Workspace, Target: linuxroot.Checkout},
+				process.Bind{Source: staged, Target: source, Writable: true},
+				process.Bind{Source: directory, Target: work, Writable: true},
+			)
+			tree = filepath.Join(linuxroot.Checkout, extracted)
+			if release {
+				goal = ":nucleus:verifyReleaseAar"
+				tree = filepath.Join(tree, "application")
 			}
 			build := filepath.Join(work, "gradle")
 			home := filepath.Join(work, "home")
@@ -206,15 +160,8 @@ func gradleProject(name, host, assembly string) task.Task {
 			}}); err != nil {
 				return nil, err
 			}
-			if assembly == "consumer" {
-				if err := androidapp.CheckPackage(ConsumerAPKPath(directory)); err != nil {
-					return nil, err
-				}
-				record := filepath.Join(directory, "passed")
-				return map[string]string{"record": record}, os.WriteFile(record, []byte("passed\n"), 0644)
-			}
 			variant := "debug"
-			if assembly == "release" {
+			if release {
 				variant = "release"
 			}
 			aar := filepath.Join(directory, "gradle", "projects", "nucleus", "outputs", "aar", "nucleus-"+variant+".aar")
@@ -222,7 +169,7 @@ func gradleProject(name, host, assembly string) task.Task {
 				return nil, fmt.Errorf("%s left no AAR: %w", goal, err)
 			}
 			apk := filepath.Join(directory, "gradle/projects/smoke-app/outputs/apk/debug/smoke-app-debug.apk")
-			if assembly == "release" {
+			if release {
 				return map[string]string{"aar": aar}, nil
 			}
 			if err := androidapp.CheckPackage(apk); err != nil {
@@ -231,9 +178,4 @@ func gradleProject(name, host, assembly string) task.Task {
 			return map[string]string{"aar": aar}, nil
 		},
 	})
-}
-
-// ConsumerAPKPath identifies the signed test app in a private Gradle build.
-func ConsumerAPKPath(dir string) string {
-	return filepath.Join(dir, "gradle/projects/app/outputs/apk/debug/app-debug.apk")
 }

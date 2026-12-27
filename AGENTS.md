@@ -57,11 +57,14 @@ implementation and qualification records.
 - `sdk/` owns the `Nucleus`, `NucleusDesktop`, `NucleusGPU` and
   `NucleusFoundation` facades and the tests that consume them.
   `sdk/package/` supplies the published SDK root and its agent skill.
-- `integration-tests/` exercises consumers and cross-product contracts
-  and holds the rendering benchmarks.
+- `integration-tests/` exercises public interfaces and cross-product
+  contracts and holds the rendering benchmarks.
 - Samples live in the separate public `nucleus-os/samples` repository and use
   Nucleus only through the published SDK. Their own CI tests each new
-  version. Keep Nucleus CI independent of the samples checkout.
+  version, and release candidates on request. Keep Nucleus CI independent of
+  the samples checkout. Applications that use a finished SDK belong there or
+  in other external projects: Collider and CI build and run none, and no
+  release waits for one.
 - `docs/`: every architecture, contract, plan, and research document.
 
 ## Engineering posture
@@ -108,8 +111,7 @@ implementation and qualification records.
   fit; failing clearly when one is missing is correct.
 - The Nucleus SDK supports one Swift version, 6.4.4. On macOS, use the macOS 27
   SDK or later and set the minimum deployment target to macOS 27. Keep
-  framework builds, SwiftPM manifests and consumer fixtures aligned with
-  these minimums.
+  framework builds and SwiftPM manifests aligned with these minimums.
 - Follow macOS patterns for compositor work and Apple platform patterns for
   application frameworks, then account for Linux constraints.
 - Internal contracts whose producer and consumer ship from the same build carry

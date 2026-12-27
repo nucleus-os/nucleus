@@ -126,5 +126,5 @@ alone cannot establish interaction fidelity.
 Compare equivalent application workloads at matched quality. Record cold
 launch, steady memory, scroll pacing and energy with the toolchain and
 device. Separate native host behavior from rendering and application work.
-Use a standalone [SDK consumer](../distribution/swift-sdk-distribution.md) to verify
+Use the [samples](https://github.com/nucleus-os/samples) to verify
 that examples use supported products and require no checkout access.

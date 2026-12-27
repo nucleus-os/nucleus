@@ -294,7 +294,7 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 			t.Errorf("%s belongs to %s, want %s", name, owners[name], want)
 		}
 	}
-	for _, name := range []string{"framework.NucleusUI.sdk.windows-x86_64", "sdk.slice.windows", "sdk.consumer.windows-x86_64", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64"} {
+	for _, name := range []string{"framework.NucleusUI.sdk.windows-x86_64", "sdk.slice.windows", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64"} {
 		if owners[name] != role.Windows {
 			t.Errorf("%s belongs to %s, want the Windows role", name, owners[name])
 		}

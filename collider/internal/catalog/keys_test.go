@@ -264,14 +264,6 @@ func TestCatalogKeys(t *testing.T) {
 	derived := keys(t, ctx, declared)
 	for name, record := range derived {
 		excluded := []string{"collider/internal/modules/", "collider/internal/catalog/", "collider/internal/plan/", "collider/cmd/"}
-		// Only the installed application CLI check compiles a command. The
-		// Collider command and planner never participate in a recipe.
-		if name == "test.android-cli-emulator.linux-x86_64" || name == "test.android-cli-device.linux-x86_64" {
-			excluded[len(excluded)-1] = "collider/cmd/collider/"
-			if !strings.Contains(string(record.Inputs), "collider/cmd/nucleus/main.go") {
-				t.Error("standalone check omitted the nucleus command")
-			}
-		}
 		for _, outside := range excluded {
 			if strings.Contains(string(record.Inputs), outside) {
 				t.Errorf("%s's key reads %s", name, outside)
@@ -311,9 +303,9 @@ func TestCatalogKeys(t *testing.T) {
 		t.Logf("changed %d of %d task keys", len(names), len(derived))
 		for _, name := range names {
 			switch name {
-			case "sdk.release", "sdk.docs", "sdk.symbols.macos-arm64", "sdk.symbols.linux-x86_64", "sdk.symbols.windows-x86_64", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64", "sdk.surface.macos-arm64",
-				"sdk.package.linux", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.consumer.linux-x86_64", "sdk.surface.linux-x86_64",
-				"sdk.slice.windows", "sdk.consumer.windows-x86_64", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64", "sdk.package.windows":
+			case "sdk.release", "sdk.docs", "sdk.symbols.macos-arm64", "sdk.symbols.linux-x86_64", "sdk.symbols.windows-x86_64", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.surface.macos-arm64",
+				"sdk.package.linux", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.surface.linux-x86_64",
+				"sdk.slice.windows", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64", "sdk.package.windows":
 			default:
 				if !strings.Contains(name, ".sdk.") {
 					t.Errorf("the edit reached %s", name)

@@ -46,7 +46,6 @@ func TestScopesFollowWhatATaskIsFor(t *testing.T) {
 	for name, want := range map[string][]string{
 		"test.WaylandWireTests.linux-x86_64":               {LinuxTarget},
 		"sanitize.thread.harnesses.linux-x86_64":           {LinuxTarget},
-		"sdk.consumer.linux-x86_64":                        {LinuxTarget},
 		"sdk.slice.linux":                                  {LinuxTarget},
 		"sdk.release-check.linux-x86_64":                   {LinuxTarget},
 		"test.AppTests.macos-arm64":                        {MacOSTarget},

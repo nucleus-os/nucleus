@@ -175,8 +175,7 @@ Run the joined fixture with the assembled archive as
 `NUCLEUS_SDK_RELEASE`. Exercise the original exact requirement and the
 offline range fixture, which switches between a tag and two candidates,
 uses a candidate-only API, and checks the linked result and unrelated
-pin. The Windows consumer also resolves the local ZIPs using the CLI's
-SwiftPM paths. Run the resolver's race tests for concurrent cache use,
+pin. Run the resolver's race tests for concurrent cache use,
 offline restart, corrupt archives, changed PRs and project isolation.
 
 In [samples](https://github.com/nucleus-os/samples/actions/workflows/candidates.yml)
@@ -257,13 +256,12 @@ naming it as left out.
   and binaries are the ones its package holds, a download a package's
   record does not name fails the assembly, and so does a missing
   documentation site. A delivery assembles it from the qualified packages.
-- On each platform an application
-  [installed, built and ran](../collider/ci-architecture.md#platform-applications)
-  the finished package before it qualified, with the binaries the version
-  carries. SwiftPM checked each against
-  the checksum its manifest names. The delivery runs none again. Before
-  anything is public, a fresh external application on Linux resolves the
-  joined package, with the release's own binaries
+- Each platform's package passed
+  [its own checks](../collider/ci-architecture.md#package-qualification)
+  before it qualified. Applications are tried in the samples, and no
+  delivery waits for them. Before
+  anything is public, an empty package on Linux resolves the
+  joined one, with the release's own binaries
   in SwiftPM's download cache. A release that does not resolve publishes
   nothing.
 - The tree is pushed to `nucleus-os/nucleus-sdk` as one commit on `main`
@@ -539,12 +537,10 @@ repository as macOS.
   `NucleusDesktop` and `NucleusSessionProtocol`. `NucleusGPU` on Linux
   carries math, GPU interfaces and profiling. Its Vulkan backend joins with
   Phase 2 of the [GPU plan](../graphics/nucleus-gpu-plan.md).
-- **Consumer.** The consumer fixture builds on Linux too. Collider resolves and
-  builds it offline on the host with the stock toolchain, and declares no
-  development package of a library the SDK uses. It runs the GPU, foundation
-  and layout clients on both hosts and the desktop and session client on Linux,
-  in debug and release. On Linux the release build holds the Swift runtime.
-  On macOS the release programs may load only the system's libraries.
+- **Applications.** An application builds with the stock toolchain and
+  needs no development package of a library the SDK uses. On Linux a
+  release build holds the Swift runtime. On macOS a release program loads
+  only the system's libraries. Collider builds none.
 - **Samples.** The [native samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
   builds each supported package with ordinary SwiftPM on Ubuntu and macOS.
   Repository changes exercise tracked pins. Release runs resolve the

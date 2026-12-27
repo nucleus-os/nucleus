@@ -120,8 +120,8 @@ func setupCommand() *cobra.Command {
 			"those, a profile that grants them to bubblewrap; and the user's service\n" +
 			"manager, which the tests that start sessions run in. It then compares the\n" +
 			"host's own packages: the ones the role declares, which the tests on the\n" +
-			"host's devices, the tests that start sessions, the Wayland benchmarks and\n" +
-			"the SDK's consumer check load or start, and the development packages the\n" +
+			"host's devices, the tests that start sessions and the Wayland benchmarks\n" +
+			"load or start, and the development packages the\n" +
 			"editor's compiler reads beside the pinned Swift toolchain. A task that\n" +
 			"names a declared package this host has at another version runs under this\n" +
 			"host's key.\n" +
@@ -136,7 +136,6 @@ func setupCommand() *cobra.Command {
 			"root, which holds the system volume to its system build, and the shell\n" +
 			"/bin/sh starts. A Mac without the declared\n" +
 			"Xcode, or with an unsealed system volume, builds under keys of its own.\n" +
-			"The SDK's consumer check alone builds with the Xcode the host selects.\n" +
 			"The Windows role builds in an AppContainer that shows the Swift toolchain,\n" +
 			"the C++ toolset and the Windows SDK. Setup compares what each holds with\n" +
 			"the role and, with --install, runs the pinned Swift installer. Visual\n" +
@@ -208,8 +207,6 @@ func setupCommand() *cobra.Command {
 					case fact.Matches:
 					case fact.Name == "xcode":
 						fmt.Fprintf(out, "\nInstall %s under %s to build under the declared keys: this host builds with %s, under keys of its own.\n", fact.Declared, macroot.Applications, fact.Observed)
-					case fact.Name == plan.XcodeSelection:
-						fmt.Fprintf(out, "\nNo build action reads the Xcode this host selects. The SDK's consumer check builds with it: sudo xcode-select -s %s\n", fact.Declared)
 					default:
 						fmt.Fprintf(out, "\n%s\n", plan.MacRemedy(fact.Name))
 					}

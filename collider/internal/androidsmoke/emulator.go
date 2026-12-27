@@ -19,6 +19,9 @@ import (
 
 const imageDir = "system-images/android-37.2/google_apis"
 
+// virtualDevice is what every emulator lane needs, so each runs only by name.
+const virtualDevice = "KVM and an Android 17 x86_64 virtual device"
+
 var tools = []androiddevice.Tool{
 	androiddevice.PlatformTools(),
 	{Path: "emulator-linux_x64-16970787.zip", SHA256: "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26", Dir: ""},
@@ -81,7 +84,7 @@ func device(ctx context.Context, apk string, validation bool, pkg string, verify
 
 func lane(name string, run func(context.Context, string, string) error) task.Task {
 	t := android.Project("test."+name+".linux-x86_64", "android.host")
-	t.Hardware = "KVM and an Android 17 x86_64 virtual device"
+	t.Hardware = virtualDevice
 	t.Holds = name
 	t.Recipe = identity.Module + "/internal/androidsmoke"
 	t.Outputs = []string{"record"}

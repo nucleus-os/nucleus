@@ -787,36 +787,28 @@ Deliver input through the document binding independently of presentation.
 Keep dependency patches for [Skia](../../../platforms/web/patches/emdawn.patch)
 and [Emdawn](../../../platforms/web/patches/device-loss.patch) with the browser port.
 
-Use the independent SDK consumer to check package assembly.
+Check how the finished package selects itself.
 
 ```sh
 work=$(mktemp -d)
 collider plan web.distribution
-collider build sdk.consumer.web.linux-x86_64 web.distribution sdk.package.linux \
-  --output "web.distribution:tree=$work/sdk.tar" --output "sdk.package.linux:release=$work/native.tar"
+collider build web.distribution --output "web.distribution:tree=$work/sdk.tar"
 mkdir "$work/sdk"
 tar xf "$work/sdk.tar" -C "$work/sdk"
-export NUCLEUS_WEB_PACKAGE="$work/sdk" NUCLEUS_WEB_SITE="$work/counter"
-export NUCLEUS_WEB_TREE="$work/sdk.tar" NUCLEUS_NATIVE_PACKAGE="$work/native.tar"
+export NUCLEUS_WEB_PACKAGE="$work/sdk"
 cd collider
-collider --go-tool test -count=1 -timeout 20m ./internal/webapp -run '^Test(WebDependencyMismatch|ExternalApplication|WebArchiveSelection)$'
-collider --go-tool test -count=1 -timeout 15m ./internal/fixture -run '^TestStagedClient$'
+collider --go-tool test -count=1 ./internal/webapp -run '^Test(WebDependencyMismatch|WebArchiveSelection)$'
 ```
 
-The [Counter fixture](../../../integration-tests/web-client/Package.swift)
-imports Nucleus and Swift Observation. The [browser checks](../../../collider/internal/webapp/distribution_test.go)
-create a temporary consumer and lock it to the staged artifact. Require
-rejection of conflicting versions, conflicting revisions and a substituted
-archive before running the builder. The native check resolves the same
-source against the staged desktop package through a local SwiftPM mirror
-and builds with automatic resolution disabled. Keep both locks in scratch
-directories. A Counter edit must leave the distribution reusable.
+The [selection checks](../../../collider/internal/webapp/distribution_test.go)
+lock a temporary project to the artifact. Require rejection of conflicting
+versions, conflicting revisions and a substituted archive before the
+builder runs.
 
 The Swift compiler and linker see read-only SDK mounts and client files
-without a checkout or network. To repeat offline, set `NUCLEUS_WEB_CACHE`
-to a populated archive cache. Export `web.distribution:archive` and
+without a checkout or network. Export `web.distribution:archive` and
 `web.distribution:descriptor`. Compare the compressed SHA-256 with the
-descriptor and verify the downloaded archive before repeating the test.
+descriptor.
 
 Run applications directly using the [samples repository](https://github.com/nucleus-os/samples).
 That repository owns application source, SDK pins, build instructions and
@@ -924,10 +916,9 @@ Check import, compilation, final link and execution separately. Record
 the compiler, runtime, module selection and new browser imports. A probe
 that conditionally omits the operation cannot establish support.
 
-1. Run `collider build sdk.consumer.web.linux-x86_64`. The staged SDK
-   must compile [Counter](../../../integration-tests/web-client/Sources/Counter/Counter.swift)
-   with `@Observable`, link it and draw in headless Chromium. Before
-   first paint the client checks an unrelated write, two tracked writes
+1. Build a sample that uses `@Observable` against the SDK and draw it on
+   a machine with hardware WebGPU. Before
+   first paint have it check an unrelated write, two tracked writes
    with re-registration, a mutation after detachment and release of the
    model and view. Check the 32-bit atomic update count and both failed
    and successful 64-bit compare-exchange across the 32-bit boundary.
@@ -1016,7 +1007,7 @@ All four first-frame captures showed the expected scenes in headless
 Chrome 159 on the RTX 4090 with Vulkan ANGLE. Field Notes still showed
 its initial restoration status. Test persistence separately.
 
-From a resolved Counter consumer, exercise the published CLI's
+From a resolved sample, exercise the published CLI's
 `doctor`, `build` and `run` commands with `--platform web` and the same
 verified archive. Check the preview's loopback binding, MIME types,
 cache policy and cancellation. Set `NUCLEUS_WEB_CHECK_SITE` to the

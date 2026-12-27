@@ -104,8 +104,8 @@ The device intersects them with export support and tracks resource
 retirement by submission timeline. The platform uses the same image
 allocation and capability query in the renderer and GPU backend.
 The SDK distributes the pinned Linux Slang compiler in its own SwiftPM
-artifact bundle. The external SDK consumer compiles a shader with a
-shared header and rejects overlapping bindings.
+artifact bundle. An external application compiled a shader with a
+shared header, and overlapping bindings were rejected.
 
 Both desktop SDK release checks and staged consumers passed. A Linux
 Wayland application on an RTX 4090 presented, resized and exited with
