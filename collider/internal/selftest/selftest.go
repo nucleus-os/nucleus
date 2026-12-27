@@ -64,11 +64,13 @@ var builds = map[string][]string{
 }
 
 // portable are the tests, of packages that also have tests of the system,
-// that judge only what every host derives alike: the keys of the frameworks
-// and the commands that build them. They take most of their package's time
-// and read the repository, so Linux alone runs them on a push. Each hosted
-// job holds the keys it derives against the planner's as well.
+// that judge only what every host derives alike: the keys of the frameworks,
+// the commands that build them, and a module map against the declarations.
+// They read the repository, and those of the frameworks take most of their
+// package's time, so Linux alone runs them on a push. Each hosted job holds
+// the keys it derives against the planner's as well.
 var portable = map[string][]string{
+	"internal/fixture": {"TestWindowsModuleMapNamesDeclaredOwners"},
 	"internal/framework": {
 		"TestEveryModuleHasALowering", "TestFrameworkSandboxDoesNotInvalidateSkia", "TestIncludedCheckoutIsKeyed",
 		"TestInvalidationMatrix", "TestResolutionsAgree",
@@ -135,7 +137,16 @@ func Keys(ctx context.Context, root, host string) (map[string]string, error) {
 	}
 	keys := map[string]string{}
 	for name, tested := range read.packages {
-		if len(tested.tests) == 0 {
+		// Go has nothing to run where it builds none of a package's tests.
+		runs := false
+		for _, source := range tested.tests {
+			built, err := read.built(source, system)
+			if err != nil {
+				return nil, err
+			}
+			runs = runs || built
+		}
+		if !runs {
 			continue
 		}
 		differs, err := read.differs(tested)

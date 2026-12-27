@@ -737,10 +737,10 @@ last passed. [One package](../../collider/internal/selftest/selftest.go)
 holds the rules, and no workflow filters a path:
 
 - **Which packages.** One whose own code or tests Go builds for some systems
-  and not others, or that asks which system it runs on. The tests of keys
-  and commands in such a package judge what every host derives alike, so
-  Linux alone runs them. Each hosted job still holds the keys it derives
-  against the plan's.
+  and not others, or that asks which system it runs on, where the system has
+  a test of it to run. The tests of keys, commands and declarations in such
+  a package judge what every host derives alike, so Linux alone runs them.
+  Each hosted job still holds the keys it derives against the plan's.
 - **When.** Each package has a key for each system: the Git objects of its
   tests, their data, every package they import or run, and the declared
   files they read beside those. The Go version and modules, the roles'

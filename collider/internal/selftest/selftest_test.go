@@ -98,16 +98,19 @@ func TestAChangeReachesTheTestsThatReadIt(t *testing.T) {
 	const (
 		collider, install, files, signals = "cmd/collider", "internal/nucleusinstall", "internal/files", "internal/signals"
 	)
-	every := []string{collider, files, install, signals}
+	// Windows builds no test of signals, so it has none to run.
+	every, everyWindows := []string{collider, files, install, signals}, []string{collider, files, install}
 	for _, test := range []struct {
 		change       string
 		mac, windows []string
 	}{
 		{"frameworks/Value.swift", nil, nil},
 		{"tools/publish-nucleus-sdk.py", nil, nil},
-		{"collider/go.sum", every, every},
-		{"collider/toolchain/declared", every, every},
-		{".github/actions/collider-check/declared", every, every},
+		{"collider/go.sum", every, everyWindows},
+		{"collider/toolchain/declared", every, everyWindows},
+		{".github/actions/collider-check/declared", every, everyWindows},
+		{".github/workflows/ci.yml", every, everyWindows},
+		{"collider/internal/signals/signals.go", []string{signals}, nil},
 		{".agents/skills/collider/SKILL.md", []string{collider}, []string{collider}},
 		{"collider/internal/base/base.go", []string{files}, []string{files}},
 		{"collider/internal/base/embedded.txt", []string{files}, []string{files}},
@@ -127,8 +130,8 @@ func TestAChangeReachesTheTestsThatReadIt(t *testing.T) {
 			if again := c.keys(role.MacOS); len(Outstanding(again, mac)) != 0 {
 				t.Fatalf("an unchanged checkout runs %v again", Outstanding(again, mac))
 			}
-			if !slices.Equal(Outstanding(mac, nil), every) || !slices.Equal(Outstanding(windows, nil), every) {
-				t.Fatalf("with nothing recorded the Mac runs %v and Windows %v, want %v", Outstanding(mac, nil), Outstanding(windows, nil), every)
+			if !slices.Equal(Outstanding(mac, nil), every) || !slices.Equal(Outstanding(windows, nil), everyWindows) {
+				t.Fatalf("with nothing recorded the Mac runs %v and Windows %v, want %v and %v", Outstanding(mac, nil), Outstanding(windows, nil), every, everyWindows)
 			}
 			before, err := os.ReadFile(filepath.Join(c.root, filepath.FromSlash(test.change)))
 			if err != nil {
