@@ -131,6 +131,8 @@ private final class BufferReceiver: WlBufferEvents {
             presentation: clockEndpoint.borrow(.init(presentation)))
         clocks[surface.identity] = clock
         let use = NucleusSurfaceUse(bufferID: buffer.identity, releasePoint: 2)
+        var heard: [(feedback: NucleusSurfaceUse.Feedback, presented: UInt64?)] = []
+        use.onFeedback = { heard.append(($0, $1)) }
         let receiver = BufferReceiver(use)
         try buffer.installListener(receiver)
         var results: [WaylandCommitOutcome] = []
@@ -190,6 +192,9 @@ private final class BufferReceiver: WlBufferEvents {
         #expect(results == [.committed])
         clock.disarm()
         #expect(use.feedback == (releaseFirst ? .presented : .discarded))
+        // Its listener hears it once, with the compositor's time if it showed.
+        #expect(heard.map(\.feedback) == [releaseFirst ? .presented : .discarded])
+        #expect(heard.map(\.presented) == [releaseFirst ? 1_000_000_000 : nil])
         next.disarm()
         #expect(nextUse.feedback == .cancelled)
         #expect(nextUse.release == nil)

@@ -459,15 +459,32 @@ response. Using the last flip would have reported 107.145 ms.
   establish when the fence signaled. Join `nucleus_imports` by `upid`
   and use. Count the probe once per storage identity. The first
   observed import need not be the first actual use in a partial trace.
+- Start from `nucleus_attempts` to follow a frame in any process that
+  renders. Each row is one attempt to show a scene revision on an output,
+  by process, `renderer` and `attempt`. `ending` says what became of it:
+  `accepted`, `unchanged`, `blocked`, `refused`, `withdrawn` or what
+  failed. An accepted client buffer has no submission. `device` says
+  apart from that whether the GPU's work was seen to finish. `unobserved`
+  work lost its context first. `unresolved` means that the recording
+  lacks the one report that would tell, so never count it as a success.
+  `context` and `serial` join every other report of the submission.
+- Join an application's attempts to `nucleus_surface_receipts` by `upid`,
+  `context` and `serial` for the buffer use, the outcome of its surface
+  commit and the presentation feedback. `presented_ns` and `target_ns`
+  are on the compositor's presentation clock, never the recording's.
+  Feedback that can no longer arrive reads `unobserved`. An application's
+  outputs are its own surfaces and match no output of the compositor.
 - `nucleus_compositions` includes every reported composition, even if its
-  offer never reached a display. The process, Vulkan context and serial
+  offer never reached a display. The process, renderer context and serial
   identify it. Follow its Perfetto flow from `renderer.composition` to
-  `renderer.presented`. The latter dates the renderer's observation of
-  completion. The display owns the presentation timestamp. Use the
-  inspector from the recording revision for earlier counter-based traces.
+  `renderer.presented`, or in an application to `wayland.surface.feedback`.
+  The report dates the renderer's observation. The display owns the
+  presentation timestamp. Use the inspector from the recording revision
+  for earlier traces.
 - For `nucleus_gpu`, require one `renderer.presented` on the process,
-  output, generation, submission and composition serial. The receipt can
-  supply GPU time while `flip_ns` remains unknown. Keep the
+  output, generation, submission and composition serial. The GPU time
+  comes from the submission's own `renderer.frame.completed`, so a
+  frame whose `flip_ns` remains unknown can have one. Keep the
   renderer's offer separate from the display thread's later receipt of
   the offer. `fence_after_submit_ns` is signed relative to KMS acceptance,
   which can follow the fence. `fence_after_offer_ns` starts at the renderer
@@ -480,8 +497,9 @@ response. Using the last flip would have reported 107.145 ms.
   `renderer.vulkan.pass` carries its context, recording, submission serial,
   one-based pass index, resource, extent and elapsed nanoseconds in one instant.
   `reported_ns` dates the observation. Keep durations off the CPU timeline.
-  Join `nucleus_passes` to `nucleus_gpu` on `upid`, `context`, `serial`,
-  `output`, `generation` and `submission`. Order by `pass`. Check
+  Join `nucleus_passes` to `nucleus_attempts` or `nucleus_gpu` on `upid`,
+  `context` and `serial`. `output`, `generation` and `submission` are the
+  display's and stay null without its receipt. Order by `pass`. Check
   `nucleus_pass_reports` for incomplete, inconsistent or duplicate sets
   excluded from the join. More than 64 passes or eight occupied timing
   slots suppress the set. Copies and barriers may sit outside every pass.

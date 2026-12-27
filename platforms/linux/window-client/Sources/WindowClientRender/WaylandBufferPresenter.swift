@@ -31,6 +31,7 @@ internal import Drm
 internal import Gbm
 internal import Renderer
 internal import RendererVulkan
+internal import Tracy
 internal import Vulkan
 internal import NucleusWindowClientWayland
 internal import WaylandClientDispatch
@@ -337,10 +338,12 @@ import WaylandProtocolTypes
         frame = Frame(buffer: buffer, permit: permit, description: targetDescription)
         if let handover = buffer.handover {
             return buffer.image.copiedFrameTarget(
-                signaling: handover.rendered, holdingFrame: buffer.holdsFrame)
+                signaling: handover.rendered, holdingFrame: buffer.holdsFrame,
+                measureGPU: Trace.enabled)
         }
         return buffer.image.frameTarget(
-            signaling: buffer.completion, holdingFrame: buffer.holdsFrame)
+            signaling: buffer.completion, holdingFrame: buffer.holdsFrame,
+            measureGPU: Trace.enabled)
     }
 
     /// The pool's format follows the content's colors, unless frames are
@@ -423,20 +426,21 @@ import WaylandProtocolTypes
             ?? [RegionRect(x: 0, y: 0, width: Int32(image.width), height: Int32(image.height))]
         let use = NucleusSurfaceUse(
             bufferID: frame.buffer.buffer.identity, releasePoint: release.point)
-        if let check = launchCheck {
-            launchCheck = nil
-            use.onFeedback = { [permit = frame.permit] outcome in
-                if outcome == .presented && permit.current {
-                    check.resolve()
-                }
-            }
-        }
+        let check = launchCheck
+        launchCheck = nil
         do {
             guard let target else { throw WaylandProxyError.staleSurface }
+            use.onFeedback = { [permit = frame.permit, submission = recorded.submission] in
+                submission.trace(
+                    $0, presentedNanoseconds: $1, target: target.presentationNanoseconds)
+                if $0 == .presented && permit.current { check?.resolve() }
+            }
             try frameClock.commit(
                 frame.permit, use: use, target: target,
                 completion: {
-                    [weak self, weak buffer = frame.buffer] outcome in
+                    [weak self, weak buffer = frame.buffer, submission = recorded.submission]
+                    outcome in
+                    submission.trace(outcome, of: use)
                     if outcome == .committed { self?.unreported = Region() }
                     guard outcome != .committed, let buffer, buffer.use === use else { return }
                     buffer.releasePoint = acquire

@@ -11,7 +11,9 @@ package final class NucleusSurfaceUse {
     package let releasePoint: UInt64
     package private(set) var submission: WaylandCommitOutcome?
     package private(set) var feedback: Feedback?
-    package var onFeedback: ((Feedback) -> Void)?
+    /// Hears the feedback once, and when the compositor says a presented
+    /// attachment was shown.
+    package var onFeedback: ((Feedback, _ presentedNanoseconds: UInt64?) -> Void)?
     package private(set) var release: Release?
     private var releaseReceived = false
 
@@ -29,12 +31,12 @@ package final class NucleusSurfaceUse {
         }
     }
 
-    package func finishFeedback(_ outcome: Feedback) {
+    package func finishFeedback(_ outcome: Feedback, presentedNanoseconds: UInt64? = nil) {
         guard feedback == nil else { return }
         feedback = outcome
         let notify = onFeedback
         onFeedback = nil
-        notify?(outcome)
+        notify?(outcome, presentedNanoseconds)
     }
 
     /// Only the first notice for this attachment may import a release fence.

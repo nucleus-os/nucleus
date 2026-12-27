@@ -350,6 +350,9 @@ skgpu::VulkanGetProc makeVulkanGetProc() {
 // MARK: - Impl definitions
 
 struct GraphiteContext::Impl {
+    // Names the context in captures and submission reports.
+    static inline std::atomic<uint64_t> nextID{1};
+    const uint64_t id = nextID.fetch_add(1, std::memory_order_relaxed);
 #if defined(_WIN32)
     // Declared first, so it is destroyed last: the Dawn device outlives the
     // context.
@@ -377,9 +380,11 @@ struct GraphiteContext::Impl {
     // cleared. Declared before the context, whose device-lost callback sets
     // it.
     std::atomic<bool> deviceLost{false};
-    std::unique_ptr<skgpu::graphite::Context> context;
+    // Declared before the context: an insertion that fails halfway leaves the
+    // context holding commands that write into the pass timer's queries.
     std::shared_ptr<SubmissionCompletionState> submissionCompletion =
         std::make_shared<SubmissionCompletionState>();
+    std::unique_ptr<skgpu::graphite::Context> context;
     // The status the next insertion fails with, armed by a fault fixture;
     // `notAttempted` while none is.
     std::atomic<int32_t> failingInsertion{
@@ -387,7 +392,7 @@ struct GraphiteContext::Impl {
 #if !defined(__APPLE__)
     // What the context was made on, for the pass timer. Null for a context
     // that is not on Vulkan.
-    PassTimer::Context passes;
+    PassTimer::Context passes{id};
     VkInstance instance = VK_NULL_HANDLE;
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
@@ -1917,12 +1922,8 @@ uint64_t GraphiteContext::takeCompletedSubmissionGpuElapsedNs(
     });
 }
 
-uint64_t GraphiteContext::vulkanContextID() const noexcept {
-#if defined(__APPLE__)
-    return 0;
-#else
-    return impl_ && impl_->device ? impl_->passes.id : 0;
-#endif
+uint64_t GraphiteContext::contextID() const noexcept {
+    return impl_ ? impl_->id : 0;
 }
 
 bool GraphiteContext::observesRenderPasses() const noexcept {

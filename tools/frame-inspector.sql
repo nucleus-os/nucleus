@@ -1,4 +1,5 @@
--- Load once in Trace Processor. All identities are local to the compositor process.
+-- Load once in Trace Processor. Every identity is local to the process, upid,
+-- that reported it: the compositor or an application.
 -- Pair counters with their enclosing slice, never the nearest submission.
 -- The renderer, the display and the desktop record at the same time, each on
 -- its own thread. A counter track names only its process, so read the mark
@@ -332,14 +333,92 @@ GROUP BY upid, utid, piece;
 -- a display receipt and never use the time of a report as a join key.
 CREATE PERFETTO TABLE nucleus_reports AS
 SELECT t.upid,s.ts AS reported_ns,s.name,s.arg_set_id,
+       extract_arg(s.arg_set_id,'debug.renderer') AS renderer,
+       extract_arg(s.arg_set_id,'debug.attempt') AS attempt,
        extract_arg(s.arg_set_id,'debug.context') AS context,
        extract_arg(s.arg_set_id,'debug.serial') AS serial,
        extract_arg(s.arg_set_id,'debug.output') AS output,
        extract_arg(s.arg_set_id,'debug.generation') AS generation,
        extract_arg(s.arg_set_id,'debug.submission') AS submission
 FROM slice s JOIN process_track t ON t.id=s.track_id
-WHERE s.dur=0 AND s.name IN ('renderer.composition','renderer.retained','renderer.attachments',
-                             'renderer.presented','renderer.vulkan.pass');
+WHERE s.dur=0 AND s.name IN ('renderer.frame.started','renderer.frame.submitted',
+                             'renderer.frame.ended','renderer.frame.completed',
+                             'renderer.composition','renderer.retained','renderer.attachments',
+                             'renderer.presented','renderer.vulkan.pass',
+                             'wayland.surface.commit','wayland.surface.feedback');
+
+-- What became of each submission on the device. An unobserved one lost its
+-- context first. A missing or repeated report leaves no row.
+CREATE PERFETTO TABLE nucleus_completions AS
+SELECT upid,context,serial,reported_ns AS completed_ns,
+       extract_arg(arg_set_id,'debug.observed') AS observed,
+       extract_arg(arg_set_id,'debug.gpu_ns') AS gpu_ns
+FROM nucleus_reports WHERE name='renderer.frame.completed'
+GROUP BY upid,context,serial HAVING count(*)=1;
+
+-- One row per attempt to show a revision on an output, in the compositor and
+-- in applications alike. An end or a completion the recording lacks, or
+-- holds twice, stays unresolved and is never taken for a success.
+CREATE PERFETTO TABLE nucleus_attempts AS
+WITH starts AS (
+  SELECT upid,renderer,attempt,output,reported_ns AS started_ns,
+         extract_arg(arg_set_id,'debug.revision') AS revision
+  FROM nucleus_reports WHERE name='renderer.frame.started'
+  GROUP BY upid,renderer,attempt HAVING count(*)=1
+), claims AS (
+  SELECT upid,renderer,attempt,context,serial,reported_ns AS submitted_ns,
+         count(*) OVER (PARTITION BY upid,renderer,attempt) AS submissions,
+         count(*) OVER (PARTITION BY upid,context,serial) AS claimants
+  FROM nucleus_reports WHERE name='renderer.frame.submitted'
+), ends AS (
+  SELECT upid,renderer,attempt,reported_ns AS ended_ns,
+         extract_arg(arg_set_id,'debug.ending') AS ending
+  FROM nucleus_reports WHERE name='renderer.frame.ended'
+  GROUP BY upid,renderer,attempt HAVING count(*)=1
+)
+SELECT s.*,
+       CASE e.ending WHEN 1 THEN 'accepted' WHEN 2 THEN 'unchanged' WHEN 3 THEN 'blocked'
+            WHEN 4 THEN 'refused' WHEN 5 THEN 'withdrawn'
+            WHEN 10 THEN 'failed: unavailable' WHEN 11 THEN 'failed: planning'
+            WHEN 12 THEN 'failed: acquisition' WHEN 13 THEN 'failed: recording'
+            WHEN 14 THEN 'failed: finalization' ELSE 'unresolved' END AS ending,
+       e.ended_ns,c.context,c.serial,c.submitted_ns,
+       CASE WHEN c.serial IS NULL THEN 'nothing submitted'
+            WHEN d.observed=1 THEN 'finished' WHEN d.observed=0 THEN 'unobserved'
+            ELSE 'unresolved' END AS device,
+       d.completed_ns,d.gpu_ns
+FROM starts s
+LEFT JOIN ends e USING(upid,renderer,attempt)
+LEFT JOIN claims c ON c.upid=s.upid AND c.renderer=s.renderer AND c.attempt=s.attempt
+  AND c.submissions=1 AND c.claimants=1
+LEFT JOIN nucleus_completions d ON d.upid=c.upid AND d.context=c.context AND d.serial=c.serial;
+
+-- What a Wayland compositor told an application of each frame it committed.
+-- The times are the compositor's, on its presentation clock. Join
+-- nucleus_attempts by upid, context and serial, never another process.
+CREATE PERFETTO TABLE nucleus_surface_receipts AS
+WITH commits AS (
+  SELECT upid,context,serial,reported_ns AS committed_ns,
+         extract_arg(arg_set_id,'debug.outcome') AS outcome,
+         extract_arg(arg_set_id,'debug.buffer') AS buffer,
+         extract_arg(arg_set_id,'debug.release_point') AS release_point
+  FROM nucleus_reports WHERE name='wayland.surface.commit'
+  GROUP BY upid,context,serial HAVING count(*)=1
+), answers AS (
+  SELECT upid,context,serial,reported_ns AS answered_ns,
+         extract_arg(arg_set_id,'debug.outcome') AS outcome,
+         extract_arg(arg_set_id,'debug.presented_ns') AS presented_ns,
+         extract_arg(arg_set_id,'debug.target_ns') AS target_ns
+  FROM nucleus_reports WHERE name='wayland.surface.feedback'
+  GROUP BY upid,context,serial HAVING count(*)=1
+)
+SELECT c.upid,c.context,c.serial,c.buffer,c.release_point,c.committed_ns,
+       CASE c.outcome WHEN 1 THEN 'committed' WHEN 2 THEN 'superseded'
+            WHEN 3 THEN 'disconnected' END AS surface_commit,
+       CASE a.outcome WHEN 1 THEN 'presented' WHEN 2 THEN 'discarded'
+            WHEN 3 THEN 'unobserved' ELSE 'unresolved' END AS feedback,
+       a.answered_ns,a.presented_ns,a.target_ns
+FROM commits c LEFT JOIN answers a USING(upid,context,serial);
 
 CREATE PERFETTO TABLE nucleus_compositions AS
 WITH unique_reports AS (
@@ -347,7 +426,6 @@ WITH unique_reports AS (
   GROUP BY upid,context,serial,name HAVING count(*)=1
 )
 SELECT p.upid,p.context,p.serial,p.output,p.reported_ns,
-       extract_arg(p.arg_set_id,'debug.request') AS frame_request,
        extract_arg(p.arg_set_id,'debug.operations') AS operations,
        extract_arg(p.arg_set_id,'debug.drawn_operations') AS drawn_operations,
        extract_arg(p.arg_set_id,'debug.clear_pixels') AS clear_pixels,
@@ -393,6 +471,7 @@ WITH commits AS (
        max(CASE WHEN name='swift.renderer.frame.submit_ns' THEN value END) AS submit_ns,
        max(CASE WHEN name='swift.renderer.frame.damage_rects' THEN value END) AS damage_rects,
        max(CASE WHEN name='swift.renderer.frame.damage_pixels' THEN value END) AS damage_pixels,
+       max(CASE WHEN name='swift.renderer.record.context' THEN value END) AS context,
        max(CASE WHEN name='swift.renderer.record.serial' THEN value END) AS serial,
        max(CASE WHEN name='swift.renderer.frame.full_damage' THEN value END) AS full_damage,
        max(CASE WHEN name='swift.renderer.frame.unique_textures' THEN value END) AS unique_textures,
@@ -409,13 +488,13 @@ WITH commits AS (
   SELECT *, request_id = max(request_id) OVER (PARTITION BY upid,output,frame_request) AS last_drawing
   FROM requests
 )
-SELECT r.*,p.context,p.operations,p.drawn_operations,p.clear_pixels,p.draw_pixels,
+SELECT r.*,p.operations,p.drawn_operations,p.clear_pixels,p.draw_pixels,
        p.skipped_draw_pixels,p.group_read_pixels,p.group_write_pixels,p.group_bytes,
        p.passes,p.intermediate_bytes,
        c.atomic_commit_ns, f.generation, f.submission, f.direct, f.terminal, f.flip_ns,
        f.ready_margin_ns, f.submit_to_flip_ns
 FROM attempts r
-LEFT JOIN nucleus_compositions p USING(upid,output,frame_request,serial)
+LEFT JOIN nucleus_compositions p USING(upid,output,context,serial)
 LEFT JOIN nucleus_frames f ON f.upid=r.upid AND f.output=r.output
   AND f.frame_request=r.frame_request AND r.last_drawing
 LEFT JOIN commits c ON c.upid=r.upid AND c.output=r.output
@@ -474,7 +553,6 @@ FROM ranked GROUP BY upid,output,generation,name;
 CREATE PERFETTO TABLE nucleus_gpu AS
 WITH reports AS (
   SELECT *, count(*) OVER (PARTITION BY upid,output,generation,submission) AS reports,
-         extract_arg(arg_set_id,'debug.gpu_ns') AS gpu_ns,
          extract_arg(arg_set_id,'debug.acquires') AS acquires,
          extract_arg(arg_set_id,'debug.acquire_ns') AS acquire_ns,
          extract_arg(arg_set_id,'debug.offered_ns') AS offered_ns,
@@ -483,12 +561,13 @@ WITH reports AS (
   FROM nucleus_reports WHERE name='renderer.presented'
 )
 SELECT f.upid,f.output,f.generation,f.submission,f.serial,f.flip_ns,f.ready_margin_ns,
-       g.context,g.gpu_ns,g.acquires,g.offered_ns,g.accepted_ns,g.render_complete_ns,
+       g.context,d.gpu_ns,g.acquires,g.offered_ns,g.accepted_ns,g.render_complete_ns,
        g.acquire_ns-g.accepted_ns AS acquire_after_submit_ns,
        g.render_complete_ns-g.accepted_ns AS fence_after_submit_ns,
        g.render_complete_ns-g.offered_ns AS fence_after_offer_ns,
-       max(0,g.render_complete_ns-g.offered_ns-g.gpu_ns) AS outside_gpu_min_ns
+       max(0,g.render_complete_ns-g.offered_ns-d.gpu_ns) AS outside_gpu_min_ns
 FROM reports g JOIN nucleus_frames f USING(upid,output,generation,submission,serial)
+LEFT JOIN nucleus_completions d USING(upid,context,serial)
 WHERE g.reports=1 AND f.direct=0 AND f.serial>0;
 
 -- Bind roles per submission. Surface IDs can recur with a different role.
@@ -510,7 +589,7 @@ SELECT * FROM surfaces GROUP BY upid,context,serial,resource HAVING count(*)=1;
 -- A recording identifies actual Vulkan passes even when Graphite splits
 -- or merges the scene's draws. Never infer a pass role from its extent.
 CREATE PERFETTO TABLE nucleus_pass_reports AS
-SELECT s.upid,s.reported_ns,s.output,s.generation,s.submission,s.serial,s.context,
+SELECT s.upid,s.reported_ns,s.context,s.serial,
        extract_arg(s.arg_set_id,'debug.recording') AS recording,
        nullif(extract_arg(s.arg_set_id,'debug.resource'),0) AS resource,
        extract_arg(s.arg_set_id,'debug.pass') AS pass,
@@ -521,20 +600,26 @@ SELECT s.upid,s.reported_ns,s.output,s.generation,s.submission,s.serial,s.contex
 FROM nucleus_reports s WHERE s.name='renderer.vulkan.pass';
 
 -- A dropped, repeated or inconsistent report invalidates the set. Join
--- nucleus_gpu by upid, output, generation, submission and serial.
+-- nucleus_gpu or nucleus_attempts by upid, context and serial. The display's
+-- names for the frame stay null where it sent no receipt, or several.
 CREATE PERFETTO TABLE nucleus_passes AS
 WITH complete AS (
-  SELECT upid,output,generation,submission
+  SELECT upid,context,serial
   FROM nucleus_pass_reports
-  GROUP BY upid,output,generation,submission
+  GROUP BY upid,context,serial
   HAVING count(*)=min(passes) AND max(passes)=count(*)
      AND count(DISTINCT pass)=count(*) AND min(pass)=1 AND max(pass)=count(*)
-     AND min(context)=max(context) AND min(recording)=max(recording) AND min(serial)=max(serial)
+     AND min(recording)=max(recording)
      AND count(*)=sum(CASE WHEN context>0 AND recording>0 AND serial>0 AND passes BETWEEN 1 AND 64
                         AND width>0 AND height>0 AND pass_ns>=0 THEN 1 ELSE 0 END)
+), shown AS (
+  SELECT upid,context,serial,output,generation,submission
+  FROM nucleus_reports WHERE name='renderer.presented'
+  GROUP BY upid,context,serial HAVING count(*)=1
 )
-SELECT p.*,a.attachment FROM nucleus_pass_reports p
-JOIN complete USING(upid,output,generation,submission)
+SELECT p.*,s.output,s.generation,s.submission,a.attachment FROM nucleus_pass_reports p
+JOIN complete USING(upid,context,serial)
+LEFT JOIN shown s USING(upid,context,serial)
 LEFT JOIN nucleus_attachments a USING(upid,context,serial,resource);
 
 -- A client upload may retire after a later frame begins. The tracing
@@ -592,7 +677,7 @@ SELECT th.upid,s.ts,s.dur,s.name
 FROM slice s JOIN thread_track tt ON s.track_id=tt.id
 JOIN thread th USING (utid)
 WHERE s.dur>=0 AND s.name IN ('nucleus.window_scene.publish','nucleus.view_layer.publish',
-  'shell.renderer.frame','Snap Recording','CreateGraphicsPipeline-CacheLookupOrCompile',
+  'window-client.renderer.frame','Snap Recording','CreateGraphicsPipeline-CacheLookupOrCompile',
   'renderer.runtime_effect_compile','renderer.image_adoption');
 
 CREATE PERFETTO FUNCTION nucleus_client(client LONG, handler_ns LONG, commit_ns LONG)
@@ -604,12 +689,12 @@ WITH work AS (
   WHERE upid=$client AND ts >= $handler_ns AND ts+dur <= $commit_ns
 ), sample AS (
   SELECT max(CASE WHEN name='nucleus.window_scene.publish' THEN ts+dur END) AS published,
-     max(CASE WHEN name='shell.renderer.frame' THEN ts END) AS start,
-     max(CASE WHEN name='shell.renderer.frame' THEN dur END) AS frame,
+     max(CASE WHEN name='window-client.renderer.frame' THEN ts END) AS start,
+     max(CASE WHEN name='window-client.renderer.frame' THEN dur END) AS frame,
      sum(CASE WHEN name='Snap Recording' THEN dur END) AS snap,
      sum(CASE WHEN name='CreateGraphicsPipeline-CacheLookupOrCompile' THEN dur END) AS pipeline,
      sum(CASE WHEN name='renderer.runtime_effect_compile' THEN dur END) AS effect
-  FROM work HAVING sum(name='nucleus.window_scene.publish')=1 AND sum(name='shell.renderer.frame')=1
+  FROM work HAVING sum(name='nucleus.window_scene.publish')=1 AND sum(name='window-client.renderer.frame')=1
 )
 SELECT published AS publication_ns,published-$handler_ns AS handler_to_snapshot_ns,
        $commit_ns-published AS snapshot_to_commit_ns,frame AS frame_ns,snap AS snap_ns,

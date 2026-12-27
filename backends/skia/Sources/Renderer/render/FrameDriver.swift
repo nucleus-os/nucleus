@@ -73,7 +73,7 @@ package struct FrameAttachments: Sendable, Equatable {
 
 package struct RenderFrameTelemetry: Sendable, Equatable {
     package var attachments: FrameAttachments?
-    package var vulkanContextID: UInt64 = 0
+    package var contextID: UInt64 = 0
     package var outputID: UInt64 = 0
     package var frameSerial: UInt64 = 0
     /// The operations of the whole plan, and those the frame drew.

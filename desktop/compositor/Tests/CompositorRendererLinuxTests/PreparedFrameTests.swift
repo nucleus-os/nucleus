@@ -277,6 +277,128 @@ import Testing
             try red(5, width: 32, at: [(2, 2), (12, 12), (20, 12), (30, 30)]) == [90, 255, 90, 90])
     }
 
+    /// What becomes of an attempt at a frame.
+    enum Fate: CaseIterable {
+        case accepted, refused, unchanged, blocked
+        /// The output goes while its display still decides.
+        case withdrawn
+        /// The device goes while the display still decides.
+        case lost
+        case notAcquired, notRecorded, notFinalized
+
+        var ending: FrameEnding {
+            switch self {
+            case .accepted: .accepted
+            case .refused: .refused
+            case .unchanged: .unchanged
+            case .blocked: .blocked
+            case .withdrawn, .lost: .withdrawn
+            case .notAcquired: .failed(.acquisition)
+            case .notRecorded: .failed(.recording)
+            case .notFinalized: .failed(.finalization)
+            }
+        }
+
+        var submits: Bool {
+            switch self {
+            case .accepted, .refused, .withdrawn, .lost, .notFinalized: true
+            case .unchanged, .blocked, .notAcquired, .notRecorded: false
+            }
+        }
+    }
+
+    /// Every attempt can be followed from the revision it was to show to its
+    /// one ending, and its submission to the GPU's being done with it, also
+    /// where the display saw nothing of either.
+    @Test(arguments: Fate.allCases)
+    func gpuDRM_everyAttemptIsRecordedToItsEnd(_ fate: Fate) throws {
+        let lane = try makeLane()
+        let core = lane.core
+        let display = ConvertingPresenter(lane.presenter, converts: false)
+        // A frame from before anything listened leaves no record behind.
+        #expect(lane.scene.renderReady(backend: display))
+        core.waitForGpuIdle()
+        var records: [FrameRecord] = []
+        core.onFrameRecord = { records.append($0) }
+
+        try move(to: fate == .unchanged ? 8 : 20, in: lane)
+        let context = unsafe core.context.contextID()
+        switch fate {
+        case .accepted, .unchanged: break
+        case .refused: display.answer = .refused
+        case .blocked: display.isReady = false
+        case .withdrawn, .lost: display.answer = .pending
+        case .notAcquired: display.hasTarget = false
+        case .notRecorded:
+            unsafe core.gpu.graphiteContext.failNextInsertion(.invalidRecording)
+        case .notFinalized: display.finalizes = false
+        }
+        #expect(lane.scene.renderReady(backend: display) == (fate == .accepted))
+        let revision = core.adoptedRevision
+        let serial = core.lastSubmittedSerial
+        switch fate {
+        case .withdrawn: lane.presenter.detach(1)
+        case .lost:
+            unsafe core.gpu.graphiteContext.loseDevice()
+            #expect(core.checkForDeviceLoss())
+        default: core.waitForGpuIdle()
+        }
+
+        guard case .started(let attempt) = records.first else {
+            throw VulkanLaneTestFailure.requirement("no attempt was recorded: \(records)")
+        }
+        #expect(attempt.output == 1)
+        #expect(attempt.revision == revision)
+        let submission = SubmissionIdentity(context: context, serial: serial)
+        var completions = 0
+        var others: [FrameRecord] = []
+        for record in records.dropFirst() {
+            if case .completed(submission, let completion) = record {
+                completions += 1
+                // Whether a device finished before it was lost is its own.
+                if fate != .lost { #expect(completion != .unobserved) }
+            } else {
+                others.append(record)
+            }
+        }
+        #expect(completions == (fate.submits ? 1 : 0))
+        #expect(
+            others == (fate.submits ? [.submitted(attempt, submission)] : [])
+                + [.ended(attempt, fate.ending)])
+    }
+
+    /// A frame that is recorded draws the same work, takes the same serial and
+    /// comes to the same outcome as one that is not.
+    @Test func gpuDRM_recordingAFrameChangesNothingOfIt() throws {
+        func frames(recorded: Bool) throws -> [[UInt64]] {
+            let lane = try makeLane()
+            let display = ConvertingPresenter(lane.presenter, converts: false)
+            var records = 0
+            if recorded { lane.core.onFrameRecord = { _ in records += 1 } }
+            var drawn: [[UInt64]] = []
+            for x: Float in [8, 20, 20, 26] {
+                try move(to: x, in: lane)
+                let published = try requireValue(lane.scene.publish(), "no room for the scene")
+                lane.core.renderReady(backend: display, adopted: published) { report in
+                    let frame = report.telemetry
+                    drawn.append([
+                        report.outcome == .submitted ? 1 : 0, lane.core.lastSubmittedSerial,
+                        frame?.frameSerial ?? 0, frame?.passCount ?? 0,
+                        frame?.operationCount ?? 0, frame?.drawnOperationCount ?? 0,
+                        frame?.damagePixelCount ?? 0, frame?.intermediateBytes ?? 0,
+                        frame?.uniqueTextureCount ?? 0,
+                    ])
+                }
+                lane.core.waitForGpuIdle()
+            }
+            #expect((records > 0) == recorded)
+            return drawn
+        }
+        let plain = try frames(recorded: false)
+        #expect(plain.map(\.first) == [1, 1, 0, 1])
+        #expect(try frames(recorded: true) == plain)
+    }
+
     /// A display that converts the colors itself skips a revision that changes
     /// nothing it shows, as one the renderer converts for does.
     @Test(arguments: [false, true])
@@ -320,12 +442,17 @@ import Testing
     }
 }
 
-/// Presents output 1 into an offscreen target and accepts each frame, as a
-/// display that converts its colors itself, or leaves that to the renderer.
+/// Presents output 1 into an offscreen target, as a display that converts its
+/// colors itself, or leaves that to the renderer. It accepts each frame unless
+/// told otherwise.
 private final class ConvertingPresenter: PresentationBackend {
     private let offscreen: OffscreenPresenter
     private let converts: Bool
     private(set) var presented = 0
+    var isReady = true
+    var hasTarget = true
+    var finalizes = true
+    var answer = PresentationAnswer.accepted
 
     init(_ offscreen: OffscreenPresenter, converts: Bool) {
         self.offscreen = offscreen
@@ -333,15 +460,16 @@ private final class ConvertingPresenter: PresentationBackend {
     }
 
     func presentableOutputIDs() -> [UInt64] { [1] }
-    func isReadyToPresent(_ outputID: UInt64) -> Bool { true }
+    func isReadyToPresent(_ outputID: UInt64) -> Bool { isReady }
     func convertsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool { converts }
     func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
-        offscreen.acquireTarget(outputID)
+        hasTarget ? offscreen.acquireTarget(outputID) : nil
     }
+    func didSubmitTarget(_ frame: RecordedFrame) -> Bool { finalizes }
     func present(_ frame: RecordedFrame) -> PresentationAnswer {
         presented += 1
-        return .accepted
+        return answer
     }
     func didPresentFrame() {}
 }

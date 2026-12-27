@@ -1278,9 +1278,28 @@ then planned again for that repair, from what the frame was prepared from
 and nothing newer. Settling consumes the image's history, so a frame
 dropped afterwards costs a full draw and never shows old pixels.
 
-The renderer reports the chosen composition against its Vulkan context
-and submission serial. A display receipt adds the output generation and
-display submission. Graphite assigns each observed recording its own ID
+Every attempt at a frame has an identity from the moment an output asks
+for one: its renderer, a number and the scene revision it is to show.
+[Frame records](../../frameworks/rendering/Sources/NucleusRendering/FrameRecord.swift)
+follow it in applications and the desktop alike. An attempt ends once,
+as accepted, unchanged, blocked, refused, withdrawn or failed. If its
+work reached the GPU, a context and serial name the submission, which
+also completes once: the device was seen to finish it, or its context
+went first and nobody will know. Ending and completion come in either
+order, and neither implies the other. The
+[recorder](../../backends/skia/Sources/Renderer/render/FrameRecorder.swift)
+hands out no attempts without a listener or a system trace, and a frame
+draws, submits and ends the same either way. It is the one reader of
+the GPU's timing, so the Android and Windows hosts listen to the records.
+
+A presenter reports what became of a submission on screen under the same
+context and serial, in the terms of its own platform. The desktop's
+display receipt adds the output generation and display submission. A
+Wayland application's receipts add the buffer use, the outcome of the
+surface commit and the compositor's presentation feedback.
+
+The renderer reports the chosen composition against its context and
+submission serial. Graphite assigns each observed recording its own ID
 and numbers Vulkan passes at command insertion. Capture labels and timing
 queries use those same identities independently. A planned draw has no
 one-to-one correspondence with a Vulkan pass. Keep elapsed query results

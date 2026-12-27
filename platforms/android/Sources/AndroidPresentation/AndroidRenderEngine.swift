@@ -30,7 +30,6 @@ package final class AndroidRenderEngine {
     private let presenter: AndroidVulkanPresenter
     /// Surface generation the swapchain was last configured for; .max = unconfigured.
     private var configuredGeneration: UInt64 = .max
-    private var pendingTimings: [UInt64] = []
     /// The frame each application's surface shows on this device.
     private var shownImages: [UInt64: UInt64] = [:]
 
@@ -168,28 +167,20 @@ package final class AndroidRenderEngine {
             presenter.acceptSubmission = nil
             presenter.targetPresentationNanoseconds = nil
         }
-        let previous = presenter.presentedSerial
-        var result = OutputRenderOutcome.failed(.unavailable)
-        _ = core.renderReady(backend: presenter, adopted: frame) { result = $0.outcome }
-        if presenter.audit != nil && nucleus_android_trace_enabled() != 0 {
-            // Graphite timestamps describe completed work. Publish at observation
-            // without waiting on a fence or attributing it to the current tick.
-            let completed = core.pollCompletedSubmissionSerial()
-            pendingTimings.removeAll { serial in
-                guard serial <= completed else { return false }
-                if let elapsed = core.takeCompletedSubmissionGpuElapsedNs(serial) {
+        let traced = presenter.audit != nil && nucleus_android_trace_enabled() != 0
+        // Graphite timestamps describe completed work. Publish at observation
+        // without waiting on a fence or attributing it to the current tick.
+        core.onFrameRecord =
+            traced
+            ? { record in
+                if case .completed(_, .finished(let elapsed?)) = record {
                     nucleus_android_trace_gpu_ns(elapsed)
                 }
-                return true
-            }
-            if previous != presenter.presentedSerial {
-                // Bound diagnostics to the two in-flight swapchain slots.
-                if pendingTimings.count == 2 { pendingTimings.removeFirst() }
-                pendingTimings.append(presenter.presentedSerial)
-            }
-        } else if !pendingTimings.isEmpty {
-            pendingTimings.removeAll(keepingCapacity: true)
-        }
+            } : nil
+        var result = OutputRenderOutcome.failed(.unavailable)
+        _ = core.renderReady(backend: presenter, adopted: frame) { result = $0.outcome }
+        // The audit can hold back retirement, which otherwise polls.
+        if traced { _ = core.pollCompletedSubmissionSerial() }
         // A free submission slot can precede a free SurfaceView image.
         // Keep the publication and retry on the next Choreographer tick.
         if case .failed(.acquisition) = result, presenter.acquisitionDeferred { return .blocked }

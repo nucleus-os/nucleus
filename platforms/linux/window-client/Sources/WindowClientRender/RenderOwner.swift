@@ -1,7 +1,7 @@
 #if os(Linux)
 import Dispatch
 import Glibc
-import Tracy
+internal import Tracy
 internal import Drm
 internal import Gbm
 internal import NucleusDmaBuf
@@ -253,7 +253,7 @@ private final class RenderOwner {
             if outputs.values.contains(where: \.failed) { mailbox.report(.lost); break }
         }
         mailbox.stop()
-        core.gpu.waitForIdle()
+        core.waitForGpuIdle()
         outputs.removeAll()
     }
 

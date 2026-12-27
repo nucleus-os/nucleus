@@ -78,6 +78,7 @@ extension RenderCore {
         let serial = allocateSubmissionSerial()
         let copies = takeFrameCopies(outputID, prepared.copies)
         if Trace.enabled {
+            Trace.plot("swift.renderer.record.context", unsafe context.contextID())
             Trace.plot("swift.renderer.record.serial", serial)
             Trace.plot("swift.renderer.record.output_id", outputID)
             Trace.plot(
@@ -169,11 +170,16 @@ extension RenderCore {
                     "output \(outputID) frame \(serial) compiled a pipeline: \(String(label))")
             }
         }
+        // A refused submission can replace the renderer, which withdraws every
+        // frame. This one failed before that.
+        if !submission.isOk() { endAttempt(outputID: outputID, .failed(.recording)) }
         guard acceptGraphiteSubmission(submission) else {
             failCopies()
             return nil
         }
         lastSubmittedSerial = serial
+        let identity = SubmissionIdentity(context: unsafe context.contextID(), serial: serial)
+        frames.submit(frameClaims[outputID]?.attempt, as: identity)
         // What each texture held when the recording read it. An upload still
         // waiting, or refused, leaves a surface's earlier content there.
         let contributions = encoded.contributions.map { contribution in
@@ -185,7 +191,7 @@ extension RenderCore {
             frame: RecordedFrame(
                 offer: FrameOffer(
                     outputID: outputID, serial: serial, revision: prepared.generations.scene),
-                contributions: contributions,
+                submission: identity, contributions: contributions,
                 acquiredClientSurfaceIDs: encoded.acquiredSurfaceIDs,
                 changed: encoded.changed, written: encoded.written, cover: prepared.cover),
             copies: trackFrameCopies(ready, failed: encoded.failedCopies, serial: serial),
@@ -210,7 +216,7 @@ extension RenderCore {
         telemetry.drawnOperationCount = UInt64(
             composition.drawnOperationCount + (prefix?.drawnOperationCount ?? 0))
         if Trace.enabled {
-            telemetry.vulkanContextID = unsafe context.vulkanContextID()
+            telemetry.contextID = unsafe context.contextID()
             telemetry.attachments = encoded.attachments
             let coverage = composition.coverage
             let extra = prefix?.coverage
@@ -341,9 +347,7 @@ extension RenderCore {
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
         let outputIDs = outputs ?? backend.presentableOutputIDs()
         guard beginPass() else {
-            for id in outputIDs {
-                report(OutputFrameReport(outputID: id, outcome: .failed(.unavailable)))
-            }
+            for id in outputIDs { report(unavailable(id, adopted: publication)) }
             return false
         }
         var any = false
@@ -364,6 +368,17 @@ extension RenderCore {
         }
         endPass(backend, presented: any)
         return any
+    }
+
+    /// An attempt at `outputID`'s frame of `publication` that found no
+    /// renderer to draw with.
+    private func unavailable(
+        _ outputID: UInt64, adopted publication: ScenePublication
+    ) -> OutputFrameReport {
+        frames.end(
+            frames.start(output: outputID, revision: publication.scene.revision),
+            .failed(.unavailable))
+        return OutputFrameReport(outputID: outputID, outcome: .failed(.unavailable))
     }
 
     /// Take what came in since the last pass. False while there is no
@@ -394,10 +409,7 @@ extension RenderCore {
         _ outputID: UInt64, backend: Backend, adopted publication: ScenePublication,
         scansOut: Bool, isWhole: Bool = false
     ) -> FrameStart where Backend.DrawingTarget == GPU.FrameTarget, GPU: ScanoutImageExchange {
-        guard beginPass() else {
-            return .reported(
-                OutputFrameReport(outputID: outputID, outcome: .failed(.unavailable)))
-        }
+        guard beginPass() else { return .reported(unavailable(outputID, adopted: publication)) }
         let start = startOutput(
             outputID, backend: backend, adopted: publication,
             scanout: scansOut ? directScanout(over: backend) : nil, isWhole: isWhole)
@@ -425,18 +437,20 @@ extension RenderCore {
         _ outputID: UInt64, backend: Backend, adopted publication: ScenePublication,
         scanout: ((FrameOffer) -> DirectScanout?)?, isWhole: Bool = false
     ) -> FrameStart where Backend.DrawingTarget == GPU.FrameTarget {
-        func report(_ outcome: OutputRenderOutcome) -> FrameStart {
-            .reported(OutputFrameReport(outputID: outputID, outcome: outcome))
+        let attempt = frames.start(output: outputID, revision: publication.scene.revision)
+        func report(_ outcome: OutputRenderOutcome, _ ending: FrameEnding) -> FrameStart {
+            frames.end(attempt, ending)
+            return .reported(OutputFrameReport(outputID: outputID, outcome: outcome))
         }
         guard let binding = outputPresentationLedger.entries[outputID]?.binding,
             !hasOfferedFrame(outputID: outputID), frameClaims[outputID] == nil,
             backend.isReadyToPresent(outputID)
-        else { return report(.blocked) }
+        else { return report(.blocked, .blocked) }
         // What changed since, and who may be seen, is known for the scene
         // adopted last alone.
         guard publication.scene.revision == adoptedRevision,
             publication.scene.lockGeneration == lockCompositionGeneration
-        else { return report(.failed(.planning)) }
+        else { return report(.failed(.planning), .failed(.planning)) }
         let resourceGeneration = frameDriver?.imageResourceRevision(outputID: outputID) ?? 0
         let invalidation = outputPresentationLedger.invalidation(
             outputID: outputID,
@@ -457,7 +471,7 @@ extension RenderCore {
                 wantsPresent: backend.wantsPresent(outputID) || backend.samplesAnimation(outputID)
                     || hasPendingFrameCopies(outputID),
                 needsInitialFrame: outputsNeedingInitialFrame.contains(outputID))
-        else { return report(.unchanged) }
+        else { return report(.unchanged, .unchanged) }
         // Direct scanout: if a fullscreen client buffer can go straight onto the
         // primary plane, present it with no composition and skip the record pass.
         // Any miss falls through to compositing this output normally.
@@ -469,7 +483,7 @@ extension RenderCore {
                 let image = unsafe frameDriver?.registry.resolve(
                     .clientSurface(taken.clientSurfaceID))
                 beginOffer(
-                    offer, binding: binding,
+                    offer, binding: binding, attempt: attempt,
                     direct: unsafe DirectFrame(
                         clientSurfaceID: taken.clientSurfaceID, image: image,
                         source: taken.source),
@@ -481,8 +495,9 @@ extension RenderCore {
             let claim = claimFrame(
                 outputID: outputID, adopted: publication,
                 forceFullDamage: invalidation.forceFullDamage || isWhole, isForced: forced,
-                scansOut: scanout != nil, cursor: backend.cursorComposition(outputID))
-        else { return report(.failed(.planning)) }
+                scansOut: scanout != nil, cursor: backend.cursorComposition(outputID),
+                attempt: attempt)
+        else { return report(.failed(.planning), .failed(.planning)) }
         return .claimed(claim)
     }
 
@@ -491,8 +506,16 @@ extension RenderCore {
         _ draft: FrameDraft, of claim: FrameClaim, backend: Backend
     ) -> OutputFrameReport? where Backend.DrawingTarget == GPU.FrameTarget {
         let outputID = claim.outputID
-        func report(_ outcome: OutputRenderOutcome) -> OutputFrameReport {
-            OutputFrameReport(outputID: outputID, outcome: outcome)
+        func failed(_ failure: OutputRenderOutcome.Failure) -> OutputFrameReport {
+            endAttempt(outputID: outputID, .failed(failure))
+            return OutputFrameReport(outputID: outputID, outcome: .failed(failure))
+        }
+        /// The output already shows what the claim was for.
+        func settleUnchanged() {
+            endAttempt(outputID: outputID, .unchanged)
+            outputPresentationLedger.settle(
+                endClaim(outputID: outputID)?.binding, accepted: true)
+            finishPresentedRevision()
         }
         guard frameClaims[outputID]?.id == claim.id else { return nil }
         // Whatever ends the frame before it is offered leaves its damage.
@@ -512,9 +535,7 @@ extension RenderCore {
             // already shows; those waiting for a change keep waiting.
             let taken = takeFrameCopies(outputID, prepared.copies) { !$0.waitsForChange }
             copyShownFrame(taken, outputID: outputID)
-            outputPresentationLedger.settle(
-                endClaim(outputID: outputID)?.binding, accepted: true)
-            finishPresentedRevision()
+            settleUnchanged()
             return OutputFrameReport(
                 outputID: outputID, outcome: .unchanged,
                 copies: TakenFrameCopies(
@@ -528,10 +549,8 @@ extension RenderCore {
             let kept =
                 mustDraw ? nil : directFrames[outputID]?.cover?.damage(to: prepared, under: cover)
             if let kept, !backend.wantsPresent(outputID), kept.presented.isEmpty {
-                outputPresentationLedger.settle(
-                    endClaim(outputID: outputID)?.binding, accepted: true)
-                finishPresentedRevision()
-                return report(.unchanged)
+                settleUnchanged()
+                return OutputFrameReport(outputID: outputID, outcome: .unchanged)
             }
             if kept != nil || cover.area == nil {
                 let offer = FrameOffer(
@@ -555,9 +574,7 @@ extension RenderCore {
         // before acquiring it, so no frame presents clipped.
         backend.prepareTarget(outputID, contentRange: prepared.contentRange)
         let acquireStarted = telemetryClock.now
-        guard let target = backend.acquireTarget(outputID) else {
-            return report(.failed(.acquisition))
-        }
+        guard let target = backend.acquireTarget(outputID) else { return failed(.acquisition) }
         outputAcquisitionCount &+= 1
         Trace.plot("swift.nucleus.renderer.output_acquisitions", outputAcquisitionCount)
         let recordStarted = telemetryClock.now
@@ -572,7 +589,7 @@ extension RenderCore {
             // wait on a still-signaled semaphore and eventually deadlock.
             frameDriver?.discardSubmittedSnapshot(output: outputID)
             backend.discardAcquiredTarget(outputID)
-            return report(.failed(.recording))
+            return failed(.recording)
         }
         let finalizeStarted = telemetryClock.now
         var telemetry = recorded.telemetry
@@ -587,10 +604,13 @@ extension RenderCore {
         let offered = telemetryClock.now
         telemetry.backendFinalizeNs = elapsedNanoseconds(finalizeStarted, offered)
         telemetry.recordToOfferNs = elapsedNanoseconds(recordStarted, offered)
+        // Written once the frame went to its display, or failed to, so the
+        // trace never holds it back.
+        defer { if Trace.enabled { telemetry.trace(uploads: clientUploadStats) } }
         guard finalized else {
-            settle(frame.offer, accepted: false)
+            settle(frame.offer, as: .failed(.finalization))
             backend.discardAcquiredTarget(outputID)
-            return report(.failed(.finalization))
+            return OutputFrameReport(outputID: outputID, outcome: .failed(.finalization))
         }
         return answered(frame.offer, backend.present(frame), telemetry: telemetry)
     }

@@ -103,7 +103,7 @@ package final class NucleusSurfaceFrameClock {
                 at: time, refreshNanoseconds: known ? UInt64(refresh) : 0,
                 variableRate: variable, target: aimed)
             latency.presented(timestamps, atNanoseconds: time)
-            use.finishFeedback(.presented)
+            use.finishFeedback(.presented, presentedNanoseconds: time)
         case .discarded:
             feedbacks.removeValue(forKey: id)?.3.finishFeedback(.discarded)
         case .released: break

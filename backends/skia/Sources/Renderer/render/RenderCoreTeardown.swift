@@ -21,6 +21,9 @@ extension RenderCore {
     /// surface whose import released. Releasing the core runs it.
     func shutdownRenderResources() {
         failFrameCopies()
+        for offered in offeredFrames.values { frames.end(offered.attempt, .withdrawn) }
+        for claim in frameClaims.values { frames.end(claim.attempt, .withdrawn) }
+        frames.abandon()
         offeredFrames.removeAll()
         frameClaims.removeAll()
         directFrames.removeAll()
@@ -84,21 +87,18 @@ extension RenderCore {
         let completed = max(
             frameDriver?.pollCompletedSubmissionSerial() ?? .max, serialCompletedAtReplacement)
         unfinishedSubmissions.finished(through: completed)
+        recordFinished(through: completed)
         return completed
     }
 
-    /// The passes the GPU drew for one completed composite submission, in
-    /// order. Empty unless pass timing was enabled. Read them before
-    /// `takeCompletedSubmissionGpuElapsedNs`, which forgets the submission.
-    package func completedSubmissionPassTimes(_ submissionSerial: UInt64) -> [RenderPassTime] {
-        frameDriver?.completedSubmissionPassTimes(submissionSerial) ?? []
-    }
-
-    /// Consume the Graphite timestamp-query duration for one completed
-    /// composite submission. The pageflip path calls this before releasing the
-    /// synchronization objects retained by DRM.
-    package func takeCompletedSubmissionGpuElapsedNs(_ submissionSerial: UInt64) -> UInt64? {
-        frameDriver?.takeCompletedSubmissionGpuElapsedNs(submissionSerial)
+    /// Record what the device measured of the frames it finished. A
+    /// measurement is read once, and this is its only reader.
+    private func recordFinished(through serial: UInt64) {
+        frames.finish(through: serial) { [frameDriver] serial in
+            // The elapsed time is read last, which forgets the submission.
+            let passes = frameDriver?.completedSubmissionPassTimes(serial) ?? []
+            return (frameDriver?.takeCompletedSubmissionGpuElapsedNs(serial), passes)
+        }
     }
 
     /// Drain submitted GPU work before platform-owned synchronization and scanout
@@ -106,5 +106,7 @@ extension RenderCore {
     package func waitForGpuIdle() {
         gpu.waitForIdle()
         unfinishedSubmissions.removeAll()
+        // A lost device stops waiting for work it never finished.
+        if gpu.isDeviceLost { frames.abandon() } else { recordFinished(through: .max) }
     }
 }

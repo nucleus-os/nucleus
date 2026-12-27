@@ -1166,8 +1166,9 @@ public:
     /// VK_EXT_debug_utils enabled. Does not request timestamp queries.
     bool labelRenderPasses() const noexcept;
     bool observesRenderPasses() const noexcept;
-    /// Process-local identity shared by captures and submission reports.
-    uint64_t vulkanContextID() const noexcept;
+    /// Process-local identity shared by captures and submission reports, on
+    /// every backend. A context that replaces this one has another.
+    uint64_t contextID() const noexcept;
     /// Write the passes of `submissionSerial`, in the order they were drawn,
     /// to `destination` and return how many there were: more than it holds
     /// when it is too short, and zero when they were not timed. Read them

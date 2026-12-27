@@ -276,8 +276,6 @@ internal import VulkanC
         // Closed sets of outcomes and reasons, none of which names a client.
         Trace.plot("frame.attempt.\(drawing.outcome)", UInt64(1))
         Trace.plot("frame.reason.\(drawing.scanoutReason)", UInt64(1))
-        drawing.telemetry?.traceDrawing(
-            request: request.requestID, uploads: renderer.clientUploadStats)
         return step
     }
 
@@ -306,8 +304,8 @@ internal import VulkanC
     }
 
     /// `flip` put the frame its output accepted last on the screen. Returns
-    /// what a composed frame waited for and how long the GPU drew it; nil for
-    /// a client's buffer, or a frame of buffers replaced since.
+    /// what a composed frame waited for; nil for a client's buffer, or a frame
+    /// of buffers replaced since.
     @discardableResult
     func noteFlipped(_ flip: ScanoutFlip) -> CompositionCost? {
         defer { retireCompletedFrames() }
@@ -319,19 +317,15 @@ internal import VulkanC
             swapchain.accepted = nil
         }
         guard let serial = flip.frameSerial else { return nil }
-        let tracing = Trace.enabled
-        let passes = tracing ? core.completedSubmissionPassTimes(serial) : []
-        let gpuElapsedNs = tracing ? core.takeCompletedSubmissionGpuElapsedNs(serial) : nil
         core.releaseRetiredGpuResources(completedSubmissionSerial: serial)
         guard let accepted, accepted.frame.serial == serial, let sync = accepted.sync else {
             return nil
         }
         let cost = CompositionCost(
             clientAcquireCount: sync.clientAcquires.count,
-            latestClientAcquireNs: tracing
-                ? sync.clientAcquires.compactMap { $0.signalTimestampNs() }.max() : nil,
-            gpuElapsedNs: gpuElapsedNs, passes: passes)
-        accepted.telemetry?.traceCompletion(flip, offeredNs: accepted.offeredNs, cost: cost)
+            latestClientAcquireNs: Trace.enabled
+                ? sync.clientAcquires.compactMap { $0.signalTimestampNs() }.max() : nil)
+        accepted.telemetry?.traceReceipt(flip, offeredNs: accepted.offeredNs, cost: cost)
         return cost
     }
 

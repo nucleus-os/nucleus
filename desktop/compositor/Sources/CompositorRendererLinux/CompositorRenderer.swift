@@ -228,8 +228,6 @@ package struct RenderDeviceIdentity: Sendable {
     /// The acquire fences of the buffers the core shows next, for traces.
     private var pendingClientAcquires: [UInt64: SyncFile] = [:]
 
-    package var clientUploadStats: RenderCoreClientUploadStats { core.clientUploadStats }
-
     /// Whether the renderer samples linear client buffers alone; see
     /// `DisplayGPU.samplesLinearOnly`.
     private let samplesLinearOnly: Bool

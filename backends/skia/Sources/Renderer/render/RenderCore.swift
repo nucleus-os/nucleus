@@ -101,6 +101,14 @@ import Tracy
     var serialCompletedAtReplacement: UInt64 = 0
     /// The submissions the GPU has not been seen to finish.
     var unfinishedSubmissions = UnfinishedSubmissions()
+    /// What becomes of each attempted frame, while something records it.
+    var frames = FrameRecorder()
+    /// Hears what becomes of every frame attempted from now on, on the
+    /// core's owner.
+    package var onFrameRecord: ((FrameRecord) -> Void)? {
+        get { frames.listener }
+        set { frames.listener = newValue }
+    }
     /// The frame each output prepares.
     var frameClaims: [UInt64: HeldClaim] = [:]
     var claimSequence: UInt64 = 0

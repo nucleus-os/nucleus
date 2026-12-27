@@ -318,6 +318,36 @@ import VulkanC
         }
     }
 
+    /// An insertion that fails halfway leaves its context holding commands
+    /// that write into the pass timer's queries. The context ends them as it
+    /// goes, so the queries go after it.
+    @Test func gpuHeadless_aContextGoesBeforeThePassQueriesItsCommandsWrite() throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "Nucleus refused pass timing",
+            labelPasses: true
+        ) { gpu, _, _ in
+            let validation = try requireValue(gpu.instance.validation, "no Vulkan validation")
+            func refuseATimedInsertion() throws {
+                let context = unsafe gpu.makeGraphiteContext(
+                    contract: VkRequirements.contract(for: .headless), pipelineCachePath: nil)
+                try requireTrue(unsafe context.isValid(), "could not create a context")
+                try requireTrue(
+                    unsafe context.timeRenderPasses(), "the queue has no timestamps")
+                let recorder = unsafe context.makeRecorder()
+                let surface = unsafe recorder.makeOffscreenSurface(2, 2, .standard)
+                try requireTrue(unsafe surface.isValid(), "could not create a surface")
+                var color = nucleus.skia.Color()
+                color.a = 1
+                unsafe surface.getCanvas().clear(color)
+                unsafe context.failNextInsertion(.addCommandsFailed)
+                let result = unsafe context.submitAsync(recorder.snapRecording(), 1, true)
+                #expect(result.insertStatus == .addCommandsFailed)
+            }
+            try refuseATimedInsertion()
+            #expect(validation.errorCount == 0)
+        }
+    }
+
     @Test func gpuHeadless_presentationTimingRingIsBounded() throws {
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
@@ -374,7 +404,7 @@ import VulkanC
         ) { _, context, recorder in
             let waits: [UInt64] = []
             let sizes: [(width: Int32, height: Int32)] = [(512, 256), (128, 64), (512, 256)]
-            let contextID = unsafe context.vulkanContextID()
+            let contextID = unsafe context.contextID()
             #expect(contextID != 0)
             var recordings: Set<UInt64> = []
             var surfaces: [nucleus.skia.Surface] = unsafe []

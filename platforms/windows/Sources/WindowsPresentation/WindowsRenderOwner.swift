@@ -18,8 +18,6 @@ import WindowsImages
     private let timer: HANDLE
     private var outputs: [UInt64: WindowsSwapchainOutput<Device.Swapchain>] = [:]
     private var latest: ScenePublication?
-    /// The newest submission whose GPU time the probe has seen.
-    private var timedSubmission: UInt64 = 0
     /// The device applications may draw for, once windows present from it.
     private var shared: D3D12WindowDevice?
     private var generation: UInt64 = 0
@@ -92,7 +90,12 @@ import WindowsImages
     }
 
     func run() {
-        if bridge.probe.gpuFinished != nil { device.timeSubmissions() }
+        if let gpuFinished = bridge.probe.gpuFinished {
+            device.timeSubmissions()
+            core.onFrameRecord = { record in
+                if case .completed(_, .finished(let elapsed?)) = record { gpuFinished(elapsed) }
+            }
+        }
         announceDevice()
         while true {
             precondition(thread == GetCurrentThreadId())
@@ -168,7 +171,6 @@ import WindowsImages
                 deadline = min(deadline ?? .max, WindowsTime.nanoseconds() + delay)
             }
             core.releaseRetiredGpuResources()
-            reportGpuTime()
             if let deadline {
                 let now = WindowsTime.nanoseconds()
                 if deadline <= now { continue }
@@ -180,18 +182,6 @@ import WindowsImages
                 }
             }
             unsafe bridge.wait(timer: timer, armed: deadline != nil)
-        }
-    }
-
-    /// Tell the probe how long the GPU took over what it has finished since.
-    private func reportGpuTime() {
-        guard let gpuFinished = bridge.probe.gpuFinished, !core.isDeviceLost else { return }
-        let completed = core.pollCompletedSubmissionSerial()
-        while timedSubmission < completed {
-            timedSubmission += 1
-            if let elapsed = core.takeCompletedSubmissionGpuElapsedNs(timedSubmission) {
-                gpuFinished(elapsed)
-            }
         }
     }
 

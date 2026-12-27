@@ -156,8 +156,9 @@ public:
     /// Owned by one Graphite context. Submissions without a completion
     /// token still have distinct recordings in a capture.
     struct Context {
-        static inline std::atomic<uint64_t> next{1};
-        const uint64_t id = next.fetch_add(1, std::memory_order_relaxed);
+        explicit Context(uint64_t id) : id(id) {}
+
+        const uint64_t id;
         uint64_t recording = 0;
         PFN_vkCmdBeginDebugUtilsLabelEXT begin = nullptr;
         PFN_vkCmdEndDebugUtilsLabelEXT end = nullptr;

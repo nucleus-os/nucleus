@@ -53,7 +53,8 @@ import Glibc
     /// undefined and is drawn whole. Only for an image allocated as a render
     /// target.
     package func frameTarget(
-        signaling completion: RenderCompletionSemaphore, holdingFrame: Bool
+        signaling completion: RenderCompletionSemaphore, holdingFrame: Bool,
+        measureGPU: Bool = false
     )
         -> VulkanFrameTarget
     {
@@ -68,6 +69,7 @@ import Glibc
             queueFamily: holdingFrame ? VK_QUEUE_FAMILY_FOREIGN_EXT : queueFamily,
             hasAlpha: true,
             kind: .clientBackingStore,
+            measureGPU: measureGPU,
             signalSemaphore: completion.semaphore)
         target.clientBacking = (self, completion)
         return target
@@ -78,7 +80,8 @@ import Glibc
     /// copy, on this device's queue, and signals `rendered`. An image
     /// `holdingFrame` keeps the pixels of the last one.
     package func copiedFrameTarget(
-        signaling rendered: RenderCompletionSemaphore, holdingFrame: Bool
+        signaling rendered: RenderCompletionSemaphore, holdingFrame: Bool,
+        measureGPU: Bool = false
     )
         -> VulkanFrameTarget
     {
@@ -94,6 +97,7 @@ import Glibc
             queueFamily: queueFamily,
             hasAlpha: true,
             kind: .copySource,
+            measureGPU: measureGPU,
             signalSemaphore: rendered.semaphore)
     }
 

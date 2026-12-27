@@ -61,12 +61,15 @@ The driver settles what every image lacks before it builds the graph and
 records nothing the graph omits. Preserve the distinction between a
 logical pass and the physical passes that implement it.
 
-Extract reusable frame, pass and completion records from the desktop's
-[CompositionTrace](../../desktop/compositor/Sources/CompositorRendererLinux/CompositionTrace.swift).
-Bind identities at preparation, device submission and
-accepted presentation. Connect publication, buffer and surface commit
-without assuming one frame per input or a shared process clock. Keep
-DRM, Wayland and application callback facts in their adapters. Apply the
+Applications and the desktop share the
+[records of each attempt](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+at a frame, from the revision it is to show through its submission to
+its ending and the device's completion. Display and Wayland receipts
+stay in their adapters and name the same submission. Keep Metal's
+presented handler in its adapter as well, and connect it to a record
+once a question on macOS needs it. The
+[inspector](render-benchmarking.md#frame-inspector) joins them without
+assuming one frame per input or a shared process clock. Apply the
 [attribution checks](render-benchmarking.md#frame-attribution) to every
 subsequent phase.
 

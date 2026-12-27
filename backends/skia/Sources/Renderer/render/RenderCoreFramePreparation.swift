@@ -52,6 +52,9 @@ struct HeldClaim {
     /// Whether the output had to show a frame, which a claim that comes to
     /// nothing leaves owed.
     let neededInitialFrame: Bool
+    /// The attempt the claim is for, until it ends or its frame is offered;
+    /// nil while nothing records.
+    var attempt: FrameAttempt?
     /// The layers, and the shadows of layers, that later scenes dropped. The
     /// frame can still draw them, and what it cached for them goes after it.
     var droppedLayers: Set<UInt64> = []
@@ -62,10 +65,11 @@ extension RenderCore {
     /// Claim `outputID`'s next frame of the adopted `publication`, before any
     /// target exists. `cursor` is the pointer its output pass draws over the
     /// scene. A claim the output still had comes to nothing. Nil where the
-    /// output takes no frame now.
+    /// output takes no frame now, which leaves `attempt` to its caller.
     func claimFrame(
         outputID: UInt64, adopted publication: ScenePublication, forceFullDamage: Bool = false,
-        isForced: Bool = false, scansOut: Bool = false, cursor: CursorComposition = .init()
+        isForced: Bool = false, scansOut: Bool = false, cursor: CursorComposition = .init(),
+        attempt: FrameAttempt? = nil
     ) -> FrameClaim? {
         releaseClaim(outputID: outputID)
         let scene = publication.scene
@@ -94,7 +98,8 @@ extension RenderCore {
             resourceGeneration: resourceGeneration)
         claimSequence &+= 1
         frameClaims[outputID] = HeldClaim(
-            id: claimSequence, binding: pending.binding, neededInitialFrame: owed)
+            id: claimSequence, binding: pending.binding, neededInitialFrame: owed,
+            attempt: attempt)
         return FrameClaim(
             id: claimSequence, request: request, scene: driver.scene.view,
             resourceHost: resourceHost, topology: topology, device: deviceGeneration,
@@ -159,11 +164,15 @@ extension RenderCore {
         cursor: CursorComposition = .init(),
         displayConverts: (ContentRange) -> Bool = { _ in false }
     ) -> PreparedFrame? {
+        let attempt = frames.start(output: outputID, revision: publication.scene.revision)
         guard
             let claim = claimFrame(
                 outputID: outputID, adopted: publication, forceFullDamage: forceFullDamage,
-                cursor: cursor)
-        else { return nil }
+                cursor: cursor, attempt: attempt)
+        else {
+            frames.end(attempt, .failed(.planning))
+            return nil
+        }
         return finishFrame(claim.draft(), of: claim, displayConverts: displayConverts)
     }
 
@@ -177,11 +186,21 @@ extension RenderCore {
     package var awaitsFrame: Bool { !frameClaims.isEmpty || !offeredFrames.isEmpty }
 
     /// The claimed frame of `outputID` comes to nothing: its output still
-    /// lacks what it was to show.
-    func releaseClaim(outputID: UInt64) {
+    /// lacks what it was to show. `ending` is how its attempt ends, unless it
+    /// has.
+    func releaseClaim(outputID: UInt64, as ending: FrameEnding = .withdrawn) {
+        endAttempt(outputID: outputID, ending)
         guard let claim = endClaim(outputID: outputID) else { return }
         outputPresentationLedger.settle(claim.binding, accepted: false)
         if claim.neededInitialFrame { outputsNeedingInitialFrame.insert(outputID) }
+    }
+
+    /// The attempt of `outputID`'s claim ends, whatever becomes of the claim.
+    /// The first ending counts.
+    func endAttempt(outputID: UInt64, _ ending: FrameEnding) {
+        guard let attempt = frameClaims[outputID]?.attempt else { return }
+        frameClaims[outputID]?.attempt = nil
+        frames.end(attempt, ending)
     }
 
     /// Take `outputID`'s claim, whose damage the ledger still holds as

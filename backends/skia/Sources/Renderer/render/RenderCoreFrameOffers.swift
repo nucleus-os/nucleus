@@ -18,6 +18,9 @@ package struct FrameOffer: Sendable, Hashable {
 /// the GPU.
 package struct RecordedFrame: Sendable {
     package let offer: FrameOffer
+    /// What the frame's records name its GPU work by, and its presenter
+    /// reports what became of it on screen by.
+    package let submission: SubmissionIdentity
     /// Every client view the frame resolved, retained composition included,
     /// with the content each held when the recording read it.
     package let contributions: [FrameContribution]
@@ -34,7 +37,7 @@ package struct RecordedFrame: Sendable {
     package let cover: ClientCover?
 
     package var outputID: UInt64 { offer.outputID }
-    package var serial: UInt64 { offer.serial }
+    package var serial: UInt64 { submission.serial }
 }
 
 /// What a presenter answers when it is handed a frame.
@@ -149,6 +152,8 @@ struct ShownCover {
 struct OfferedFrame<Target> {
     let offer: FrameOffer
     let binding: OutputPresentationLedger.Binding
+    /// The attempt the answer ends; nil while nothing records.
+    let attempt: FrameAttempt?
     /// Nil where nothing was drawn for the frame. One with `direct` as well
     /// drew what covers the client.
     let composed: ComposedFrame?
@@ -177,7 +182,7 @@ extension RenderCore {
             offeredFrames[outputID] == nil
         else { preconditionFailure("an output decides on one frame at a time") }
         offeredFrames[outputID] = OfferedFrame(
-            offer: offer, binding: binding, composed: composed,
+            offer: offer, binding: binding, attempt: claim.attempt, composed: composed,
             direct: cover.map { DirectFrame($0) },
             neededInitialFrame: claim.neededInitialFrame)
     }
@@ -185,13 +190,13 @@ extension RenderCore {
     /// A client's buffer goes to its output's display as `offer`'s frame of
     /// `publication`, which nothing prepares.
     func beginOffer(
-        _ offer: FrameOffer, binding: OutputPresentationLedger.Binding, direct: DirectFrame,
-        publication: ScenePublication, resourceGeneration: UInt64
+        _ offer: FrameOffer, binding: OutputPresentationLedger.Binding, attempt: FrameAttempt?,
+        direct: DirectFrame, publication: ScenePublication, resourceGeneration: UInt64
     ) {
         let outputID = offer.outputID
         precondition(offeredFrames[outputID] == nil, "an output decides on one frame at a time")
         offeredFrames[outputID] = OfferedFrame(
-            offer: offer, binding: binding, composed: nil, direct: direct,
+            offer: offer, binding: binding, attempt: attempt, composed: nil, direct: direct,
             neededInitialFrame: outputsNeedingInitialFrame.remove(outputID) != nil,
             directCopies: takeFrameCopies(outputID, nil) {
                 $0.lockGeneration <= publication.scene.lockGeneration
@@ -218,9 +223,16 @@ extension RenderCore {
     /// The display's one answer to `offer`. An answer about a frame that is no
     /// longer offered, because its output went away, changes nothing.
     package func settle(_ offer: FrameOffer, accepted: Bool) {
+        settle(offer, as: accepted ? .accepted : .refused)
+    }
+
+    /// `ending` is how the offered frame's attempt ends.
+    func settle(_ offer: FrameOffer, as ending: FrameEnding) {
+        let accepted = ending == .accepted
         let outputID = offer.outputID
         guard let offered = offeredFrames[outputID], offered.offer == offer else { return }
         offeredFrames[outputID] = nil
+        frames.end(offered.attempt, ending)
         outputPresentationLedger.settle(offered.binding, accepted: accepted)
         if !accepted, offered.neededInitialFrame { outputsNeedingInitialFrame.insert(outputID) }
         if let composed = offered.composed {
@@ -245,7 +257,7 @@ extension RenderCore {
     func withdrawFrame(outputID: UInt64) {
         releaseClaim(outputID: outputID)
         guard let offer = offeredFrames[outputID]?.offer else { return }
-        settle(offer, accepted: false)
+        settle(offer, as: .withdrawn)
     }
 
     /// `direct` is the client's buffer around what the frame drew, if any.
