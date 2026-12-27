@@ -86,7 +86,9 @@ extension RenderCore {
 
     package func pollCaptureWork() {
         guard hasPendingCaptureWork else { return }
-        let completedSerial = unsafe context.pollCompletedSubmissionSerial()
+        // Counts what a replaced context finished, which the present one
+        // knows nothing of.
+        let completedSerial = pollCompletedSubmissionSerial()
         var madeProgress = false
 
         if pollFrameCopies(completedSerial: completedSerial) { madeProgress = true }
@@ -185,7 +187,7 @@ extension RenderCore {
         let pixelFailures = pendingPixelCaptureJobs.values.compactMap(\.completion)
         for pending in pendingPixelCaptureJobs.values { pending.completion = nil }
         let copies =
-            inFlightFrameCopies.values.map(\.report) + takeWaitingFrameCopies().map(\.report)
+            drawnFrameCopies.map(\.report) + takeWaitingFrameCopies().map(\.report)
         Trace.plot("swift.nucleus.renderer.capture.stalled", UInt64(1))
         for completion in pixelFailures { completion(nil) }
         for copy in copies { copy.send(.failed) }

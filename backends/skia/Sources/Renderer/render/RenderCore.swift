@@ -183,6 +183,7 @@ import Tracy
     var pendingFrameCopies: [UInt64: [PendingFrameCopy<GPU.FrameTarget>]] = [:]
     /// Copies whose GPU work or memory write has not finished.
     var inFlightFrameCopies: [UInt64: InFlightFrameCopy] = [:]
+    var frameCopySequence: UInt64 = 0
     let frameCopyWriter = FrameCopyWriter()
     /// The client buffer each output that shows one scans out. A direct frame
     /// without a readable source fails a copy. It can never silently fall

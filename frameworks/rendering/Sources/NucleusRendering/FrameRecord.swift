@@ -63,8 +63,10 @@ package enum FrameEnding: Sendable, Equatable {
 /// frame is its presenter's to record, by the same submission.
 package enum FrameRecord: Sendable, Equatable {
     case started(FrameAttempt)
-    /// A client's buffer, or a frame that failed before, submits nothing.
     case submitted(FrameAttempt, SubmissionIdentity)
-    case ended(FrameAttempt, FrameEnding)
+    /// The end names what the attempt submitted once more, so a reader that
+    /// lacks the submission can tell it from an attempt that made none: a
+    /// client's own buffer, or a frame that came to nothing before.
+    case ended(FrameAttempt, FrameEnding, submitted: SubmissionIdentity?)
     case completed(SubmissionIdentity, SubmissionCompletion)
 }

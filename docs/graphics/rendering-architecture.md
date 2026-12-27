@@ -124,6 +124,22 @@ destination, represent the read in the graph and implement its composition
 semantics before moving that path. Render pass count, queue submission
 count and frames in flight are independent.
 
+### Pixel contract
+
+What a pixel holds depends on the scene and the pixel's position. Damage,
+occlusion, reuse, the destination and the pieces a draw is cut into decide
+which work runs, never what a pixel comes out as.
+
+- A rounded mask covers a pixel by the pixel's position and the mask's
+  geometry alone. Neither the extent of the content nor a cut elsewhere
+  changes a corner.
+- A pixel samples its source where the operation's whole mapping puts it.
+  A piece keeps that mapping and never derives one from its own edges.
+
+Hold every encoder to both with a
+[redraw](native-render-qualification.md#renderdoc-captures) that cuts
+nothing. Keep an executable case for each exception until it ends.
+
 ### Submission and retirement
 
 Allocate a submission identity per device generation and queue. A

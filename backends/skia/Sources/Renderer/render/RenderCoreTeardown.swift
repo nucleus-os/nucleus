@@ -56,7 +56,7 @@ extension RenderCore {
         pendingPixelCaptureJobs.removeAll()
         pendingPixelCaptureBytes = 0
         let waiting = takeWaitingFrameCopies()
-        let inFlight = Array(inFlightFrameCopies.values)
+        let inFlight = drawnFrameCopies
         inFlightFrameCopies.removeAll()
         for copy in waiting { copy.report.send(.failed) }
         for copy in inFlight {

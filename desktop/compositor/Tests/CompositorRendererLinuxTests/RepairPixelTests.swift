@@ -80,8 +80,9 @@ import Testing
 
     /// Layers with rounded masks, and the parent of one. Without a scale their
     /// content fills its mask over whole pixels, as a window's does at rest.
-    /// Where content ends short of a rounded mask, Graphite antialiases the
-    /// mask one of two ways, depending on where else the draw is cut.
+    /// Where content ends across a corner of its mask, Graphite antialiases
+    /// the mask one of two ways, depending on where else the draw is cut.
+    /// `RoundedMaskPixelTests` keeps that case until a renderer ends it.
     private static let unscaled: Set<UInt64> = [2, 7, 10]
 
     private static func clip(

@@ -24,8 +24,13 @@ extension RenderCore {
             loseDevice()
             return false
         }
+        // Everything the old context submitted is finished, and nobody asks
+        // it again. A read it still made would otherwise never arrive.
+        _ = pollCompletedSubmissionSerial()
         // What an undecided frame would settle goes with the old context.
         for outputID in outputTargets.keys { withdrawFrame(outputID: outputID) }
+        // Only the context that drew a copy can give it to its reader.
+        abandonFrameCopies(drawnFrameCopies.map(\.id))
         directFrames.removeAll()
         frameDriver?.shutdown()
         frameDriver = nil

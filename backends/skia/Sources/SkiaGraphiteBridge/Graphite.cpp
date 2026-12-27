@@ -385,10 +385,11 @@ struct GraphiteContext::Impl {
     std::shared_ptr<SubmissionCompletionState> submissionCompletion =
         std::make_shared<SubmissionCompletionState>();
     std::unique_ptr<skgpu::graphite::Context> context;
-    // The status the next insertion fails with, armed by a fault fixture;
-    // `notAttempted` while none is.
+    // The status an insertion fails with, armed by a fault fixture;
+    // `notAttempted` while none is. `passingInsertions` succeed before it.
     std::atomic<int32_t> failingInsertion{
         static_cast<int32_t>(RecordingInsertStatus::notAttempted)};
+    std::atomic<uint32_t> passingInsertions{0};
 #if !defined(__APPLE__)
     // What the context was made on, for the pass timer. Null for a context
     // that is not on Vulkan.
@@ -475,8 +476,15 @@ SubmissionResult insert(
         finishFailed();
         return lostSubmission();
     }
-    const auto armed = static_cast<RecordingInsertStatus>(impl.failingInsertion.exchange(
-        static_cast<int32_t>(RecordingInsertStatus::notAttempted), std::memory_order_relaxed));
+    // Only the context's thread inserts, so the count needs no exchange.
+    auto armed = RecordingInsertStatus::notAttempted;
+    if (const uint32_t passing = impl.passingInsertions.load(std::memory_order_relaxed)) {
+        impl.passingInsertions.store(passing - 1, std::memory_order_relaxed);
+    } else {
+        armed = static_cast<RecordingInsertStatus>(impl.failingInsertion.exchange(
+            static_cast<int32_t>(RecordingInsertStatus::notAttempted),
+            std::memory_order_relaxed));
+    }
     if (armed == RecordingInsertStatus::outOfOrderRecording) {
         finishFailed();
         return insertionResult(skgpu::graphite::InsertStatus(
@@ -1711,8 +1719,10 @@ SubmissionResult GraphiteContext::submitAsync(
     });
 }
 
-void GraphiteContext::failNextInsertion(RecordingInsertStatus status) const noexcept {
+void GraphiteContext::failInsertion(
+    RecordingInsertStatus status, uint32_t passing) const noexcept {
     if (!isValid()) return;
+    impl_->passingInsertions.store(passing, std::memory_order_relaxed);
     impl_->failingInsertion.store(static_cast<int32_t>(status), std::memory_order_relaxed);
 }
 

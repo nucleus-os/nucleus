@@ -277,6 +277,55 @@ import Testing
             try red(5, width: 32, at: [(2, 2), (12, 12), (20, 12), (30, 30)]) == [90, 255, 90, 90])
     }
 
+    /// A copy the GPU still reads back when the renderer is replaced arrives
+    /// all the same, and holds back none drawn by the next renderer.
+    @Test func gpuDRM_aCopyBeingReadOutlivesItsRenderer() throws {
+        let lane = try makeLane()
+        let core = lane.core
+        let display = ConvertingPresenter(lane.presenter, converts: false)
+        #expect(lane.scene.renderReady(backend: display))
+        core.waitForGpuIdle()
+        core.releaseRetiredGpuResources()
+        var copied: [UInt64: [UInt8]?] = [:]
+        func copy(_ id: UInt64) throws {
+            let request = FrameCopyRequest<VulkanFrameTarget>(
+                outputID: 1, width: 64, height: 64, destination: .pixels)
+            try requireTrue(
+                core.requestFrameCopy(id, request) { outcome in
+                    var pixels: [UInt8]?
+                    if case .copied(let read) = outcome { pixels = read?.bytes() }
+                    copied[id] = .some(pixels)
+                }, "copy \(id) was refused")
+        }
+        let gate = try QueueGate(core.gpu.device)
+        defer {
+            withExtendedLifetime(lane) {
+                gate.openAll()
+                core.waitForGpuIdle()
+            }
+        }
+        // Nothing asks the renderer what the GPU finished between the gate
+        // and the replacement, so the read is still open for it.
+        try gate.close()
+        try copy(1)
+        try move(to: 20, in: lane)
+        #expect(lane.scene.renderReady(backend: display))
+        gate.openAll()
+        try requireTrue(core.recreateGraphiteRenderer(), "the renderer was not replaced")
+        try lane.showClient(90)
+        try copy(2)
+        try move(to: 24, in: lane)
+        #expect(lane.scene.renderReady(backend: display))
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while copied.count < 2, ContinuousClock.now < deadline { core.pollCaptureWork() }
+        for (id, x) in [(UInt64(1), 20), (2, 24)] {
+            let pixels = try requireValue(copied[id] ?? nil, "copy \(id) did not arrive")
+            let row = (0..<64).map { pixels[(20 * 64 + $0) * 4] }
+            #expect(row == (0..<64).map { (x..<x + 32).contains($0) ? 90 : 0 })
+        }
+    }
+
     /// What becomes of an attempt at a frame.
     enum Fate: CaseIterable {
         case accepted, refused, unchanged, blocked
@@ -364,14 +413,13 @@ import Testing
         #expect(completions == (fate.submits ? 1 : 0))
         #expect(
             others == (fate.submits ? [.submitted(attempt, submission)] : [])
-                + [.ended(attempt, fate.ending)])
+                + [.ended(attempt, fate.ending, submitted: fate.submits ? submission : nil)])
     }
 
     /// A frame that is recorded draws the same work, takes the same serial and
     /// comes to the same outcome as one that is not. Whether a process traces
     /// is settled as it starts, so the frames are written out here: a lane run
-    /// with `--trace` has to draw them too. One serial a frame leaves nothing
-    /// else in the GPU's queue.
+    /// with `--trace` has to draw them too.
     @Test func gpuDRM_recordingAFrameChangesNothingOfIt() throws {
         func frames(recorded: Bool) throws -> [[UInt64]] {
             let lane = try makeLane()
@@ -408,6 +456,116 @@ import Testing
         ]
         #expect(plain == wanted)
         #expect(try frames(recorded: true) == plain)
+    }
+
+    /// Recording changes nothing of what waits for the GPU either: which
+    /// frames a display with three images takes, how many submissions are
+    /// outstanding after each, and the order they and their copies retire in.
+    /// The test decides when the GPU finishes each. The steps are written out
+    /// for the same reason as above.
+    @Test func gpuDRM_recordingAFrameChangesNothingOfTheQueue() throws {
+        func steps(recorded: Bool) throws -> [String] {
+            let lane = try makeLane()
+            let core = lane.core
+            let display = ConvertingPresenter(lane.presenter, converts: false)
+            // Settles the client's image, which the first frame uploads.
+            #expect(lane.scene.renderReady(backend: display))
+            core.waitForGpuIdle()
+            core.releaseRetiredGpuResources()
+
+            var steps: [String] = []
+            var completed: [SubmissionCompletion] = []
+            if recorded {
+                core.onFrameRecord = {
+                    if case .completed(let submission, let completion) = $0 {
+                        completed.append(completion)
+                        steps.append("recorded \(submission.serial)")
+                    }
+                }
+            }
+            var copies = 0
+            func copy(_ id: UInt64) throws {
+                let request = FrameCopyRequest<VulkanFrameTarget>(
+                    outputID: 1, width: 64, height: 64, destination: .pixels)
+                try requireTrue(
+                    core.requestFrameCopy(id, request) { outcome in
+                        copies += 1
+                        if case .copied = outcome {
+                            steps.append("copied \(id)")
+                        } else {
+                            steps.append("copy \(id) failed")
+                        }
+                    }, "copy \(id) was refused")
+            }
+            func outstanding() -> UInt64 {
+                core.lastSubmittedSerial - core.pollCompletedSubmissionSerial()
+            }
+            display.images = 3
+            let gate = try QueueGate(core.gpu.device)
+            defer {
+                withExtendedLifetime(lane) {
+                    gate.openAll()
+                    core.waitForGpuIdle()
+                }
+            }
+            func ask() throws {
+                let published = try requireValue(lane.scene.publish(), "no room for the scene")
+                core.renderReady(backend: display, adopted: published) {
+                    steps.append(
+                        "\($0.outcome) \(core.lastSubmittedSerial), \(outstanding()) outstanding")
+                }
+            }
+            /// Finish what waits behind the gates up to `last`, which leaves
+            /// `left` submissions, and hear of `heard` copies in all.
+            func finish(through last: UInt64, leaving left: UInt64, copies heard: Int) throws {
+                gate.open(through: last)
+                let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+                while outstanding() > left || copies < heard {
+                    try requireTrue(ContinuousClock.now < deadline, "the GPU finished nothing")
+                    core.pollCaptureWork()
+                }
+                steps.append("\(outstanding()) left")
+            }
+
+            for (index, x) in [Float(12), 16, 20].enumerated() {
+                try gate.close()
+                try copy(UInt64(index) + 1)
+                try move(to: x, in: lane)
+                try ask()
+            }
+            // Every image waits for the GPU. The copy waits for a frame.
+            try gate.close()
+            try copy(4)
+            try move(to: 24, in: lane)
+            try ask()
+            core.pollCaptureWork()
+            try finish(through: 1, leaving: 2, copies: 1)
+            try ask()
+            try finish(through: 3, leaving: 1, copies: 3)
+            // Nothing changed since, however much is outstanding.
+            try ask()
+            try finish(through: 4, leaving: 0, copies: 4)
+
+            #expect(completed == completed.filter { $0 != .unobserved })
+            #expect(completed.count == (recorded ? 4 : 0))
+            let validation = try #require(core.gpu.device.instance.validation)
+            #expect(validation.errorCount == 0)
+            return steps
+        }
+        let plain = try steps(recorded: false)
+        let wanted = [
+            "submitted 2, 1 outstanding", "submitted 3, 2 outstanding",
+            "submitted 4, 3 outstanding", "blocked 4, 3 outstanding",
+            "copied 1", "2 left", "submitted 5, 3 outstanding",
+            "copied 2", "copied 3", "1 left", "unchanged 5, 1 outstanding",
+            "copied 4", "0 left",
+        ]
+        #expect(plain == wanted)
+        let recorded = try steps(recorded: true)
+        #expect(recorded.filter { !$0.hasPrefix("recorded") } == plain)
+        #expect(
+            recorded.filter { $0.hasPrefix("recorded") }
+                == (2...5).map { "recorded \($0)" })
     }
 
     /// A display that converts the colors itself skips a revision that changes
@@ -461,6 +619,9 @@ private final class ConvertingPresenter: PresentationBackend {
     private let converts: Bool
     private(set) var presented = 0
     var isReady = true
+    /// How many frames it takes before the GPU finishes one; nil for any.
+    var images: Int?
+    private var waiting: [UInt64] = []
     var hasTarget = true
     var finalizes = true
     var answer = PresentationAnswer.accepted
@@ -471,7 +632,12 @@ private final class ConvertingPresenter: PresentationBackend {
     }
 
     func presentableOutputIDs() -> [UInt64] { [1] }
-    func isReadyToPresent(_ outputID: UInt64) -> Bool { isReady }
+    func isReadyToPresent(_ outputID: UInt64) -> Bool {
+        guard let images else { return isReady }
+        let completed = offscreen.core.pollCompletedSubmissionSerial()
+        waiting.removeAll { $0 <= completed }
+        return isReady && waiting.count < images
+    }
     func convertsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool { converts }
     func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
@@ -480,6 +646,7 @@ private final class ConvertingPresenter: PresentationBackend {
     func didSubmitTarget(_ frame: RecordedFrame) -> Bool { finalizes }
     func present(_ frame: RecordedFrame) -> PresentationAnswer {
         presented += 1
+        waiting.append(frame.submission.serial)
         return answer
     }
     func didPresentFrame() {}

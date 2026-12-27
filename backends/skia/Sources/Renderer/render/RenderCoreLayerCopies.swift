@@ -122,8 +122,10 @@ extension RenderCore {
         guard let submitted, acceptGraphiteSubmission(submitted) else { return false }
         lastSubmittedSerial = serial
         showFrameCopies(trackFrameCopies([ready], failed: [], serial: serial))
+        // One that could not be given to its reader has already failed.
+        guard ready.report.isAwaited else { return false }
         submission.submitted = true
-        return inFlightFrameCopies[id] != nil
+        return true
     }
 }
 

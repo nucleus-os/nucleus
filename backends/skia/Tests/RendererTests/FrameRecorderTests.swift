@@ -84,8 +84,31 @@ import Testing
             log.records == [
                 .completed(submission(2), .finished(gpuNanoseconds: 200)),
                 .completed(submission(4), .finished(gpuNanoseconds: nil)),
-                .ended(attempts[0], .refused),
+                .ended(attempts[0], .refused, submitted: submission(2)),
                 .completed(submission(6), .finished(gpuNanoseconds: 600)),
+            ])
+    }
+
+    /// An attempt's end says what it submitted, finished or not, or that it
+    /// submitted nothing. It says so of itself alone.
+    @Test func anEndNamesWhatItsAttemptSubmitted() throws {
+        var (recorder, log) = recorder()
+        let drawn = try attempt(&recorder, revision: 1)
+        let scannedOut = try attempt(&recorder, output: 2, revision: 1)
+        let lost = try attempt(&recorder, output: 3, revision: 1)
+        recorder.submit(drawn, as: submission(1))
+        recorder.submit(lost, as: submission(2))
+        recorder.finish(through: 1) { _ in (nil, []) }
+        recorder.abandon()
+        log.records.removeAll()
+        recorder.end(scannedOut, .accepted)
+        recorder.end(drawn, .accepted)
+        recorder.end(lost, .withdrawn)
+        #expect(
+            log.records == [
+                .ended(scannedOut, .accepted, submitted: nil),
+                .ended(drawn, .accepted, submitted: submission(1)),
+                .ended(lost, .withdrawn, submitted: submission(2)),
             ])
     }
 

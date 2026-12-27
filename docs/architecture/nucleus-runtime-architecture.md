@@ -1214,11 +1214,12 @@ draw is a solid fill or style background that covers the entire repair
 unconditionally. Keep the clear for external images even with opaque
 coverage, since a texture lookup can fail.
 
-Graphite antialiases a rounded mask as a shape where the draw covers all
-of it, and in the shader otherwise. The two were up to 17 of 255 levels
+Graphite antialiases a rounded mask as a shape where what a draw fills of
+it is itself a rounded rectangle, and in the shader once an edge of the
+draw crosses a corner's curve. The two were up to 17 of 255 levels
 apart on a corner. A cut can change which applies, so a repair could
-leave a corner unlike the whole frame's. The least shortfall keeps content
-from covering its mask, so the
+leave a corner unlike the whole frame's. The least shortfall lets an edge
+cross where content fills its mask, so the
 [lowering](../../frameworks/rendering/Sources/FramePlanning/PlanEmit.swift)
 clears float error from two places: the mask of a layer at rest, and the
 edges of a client's source rectangle where its content is not cut. Such an
@@ -1228,8 +1229,12 @@ pixel can be all a clip shows. Every other source coordinate stays where the
 clip or the client's crop put it. The
 [mapping tests](../../frameworks/rendering/Tests/FramePlanningTests/TextureMappingTests.swift)
 state what each part of the display samples by hand, since the independent
-redraw shares this lowering. Content that does end inside a rounded
-mask, such as a child across its parent's corner, can still differ this way.
+redraw shares this lowering. Content that does end across a corner of its
+mask, such as a child inside its rounded parent, still differs this way on
+the corners it covers. A
+[known failure](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift)
+of the [coverage contract](../graphics/rendering-architecture.md#pixel-contract)
+reproduces it.
 
 For a partial repair of a retained output, the planner can split off
 unchanged bottom draws. Require at least two operations whose combined
@@ -1288,6 +1293,15 @@ frame, and its destination stays alive until the GPU is done with it.
 follows a copy from request to retirement and gives its consumer one
 outcome, or none once cancelled.
 
+A copy drawn into a client's own image reaches the client once the display
+has taken the frame. On Linux that takes a submission of its own, which
+hands the image to the client's queue. A copy succeeds only if that
+submission was accepted or none was needed. One that is refused fails its
+copy, never the frame, which is on screen. If it costs the renderer its
+context or its device, every copy not yet handed over fails with it. The
+copies the GPU finished complete in the order they were drawn. Writes into
+clients' memory run side by side and complete as they finish.
+
 The driver settles what the composition and the acquired image lack
 before it resolves a resource or records a pass. The acquired image can
 lack more than the last frame changed. A frame drawn straight into it is
@@ -1303,7 +1317,9 @@ as accepted, unchanged, blocked, refused, withdrawn or failed. If its
 work reached the GPU, a context and serial name the submission, which
 also completes once: the device was seen to finish it, or its context
 went first and nobody will know. Ending and completion come in either
-order, and neither implies the other. The
+order, and neither implies the other. The end names the submission again,
+or says that the attempt made none, so a lost report never reads as a
+frame that needed no GPU. The
 [recorder](../../backends/skia/Sources/Renderer/render/FrameRecorder.swift)
 hands out no attempts without a listener or a system trace, and a frame
 draws, submits and ends the same either way. It is the one reader of

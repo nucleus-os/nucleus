@@ -59,6 +59,8 @@ extension Array {
     }
 
     let id: UInt64
+    /// Its place among all the copies the core has drawn.
+    let sequence: UInt64
     var stage: Stage
     var surface: nucleus.skia.Surface?
     var backing: AnyObject?
@@ -69,9 +71,13 @@ extension Array {
     let report: FrameCopyReport
 
     /// `copy`, whose recording was submitted at `serial`.
-    init(_ copy: ReadyFrameCopy, serial: UInt64, startedAt: ContinuousClock.Instant) {
+    init(
+        _ copy: ReadyFrameCopy, sequence: UInt64, serial: UInt64,
+        startedAt: ContinuousClock.Instant
+    ) {
         let work = copy.target.copy
         id = work.id
+        self.sequence = sequence
         stage = .offered(serial: serial, readsBack: work.readsBack, memory: copy.memory)
         unsafe surface = copy.target.surface
         backing = copy.backing
@@ -349,43 +355,66 @@ extension RenderCore {
     ) -> [UInt64] {
         let startedAt = telemetryClock.now
         for copy in copies {
-            let serial =
-                unsafe copy.target.copy.readsBack
-                ? serial : handOver(copy.target.surface) ?? serial
+            frameCopySequence &+= 1
             inFlightFrameCopies[copy.id] = InFlightFrameCopy(
-                copy, serial: serial, startedAt: startedAt)
+                copy, sequence: frameCopySequence, serial: serial, startedAt: startedAt)
         }
         abandonFrameCopies(copies.map(\.id).filter(failed.contains))
         publishCaptureQueueTelemetry()
         return copies.map(\.id).filter { !failed.contains($0) }
     }
 
-    /// Give a copy's drawn target to the client that reads it. Returns the
-    /// submission after which the client can; nil when nothing had to run.
-    private func handOver(_ target: nucleus.skia.Surface) -> UInt64? {
-        guard GPU.handsOverCopies, let driver = frameDriver else { return nil }
+    /// What giving a copy's drawn target to the client that reads it came to.
+    /// Only the first two let the client read it.
+    private enum CopyHandOver {
+        /// The client reads the target where the renderer drew it.
+        case notNeeded
+        /// The client can read the target once the GPU completes `serial`.
+        case submitted(serial: UInt64)
+        /// The target is still the renderer's. The failure can have cost the
+        /// core its renderer or its device, which failed every copy still
+        /// owed one.
+        case failed
+    }
+
+    /// Give a copy's drawn target to the client that reads it. The display has
+    /// taken the frame by now, so a failure costs only copies, and whatever a
+    /// lost renderer costs between two frames.
+    private func handOver(_ target: nucleus.skia.Surface) -> CopyHandOver {
+        guard GPU.handsOverCopies else { return .notNeeded }
+        guard let driver = frameDriver else { return .failed }
         let serial = allocateSubmissionSerial()
         let result = unsafe driver.submitRecording {
             unsafe gpu.handOver(target, recording: $0, submissionSerial: serial)
         }
-        guard let result, acceptGraphiteSubmission(result) else { return nil }
+        guard let result, acceptGraphiteSubmission(result) else { return .failed }
         lastSubmittedSerial = serial
-        return serial
+        return .submitted(serial: serial)
     }
 
-    /// What the tracked copies `ids` hold was shown: complete them as the GPU
-    /// does, reading back the ones whose destination is memory.
+    /// What the tracked copies `ids` hold was shown: give the targets to the
+    /// clients that read them, read back the copies whose destination is
+    /// memory, and complete them all as the GPU does.
     func showFrameCopies(_ ids: [UInt64]) {
         guard !ids.isEmpty else { return }
         let startedAt = telemetryClock.now
         for id in ids {
+            // The failure of an earlier one can have ended this one.
             guard let copy = inFlightFrameCopies[id],
                 case .offered(let serial, let readsBack, let memory) = copy.stage
             else { continue }
             copy.startedAt = startedAt
             // Nobody reads a cancelled copy, which only waits for the GPU.
-            guard readsBack, copy.report.isAwaited, let surface = unsafe copy.surface else {
+            guard copy.report.isAwaited, let surface = unsafe copy.surface else {
                 copy.stage = .target(serial: serial)
+                continue
+            }
+            guard readsBack else {
+                switch unsafe handOver(surface) {
+                case .notNeeded: copy.stage = .target(serial: serial)
+                case .submitted(let serial): copy.stage = .target(serial: serial)
+                case .failed: abandonFrameCopies([id])
+                }
                 continue
             }
             let readback = unsafe context.beginSurfaceReadbackBGRA(surface)
@@ -400,8 +429,9 @@ extension RenderCore {
         publishCaptureQueueTelemetry()
     }
 
-    /// Fail the tracked copies `ids` of a frame that will not show; their
-    /// destinations stay alive until the GPU completes it.
+    /// Fail those of the tracked copies `ids` that nobody was given yet: their
+    /// frame will not show, or they cannot be delivered. Their destinations
+    /// stay alive until the GPU completes the frame.
     func abandonFrameCopies(_ ids: [UInt64]) {
         guard !ids.isEmpty else { return }
         let startedAt = telemetryClock.now
@@ -483,7 +513,15 @@ extension RenderCore {
 
     // MARK: - Completion
 
-    /// Complete the copies whose GPU work or memory write finished.
+    /// The copies in flight, in the order they were drawn.
+    var drawnFrameCopies: [InFlightFrameCopy] {
+        inFlightFrameCopies.values.sorted { $0.sequence < $1.sequence }
+    }
+
+    /// Complete the copies whose GPU work or memory write finished. What the
+    /// GPU finished completes in the order it was drawn. Writes into clients'
+    /// memory run side by side, so that a slow one holds back no other
+    /// client, and complete as they finish.
     func pollFrameCopies(completedSerial: UInt64) -> Bool {
         var madeProgress = false
         for (id, written) in frameCopyWriter.takeFinished() {
@@ -493,7 +531,10 @@ extension RenderCore {
             copy.releaseSurface()
             copy.report.send(written ? .copied(nil) : .failed)
         }
-        for copy in Array(inFlightFrameCopies.values) {
+        // Each read is asked for itself. One the GPU finishes just after an
+        // earlier one was found unfinished waits for the next poll with it.
+        var readsFinished = true
+        for copy in drawnFrameCopies {
             switch copy.stage {
             case .offered:
                 continue
@@ -505,7 +546,8 @@ extension RenderCore {
                 copy.releaseSurface()
                 copy.report.send(.copied(nil))
             case .readback(let readback, let memory):
-                guard unsafe readback.isComplete() else { continue }
+                readsFinished = unsafe readsFinished && readback.isComplete()
+                guard readsFinished else { continue }
                 madeProgress = true
                 let pixels = unsafe FrameCopyPixels(
                     readback: readback, width: copy.width, height: copy.height)

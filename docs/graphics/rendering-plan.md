@@ -88,7 +88,12 @@ must meet fractional edges, repeated content, disjoint repair and nested
 reads while three display images rotate. Both suites fail once a partly
 covered pixel counts as opaque or a blur forgets its halo. The same
 literal passes, work, serials and outcomes hold in a lane run with and
-without a trace.
+without a trace. So do the frames admitted, the submissions outstanding
+and the order they retire in while a
+[gate](../../desktop/compositor/Tests/CompositorRendererLinuxTests/QueueGate.swift)
+holds up to three in the GPU's queue. An attempt's end names its
+submission again or says it made none, so the inspector tells a frame
+that submitted nothing from one whose report is missing or contradicted.
 
 ## Phase 2 — Separate the renderer from Skia
 
@@ -128,9 +133,12 @@ clips, opacity, blending, repair, pointer, copies and output conversion
 under the device owner. Implement in the reusable backend from the
 shared contract. Keep the desktop fixture and its GPL implementation
 outside the SDK. Exercise direct and retained destinations.
-Take a rounded mask's coverage from the mask and the pixel alone, so that
+Take a rounded mask's coverage from the mask and the pixel alone, as the
+[pixel contract](rendering-architecture.md#pixel-contract) requires, so that
 no repair, cover or content edge changes a corner. This ends Graphite's
 [choice between two](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+[Two known failures](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift)
+reproduce it for client images, one for a repair and one for a cover.
 Add Graphite-produced images with explicit format, queue ownership,
 layouts, waits, signals and lifetime. Account for any producer submission
 the library requires. Eliminate the observed return to Graphite for final
@@ -142,7 +150,8 @@ display-specific capability. Preserve the Android device minimum.
 **Exit.** Ready content reaches a converted target in one composition
 submission and eligible direct presentation needs none. New paint
 orders before its reader without a synchronous host wait, a boundary
-copy or a second composition submission. Check external fences, partial
+copy or a second composition submission. The rounded corner cases pass with
+their exception removed. Check external fences, partial
 failure, readback, surface replacement and device loss. Inspect actual
 commands and pixels with the [native controls](native-render-qualification.md#execution-and-effect-checks).
 Keep the whole replacement in tests until it covers required effects.

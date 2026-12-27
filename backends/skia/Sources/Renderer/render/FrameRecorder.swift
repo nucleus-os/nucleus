@@ -14,6 +14,8 @@ struct FrameRecorder {
     private var attempts: UInt64 = 0
     /// The recorded submissions not yet seen to finish, oldest first.
     private var unfinished: [SubmissionIdentity] = []
+    /// What each attempt that has yet to end submitted.
+    private var submitted: [FrameAttempt: SubmissionIdentity] = [:]
 
     var isRecording: Bool { listener != nil || Trace.enabled }
 
@@ -31,12 +33,13 @@ struct FrameRecorder {
     mutating func submit(_ attempt: FrameAttempt?, as submission: SubmissionIdentity) {
         guard let attempt else { return }
         unfinished.append(submission)
+        submitted[attempt] = submission
         write(.submitted(attempt, submission))
     }
 
-    func end(_ attempt: FrameAttempt?, _ ending: FrameEnding) {
+    mutating func end(_ attempt: FrameAttempt?, _ ending: FrameEnding) {
         guard let attempt else { return }
-        write(.ended(attempt, ending))
+        write(.ended(attempt, ending, submitted: submitted.removeValue(forKey: attempt)))
     }
 
     /// The device finished every submission through `serial`. `measured` says
@@ -93,11 +96,12 @@ extension FrameRecord {
                 track: "Frames", "renderer.frame.submitted",
                 ("renderer", attempt.renderer), ("attempt", attempt.number),
                 ("context", submission.context), ("serial", submission.serial))
-        case .ended(let attempt, let ending):
+        case .ended(let attempt, let ending, let submission):
             Trace.report(
                 track: "Frames", "renderer.frame.ended",
                 ("renderer", attempt.renderer), ("attempt", attempt.number),
-                ("ending", ending.code))
+                ("ending", ending.code), ("submitted", submission == nil ? 0 : 1),
+                ("context", submission?.context), ("serial", submission?.serial))
         case .completed(let submission, let completion):
             var gpuNanoseconds: UInt64?
             if case .finished(let measured) = completion { gpuNanoseconds = measured }

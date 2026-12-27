@@ -262,37 +262,63 @@ import Testing
     }
 
     /// Draw the scene as it is now and settle the frame as a display that
-    /// takes it. Returns what the frame came to.
-    private func frame(in lane: Lane) throws -> ScanoutDrawing {
+    /// takes it, once `beforeAnswer` ran. Returns what the frame came to.
+    private func frame(
+        in lane: Lane, beforeAnswer: () -> Void = {}
+    ) throws -> ScanoutDrawing {
         let publication = try requireValue(lane.scene.publish(), "no room for the scene")
         let drawing = lane.frames.draw(
             ScanoutFrameRequest(
                 outputID: Self.outputID, generation: Self.generation, requestID: 1, targetNs: 0,
                 cursor: CursorComposition(image: nil), wantsPresent: true, candidate: nil),
             of: publication, colorAdjustment: .init())
+        beforeAnswer()
         if let offer = drawing.offer { lane.frames.settle(offer, accepted: true) }
         lane.renderer.waitForGpuIdle()
         lane.renderer.pollGpuWork()
         return drawing
     }
 
-    /// Copy the output's next frame as `id`.
-    private func copy(_ id: UInt64, in lane: Lane, into copies: Copies) throws {
+    /// Copy the output's next frame as `id`: into `buffer`, which its client
+    /// reads on a queue of its own, or into pixels.
+    private func copy(
+        _ id: UInt64, in lane: Lane, into copies: Copies, buffer: ScanoutBuffer? = nil
+    ) throws {
+        let destination = try buffer.map { try target($0, in: lane) }
         try requireTrue(
             lane.core.requestFrameCopy(
                 id,
                 FrameCopyRequest(
                     outputID: Self.outputID, width: Int32(3 * Self.side),
-                    height: Int32(Self.side), destination: .pixels),
-                completion: { outcome in
-                    let end: CopyEnd =
-                        switch outcome {
-                        case .copied(let pixels): .copied(windows: Self.windows(in: pixels))
-                        case .failed: .failed
-                        }
-                    MainActor.assumeIsolated { copies.outcomes[id, default: []].append(end) }
-                }),
+                    height: Int32(Self.side), destination: destination ?? .pixels),
+                completion: receive(id, into: copies)),
             "the copy was refused")
+    }
+
+    /// Records how copy `id` ends.
+    private func receive(_ id: UInt64, into copies: Copies) -> (FrameCopyOutcome) -> Void {
+        { outcome in
+            let end: CopyEnd =
+                switch outcome {
+                case .copied(let pixels): .copied(windows: Self.windows(in: pixels))
+                case .failed: .failed
+                }
+            MainActor.assumeIsolated { copies.outcomes[id, default: []].append(end) }
+        }
+    }
+
+    /// `buffer` as the destination of a client's copy.
+    private func target(
+        _ buffer: ScanoutBuffer, in lane: Lane
+    ) throws -> FrameCopyDestination<VulkanFrameTarget> {
+        try requireValue(
+            lane.core.frameCopyTarget(
+                fd: buffer.keptDmaBufFd, width: buffer.width, height: buffer.height,
+                drmFormat: buffer.drmFormat, modifier: buffer.modifier,
+                planes: buffer.planes.map {
+                    DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+                }, buffer: buffer, client: 1),
+            "the client's buffer is no capture target")
     }
 
     /// Wait for copy `id` to end, and return how it ended.
@@ -394,6 +420,117 @@ import Testing
         let validation = try #require(lane.core.gpu.device.instance.validation)
         #expect(validation.errorCount == 0)
         withExtendedLifetime(held) {}
+    }
+
+    /// What goes wrong while a frame's copies are given to their clients.
+    enum HandOverFailure: CaseIterable {
+        /// The queue refuses the second one, and nothing else.
+        case submission
+        /// The second one costs the core its renderer.
+        case context
+        /// The device is lost before the first.
+        case device
+    }
+
+    /// A shown frame gives its copies to the clients that read them. One that
+    /// cannot be given fails, and so does every one that then has no renderer
+    /// to give it, while one its client already has stays copied. The frame
+    /// is on its display by then, so none of this takes it back, and the next
+    /// frame shows and copies every window whatever was replaced.
+    @Test(arguments: HandOverFailure.allCases)
+    func gpuDRM_aCopyItsClientIsNotGivenFails(failure: HandOverFailure) throws {
+        let lane = try makeLane()
+        let copies = Copies()
+        let held = try lane.makeBuffer(width: Self.side, height: Self.side)
+        try attachHeld(held, in: lane) {}
+        try upload(Self.red, to: Self.idleSHM, content: 1, in: lane)
+        try upload(Self.green(0), to: Self.animated, content: 1, in: lane)
+        #expect(try frame(in: lane).offer != nil)
+        let captured = try (0..<2).map { _ in
+            try lane.makeBuffer(width: 3 * Self.side, height: Self.side)
+        }
+        let renderer = ObjectIdentifier(try requireValue(lane.core.frameDriver, "no renderer"))
+        let validation = try #require(lane.core.gpu.device.instance.validation)
+
+        try upload(Self.green(1), to: Self.animated, content: 2, in: lane)
+        // The first is being read back by the time anything fails.
+        try copy(1, in: lane, into: copies)
+        try copy(2, in: lane, into: copies, buffer: captured[0])
+        try copy(3, in: lane, into: copies, buffer: captured[1])
+        try copy(4, in: lane, into: copies)
+        let shown = lane.core.shownFrame(outputID: Self.outputID)
+        let drawn = try frame(in: lane) {
+            let context = unsafe lane.core.gpu.graphiteContext
+            switch failure {
+            case .submission: unsafe context.failInsertion(.invalidRecording, 1)
+            case .context: unsafe context.failInsertion(.addCommandsFailed, 1)
+            case .device: unsafe context.loseDevice()
+            }
+        }
+        #expect(drawn.offer != nil)
+        #expect(lane.core.shownFrame(outputID: Self.outputID) == shown + 1)
+        let ends = try (UInt64(1)...4).map { id in
+            guard case .copied = try outcome(of: id, in: copies, lane: lane) else { return false }
+            return true
+        }
+        switch failure {
+        case .submission: #expect(ends == [true, true, false, true])
+        case .context: #expect(ends == [true, true, false, false])
+        case .device: #expect(ends == [false, false, false, false])
+        }
+        let after = ObjectIdentifier(try requireValue(lane.core.frameDriver, "no renderer"))
+        #expect((after == renderer) == (failure == .submission))
+        #expect(!lane.core.isDeviceLost)
+
+        try upload(Self.green(2), to: Self.animated, content: 3, in: lane)
+        try copy(5, in: lane, into: copies, buffer: captured[1])
+        try copy(6, in: lane, into: copies)
+        #expect(try frame(in: lane).offer != nil)
+        guard case .copied = try outcome(of: 5, in: copies, lane: lane) else {
+            Issue.record("a client's buffer took no copy after the failure")
+            return
+        }
+        #expect(
+            Self.windows(of: try outcome(of: 6, in: copies, lane: lane))
+                == [Self.red, Self.blueBGRA, Self.green(2)])
+        #expect(validation.errorCount == 0)
+        #expect(lane.core.gpu.device.instance.validation?.errorCount == 0)
+        withExtendedLifetime((held, captured)) {}
+    }
+
+    /// A window copied on its own that its client cannot be given is refused,
+    /// as one that could not be drawn is: nobody hears of it again.
+    @Test(arguments: [false, true])
+    func gpuDRM_aWindowCopyItsClientIsNotGivenIsRefused(replaces: Bool) throws {
+        let lane = try makeLane()
+        let copies = Copies()
+        try upload(Self.red, to: Self.idleSHM, content: 1, in: lane)
+        #expect(try frame(in: lane).offer != nil)
+        let captured = try lane.makeBuffer(width: Self.side, height: Self.side)
+        func copyWindow(_ id: UInt64) throws -> Bool {
+            let publication = try requireValue(lane.scene.publish(), "no room for the scene")
+            return lane.core.copyLayers(
+                id,
+                LayerCopyRequest(
+                    contextID: compositorContextId.raw, rootLayerID: 1, outputID: Self.outputID,
+                    logicalX: 0, logicalY: 0, scale: 1, width: Int32(Self.side),
+                    height: Int32(Self.side), destination: try target(captured, in: lane)),
+                adopted: publication, completion: receive(id, into: copies))
+        }
+        // The first insertion draws the window.
+        unsafe lane.core.gpu.graphiteContext.failInsertion(
+            replaces ? .addCommandsFailed : .invalidRecording, 1)
+        #expect(try !copyWindow(1))
+        // Whatever took the renderer's place draws the window's next copy.
+        #expect(try frame(in: lane).offer != nil)
+        #expect(try copyWindow(2))
+        guard case .copied = try outcome(of: 2, in: copies, lane: lane) else {
+            Issue.record("the window was not copied after the failure")
+            return
+        }
+        #expect(copies.outcomes[1] == nil)
+        #expect(lane.core.gpu.device.instance.validation?.errorCount == 0)
+        withExtendedLifetime(captured) {}
     }
 
     /// A device lost at a submission is replaced, three times over. Each

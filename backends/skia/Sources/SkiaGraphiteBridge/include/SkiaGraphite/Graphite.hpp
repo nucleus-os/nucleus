@@ -1133,7 +1133,11 @@ public:
     /// Make the next insertion of any submission fail with `status` instead of
     /// inserting its recording, through Skia's own simulated-status path, as a
     /// failing context would. A fault fixture arms it; nothing else does.
-    void failNextInsertion(RecordingInsertStatus status) const noexcept;
+    void failNextInsertion(RecordingInsertStatus status) const noexcept {
+        failInsertion(status, 0);
+    }
+    /// `failNextInsertion` for the insertion after the next `passing` ones.
+    void failInsertion(RecordingInsertStatus status, uint32_t passing) const noexcept;
     /// Whether the render device is lost: the driver reported it to Skia, or
     /// a fault fixture lost it. Every later submission fails with
     /// `deviceLost`, and its completion reports failure.

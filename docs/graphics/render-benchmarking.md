@@ -463,11 +463,24 @@ response. Using the last flip would have reported 107.145 ms.
   renders. Each row is one attempt to show a scene revision on an output,
   by process, `renderer` and `attempt`. `ending` says what became of it:
   `accepted`, `unchanged`, `blocked`, `refused`, `withdrawn` or what
-  failed. An accepted client buffer has no submission. `device` says
-  apart from that whether the GPU's work was seen to finish. `unobserved`
-  work lost its context first. `unresolved` means that the recording
-  lacks the one report that would tell, so never count it as a success.
-  `context` and `serial` join every other report of the submission.
+  failed. `submitted` says what its submission rests on. An attempt
+  reports its submission once, and its end names that submission again or
+  says that it made none:
+
+  | `submitted` | Reports |
+  | --- | --- |
+  | `once` | One submission, which nothing contradicts |
+  | `none` | The end says it submitted nothing, as for a client's own buffer |
+  | `missing` | The end names a submission the recording lacks |
+  | `ambiguous` | Several submissions, one that several attempts claim, or an end that names another |
+  | `unresolved` | No submission, and no single end to say why |
+
+  Only `once` fills `context` and `serial`, which join every other report
+  of the submission. `nucleus_claims` keeps each reported claim with the
+  counts that make it ambiguous. `device` says apart from that whether the
+  GPU's work was seen to finish. `unobserved` work lost its context first.
+  `unresolved` means that the recording lacks the one report that would
+  tell, so never count it as a success.
 - Join an application's attempts to `nucleus_surface_receipts` by `upid`,
   `context` and `serial` for the buffer use, the outcome of its surface
   commit and the presentation feedback. `presented_ns` and `target_ns`

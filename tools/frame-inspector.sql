@@ -356,9 +356,22 @@ SELECT upid,context,serial,reported_ns AS completed_ns,
 FROM nucleus_reports WHERE name='renderer.frame.completed'
 GROUP BY upid,context,serial HAVING count(*)=1;
 
+-- Every report that an attempt made a submission. An attempt makes one at
+-- most and no two share one, so a row with several submissions or claimants
+-- is evidence of a fault and identifies nothing.
+CREATE PERFETTO TABLE nucleus_claims AS
+SELECT upid,renderer,attempt,context,serial,reported_ns AS submitted_ns,
+       count(*) OVER (PARTITION BY upid,renderer,attempt) AS submissions,
+       count(*) OVER (PARTITION BY upid,context,serial) AS claimants
+FROM nucleus_reports WHERE name='renderer.frame.submitted';
+
 -- One row per attempt to show a revision on an output, in the compositor and
 -- in applications alike. An end or a completion the recording lacks, or
 -- holds twice, stays unresolved and is never taken for a success.
+-- An attempt's end names its submission again, or says that it made none.
+-- `submitted` reads the two together: 'once', 'none', 'missing' for a
+-- submission only the end reports, 'ambiguous' for reports that disagree
+-- or repeat, and 'unresolved' without one end to go by.
 CREATE PERFETTO TABLE nucleus_attempts AS
 WITH starts AS (
   SELECT upid,renderer,attempt,output,reported_ns AS started_ns,
@@ -366,15 +379,28 @@ WITH starts AS (
   FROM nucleus_reports WHERE name='renderer.frame.started'
   GROUP BY upid,renderer,attempt HAVING count(*)=1
 ), claims AS (
-  SELECT upid,renderer,attempt,context,serial,reported_ns AS submitted_ns,
-         count(*) OVER (PARTITION BY upid,renderer,attempt) AS submissions,
-         count(*) OVER (PARTITION BY upid,context,serial) AS claimants
-  FROM nucleus_reports WHERE name='renderer.frame.submitted'
+  SELECT upid,renderer,attempt,min(context) AS context,min(serial) AS serial,
+         min(submitted_ns) AS submitted_ns,
+         max(submissions)=1 AND max(claimants)=1 AS is_only
+  FROM nucleus_claims GROUP BY upid,renderer,attempt
 ), ends AS (
-  SELECT upid,renderer,attempt,reported_ns AS ended_ns,
-         extract_arg(arg_set_id,'debug.ending') AS ending
+  SELECT upid,renderer,attempt,context,serial,reported_ns AS ended_ns,
+         extract_arg(arg_set_id,'debug.ending') AS ending,
+         extract_arg(arg_set_id,'debug.submitted') AS submitted
   FROM nucleus_reports WHERE name='renderer.frame.ended'
   GROUP BY upid,renderer,attempt HAVING count(*)=1
+), evidence AS (
+  SELECT s.upid,s.renderer,s.attempt,
+         CASE WHEN c.is_only=0 THEN 'ambiguous'
+              WHEN c.is_only=1 AND e.submitted=0 THEN 'ambiguous'
+              WHEN c.is_only=1 AND e.submitted=1
+                AND (e.context IS NOT c.context OR e.serial IS NOT c.serial) THEN 'ambiguous'
+              WHEN c.is_only=1 THEN 'once'
+              WHEN e.submitted=0 THEN 'none' WHEN e.submitted=1 THEN 'missing'
+              ELSE 'unresolved' END AS submitted
+  FROM starts s
+  LEFT JOIN claims c USING(upid,renderer,attempt)
+  LEFT JOIN ends e USING(upid,renderer,attempt)
 )
 SELECT s.*,
        CASE e.ending WHEN 1 THEN 'accepted' WHEN 2 THEN 'unchanged' WHEN 3 THEN 'blocked'
@@ -382,15 +408,16 @@ SELECT s.*,
             WHEN 10 THEN 'failed: unavailable' WHEN 11 THEN 'failed: planning'
             WHEN 12 THEN 'failed: acquisition' WHEN 13 THEN 'failed: recording'
             WHEN 14 THEN 'failed: finalization' ELSE 'unresolved' END AS ending,
-       e.ended_ns,c.context,c.serial,c.submitted_ns,
-       CASE WHEN c.serial IS NULL THEN 'nothing submitted'
+       e.ended_ns,v.submitted,c.context,c.serial,c.submitted_ns,
+       CASE WHEN v.submitted='none' THEN 'nothing submitted'
             WHEN d.observed=1 THEN 'finished' WHEN d.observed=0 THEN 'unobserved'
             ELSE 'unresolved' END AS device,
        d.completed_ns,d.gpu_ns
 FROM starts s
+JOIN evidence v USING(upid,renderer,attempt)
 LEFT JOIN ends e USING(upid,renderer,attempt)
 LEFT JOIN claims c ON c.upid=s.upid AND c.renderer=s.renderer AND c.attempt=s.attempt
-  AND c.submissions=1 AND c.claimants=1
+  AND v.submitted='once'
 LEFT JOIN nucleus_completions d ON d.upid=c.upid AND d.context=c.context AND d.serial=c.serial;
 
 -- What a Wayland compositor told an application of each frame it committed.
