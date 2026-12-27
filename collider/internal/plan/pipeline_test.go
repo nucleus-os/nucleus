@@ -99,11 +99,15 @@ func linker(name string, needs ...string) task.Task {
 }
 
 func resolveTasks(p *planner, tasks ...task.Task) error {
+	return resolveWithin(context.Background(), p, tasks...)
+}
+
+func resolveWithin(ctx context.Context, p *planner, tasks ...task.Task) error {
 	selected := map[string]bool{}
 	for _, t := range tasks {
 		p.tasks[t.Name], selected[t.Name], p.named[t.Name] = t, true, true
 	}
-	return p.resolveAll(context.Background(), tasks, selected)
+	return p.resolveAll(ctx, tasks, selected)
 }
 
 func states(t *testing.T, p *planner, want map[string]string) {
@@ -213,6 +217,83 @@ func TestALateFailureDiscardsWhatStartedOnTheModule(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A command that is interrupted while a client works on an early module ends,
+// and keeps neither the library nor what the client made of it.
+func TestAnInterruptDiscardsWhatStartedOnTheModule(t *testing.T) {
+	for _, ends := range []string{"while the client runs", "after the client ended"} {
+		t.Run(ends, func(t *testing.T) {
+			root, baseline := planWorkspace(t)
+			p := testPlanner(t, root, baseline, role.Linux, Options{Publish: true})
+			p.publisher = testPublisher(memory.New(), func(_ context.Context, key string, _ digest.Digest) error {
+				t.Errorf("published %s", key)
+				return nil
+			})
+			ctx, interrupt := context.WithCancel(t.Context())
+			defer interrupt()
+			ran := make(chan struct{})
+			ended := make(chan error, 1)
+			go func() {
+				ended <- resolveWithin(ctx, p,
+					library("library", func(ctx context.Context, _ string) error {
+						if err := reached(ran, "the client run"); err != nil {
+							return err
+						}
+						interrupt()
+						<-ctx.Done()
+						return ctx.Err()
+					}),
+					client("client", "library", "module", func(ctx context.Context) error {
+						close(ran)
+						if ends == "after the client ended" {
+							return nil
+						}
+						if err := reached(ctx.Done(), "the interrupt"); err != nil {
+							t.Error(err)
+						}
+						return ctx.Err()
+					}),
+					linker("link", "library", "client"))
+			}()
+			select {
+			case err := <-ended:
+				if err == nil {
+					t.Fatal("the interrupted command succeeded")
+				}
+			case <-time.After(patience):
+				t.Fatal("the interrupted command never ended")
+			}
+			for _, name := range []string{"library", "client", "link"} {
+				if state := p.results[name].State; state == StateExecuted || state == StateHit {
+					t.Errorf("%s is %s", name, state)
+				}
+				if key := p.results[name].Key; key != "" {
+					if _, found, err := product.LoadLocal(t.Context(), key); err != nil || found == product.Present {
+						t.Errorf("%s was kept: %v", name, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A library hands all of its early outputs on together. One that leaves an
+// output out fails before a client can start on the others.
+func TestALibraryHandsOnEveryEarlyOutput(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	p := testPlanner(t, root, baseline, role.Linux, Options{})
+	partial := library("library", func(context.Context, string) error { return nil })
+	partial.Outputs, partial.Early = append(partial.Outputs, "interface"), append(partial.Early, "interface")
+	err := resolveTasks(p, partial,
+		client("client", "library", "module", func(context.Context) error {
+			t.Error("the client started")
+			return nil
+		}))
+	if err == nil || !strings.Contains(err.Error(), "without interface") {
+		t.Fatalf("handed on a module without its interface: %v", err)
+	}
+	states(t, p, map[string]string{"library": StateFailed, "client": StateBlocked})
 }
 
 // A client that declares what it reads can read nothing else, even of a

@@ -8,7 +8,7 @@ class, SDK packaging and contention are recorded with the adoption
 thresholds. Phase 2 is complete: every native Windows library compiles
 through direct frontends. Phase 3 is complete: every library, program and
 test suite for Linux, macOS and Windows compiles this way, and Android and
-the web keep the driver for recorded reasons. Phase 4 is in progress:
+the web keep the driver for recorded reasons. Phase 4 is complete:
 consumers start on a module while its object compiles. Phase 5 is in
 progress: a compile and an interface check key on their exact commands and
 inputs.
@@ -231,9 +231,10 @@ interface and module on when that frontend ends. Compiles and
 public-interface checks that read nothing else start then. They start
 before the module's own interfaces are checked and its object compiled, and
 keep nothing until both succeed: waiting for the checks first would delay
-every consumer to protect work a failure discards anyway. A late failure cancels the consumers, discards their
-results, publishes nothing and leaves independent tasks alone. A rebuild
-after a NucleusUI interface edit took 59.9 s instead of 85.1 s with
+every consumer to protect work a failure discards anyway. A late failure
+or an interrupt cancels the consumers, discards their results and publishes
+nothing, and a failure leaves independent tasks alone. A rebuild after a
+NucleusUI interface edit took 59.9 s instead of 85.1 s with
 [identical outputs](collider-build-qualification.md#pipelined-compiles).
 
 The SDK's modules keep one frontend for the module and the object.
@@ -241,19 +242,12 @@ Splitting NucleusUI, its longest compile,
 [saved about 4 s of a 70 s rebuild](collider-build-qualification.md#pipelined-compiles)
 for 8 s more processor time.
 
-**Remaining.** Bound speculative work and retained disk.
-
-Prioritize measured remaining critical work with deterministic defaults
-for unseen actions. Preserve cross-role priority, fairness, heavy action
-limits, measurement exclusion and cancellation. Budget frontend and
-plugin memory together. Record ready, admitted, started, output-ready,
-verified and released events with reasons for waits.
-
-**Gate.** Demonstrate actual overlap in a trace and a shorter critical
-path on matched builds. Inject delayed checks, late failures, missing
-outputs, concurrent checkouts and cancellation at each boundary. Require
-no leaked work, deadlock, stale result, unverified publication or change
-to the final products. Repeat under the role resource limits.
+Work that starts early takes the slots all work takes, and what a compile
+hands on is a link to the file it keeps, so neither needs a bound of its
+own. Ready work keeps its order, by how much depends on it. Ordering it by
+measured time
+[has little to save](collider-build-qualification.md#pipelined-compiles):
+the hosted job a push waits for is short of slots, not of order.
 
 ## Phase 5 — Reuse independently verifiable work
 

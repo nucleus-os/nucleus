@@ -1394,7 +1394,11 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 			}
 		}
 	}
-	if failed := p.confirm(ctx, t); len(failed) > 0 {
+	failed, unconfirmed := p.confirm(ctx, t)
+	if err == nil {
+		err = unconfirmed
+	}
+	if len(failed) > 0 {
 		// Whatever the task made or met of a failed task's early outputs, it
 		// is blocked, as it is when that task fails before handing any on.
 		p.mu.Lock()
@@ -2154,7 +2158,9 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 		return result, fmt.Errorf("produced outputs %v, declared %v", declared, inputs.Outputs)
 	}
 	// Nothing made of an early output is kept before its producer ends well.
-	if len(p.confirm(ctx, t)) > 0 {
+	if failed, err := p.confirm(ctx, t); err != nil {
+		return result, err
+	} else if len(failed) > 0 {
 		return result, errUnconfirmed
 	}
 	if repeating && stored == nil {

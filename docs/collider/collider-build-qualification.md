@@ -1100,7 +1100,9 @@ change to it with three checks:
 
 - `TestAClientStartsOnAModuleWhileItsObjectsCompile`,
   `TestALateFailureDiscardsWhatStartedOnTheModule`,
-  `TestAClientReadsOnlyWhatItDeclares` and
+  `TestAnInterruptDiscardsWhatStartedOnTheModule`,
+  `TestAClientReadsOnlyWhatItDeclares`,
+  `TestALibraryHandsOnEveryEarlyOutput` and
   `TestALibraryReturnsWhatItHandedOn`, repeated under the race detector.
 - Output digests of a release build equal to those of a build without it.
 - A trace in which consumers' actions run during their import's compile.
@@ -1149,6 +1151,15 @@ them waited as before. Splitting every module would free that chain, at
 about 85 s more processor time in a complete SDK build. It also gave 14 of
 295 outputs different debug information, which is unexplained. Measure
 again if an SDK build becomes what a hosted run waits for.
+
+Ready work runs in the order of how much depends on it, not of how long it
+takes. No order finishes a job sooner than its longest chain of work, or
+than all its work spread over its slots. In the
+[hosted run](https://github.com/nucleus-os/nucleus/actions/runs/52042159008)
+of an ordinary push, the job that ended last was the Linux tests: 759 s,
+with a longest chain of 223 s and 668 s of work for each of its four slots,
+which were all busy for 660 s. A better order could save it at most 91 s.
+Measure again when a job's longest chain approaches its elapsed time.
 
 ### Compile plans
 

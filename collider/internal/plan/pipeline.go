@@ -146,24 +146,24 @@ func (p *planner) watch(ctx context.Context, t task.Task) (context.Context, func
 }
 
 // confirm waits until every task t started on early has ended, and returns
-// those that failed. Nothing t made is kept before that.
-func (p *planner) confirm(ctx context.Context, t task.Task) []string {
+// those that failed. Nothing t made is kept before that, and a wait that ctx
+// ends has confirmed nothing.
+func (p *planner) confirm(ctx context.Context, t task.Task) (blocked []string, err error) {
 	following := p.following[t.Name]
 	if !slices.ContainsFunc(following, func(need string) bool { return !p.hasEnded(need) || p.failed(need) }) {
-		return nil
+		return nil, nil
 	}
 	waiting := p.begin(t.Name, trace.SpanConfirm, trace.Event{})
-	defer func() { waiting.end(ctx, ctx.Err(), trace.Event{}) }()
-	var blocked []string
+	defer func() { waiting.end(ctx, err, trace.Event{}) }()
 	for _, need := range following {
 		select {
 		case <-ctx.Done():
-			return nil
+			return nil, ctx.Err()
 		case <-p.ready[need]:
 		}
 		if p.failed(need) {
 			blocked = append(blocked, need)
 		}
 	}
-	return blocked
+	return blocked, nil
 }
