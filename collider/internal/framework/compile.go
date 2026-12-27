@@ -1,75 +1,91 @@
 package framework
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/compile"
+	"github.com/nucleus-os/nucleus/collider/internal/compile/linux"
+	"github.com/nucleus-os/nucleus/collider/internal/compile/macos"
+	"github.com/nucleus-os/nucleus/collider/internal/compile/windows"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/wincross"
 )
 
 // dependency is one module a compile reads, as far as the compiler is
 // concerned.
 type dependency struct {
-	Module string `json:"module"`
-	Kind   Kind   `json:"kind"`
+	Module string
+	Kind   Kind
 	// PkgConfig names a system library's pkg-config module, whose compiler
 	// flags the compile takes where the role reads them.
-	PkgConfig string `json:"pkgConfig,omitempty"`
+	PkgConfig string
+	// Contract reports whether its compile writes a contract.
+	Contract bool
 }
 
-// compilation is the canonical description of one module's compile on one
-// role in one configuration: everything its run reads of the declarations.
-// Its settings are the ones that apply on the role's platform, in declared
-// order, with no trace of the other platforms'.
+// contract reports whether module's compile writes what its interface tells a
+// client, less what only names the compiler, as "contract": on macOS, where
+// Xcode's patch releases differ between hosts, for a first-party framework
+// whose clients key on its interface.
+func (build Build) contract(module Module) bool {
+	return build.Role == role.MacOS && module.Kind == Library && module.Package == "" &&
+		!build.Configuration.Bundled && len(build.Configuration.PackageOptimization) == 0
+}
+
+// compilation describes one module's compile on one role in one
+// configuration: everything its plan reads of the declarations. Its settings
+// are the ones that apply on the role's platform, in declared order, with no
+// trace of the other platforms'.
 type compilation struct {
 	variant
-	Module  string `json:"module"`
-	Kind    Kind   `json:"kind"`
-	Package string `json:"package,omitempty"`
+	Module  string
+	Kind    Kind
+	Package string
 	// Path is the module's directory in the checkout or its package's tree;
 	// Exclude removes paths from it.
-	Path    string   `json:"path"`
-	Exclude []string `json:"exclude,omitempty"`
+	Path    string
+	Exclude []string
 	// The module's own Swift settings.
-	Upcoming     []string `json:"upcoming,omitempty"`
-	Experimental []string `json:"experimental,omitempty"`
-	Cxx          bool     `json:"cxx,omitempty"`
-	SwiftDefines []string `json:"swiftDefines,omitempty"`
-	Flags        []string `json:"flags,omitempty"`
-	Public       bool     `json:"public,omitempty"`
-	Client       bool     `json:"client,omitempty"`
+	Upcoming     []string
+	Experimental []string
+	Cxx          bool
+	SwiftDefines []string
+	Flags        []string
+	Public       bool
+	Client       bool
+	Contract     bool
 	// SuppliesEntry leaves a test runner's main to the suite's sources.
-	SuppliesEntry bool `json:"suppliesEntry,omitempty"`
+	SuppliesEntry bool
 	// The module's own C and C++ settings. Include is the directory of a
 	// pinned submodule its sources include from, relative to the checkout.
-	Defines []string `json:"defines,omitempty"`
-	Include string   `json:"include,omitempty"`
+	Defines []string
+	Include string
 	// The configuration's flags.
-	Swift         []string `json:"swift"`
-	BinaryImports bool     `json:"binaryImports,omitempty"`
-	Bundled       bool     `json:"bundled,omitempty"`
-	LTO           string   `json:"lto,omitempty"`
-	Profile       string   `json:"profile,omitempty"`
-	StaticTesting string   `json:"staticTesting,omitempty"`
-	C             []string `json:"c"`
-	Sanitizer     string   `json:"sanitizer,omitempty"`
+	Swift         []string
+	BinaryImports bool
+	Bundled       bool
+	LTO           string
+	Profile       string
+	StaticTesting string
+	C             []string
+	Sanitizer     string
 	// Dependencies are the modules on its search paths, lowest first, and
 	// Skia the prebuilt whose headers it reads.
-	Dependencies []dependency `json:"dependencies,omitempty"`
-	Skia         string       `json:"skia,omitempty"`
+	Dependencies []dependency
+	Skia         string
 }
 
 // compilation resolves module's compile.
@@ -80,7 +96,7 @@ func (build Build) compilation(module Module) compilation {
 		Path: module.Path, Exclude: settings(module.Exclude, platform),
 		Upcoming: module.Upcoming, Experimental: module.Experimental, Cxx: module.Cxx,
 		SwiftDefines: settings(module.SwiftDefines, platform), Flags: module.Flags,
-		Public: module.Public, Client: module.Client, SuppliesEntry: module.SuppliesEntry,
+		Public: module.Public, Client: module.Client, Contract: build.contract(module), SuppliesEntry: module.SuppliesEntry,
 		Defines: settings(module.Defines, platform),
 		Swift:   build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
 	}
@@ -125,7 +141,7 @@ func (build Build) compilation(module Module) compilation {
 	names := build.CompileDependencies(module)
 	for _, name := range names {
 		imported := build.Graph.Module(name)
-		entry := dependency{Module: name, Kind: imported.Kind}
+		entry := dependency{Module: name, Kind: imported.Kind, Contract: build.contract(imported)}
 		if platform == Linux && imported.Kind == SystemLibrary {
 			entry.PkgConfig = imported.PkgConfig
 		}
@@ -181,20 +197,21 @@ func (c compilation) system() []string {
 	return names
 }
 
-// loaded are the slots the compiler loads from each dependency: a Swift
-// framework's binary module, which @testable imports need and which holds
-// what textual interfaces do not yet round-trip, and a C or system
-// module's headers and module map.
-func (c compilation) loaded() map[string]string {
-	slots := map[string]string{}
+// loaded are the slots the compiler loads from each dependency, in the order
+// it searches them: a Swift framework's binary module, which @testable
+// imports need and which holds what textual interfaces do not yet round-trip,
+// and a C or system module's headers and module map.
+func (c compilation) loaded() []compile.Import {
+	var imports []compile.Import
 	for _, dependency := range c.Dependencies {
+		slot := "interface"
 		if dependency.Kind == Library {
-			slots[c.compileTask(dependency.Module)] = "module"
-		} else {
-			slots[c.compileTask(dependency.Module)] = "interface"
+			slot = "module"
 		}
+		imports = append(imports, compile.Import{Module: dependency.Module, Producer: c.compileTask(dependency.Module), Slot: slot})
 	}
-	return slots
+	slices.SortFunc(imports, func(a, b compile.Import) int { return cmp.Compare(a.Producer, b.Producer) })
+	return imports
 }
 
 // keyed are the slots the compile's key reads. A framework keys on its
@@ -202,43 +219,88 @@ func (c compilation) loaded() map[string]string {
 // evolution keeps a framework binary-compatible while its interface is
 // unchanged. A program is no framework: it imports its dependencies
 // @testable and keys on exactly what it loads.
-func (c compilation) keyed() map[string]string {
+func (c compilation) keyed() []compile.Import {
+	imports := c.loaded()
 	// Shipping code can inline and use layouts across modules inside
 	// Nucleus. Only the loaded modules capture these changes.
 	if c.program() || c.BinaryImports {
-		return c.loaded()
+		return imports
 	}
-	slots := map[string]string{}
-	for _, dependency := range c.Dependencies {
-		slots[c.compileTask(dependency.Module)] = "interface"
+	for i, imported := range imports {
+		imports[i].Slot = "interface"
+		if slices.ContainsFunc(c.Dependencies, func(d dependency) bool { return d.Module == imported.Module && d.Contract }) {
+			imports[i].Slot = "contract"
+		}
 	}
-	return slots
+	return imports
 }
 
 // reads are the slots the compile loads or keys on, by the task that writes
 // them. No compile reads another's objects.
 func (c compilation) reads() map[string][]string {
 	reads := map[string][]string{}
-	for producer, slot := range c.loaded() {
-		reads[producer] = []string{slot}
-	}
-	for producer, slot := range c.keyed() {
-		if !slices.Contains(reads[producer], slot) {
-			reads[producer] = append(reads[producer], slot)
+	for _, imported := range append(c.loaded(), c.keyed()...) {
+		if !slices.Contains(reads[imported.Producer], imported.Slot) {
+			reads[imported.Producer] = append(reads[imported.Producer], imported.Slot)
 		}
 	}
 	return reads
 }
 
-// inputs are the compile's key inputs: its description, its sources, and
-// the digests of the dependency slots it keys on.
+// executors run a plan on each role's host. A compile's recipe is the package
+// that does, which is given the plan its key holds and nothing else.
+var executors = map[string]struct {
+	recipe string
+	run    func(context.Context, *task.Env, string, compile.Plan) (map[string]string, error)
+}{
+	role.Linux:   {identity.Module + "/internal/compile/linux", linux.Run},
+	role.MacOS:   {identity.Module + "/internal/compile/macos", macos.Run},
+	role.Windows: {identity.Module + "/internal/compile/windows", windows.Run},
+}
+
+// planned gives t the inputs and the run of c, whose recipe is the role's
+// executor. The key holds the plan as the executor is given it: what this
+// package does to derive one reaches an output only through it.
+func (build Build) planned(module Module, c compilation, t task.Task) task.Task {
+	executor := executors[build.Role]
+	t.Recipe = executor.recipe
+	var mu sync.Mutex
+	var keyed string
+	t.Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+		inputs, err := build.compileInputs(ctx, env, module, c)
+		if err != nil {
+			return inputs, err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		keyed = inputs.Arguments[0]
+		return inputs, nil
+	}
+	t.Run = func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+		mu.Lock()
+		encoded := keyed
+		mu.Unlock()
+		if encoded == "" {
+			return nil, fmt.Errorf("%s runs without a key", t.Name)
+		}
+		var plan compile.Plan
+		if err := json.Unmarshal([]byte(encoded), &plan); err != nil {
+			return nil, err
+		}
+		return executor.run(ctx, env, directory, plan)
+	}
+	return t
+}
+
+// inputs are the compile's key inputs: its plan, its sources, and the digests
+// of the dependency slots it keys on.
 func (build Build) compileInputs(ctx context.Context, env *task.Env, module Module, c compilation) (identity.Inputs, error) {
 	sources, consumed, err := build.sources(ctx, env, module)
 	if err != nil {
 		return identity.Inputs{}, err
 	}
-	for producer, slot := range c.keyed() {
-		if err := Consume(env, consumed, slot, producer); err != nil {
+	for _, imported := range c.keyed() {
+		if err := Consume(env, consumed, imported.Slot, imported.Producer); err != nil {
 			return identity.Inputs{}, err
 		}
 	}
@@ -261,7 +323,7 @@ func (build Build) compileInputs(ctx context.Context, env *task.Env, module Modu
 	if err != nil {
 		return identity.Inputs{}, err
 	}
-	arguments, err := described(c)
+	arguments, err := build.CompileArguments(env.Baseline, module, sources, reader(env.Workspace))
 	return identity.Inputs{Arguments: arguments, Sources: append(sources, definitions...), Consumed: consumed}, err
 }
 
@@ -279,14 +341,13 @@ func (build Build) compile(module Module) task.Task {
 	if module.Kind == Library {
 		early = []string{"interface", "module"}
 	}
-	return build.checked(module, c, build.built(task.Task{
+	if c.Contract {
+		outputs, early = append(outputs, "contract"), append(early, "contract")
+	}
+	return build.checked(module, c, build.built(build.planned(module, c, task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: c.needs(), Reads: c.reads(), Recipe: recipe, Outputs: outputs, Early: early,
-		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			return build.compileInputs(ctx, env, module, c)
-		},
-		Run: c.run,
-	}))
+		Needs: c.needs(), Reads: c.reads(), Outputs: outputs, Early: early,
+	})))
 }
 
 // objects compiles an executable's or a test suite's sources into the
@@ -295,126 +356,250 @@ func (build Build) compile(module Module) task.Task {
 // what the compiler loads, the link on the objects and the libraries.
 func (build Build) objects(module Module) task.Task {
 	c := build.compilation(module)
-	return build.checked(module, c, build.built(task.Task{
+	return build.checked(module, c, build.built(build.planned(module, c, task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: c.needs(), Reads: c.reads(), Recipe: recipe, Outputs: []string{"objects"},
-		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			return build.compileInputs(ctx, env, module, c)
-		},
-		Run: c.run,
-	}))
+		Needs: c.needs(), Reads: c.reads(), Outputs: []string{"objects"},
+	})))
 }
 
-// run compiles the module as described.
-func (c compilation) run(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-	chain, err := newToolchain(ctx, env, c.variant, directory)
-	if err != nil {
-		return nil, err
-	}
-	if err := chain.staticTesting(ctx, env, c.StaticTesting); err != nil {
-		return nil, err
-	}
-	root, err := c.root(ctx, env)
-	if err != nil {
-		return nil, err
-	}
-	paths, err := search(ctx, env, c.loaded(), directory)
-	if err != nil {
-		return nil, err
-	}
-	switch c.Kind {
-	case SystemLibrary:
-		output := filepath.Join(directory, "interface.tar")
-		return map[string]string{"interface": output}, archive.Write(root, output)
-	case CLibrary:
-		return c.compileC(ctx, env, chain, root, directory, paths)
-	case Library:
-		return c.compileSwift(ctx, env, chain, root, directory, paths)
-	default:
-		return c.compileProgram(ctx, env, chain, root, directory, paths)
-	}
-}
+// The extensions of the sources a compiler takes.
+var (
+	swiftSources = []string{".swift"}
+	clangSources = []string{".c", ".cpp", ".cc", ".m", ".mm"}
+)
 
-// root is the directory the module's sources are read from.
-func (c compilation) root(ctx context.Context, env *task.Env) (string, error) {
-	if c.Package == "" {
-		return filepath.Join(env.Workspace, c.Path), nil
-	}
-	tree, err := env.Tree(ctx, PackageTask(c.Package))
-	return filepath.Join(tree, c.Path), err
-}
-
-// search extracts each dependency's slot under directory and returns the
-// search paths that reach them.
-func search(ctx context.Context, env *task.Env, slots map[string]string, directory string) ([]string, error) {
+// sourcePaths are the files of held, the sources of the compile's key, that
+// lie in the module's directory with one of extensions, outside its
+// exclusions. They are named from the directory, in the order a walk of it
+// meets them.
+func (c compilation) sourcePaths(held []identity.Source, extensions []string) []string {
 	var paths []string
-	for _, producer := range slices.Sorted(maps.Keys(slots)) {
-		path, err := env.Fetch(ctx, producer, slots[producer])
-		if err != nil {
-			return nil, err
+	for _, source := range held {
+		name, inside := strings.CutPrefix(source.Path, c.Path+"/")
+		excluded := slices.ContainsFunc(c.Exclude, func(exclusion string) bool {
+			return name == exclusion || strings.HasPrefix(name, exclusion+"/")
+		})
+		if inside && !excluded && slices.Contains(extensions, path.Ext(name)) {
+			paths = append(paths, name)
 		}
-		destination := filepath.Join(directory, "imports", producer)
-		if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
-			return nil, err
-		}
-		if err := archive.Extract(path, destination); err != nil {
-			return nil, err
-		}
-		paths = append(paths, destination)
 	}
-	return paths, nil
+	slices.SortFunc(paths, func(a, b string) int { return slices.Compare(strings.Split(a, "/"), strings.Split(b, "/")) })
+	return paths
 }
 
-// systemFlags are pkg-config's flags for each of the system libraries
-// names.
-func systemFlags(ctx context.Context, chain toolchain, names []string, query string) ([]string, error) {
-	var flags []string
-	for _, name := range names {
-		found, err := chain.pkgConfig(name, query)
-		if err != nil {
-			return nil, err
-		}
-		flags = append(flags, found...)
+// evident reports whether the compile checks which modules its sources
+// import: a third-party module's are its package's own.
+func (c compilation) evident() bool { return c.Package == "" && c.Kind != SystemLibrary }
+
+// reader opens files of the checkout by their path in it.
+func reader(workspace string) func(string) ([]byte, error) {
+	return func(name string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(workspace, filepath.FromSlash(name)))
 	}
-	return flags, nil
 }
 
-// compileCommand runs a compiler from the checkout, which every source is
-// named from. DWARF records imported header and module paths and ASan
-// records the object name, and each lies in the task's directory, which
-// is the same for every execution of the task in a checkout. The prefix
-// maps take the checkout's own location out of what remains.
-func (chain toolchain) compileCommand(compiler, workspace string) process.Command {
-	return chain.command(compiler, workspace)
-}
-
-// fromCheckout names a path of the checkout as a compile run there reads
-// it. A sanitizer's report and the name of an unnamed type carry a header's
-// path as the compiler was given it, which no prefix map rewrites, so clang
-// is given none that names where the checkout is. The spelling is the one
-// the prefix map gives an absolute path.
-func fromCheckout(workspace, path string) string {
-	if relative, err := filepath.Rel(workspace, path); err == nil && filepath.IsLocal(relative) {
-		return "." + string(filepath.Separator) + relative
+// CompileArguments are the arguments module's compile has in its key when held
+// are its sources, each of which read opens by its path in the checkout. The
+// checkout itself may hold others.
+func (build Build) CompileArguments(baseline role.Baseline, module Module, held []identity.Source, read func(string) ([]byte, error)) ([]string, error) {
+	plan, err := build.compilation(module).plan(baseline, held, read)
+	if err != nil {
+		return nil, err
 	}
-	return path
+	return described(plan)
 }
 
-// Swift Testing records the spelling of the source argument even with
-// debug prefix maps. Both compiles run from the checkout root.
-func relativeSources(workspace string, files []string) error {
-	for i, file := range files {
-		relative, err := filepath.Rel(workspace, file)
-		if err != nil {
-			return err
+// plan states the compile for any host of its role. held are the sources of
+// its key, which read opens.
+func (c compilation) plan(baseline role.Baseline, held []identity.Source, read func(string) ([]byte, error)) (compile.Plan, error) {
+	directory := path.Join(compile.Checkout, c.Path)
+	plan := compile.Plan{Task: c.task()}
+	if c.Package != "" {
+		plan.Trees = append(plan.Trees, PackageTask(c.Package))
+		directory = path.Join(compile.Tree(PackageTask(c.Package)), c.Path)
+	}
+	if c.Kind == SystemLibrary {
+		plan.Archives = []compile.Archive{{Slot: "interface", Directory: directory}}
+		return plan, nil
+	}
+	plan.Imports, plan.Evidence = c.loaded(), c.evident()
+	if c.Skia != "" {
+		plan.Trees = append(plan.Trees, c.Skia)
+	}
+	chain := c.planned(baseline)
+	if c.StaticTesting != "" {
+		plan.Trees = append(plan.Trees, c.StaticTesting)
+		chain.testing = append([]string{"-I", compile.Tree(c.StaticTesting)}, chain.testing...)
+	}
+	if c.Role == role.Linux {
+		plan.Layers, plan.Variables = linuxroot.Compile.Layers, chain.variables
+		for _, mount := range linuxroot.Compile.Mounts {
+			plan.Mounts = append(plan.Mounts, compile.Mount{Tree: mount.Tree, Target: mount.Target})
 		}
-		files[i] = relative
+		if c.Target == Windows {
+			plan.Binds = []compile.Bind{{Source: wincross.Directory, Target: wincross.Mount}}
+		}
+	}
+	sources := func(extensions []string) compile.Source {
+		if c.Package != "" {
+			return compile.Source{Directory: directory, Extensions: extensions, Exclude: c.Exclude}
+		}
+		return compile.Source{Directory: directory, Paths: c.sourcePaths(held, extensions)}
+	}
+	objects := compile.Archive{Slot: "objects", Directory: compile.Task + "/objects"}
+	plan.Directories = []string{"objects"}
+	plan.Sources = sources(swiftSources)
+	switch {
+	case c.Kind == Library:
+		err := c.planLibrary(&plan, chain, read, objects)
+		return plan, err
+	case c.program() && len(plan.Sources.Paths) > 0:
+		err := c.planProgram(&plan, chain, objects)
+		return plan, err
+	case c.Kind == CLibrary:
+		plan.Headers = &compile.Headers{Module: c.Module, Directory: directory, To: "interface"}
+		plan.Archives = []compile.Archive{{Slot: "interface", Directory: compile.Task + "/interface"}}
+	}
+	// A C module, or a C program.
+	plan.Sources = sources(clangSources)
+	plan.Lists = c.lists(clangLists)
+	plan.Files = []compile.File{linking{}.file()}
+	plan.Archives = append(plan.Archives, objects)
+	plan.Clang = &compile.Clang{
+		Path: chain.clang, Args: c.clangFlags(chain, directory), Cxx: cxxSources,
+		// CodeView's S_OBJNAME bypasses Clang's source prefix maps.
+		NamesObject: c.Role == role.Windows,
+	}
+	return plan, nil
+}
+
+// planLibrary states a Swift library's compile.
+func (c compilation) planLibrary(plan *compile.Plan, chain toolchain, read func(string) ([]byte, error), objects compile.Archive) error {
+	args := []string{
+		"-c", "-wmo", "-parse-as-library", "-module-name", c.Module,
+		"-emit-module-path", compile.Task + "/module/" + c.Module + ".swiftmodule",
+		// SourceKit indexes the editor's checkout. A producer's source
+		// info embeds absolute paths and timestamps that do not travel.
+		"-avoid-emit-module-source-info",
+		"-module-cache-path", compile.Modules,
+		"-o", compile.Out + "/objects/" + c.Module + ".o",
+	}
+	interfaces := compile.Task + "/interface"
+	if c.Package == "" && !c.Bundled {
+		stem := interfaces + "/" + c.Module
+		args = append(args, "-enable-library-evolution")
+		// A public framework's interface ships, so the compiler verifies it
+		// reloads. Implementation modules' interfaces are keys only:
+		// clients read binary modules, and the compiler cannot yet reload
+		// every interface it prints, such as C++ types or an isolated
+		// deinit's.
+		if !c.Public {
+			args = append(args, "-no-verify-emitted-module-interface")
+		}
+		args = append(args,
+			"-emit-module-interface-path", stem+".swiftinterface",
+			"-emit-private-module-interface-path", stem+".private.swiftinterface",
+			"-emit-package-module-interface-path", stem+".package.swiftinterface")
+	} else {
+		// A third-party or bundled module has no interface: clients
+		// compile against its binary module.
+		interfaces = compile.Task + "/module"
+	}
+	args = append(args, chain.swiftTarget...)
+	args = append(args, chain.swiftLibrary...)
+	args = append(args, c.swiftFlags(chain)...)
+	args = append(args, chain.swiftMap...)
+	args = append(args, chain.swiftCodegen...)
+	// No third-party library, whose sources the plan leaves for the run to
+	// find, imports Swift Testing.
+	files := make([]string, len(plan.Sources.Paths))
+	for i, source := range plan.Sources.Paths {
+		files[i] = path.Join(c.Path, source)
+	}
+	testing, err := importsTesting(files, read)
+	if err != nil {
+		return err
+	}
+	if testing {
+		args = append(args, chain.testing...)
+	}
+	if c.Profile != "" {
+		plan.Fetched = []compile.Fetched{{Producer: c.Profile, Slot: "profile", Path: "profdata"}}
+		args = append(args, "-Xfrontend", "-ir-profile-use="+compile.Task+"/profdata")
+	}
+	args = append(args, c.clangImporter(chain)...)
+	plan.Lists = c.lists(swiftLists)
+	plan.Directories = append(plan.Directories, "interface", "module")
+	plan.Files = []compile.File{linking{Swift: true, Testing: testing}.file()}
+	// The driver on Linux also wraps the binary module into an object
+	// beside it for a debugger, which no client reads and no library
+	// links. The compiler describes a resilient module's ABI, which no
+	// client reads either: the public baselines come from an extraction
+	// of their own.
+	plan.Discarded, plan.Contract = []string{"module/" + c.Module + ".o", "module/" + c.Module + ".abi.json"}, c.Contract
+	plan.Archives = []compile.Archive{
+		{Slot: "interface", Directory: interfaces, Early: true},
+		{Slot: "module", Directory: compile.Task + "/module", Early: true},
+		objects,
+	}
+	if err := c.planSwift(plan, chain, args, nil); err != nil {
+		return err
+	}
+	// Clients compile against the module while its object still compiles,
+	// where a frontend of its own writes it.
+	if slices.ContainsFunc(plan.Commands, func(command compile.Command) bool { return command.Name == moduleCommand }) {
+		plan.Emits = moduleCommand
 	}
 	return nil
 }
 
+// planProgram states the compile of an executable's or a test suite's Swift
+// sources, each into an object of its own, beside the module the debugger
+// reads.
+func (c compilation) planProgram(plan *compile.Plan, chain toolchain, objects compile.Archive) error {
+	name := programModule(c.Module)
+	args := append([]string{"-c", "-module-name", name}, chain.swiftTarget...)
+	args = append(args, "-module-cache-path", compile.Modules)
+	args = append(args, c.swiftFlags(chain)...)
+	args = append(args, chain.swiftMap...)
+	args = append(args, c.clangImporter(chain)...)
+	sources := plan.Sources.Paths
+	library := c.Kind == TestSuite || !slices.ContainsFunc(sources, func(source string) bool { return path.Base(source) == "main.swift" })
+	if c.Kind == TestSuite {
+		source := entryPoint
+		if c.SuppliesEntry {
+			source = ""
+		}
+		if backtracesAbort(c.variant, c.Sanitizer) {
+			// Its own abort precedes libc's for the Swift runtime.
+			source += backtracedAbort
+		}
+		const entry = "entry.swift"
+		plan.Files, plan.Sources.Files = []compile.File{{Path: entry, Contents: source}}, []string{entry}
+		sources = append(slices.Clone(sources), entry)
+		args = append(args, chain.testing...)
+	}
+	if library {
+		args = append(args, "-parse-as-library")
+	}
+	// Each source compiles into its own object, numbered in source order,
+	// which is the order they link in. Under LTO the object holds bitcode.
+	written := make([]string, len(sources))
+	for i, source := range sources {
+		written[i] = fmt.Sprintf("%s/objects/%03d-%s.o", compile.Out, i, strings.TrimSuffix(path.Base(source), ".swift"))
+	}
+	// Only the program's objects and debugger module reach the link.
+	args = append(args, "-emit-module-path", compile.Task+"/objects/"+name+".swiftmodule",
+		"-avoid-emit-module-source-info",
+		"-Xfrontend", "-no-serialize-debugging-options")
+	plan.Lists = c.lists(swiftLists)
+	plan.Files = append(plan.Files, linking{Swift: true, Testing: c.Kind == TestSuite}.file())
+	plan.Archives = []compile.Archive{objects}
+	return c.planSwift(plan, chain, args, written)
+}
+
 // swiftFlags are the flags the module's Swift compiles with.
-func (c compilation) swiftFlags(workspace string, chain toolchain) []string {
+func (c compilation) swiftFlags(chain toolchain) []string {
 	// A cached object outlives the compiler's module cache. Keep source
 	// debug information, but omit references to ephemeral Clang modules:
 	// their IDs include the extraction times of imported headers.
@@ -422,7 +607,7 @@ func (c compilation) swiftFlags(workspace string, chain toolchain) []string {
 	// incremental hash includes unmapped paths and has no reader here.
 	flags := append([]string{"-swift-version", "6"}, chain.swiftDebug()...)
 	flags = append(flags,
-		"-debug-prefix-map", workspace+"=.",
+		"-debug-prefix-map", compile.Checkout+"=.",
 		"-Xfrontend", "-disable-incremental-llvm-codegen",
 		"-Xfrontend", "-no-clang-module-breadcrumbs")
 	flags = append(flags, c.Swift...)
@@ -468,24 +653,100 @@ func (c compilation) swiftFlags(workspace string, chain toolchain) []string {
 // takes the same flags, which add the C++ standard library.
 var cxxInterop = []string{"-cxx-interoperability-mode=default", "-Xcc", "-std=c++20"}
 
-// clangImporter are the flags that let Swift import C and C++ modules: the
+// cxxSources are the flags that come before a C++ source's others.
+var cxxSources = []string{"-x", "c++", "-std=c++20"}
+
+// headerLists name the lists of a plan that reach headers only the host can
+// find: Skia's, of which a platform's prebuilt carries some, and the system
+// libraries', which pkg-config names.
+type headerLists struct {
+	skia, system string
+	// prefix hands each argument to the Clang a Swift compiler imports with.
+	prefix string
+}
+
+var (
+	swiftLists = headerLists{skia: "skia", system: "system", prefix: "-Xcc"}
+	clangLists = headerLists{skia: "clang.skia", system: "clang.system"}
+)
+
+// arguments stand for the lists in a command.
+func (names headerLists) arguments() []string {
+	return []string{compile.List(names.skia), compile.List(names.system)}
+}
+
+// lists are the ones the compile's arguments name.
+func (c compilation) lists(names headerLists) map[string]compile.Expansion {
+	lists := map[string]compile.Expansion{}
+	if c.Skia != "" {
+		headers := compile.Expansion{Option: "-isystem", Prefix: names.prefix}
+		for _, directory := range skiainclude.Directories {
+			headers.Directories = append(headers.Directories, compile.Tree(c.Skia)+"/"+directory)
+		}
+		lists[names.skia] = headers
+	}
+	if system := c.system(); len(system) > 0 {
+		lists[names.system] = compile.Expansion{Packages: system, Prefix: names.prefix}
+	}
+	return lists
+}
+
+// clangImporter are the flags that let Swift import C and C++ modules, the
 // toolchain's headers, Skia's when anything imported reads them, and the
-// system libraries' include paths.
-func (c compilation) clangImporter(ctx context.Context, chain toolchain, env *task.Env) ([]string, error) {
+// system libraries' include paths, and those that reach the modules it
+// imports.
+func (c compilation) clangImporter(chain toolchain) []string {
 	flags := []string{"-Xcc", "-I" + chain.include}
 	if c.Skia != "" {
-		tree, err := env.Tree(ctx, c.Skia)
-		if err != nil {
-			return nil, err
-		}
-		flags = append(flags, skiainclude.Flags(tree)...)
-		flags = append(flags, "-Xcc", "-DSK_GRAPHITE")
+		flags = append(flags, compile.List(swiftLists.skia), "-Xcc", "-DSK_GRAPHITE")
 	}
-	system, err := systemFlags(ctx, chain, c.system(), "--cflags")
-	for _, flag := range system {
-		flags = append(flags, "-Xcc", flag)
+	if len(c.system()) > 0 {
+		flags = append(flags, compile.List(swiftLists.system))
 	}
-	return flags, err
+	for _, imported := range c.loaded() {
+		flags = append(flags, "-I", compile.Imported(imported.Producer))
+	}
+	return flags
+}
+
+// clangFlags are the flags the sources of a C or C++ module in directory
+// compile with.
+func (c compilation) clangFlags(chain toolchain, directory string) []string {
+	flags := slices.Clone(chain.clangTarget)
+	if chain.platform != Windows {
+		// A COFF image relocates without position-independent code.
+		flags = append(flags, "-fPIC")
+	}
+	flags = append(flags, "-g", "-ffile-prefix-map="+compile.Checkout+"=.")
+	flags = append(flags, chain.clangMap...)
+	if c.Package == "" {
+		flags = append(flags, "-Werror")
+	}
+	flags = append(flags, c.C...)
+	if mode, ok := strings.CutPrefix(c.LTO, "llvm-"); ok {
+		flags = append(flags, "-flto="+mode)
+	}
+	if c.Sanitizer != "" {
+		flags = append(flags, "-fsanitize="+c.Sanitizer)
+	}
+	flags = append(flags, "-I", directory+"/include", "-I", directory, "-I", chain.include)
+	if c.Include != "" {
+		flags = append(flags, "-I", compile.Checkout+"/"+c.Include)
+	}
+	for _, imported := range c.loaded() {
+		flags = append(flags, "-I", compile.Imported(imported.Producer))
+	}
+	flags = append(flags, c.Flags...)
+	for _, define := range c.Defines {
+		flags = append(flags, "-D"+define)
+	}
+	if c.Skia != "" {
+		flags = append(flags, compile.List(clangLists.skia), "-DSK_GRAPHITE")
+	}
+	if len(c.system()) > 0 {
+		flags = append(flags, compile.List(clangLists.system))
+	}
+	return flags
 }
 
 // linking is what a compile tells the link of its objects: which driver
@@ -498,12 +759,9 @@ type linking struct {
 // linkingFile holds a compile's linking facts among its objects.
 const linkingFile = "link.json"
 
-func (facts linking) write(objects string) error {
-	data, err := json.Marshal(facts)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(objects, linkingFile), data, 0644)
+// file is where a compile leaves the facts.
+func (facts linking) file() compile.File {
+	return compile.File{Path: "objects/" + linkingFile, Contents: fmt.Sprintf(`{"swift":%t,"testing":%t}`, facts.Swift, facts.Testing)}
 }
 
 // readLinking reads the linking facts of extracted objects.
@@ -514,309 +772,6 @@ func readLinking(objects string) (linking, error) {
 		return facts, err
 	}
 	return facts, json.Unmarshal(data, &facts)
-}
-
-func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain toolchain, root, directory string, paths []string) (map[string]string, error) {
-	files, err := c.sourceFiles(root, ".swift")
-	if err != nil {
-		return nil, err
-	}
-	if len(files) == 0 {
-		return nil, fmt.Errorf("%s has no Swift sources under %s", c.Module, c.Path)
-	}
-	objects := filepath.Join(directory, "objects")
-	interfaces := filepath.Join(directory, "interface")
-	modules := filepath.Join(directory, "module")
-	for _, path := range []string{objects, interfaces, modules} {
-		if err := os.Mkdir(path, 0755); err != nil {
-			return nil, err
-		}
-	}
-	testing, err := importsTesting(files)
-	if err != nil {
-		return nil, err
-	}
-	command := chain.compileCommand(chain.swiftc, env.Workspace)
-	binary := filepath.Join(directory, "module", c.Module+".swiftmodule")
-	shared, release, err := moduleCache(ctx, env, chain)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	object, err := filepath.Rel(env.Workspace, filepath.Join(directory, "objects", c.Module+".o"))
-	if err != nil {
-		return nil, err
-	}
-	args := []string{
-		"-c", "-wmo", "-parse-as-library", "-module-name", c.Module,
-		"-emit-module-path", binary,
-		// SourceKit indexes the editor's checkout. A producer's source
-		// info embeds absolute paths and timestamps that do not travel.
-		"-avoid-emit-module-source-info",
-		"-module-cache-path", shared,
-		"-o", object,
-	}
-	if c.Package == "" && !c.Bundled {
-		stem := filepath.Join(directory, "interface", c.Module)
-		args = append(args, "-enable-library-evolution")
-		// A public framework's interface ships, so the compiler verifies it
-		// reloads. Implementation modules' interfaces are keys only:
-		// clients read binary modules, and the compiler cannot yet reload
-		// every interface it prints, such as C++ types or an isolated
-		// deinit's.
-		if !c.Public {
-			args = append(args, "-no-verify-emitted-module-interface")
-		}
-		args = append(args,
-			"-emit-module-interface-path", stem+".swiftinterface",
-			"-emit-private-module-interface-path", stem+".private.swiftinterface",
-			"-emit-package-module-interface-path", stem+".package.swiftinterface")
-	}
-	args = append(args, chain.swiftTarget...)
-	args = append(args, chain.swiftLibrary...)
-	args = append(args, c.swiftFlags(env.Workspace, chain)...)
-	args = append(args, chain.swiftMap...)
-	args = append(args, chain.swiftCodegen...)
-	if testing {
-		args = append(args, chain.testing...)
-	}
-	if c.Profile != "" {
-		// The sandbox shows the task's directory and not the store.
-		path, err := env.Fetch(ctx, c.Profile, "profile")
-		if err != nil {
-			return nil, err
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		profile := filepath.Join(directory, "profdata")
-		if err := os.WriteFile(profile, data, 0644); err != nil {
-			return nil, err
-		}
-		args = append(args, "-Xfrontend", "-ir-profile-use="+profile)
-	}
-	importer, err := c.clangImporter(ctx, chain, env)
-	if err != nil {
-		return nil, err
-	}
-	args = append(args, importer...)
-	for _, path := range paths {
-		args = append(args, "-I", path)
-	}
-	if err := relativeSources(env.Workspace, files); err != nil {
-		return nil, err
-	}
-	if c.Package != "" || c.Bundled {
-		// A third-party or bundled module has no interface: clients
-		// compile against its binary module.
-		interfaces = modules
-	}
-	result := map[string]string{
-		"interface": filepath.Join(directory, "interface.tar"),
-		"module":    filepath.Join(directory, "module.tar"),
-	}
-	written := false
-	write := func() error {
-		// The driver on Linux also wraps the binary module into an object
-		// beside it for a debugger, which no client reads and no library
-		// links. The compiler describes a resilient module's ABI, which no
-		// client reads either: the public baselines come from an extraction
-		// of their own.
-		for _, unread := range []string{".o", ".abi.json"} {
-			if err := os.Remove(filepath.Join(modules, c.Module+unread)); err != nil && !os.IsNotExist(err) {
-				return err
-			}
-		}
-		written = true
-		return errors.Join(archive.Write(interfaces, result["interface"]), archive.Write(modules, result["module"]))
-	}
-	// Clients compile against the module while its object still compiles.
-	offer := func(context.Context, io.Writer) error {
-		if err := write(); err != nil {
-			return err
-		}
-		return env.Offer(maps.Clone(result))
-	}
-	if err := c.swiftActions(ctx, env, command, args, files, directory, offer); err != nil {
-		return nil, err
-	}
-	if !written {
-		if err := write(); err != nil {
-			return nil, err
-		}
-	}
-	if err := (linking{Swift: true, Testing: testing}).write(objects); err != nil {
-		return nil, err
-	}
-	result["objects"] = filepath.Join(directory, "objects.tar")
-	return result, archive.Write(objects, result["objects"])
-}
-
-// compileC compiles a C or C++ module's sources and publishes its headers
-// under a module map: its own, or the one SwiftPM's conventions would
-// generate.
-func (c compilation) compileC(ctx context.Context, env *task.Env, chain toolchain, root, directory string, paths []string) (map[string]string, error) {
-	objects := filepath.Join(directory, "objects")
-	interfaces := filepath.Join(directory, "interface")
-	if err := os.Mkdir(objects, 0755); err != nil {
-		return nil, err
-	}
-	if err := publishHeaders(c.Module, root, interfaces); err != nil {
-		return nil, err
-	}
-	if err := c.compileCSources(ctx, env, chain, root, objects, paths); err != nil {
-		return nil, err
-	}
-	result := map[string]string{
-		"interface": filepath.Join(directory, "interface.tar"),
-		"objects":   filepath.Join(directory, "objects.tar"),
-	}
-	if err := archive.Write(interfaces, result["interface"]); err != nil {
-		return nil, err
-	}
-	return result, archive.Write(objects, result["objects"])
-}
-
-// compileCSources compiles the module's C and C++ sources, each into its
-// own object under objects, and records that clang links them.
-func (c compilation) compileCSources(ctx context.Context, env *task.Env, chain toolchain, root, objects string, paths []string) error {
-	files, err := c.sourceFiles(root, ".c", ".cpp", ".cc", ".m", ".mm")
-	if err != nil {
-		return err
-	}
-	command, work := chain.compileCommand(chain.clang, env.Workspace), filepath.Dir(objects)
-	flags, err := c.cFlags(ctx, env, chain, root, paths)
-	if err != nil {
-		return err
-	}
-	var actions []task.Action
-	for i, file := range files {
-		source, err := filepath.Rel(env.Workspace, file)
-		if err != nil {
-			return err
-		}
-		object := fmt.Sprintf("%03d-%s.o", i, filepath.Base(file))
-		args := append(slices.Clone(flags), "-c", source, "-o", filepath.Join(work, "objects", object))
-		if c.Role == role.Windows {
-			// CodeView's S_OBJNAME bypasses Clang's source prefix maps.
-			args = append(args, "-Xclang", "-object-file-name="+object)
-		}
-		if c.Package == "" {
-			args = append(args, "-MD", "-MF", filepath.Join(work, fmt.Sprintf("headers-%d.d", i)))
-		}
-		if ext := filepath.Ext(file); ext == ".cpp" || ext == ".cc" || ext == ".mm" {
-			args = append([]string{"-x", "c++", "-std=c++20"}, args...)
-		}
-		command.Args = args
-		actions = append(actions, task.Action{
-			Name: c.task() + "." + strings.TrimPrefix(file, root+"/"), Class: task.Compile,
-			Command: command,
-		})
-	}
-	if err := env.Execute(ctx, actions); err != nil {
-		return err
-	}
-	if c.Package == "" {
-		if err := c.headerReads(filepath.Dir(objects), len(files)); err != nil {
-			return err
-		}
-	}
-	return (linking{}).write(objects)
-}
-
-// cFlags are the flags a C or C++ module's sources compile with.
-func (c compilation) cFlags(ctx context.Context, env *task.Env, chain toolchain, root string, paths []string) ([]string, error) {
-	flags := slices.Clone(chain.clangTarget)
-	if chain.platform != Windows {
-		// A COFF image relocates without position-independent code.
-		flags = append(flags, "-fPIC")
-	}
-	flags = append(flags, "-g", "-ffile-prefix-map="+env.Workspace+"=.")
-	flags = append(flags, chain.clangMap...)
-	if c.Package == "" {
-		flags = append(flags, "-Werror")
-	}
-	flags = append(flags, c.C...)
-	if mode, ok := strings.CutPrefix(c.LTO, "llvm-"); ok {
-		flags = append(flags, "-flto="+mode)
-	}
-	if c.Sanitizer != "" {
-		flags = append(flags, "-fsanitize="+c.Sanitizer)
-	}
-	flags = append(flags, "-I", filepath.Join(root, "include"), "-I", root, "-I", chain.include)
-	if c.Include != "" {
-		flags = append(flags, "-I", filepath.Join(env.Workspace, c.Include))
-	}
-	for _, path := range paths {
-		flags = append(flags, "-I", path)
-	}
-	flags = append(flags, c.Flags...)
-	for _, define := range c.Defines {
-		flags = append(flags, "-D"+define)
-	}
-	if c.Skia != "" {
-		tree, err := env.Tree(ctx, c.Skia)
-		if err != nil {
-			return nil, err
-		}
-		// The Swift importer's -Xcc flags, as clang's own.
-		for _, flag := range skiainclude.Flags(tree) {
-			if flag != "-Xcc" {
-				flags = append(flags, flag)
-			}
-		}
-		flags = append(flags, "-DSK_GRAPHITE")
-	}
-	system, err := systemFlags(ctx, chain, c.system(), "--cflags")
-	if err != nil {
-		return nil, err
-	}
-	flags = append(flags, system...)
-	// Clang is given no path that names where the checkout is.
-	for i, flag := range flags {
-		if path, joined := strings.CutPrefix(flag, "-I"); joined && filepath.IsAbs(path) {
-			flags[i] = "-I" + fromCheckout(env.Workspace, path)
-		} else if filepath.IsAbs(flag) {
-			flags[i] = fromCheckout(env.Workspace, flag)
-		}
-	}
-	return flags, nil
-}
-
-// publishHeaders copies a C module's public headers to destination with a
-// module.modulemap at its root.
-func publishHeaders(module, root, destination string) error {
-	include := filepath.Join(root, "include")
-	if _, err := os.Stat(include); err != nil {
-		return os.MkdirAll(destination, 0755)
-	}
-	if err := os.CopyFS(destination, os.DirFS(include)); err != nil {
-		return err
-	}
-	maps, err := filepath.Glob(filepath.Join(destination, "*.modulemap"))
-	if err != nil {
-		return err
-	}
-	if len(maps) > 0 {
-		if filepath.Base(maps[0]) == "module.modulemap" {
-			return nil
-		}
-		return os.Rename(maps[0], filepath.Join(destination, "module.modulemap"))
-	}
-	var umbrella string
-	switch {
-	case exists(filepath.Join(include, module+".h")):
-		umbrella = fmt.Sprintf("umbrella header %q", module+".h")
-	case exists(filepath.Join(include, module, module+".h")):
-		umbrella = fmt.Sprintf("umbrella header %q", module+"/"+module+".h")
-	case exists(filepath.Join(include, module)):
-		umbrella = fmt.Sprintf("umbrella %q", module)
-	default:
-		umbrella = `umbrella "."`
-	}
-	contents := fmt.Sprintf("module %s {\n    %s\n    export *\n}\n", module, umbrella)
-	return os.WriteFile(filepath.Join(destination, "module.modulemap"), []byte(contents), 0644)
 }
 
 func exists(path string) bool {

@@ -213,23 +213,69 @@ func diff(before, after Record, old, current Set, visited map[string]bool) []Cha
 	return changes
 }
 
-// arguments compares one argument. Two JSON objects differ by field, so a
-// module's declaration names the setting that changed.
+// arguments compares one argument. What JSON it holds differs by the innermost
+// values that do, so a compile's plan names the command and the flags that
+// changed.
 func arguments(position int, before, after string) []Change {
 	name := fmt.Sprintf("arguments[%d]", position)
-	var left, right map[string]json.RawMessage
-	if json.Unmarshal([]byte(before), &left) != nil || json.Unmarshal([]byte(after), &right) != nil {
+	if !structured(before) || !structured(after) {
 		return []Change{{Kind: KindArgument, Name: name, Before: shorten(before), After: shorten(after)}}
 	}
-	var changes []Change
-	for _, field := range union(left, right) {
-		if !bytes.Equal(left[field], right[field]) {
-			changes = append(changes, Change{
-				Kind: KindArgument, Name: name + "." + field, Before: shorten(string(left[field])), After: shorten(string(right[field])),
-			})
+	return values(name, json.RawMessage(before), json.RawMessage(after))
+}
+
+func structured(value string) bool {
+	return (strings.HasPrefix(value, "{") || strings.HasPrefix(value, "[")) && json.Valid([]byte(value))
+}
+
+func values(name string, before, after json.RawMessage) []Change {
+	if bytes.Equal(before, after) {
+		return nil
+	}
+	var was, is map[string]json.RawMessage
+	if json.Unmarshal(before, &was) == nil && json.Unmarshal(after, &is) == nil && was != nil && is != nil {
+		var changes []Change
+		for _, field := range union(was, is) {
+			changes = append(changes, values(name+"."+field, was[field], is[field])...)
+		}
+		return changes
+	}
+	whole := []Change{{Kind: KindArgument, Name: name, Before: shorten(string(before)), After: shorten(string(after))}}
+	var left, right []json.RawMessage
+	if json.Unmarshal(before, &left) != nil || json.Unmarshal(after, &right) != nil {
+		return whole
+	}
+	// What the lists share at each end is not the difference.
+	for len(left) > 0 && len(right) > 0 && bytes.Equal(left[0], right[0]) {
+		left, right = left[1:], right[1:]
+	}
+	for len(left) > 0 && len(right) > 0 && bytes.Equal(left[len(left)-1], right[len(right)-1]) {
+		left, right = left[:len(left)-1], right[:len(right)-1]
+	}
+	if len(left) == 1 && len(right) == 1 {
+		if label := named(left[0]); label != "" && label == named(right[0]) {
+			return values(name+"."+label, left[0], right[0])
 		}
 	}
-	return changes
+	joined := func(items []json.RawMessage) string {
+		var parts []string
+		for _, item := range items {
+			parts = append(parts, string(item))
+		}
+		return shorten(strings.Join(parts, " "))
+	}
+	return []Change{{Kind: KindArgument, Name: name, Before: joined(left), After: joined(right)}}
+}
+
+// named is the name an entry of a list gives itself.
+func named(entry json.RawMessage) string {
+	var labeled struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(entry, &labeled) != nil {
+		return ""
+	}
+	return labeled.Name
 }
 
 func shorten(value string) string {

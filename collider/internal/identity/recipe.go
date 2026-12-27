@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"os"
@@ -41,14 +42,32 @@ var contracts = []string{Module + "/internal/task"}
 // would keep its key and no longer be what the task writes.
 const layout = Module + "/internal/layout"
 
-// RecipeSources returns the Git sources of a recipe: the non-test Go files of
-// its package and of every module package it imports, directly or
-// transitively, short of the delivery packages, and of the layout package.
-// Package boundaries are responsibility boundaries, so other code a recipe
-// does not import cannot change its key. A recipe that imports a third-party
+// System is the operating system and architecture a recipe runs on, by Go's
+// names. The zero System is any of them.
+type System struct{ OS, Arch string }
+
+// builds reports whether Go compiles the file name of directory into a
+// program for the system. A file it leaves out runs no code there.
+func (system System) builds(directory, name string) (bool, error) {
+	if system == (System{}) {
+		return true, nil
+	}
+	// The release tags are those of the Go that built this Collider, which
+	// the checkout pins and every key names.
+	target := build.Default
+	target.GOOS, target.GOARCH, target.CgoEnabled, target.BuildTags, target.ToolTags = system.OS, system.Arch, false, nil, nil
+	return target.MatchFile(directory, name)
+}
+
+// RecipeSources returns the Git sources of a recipe that runs on system: the
+// non-test Go files of its package and of every module package it imports,
+// directly or transitively, short of the delivery packages, and of the layout
+// package. Package boundaries are responsibility boundaries, so other code a
+// recipe does not import cannot change its key, and neither can a file that
+// Go builds for other systems alone. A recipe that imports a third-party
 // module also reads go.sum, which pins that module's bytes.
-func RecipeSources(ctx context.Context, root, pkg string) ([]Source, error) {
-	files, external, err := recipeFiles(root, pkg)
+func RecipeSources(ctx context.Context, root, pkg string, system System) ([]Source, error) {
+	files, external, err := recipeFiles(root, pkg, system)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +77,7 @@ func RecipeSources(ctx context.Context, root, pkg string) ([]Source, error) {
 	return GitSources(ctx, root, files)
 }
 
-func recipeFiles(root, pkg string) ([]string, bool, error) {
+func recipeFiles(root, pkg string, system System) ([]string, bool, error) {
 	seen, checked := map[string]bool{}, map[string]bool{}
 	pending := []string{pkg, layout}
 	var files []string
@@ -86,6 +105,13 @@ func recipeFiles(root, pkg string) ([]string, bool, error) {
 				continue
 			}
 			found = true
+			built, err := system.builds(filepath.Join(root, directory), name)
+			if err != nil {
+				return nil, false, fmt.Errorf("read recipe package %s: %w", current, err)
+			}
+			if !built {
+				continue
+			}
 			path := filepath.Join(directory, name)
 			files = append(files, filepath.ToSlash(path))
 			parsed, err := parser.ParseFile(token.NewFileSet(), filepath.Join(root, path), nil, parser.ImportsOnly)

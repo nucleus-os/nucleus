@@ -2,11 +2,15 @@ package framework
 
 import (
 	"context"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/compile"
+	"github.com/nucleus-os/nucleus/collider/internal/compile/linux"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -32,7 +36,7 @@ func (build Build) EditorNeeds(module Module) []string {
 
 // EditorSources are module's source files, absolute.
 func (build Build) EditorSources(workspace string, module Module) ([]string, error) {
-	return build.compilation(module).sourceFiles(filepath.Join(workspace, module.Path), ".swift", ".c", ".cpp", ".cc", ".m", ".mm", ".h", ".hpp")
+	return build.compilation(module).sourceFiles(filepath.Join(workspace, module.Path), slices.Concat(swiftSources, clangSources, []string{".h", ".hpp"})...)
 }
 
 // EditorArguments are the compiler arguments an editor analyzes module's
@@ -52,54 +56,59 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 	if err := os.RemoveAll(directory); err != nil {
 		return nil, nil, err
 	}
+	if err := os.MkdirAll(directory, 0755); err != nil {
+		return nil, nil, err
+	}
 	root := filepath.Join(env.Workspace, module.Path)
 	c := build.compilation(module)
-	paths, err := search(ctx, env, c.loaded(), directory)
+	plan := compile.Plan{Task: c.task(), Imports: c.loaded(), Lists: c.lists(swiftLists)}
+	maps.Copy(plan.Lists, c.lists(clangLists))
+	if c.Skia != "" {
+		plan.Trees = []string{c.Skia}
+	}
+	in, err := compile.Stage(ctx, env, directory, plan, compile.Host{
+		Root: chain.root, Variables: chain.variables, PackageFlags: linux.PackageFlags,
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	files, err := c.sourceFiles(root, ".swift")
+	files, err := c.sourceFiles(root, swiftSources...)
 	if err != nil {
 		return nil, nil, err
 	}
 	if len(files) > 0 {
-		testing, err := importsTesting(files)
+		testing, err := importsTesting(files, os.ReadFile)
 		if err != nil {
 			return nil, nil, err
 		}
 		swift = []string{"-module-name", strings.ReplaceAll(module.Name, "-", "_"), "-parse-as-library",
 			"-module-cache-path", filepath.Join(directory, "module-cache")}
 		swift = append(swift, chain.swiftTarget...)
-		swift = append(swift, c.swiftFlags(env.Workspace, chain)...)
+		swift = append(swift, c.swiftFlags(chain)...)
 		if module.Kind == Library && module.Package == "" {
 			swift = append(swift, "-enable-library-evolution")
 		}
 		if testing {
 			swift = append(swift, chain.testing...)
 		}
-		importer, err := c.clangImporter(ctx, chain, env)
-		if err != nil {
+		if swift, err = in.Arguments(append(swift, c.clangImporter(chain)...)); err != nil {
 			return nil, nil, err
-		}
-		swift = append(swift, importer...)
-		for _, path := range paths {
-			swift = append(swift, "-I", path)
 		}
 		swift = append(swift, files...)
 	}
-	sources, err := c.sourceFiles(root, ".c", ".cpp", ".cc", ".m", ".mm")
+	sources, err := c.sourceFiles(root, clangSources...)
 	if err != nil || len(sources) == 0 {
 		return swift, nil, err
 	}
-	flags, err := c.cFlags(ctx, env, chain, root, paths)
+	flags, err := in.ClangArguments(c.clangFlags(chain, path.Join(compile.Checkout, c.Path)))
 	if err != nil {
 		return nil, nil, err
 	}
 	clang = map[string][]string{}
 	for _, source := range sources {
 		args := slices.Clone(flags)
-		if ext := filepath.Ext(source); ext == ".cpp" || ext == ".cc" || ext == ".mm" {
-			args = append([]string{"-x", "c++", "-std=c++20"}, args...)
+		if compile.Cxx(source) {
+			args = append(slices.Clone(cxxSources), args...)
 		}
 		clang[source] = append(args, source)
 	}

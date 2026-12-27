@@ -2,7 +2,6 @@ package framework
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -314,7 +313,7 @@ func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, u
 		}
 		flags = append(flags, "-Xlinker", "-rpath", "-Xlinker", origin+"/../../"+short(digest)+"/lib")
 	}
-	found, err := systemFlags(ctx, chain, system, "--libs")
+	found, err := chain.systemLinks(system)
 	if err != nil {
 		return nil, err
 	}
@@ -630,108 +629,6 @@ func backtracesAbort(v variant, sanitizer string) bool {
 }
 
 func (p program) exportsAbort() bool { return backtracesAbort(p.variant, p.Sanitizer) }
-
-// compileProgram compiles an executable's or a test suite's sources into
-// objects: each Swift source into its own, beside the module the debugger
-// reads, or each C source when the program has no Swift.
-func (c compilation) compileProgram(ctx context.Context, env *task.Env, chain toolchain, root, directory string, paths []string) (map[string]string, error) {
-	objects := filepath.Join(directory, "objects")
-	if err := os.Mkdir(objects, 0755); err != nil {
-		return nil, err
-	}
-	files, err := c.sourceFiles(root, ".swift")
-	if err != nil {
-		return nil, err
-	}
-	if len(files) == 0 {
-		// A C program.
-		if err := c.compileCSources(ctx, env, chain, root, objects, paths); err != nil {
-			return nil, err
-		}
-	} else if err := c.compileProgramSwift(ctx, env, chain, files, directory, objects, paths); err != nil {
-		return nil, err
-	}
-	output := filepath.Join(directory, "objects.tar")
-	return map[string]string{"objects": output}, archive.Write(objects, output)
-}
-
-func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, chain toolchain, files []string, directory, objects string, paths []string) error {
-	name := programModule(c.Module)
-	args := append([]string{"-c", "-module-name", name}, chain.swiftTarget...)
-	shared, release, err := moduleCache(ctx, env, chain)
-	if err != nil {
-		return err
-	}
-	defer release()
-	args = append(args, "-module-cache-path", shared)
-	args = append(args, c.swiftFlags(env.Workspace, chain)...)
-	args = append(args, chain.swiftMap...)
-	command := chain.compileCommand(chain.swiftc, env.Workspace)
-	importer, err := c.clangImporter(ctx, chain, env)
-	if err != nil {
-		return err
-	}
-	args = append(args, importer...)
-	for _, path := range paths {
-		args = append(args, "-I", path)
-	}
-	library := c.Kind == TestSuite || !slices.ContainsFunc(files, func(file string) bool { return filepath.Base(file) == "main.swift" })
-	testing := false
-	if c.Kind == TestSuite {
-		source := entryPoint
-		if c.SuppliesEntry {
-			source = ""
-		}
-		if backtracesAbort(c.variant, c.Sanitizer) {
-			// Its own abort precedes libc's for the Swift runtime.
-			source += backtracedAbort
-		}
-		entry := filepath.Join(directory, "entry.swift")
-		if err := os.WriteFile(entry, []byte(source), 0644); err != nil {
-			return err
-		}
-		files = append(files, entry)
-		args = append(args, chain.testing...)
-		testing = true
-	}
-	if library {
-		args = append(args, "-parse-as-library")
-	}
-	// Each source compiles into its own object, numbered in source order,
-	// which is the order they link in.
-	if err := relativeSources(env.Workspace, files); err != nil {
-		return err
-	}
-	outputRoot, err := filepath.Rel(env.Workspace, filepath.Join(directory, "objects"))
-	if err != nil {
-		return err
-	}
-	outputs := map[string]map[string]string{}
-	for i, file := range files {
-		object := fmt.Sprintf("%03d-%s.o", i, strings.TrimSuffix(filepath.Base(file), ".swift"))
-		// Under LTO the driver writes bitcode where the object would go.
-		outputs[file] = map[string]string{"object": filepath.Join(outputRoot, object)}
-		if c.LTO != "" {
-			outputs[file] = map[string]string{"llvm-bc": filepath.Join(outputRoot, object)}
-		}
-	}
-	encoded, err := json.Marshal(outputs)
-	if err != nil {
-		return err
-	}
-	mapping := filepath.Join(directory, "outputs.json")
-	if err := os.WriteFile(mapping, encoded, 0644); err != nil {
-		return err
-	}
-	// Only the program's objects and debugger module reach the link.
-	args = append(args, "-output-file-map", mapping, "-emit-module-path", filepath.Join(directory, "objects", name+".swiftmodule"),
-		"-avoid-emit-module-source-info",
-		"-Xfrontend", "-no-serialize-debugging-options")
-	if err := c.swiftActions(ctx, env, command, args, files, directory, nil); err != nil {
-		return err
-	}
-	return (linking{Swift: true, Testing: testing}).write(objects)
-}
 
 // entryPoint is a test runner's main unless its suite supplies one: Swift
 // Testing's own entry point, which runs every test the runner links unless

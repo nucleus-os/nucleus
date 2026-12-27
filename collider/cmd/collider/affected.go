@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/affected"
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
@@ -100,9 +101,21 @@ func findAffected(ctx context.Context, options plan.Options, test framework.Conf
 		report.Checks = append(report.Checks, check)
 	}
 
+	baseline, err := role.Load(options.Workspace)
+	if err != nil {
+		return report, err
+	}
 	build := framework.Build{Graph: graph, Configuration: test, Role: host}
+	for _, lane := range lanes {
+		// The lanes' build also names the Skia its compiles read.
+		if lane.Build.Role == host && lane.Build.Configuration.Name == test.Name {
+			build = lane.Build
+			break
+		}
+	}
 	modules := affected.Modules(graph, edits)
-	compiles, directories := map[string]string{}, map[string]string{}
+	contents := affected.Contents(ctx, options.Workspace, edits)
+	compiles, earlier := map[string]string{}, map[string]affected.Compile{}
 	for _, module := range graph.Modules {
 		name := build.CompileTask(module.Name)
 		if module.Kind == framework.TestSuite || module.Kind == framework.Executable {
@@ -112,7 +125,9 @@ func findAffected(ctx context.Context, options plan.Options, test framework.Conf
 		if slices.Contains(order, name) {
 			compiles[module.Name] = name
 			if module.Package == "" {
-				directories[name] = module.Path
+				earlier[name] = affected.Compile{Directory: module.Path, Arguments: func(sources []identity.Source) ([]string, error) {
+					return build.CompileArguments(baseline, module, sources, contents)
+				}}
 			}
 		}
 	}
@@ -135,7 +150,7 @@ func findAffected(ctx context.Context, options plan.Options, test framework.Conf
 			return nil, err
 		}
 		results := session.Results()
-		before, err := affected.Before(ctx, results, edits, directories, session.Produced)
+		before, err := affected.Before(ctx, results, edits, earlier, session.Produced)
 		if err != nil {
 			return nil, err
 		}

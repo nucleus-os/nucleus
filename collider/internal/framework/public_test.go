@@ -3,6 +3,7 @@ package framework
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,15 +21,28 @@ func TestOptimizedKeysFollowLoadedModules(t *testing.T) {
 	}
 	optimized := Release
 	optimized.PackageOptimization = PackageOptimization
-	for _, config := range []Configuration{Release, optimized} {
-		build := Build{Graph: graph, Configuration: config, Role: role.MacOS}
-		c := build.compilation(graph.Module("Face"))
-		want := "interface"
-		if len(config.PackageOptimization) != 0 {
-			want = "module"
+	for _, test := range []struct {
+		role   string
+		config Configuration
+		want   string
+	}{
+		{role.Linux, Release, "interface"},
+		{role.Linux, optimized, "module"},
+		// Hosts of the macOS role differ in Xcode's patch release, which an
+		// interface names and a contract does not.
+		{role.MacOS, Release, "contract"},
+		{role.MacOS, optimized, "module"},
+	} {
+		build := Build{Graph: graph, Configuration: test.config, Role: test.role}
+		base, face := build.CompileTask("Base"), build.compilation(graph.Module("Face"))
+		if got := face.keyed(); len(got) != 1 || got[0].Producer != base || got[0].Slot != test.want {
+			t.Errorf("%s %s keys on %v, want the %s of %s", test.role, test.config.Name, got, test.want, base)
 		}
-		if got := c.keyed()[build.CompileTask("Base")]; got != want {
-			t.Errorf("%s consumed %q, want %q", config.Name, got, want)
+		// A client starts early only on what it declares it reads and its
+		// producer hands on.
+		producer := build.compile(graph.Module("Base"))
+		if !slices.Contains(face.reads()[base], test.want) || !slices.Contains(producer.Outputs, test.want) || !slices.Contains(producer.Early, test.want) {
+			t.Errorf("%s %s reads %v of %v, handed on as %v", test.role, test.config.Name, face.reads()[base], producer.Outputs, producer.Early)
 		}
 	}
 }
@@ -112,9 +126,7 @@ func TestPublicInterfaceRejectsImplementationImports(t *testing.T) {
 	if _, err := after.check(path); err == nil || !strings.Contains(err.Error(), "Base") {
 		t.Fatalf("newly forbidden import: %v", err)
 	}
-	was, _ := described(compiled)
-	is, _ := described(build.compilation(graph.Module("Face")))
-	if !slices.Equal(was, is) {
-		t.Fatalf("the compile's description changed:\n%s\n%s", was, is)
+	if is := build.compilation(graph.Module("Face")); !reflect.DeepEqual(compiled, is) {
+		t.Fatalf("the compile's description changed:\n%+v\n%+v", compiled, is)
 	}
 }

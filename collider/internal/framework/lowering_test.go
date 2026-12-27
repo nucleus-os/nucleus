@@ -1,17 +1,16 @@
 package framework_test
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/compile"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -165,12 +164,18 @@ func jobDifferences(printed string, lowered []task.Action) (started int, differe
 }
 
 // A module that takes an option without a qualified lowering fails here, on
-// any host, before a role compiles it.
+// any host, before a role compiles it. Every host derives the same plan, so
+// none names a path of the host that derives it.
 func TestEveryModuleHasALowering(t *testing.T) {
-	mapping := filepath.Join(t.TempDir(), "outputs.json")
-	if err := os.WriteFile(mapping, []byte(`{"Probe.swift": {"object": "Probe.o", "llvm-bc": "Probe.bc"}}`), 0644); err != nil {
+	workspace, err := filepath.Abs("../../..")
+	if err != nil {
 		t.Fatal(err)
 	}
+	baseline, err := role.Load(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := identity.WithSnapshot(t.Context())
 	graph := catalog.Graph()
 	sdk := framework.Release
 	sdk.Name, sdk.DisableTesting, sdk.PrivateNames, sdk.PackageOptimization = "sdk", true, true, framework.PackageOptimization
@@ -202,8 +207,15 @@ func TestEveryModuleHasALowering(t *testing.T) {
 			found[module.Kind] = true
 			for _, configuration := range built.configurations {
 				build := framework.Build{Graph: graph, Role: built.role, Target: built.platform, Configuration: configuration}
-				if err := build.LowerCompile(module, mapping); err != nil {
+				plan, err := build.LowerCompile(ctx, workspace, baseline, module)
+				if err != nil {
 					t.Errorf("%s: %v", configuration.Name, err)
+				}
+				if len(plan.Commands) == 0 && plan.Clang == nil {
+					t.Errorf("%s: %s compiles nothing", configuration.Name, plan.Task)
+				}
+				if paths := framework.HostPaths(plan); len(paths) > 0 {
+					t.Errorf("%s: %s names %q", configuration.Name, plan.Task, paths)
 				}
 			}
 		}
@@ -213,17 +225,19 @@ func TestEveryModuleHasALowering(t *testing.T) {
 	}
 }
 
+// probe lowers the driver's command with args for a task of its own.
+func probe(objects []string, args ...string) ([]compile.Command, error) {
+	return framework.Lower("framework.Probe", compile.Command{Name: "compile", Path: "/usr/bin/swiftc", Args: args}, objects)
+}
+
 func TestLoweringRejectsWhatItDoesNotKnow(t *testing.T) {
 	module := []string{"-c", "-wmo", "-parse-as-library", "-module-name", "Probe", "-emit-module-path", "Probe.swiftmodule",
 		"-avoid-emit-module-source-info", "-o", "Probe.o"}
 	library := append(slices.Clone(module), "-emit-module-interface-path", "Probe.swiftinterface",
 		"-emit-private-module-interface-path", "Probe.private.swiftinterface", "-emit-package-module-interface-path", "Probe.package.swiftinterface")
-	compile := func(args ...string) ([]task.Action, error) {
-		return framework.Lower(task.Action{Name: "framework.Probe.compile", Command: process.Command{Path: filepath.Join("usr", "bin", "swiftc"), Args: args}})
-	}
-	names := func(actions []task.Action) (names []string) {
-		for _, action := range actions {
-			names = append(names, strings.TrimPrefix(action.Name, "framework.Probe."))
+	names := func(commands []compile.Command) (names []string) {
+		for _, command := range commands {
+			names = append(names, command.Name)
 		}
 		return names
 	}
@@ -238,33 +252,34 @@ func TestLoweringRejectsWhatItDoesNotKnow(t *testing.T) {
 		{module, []string{"-O"}, []string{"compile"}},
 		{module, []string{"-O", "-enable-library-evolution"}, []string{"compile", "module"}},
 	} {
-		actions, err := compile(slices.Concat(test.base, test.args, []string{"Probe.swift"})...)
-		if got := names(actions); err != nil || !slices.Equal(got, test.want) {
+		commands, err := probe(nil, slices.Concat(test.base, test.args, []string{compile.Sources})...)
+		if got := names(commands); err != nil || !slices.Equal(got, test.want) {
 			t.Errorf("%v lowers to %v (%v), want %v", test.args, got, err, test.want)
 		}
 	}
 	// For Windows every frontend chooses the C runtime, except the one that
 	// emits a module apart from its object.
-	actions, err := compile(slices.Concat(library, []string{"-target", "x86_64-unknown-windows-msvc", "Probe.swift"})...)
+	commands, err := probe(nil, slices.Concat(library, []string{"-target", "x86_64-unknown-windows-msvc", compile.Sources})...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, action := range actions {
-		chooses := slices.Contains(action.Command.Args, "-autolink-library")
-		if separate := strings.HasSuffix(action.Name, ".module"); chooses == separate {
-			t.Errorf("%s chooses the C runtime: %t", action.Name, chooses)
+	for _, command := range commands {
+		chooses := slices.Contains(command.Args, "-autolink-library")
+		if separate := command.Name == "module"; chooses == separate {
+			t.Errorf("%s chooses the C runtime: %t", command.Name, chooses)
 		}
 	}
 	for _, args := range [][]string{
-		slices.Concat(library, []string{"-sanitize=undefined", "Probe.swift"}),
-		slices.Concat(library, []string{"-Osize", "Probe.swift"}),
-		slices.Concat(library, []string{"Probe.swift", "-swift-version"}),
-		slices.Concat(library, []string{"Probe.c"}),
-		slices.Concat(module, []string{"-emit-module-interface-path", "Probe.swiftinterface", "Probe.swift"}),
+		slices.Concat(library, []string{"-sanitize=undefined", compile.Sources}),
+		slices.Concat(library, []string{"-Osize", compile.Sources}),
+		slices.Concat(library, []string{compile.Sources, "-swift-version"}),
+		slices.Concat(library, []string{compile.Sources, "Probe.swift"}),
+		slices.Concat(library, []string{compile.Sources, compile.List("unknown")}),
+		slices.Concat(module, []string{"-emit-module-interface-path", "Probe.swiftinterface", compile.Sources}),
 		library,
 	} {
-		if actions, err := compile(args...); err == nil {
-			t.Errorf("%v lowers to %v", args, names(actions))
+		if commands, err := probe(nil, args...); err == nil {
+			t.Errorf("%v lowers to %v", args, names(commands))
 		}
 	}
 }
@@ -272,73 +287,56 @@ func TestLoweringRejectsWhatItDoesNotKnow(t *testing.T) {
 // A program's sources each compile into an object of their own, in frontends
 // that a batch count shares them out among.
 func TestProgramsShareTheirSourcesOut(t *testing.T) {
-	sources := []string{"A.swift", "B.swift", "C.swift", "D.swift", "E.swift", "main.swift"}
-	written := map[string]map[string]string{}
-	for _, source := range sources {
-		stem := strings.TrimSuffix(source, ".swift")
-		written[source] = map[string]string{"object": stem + ".o", "llvm-bc": stem + ".bc"}
-	}
-	encoded, err := json.Marshal(written)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mapping := filepath.Join(t.TempDir(), "outputs.json")
-	if err := os.WriteFile(mapping, encoded, 0644); err != nil {
-		t.Fatal(err)
-	}
-	compile := func(sources []string, args ...string) ([]task.Action, error) {
-		return framework.Lower(task.Action{Name: "framework.Probe.compile", Command: process.Command{
-			Path: filepath.Join("usr", "bin", "swiftc"),
-			Args: slices.Concat([]string{"-c", "-module-name", "Probe", "-output-file-map", mapping, "-emit-module-path", "Probe.swiftmodule",
-				"-avoid-emit-module-source-info"}, args, sources),
-		}})
+	objects := []string{"A.o", "B.o", "C.o", "D.o", "E.o", "main.o"}
+	lowered := func(objects []string, args ...string) ([]compile.Command, error) {
+		return probe(objects, slices.Concat([]string{"-c", "-module-name", "Probe", "-emit-module-path", "Probe.swiftmodule",
+			"-avoid-emit-module-source-info"}, args, []string{compile.Sources})...)
 	}
 	for _, test := range []struct {
-		sources, args []string
-		want          []string
+		objects, args []string
+		mode          string
+		// want is what each frontend writes, after the sources it compiles.
+		want []string
 	}{
-		{sources[:2], []string{"-O"}, []string{"A.o", "B.o"}},
-		{sources[:2], []string{"-O", "-lto=llvm-thin"}, []string{"A.bc", "B.bc"}},
-		{sources, []string{"-enable-batch-mode", "-driver-batch-count", "4"}, []string{"A.o B.o", "C.o D.o", "E.o", "main.o"}},
-		{sources[:2], []string{"-enable-batch-mode", "-driver-batch-count", "4"}, []string{"A.o", "B.o"}},
+		{objects[:2], []string{"-O"}, "-c", []string{compile.Primary(0, 1) + " A.o", compile.Primary(1, 2) + " B.o"}},
+		{objects[:2], []string{"-O", "-lto=llvm-thin"}, "-emit-bc", []string{compile.Primary(0, 1) + " A.o", compile.Primary(1, 2) + " B.o"}},
+		{objects, []string{"-enable-batch-mode", "-driver-batch-count", "4"}, "-c", []string{
+			compile.Primary(0, 2) + " A.o B.o", compile.Primary(2, 4) + " C.o D.o", compile.Primary(4, 5) + " E.o", compile.Primary(5, 6) + " main.o"}},
+		{objects[:2], []string{"-enable-batch-mode", "-driver-batch-count", "4"}, "-c", []string{compile.Primary(0, 1) + " A.o", compile.Primary(1, 2) + " B.o"}},
 	} {
-		actions, err := compile(test.sources, test.args...)
+		commands, err := lowered(test.objects, test.args...)
 		if err != nil {
 			t.Errorf("%v: %v", test.args, err)
 			continue
 		}
 		var got []string
-		for _, action := range actions[:len(actions)-2] {
-			var primaries, objects []string
-			for i, arg := range action.Command.Args {
-				switch arg {
-				case "-primary-file":
-					primaries = append(primaries, strings.TrimSuffix(action.Command.Args[i+1], ".swift"))
-				case "-o":
-					object := action.Command.Args[i+1]
-					objects = append(objects, object)
-					if stem := strings.TrimSuffix(object, filepath.Ext(object)); len(objects) > len(primaries) || primaries[len(objects)-1] != stem {
-						t.Errorf("%v writes %s for the primary sources %v", test.args, object, primaries)
-					}
+		for _, command := range commands[:len(commands)-2] {
+			if command.Args[1] != test.mode {
+				t.Errorf("%v compiles with %s, want %s", test.args, command.Args[1], test.mode)
+			}
+			writes := command.Args[2]
+			for i, arg := range command.Args {
+				if arg == "-o" {
+					writes += " " + command.Args[i+1]
 				}
 			}
-			got = append(got, strings.Join(objects, " "))
+			got = append(got, writes)
 		}
 		if !slices.Equal(got, test.want) {
 			t.Errorf("%v writes %q, want %q", test.args, got, test.want)
 		}
-		emit, wrap := actions[len(actions)-2], actions[len(actions)-1]
+		emit, wrap := commands[len(commands)-2], commands[len(commands)-1]
 		if !slices.Equal(wrap.After, []string{emit.Name}) {
 			t.Errorf("the wrapped module waits for %v, not %s", wrap.After, emit.Name)
 		}
 	}
-	for _, test := range []struct{ sources, args []string }{
-		{[]string{"Unmapped.swift"}, nil},
-		{sources, []string{"-enable-batch-mode"}},
-		{sources, []string{"-enable-batch-mode", "-driver-batch-count", "0"}},
+	for _, test := range []struct{ objects, args []string }{
+		{nil, nil},
+		{objects, []string{"-enable-batch-mode"}},
+		{objects, []string{"-enable-batch-mode", "-driver-batch-count", "0"}},
 	} {
-		if _, err := compile(test.sources, test.args...); err == nil {
-			t.Errorf("%v %v has a lowering", test.args, test.sources)
+		if _, err := lowered(test.objects, test.args...); err == nil {
+			t.Errorf("%v %v has a lowering", test.args, test.objects)
 		}
 	}
 }

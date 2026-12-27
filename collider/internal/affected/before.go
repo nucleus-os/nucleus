@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -97,13 +99,39 @@ func decode(canonical json.RawMessage) (identity.Inputs, error) {
 // none.
 type Produced func(ctx context.Context, key string) (map[string]string, error)
 
+// Compile is a task that compiles a first-party module.
+type Compile struct {
+	// Directory is the module's, which places the files a change removed.
+	Directory string
+	// Arguments are those of the task's key when its sources are sources: a
+	// compile's name its sources and what they need.
+	Arguments func(sources []identity.Source) ([]string, error)
+}
+
+// Contents opens files as they were before edits, by their path in the
+// checkout.
+func Contents(ctx context.Context, workspace string, edits []Edit) func(string) ([]byte, error) {
+	before := map[string]string{}
+	for _, edit := range edits {
+		before[edit.Path] = edit.Before.Object
+	}
+	return func(name string) ([]byte, error) {
+		object, edited := before[name]
+		if !edited {
+			return os.ReadFile(filepath.Join(workspace, filepath.FromSlash(name)))
+		}
+		contents, err := git(ctx, workspace, "cat-file", "blob", object)
+		return []byte(contents), err
+	}
+}
+
 // Before returns what each resolved task wrote before edits, by slot, without
-// building it: a key hashes its inputs, so putting back the sources and the
-// consumed digests of the base gives the key of the base, and produced finds
-// its outputs. directories are the modules' directories by the task that
-// compiles them, which place the files a change removed. A task whose earlier
-// outputs no store holds is absent from the answer.
-func Before(ctx context.Context, results []plan.Result, edits []Edit, directories map[string]string, produced Produced) (map[string]map[string]string, error) {
+// building it: a key hashes its inputs, so putting back the sources, the
+// arguments they give and the consumed digests of the base gives the key of
+// the base, and produced finds its outputs. compiles are by task. A task whose
+// earlier outputs no store holds is absent from the answer, as is one that a
+// change to Collider itself gave other arguments.
+func Before(ctx context.Context, results []plan.Result, edits []Edit, compiles map[string]Compile, produced Produced) (map[string]map[string]string, error) {
 	edited := map[string]Edit{}
 	var submodules []string
 	for _, edit := range edits {
@@ -136,10 +164,15 @@ func Before(ctx context.Context, results []plan.Result, edits []Edit, directorie
 				inputs.Sources = append(inputs.Sources, edit.Before)
 			}
 		}
-		if directory := directories[result.Task]; directory != "" {
+		if compile, ok := compiles[result.Task]; ok {
 			for _, edit := range edits {
-				if edit.Removed && within(edit.Path, directory) {
+				if edit.Removed && within(edit.Path, compile.Directory) {
 					differs, inputs.Sources = true, append(inputs.Sources, edit.Before)
+				}
+			}
+			if differs && known {
+				if inputs.Arguments, err = compile.Arguments(inputs.Sources); err != nil {
+					return nil, fmt.Errorf("find what %s was: %w", result.Task, err)
 				}
 			}
 		}

@@ -100,6 +100,8 @@ func newFixture(t *testing.T) *fixture {
 	f.write("sys/module.modulemap", "module SysC {}\n")
 	f.write("base/Base.swift", "public func base() {}\n")
 	f.write("core/Core.swift", "import Base\npublic func core() { base() }\n")
+	f.write("core/More.swift", "func more() {}\n")
+	f.write("core/table.json", "{}\n")
 	f.write("other/Other.swift", "public func other() {}\n")
 	f.write("tool/main.swift", "import Core\ncore()\n")
 	f.write("core-tests/CoreTests.swift", "import Testing\n@testable import Core\n")
@@ -235,7 +237,7 @@ func (f *fixture) keys(assume plan.Assume) explain.Set {
 // such as a private function's body: every interface and binary module is
 // what it was, and everything else follows its producer's key.
 func compilerInputsUnchanged(producer, key, slot string) string {
-	if slot == "interface" || slot == "module" {
+	if slot == "interface" || slot == "module" || slot == "contract" {
 		return plan.EveryOutputFollowsItsKey(producer, "", slot)
 	}
 	return plan.EveryOutputFollowsItsKey(producer, key, slot)
@@ -299,7 +301,7 @@ func TestFrameworkSandboxDoesNotInvalidateSkia(t *testing.T) {
 		return keys
 	}
 	before := resolve()
-	f.edit("collider/internal/framework/compile.go", "\n// Compiler mount policy.\n")
+	f.edit("collider/internal/compile/linux/linux.go", "\n// Compiler mount policy.\n")
 	after := resolve()
 	compile := "framework.Core.release." + role.Linux
 	if before[compile].Key == after[compile].Key || before[prebuilt.Name].Key != after[prebuilt.Name].Key {
@@ -385,9 +387,92 @@ func TestInvalidationMatrix(t *testing.T) {
 			preserves: []string{"framework.*"},
 		},
 		{
-			name:    "recipe",
-			change:  func(f *fixture) { f.edit("collider/internal/framework/link.go", "\n// Edited.\n") },
+			// A compile is what its plan says, so the code that derives the
+			// plan reaches a compile only by changing it. The same package
+			// links and checks, and its code is those tasks' recipe.
+			name: "code that derives a compile's plan, and links",
+			change: func(f *fixture) {
+				for _, path := range []string{"compile.go", "frontend.go", "toolchain.go", "imports.go", "link.go"} {
+					f.edit("collider/internal/framework/"+path, "\n// Edited.\n")
+				}
+			},
+			reaches: []string{
+				"framework.*.library.*", "framework.*.public.*", "framework.Tool.release.*", "framework.Tool.address.*",
+				"framework.CoreTests.release.*", "framework.CoreTests.address.*", "framework.OtherTests.release.*", "test.*", "sanitize.*",
+			},
+			preserves: []string{
+				"framework.Base.release.*", "framework.Base.address.*", "framework.Core.release.*", "framework.Core.address.*",
+				"framework.Other.release.*", "framework.SysC.*", "framework.*.objects.*",
+			},
+		},
+		{
+			// The executor turns every plan into commands and outputs.
+			name:    "code that executes a compile's plan",
+			change:  func(f *fixture) { f.edit("collider/internal/compile/run.go", "\n// Edited.\n") },
 			reaches: everything,
+		},
+		{
+			// Each role's compiles open their own kind of host.
+			name:   "code that opens a Mac for a compile",
+			change: func(f *fixture) { f.edit("collider/internal/compile/macos/macos.go", "\n// Edited.\n") },
+			reaches: []string{
+				"*macos*", "framework.*.library.*", "framework.*.public.*", "framework.Tool.release.*", "framework.Tool.address.*",
+				"framework.CoreTests.release.*", "framework.CoreTests.address.*", "framework.OtherTests.release.*", "test.*", "sanitize.*",
+			},
+			preserves: []string{
+				"framework.Base.release.linux-x86_64", "framework.Base.address.linux-x86_64",
+				"framework.Core.release.linux-x86_64", "framework.Core.address.linux-x86_64",
+				"framework.Other.release.linux-x86_64", "framework.*.objects.release.linux-x86_64", "framework.*.objects.address.linux-x86_64",
+			},
+		},
+		{
+			// Go builds a file for one system into no other's Collider.
+			name:   "code another system runs",
+			change: func(f *fixture) { f.edit("collider/internal/process/container_windows.go", "\n// Edited.\n") },
+		},
+		{
+			// A source that is gone is gone from the plan and the key.
+			name: "deleted source",
+			change: func(f *fixture) {
+				gone := filepath.Join(f.root, "core", "More.swift")
+				data, err := os.ReadFile(gone)
+				if err != nil {
+					f.t.Fatal(err)
+				}
+				if err := os.Remove(gone); err != nil {
+					f.t.Fatal(err)
+				}
+				f.t.Cleanup(func() {
+					if err := os.WriteFile(gone, data, 0o644); err != nil {
+						f.t.Fatal(err)
+					}
+				})
+			},
+			reaches: []string{
+				"framework.Core.*", "framework.Tool.*", "framework.CoreTests.*", "test.CoreTests.*", "sanitize.core.linux",
+			},
+			preserves: []string{"framework.Base.*", "framework.Other*", "test.OtherTests.*", "framework.SysC.*"},
+		},
+		{
+			// A macro or a preprocessor can read any file beside a module's
+			// sources, and no command names it.
+			name: "file beside the sources", stableInterface: true,
+			change: func(f *fixture) { f.edit("core/table.json", "\n") },
+			reaches: []string{
+				"framework.Core.release.*", "framework.Core.address.*", "framework.Core.library.*", "framework.Tool.release.*", "framework.Tool.address.*",
+				"framework.CoreTests.release.*", "framework.CoreTests.address.*", "test.CoreTests.*", "sanitize.core.linux",
+			},
+			preserves: []string{"framework.*.objects.*", "framework.Base.*", "framework.Other*", "test.OtherTests.*"},
+		},
+		{
+			// An edge for the linker alone puts nothing on a compile's search
+			// path.
+			name: "link-only import",
+			change: func(f *fixture) {
+				f.declared.Modules[3].Imports = []Import{{Name: "Base", Use: LinkOnly}}
+			},
+			reaches:   []string{"framework.Other.library.*", "framework.OtherTests.release.*", "test.OtherTests.*"},
+			preserves: []string{"framework.Other.release.*", "framework.*.objects.*", "framework.Core*", "framework.Base.*", "framework.Tool.*", "test.CoreTests.*", "sanitize.*"},
 		},
 		{
 			// The planner, the catalog, and the declarations are no part of
@@ -472,14 +557,16 @@ func TestInvalidationMatrix(t *testing.T) {
 		},
 		{
 			// What an environment's roots hold is the code that names it,
-			// which every recipe that builds a root imports.
-			name:    "mount policy",
-			change:  func(f *fixture) { f.edit("collider/internal/linuxroot/root.go", "\n// Edited.\n") },
-			reaches: everything,
+			// which every recipe that builds a root imports. A compile's
+			// plan states its root instead.
+			name:      "mount policy",
+			change:    func(f *fixture) { f.edit("collider/internal/linuxroot/root.go", "\n// Edited.\n") },
+			reaches:   []string{"framework.*.library.*", "framework.*.public.*", "framework.Tool.*", "framework.CoreTests.*", "framework.OtherTests.*", "test.*", "sanitize.*"},
+			preserves: []string{"framework.Base.release.*", "framework.Core.release.*", "framework.Core.address.*", "framework.Other.release.*", "framework.*.objects.*"},
 		},
 		{
 			name:      "configuration flags",
-			change:    func(f *fixture) { f.release.Swift = append(slices.Clone(f.release.Swift), "-DMEASURED") },
+			change:    func(f *fixture) { f.release.Swift = append(slices.Clone(f.release.Swift), "-D", "MEASURED") },
 			reaches:   []string{"framework.*.release.*", "test.*"},
 			preserves: []string{"framework.*.address.*", "sanitize.*"},
 		},

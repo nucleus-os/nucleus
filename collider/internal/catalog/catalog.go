@@ -12,7 +12,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
 	"github.com/nucleus-os/nucleus/collider/internal/androidrelease"
 	"github.com/nucleus-os/nucleus/collider/internal/androidsmoke"
-	"github.com/nucleus-os/nucleus/collider/internal/applecontract"
 	"github.com/nucleus-os/nucleus/collider/internal/applemodule"
 	"github.com/nucleus-os/nucleus/collider/internal/applesdk"
 	"github.com/nucleus-os/nucleus/collider/internal/cef"
@@ -432,7 +431,6 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		tasks = append(tasks, binary, comparison.Task())
 	}
 	if test.Name == framework.Release.Name {
-		applecontract.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 		apple := framework.Build{Graph: graph, Role: role.MacOS, Configuration: sdkBuild, Skia: macOSPrebuilt.Name}
 		linux := framework.Build{Graph: graph, Role: role.Linux, Configuration: sdkBuild, Skia: linuxPrebuilt.Name}
 		tasks = append(tasks, apple.Tasks(sdk.Products(graph, framework.MacOS))...)

@@ -71,20 +71,25 @@ func (installation Installation) parts(tool string) (string, []string) {
 	}
 }
 
-// Locate finds the trees the baseline declares: any edition of Visual Studio
-// that holds the toolset's version serves. Held says which of them the host
-// holds.
-func Locate(baseline role.Baseline) (Installation, error) {
+// At is the trees the baseline declares at the given directories.
+func At(baseline role.Baseline, swift, toolset, kit string) Installation {
 	declared := baseline.Windows
-	installation := Installation{
-		Swift: filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Swift"),
-		Kit:   filepath.Join(os.Getenv("ProgramFiles(x86)"), "Windows Kits", "10"),
+	return Installation{
+		Swift: swift, Toolset: toolset, Kit: kit,
 		versions: map[string]string{
 			Swift: declared.Swift.Version, Toolset: declared.Toolset.Version, WindowsSDK: declared.SDK.Version,
 		},
 	}
+}
+
+// Locate finds the trees the baseline declares: any edition of Visual Studio
+// that holds the toolset's version serves. Held says which of them the host
+// holds.
+func Locate(baseline role.Baseline) (Installation, error) {
+	installation := At(baseline, filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Swift"), "",
+		filepath.Join(os.Getenv("ProgramFiles(x86)"), "Windows Kits", "10"))
 	for _, programs := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)")} {
-		found, err := filepath.Glob(filepath.Join(programs, "Microsoft Visual Studio", "*", "*", "VC", "Tools", "MSVC", declared.Toolset.Version))
+		found, err := filepath.Glob(filepath.Join(programs, "Microsoft Visual Studio", "*", "*", "VC", "Tools", "MSVC", installation.versions[Toolset]))
 		if err != nil {
 			return Installation{}, err
 		}

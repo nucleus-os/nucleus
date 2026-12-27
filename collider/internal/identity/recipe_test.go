@@ -43,7 +43,8 @@ import "`+Module+`/internal/console"`)
 	// The recipe imports no layout: the planner hands its run the paths.
 	write("internal/layout/layout.go", "package layout\n")
 
-	files, external, err := recipeFiles(root, Module+"/internal/recipe")
+	// A task of no role runs on any host, so its recipe is every host's code.
+	files, external, err := recipeFiles(root, Module+"/internal/recipe", System{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,13 +55,38 @@ import "`+Module+`/internal/console"`)
 
 	// Code in the contract would change outputs unkeyed.
 	write("internal/task/helper.go", "package task\nfunc Name(t Task) string { return \"\" }\n")
-	if _, _, err := recipeFiles(root, Module+"/internal/recipe"); err == nil {
+	if _, _, err := recipeFiles(root, Module+"/internal/recipe", System{}); err == nil {
 		t.Fatal("left a contract that holds code out of the identity")
 	}
 	os.Remove(filepath.Join(root, "collider", "internal/task/helper.go"))
 
 	write("internal/helper/remote.go", "package helper\nimport _ \"example.com/module\"\n")
-	if _, external, err = recipeFiles(root, Module+"/internal/recipe"); err != nil || !external {
+	if _, external, err = recipeFiles(root, Module+"/internal/recipe", System{}); err != nil || !external {
 		t.Fatalf("a third-party import was not recorded: %v", err)
+	}
+	os.Remove(filepath.Join(root, "collider", "internal/helper/remote.go"))
+
+	// Go builds a file for one system by its name or its constraint, and what
+	// such a file imports is the recipe of that system's tasks alone.
+	write("internal/helper/confine_windows.go", "package helper\nimport _ \""+Module+"/internal/container\"\n")
+	write("internal/helper/confine_unix.go", "//go:build unix\n\npackage helper\n")
+	write("internal/container/container.go", "package container\n")
+	for _, test := range []struct {
+		system System
+		adds   []string
+	}{
+		{System{}, []string{"container/container.go", "helper/confine_unix.go", "helper/confine_windows.go"}},
+		{System{OS: "linux", Arch: "amd64"}, []string{"helper/confine_unix.go"}},
+		{System{OS: "darwin", Arch: "arm64"}, []string{"helper/confine_unix.go"}},
+		{System{OS: "windows", Arch: "amd64"}, []string{"container/container.go", "helper/confine_windows.go"}},
+	} {
+		expected := slices.Clone(want)
+		for _, name := range test.adds {
+			expected = append(expected, "collider/internal/"+name)
+		}
+		slices.Sort(expected)
+		if files, _, err := recipeFiles(root, Module+"/internal/recipe", test.system); err != nil || !slices.Equal(files, expected) {
+			t.Errorf("%v runs %v (%v), want %v", test.system, files, err, expected)
+		}
 	}
 }

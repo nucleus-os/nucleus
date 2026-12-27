@@ -69,7 +69,7 @@ func Opportunities(host string, catalog []task.Task) task.Task {
 			i.Sources = append(i.Sources, data.Sources...)
 			i.Arguments = append(i.Arguments, lane.Name, lane.Configuration)
 		}
-		recipes, err := identity.RecipeSources(ctx, env.Workspace, identity.Module+"/internal/layoutbench")
+		recipes, err := identity.RecipeSources(ctx, env.Workspace, identity.Module+"/internal/layoutbench", identity.System{})
 		i.Sources = append(i.Sources, recipes...)
 		return i, err
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,9 +24,11 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/compile"
 	"github.com/nucleus-os/nucleus/collider/internal/environment"
 	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
@@ -98,9 +101,7 @@ func newComparison(t *testing.T) *comparison {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Both sides start from the driver's commands, whatever a build runs.
-	framework.UseDriver(t)
-	c := &comparison{T: t, names: names, audits: true, audited: map[string]int{}}
+	c := &comparison{T: t, names: names, drivers: framework.KeepDrivers(t), audits: true, audited: map[string]int{}}
 	for _, configuration := range []framework.Configuration{framework.Release, framework.Debug, framework.Release.Traced(), framework.Debug.Traced()} {
 		if configuration.Name == *frontendTested {
 			c.tested = configuration
@@ -125,6 +126,8 @@ type comparison struct {
 	names   []string
 	tested  framework.Configuration
 	options plan.Options
+	// drivers holds the driver's commands of each plan.
+	drivers *framework.Drivers
 	// warm keeps each account's results between builds, so that a build
 	// executes only what an edit reaches.
 	warm bool
@@ -218,11 +221,9 @@ func (c *comparison) build(side *side) {
 		}
 	}
 	tasks := catalog.Local(c.tested, c.names)
-	if side.direct {
-		for i, t := range tasks {
-			if compiles(t) {
-				tasks[i].Run = c.direct(t.Run)
-			}
+	for i, t := range tasks {
+		if compiles(t) {
+			tasks[i] = c.through(side, t)
 		}
 	}
 	c.swift = map[string]bool{}
@@ -275,47 +276,116 @@ func (c *comparison) build(side *side) {
 	side.run, side.trials = run, append(side.trials, c.measures(run))
 }
 
-// direct is run with each driver command replaced by its lowering. The first
-// time it meets a command it also asks the driver which jobs it would start.
-func (c *comparison) direct(run func(context.Context, *task.Env, string) (map[string]string, error)) func(context.Context, *task.Env, string) (map[string]string, error) {
-	return func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-		direct := *env
-		direct.Execute = func(ctx context.Context, actions []task.Action) error {
-			var lowered []task.Action
-			for _, action := range actions {
-				// A program may also compile C.
-				if program := filepath.Base(action.Command.Path); strings.TrimSuffix(program, ".exe") != "swiftc" {
-					lowered = append(lowered, action)
-					continue
-				}
-				replacements, err := framework.Lower(action)
-				if err != nil {
-					return err
-				}
-				if c.audits {
-					if err := c.audit(ctx, env, action, replacements); err != nil {
+// through has t compile with side's compiler. Both sides' tasks have the key
+// a build's has, which holds the direct frontends. The run is given that plan
+// with the driver's commands beside them, and executes one or the other. The
+// first time it meets a command it also asks the driver which jobs it would
+// start.
+func (c *comparison) through(side *side, t task.Task) task.Task {
+	inputs, run := t.Inputs, t.Run
+	var encoded string
+	t.Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+		derived, err := inputs(ctx, env)
+		if err == nil {
+			encoded = derived.Arguments[0]
+		}
+		return derived, err
+	}
+	t.Run = func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+		var described compile.Plan
+		if err := json.Unmarshal([]byte(encoded), &described); err != nil {
+			return nil, err
+		}
+		if len(described.Commands) == 0 {
+			// A C program.
+			return run(ctx, env, directory)
+		}
+		described = c.drivers.WithDriver(described)
+		if !side.direct {
+			// The driver ends with its last frontend.
+			described.Emits = ""
+		}
+		view := *env
+		view.Execute = func(ctx context.Context, actions []task.Action) error {
+			driver, lowered, err := c.split(described.Task, directory, actions)
+			if err != nil {
+				return err
+			}
+			if !side.direct {
+				return env.Execute(ctx, driver)
+			}
+			if c.audits {
+				for _, action := range driver {
+					if err := c.audit(ctx, env, action, lowered); err != nil {
 						return err
 					}
 				}
-				lowered = append(lowered, replacements...)
 			}
 			return env.Execute(ctx, lowered)
 		}
-		return run(ctx, &direct, directory)
+		return framework.Execute(ctx, &view, t.Role, directory, described)
 	}
+	return t
+}
+
+// split tells the driver's actions among those of owner from the direct
+// frontends', and gives them the names a compile has. The driver reads which
+// object each source compiles to in a file.
+func (c *comparison) split(owner, directory string, actions []task.Action) (driver, lowered []task.Action, err error) {
+	prefix := owner + "." + framework.DriverPrefix
+	for _, action := range actions {
+		name, own := strings.CutPrefix(action.Name, prefix)
+		if !own {
+			lowered = append(lowered, action)
+			continue
+		}
+		action.Name = owner + "." + name
+		for i, after := range action.After {
+			action.After[i] = owner + "." + strings.TrimPrefix(after, prefix)
+		}
+		if at := slices.Index(action.Command.Args, framework.Outputs); at >= 0 {
+			args, objects := action.Command.Args[:at:at], action.Command.Args[at+1:]
+			kind := "object"
+			if slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "-lto=") }) {
+				kind = "llvm-bc"
+			}
+			written := map[string]map[string]string{}
+			for _, arg := range args {
+				if filepath.Ext(arg) == ".swift" {
+					written[arg] = map[string]string{kind: objects[len(written)]}
+				}
+			}
+			encoded, err := json.Marshal(written)
+			if err != nil {
+				return nil, nil, err
+			}
+			mapping := filepath.Join(directory, "outputs.json")
+			if err := os.WriteFile(mapping, encoded, 0o644); err != nil {
+				return nil, nil, err
+			}
+			action.Command.Args = append(args, "-output-file-map", mapping)
+		}
+		driver = append(driver, action)
+	}
+	return driver, lowered, nil
 }
 
 const auditSuffix = ".jobs"
 
 // audit compares the lowering of a driver action with the jobs the pinned
 // driver prints for it, and leaves the products to judge a difference.
-func (c *comparison) audit(ctx context.Context, env *task.Env, action task.Action, lowered []task.Action) error {
+func (c *comparison) audit(ctx context.Context, env *task.Env, action task.Action, all []task.Action) error {
 	c.mu.Lock()
 	_, done := c.audited[action.Name]
 	c.mu.Unlock()
 	if done {
 		return nil
 	}
+	// The scan for imports is a compile's last command and lowers to one.
+	scan := strings.HasSuffix(action.Name, "."+compile.Scan)
+	lowered := slices.DeleteFunc(slices.Clone(all), func(other task.Action) bool {
+		return other.Func != nil || strings.HasSuffix(other.Name, "."+compile.Scan) != scan
+	})
 	return env.Execute(ctx, []task.Action{{Name: action.Name + auditSuffix, Func: func(ctx context.Context, log io.Writer) error {
 		command := action.Command
 		command.Args = append([]string{"-driver-print-jobs"}, command.Args...)

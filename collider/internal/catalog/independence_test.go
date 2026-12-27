@@ -29,7 +29,16 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		{"frameworks/ui/Sources/NucleusUI/Aufbau/LayoutValues.swift",
 			[]string{android, "android.project", "framework.Nucleus.release" + linux, "test.UITests" + linux, "test.UITests" + mac, "wasm.app", "sdk.slice.linux", "sdk.slice.macos", "sdk.docs", "sdk.surface" + linux, "sdk.surface" + mac},
 			[]string{"framework.NucleusGeometry.release" + linux, "android.bindings"}, true},
-		{"collider/internal/framework/compile.go", []string{"framework.Nucleus.release" + linux, "framework.Nucleus.sdk" + mac}, []string{"package.swift-system", "package.swift-binary-parsing", "android.generator", "android.bindings"}, true},
+		// A compile keys on its plan and the code that executes one, so the
+		// code that derives plans reaches the links it also holds alone.
+		{"collider/internal/framework/compile.go",
+			[]string{"test.UITests" + linux, "test.UITests" + mac},
+			[]string{"framework.Nucleus.release" + linux, "framework.Nucleus.sdk" + mac, "framework.UITests.objects.release" + linux, "package.swift-system", "package.swift-binary-parsing", "android.generator", "android.bindings"}, true},
+		{"collider/internal/compile/run.go",
+			[]string{"framework.Nucleus.release" + linux, "framework.Nucleus.sdk" + mac, "framework.UITests.objects.release" + linux},
+			[]string{"package.swift-system", "skia.prebuilt.linux-x86_64", "android.generator", "android.bindings"}, true},
+		{"collider/internal/compile/macos/macos.go",
+			[]string{"framework.Nucleus.sdk" + mac, "framework.Nucleus.release" + mac}, []string{"framework.Nucleus.release" + linux, "framework.UITests.objects.release" + linux}, true},
 		{"collider/internal/packageinput/source.go", []string{"package.swift-system", "package.swift-binary-parsing", "framework.BinaryParsing.release" + linux}, []string{"framework.NucleusGeometry.release" + linux}, true},
 		{"collider/internal/product/proof.go", nil, []string{"package.swift-system", "framework.Nucleus.release" + linux, "test.UITests" + linux, "sdk.slice.linux", "sdk.slice.macos"}, true},
 		// The planner hands every run its paths. The layout names them, so

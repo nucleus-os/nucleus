@@ -59,6 +59,12 @@ requires each task's key and its run to read one description on both roles.
 | Lane execution or session prefix installation recipe | Test and sanitizer lanes | Frameworks, program objects and links |
 | Sanitizer runtime policy | The address lanes | Every build task and every other lane |
 | Recipe source | Every task of the recipe | Tasks of recipes that do not import it |
+| Code that derives compile plans or links, in `internal/framework` | Links, public-interface checks and lanes, and each compile whose plan it changes | Every compile whose plan it leaves as it was |
+| Code that executes compile plans, in `internal/compile` | Every framework compile and its consumers. A role's own package reaches that role's | Other recipes, and the compiles of other roles |
+| A Go file that only another system builds | The tasks of that system's role | Tasks of other roles |
+| Source deleted from a module | That module's compile and its consumers | Everything else |
+| File beside a module's sources, such as a macro's or a preprocessor's input | That module's compile, and what links it | Its clients' compiles, while its interface and module stay the same |
+| Import for the linker alone | The importing module's library, and what links it | Every compile, the importing module's included |
 | Framework compiler sandbox policy | Framework compilation | Skia prebuilt. A change to the common sandbox implementation reaches both recipes |
 | Planner, catalog, command and declaration sources | Nothing | Every key |
 | The targets a task is for | Nothing | Every key |
@@ -72,7 +78,7 @@ requires each task's key and its run to read one description on both roles.
 | A Mac's system volume unsealed | Every macOS task that host executes, under keys of its own. Publication and reproduction refuse it | The keys other hosts derive |
 | The profile's text in `internal/process`, or the fixed environment in `internal/macroot` | Every task of the recipes that import the package | Tasks of recipes that do not |
 | A host package's declared version | The lanes that run on the host and name it | Every task that runs in a root |
-| An environment's layers or mounts in `internal/linuxroot` | Every recipe that builds a root | Recipes that import no root |
+| An environment's layers or mounts in `internal/linuxroot` | Every recipe that builds a root, and the compiles whose plan states the changed root | Recipes that import no root, and compiles when the edit leaves their root as it was |
 | Configuration flags | That configuration's tasks | Other configurations |
 | Import on Linux alone | The importing module's Linux tasks and what consumes them | Every macOS key, the Android host, unrelated Linux frameworks |
 | Import on every platform | The importing module on each role, and the package Android builds | Frameworks that do not consume it |
@@ -215,9 +221,10 @@ move with its predecessor on both roles.
 Moving the 20 backend roots changed 449 of 1,643 release keys and reran
 34 of 107 Linux lanes and 7 of 20 Mac lanes. Moving the 81 desktop roots
 changed 442 keys and reran 53 Linux lanes. Its 48 relinked binaries
-differed in build identifier and dynamic strings alone. An edit to the
-framework recipe package in the same change gives nearly every task a
-new key and hides this accounting. Compare output slots then: the 18
+differed in build identifier and dynamic strings alone. An edit to a
+recipe in the same change, such as `internal/compile` for every compile,
+gives its tasks new keys and hides this accounting. Compare output slots
+then: the 18
 platform roots moved beside such an edit, and 2,443 Linux slots stayed
 identical.
 
@@ -1117,6 +1124,37 @@ the overlap and its size, and does not meet the savings rule above.
 A build that another checkout's exclusive lane interrupts measures that
 lane: requests to be alone stop new actions at once, while the compile
 already running continues. Discard such a run.
+
+### Compile plans
+
+A framework compile keys on [its plan](collider-architecture.md#compile-plans)
+and the code that executes plans. Qualify a change to either with these
+checks:
+
+- `TestInvalidationMatrix` holds what each kind of edit reaches, and
+  `TestCatalogKeys` holds it on the real modules.
+- `TestEveryModuleHasALowering` derives every compile's plan for every role
+  on any host and refuses a path that only one host has.
+- `TestCatalogKeys/CompileArguments` derives each plan again from the
+  sources its key holds. `collider affected` finds what a compile was at the
+  base that way, so a source added or removed since does not make every
+  importer count as changed.
+- The tests of `internal/compile` run plans against a stub host.
+- After a change to the plan's form or its executor, build every framework
+  and compare each output with the build before by task and slot, through
+  the `--results` of both. A change that moves keys alone moves no output.
+
+On 2026-12-26 the change to plans gave every task a new key. A complete
+build of the Linux frameworks in every configuration, 1,570 tasks, gave the
+same 3,494 outputs as before. A macOS release build of 197 tasks gave the
+448 outputs that CI had attested. In that Linux build, compiles took
+6,660 s of the frameworks' 8,220 s of processor time. An edit to the code
+that derives plans or links repeated all of it before. It now repeats the
+links and the public-interface checks, 1,560 s, and the compiles whose
+plans it changes.
+
+A plan adds to what a run records: the inputs of the 1,565 framework tasks
+grew from 13 MB to 18 MB, and the largest plan is 65 KB.
 
 ### Linux compiler reproduction
 

@@ -9,7 +9,8 @@ thresholds. Phase 2 is complete: every native Windows library compiles
 through direct frontends. Phase 3 is complete: every library, program and
 test suite for Linux, macOS and Windows compiles this way, and Android and
 the web keep the driver for recorded reasons. Phase 4 is in progress:
-consumers start on a module while its object compiles.
+consumers start on a module while its object compiles. Phase 5 is in
+progress: a compile keys on its exact commands and inputs.
 
 ## Invariant
 
@@ -252,6 +253,18 @@ no leaked work, deadlock, stale result, unverified publication or change
 to the final products. Repeat under the role resource limits.
 
 ## Phase 5 — Reuse independently verifiable work
+
+**Achieved.** A compile keys on its [plan](collider-architecture.md#compile-plans),
+the exact commands and inputs it runs, and on the code that executes plans.
+The code that derives them is in no compile's key, so changing it rebuilds
+only the compiles whose commands it changes. The
+[invalidation matrix](collider-build-qualification.md#invalidation-matrix)
+holds each edit class of the gate, and
+[a complete build](collider-build-qualification.md#compile-plans) gave the
+products of the build before.
+
+**Remaining.** Key links and public-interface checks the same way. They
+still follow every edit to `internal/framework`.
 
 Measure local reuse first. Evaluate module emission, code generation,
 import discovery and interface validation individually. Preserve existing

@@ -7,8 +7,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/compile"
+	"github.com/nucleus-os/nucleus/collider/internal/compile/macos"
+	"github.com/nucleus-os/nucleus/collider/internal/compile/windows"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
@@ -53,9 +57,6 @@ type toolchain struct {
 	link []string
 	// isolated runs the role's commands in the sandbox.
 	isolated bool
-	// trees are the declared trees that hold the compilers and every
-	// header a compile reads, which key the module cache off the Mac.
-	trees []string
 	// root is the filesystem the role's commands run in on Linux, made of
 	// the environment's trees.
 	root     *process.Root
@@ -80,7 +81,42 @@ func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...str
 	if err != nil {
 		return toolchain{}, err
 	}
-	root.Read(env.Workspace).Write(writable...)
+	chain := linuxToolchain(env.Workspace)
+	chain.root = root.Read(env.Workspace).Write(writable...)
+	return chain, nil
+}
+
+// planned is the role's toolchain as a compile's plan names it: every path a
+// host decides is a place, and no root is opened.
+func (v variant) planned(baseline role.Baseline) toolchain {
+	switch {
+	case v.Role == role.MacOS:
+		return confined(macos.Xcode).portable()
+	case v.Role == role.Windows:
+		return installedToolchain(windows.Installation(baseline)).portable()
+	case v.Target == Windows:
+		return crossToolchain(v.DynamicWindowsRuntime)
+	}
+	return linuxToolchain(compile.Checkout)
+}
+
+// portable spells the paths of chain's compiles as a plan does, on a host
+// whose separator is another.
+func (chain toolchain) portable() toolchain {
+	chain.swiftc, chain.clang, chain.include = compile.Portable(chain.swiftc), compile.Portable(chain.clang), compile.Portable(chain.include)
+	for _, flags := range []*[]string{&chain.swiftTarget, &chain.clangTarget, &chain.swiftMap, &chain.clangMap, &chain.testing} {
+		spelled := slices.Clone(*flags)
+		for i, flag := range spelled {
+			spelled[i] = compile.Portable(flag)
+		}
+		*flags = spelled
+	}
+	return chain
+}
+
+// linuxToolchain is the Linux role's own, in a root of its trees, for the
+// checkout at workspace.
+func linuxToolchain(workspace string) toolchain {
 	usr := linuxroot.SwiftRoot + "/usr"
 	swiftc := linuxroot.SwiftBin + "/swiftc"
 	runtime := usr + "/lib/swift/linux"
@@ -91,7 +127,7 @@ func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...str
 		variables: []string{
 			"HOME=" + process.Home,
 			"PATH=" + linuxroot.SwiftBin + ":/usr/bin",
-			"PKG_CONFIG_PATH=" + filepath.Join(env.Workspace, role.PkgConfig),
+			"PKG_CONFIG_PATH=" + workspace + "/" + role.PkgConfig,
 		},
 		swiftTarget: linuxSwiftTarget(),
 		clangTarget: linuxClangTarget(),
@@ -104,10 +140,8 @@ func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...str
 		runtime:          runtime,
 		runtimeVariables: []string{"LD_LIBRARY_PATH=" + runtime},
 		isolated:         true,
-		root:             root,
 		platform:         Linux,
-		trees:            linuxroot.Compile.Trees(),
-	}, nil
+	}
 }
 
 // windowsToolchain builds for Windows on a Linux host: the Swift toolchain's
@@ -120,18 +154,29 @@ func windowsToolchain(ctx context.Context, env *task.Env, dynamicRuntime bool, w
 	if err != nil {
 		return toolchain{}, err
 	}
-	root.Read(env.Workspace).Write(writable...)
-	root.Binds = append(root.Binds, wincross.Bind(env.Workspace))
-	layout := wincross.Layout()
-	target := layout.SwiftFlags()
-	var link []string
+	chain := crossToolchain(dynamicRuntime)
+	chain.root = root.Read(env.Workspace).Write(writable...)
+	chain.root.Binds = append(chain.root.Binds, wincross.Bind(env.Workspace))
 	if !dynamicRuntime {
-		target = append(target, "-I", layout.SDK+"/usr/lib/swift_static/windows")
-		link, err = windowsStatic(filepath.Join(env.Workspace, wincross.Directory, strings.TrimPrefix(layout.SDK, wincross.Mount+"/")))
+		static, err := windowsStatic(filepath.Join(env.Workspace, wincross.Directory, strings.TrimPrefix(wincross.Layout().SDK, wincross.Mount+"/")))
 		if err != nil {
 			return toolchain{}, err
 		}
+		chain.link = append(static, chain.link...)
 	}
+	return chain, nil
+}
+
+// crossToolchain is what a Linux host builds for Windows with, inside its
+// root.
+func crossToolchain(dynamicRuntime bool) toolchain {
+	layout := wincross.Layout()
+	target := layout.SwiftFlags()
+	if !dynamicRuntime {
+		target = append(target, "-I", layout.SDK+"/usr/lib/swift_static/windows")
+	}
+	// The root's paths are a Linux host's, whichever host names them.
+	list := func(directories []string) string { return filepath.ToSlash(strings.Join(directories, ";")) }
 	swiftc := linuxroot.SwiftBin + "/swiftc"
 	testing := []string{"-plugin-path", plugins(swiftc)}
 	var testingLink []string
@@ -149,22 +194,20 @@ func windowsToolchain(ctx context.Context, env *task.Env, dynamicRuntime bool, w
 			// swiftc names no library directory to its linker, and a compiler
 			// it starts for a module's interface no header directory: both
 			// read what a developer prompt would set.
-			"INCLUDE=" + strings.Join(layout.Headers(), ";"),
-			"LIB=" + strings.Join(layout.Libraries(), ";"),
+			"INCLUDE=" + list(layout.Headers()),
+			"LIB=" + list(layout.Libraries()),
 		},
 		swiftTarget: target,
 		// Without the second flag a COFF object holds the time of its compile.
 		clangTarget:  append(layout.ClangFlags(), "-gcodeview", "-mno-incremental-linker-compatible"),
 		swiftLibrary: []string{"-static"},
-		link:         append(link, "-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"),
+		link:         []string{"-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"},
 		include:      linuxroot.SwiftRoot + "/usr/include",
 		testing:      testing,
 		testingLink:  testingLink,
 		isolated:     true,
-		root:         root,
-		trees:        linuxroot.Compile.Trees(),
 		platform:     Windows,
-	}, nil
+	}
 }
 
 // nativeWindowsToolchain is the Windows role's own: the Swift toolchain's
@@ -182,16 +225,20 @@ func nativeWindowsToolchain(env *task.Env, writable ...string) (toolchain, error
 	if err != nil {
 		return toolchain{}, err
 	}
-	root, variables, err := installation.Action(writable[0])
-	if err != nil {
+	chain := installedToolchain(installation)
+	if chain.root, chain.variables, err = installation.Action(writable[0]); err != nil {
 		return toolchain{}, err
 	}
-	root.Read(env.Workspace).Write(writable[1:]...)
+	chain.root.Read(env.Workspace).Write(writable[1:]...)
+	return chain, nil
+}
+
+// installedToolchain is the Windows role's trees where installation has them.
+func installedToolchain(installation winroot.Installation) toolchain {
 	layout := installation.Layout()
 	testing := installation.Testing()
 	return toolchain{
 		swiftc: installation.Tool("swiftc"), clang: installation.Tool("clang"), linker: installation.Tool("lld-link"),
-		variables:    variables,
 		swiftTarget:  layout.SwiftFlags(),
 		clangTarget:  append(layout.ClangFlags(), "-gcodeview"),
 		swiftMap:     installation.SwiftMap(),
@@ -202,10 +249,8 @@ func nativeWindowsToolchain(env *task.Env, writable ...string) (toolchain, error
 		testing:      testing.Compile,
 		testingLink:  testing.Link,
 		isolated:     true,
-		root:         root,
-		trees:        winroot.Tools,
 		platform:     Windows,
-	}, nil
+	}
 }
 
 // windowsStatic are the link flags that take the Swift SDK's static
@@ -239,14 +284,17 @@ func macToolchain(env *task.Env, writable ...string) (toolchain, error) {
 	if err != nil {
 		return toolchain{}, err
 	}
-	chain, err := xcodeToolchain(xcode)
-	if err != nil {
-		return toolchain{}, err
-	}
+	chain := confined(xcode)
 	if chain.root, chain.variables, err = xcode.Action(writable[0]); err != nil {
 		return toolchain{}, err
 	}
 	chain.root.Read(env.Workspace).Write(writable[1:]...)
+	return chain, nil
+}
+
+// confined is the toolchain of xcode as an action under the profile uses it.
+func confined(xcode macroot.Xcode) toolchain {
+	chain := xcodeToolchain(xcode)
 	chain.isolated = true
 	// A macro's plugin runs inside the action's profile, where the compiler
 	// can apply no second one.
@@ -257,33 +305,27 @@ func macToolchain(env *task.Env, writable ...string) (toolchain, error) {
 	// Without it the compiler writes the same bytes every time.
 	chain.swiftCodegen = []string{"-Xllvm", "-aarch64-enable-early-ifcvt=false"}
 	chain.clangMap = []string{"-ffile-prefix-map=" + xcode.Map()}
-	return chain, nil
+	return chain
 }
 
 // xcodeToolchain is the compilers, the SDK and Swift Testing of xcode by
 // path, as an action under the profile and a program the host starts both
 // name them.
-func xcodeToolchain(xcode macroot.Xcode) (toolchain, error) {
-	tools := map[string]string{}
-	for _, name := range []string{"swiftc", "clang"} {
-		path, err := xcode.Tool(name)
-		if err != nil {
-			return toolchain{}, err
-		}
-		tools[name] = path
-	}
+func xcodeToolchain(xcode macroot.Xcode) toolchain {
+	compilers := filepath.Join(xcode.Toolchain(), "bin")
+	swiftc := filepath.Join(compilers, "swiftc")
 	frameworks := filepath.Join(xcode.Platform, "Developer", "Library", "Frameworks")
 	libraries := filepath.Join(xcode.Platform, "Developer", "usr", "lib")
 	return toolchain{
-		swiftc: tools["swiftc"], clang: tools["clang"],
+		swiftc: swiftc, clang: filepath.Join(compilers, "clang"),
 		swiftTarget:      []string{"-target", macroot.Target, "-sdk", xcode.SDK},
 		clangTarget:      []string{"-target", macroot.Target, "-isysroot", xcode.SDK},
 		include:          filepath.Join(xcode.Toolchain(), "include"),
-		testing:          []string{"-F", frameworks, "-plugin-path", plugins(tools["swiftc"])},
+		testing:          []string{"-F", frameworks, "-plugin-path", plugins(swiftc)},
 		testingLink:      []string{"-F", frameworks},
 		runtimeVariables: []string{"DYLD_FRAMEWORK_PATH=" + frameworks, "DYLD_LIBRARY_PATH=" + libraries},
 		platform:         MacOS,
-	}, nil
+	}
 }
 
 // command is a command of the role in directory, inside the toolchain's
@@ -313,10 +355,7 @@ func hostToolchain(owner, xcode, workspace, tree string) (toolchain, error) {
 		if err != nil {
 			return toolchain{}, err
 		}
-		chain, err := xcodeToolchain(xcode)
-		if err != nil {
-			return toolchain{}, err
-		}
+		chain := xcodeToolchain(xcode)
 		// A program the host starts keeps the caller's home and reaches
 		// the role's Xcode through the launchers of /usr/bin.
 		chain.variables = append(hostVariables(), "DEVELOPER_DIR="+xcode.Developer, "PATH=/usr/bin:/bin")
@@ -342,7 +381,6 @@ func hostToolchain(owner, xcode, workspace, tree string) (toolchain, error) {
 		runtimeVariables: []string{"LD_LIBRARY_PATH=" + runtime},
 		isolated:         true,
 		platform:         Linux,
-		trees:            linuxroot.Compile.Trees(),
 	}, nil
 }
 
@@ -375,19 +413,24 @@ func (chain *toolchain) staticTesting(ctx context.Context, env *task.Env, produc
 // plugins is the directory of Swift Testing's macro plugin, which the
 // compiler's default plugin path does not search.
 func plugins(swiftc string) string {
-	return filepath.Join(filepath.Dir(filepath.Dir(swiftc)), "lib", "swift", "host", "plugins", "testing")
+	return path.Join(path.Dir(path.Dir(filepath.ToSlash(swiftc))), "lib", "swift", "host", "plugins", "testing")
 }
 
-// pkgConfig reads a system library's compiler or linker flags on Linux.
-func (chain toolchain) pkgConfig(module, query string) ([]string, error) {
-	command := chain.command("/usr/bin/pkg-config", "", query, module).Exec()
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	output, err := command.Output()
-	if err != nil {
-		return nil, fmt.Errorf("pkg-config %s %s: %w: %s", query, module, err, stderr.String())
+// systemLinks are the linker flags pkg-config has for each of the system
+// libraries names on Linux.
+func (chain toolchain) systemLinks(names []string) ([]string, error) {
+	var flags []string
+	for _, name := range names {
+		command := chain.command("/usr/bin/pkg-config", "", "--libs", name).Exec()
+		var stderr bytes.Buffer
+		command.Stderr = &stderr
+		output, err := command.Output()
+		if err != nil {
+			return nil, fmt.Errorf("pkg-config --libs %s: %w: %s", name, err, stderr.String())
+		}
+		flags = append(flags, strings.Fields(string(output))...)
 	}
-	return strings.Fields(string(output)), nil
+	return flags, nil
 }
 
 // libraryName is a unit's shared library file on platform.
@@ -439,11 +482,11 @@ func (c compilation) sourceFiles(root string, extensions ...string) ([]string, e
 	return files, err
 }
 
-// importsTesting reports whether any of files imports Swift Testing, which
-// test suites and their support modules do.
-func importsTesting(files []string) (bool, error) {
+// importsTesting reports whether any of files, which read opens, imports
+// Swift Testing, as test suites and their support modules do.
+func importsTesting(files []string, read func(string) ([]byte, error)) (bool, error) {
 	for _, file := range files {
-		data, err := os.ReadFile(file)
+		data, err := read(file)
 		if err != nil {
 			return false, err
 		}

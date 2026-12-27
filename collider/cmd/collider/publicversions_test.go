@@ -23,8 +23,10 @@ func TestEachPlatformFollowsTheLastVersionThatCarriedIt(t *testing.T) {
 	work, repository := filepath.Join(root, "work"), filepath.Join(root, "public.git")
 	git := func(args ...string) {
 		t.Helper()
+		// The user's settings do not reach the test. A file system monitor
+		// would outlive it.
 		command := exec.CommandContext(ctx, "git", append([]string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com",
-			"-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false"}, args...)...)
+			"-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "core.fsmonitor=false"}, args...)...)
 		if out, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}

@@ -526,7 +526,9 @@ Dispatch and BlocksRuntime libraries, headers and their license.
 A key is the SHA-256 of a canonical description of:
 
 - **the recipe**: the Git blob of every non-test Go file in the recipe's
-  package and the Collider packages it imports. `internal/task`, which holds
+  package and the Collider packages it imports, of those Go builds for the
+  system of the task's role. A task of no role runs on every host, and its
+  recipe holds every system's files. `internal/task`, which holds
   only declarations, and `internal/acquire` and `internal/cache`, which
   deliver only bytes their pins fix, are left out, so changing them rebuilds
   nothing. `internal/layout` is in every recipe's identity, though no
@@ -570,6 +572,30 @@ keep their order, and a description names no path outside the checkout.
 `plan.Keys` derives every key of a catalog without a store, from assumed
 output digests; Collider's tests use it to hold the
 [invalidation matrix](collider-build-qualification.md#invalidation-matrix).
+
+#### Compile plans
+
+A framework compile's description is its plan: the root its commands see,
+the modules it loads, every compiler command with its arguments, the files
+it starts with and what becomes of the outputs (`internal/compile`).
+`internal/framework` derives the plan when the key is derived, and the run
+receives the text that was hashed and nothing else. The compile's recipe is
+therefore the code that executes a plan, which is `internal/compile` and the
+package of its role that opens a host: `compile/linux`, `compile/macos` or
+`compile/windows`. The code that derives plans is in no compile's key. A
+change to it, or to a declaration, reaches a compile exactly when it changes
+that compile's plan.
+
+Two rules keep the key complete. Whatever decides an output is in the plan,
+never in what the executor finds out: an executor that needs a fact of the
+checkout gets it from the plan. Whatever only one host knows is a place the
+plan names, such as `@{checkout}`, `@{xcode}` or `@{tree:PRODUCER}`, or a
+list the executor expands, such as the flags `pkg-config` prints from
+definitions the key holds. A plan names no host's path, so hosts that
+differ in where they keep a toolchain derive one key.
+
+Links and the public interface checks still key on `internal/framework`
+itself. An edit there runs them again over the same compiled products.
 
 The planner checks domain rules before selecting work. It also checks
 resolved imports on hits and fresh builds. A change to a direct edge that

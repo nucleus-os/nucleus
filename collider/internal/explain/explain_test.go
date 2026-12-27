@@ -96,6 +96,29 @@ func TestAChangeIsFollowedToItsFirstInputs(t *testing.T) {
 	}
 }
 
+// A plan is a large argument, so an explanation names the innermost values
+// that differ, and of a list only the part that does.
+func TestAChangedArgumentIsNamedByWhatDiffers(t *testing.T) {
+	for _, test := range []struct{ before, after, want string }{
+		{`{"commands":[{"name":"module","args":["-c","-O","-g"]},{"name":"compile"}]}`,
+			`{"commands":[{"name":"module","args":["-c","-Osize","-wmo","-g"]},{"name":"compile"}]}`,
+			`arguments[0].commands.module.args: "-O" → "-Osize" "-wmo"`},
+		{`{"paths":["a","b","c"]}`, `{"paths":["a","c"]}`, `arguments[0].paths: "b" → nothing`},
+		{`{"task":"t"}`, `{"task":"t","contract":true}`, `arguments[0].contract: nothing → true`},
+		{`[{"name":"a"},{"name":"b"}]`, `[{"name":"c"},{"name":"b"}]`, `arguments[0]: {"name":"a"} → {"name":"c"}`},
+		{`plain`, `{"name":"c"}`, `arguments[0]: plain → {"name":"c"}`},
+		{`1`, `2`, `arguments[0]: 1 → 2`},
+	} {
+		var got []string
+		for _, change := range arguments(0, test.before, test.after) {
+			got = append(got, strings.TrimPrefix(change.Describe(), "argument "))
+		}
+		if len(got) != 1 || got[0] != test.want {
+			t.Errorf("%s to %s is %q, want %q", test.before, test.after, got, test.want)
+		}
+	}
+}
+
 // A checkout remembers the last identity each task was satisfied under, and
 // replaces it with the next.
 func TestACheckoutRemembersEachTasksIdentity(t *testing.T) {

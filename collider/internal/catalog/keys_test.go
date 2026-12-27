@@ -2,6 +2,8 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
@@ -252,6 +255,56 @@ func importing(declared framework.Declarations, index int, imported framework.Im
 	return declared
 }
 
+// The lanes' build gives a compile the arguments its key holds, so what the
+// compile was at another commit can be found from that commit's sources.
+func checkCompileArguments(t *testing.T, derived explain.Set) {
+	workspace, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline, err := role.Load(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := Graph()
+	builds := map[string]framework.Build{}
+	for _, lane := range Lanes(graph, framework.Release, skia.Prebuilt(skia.Linux).Name, skia.Prebuilt(skia.MacOS).Name) {
+		if lane.Build.Configuration.Name == framework.Release.Name {
+			builds[lane.Build.Role] = lane.Build
+		}
+	}
+	compared := map[string]int{}
+	for owner, build := range builds {
+		for _, module := range graph.Modules {
+			if module.Package != "" {
+				continue
+			}
+			name := build.CompileTask(module.Name)
+			if module.Kind == framework.TestSuite || module.Kind == framework.Executable {
+				name = build.CompileTask(module.Name + ".objects")
+			}
+			record, ok := derived[name]
+			if !ok {
+				continue
+			}
+			var inputs identity.Inputs
+			if err := json.Unmarshal(record.Inputs, &inputs); err != nil {
+				t.Fatal(err)
+			}
+			arguments, err := build.CompileArguments(baseline, module, inputs.Sources, func(path string) ([]byte, error) {
+				return os.ReadFile(filepath.Join(workspace, path))
+			})
+			if err != nil || !slices.Equal(arguments, inputs.Arguments) {
+				t.Errorf("%s keys on %.300s, and its sources give %.300s (%v)", name, inputs.Arguments, arguments, err)
+			}
+			compared[owner]++
+		}
+	}
+	if compared[role.Linux] < 50 || compared[role.MacOS] < 50 {
+		t.Errorf("compared %v compiles", compared)
+	}
+}
+
 // The whole catalog resolves from the declarations alone, whatever the
 // store holds: every task's key derives, each from producers declared
 // before it and named among its needs, and no key holds the declarations'
@@ -287,6 +340,9 @@ func TestCatalogKeys(t *testing.T) {
 	})
 	t.Run("Environment", func(t *testing.T) {
 		checkEnvironment(t, derived)
+	})
+	t.Run("CompileArguments", func(t *testing.T) {
+		checkCompileArguments(t, derived)
 	})
 	t.Run("SDKPolicy", func(t *testing.T) {
 		workspace, err := filepath.Abs("../../..")

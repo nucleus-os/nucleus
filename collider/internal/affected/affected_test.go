@@ -190,8 +190,18 @@ func TestBeforeFindsWhatTheBaseBuilt(t *testing.T) {
 	source := func(path, object string) identity.Source {
 		return identity.Source{Path: path, Mode: "100644", Object: object}
 	}
+	// A compile's arguments name its sources, as its plan does.
+	arguments := func(sources []identity.Source) ([]string, error) {
+		var names []string
+		for _, source := range sources {
+			names = append(names, source.Path)
+		}
+		slices.Sort(names)
+		return names, nil
+	}
 	inputs := func(name, consumed string, sources ...identity.Source) identity.Inputs {
-		in := identity.Inputs{Task: name, Sources: sources}
+		named, _ := arguments(sources)
+		in := identity.Inputs{Task: name, Arguments: named, Sources: sources}
 		if consumed != "" {
 			in.Consumed = map[string]string{"views.interface": consumed}
 		}
@@ -219,7 +229,7 @@ func TestBeforeFindsWhatTheBaseBuilt(t *testing.T) {
 		viewsBase: {"interface": "old", "objects": "old"},
 		shellBase: {"interface": "same", "objects": "same"},
 	}
-	before, err := Before(t.Context(), results, edits, map[string]string{"views": "views"},
+	before, err := Before(t.Context(), results, edits, map[string]Compile{"views": {Directory: "views", Arguments: arguments}},
 		func(_ context.Context, key string) (map[string]string, error) { return stored[key], nil })
 	if err != nil {
 		t.Fatal(err)
@@ -321,5 +331,12 @@ func TestEditsCompareTheCheckoutWithWhereItsWorkBegan(t *testing.T) {
 	slices.Sort(got)
 	if want := "committed=edited removed=removed uncommitted=edited untracked=added"; strings.Join(got, " ") != want {
 		t.Errorf("got %v, want %s", got, want)
+	}
+	// Each file reads as it was where the work began.
+	contents := Contents(t.Context(), root, edits)
+	for _, name := range []string{"committed", "uncommitted", "removed", "kept"} {
+		if data, err := contents(name); err != nil || string(data) != name {
+			t.Errorf("%s held %q (%v)", name, data, err)
+		}
 	}
 }

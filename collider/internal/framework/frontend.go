@@ -2,24 +2,56 @@ package framework
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
-	"runtime"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/compile"
 )
 
-// starts is what a driver command runs as: the compiler's frontends, each a
-// named action of the task, with no driver between them and the scheduler.
+// starts is what a driver command of task runs as: the compiler's frontends,
+// each a command of the plan, with no driver between them and the scheduler.
 // On Windows the driver can stop making progress once its frontends have
-// ended. Only the comparison replaces it, to run the driver itself.
+// ended. Only the comparison replaces it, to keep the driver's own command.
 var starts = lower
+
+// The commands of a plan. A compile's first writes the object, and so do any
+// batches after it.
+const (
+	compileCommand   = "compile"
+	moduleCommand    = "module"
+	wrapCommand      = "modulewrap"
+	interfaceCommand = "interface"
+)
+
+// planSwift gives plan the commands that args, the driver's for the plan's
+// sources, start. A program names in objects what each source compiles to.
+//
+// The real compile comes first so an invalid source keeps its own
+// diagnostics. The scan that follows uses the same source list (including
+// generated files), search paths, SDK and feature settings.
+// emit-imported-modules reports explicit active imports, including scoped and
+// attributed forms. Unlike a loaded-module trace it excludes implicit and
+// overlay imports.
+func (c compilation) planSwift(plan *compile.Plan, chain toolchain, args, objects []string) error {
+	drivers := []compile.Command{{Name: compileCommand, Path: chain.swiftc, Args: append(slices.Clone(args), compile.Sources)}}
+	if plan.Evidence {
+		drivers = append(drivers, compile.Command{
+			Name: compile.Scan, After: []string{compileCommand}, Path: chain.swiftc,
+			Args: importArguments(args, []string{compile.Sources}, compile.Task+"/"+compile.ImportsFile),
+		})
+	}
+	for _, driver := range drivers {
+		commands, err := starts(plan.Task, driver, objects)
+		if err != nil {
+			return fmt.Errorf("%s.%s: %w", plan.Task, driver.Name, err)
+		}
+		plan.Commands = append(plan.Commands, commands...)
+	}
+	return nil
+}
 
 // place is where the driver puts an option among its frontend's arguments.
 // An interface records the frontend's options in the order they arrive, so
@@ -78,7 +110,6 @@ var driverOptions = map[string]struct {
 	"-cross-module-optimization":          {driverOnly, 0},
 	"-enable-batch-mode":                  {driverOnly, 0},
 	"-driver-batch-count":                 {driverOnly, 1},
-	"-output-file-map":                    {driverOnly, 1},
 	"-emit-module-path":                   {driverOnly, 1},
 	"-emit-module-interface-path":         {driverOnly, 1},
 	"-emit-private-module-interface-path": {driverOnly, 1},
@@ -139,9 +170,8 @@ var interfaceOptions = []struct{ option, check string }{
 
 // invocation is a driver command, read option by option.
 type invocation struct {
-	placed  [places][]string
-	given   map[string]string
-	sources []string
+	placed [places][]string
+	given  map[string]string
 }
 
 func (in invocation) has(option string) bool {
@@ -150,15 +180,19 @@ func (in invocation) has(option string) bool {
 }
 
 func readInvocation(args []string) (invocation, error) {
-	in := invocation{given: map[string]string{}}
+	in, sources := invocation{given: map[string]string{}}, false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if !strings.HasPrefix(arg, "-") {
-			if filepath.Ext(arg) != ".swift" {
-				return in, fmt.Errorf("the input %s is no Swift source", arg)
-			}
-			in.sources = append(in.sources, arg)
+		switch {
+		case arg == compile.Sources:
+			sources = true
 			continue
+		case slices.Contains(swiftLists.arguments(), arg):
+			// Options of the Clang that Swift imports with.
+			in.placed[importerPlace] = append(in.placed[importerPlace], arg)
+			continue
+		case !strings.HasPrefix(arg, "-"):
+			return in, fmt.Errorf("the input %s is none of the plan's sources", arg)
 		}
 		option, known := driverOptions[arg]
 		if !known {
@@ -182,7 +216,7 @@ func readInvocation(args []string) (invocation, error) {
 			in.placed[option.place] = append(append(in.placed[option.place], arg), values...)
 		}
 	}
-	if len(in.sources) == 0 {
+	if !sources {
 		return in, fmt.Errorf("the command names no source")
 	}
 	return in, nil
@@ -214,9 +248,9 @@ func (in invocation) combined() bool {
 }
 
 // common are the arguments every frontend of the command takes: the given
-// options where the driver places them, and what the driver adds of its own.
-func (in invocation) common(command process.Command, verification bool) []string {
-	toolchain := filepath.Dir(filepath.Dir(command.Path))
+// options where the driver at driver places them, and what it adds of its own.
+func (in invocation) common(driver string, verification bool) []string {
+	toolchain := path.Dir(path.Dir(driver))
 	var args []string
 	for at := targetPlace; at < places; at++ {
 		if at != verificationPlace || verification {
@@ -237,12 +271,12 @@ func (in invocation) common(command process.Command, verification bool) []string
 			}
 		case prefixPlace:
 			if in.apple() {
-				args = append(args, "-new-driver-path", filepath.Join(toolchain, "bin", "swift-driver"))
+				args = append(args, "-new-driver-path", path.Join(toolchain, "bin", "swift-driver"))
 			}
 		case modulePlace:
 			if in.apple() {
 				// Collider names the SDK by its version, MacOSX27.3.sdk.
-				version := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(in.given["-sdk"]), "MacOSX"), ".sdk")
+				version := strings.TrimSuffix(strings.TrimPrefix(path.Base(in.given["-sdk"]), "MacOSX"), ".sdk")
 				args = append(args, "-disable-clang-spi", "-target-sdk-version", version, "-target-sdk-name", "macosx"+version)
 			}
 		case cachePlace:
@@ -266,29 +300,29 @@ func (in invocation) common(command process.Command, verification bool) []string
 			}
 		case directoryPlace:
 			if len(in.placed[at]) == 0 {
-				args = append(args, "-file-compilation-dir", command.Dir)
+				args = append(args, "-file-compilation-dir", compile.Checkout)
 			}
 		case importerPlace:
 			args = append(args, "-no-auto-bridging-header-chaining")
 		}
 	}
 	// The macro plugins are the host's, whatever the target.
-	if runtime.GOOS == "windows" {
-		return append(args, "-in-process-plugin-server-path", filepath.Join(toolchain, "bin", "SwiftInProcPluginServer.dll"),
-			"-plugin-path", filepath.Join(toolchain, "bin"), "-plugin-path", filepath.Join(toolchain, "local", "bin"))
+	if path.Ext(driver) == ".exe" {
+		return append(args, "-in-process-plugin-server-path", path.Join(toolchain, "bin", "SwiftInProcPluginServer.dll"),
+			"-plugin-path", path.Join(toolchain, "bin"), "-plugin-path", path.Join(toolchain, "local", "bin"))
 	}
-	host, server := filepath.Join("lib", "swift", "host"), "libSwiftInProcPluginServer.so"
+	host, server := path.Join("lib", "swift", "host"), "libSwiftInProcPluginServer.so"
 	if in.apple() {
 		// The platform beside the SDK has macros of its own, which its own
 		// server runs.
-		platform := filepath.Join(filepath.Dir(filepath.Dir(in.given["-sdk"])), "usr")
-		for _, plugins := range []string{filepath.Join(platform, host, "plugins"), filepath.Join(platform, "local", host, "plugins")} {
-			args = append(args, "-external-plugin-path", plugins+"#"+filepath.Join(platform, "bin", "swift-plugin-server"))
+		platform := path.Join(path.Dir(path.Dir(in.given["-sdk"])), "usr")
+		for _, plugins := range []string{path.Join(platform, host, "plugins"), path.Join(platform, "local", host, "plugins")} {
+			args = append(args, "-external-plugin-path", plugins+"#"+path.Join(platform, "bin", "swift-plugin-server"))
 		}
 		server = "libSwiftInProcPluginServer.dylib"
 	}
-	return append(args, "-in-process-plugin-server-path", filepath.Join(toolchain, host, server),
-		"-plugin-path", filepath.Join(toolchain, host, "plugins"), "-plugin-path", filepath.Join(toolchain, "local", host, "plugins"))
+	return append(args, "-in-process-plugin-server-path", path.Join(toolchain, host, server),
+		"-plugin-path", path.Join(toolchain, host, "plugins"), "-plugin-path", path.Join(toolchain, "local", host, "plugins"))
 }
 
 // runtimeLibrary are the options the driver ends a Windows frontend's common
@@ -330,109 +364,85 @@ func (in invocation) objectMode() string {
 }
 
 // lowerProgram lowers the compile of a program's or a test suite's sources,
-// each into an object of its own. Batch mode shares the sources out among a
+// each into its own of objects. Batch mode shares the sources out among a
 // fixed count of frontends, in order, the first ones taking the remainder.
 // Without it each source has its own frontend. The module serves the
 // debugger alone. Off macOS it links as an object that holds it.
-func (in invocation) lowerProgram(action task.Action, frontend func(string, []string, ...[]string) task.Action) ([]task.Action, error) {
-	data, err := os.ReadFile(in.given["-output-file-map"])
-	if err != nil {
-		return nil, fmt.Errorf("%s: read the outputs to write: %w", action.Name, err)
-	}
-	var written map[string]map[string]string
-	if err := json.Unmarshal(data, &written); err != nil {
-		return nil, fmt.Errorf("%s: read the outputs to write: %w", action.Name, err)
-	}
-	mode, kind := in.objectMode(), "object"
-	if mode == "-emit-bc" {
-		kind = "llvm-bc"
-	}
-	count := len(in.sources)
+func (in invocation) lowerProgram(driver compile.Command, objects []string, frontend func(string, []string, ...[]string) compile.Command) ([]compile.Command, error) {
+	count := len(objects)
 	if in.has("-enable-batch-mode") {
 		batches, err := strconv.Atoi(in.given["-driver-batch-count"])
 		if err != nil || batches < 1 {
-			return nil, fmt.Errorf("%s: only a fixed count of batches has a qualified lowering", action.Name)
+			return nil, fmt.Errorf("only a fixed count of batches has a qualified lowering")
 		}
 		count = min(count, batches)
 	}
-	common := in.common(action.Command, false)
-	var actions []task.Action
+	common := in.common(driver.Path, false)
+	var commands []compile.Command
 	for part, first := 0, 0; part < count; part++ {
-		last := first + len(in.sources)/count
-		if part < len(in.sources)%count {
+		last := first + len(objects)/count
+		if part < len(objects)%count {
 			last++
 		}
-		var inputs, objects []string
-		for i, source := range in.sources {
-			if first <= i && i < last {
-				object := written[source][kind]
-				if object == "" {
-					return nil, fmt.Errorf("%s: no %s is named for %s", action.Name, kind, source)
-				}
-				inputs, objects = append(inputs, "-primary-file"), append(objects, object)
-			}
-			inputs = append(inputs, source)
-		}
-		name := action.Name
+		name := driver.Name
 		if part > 0 {
 			name += "." + strconv.Itoa(part)
 		}
-		actions = append(actions, frontend(name, action.After, []string{mode}, inputs, common, in.runtimeLibrary(), in.output(objects...)))
+		commands = append(commands, frontend(name, driver.After, []string{in.objectMode()}, []string{compile.Primary(first, last)},
+			common, in.runtimeLibrary(), in.output(objects[first:last]...)))
 		first = last
 	}
 	module := in.given["-emit-module-path"]
-	stem := strings.TrimSuffix(module, filepath.Ext(module))
-	base := strings.TrimSuffix(action.Name, ".compile")
+	stem := strings.TrimSuffix(module, path.Ext(module))
 	emitted := []string{"-emit-module-doc-path", stem + ".swiftdoc"}
 	if in.has("-parse-as-library") {
 		emitted = append(emitted, "-parse-as-library")
 	}
-	emit := frontend(base+".module", action.After,
-		[]string{"-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types"}, in.sources, common,
+	emit := frontend(moduleCommand, driver.After,
+		[]string{"-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types", compile.Sources}, common,
 		emitted, []string{"-o", module})
 	if in.apple() {
 		// The driver wraps no module on macOS.
-		emit.Command.Args = append(emit.Command.Args, "-emit-abi-descriptor-path", stem+".abi.json")
-		return append(actions, emit), nil
+		emit.Args = append(emit.Args, "-emit-abi-descriptor-path", stem+".abi.json")
+		return append(commands, emit), nil
 	}
-	wrap := frontend(base+".modulewrap", []string{emit.Name})
-	wrap.Command.Args = []string{"-modulewrap", module, "-target", in.target(), "-o", stem + ".o"}
-	return append(actions, emit, wrap), nil
+	wrap := frontend(wrapCommand, []string{moduleCommand})
+	wrap.Args = []string{"-modulewrap", module, "-target", in.target(), "-o", stem + ".o"}
+	return append(commands, emit, wrap), nil
 }
 
-// lower turns one of a compile's driver actions into the frontend actions
+// lower turns one of a compile's driver commands into the frontend commands
 // that write the same products. The object's compile keeps the driver
-// action's name, which later actions wait for. The driver on Linux also
+// command's name, which later ones wait for. The driver on Linux also
 // wraps a library's separately emitted module into an object, which the
-// build discards and no action here writes.
-func lower(action task.Action) ([]task.Action, error) {
-	in, err := readInvocation(action.Command.Args)
+// build discards and no command here writes.
+func lower(_ string, driver compile.Command, objects []string) ([]compile.Command, error) {
+	in, err := readInvocation(driver.Args)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", action.Name, err)
+		return nil, err
 	}
-	frontend := func(name string, after []string, args ...[]string) task.Action {
-		lowered := action
-		lowered.Name, lowered.After = name, after
-		lowered.Command.Path = filepath.Join(filepath.Dir(action.Command.Path), "swift-frontend"+filepath.Ext(action.Command.Path))
-		lowered.Command.Args = slices.Concat(append([][]string{{"-frontend"}}, args...)...)
-		return lowered
+	frontend := func(name string, after []string, args ...[]string) compile.Command {
+		return compile.Command{
+			Name: name, After: after, Path: path.Join(path.Dir(driver.Path), "swift-frontend"+path.Ext(driver.Path)),
+			Args: slices.Concat(append([][]string{{"-frontend"}}, args...)...),
+		}
 	}
 	output := in.output(in.given["-o"])
 	if in.has("-emit-imported-modules") {
-		return []task.Action{frontend(action.Name, action.After,
-			[]string{"-emit-imported-modules"}, in.sources, in.common(action.Command, false), in.runtimeLibrary(), output)}, nil
+		return []compile.Command{frontend(driver.Name, driver.After,
+			[]string{"-emit-imported-modules", compile.Sources}, in.common(driver.Path, false), in.runtimeLibrary(), output)}, nil
 	}
 	if !in.has("-c") || !in.has("-emit-module-path") || !in.has("-avoid-emit-module-source-info") {
-		return nil, fmt.Errorf("%s: only a compile that emits its module has a qualified lowering", action.Name)
+		return nil, fmt.Errorf("only a compile that emits its module has a qualified lowering")
 	}
-	if in.has("-output-file-map") && !in.has("-wmo") {
-		return in.lowerProgram(action, frontend)
+	if len(objects) > 0 && !in.has("-wmo") {
+		return in.lowerProgram(driver, objects, frontend)
 	}
 	if !in.has("-wmo") || !in.has("-parse-as-library") {
-		return nil, fmt.Errorf("%s: only a library's whole module or a program's separate objects have a qualified lowering", action.Name)
+		return nil, fmt.Errorf("only a library's whole module or a program's separate objects have a qualified lowering")
 	}
 	module := in.given["-emit-module-path"]
-	stem := strings.TrimSuffix(module, filepath.Ext(module))
+	stem := strings.TrimSuffix(module, path.Ext(module))
 	emitted := []string{"-emit-module-doc-path", stem + ".swiftdoc"}
 	// A third-party module has no interface, and every other has all three.
 	printed := 0
@@ -443,39 +453,38 @@ func lower(action task.Action) ([]task.Action, error) {
 		}
 	}
 	if printed != 0 && printed != len(interfaceOptions) {
-		return nil, fmt.Errorf("%s: a module with some of its interfaces has no qualified lowering", action.Name)
+		return nil, fmt.Errorf("a module with some of its interfaces has no qualified lowering")
 	}
 	var descriptor []string
 	if in.described() {
 		descriptor = []string{"-emit-abi-descriptor-path", stem + ".abi.json"}
 	}
-	common := in.common(action.Command, true)
-	base := strings.TrimSuffix(action.Name, ".compile")
-	emitter := action.Name
-	object := []string{in.objectMode()}
-	var actions []task.Action
+	common := in.common(driver.Path, true)
+	emitter := driver.Name
+	object := []string{in.objectMode(), compile.Sources}
+	var commands []compile.Command
 	if in.combined() {
-		actions = append(actions, frontend(action.Name, action.After,
-			object, in.sources, []string{"-emit-module-path", module}, emitted, descriptor, common, in.runtimeLibrary(), output))
+		commands = append(commands, frontend(driver.Name, driver.After,
+			object, []string{"-emit-module-path", module}, emitted, descriptor, common, in.runtimeLibrary(), output))
 	} else {
-		emitter = base + ".module"
-		actions = append(actions,
-			frontend(action.Name, action.After, object, in.sources, common, in.runtimeLibrary(), output),
-			frontend(emitter, action.After,
-				[]string{"-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types"}, in.sources, common,
+		emitter = moduleCommand
+		commands = append(commands,
+			frontend(driver.Name, driver.After, object, common, in.runtimeLibrary(), output),
+			frontend(emitter, driver.After,
+				[]string{"-emit-module", "-experimental-skip-non-inlinable-function-bodies-without-types", compile.Sources}, common,
 				emitted, []string{"-parse-as-library", "-o", module}, descriptor))
 	}
 	if printed == 0 || in.has("-no-verify-emitted-module-interface") {
-		return actions, nil
+		return commands, nil
 	}
 	for _, printing := range interfaceOptions {
-		check := append(in.common(action.Command, false), in.runtimeLibrary()...)
+		check := append(in.common(driver.Path, false), in.runtimeLibrary()...)
 		if printing.check == "package" {
 			// The driver warns where a package interface does not reload.
 			check = append(check, "-downgrade-typecheck-interface-error")
 		}
-		actions = append(actions, frontend(base+".interface."+printing.check, []string{emitter},
+		commands = append(commands, frontend(interfaceCommand+"."+printing.check, []string{emitter},
 			[]string{"-typecheck-module-from-interface", in.given[printing.option]}, check))
 	}
-	return actions, nil
+	return commands, nil
 }

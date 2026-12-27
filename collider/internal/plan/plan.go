@@ -282,7 +282,7 @@ type planner struct {
 	pinned       pinnedEnvironment
 	environments map[string]*environmentTree
 	// recipes holds each recipe's sources, read once.
-	recipes map[string]*recipeRead
+	recipes map[recipeOf]*recipeRead
 	session *execution.Session
 	// record streams each settled result into the run's directory.
 	record *resultStream
@@ -953,7 +953,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, kept strin
 		fetching:     make(map[string]*sync.Mutex),
 		trees:        make(map[string]*sync.Mutex),
 		environments: make(map[string]*environmentTree),
-		recipes:      make(map[string]*recipeRead),
+		recipes:      make(map[recipeOf]*recipeRead),
 		poll:         20 * time.Second,
 	}
 	if options.Run != nil {
@@ -1629,7 +1629,7 @@ func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (ident
 			return inputs, err
 		}
 	}
-	recipe, err := p.recipeSources(ctx, t.Recipe)
+	recipe, err := p.recipeSources(ctx, t.Recipe, t.Role)
 	if err != nil {
 		return inputs, err
 	}
@@ -1678,23 +1678,36 @@ func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (ident
 	return inputs, nil
 }
 
-// recipeSources reads a recipe's sources once for the resolution: every task
-// of a recipe is keyed by the same code, the code this command was built
-// from.
-func (p *planner) recipeSources(ctx context.Context, recipe string) ([]identity.Source, error) {
+// recipeSources reads a recipe's sources once for each role of the
+// resolution: every task of a recipe on a role is keyed by the same code, the
+// code this command was built from, as Go builds it for the role's system. A
+// task without a role runs on any host, so all of the recipe's files key it.
+func (p *planner) recipeSources(ctx context.Context, recipe, owner string) ([]identity.Source, error) {
+	of := recipeOf{recipe, owner}
 	p.mu.Lock()
-	read := p.recipes[recipe]
+	read := p.recipes[of]
 	if read == nil {
 		if p.recipes == nil {
-			p.recipes = map[string]*recipeRead{}
+			p.recipes = map[recipeOf]*recipeRead{}
 		}
 		read = new(recipeRead)
-		p.recipes[recipe] = read
+		p.recipes[of] = read
 	}
 	p.mu.Unlock()
-	read.once.Do(func() { read.sources, read.err = identity.RecipeSources(ctx, p.Workspace, recipe) })
+	read.once.Do(func() {
+		read.sources, read.err = identity.RecipeSources(ctx, p.Workspace, recipe, systems[owner])
+	})
 	return slices.Clone(read.sources), read.err
 }
+
+// systems are what the roles' tasks run on.
+var systems = map[string]identity.System{
+	role.Linux:   {OS: "linux", Arch: "amd64"},
+	role.MacOS:   {OS: "darwin", Arch: "arm64"},
+	role.Windows: {OS: "windows", Arch: "amd64"},
+}
+
+type recipeOf struct{ recipe, role string }
 
 type recipeRead struct {
 	once    sync.Once

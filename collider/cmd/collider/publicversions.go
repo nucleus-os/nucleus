@@ -42,8 +42,10 @@ func publicHistory(ctx context.Context, directory string, log io.Writer) (*histo
 	return past, nil
 }
 
+// git runs without the user's file system monitor. A checkout into a directory
+// of its own would wait for a monitor of that directory, which never answers.
 func (past *history) git(ctx context.Context, args ...string) (string, error) {
-	out, err := exec.CommandContext(ctx, "git", append([]string{"--git-dir", past.repository}, args...)...).Output()
+	out, err := exec.CommandContext(ctx, "git", append([]string{"-c", "core.fsmonitor=false", "--git-dir", past.repository}, args...)...).Output()
 	return string(out), err
 }
 
