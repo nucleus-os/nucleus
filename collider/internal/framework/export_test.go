@@ -88,6 +88,11 @@ func (build Build) LowerCompile(ctx context.Context, workspace string, baseline 
 	return build.compilation(module).plan(baseline, held, reader(workspace))
 }
 
+// PlanPublic derives the plan of the check of a public module's interface.
+func (build Build) PlanPublic(baseline role.Baseline, module Module) compile.Plan {
+	return build.planPublic(baseline, module)
+}
+
 // mapped matches a prefix map of a place. What it puts there is the same on
 // every host.
 var mapped = regexp.MustCompile(`(@\{[^}]*\}[^=]*)=.*$`)

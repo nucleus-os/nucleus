@@ -214,8 +214,14 @@ func TestEveryModuleHasALowering(t *testing.T) {
 				if len(plan.Commands) == 0 && plan.Clang == nil {
 					t.Errorf("%s: %s compiles nothing", configuration.Name, plan.Task)
 				}
-				if paths := framework.HostPaths(plan); len(paths) > 0 {
-					t.Errorf("%s: %s names %q", configuration.Name, plan.Task, paths)
+				plans := []compile.Plan{plan}
+				if module.Public && module.Kind == framework.Library {
+					plans = append(plans, build.PlanPublic(baseline, module))
+				}
+				for _, plan := range plans {
+					if paths := framework.HostPaths(plan); len(paths) > 0 {
+						t.Errorf("%s: %s names %q", configuration.Name, plan.Task, paths)
+					}
 				}
 			}
 		}

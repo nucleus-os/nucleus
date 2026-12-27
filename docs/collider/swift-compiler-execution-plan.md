@@ -254,21 +254,24 @@ to the final products. Repeat under the role resource limits.
 
 ## Phase 5 — Reuse independently verifiable work
 
-**Achieved.** A compile keys on its [plan](collider-architecture.md#compile-plans),
-the exact commands and inputs it runs, and on the code that executes plans.
-The code that derives them is in no compile's key, so changing it rebuilds
-only the compiles whose commands it changes. The
+**Achieved.** A compile and the check of a public interface each key on a
+[plan](collider-architecture.md#compile-plans), the exact commands and
+inputs they run, and on the code that executes plans. The code that derives
+plans is in no such key, so changing it repeats only the work whose commands
+it changes. The
 [invalidation matrix](collider-build-qualification.md#invalidation-matrix)
 holds each edit class of the gate, and
 [a complete build](collider-build-qualification.md#compile-plans) gave the
 products of the build before.
 
-**Remaining.** Key links and public-interface checks the same way. They
-still follow every edit to `internal/framework`.
+Links and test lanes keep the whole of `internal/framework` in their keys.
+[Together they cost](collider-build-qualification.md#compile-plans) a
+fraction of what compiles and checks do, so a plan of their own would not
+pay for itself.
 
-Measure local reuse first. Evaluate module emission, code generation,
-import discovery and interface validation individually. Preserve existing
-public verification keys. Key each additional reusable unit on the exact
+**Remaining.** Measure local reuse first. Evaluate module emission, code
+generation and import discovery individually. Preserve existing public
+verification keys. Key each additional reusable unit on the exact
 semantic inputs it reads, including compiler resources, plugin binaries
 and declared plugin inputs, target, search order and relevant flags.
 Keep coupled outputs together. Preserve the current contract for

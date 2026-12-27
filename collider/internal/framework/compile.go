@@ -258,16 +258,17 @@ var executors = map[string]struct {
 	role.Windows: {identity.Module + "/internal/compile/windows", windows.Run},
 }
 
-// planned gives t the inputs and the run of c, whose recipe is the role's
-// executor. The key holds the plan as the executor is given it: what this
-// package does to derive one reaches an output only through it.
-func (build Build) planned(module Module, c compilation, t task.Task) task.Task {
+// planned gives t the key inputs derive returns, whose first argument is a
+// plan, and a run of that plan. Its recipe is the role's executor. The key
+// holds the plan as the executor is given it: what this package does to derive
+// one reaches an output only through it.
+func (build Build) planned(t task.Task, derive func(context.Context, *task.Env) (identity.Inputs, error)) task.Task {
 	executor := executors[build.Role]
 	t.Recipe = executor.recipe
 	var mu sync.Mutex
 	var keyed string
 	t.Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-		inputs, err := build.compileInputs(ctx, env, module, c)
+		inputs, err := derive(ctx, env)
 		if err != nil {
 			return inputs, err
 		}
@@ -292,8 +293,23 @@ func (build Build) planned(module Module, c compilation, t task.Task) task.Task 
 	return t
 }
 
-// inputs are the compile's key inputs: its plan, its sources, and the digests
-// of the dependency slots it keys on.
+// root states the root the plan's commands see on Linux, and their
+// environment. Another role's host has one of each for every plan.
+func (v variant) root(plan *compile.Plan, chain toolchain) {
+	if v.Role != role.Linux {
+		return
+	}
+	plan.Layers, plan.Variables = linuxroot.Compile.Layers, chain.variables
+	for _, mount := range linuxroot.Compile.Mounts {
+		plan.Mounts = append(plan.Mounts, compile.Mount{Tree: mount.Tree, Target: mount.Target})
+	}
+	if v.Target == Windows {
+		plan.Binds = []compile.Bind{{Source: wincross.Directory, Target: wincross.Mount}}
+	}
+}
+
+// compileInputs are the compile's key inputs: its plan, its sources, and the
+// digests of the dependency slots it keys on.
 func (build Build) compileInputs(ctx context.Context, env *task.Env, module Module, c compilation) (identity.Inputs, error) {
 	sources, consumed, err := build.sources(ctx, env, module)
 	if err != nil {
@@ -344,9 +360,15 @@ func (build Build) compile(module Module) task.Task {
 	if c.Contract {
 		outputs, early = append(outputs, "contract"), append(early, "contract")
 	}
-	return build.checked(module, c, build.built(build.planned(module, c, task.Task{
-		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: c.needs(), Reads: c.reads(), Outputs: outputs, Early: early,
+	return build.compiled(module, c, task.Task{Outputs: outputs, Early: early})
+}
+
+// compiled completes t, the task of the compile c of module.
+func (build Build) compiled(module Module, c compilation, t task.Task) task.Task {
+	t.Name, t.Needs, t.Reads = c.task(), c.needs(), c.reads()
+	t.Role, t.Group, t.Configuration = build.Role, build.Configuration.Group, build.Configuration.Name
+	return build.checked(module, c, build.built(build.planned(t, func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+		return build.compileInputs(ctx, env, module, c)
 	})))
 }
 
@@ -355,11 +377,7 @@ func (build Build) compile(module Module) task.Task {
 // outlive a change that only its libraries' code saw: the compile keys on
 // what the compiler loads, the link on the objects and the libraries.
 func (build Build) objects(module Module) task.Task {
-	c := build.compilation(module)
-	return build.checked(module, c, build.built(build.planned(module, c, task.Task{
-		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: c.needs(), Reads: c.reads(), Outputs: []string{"objects"},
-	})))
+	return build.compiled(module, build.compilation(module), task.Task{Outputs: []string{"objects"}})
 }
 
 // The extensions of the sources a compiler takes.
@@ -431,15 +449,7 @@ func (c compilation) plan(baseline role.Baseline, held []identity.Source, read f
 		plan.Trees = append(plan.Trees, c.StaticTesting)
 		chain.testing = append([]string{"-I", compile.Tree(c.StaticTesting)}, chain.testing...)
 	}
-	if c.Role == role.Linux {
-		plan.Layers, plan.Variables = linuxroot.Compile.Layers, chain.variables
-		for _, mount := range linuxroot.Compile.Mounts {
-			plan.Mounts = append(plan.Mounts, compile.Mount{Tree: mount.Tree, Target: mount.Target})
-		}
-		if c.Target == Windows {
-			plan.Binds = []compile.Bind{{Source: wincross.Directory, Target: wincross.Mount}}
-		}
-	}
+	c.root(&plan, chain)
 	sources := func(extensions []string) compile.Source {
 		if c.Package != "" {
 			return compile.Source{Directory: directory, Extensions: extensions, Exclude: c.Exclude}

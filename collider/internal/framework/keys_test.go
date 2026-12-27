@@ -392,15 +392,16 @@ func TestInvalidationMatrix(t *testing.T) {
 			// links and checks, and its code is those tasks' recipe.
 			name: "code that derives a compile's plan, and links",
 			change: func(f *fixture) {
-				for _, path := range []string{"compile.go", "frontend.go", "toolchain.go", "imports.go", "link.go"} {
+				for _, path := range []string{"compile.go", "frontend.go", "toolchain.go", "imports.go", "link.go", "public.go"} {
 					f.edit("collider/internal/framework/"+path, "\n// Edited.\n")
 				}
 			},
 			reaches: []string{
-				"framework.*.library.*", "framework.*.public.*", "framework.Tool.release.*", "framework.Tool.address.*",
+				"framework.*.library.*", "framework.Tool.release.*", "framework.Tool.address.*",
 				"framework.CoreTests.release.*", "framework.CoreTests.address.*", "framework.OtherTests.release.*", "test.*", "sanitize.*",
 			},
 			preserves: []string{
+				"framework.*.public.*",
 				"framework.Base.release.*", "framework.Base.address.*", "framework.Core.release.*", "framework.Core.address.*",
 				"framework.Other.release.*", "framework.SysC.*", "framework.*.objects.*",
 			},
@@ -416,10 +417,11 @@ func TestInvalidationMatrix(t *testing.T) {
 			name:   "code that opens a Mac for a compile",
 			change: func(f *fixture) { f.edit("collider/internal/compile/macos/macos.go", "\n// Edited.\n") },
 			reaches: []string{
-				"*macos*", "framework.*.library.*", "framework.*.public.*", "framework.Tool.release.*", "framework.Tool.address.*",
+				"*macos*", "framework.*.library.*", "framework.Tool.release.*", "framework.Tool.address.*",
 				"framework.CoreTests.release.*", "framework.CoreTests.address.*", "framework.OtherTests.release.*", "test.*", "sanitize.*",
 			},
 			preserves: []string{
+				"framework.*.public.release.linux-x86_64",
 				"framework.Base.release.linux-x86_64", "framework.Base.address.linux-x86_64",
 				"framework.Core.release.linux-x86_64", "framework.Core.address.linux-x86_64",
 				"framework.Other.release.linux-x86_64", "framework.*.objects.release.linux-x86_64", "framework.*.objects.address.linux-x86_64",
@@ -561,8 +563,8 @@ func TestInvalidationMatrix(t *testing.T) {
 			// plan states its root instead.
 			name:      "mount policy",
 			change:    func(f *fixture) { f.edit("collider/internal/linuxroot/root.go", "\n// Edited.\n") },
-			reaches:   []string{"framework.*.library.*", "framework.*.public.*", "framework.Tool.*", "framework.CoreTests.*", "framework.OtherTests.*", "test.*", "sanitize.*"},
-			preserves: []string{"framework.Base.release.*", "framework.Core.release.*", "framework.Core.address.*", "framework.Other.release.*", "framework.*.objects.*"},
+			reaches:   []string{"framework.*.library.*", "framework.Tool.*", "framework.CoreTests.*", "framework.OtherTests.*", "test.*", "sanitize.*"},
+			preserves: []string{"framework.*.public.*", "framework.Base.release.*", "framework.Core.release.*", "framework.Core.address.*", "framework.Other.release.*", "framework.*.objects.*"},
 		},
 		{
 			name:      "configuration flags",

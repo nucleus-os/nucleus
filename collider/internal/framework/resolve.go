@@ -229,7 +229,9 @@ func (build Build) Tasks(roots []string) []task.Task {
 			if module.Kind != SystemLibrary {
 				units[build.Graph.unit(name)] = true
 			}
-			if module.Kind == Library && module.Public && !build.Configuration.Bundled {
+			// Nothing ships a sanitizer's build, whose interfaces are
+			// those of the build it instruments.
+			if module.Kind == Library && module.Public && !build.Configuration.Bundled && build.Configuration.Sanitizer == "" {
 				checks = append(checks, build.public(module))
 			}
 		}

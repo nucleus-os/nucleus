@@ -336,16 +336,23 @@ func Run(ctx context.Context, env *task.Env, directory string, plan Plan, host H
 		outputs["contract"] = filepath.Join(directory, "contract")
 		return writeContract(outputs["interface"], outputs["contract"])
 	}
+	if plan.Exposure != nil {
+		if outputs["record"], err = in.expose(ctx, env); err != nil {
+			return nil, err
+		}
+	}
 	if len(plan.Commands) > 0 {
 		if len(in.sources) == 0 {
 			return nil, fmt.Errorf("%s has no Swift sources", plan.Task)
 		}
-		modules, release, err := moduleCache(ctx, host)
-		if err != nil {
-			return nil, err
+		if plan.caches() {
+			modules, release, err := moduleCache(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
+			in.places["modules"] = modules
 		}
-		defer release()
-		in.places["modules"] = modules
 		actions, err := in.swift()
 		if err != nil {
 			return nil, err

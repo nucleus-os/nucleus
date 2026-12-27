@@ -1,11 +1,8 @@
 package framework
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -77,7 +74,11 @@ func TestLinkOnlyDependencyDoesNotSupplyInterfaces(t *testing.T) {
 	}
 }
 
-func TestPublicInterfaceRejectsImplementationImports(t *testing.T) {
+// The check of a public framework is given the public frameworks it may import
+// and forbidden the others. Which are public is policy alone: a module that
+// stops being public changes what the check is given, so it judges the
+// interface it already has again, and not what the compile is given.
+func TestTheInterfaceCheckFollowsPolicy(t *testing.T) {
 	declared := Declarations{Modules: []Module{
 		{Name: "Base", Kind: Library, Public: true, Path: "base"},
 		{Name: "Detail", Kind: Library, Path: "detail"},
@@ -88,43 +89,25 @@ func TestPublicInterfaceRejectsImplementationImports(t *testing.T) {
 		t.Fatal(err)
 	}
 	build := Build{Graph: graph, Configuration: Release, Role: role.Linux}
-	face := build.exposure(graph.Module("Face"))
-	path := filepath.Join(t.TempDir(), "Face.swiftinterface")
-	write := func(text string) {
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
+	given := func() (loaded, forbidden []string) {
+		exposure := build.exposure(build.Graph.Module("Face"))
+		for _, imported := range exposure.Interfaces {
+			loaded = append(loaded, imported.Module)
 		}
+		return loaded, exposure.Implementation
 	}
-
-	write("// swift-module-flags: -module-name Face\npublic import Base\nimport Swift\npublic import Darwin.C\n")
-	imported, err := face.check(path)
-	if err != nil || !slices.Equal(imported, []string{"Base", "Darwin", "Swift"}) {
-		t.Fatalf("public and system imports: %v, %v", imported, err)
+	if loaded, forbidden := given(); !slices.Equal(loaded, []string{"Base", "Face"}) || !slices.Equal(forbidden, []string{"Detail"}) {
+		t.Fatalf("the check loads %v and forbids %v", loaded, forbidden)
 	}
-
-	write("import Base\n@_exported import Detail\n")
-	_, err = face.check(path)
-	if err == nil || !strings.Contains(err.Error(), "Face") || !strings.Contains(err.Error(), "Detail") {
-		t.Fatalf("leaked implementation import: %v", err)
-	}
-
-	// Policy alone: a module that stops being public changes the check's
-	// description, so the check reruns over the interface it already has
-	// and rejects the import, while the compile's description is unchanged.
-	write("public import Base\n")
-	before, compiled := face, build.compilation(graph.Module("Face"))
+	compiled := build.compilation(graph.Module("Face"))
 	declared.Modules = slices.Clone(declared.Modules)
 	declared.Modules[0].Public = false
 	if graph, err = NewGraph(declared); err != nil {
 		t.Fatal(err)
 	}
 	build.Graph = graph
-	after := build.exposure(graph.Module("Face"))
-	if slices.Equal(before.Implementation, after.Implementation) {
-		t.Fatalf("the check's description did not change: %v", after.Implementation)
-	}
-	if _, err := after.check(path); err == nil || !strings.Contains(err.Error(), "Base") {
-		t.Fatalf("newly forbidden import: %v", err)
+	if loaded, forbidden := given(); !slices.Equal(loaded, []string{"Face"}) || !slices.Equal(forbidden, []string{"Base", "Detail"}) {
+		t.Fatalf("with Base no longer public, the check loads %v and forbids %v", loaded, forbidden)
 	}
 	if is := build.compilation(graph.Module("Face")); !reflect.DeepEqual(compiled, is) {
 		t.Fatalf("the compile's description changed:\n%+v\n%+v", compiled, is)

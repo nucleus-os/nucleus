@@ -16,6 +16,7 @@ package compile
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -84,13 +85,24 @@ type Plan struct {
 	// Contract has the compile write what its interface tells a client, less
 	// what only names the compiler, as the early output "contract".
 	Contract bool `json:"contract,omitempty"`
+	// Exposure is what the plan checks of an interface, when it checks one
+	// instead of compiling a module.
+	Exposure *Exposure `json:"exposure,omitempty"`
 	// Discarded are files of the task's that a compiler writes and no output
 	// holds.
 	Discarded []string `json:"discarded,omitempty"`
 	// Emits names the command after which the early archives are complete,
 	// when one ends before the compile does.
 	Emits    string    `json:"emits,omitempty"`
-	Archives []Archive `json:"archives"`
+	Archives []Archive `json:"archives,omitempty"`
+}
+
+// caches reports whether a command of the plan reads the compiler's module
+// cache.
+func (plan Plan) caches() bool {
+	return slices.ContainsFunc(plan.Commands, func(command Command) bool {
+		return slices.ContainsFunc(command.Args, func(arg string) bool { return strings.Contains(arg, Modules) })
+	})
 }
 
 // Mount places an environment tree, and Bind a directory, at a path of the

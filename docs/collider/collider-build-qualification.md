@@ -59,8 +59,8 @@ requires each task's key and its run to read one description on both roles.
 | Lane execution or session prefix installation recipe | Test and sanitizer lanes | Frameworks, program objects and links |
 | Sanitizer runtime policy | The address lanes | Every build task and every other lane |
 | Recipe source | Every task of the recipe | Tasks of recipes that do not import it |
-| Code that derives compile plans or links, in `internal/framework` | Links, public-interface checks and lanes, and each compile whose plan it changes | Every compile whose plan it leaves as it was |
-| Code that executes compile plans, in `internal/compile` | Every framework compile and its consumers. A role's own package reaches that role's | Other recipes, and the compiles of other roles |
+| Code that derives compile plans or links, in `internal/framework` | Links and lanes, and each compile and public-interface check whose plan it changes | Every compile and public-interface check whose plan it leaves as it was |
+| Code that executes compile plans, in `internal/compile` | Every framework compile, public-interface check and their consumers. A role's own package reaches that role's | Other recipes, and the compiles of other roles |
 | A Go file that only another system builds | The tasks of that system's role | Tasks of other roles |
 | Source deleted from a module | That module's compile and its consumers | Everything else |
 | File beside a module's sources, such as a macro's or a preprocessor's input | That module's compile, and what links it | Its clients' compiles, while its interface and module stay the same |
@@ -78,7 +78,7 @@ requires each task's key and its run to read one description on both roles.
 | A Mac's system volume unsealed | Every macOS task that host executes, under keys of its own. Publication and reproduction refuse it | The keys other hosts derive |
 | The profile's text in `internal/process`, or the fixed environment in `internal/macroot` | Every task of the recipes that import the package | Tasks of recipes that do not |
 | A host package's declared version | The lanes that run on the host and name it | Every task that runs in a root |
-| An environment's layers or mounts in `internal/linuxroot` | Every recipe that builds a root, and the compiles whose plan states the changed root | Recipes that import no root, and compiles when the edit leaves their root as it was |
+| An environment's layers or mounts in `internal/linuxroot` | Every recipe that builds a root, and the compiles and interface checks whose plan states the changed root | Recipes that import no root, and compiles and checks when the edit leaves their root as it was |
 | Configuration flags | That configuration's tasks | Other configurations |
 | Import on Linux alone | The importing module's Linux tasks and what consumes them | Every macOS key, the Android host, unrelated Linux frameworks |
 | Import on every platform | The importing module on each role, and the package Android builds | Frameworks that do not consume it |
@@ -1149,9 +1149,22 @@ build of the Linux frameworks in every configuration, 1,570 tasks, gave the
 same 3,494 outputs as before. A macOS release build of 197 tasks gave the
 448 outputs that CI had attested. In that Linux build, compiles took
 6,660 s of the frameworks' 8,220 s of processor time. An edit to the code
-that derives plans or links repeated all of it before. It now repeats the
-links and the public-interface checks, 1,560 s, and the compiles whose
-plans it changes.
+that derives plans or links repeated all of it before.
+
+The public-interface checks moved to plans next. The 62 checks of the Linux
+release and SDK builds and the 24 of the macOS release build recorded the
+same imports as before. The records of a hosted run that rebuilt everything
+show what an edit to that code still repeats, and what it no longer does:
+
+| Work | Processor time in the hosted run | After such an edit |
+| --- | --- | --- |
+| Framework compiles | 8,127 s | Those whose plan changes |
+| Public-interface checks | 2,153 s, 566 s of it in sanitizer builds, which no longer have any | Those whose plan changes |
+| Test lanes | 406 s | All |
+| Links | 258 s | All |
+
+That run's Windows job was cancelled before its last modules, so its Windows
+share is low.
 
 A plan adds to what a run records: the inputs of the 1,565 framework tasks
 grew from 13 MB to 18 MB, and the largest plan is 65 KB.

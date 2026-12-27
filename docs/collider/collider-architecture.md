@@ -594,8 +594,15 @@ list the executor expands, such as the flags `pkg-config` prints from
 definitions the key holds. A plan names no host's path, so hosts that
 differ in where they keep a toolchain derive one key.
 
-Links and the public interface checks still key on `internal/framework`
-itself. An edit there runs them again over the same compiled products.
+The check of a public framework's interface runs from a plan too. The plan
+names the public frameworks whose interfaces the check may load and the
+modules the interface must not import, and the executor loads the interface
+as a client that has nothing else. A sanitizer's build has no such check:
+nothing ships it, and its interfaces are those of the build it instruments.
+
+Links and test lanes key on `internal/framework` itself. An edit there links
+and tests again over the same compiled products, which costs little beside
+the compiles.
 
 The planner checks domain rules before selecting work. It also checks
 resolved imports on hits and fresh builds. A change to a direct edge that
