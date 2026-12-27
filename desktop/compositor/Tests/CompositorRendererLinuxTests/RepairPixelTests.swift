@@ -302,7 +302,8 @@ import Vulkan
                 try requireValue(
                     unsafe FrameDriver(
                         context: context, resourceHost: SwiftResourceHost(),
-                        wakeSink: RendererTestWakeSink()), "no frame driver")
+                        wakeSink: RendererTestWakeSink(),
+                        limits: .init(deviceBytes: 0, stackSaving: 1)), "no frame driver")
             }
             cached = try makeDriver()
             whole = try makeDriver()

@@ -49,10 +49,12 @@ import Testing
         plan.cullOccludedOps()
         let repair = Self.region(10, 10, 80, 80)
         let composition = FrameComposition(plan, output: Self.output, repair: repair)
-        #expect(composition.stationaryPrefix(of: plan, since: nil) == nil)
+        // Only what the last frame drew the same way is part of the stack.
         let baseOnly = plan.drawn.filter { $0.key.layer == 1 }
-        #expect(composition.stationaryPrefix(of: plan, since: baseOnly) == nil)
-        let prefix = try #require(composition.stationaryPrefix(of: plan, since: plan.drawn))
+        let base = try #require(plan.stationaryPrefix(since: baseOnly))
+        #expect(composition.pixelsDrawn(by: base) == 80 * 80)
+        let prefix = try #require(plan.stationaryPrefix(since: plan.drawn))
+        #expect(composition.pixelsDrawn(by: prefix) == 2 * 80 * 80)
         #expect(prefix.clients == [1])
         func group(_ valid: Region) -> FrameComposition.Group {
             .init(prefix, of: plan, output: Self.output, repair: repair, valid: valid, paints: [:])

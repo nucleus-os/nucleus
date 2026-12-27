@@ -42,8 +42,9 @@ displays, captures or refreshes. One output can combine many clients.
 | Presentation adapter | Surface generation, host credit, acquire and present, feedback | Outcomes for the precise work accepted |
 
 Keep portable orchestration under `frameworks/rendering`. FramePlanning
-owns device-free decisions. Separate the portable parts of PreparedFrame,
-FrameDriver, RenderCore, retained groups and output history from Skia
+owns device-free decisions. FrameExecution owns admission, output
+history, retained groups, image storage and completion accounting,
+generic over the images a device makes. Neither names a backend's
 handles. Keep painting, shaping, rasterization and their bridges in Skia.
 Vulkan and Metal own native encoders. The host assembles a supported
 combination under the [backend rules](graphics-backend-architecture-plan.md).

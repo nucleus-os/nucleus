@@ -69,7 +69,8 @@ import Testing
             device.commit(Self.client, cells, width: 16)
             for id in Self.paintedLayers {
                 paintings[id] = [
-                    PaintCommand(kind: .rect, x: 1, y: 2, w: 10, h: 9, saturation: id == 5 ? 0.5 : 1),
+                    PaintCommand(
+                        kind: .rect, x: 1, y: 2, w: 10, h: 9, saturation: id == 5 ? 0.5 : 1),
                     PaintCommand(kind: .roundedRect, x: 14, y: 12, w: 9, h: 8, radius: 3),
                 ]
             }
@@ -214,7 +215,8 @@ import Testing
                 change.detached = [LayerDetached(nodeId: id)]
                 change.inserted = [
                     LayerInserted(
-                        nodeId: id, parentId: id == 9 ? 8 : 0, index: random.next(2) == 0 ? 0 : .max)
+                        nodeId: id, parentId: id == 9 ? 8 : 0, index: random.next(2) == 0 ? 0 : .max
+                    )
                 ]
             case 3:
                 update.clip = .some(
@@ -371,8 +373,8 @@ import Testing
         let lane = try Lane(
             seed: seed, isDirect: isDirect,
             limits: isTight
-                ? .init(budget: 44 << 10, ceiling: 50 << 10)
-                : .init(budget: 90 << 10, ceiling: 120 << 10))
+                ? .init(budget: 44 << 10, ceiling: 50 << 10, stackSaving: 1)
+                : .init(budget: 90 << 10, ceiling: 120 << 10, stackSaving: 1))
         for _ in 0..<120 { try lane.step() }
         // Every run meets what it is for.
         let met = lane.met

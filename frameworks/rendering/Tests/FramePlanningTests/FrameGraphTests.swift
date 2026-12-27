@@ -378,8 +378,7 @@ import Testing
         Self.show(.content, 1, 45, 25, 10, 10, in: &plan)
         Self.show(.content, 4, 15, 15, 10, 10, in: &plan)
         plan.cullOccludedOps()
-        let composition = FrameComposition(plan, output: Self.output, repair: Self.inner)
-        let prefix = try #require(composition.stationaryPrefix(of: plan, since: plan.drawn))
+        let prefix = try #require(plan.stationaryPrefix(since: plan.drawn))
         func graph(holding valid: Region) -> FrameGraph {
             let group = FrameComposition.Group(
                 prefix, of: plan, output: Self.output, repair: Self.inner, valid: valid,

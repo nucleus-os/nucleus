@@ -4,12 +4,17 @@ import SessionTestSupport
 import Testing
 import WaylandTestSupport
 
-/// A panel in the bottom left corner of the screen, above every window.
+/// A panel in the bottom left corner of the screen, above every window or
+/// below them all.
 @MainActor
 final class LayerPanel {
     static let size = (width: 320, height: 180)
     private static let drawings = 9
 
+    /// Where a panel lies, as `zwlr_layer_shell_v1.layer` numbers it.
+    enum Layer: UInt32 { case bottom = 1, overlay = 3 }
+
+    private let size: (width: Int, height: Int)
     private let peer: WaylandSocketPeer
     private let memory: OwnedTestFD
     private var globals: [(name: UInt32, interface: String, version: UInt32)] = []
@@ -36,18 +41,25 @@ final class LayerPanel {
     }
 
     /// A panel of one color, which is premultiplied, alpha first.
-    convenience init(_ session: TestSession, color: UInt32) throws {
-        try self.init(session)
-        try draw([UInt32](repeating: color, count: Self.size.width * Self.size.height))
+    convenience init(
+        _ session: TestSession, color: UInt32, size: (width: Int, height: Int) = LayerPanel.size,
+        layer: Layer = .overlay
+    ) throws {
+        try self.init(session, size: size, layer: layer)
+        try draw([UInt32](repeating: color, count: size.width * size.height))
     }
 
     /// A panel that has yet to draw.
-    init(_ session: TestSession) throws {
+    init(
+        _ session: TestSession, size: (width: Int, height: Int) = LayerPanel.size,
+        layer: Layer = .overlay
+    ) throws {
+        self.size = size
         peer = try WaylandSocketPeer(path: session.runtimeDirectory + "/wayland-0")
         let fd = unsafe nucleus_ipc_memfd("nucleus-layer-panel")
         guard fd >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
         memory = OwnedTestFD(fd)
-        let bytes = Self.size.width * Self.size.height * 4 * Self.drawings
+        let bytes = size.width * size.height * 4 * Self.drawings
         try #require(ftruncate(fd, off_t(bytes)) == 0)
 
         var start = WireBuilder()
@@ -74,12 +86,12 @@ final class LayerPanel {
             $0.newId(role)
             $0.object(surface)
             $0.object(0)
-            $0.uint(3)  // the overlay layer
+            $0.uint(layer.rawValue)
             $0.string("panel")
         }
         setup.message(object: role, opcode: 0) {
-            $0.uint(UInt32(Self.size.width))
-            $0.uint(UInt32(Self.size.height))
+            $0.uint(UInt32(size.width))
+            $0.uint(UInt32(size.height))
         }
         setup.message(object: role, opcode: 1) { $0.uint(6) }  // bottom left
         setup.message(object: surface, opcode: 6) { _ in }
@@ -93,8 +105,8 @@ final class LayerPanel {
         let turned = transform % 2 == 1
         var draw = WireBuilder()
         let buffer = try store(
-            pixels, width: turned ? Self.size.height : Self.size.width,
-            height: turned ? Self.size.width : Self.size.height, in: &draw)
+            pixels, width: turned ? size.height : size.width,
+            height: turned ? size.width : size.height, in: &draw)
         draw.message(object: surface, opcode: 1) {
             $0.object(buffer)
             $0.int(0)
@@ -104,8 +116,8 @@ final class LayerPanel {
         draw.message(object: surface, opcode: 2) {
             $0.int(0)
             $0.int(0)
-            $0.int(Int32(Self.size.width))
-            $0.int(Int32(Self.size.height))
+            $0.int(Int32(size.width))
+            $0.int(Int32(size.height))
         }
         draw.message(object: surface, opcode: 6) { _ in }
         try send(draw)
@@ -252,7 +264,7 @@ final class LayerPanel {
     private func store(
         _ pixels: [UInt32], width: Int, height: Int, in requests: inout WireBuilder
     ) throws -> UInt32 {
-        let room = Self.size.width * Self.size.height
+        let room = size.width * size.height
         try #require(drawn < Self.drawings && pixels.count <= room)
         let offset = room * 4 * drawn
         let written = pixels.withUnsafeBytes {

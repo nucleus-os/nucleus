@@ -249,6 +249,59 @@ extension SessionTests {
             }
         }
 
+        /// Drag a translucent window over a translucent panel that never
+        /// changes: a small one, whose repairs are cheaper drawn whole, then
+        /// one large enough to have the renderer keep an image of what lies
+        /// beneath it. Everything shown is dark gray.
+        @Test(.seatTier)
+        func residentDragOverPanel() async throws {
+            let configuration = """
+                {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                """
+            try await TestSession.run(configuration: configuration) { session in
+                let panel = try LayerPanel(
+                    session, color: 0x40_0a_0a_0a, size: (3600, 1960), layer: .bottom)
+                for (width, height) in [(480, 300), (1600, 1000)] {
+                    let client = try DeliveryClient(
+                        session, width: width, height: height, verifyPixels: false, alpha: true,
+                        fill: 0xff_34_34_34)
+                    let window = try await session.awaitWindow {
+                        $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                            && $0.frame.width == Double(width)
+                    }
+                    let output = try #require(window.output)
+                    _ = try await client.opacityFrame(
+                        window.frame, fresh: false, captureFrame: false, high: true)
+                    session.pointer.move(dx: -10_000, dy: -10_000)
+                    session.pointer.move(
+                        dx: Int32((window.frame.x + window.frame.width / 2).rounded()),
+                        dy: Int32((window.frame.y + 14).rounded()))
+                    // The way back covers only pixels that the way there drew.
+                    for dx in [Int32(2), -2] {
+                        try await session.awaitQuiet(output)
+                        let start = monotonicNS()
+                        session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
+                        do {
+                            defer { session.pointer.release(TestSeatInputDevice.Code.buttonLeft) }
+                            for _ in 0..<60 {
+                                session.pointer.move(dx: dx, dy: 0)
+                                try await Task.sleep(for: .milliseconds(16))
+                            }
+                        }
+                        TestSession.report(
+                            "Panel drag width=\(width) dx=\(dx) start=\(start) end=\(monotonicNS())"
+                        )
+                        let x = window.frame.x + (dx > 0 ? 120 : 0)
+                        _ = try await session.awaitWindow {
+                            $0.id == window.id && !$0.animating && abs($0.frame.x - x) <= 1
+                        }
+                    }
+                    withExtendedLifetime(client) {}
+                }
+                withExtendedLifetime(panel) {}
+            }
+        }
+
         /// Exercise a new allocation on a stable surface separately from
         /// replacing the entire client at the same size. All content stays
         /// dark gray. Only size, lifetime and the progress strip change.

@@ -26,7 +26,7 @@ package final class RetainedGroup<Image> {
 
         init?(_ frame: PreparedFrame, hasPendingAcquire: (UInt64) -> Bool) {
             guard let prefix = frame.prefix, !frame.isDirect, frame.cover == nil,
-                !frame.damage.full, !frame.damage.repair.isEmpty
+                !frame.damage.repair.isEmpty
             else { return nil }
             var clients: [UInt64: UInt64] = [:]
             for id in prefix.clients {
@@ -104,7 +104,9 @@ package final class RetainedGroup<Image> {
         // device's frames instead, so an idle output yields it.
         guard held == nil || held?.output == frame.outputID, output.width > 0, output.height > 0,
             output.pixelCount <= Self.budget / format.range.bytesPerPixel,
-            let next = Key(frame, hasPendingAcquire: hasPendingAcquire)
+            let next = Key(frame, hasPendingAcquire: hasPendingAcquire),
+            frame.composition.pixelsDrawn(by: next.prefix)
+                >= frame.damage.repair.pixelCount + storage.limits.stackSaving
         else {
             if held != nil {
                 held?.unneededFrames += 1

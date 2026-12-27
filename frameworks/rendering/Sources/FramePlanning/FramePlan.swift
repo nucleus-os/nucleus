@@ -625,14 +625,12 @@ package struct FramePlan: Sendable {
             case .textureQuad(let quad):
                 guard quad.role == .content, let handle = quad.texture, handle.isValid,
                     quad.foregroundVibrancy == nil
-                else { return prefix.candidate }
+                else { return prefix }
                 prefix.clients.insert(handle.raw)
             case .shadowQuad(let quad):
-                guard quad.texture == nil, let material = quad.material else {
-                    return prefix.candidate
-                }
+                guard quad.texture == nil, let material = quad.material else { return prefix }
                 prefix.shadows.append(material.layerId)
-            case .backdrop: return prefix.candidate
+            case .backdrop: return prefix
             }
             if last != owner {
                 prefix.layers.append(id)
@@ -641,7 +639,7 @@ package struct FramePlan: Sendable {
             }
             prefix.end = index + 1
         }
-        return prefix.end == ops.count ? nil : prefix.candidate
+        return prefix.end == ops.count ? nil : prefix
     }
 
     var counters = PlanCounters()

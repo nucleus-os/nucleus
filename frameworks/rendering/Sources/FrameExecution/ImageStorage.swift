@@ -49,18 +49,26 @@ package final class ImageStorage {
         package var budget: UInt64
         /// What they may take at all.
         package var ceiling: UInt64
+        /// The pixels an image of the stationary stack has to spare a frame,
+        /// beyond the copy it is read with. A frame that adds to the image
+        /// needs another pass, however little it adds, which costs a GPU at
+        /// its idle clock about as much as drawing a million pixels.
+        package var stackSaving: UInt64
 
-        package init(budget: UInt64, ceiling: UInt64) {
+        package init(budget: UInt64, ceiling: UInt64, stackSaving: UInt64 = 1 << 20) {
             precondition(budget <= ceiling, "the budget lies within the ceiling")
             self.budget = budget
             self.ceiling = ceiling
+            self.stackSaving = stackSaving
         }
 
         /// For a device with `bytes` of memory of its own, which other
         /// programs and the images clients lend use as well.
-        package init(deviceBytes bytes: UInt64) {
+        package init(deviceBytes bytes: UInt64, stackSaving: UInt64 = 1 << 20) {
             let ceiling = max(bytes / 2, 256 << 20)
-            self.init(budget: min(max(bytes / 8, 256 << 20), 1 << 30, ceiling), ceiling: ceiling)
+            self.init(
+                budget: min(max(bytes / 8, 256 << 20), 1 << 30, ceiling), ceiling: ceiling,
+                stackSaving: stackSaving)
         }
     }
 

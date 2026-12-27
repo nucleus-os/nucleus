@@ -44,6 +44,20 @@ import Testing
         }
     }
 
+    /// Two layers lie beneath the window, so an image of them spares a repair
+    /// one of the two: as many pixels as it has.
+    @Test func theImageHasToSpareAFrameEnough() throws {
+        func firstMove(stackSaving: UInt64) throws -> FrameComposition.Group? {
+            let lane = Lane(
+                try FrameBench(limits: .init(deviceBytes: 0, stackSaving: stackSaving)))
+            _ = try lane.work()
+            return try lane.move(to: 8)
+        }
+        let repair = try #require(try firstMove(stackSaving: 1)).read.pixelCount
+        #expect(try firstMove(stackSaving: repair) != nil)
+        #expect(try firstMove(stackSaving: repair + 1) == nil)
+    }
+
     /// Moving back and forth over the same pixels draws the stack beneath
     /// once.
     @Test func aRepairReadsWhatTheImageHolds() throws {
@@ -175,7 +189,9 @@ import Testing
     @Test func theImageGivesWayToACompositionAndStaysWithinTheBudget() throws {
         let bytes = CompositionFormat(width: 64, height: 64, range: .standard).bytes
         let lane = Lane(
-            try FrameBench(outputs: [1, 2], limits: .init(budget: 2 * bytes, ceiling: 4 * bytes)))
+            try FrameBench(
+                outputs: [1, 2],
+                limits: .init(budget: 2 * bytes, ceiling: 4 * bytes, stackSaving: 1)))
         _ = try lane.work(1)
         #expect(try lane.move(1, to: 8) != nil)
         lane.bench.finishWork()

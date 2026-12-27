@@ -401,7 +401,7 @@ import Testing
         case .visualStyle(let quad):
             covered =
                 quad.alpha == 1 && quad.backgroundColor.3 == 1
-                && quad.cornerRadii == (0, 0, 0, 0) ? quad.dst : nil
+                    && quad.cornerRadii == (0, 0, 0, 0) ? quad.dst : nil
         case .shadowQuad, .backdrop: covered = nil
         }
         guard let covered else { return (0..<0, 0..<0) }

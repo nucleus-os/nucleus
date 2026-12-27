@@ -69,7 +69,7 @@ import Testing
     /// point, whose images take no more than `limits`.
     init(
         outputs: [UInt64] = [1], side: UInt32 = 64, scale: Double = 1,
-        limits: ImageStorage.Limits = .init(deviceBytes: 0)
+        limits: ImageStorage.Limits = .init(deviceBytes: 0, stackSaving: 1)
     ) throws {
         content = Content(limits: limits)
         var setup = Transaction(contextId: compositorContextId)

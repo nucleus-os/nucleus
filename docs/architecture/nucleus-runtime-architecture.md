@@ -1259,9 +1259,10 @@ of the [coverage contract](../graphics/rendering-architecture.md#pixel-contract)
 reproduces it.
 
 For a partial repair of a retained output, the planner can split off
-unchanged bottom draws. Require at least two operations whose combined
-clipped area exceeds the area of the repair. Stop at the first changed
-appearance, backdrop or unsupported source. Fills, styles, generated
+unchanged bottom draws. Keep an image of them only where it spares the
+frame at least a million drawn pixels beyond the copy it is read with,
+which is what [adding to it costs](../graphics/render-benchmarking.md#drag-over-a-retained-stack).
+Stop at the first changed appearance, backdrop or unsupported source. Fills, styles, generated
 shadows and client images with known revisions and settled acquires can
 participate. A backdrop samples the reconstructed scene in order. Each
 client appearance keeps its operation index through culling. Only draws

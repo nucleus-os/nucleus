@@ -99,8 +99,6 @@ package struct FrameComposition: Sendable {
         package internal(set) var clients: Set<UInt64> = []
         var shadows: [UInt64] = []
         package internal(set) var end = 0
-
-        var candidate: Self? { end >= 2 ? self : nil }
     }
 
     /// Reconstruct the bottom stack only where the next read lacks it.
@@ -136,24 +134,17 @@ package struct FrameComposition: Sendable {
         }
     }
 
-    /// A lone background or draws covering at most one replacement's
-    /// worth of pixels do not warrant another image.
-    package func stationaryPrefix(
-        of plan: FramePlan, since previous: [LayerAppearance: DrawnAppearance]?
-    ) -> Prefix? {
-        guard let previous, let repair, !repair.isEmpty,
-            let prefix = plan.stationaryPrefix(since: previous)
-        else { return nil }
-        let replacement = repair.pixelCount
+    /// How many pixels the operations of `prefix` draw, each as often as they
+    /// draw it.
+    package func pixelsDrawn(by prefix: Prefix) -> UInt64 {
         var pixels: UInt64 = 0
         for case .draw(let pieces) in passes {
             for piece in pieces {
-                guard piece.operation < prefix.end else { return nil }
+                guard piece.operation < prefix.end else { return pixels }
                 pixels += piece.area.pixelCount
-                if pixels > replacement { return prefix }
             }
         }
-        return nil
+        return pixels
     }
 
     package enum Pass: Sendable, Equatable {

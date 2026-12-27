@@ -930,6 +930,70 @@ target and flipped 5.73 ms after target. Check displayed geometry
 before assigning a visual response to that move. This single trial
 leaves cold tiling, sustained updates, power and paired limits open.
 
+#### Drag over a retained stack
+
+The [panel drag](../../integration-tests/session/Tests/SessionIntegrationTests/WindowTurnoverTests.swift)
+moves a translucent window 120 units over a translucent panel and back,
+two units every 16 ms. The repairs of a 480×300 window are too small to
+keep an image of what lies beneath it. Those of a 1600×1000 window are
+not. The way back covers only pixels the image already holds.
+
+```sh
+collider test session-seat.linux-x86_64 --trace --trace-passes --trace-gpu-state --filter residentDragOverPanel
+```
+
+Join `nucleus_stages` with `nucleus_gpu` and split its frames by
+`group_read_pixels` and `group_write_pixels`. Compare drags only at equal
+clocks. The first ones after a session starts still run at boost.
+
+**What an image spares.** Two runs on December 27 chose the
+[retention limit](../../frameworks/rendering/Sources/FrameExecution/ImageStorage.swift).
+The RTX 4090 rendered and scanned out at fixed 3840×2160 120 Hz with
+driver 620.85.02, automatic clocks and an 8-bit composition. Chrome and a
+terminal were open. A temporary switch turned the image off in every
+other window of two seconds, so both sides shared one session. Every drag
+below read 210/405 MHz throughout.
+
+The 073948 UTC run swept both window sizes over one to four panels,
+dragging 64 steps into new pixels and swaying 64 steps over held ones.
+Times are median GPU µs of 64 frames. Each 95th percentile lay within
+50 µs of its median.
+
+| Window | Panels | Drawn whole | Image, new pixels | Image, held pixels |
+| --- | ---: | ---: | ---: | ---: |
+| 480×300 | 1 | 357–358 | Boosted | 331 |
+| 480×300 | 2 | 374–375 | 368 | 330 |
+| 480×300 | 4 | 413–414 | 370 | 330 |
+| 1600×1000 | 1 | 740–744 | 608 | 570 |
+| 1600×1000 | 2 | 867–871 | 607 | 569 |
+| 1600×1000 | 4 | 1340–1357 | 609 | 569 |
+
+The cost with an image does not depend on how much lies beneath. Adding
+to it takes a render pass of its own, about 40 µs even for a strip two
+pixels wide. In the 073233 UTC run an opaque 480×300 window, which hides
+most of what it covers, lost 16 and 4 µs over one and two panels and
+gained 19 and 65 µs over four and eight. An image therefore pays once it
+spares a frame about a million pixels beyond the copy it is read with.
+That is the limit. A multiple of the repair is the wrong measure: it
+refuses the large window over one panel, which gains 18%.
+
+The first frame with an image cost 0.1–0.6 ms more than one drawn whole
+for the small window and up to 1.6 ms more for the large one. The large
+window earned that back within three frames. Median recording time on the
+CPU differed by less than 25 µs. The image takes 33 MB at this size, or
+66 MB for a half-float composition. Drawing 4.1 million pixels again took
+2.5 ms of GPU time, so what an output shows outlasts pauses in its use.
+
+One GPU at its idle clock sets the limit. A slower one gains from smaller
+repairs, which the limit leaves alone. Integrated GPUs, half-float
+compositions, sustained boost and power are unmeasured, as is the cost of
+drawing paintings and shadows again, which orders what gives way under
+memory pressure. How often real desktops qualify is open as well: a
+window's title bar samples what lies behind it and ends the stack there.
+In the opaque window's drag over one panel, the five passes with a title
+bar's extents took 0.18 ms of each 0.34 ms frame, more than an image of
+the stack ever spared it.
+
 #### Resize and turnover
 
 The [resize and turnover fixture](../../integration-tests/session/Tests/SessionIntegrationTests/WindowTurnoverTests.swift)

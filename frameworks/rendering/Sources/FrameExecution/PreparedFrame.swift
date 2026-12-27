@@ -305,6 +305,7 @@ package struct FrameDraft: Sendable {
     package struct Repair: Sendable {
         package let damage: FrameDamage
         package let composition: FrameComposition
+        /// The stationary stack beneath what the repair changes.
         package let prefix: FrameComposition.Prefix?
 
         /// Over what `request`'s composition holds, or over nothing where it
@@ -323,7 +324,9 @@ package struct FrameDraft: Sendable {
                     x: 0, y: 0, width: Int32(clamping: size.width),
                     height: Int32(clamping: size.height)),
                 repair: damage.full ? nil : damage.repair, paints: content.paints)
-            prefix = composition.stationaryPrefix(of: plan, since: request.history.layers)
+            prefix =
+                damage.full
+                ? nil : request.history.layers.flatMap { plan.stationaryPrefix(since: $0) }
         }
     }
 

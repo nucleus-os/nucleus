@@ -129,8 +129,18 @@ displays refuse frames, clients hold their content back and the output
 locks. The [retained group captures](native-render-qualification.md#renderdoc-captures)
 confirm first use, reuse, a second output and eviction on Vulkan.
 
-The rebuild costs, the budget and how long an unused image stays are
-assumptions until the display comparison below settles them.
+A [comparison on the physical display](render-benchmarking.md#drag-over-a-retained-stack)
+chose when to keep the stack: once an image spares a frame a million
+pixels. With a large translucent window over four panels that cuts GPU
+time from 1.35 to 0.57 ms. Below the limit the extra pass costs about as
+much as it saves. An image stays through 60 frames without use, which
+spares brief pauses the cost of drawing it again. The memory budget and
+the order in which paintings and shadows give way remain assumptions.
+The measured drags come nowhere near the budget.
+
+The Linux and macOS hosts pass their suites and the Android host builds.
+The phase stays open until hosted CI has built the Windows host, which
+neither development machine compiles.
 
 **Exit.** A device-free test realizes the same plan with admitted,
 evicted, rejected and stale resources. Replay, reuse and reconstruction
@@ -147,7 +157,9 @@ Build a complete Vulkan output for the shared test workloads, starting
 with frames whose producers are ready. Encode fills, transformed textures,
 clips, opacity, blending, repair, pointer, copies and output conversion
 under the device owner. Implement in the reusable backend from the
-shared contract. Keep the desktop fixture and its GPL implementation
+shared contract, over the [frame stores](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift)
+that Graphite's driver follows, so that both keep and drop images by the
+same rules. Keep the desktop fixture and its GPL implementation
 outside the SDK. Exercise direct and retained destinations.
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
@@ -206,7 +218,11 @@ submission with ready inputs.
 ## Phase 6 — Reuse filtered content and adopt native composition
 
 Extend group validity to filtered versions and compatible intermediate
-levels. Share reads across effects only with matching prefix and sampling
+levels. The stack ends at the first backdrop, and every window with a
+title bar has one, so carry it past effects whose inputs stand still.
+[Those passes](render-benchmarking.md#drag-over-a-retained-stack) took half
+the GPU time of a small window's drag. Measure the saving limit again with
+filtered content. Share reads across effects only with matching prefix and sampling
 identity. Invalidate through each level, repair only missing regions and
 reuse transient storage after the last read. Make residency independent
 of whether the application or desktop requested the effect.
