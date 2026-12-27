@@ -99,6 +99,14 @@ func TestTheInterfaceCheckFollowsPolicy(t *testing.T) {
 	if loaded, forbidden := given(); !slices.Equal(loaded, []string{"Base", "Face"}) || !slices.Equal(forbidden, []string{"Detail"}) {
 		t.Fatalf("the check loads %v and forbids %v", loaded, forbidden)
 	}
+	// Every output the check waits for is one a compile hands on early.
+	check := build.public(graph.Module("Face"))
+	for _, name := range []string{"Base", "Face"} {
+		producer := build.compile(graph.Module(name))
+		if reads := check.Reads[producer.Name]; len(reads) == 0 || slices.ContainsFunc(reads, func(slot string) bool { return !slices.Contains(producer.Early, slot) }) {
+			t.Errorf("the check reads %v of %s, which hands on %v early", reads, producer.Name, producer.Early)
+		}
+	}
 	compiled := build.compilation(graph.Module("Face"))
 	declared.Modules = slices.Clone(declared.Modules)
 	declared.Modules[0].Public = false

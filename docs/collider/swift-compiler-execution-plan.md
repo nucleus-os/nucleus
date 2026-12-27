@@ -10,7 +10,8 @@ through direct frontends. Phase 3 is complete: every library, program and
 test suite for Linux, macOS and Windows compiles this way, and Android and
 the web keep the driver for recorded reasons. Phase 4 is in progress:
 consumers start on a module while its object compiles. Phase 5 is in
-progress: a compile keys on its exact commands and inputs.
+progress: a compile and an interface check key on their exact commands and
+inputs.
 
 ## Invariant
 
@@ -226,19 +227,21 @@ consumers on their supported public tools.
 ## Phase 4 — Pipeline consumers within a build
 
 **Achieved.** A library whose module has a frontend of its own hands its
-interface and module on when that frontend ends, and compiles that read
-nothing else start then. They start before the module's interface checks
-and object compile succeed, and keep nothing until both have: waiting for
-the checks first would delay every consumer to protect work a failure
-discards anyway. A late failure cancels the consumers, discards their
+interface and module on when that frontend ends. Compiles and
+public-interface checks that read nothing else start then. They start
+before the module's own interfaces are checked and its object compiled, and
+keep nothing until both succeed: waiting for the checks first would delay
+every consumer to protect work a failure discards anyway. A late failure cancels the consumers, discards their
 results, publishes nothing and leaves independent tasks alone. A rebuild
 after a NucleusUI interface edit took 59.9 s instead of 85.1 s with
 [identical outputs](collider-build-qualification.md#pipelined-compiles).
 
-**Remaining.** Measure the split for combined emission, which most SDK
-modules use: duplicate type checking against the critical path saved.
-Keep a combined action when splitting loses. Bound speculative work and
-retained disk.
+The SDK's modules keep one frontend for the module and the object.
+Splitting NucleusUI, its longest compile,
+[saved about 4 s of a 70 s rebuild](collider-build-qualification.md#pipelined-compiles)
+for 8 s more processor time.
+
+**Remaining.** Bound speculative work and retained disk.
 
 Prioritize measured remaining critical work with deterministic defaults
 for unseen actions. Preserve cross-role priority, fairness, heavy action

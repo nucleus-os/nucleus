@@ -60,13 +60,17 @@ func (build Build) planPublic(baseline role.Baseline, module Module) compile.Pla
 // public checks that a public framework's interface imports no
 // implementation module, and records what it does import.
 func (build Build) public(module Module) task.Task {
+	// The check reads interfaces alone, so it starts while the objects of
+	// the modules that have them still compile.
 	var needs []string
+	reads := map[string][]string{}
 	for _, imported := range build.exposure(module).Interfaces {
 		needs = append(needs, imported.Producer)
+		reads[imported.Producer] = []string{imported.Slot}
 	}
 	return build.built(build.planned(task.Task{
 		Name: build.variant().publicTask(module.Name), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: needs, Outputs: []string{"record"},
+		Needs: needs, Reads: reads, Outputs: []string{"record"},
 	}, func(_ context.Context, env *task.Env) (identity.Inputs, error) {
 		consumed := map[string]string{}
 		if err := Consume(env, consumed, "interface", needs...); err != nil {

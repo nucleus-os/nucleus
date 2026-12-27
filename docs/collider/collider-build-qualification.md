@@ -1125,6 +1125,31 @@ A build that another checkout's exclusive lane interrupts measures that
 lane: requests to be alone stop new actions at once, while the compile
 already running continues. Discard such a run.
 
+On 2026-12-26 the public-interface checks began to start on early
+interfaces too. After a NucleusUI interface edit, the seven checks that
+rebuild ran beside its compile and recorded the same imports. They had all
+started when that compile ended and run for the build's last 10 s, beside
+the links. Another checkout built during both runs, so their totals, 76.0 s
+and 64.7 s, do not measure the saving.
+
+The SDK's modules stay combined: one frontend writes the module and the
+object. On the same date NucleusUI was given an optimizing frontend of its
+own for the module, and the SDK rebuilt after an interface edit on the same
+eight threads:
+
+| NucleusUI | Rebuild | Processor time | Module ready | Object ready |
+| --- | --- | --- | --- | --- |
+| Combined | 70.1 s | 117 s | 52 s | 52 s |
+| Split | 66.1 s | 125 s | 15 s | 49 s |
+
+Another checkout built during the combined run, which can only have
+flattered the split. Six consumers started early, but each is combined
+itself and hands nothing on until NucleusUI has ended, so the chain behind
+them waited as before. Splitting every module would free that chain, at
+about 85 s more processor time in a complete SDK build. It also gave 14 of
+295 outputs different debug information, which is unexplained. Measure
+again if an SDK build becomes what a hosted run waits for.
+
 ### Compile plans
 
 A framework compile keys on [its plan](collider-architecture.md#compile-plans)
