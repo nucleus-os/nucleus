@@ -1217,11 +1217,18 @@ coverage, since a texture lookup can fail.
 Graphite antialiases a rounded mask as a shape where the draw covers all
 of it, and in the shader otherwise. The two were up to 17 of 255 levels
 apart on a corner. A cut can change which applies, so a repair could
-leave a corner unlike the whole frame's. The
+leave a corner unlike the whole frame's. The least shortfall keeps content
+from covering its mask, so the
 [lowering](../../frameworks/rendering/Sources/FramePlanning/PlanEmit.swift)
-therefore clears float error from the mask of a layer at rest and from
-every client's source rectangle: the least shortfall in either keeps the
-content from covering its mask. Content that does end inside a rounded
+clears float error from two places: the mask of a layer at rest, and the
+edges of a client's source rectangle where its content is not cut. Such an
+edge is exactly the buffer's. Judge whether the two edges meet in display
+pixels, never in the buffer's: under magnification a hundredth of a buffer
+pixel can be all a clip shows. Every other source coordinate stays where the
+clip or the client's crop put it. The
+[mapping tests](../../frameworks/rendering/Tests/FramePlanningTests/TextureMappingTests.swift)
+state what each part of the display samples by hand, since the independent
+redraw shares this lowering. Content that does end inside a rounded
 mask, such as a child across its parent's corner, can still differ this way.
 
 For a partial repair of a retained output, the planner can split off

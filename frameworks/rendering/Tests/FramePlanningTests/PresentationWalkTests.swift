@@ -33,9 +33,10 @@ import Testing
 
     /// A rounded window at rest ends where its mask does and samples all of its
     /// buffer and nothing past it, to the bit: content the least short of its
-    /// mask draws the rounded edge another way.
-    @Test(arguments: [1.25, 1.5, 1.75, 4.0 / 3.0])
-    func anAlignedWindowFillsItsRoundedMask(scale: Double) throws {
+    /// mask draws the rounded edge another way. One whose left and top are cut
+    /// still ends with both.
+    @Test(arguments: [1.25, 1.5, 1.75, 4.0 / 3.0], [Float(0), 8])
+    func anAlignedWindowFillsItsRoundedMask(scale: Double, cut: Float) throws {
         let target = RenderTarget(
             outputId: 1, logicalRect: LogicalRect(x: 0, y: 0, width: 2000, height: 2000),
             pixelSize: PixelSize(
@@ -54,10 +55,10 @@ import Testing
             var style = LayerPropertyUpdate(nodeId: id)
             style.clip = .some(
                 RenderClip(
-                    rect: (0, 0, size.w, size.h), radii: (12, 12, 12, 12), antiAlias: true,
-                    transform: .identity))
+                    rect: (cut, cut, size.w - cut, size.h - cut), radii: (12, 12, 12, 12),
+                    antiAlias: true, transform: .identity))
             style.contentSample = ContentSample(
-                sourceSurfaceId: 5, srcSize: (16, 16), logicalSize: size,
+                sourceSurfaceId: 5, srcSize: (1003, 701), logicalSize: size,
                 opaqueFullSurface: false)
             create.propertyUpdates.append(style)
         }
@@ -66,8 +67,14 @@ import Testing
             tree: tree, target: target, frame: FrameInfo(outputId: 1))
         #expect(plan.ops.count == 64)
         for case .textureQuad(let quad) in plan.ops {
-            #expect(quad.maskRRect?.rect == quad.dst)
-            #expect(quad.src == PlanRect(x: 0, y: 0, w: 16, h: 16))
+            let mask = try #require(quad.maskRRect).rect
+            #expect(mask.x + mask.w == quad.dst.x + quad.dst.w)
+            #expect(mask.y + mask.h == quad.dst.y + quad.dst.h)
+            #expect(quad.src.x + quad.src.w == 1003)
+            #expect(quad.src.y + quad.src.h == 701)
+            guard cut == 0 else { continue }
+            #expect(mask == quad.dst)
+            #expect(quad.src == PlanRect(x: 0, y: 0, w: 1003, h: 701))
         }
     }
 

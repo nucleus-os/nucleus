@@ -68,10 +68,12 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
     let transform = content.transform
     let uprightW = transform.swapsAxes ? content.srcHeight : content.srcWidth
     let uprightH = transform.swapsAxes ? content.srcWidth : content.srcHeight
-    let srcPxPerLogicalX = srcBasisW > 0 ? uprightW / srcBasisW : frac
-    let srcPxPerLogicalY = srcBasisH > 0 ? uprightH / srcBasisH : frac
-    let srcOffsetX = visible.x - rendered.x
-    let srcOffsetY = visible.y - rendered.y
+    let across = shownPixels(
+        from: visible.x - rendered.x, visible.width, of: srcBasisW, holding: uprightW,
+        outputScale: frac)
+    let down = shownPixels(
+        from: visible.y - rendered.y, visible.height, of: srcBasisH, holding: uprightH,
+        outputScale: frac)
 
     var contentMask = roundedClipMask(target, input.clip)
 
@@ -115,26 +117,55 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
 
     let src = transform.apply(
         to: BufferPixelRect(
-            x: srcOffsetX * srcPxPerLogicalX, y: srcOffsetY * srcPxPerLogicalY,
-            width: visible.width * srcPxPerLogicalX, height: visible.height * srcPxPerLogicalY),
+            x: across.start, y: down.start, width: across.length, height: down.length),
         width: uprightW, height: uprightH)
-    var source = PlanRect(
-        x: Float(content.srcOriginX + src.x), y: Float(content.srcOriginY + src.y),
-        w: Float(src.width), h: Float(src.height))
-    // An encoder draws only what samples the buffer, so a source the least
-    // past its edge would leave the content short of `dst`.
-    source.settleEdges()
+    let columns = bufferSpan(
+        src.x, src.width, origin: content.srcOriginX, within: content.srcWidth)
+    let rows = bufferSpan(
+        src.y, src.height, origin: content.srcOriginY, within: content.srcHeight)
 
     return TextureQuad(
         layerId: input.layerId,
         role: content.role,
         texture: content.texture,
         dst: dst,
-        src: source,
+        src: PlanRect(x: columns.start, y: rows.start, w: columns.length, h: rows.length),
         transform: transform,
         alpha: input.combinedOpacity,
         maskRRect: contentMask,
         opaqueRect: opaqueRect)
+}
+
+/// The buffer pixels that `length` points of a side of the content show from
+/// `start` on, where `side` points hold `pixels` of them.
+///
+/// Where the content is not cut it ends exactly where its buffer does. Its
+/// layer's size and its own are worked out apart, and float error between the
+/// two would have an encoder sample past the buffer or stop short of it. Only
+/// an edge that lies on the content's own is such an error, which is judged on
+/// the display: a buffer pixel can cover thousands of its pixels, and a
+/// distance that is nothing there can be all that shows of the buffer.
+private func shownPixels(
+    from start: Double, _ length: Double, of side: Double, holding pixels: Double,
+    outputScale: Double
+) -> (start: Double, length: Double) {
+    let tolerance = 0.01 / outputScale
+    let pixelsPerPoint = side > 0 ? pixels / side : outputScale
+    let end = start + length
+    let first = start < tolerance ? 0 : start * pixelsPerPoint
+    let last = abs(end - side) < tolerance ? pixels : end * pixelsPerPoint
+    return (first, last - first)
+}
+
+/// `length` pixels from `start` on, along a side of the shown part of a
+/// buffer, which is `side` pixels from `origin` on.
+private func bufferSpan(
+    _ start: Double, _ length: Double, origin: Double, within side: Double
+) -> (start: Float, length: Float) {
+    let first = Float(origin + start)
+    // Rounded apart, a start and a length can add up past the end they reach.
+    let reachesEnd = Float(start + length) == Float(side)
+    return (first, reachesEnd ? Float(origin + side) - first : Float(length))
 }
 
 /// Build a per-corner rounded mask from the accumulated clip state, in target-

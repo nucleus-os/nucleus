@@ -895,8 +895,9 @@ extension PlanRect {
         wholePixels.flatMap { PlanRect($0) == self ? $0 : nil }
     }
 
-    /// Put each edge that float error left beside a whole pixel on it. The
-    /// others stay where they are.
+    /// Put each edge that float error left beside a whole output pixel on it.
+    /// The others stay where they are. An edge in a buffer's pixels is never
+    /// settled so: there the same distance can be all that shows.
     mutating func settleEdges() {
         func settled(_ edge: Float) -> Float {
             let whole = edge.rounded()

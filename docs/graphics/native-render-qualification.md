@@ -570,8 +570,11 @@ the readback command buffers from the work counts.
   Every run also compares with a
   [redraw](../../desktop/compositor/Tests/CompositorRendererLinuxTests/WholeRedraw.swift)
   that culls, cuts and keeps nothing, since a planner's mistake shows alike
-  in both of its own frames. Fill the scene with whole 8-bit levels: a
-  color halfway between two rounds by where its draw is cut.
+  in both of its own frames. The redraw shares the lowering of layers, so
+  the [mapping tests](../../frameworks/rendering/Tests/FramePlanningTests/TextureMappingTests.swift)
+  state separately what each part of the display samples. Fill the scene
+  with whole 8-bit levels: a color halfway between two rounds by where its
+  draw is cut.
 
 Use `--bindings` to trace fragment texture inputs and color outputs.
 Fail a draw that samples its own color attachment. Use `--passes` for
