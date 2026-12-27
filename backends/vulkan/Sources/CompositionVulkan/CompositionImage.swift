@@ -57,6 +57,19 @@ package struct ImageUse: Equatable, Sendable {
     package static let filled = ImageUse(
         layout: VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, stages: .copyBit, access: .transferWriteBit)
 
+    /// What work that left the image in `layout` did with it last.
+    static func last(leaving layout: VkImageLayout) -> ImageUse {
+        switch layout {
+        case VK_IMAGE_LAYOUT_UNDEFINED: .untouched
+        case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: .sampled
+        case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL: .drawn
+        case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL: .filled
+        default:
+            ImageUse(
+                layout: layout, stages: .allCommandsBit, access: [.memoryReadBit, .memoryWriteBit])
+        }
+    }
+
     private static let writes: VK.AccessFlags2 = [
         .colorAttachmentWriteBit, .transferWriteBit, .shaderWriteBit, .shaderStorageWriteBit,
         .memoryWriteBit, .hostWriteBit,
@@ -104,10 +117,10 @@ package struct ImageUse: Equatable, Sendable {
     /// What every submission that uses it leaves it for; nil where it stays as
     /// the last one used it.
     let home: ImageUse?
-    /// The last use a submitted frame made of it.
+    /// The last use that submitted work made of it.
     package internal(set) var use: ImageUse
-    /// Whatever its painter draws into it through, made once.
-    package var canvas: AnyObject?
+    /// What its painter knows it as.
+    package var painterRecord: AnyObject?
     /// Whose image it is: an `OwnedImage`, or whoever lent it. The device's
     /// image lives as long as this.
     package let owner: AnyObject
@@ -152,6 +165,10 @@ package struct ImageUse: Equatable, Sendable {
         self.use = use
         self.owner = owner
     }
+
+    /// Its painter used it, by work that the queue has taken, and that leaves it
+    /// in `layout`.
+    package func wasPainted(leaving layout: VkImageLayout) { use = .last(leaving: layout) }
 
     static var range: VkImageSubresourceRange {
         VkImageSubresourceRange(

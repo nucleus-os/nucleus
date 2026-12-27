@@ -254,6 +254,7 @@ import VulkanC
             time.gpuNanoseconds = paintings + frame
         }
         guard !drawn.passes.isEmpty, !isPainted || !graphite.passes.isEmpty else { return time }
+        time.handoffNanoseconds = drawn.takeover
         if isPainted { time.passes = graphite.passes }
         let context = driver.contextID
         for pass in drawn.passes {

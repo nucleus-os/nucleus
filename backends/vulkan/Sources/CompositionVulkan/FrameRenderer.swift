@@ -125,8 +125,6 @@ package final class FrameRenderer {
     // A submission's own, kept for their storage.
     private var draws = FrameDraws()
     private var contents: [FrameComposition.Content: Contents.Shown] = [:]
-    /// The images the painter draws for it.
-    private var painted: [CompositionImage] = []
     /// Why the device could not make an image, where that was no lack of
     /// memory.
     private var fault: CompositionError?
@@ -315,10 +313,7 @@ package final class FrameRenderer {
         made { () throws(CompositionError) in
             let image = try composer.makePaintedImage(
                 width: width, height: height, format: format)
-            let picture = try fill(image)
-            // No frame samples it before a submission that filled it.
-            image.use = .sampled
-            return picture
+            return try fill(image)
         }
     }
 
@@ -365,7 +360,6 @@ package final class FrameRenderer {
                     width: size.width, height: size.height, format: format)
             }
             try draw(image)
-            painted.append(image)
             return image
         }
     }
@@ -484,14 +478,11 @@ package final class FrameRenderer {
             if painter.hasRecorded {
                 try painter.submit(as: serial, isTimed: work.isTimed)
                 paintedAs = serial
-                // The frame follows on the same queue, and waits for nothing
-                // more before it samples them.
-                for image in painted { image.use = .sampled }
-                painted.removeAll(keepingCapacity: true)
             }
+            let painted = painter.filled()
             let timing: Composer.Timing = paintedAs == nil ? .whole : .afterPaintings
             try composer.submit(
-                draws, as: serial, conversion: work.conversion, waits: waits,
+                draws, as: serial, conversion: work.conversion, painted: painted, waits: waits,
                 signals: work.signals, timing: work.isTimed ? timing : nil
             ) { source in
                 switch source {
@@ -502,6 +493,7 @@ package final class FrameRenderer {
                 case .image(let image): work.images[image]
                 }
             }
+            painter.wereTakenOver()
         } catch {
             guard error == .outOfMemory else {
                 throw discarded(.device(error), painted: paintedAs)
@@ -516,7 +508,6 @@ package final class FrameRenderer {
     /// the same where that was `painted`. Returns why.
     private func discarded(_ failure: Failure, painted serial: UInt64? = nil) -> Failure {
         if painter.hasRecorded { painter.discard() }
-        painted.removeAll(keepingCapacity: true)
         settle(submitted: nil, painted: serial)
         return fault.take().map(Failure.device) ?? failure
     }

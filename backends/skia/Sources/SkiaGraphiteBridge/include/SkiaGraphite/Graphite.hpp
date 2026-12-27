@@ -776,6 +776,25 @@ struct VulkanImageDescriptor {
     uint32_t chromaFilter = 0;      // VkFilter
     uint32_t formatFeatures = 0;    // the image's VkFormatFeatureFlags
 };
+
+/// What Graphite takes the layout of one borrowed Vulkan image for. Everything
+/// that draws into the image or samples it through one surface shares this,
+/// after the surface is gone too.
+class VulkanImageLayout {
+public:
+    struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(VulkanImageLayout)
+    explicit VulkanImageLayout(std::shared_ptr<Impl> impl) noexcept;
+    bool isValid() const noexcept;
+    /// The `VkImageLayout` that the last submission leaves it in. A recording
+    /// counts once it is submitted.
+    uint32_t current() const noexcept;
+    /// Others changed the layout, by work that the queue has already taken.
+    void set(uint32_t layout) const noexcept;
+
+private:
+    std::shared_ptr<Impl> impl_;
+};
 #endif
 
 class Surface {
@@ -791,6 +810,9 @@ public:
     /// Graphite only. Record all reads before writing the surface again.
     /// Use imageCopy for independent pixels. Do not mix this pair with
     /// snapshotImage on the same surface.
+    ///
+    /// The view outlives the surface. Every recording looks through all open
+    /// surfaces for something to draw, so let go of one that is drawn.
     Image imageView() const noexcept;
     Image imageCopy() const noexcept;
     Image imageCopy(int32_t x, int32_t y, int32_t width, int32_t height) const noexcept;
@@ -804,6 +826,11 @@ public:
     /// surface uses `GraphiteContext::beginSurfaceReadbackRGBA` instead.
     bool readPixelsRGBA(
         std::span<uint8_t> destination [[clang::noescape]], int32_t rowBytes) const noexcept;
+#if !defined(__APPLE__)
+    /// The layout of the Vulkan image it wraps. Invalid for a surface that
+    /// wraps none.
+    VulkanImageLayout vulkanLayout() const noexcept;
+#endif
 
 private:
     friend struct GraphiteInternalAccess;
@@ -830,11 +857,6 @@ public:
     /// Associate an encoded destination with this recording before insertion.
     /// The resource number identifies a surface lifetime within the process.
     uint64_t bindAttachment(FrameAttachment role, const Surface &surface) const noexcept;
-    /// Have the submission of this recording leave `surface`, which wraps a
-    /// Vulkan image, as fragment shaders sample it. Later submissions to the
-    /// queue then read what it drew without a barrier or a semaphore of their
-    /// own. Returns false for a surface that wraps none.
-    bool leaveSampled(const Surface &surface) const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;

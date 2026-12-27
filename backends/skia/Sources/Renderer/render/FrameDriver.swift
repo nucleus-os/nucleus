@@ -88,9 +88,8 @@ import Glibc
     /// What is kept of the frames that displays are given: `stores`, or a
     /// composer's.
     private(set) var kept: any FrameKeeper
-    /// The images that the recording being made fills, and that a composer
-    /// samples once it is submitted.
-    private var sampledNext: [nucleus.skia.Surface] = unsafe []
+    /// Whether the recording being made fills images of a composer's.
+    package private(set) var fillsImages = false
     let clients = ClientImages()
     let snapshots: SnapshotImages
     /// The `snapshots` that nothing shows any more. They belong to this
@@ -180,14 +179,8 @@ import Glibc
             versions: imageResources.dependencies, range: paintRange)
     }
 
-    /// The recording being made fills the Vulkan image that `surface` wraps.
-    /// Its submission leaves that as fragment shaders sample it.
-    package func leaveSampled(_ surface: nucleus.skia.Surface) {
-        unsafe sampledNext.append(surface)
-    }
-
-    /// Whether the recording being made fills anything that is sampled next.
-    package var fillsSampledImages: Bool { unsafe !sampledNext.isEmpty }
+    /// The recording being made fills an image of a composer's.
+    package func didFillImage() { fillsImages = true }
 
     /// Submit, as `serial`, everything recorded since the last recording for a
     /// composer to sample. Nil when Graphite could not make a recording of it.
@@ -195,7 +188,8 @@ import Glibc
     package func submitContent(
         as serial: UInt64, isTimed: Bool
     ) -> nucleus.skia.SubmissionResult? {
-        guard let recording = unsafe snapRecording() else {
+        let recording = unsafe recorder.snapRecording()
+        guard unsafe recording.isValid() else {
             settleContent(isSubmitted: false)
             return nil
         }
@@ -234,16 +228,10 @@ import Glibc
     /// buffers and textures it draws through here, and says no more than that
     /// it could not. Nil is therefore taken for a lack of memory.
     private func finishRecording() -> nucleus.skia.Recording? {
-        if let recording = unsafe snapRecording() { return unsafe recording }
+        let recording = unsafe recorder.snapRecording()
+        if unsafe recording.isValid() { return unsafe recording }
         stores.storage.deviceRefused()
         return nil
-    }
-
-    private func snapRecording() -> nucleus.skia.Recording? {
-        let recording = unsafe recorder.snapRecording()
-        guard unsafe recording.isValid() else { return nil }
-        let isHandedOver = unsafe sampledNext.allSatisfy { unsafe recording.leaveSampled($0) }
-        return unsafe isHandedOver ? recording : nil
     }
 
     /// Drop everything recorded since the last recording: it draws into a
@@ -272,7 +260,7 @@ import Glibc
     }
 
     private func settleContent(isSubmitted: Bool) {
-        unsafe sampledNext.removeAll(keepingCapacity: true)
+        fillsImages = false
         if isSubmitted {
             imageResources.recordingSubmitted()
         } else {

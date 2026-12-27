@@ -95,8 +95,10 @@
 #include "include/gpu/vk/VulkanMemoryAllocator.h"
 #include "include/gpu/vk/VulkanTypes.h"
 #include "src/gpu/graphite/Surface_Graphite.h"
+#include "src/gpu/graphite/vk/VulkanGraphiteUtils.h"
 #include "src/gpu/graphite/vk/VulkanTexture.h"
 #include "src/gpu/vk/VulkanInterface.h"
+#include "src/gpu/vk/VulkanMutableTextureStatePriv.h"
 #include "src/gpu/vk/vulkanmemoryallocator/VulkanAMDMemoryAllocator.h"
 #include "MemoryAccess.hpp"
 #include "PassTimer.hpp"
@@ -411,9 +413,6 @@ struct Recording::Impl {
     std::unique_ptr<skgpu::graphite::Recording> recording;
 #if !defined(__APPLE__)
     std::unique_ptr<PassTimer::Bindings> bindings;
-    // The borrowed images its submission leaves as fragment shaders sample
-    // them.
-    std::vector<skgpu::graphite::BackendTexture> sampledNext;
 #endif
 };
 
@@ -434,29 +433,37 @@ void returnLentImages(GraphiteContext::Impl &impl) {
     });
 }
 
-/// Leave every image `recording` names as fragment shaders sample it, after
-/// the commands just inserted and before they are submitted. The barrier
-/// holds for every later submission to the queue. Returns false where one
-/// could not be recorded.
-bool leaveSampled(GraphiteContext::Impl &impl, const Recording::Impl &recording) {
-    const auto sampled = skgpu::MutableTextureStates::MakeVulkan(
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, impl.queueFamily);
-    return std::ranges::all_of(recording.sampledNext, [&](const auto &texture) {
-        return impl.context->setMutableState(texture, sampled);
+}  // namespace
+
+struct VulkanImageLayout::Impl {
+    sk_sp<skgpu::MutableTextureState> state;
+};
+
+VulkanImageLayout::VulkanImageLayout(std::shared_ptr<Impl> impl) noexcept
+    : impl_(std::move(impl)) {}
+bool VulkanImageLayout::isValid() const noexcept { return impl_ != nullptr; }
+
+uint32_t VulkanImageLayout::current() const noexcept {
+    return isValid()
+        ? skgpu::MutableTextureStates::GetVkImageLayout(impl_->state.get())
+        : VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+void VulkanImageLayout::set(uint32_t layout) const noexcept {
+    if (!isValid()) return;
+    skgpu::MutableTextureStates::SetVkImageLayout(
+        impl_->state.get(), static_cast<VkImageLayout>(layout));
+}
+
+VulkanImageLayout Surface::vulkanLayout() const noexcept {
+    return interopOr(VulkanImageLayout(nullptr), [&] {
+        if (!isValid() || !impl_->borrowed.isValid()) return VulkanImageLayout(nullptr);
+        auto impl = std::make_shared<VulkanImageLayout::Impl>();
+        impl->state = skgpu::graphite::BackendTextures::GetMutableState(impl_->borrowed);
+        if (!impl->state) return VulkanImageLayout(nullptr);
+        return VulkanImageLayout(std::move(impl));
     });
 }
-
-/// The commands just inserted can be neither completed nor taken back.
-SubmissionResult unfinishedSubmission() {
-    return {
-        Status::submitFailed,
-        RecordingInsertStatus::success,
-        false,
-        "Graphite could not hand over an image the recording drew",
-    };
-}
-
-}  // namespace
 #endif
 
 namespace {
@@ -1659,19 +1666,6 @@ uint64_t Recording::bindAttachment(FrameAttachment role, const Surface &surface)
 #endif
 }
 
-bool Recording::leaveSampled(const Surface &surface) const noexcept {
-#if defined(__APPLE__)
-    return false;
-#else
-    return interopOr(false, [&] {
-        const auto *source = GraphiteInternalAccess::get(surface);
-        if (!isValid() || !source || !source->borrowed.isValid()) return false;
-        impl_->sampledNext.push_back(source->borrowed);
-        return true;
-    });
-#endif
-}
-
 // MARK: - GraphiteContext
 
 GraphiteContext::GraphiteContext(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
@@ -1772,7 +1766,6 @@ SubmissionResult GraphiteContext::submitAsync(
     if (!result.isOk()) return result;
 #if !defined(__APPLE__)
     returnLentImages(*impl_);
-    if (!leaveSampled(*impl_, *rec)) return unfinishedSubmission();
 #endif
     return submitInserted(
         *impl_, std::move(result), "Graphite rejected the queued asynchronous submission");
@@ -1887,7 +1880,6 @@ SubmissionResult GraphiteContext::submitWithSemaphores(
     auto result = insert(*impl_, info, *rec);
     if (!result.isOk()) return result;
     returnLentImages(*impl_);
-    if (!leaveSampled(*impl_, *rec)) return unfinishedSubmission();
     return submitInserted(
         *impl_, std::move(result), "Graphite rejected the queued semaphore submission");
     });
@@ -1955,7 +1947,6 @@ SubmissionResult GraphiteContext::submitTransitioningTarget(
     auto result = insert(*impl_, info, *rec);
     if (!result.isOk()) return result;
     returnLentImages(*impl_);
-    if (!leaveSampled(*impl_, *rec)) return unfinishedSubmission();
     // Async: do NOT sync to CPU — the image's consumer orders against the
     // signal semaphore, so a CPU stall here would only hurt frame pacing.
     return submitInserted(

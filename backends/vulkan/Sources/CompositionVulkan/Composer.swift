@@ -302,14 +302,17 @@ package import VulkanC
     /// before it. `completed` reaches it when the GPU is done.
     ///
     /// `image` gives the image a batch samples, or a run draws into as
-    /// `.image`. `conversion` is what a converting pass reads. With `timing`, the
-    /// device notes how long it takes.
+    /// `.image`. `conversion` is what a converting pass reads. `painted` are
+    /// images that others filled on this queue, which it leaves as frames sample
+    /// them, whether or not it does. With `timing`, the device notes how long it
+    /// takes.
     ///
     /// When this throws, the device was given nothing: every image is as it
     /// was, and no semaphore was waited for or signaled.
     package func submit(
         _ draws: FrameDraws, as serial: UInt64, conversion: OutputConversion? = nil,
-        waits: [SemaphorePoint] = [], signals: [SemaphorePoint] = [], timing: Timing? = nil,
+        painted: [CompositionImage] = [], waits: [SemaphorePoint] = [],
+        signals: [SemaphorePoint] = [], timing: Timing? = nil,
         image: (FrameDraws.Source) -> CompositionImage?
     ) throws(CompositionError) {
         precondition(serial > submitted, "submissions follow their serials")
@@ -326,8 +329,11 @@ package import VulkanC
         do throws(CompositionError) {
             let recorded = slot.commands.record(with: commands.encoding) { recording in
                 if let timing {
-                    timer?.begin(timing, timedPasses(of: draws), in: recording.commandBuffer)
+                    timer?.begin(
+                        timing, timedPasses(of: draws), takesOver: !painted.isEmpty,
+                        in: recording.commandBuffer)
                 }
+                takeOver(painted, recording, timer)
                 record(recording, draws, as: serial, conversion, slot, placement, timer)
                 timer?.end(in: recording.commandBuffer)
             }
@@ -342,6 +348,7 @@ package import VulkanC
         slot.value = serial
         slot.isTimed = timer != nil
         slot.retained += targets
+        slot.retained += painted
         slot.retained += batches.lazy.compactMap(\.image)
         slot.retained += uploads.lazy.map(\.image)
         slot.retained += waits.lazy.map(\.owner)
@@ -470,6 +477,18 @@ package import VulkanC
         /// Where the records drawn begin.
         var records: Int?
         var constants: CompositionPipelines.Constants?
+    }
+
+    /// Have what others filled ready to be sampled. That goes with whatever else
+    /// the first pass waits for, unless it is timed.
+    private func takeOver(
+        _ painted: [CompositionImage], _ recording: borrowing VulkanRecording,
+        _ timer: SubmissionTimer?
+    ) {
+        for image in painted where image.use != .untouched { move(image, to: .sampled) }
+        guard let timer, timer.timesTakeover else { return }
+        flushBarriers(recording)
+        timer.endTakeover(in: recording.commandBuffer)
     }
 
     private func record(

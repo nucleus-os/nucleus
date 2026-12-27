@@ -39,10 +39,17 @@ package protocol FramePainter: AnyObject {
     var hasRecorded: Bool { get }
 
     /// Submit all that was recorded as `serial`, which is higher than any
-    /// before it, and leave each image it fills as frames sample it. When
-    /// `isTimed`, the device notes how long it takes, for whoever asks the
-    /// painter. When this throws, nothing that was recorded can be counted on.
+    /// before it. When `isTimed`, the device notes how long it takes, for
+    /// whoever asks the painter. When this throws, nothing that was recorded can
+    /// be counted on.
     func submit(as serial: UInt64, isTimed: Bool) throws(CompositionError)
+
+    /// The images that work the queue has filled or read, and that no frame has
+    /// taken over since. The `use` of each is the last one of that work.
+    func filled() -> [CompositionImage]
+
+    /// The queue has a frame that leaves all of `filled()` to be sampled.
+    func wereTakenOver()
 
     /// Drop all that was recorded.
     func discard()

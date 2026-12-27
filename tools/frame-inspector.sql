@@ -345,6 +345,7 @@ WHERE s.dur=0 AND s.name IN ('renderer.frame.started','renderer.frame.submitted'
                              'renderer.frame.ended','renderer.frame.completed',
                              'renderer.composition','renderer.retained','renderer.attachments',
                              'renderer.presented','renderer.vulkan.pass',
+                             'renderer.vulkan.handoff',
                              'wayland.surface.commit','wayland.surface.feedback');
 
 -- What became of each submission on the device. An unobserved one lost its
@@ -655,6 +656,13 @@ LEFT JOIN shown s USING(upid,context,serial)
 LEFT JOIN nucleus_attachments a
   ON a.upid=p.upid AND a.context=p.context AND a.serial=p.serial AND a.resource=p.resource
   AND c.native=(p.recording IS NULL);
+
+-- How long a native frame took to have what Graphite painted for it ready to be
+-- sampled. That comes before its first pass, and belongs to its GPU time.
+CREATE PERFETTO TABLE nucleus_handoffs AS
+SELECT upid,context,serial,extract_arg(arg_set_id,'debug.elapsed_ns') AS handoff_ns
+FROM nucleus_reports WHERE name='renderer.vulkan.handoff'
+GROUP BY upid,context,serial HAVING count(*)=1;
 
 -- A client upload may retire after a later frame begins. The tracing
 -- callback reports the sequence of the first image in the submission.

@@ -48,6 +48,10 @@ package struct RenderPassTime: Sendable, Equatable {
 package struct SubmissionTime: Sendable, Equatable {
     /// Nil where nothing measured all of it.
     package var gpuNanoseconds: UInt64?
+    /// How much of that a composer spent on having what its painter filled
+    /// ready to be sampled. Nil where that was nothing, or the passes were not
+    /// timed.
+    package var handoffNanoseconds: UInt64?
     /// In the order they were drawn; empty where they were not timed.
     package var passes: [RenderPassTime]
 

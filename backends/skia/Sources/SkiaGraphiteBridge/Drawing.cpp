@@ -1291,7 +1291,8 @@ Image Surface::snapshotImage() const noexcept {
 Image Surface::imageView() const noexcept {
     return interopOr(Image(nullptr), [&] {
         if (!isValid() || !impl_->recorder) return Image(nullptr);
-        return wrapImage(SkSurfaces::AsImage(impl_->surface), impl_);
+        // Not the surface, which the view would keep open.
+        return wrapImage(SkSurfaces::AsImage(impl_->surface), impl_->recorder);
     });
 }
 

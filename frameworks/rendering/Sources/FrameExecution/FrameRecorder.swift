@@ -55,6 +55,12 @@ package struct FrameRecorder {
         for submission in finished {
             let measured = measured(submission.serial)
             write(.completed(submission, .finished(gpuNanoseconds: measured.gpuNanoseconds)))
+            if let handoff = measured.handoffNanoseconds {
+                Trace.report(
+                    track: "Vulkan pass reports", "renderer.vulkan.handoff",
+                    ("context", submission.context), ("serial", submission.serial),
+                    ("elapsed_ns", handoff))
+            }
             // Keep the device's own recording identity. Elapsed queries
             // establish no CPU-clock start time for the pass.
             for pass in measured.passes {

@@ -519,7 +519,10 @@ response. Using the last flip would have reported 107.145 ms.
   excluded from the join. More than 64 passes in a submission or eight
   occupied timing slots suppress the set. Copies and barriers may sit
   outside every pass. The native renderer's passes have no `recording` and
-  follow those of the paintings that Graphite drew for the frame.
+  follow those of the paintings that Graphite drew for the frame. Between
+  the two, the frame has the painted images ready to be sampled.
+  `nucleus_handoffs.handoff_ns` is what that took. It is part of
+  `gpu_ns` and of no pass.
 - Read `nucleus_passes.attachment` for the Vulkan destination.
   `renderer.attachments` binds surface IDs to `composition`, `target`,
   `pointer_blend` and `retained` for the submission. The inspector joins

@@ -296,16 +296,13 @@ final class HeldProducer {
     private func content(of plan: FramePlan) throws -> [Int: CompositionImage] {
         redrawer.retire()
         var images: [Int: CompositionImage] = [:]
-        var drawn: [CompositionImage] = []
         func image(_ width: Int32, _ height: Int32, _ range: ContentRange) throws
             -> CompositionImage
         {
-            let made = try composer.makePaintedImage(
+            try composer.makePaintedImage(
                 width: width, height: height,
                 format: range == .standard
                     ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT)
-            drawn.append(made)
-            return made
         }
         for (index, op) in plan.ops.enumerated() {
             switch op {
@@ -340,9 +337,12 @@ final class HeldProducer {
             default: continue
             }
         }
-        if !drawn.isEmpty {
+        if redrawer.hasRecorded {
             try redrawer.submit(as: nextSerial())
-            for image in drawn { image.use = .sampled }
+            try composer.submit(
+                FrameDraws(), as: nextSerial(), painted: redrawer.filled()
+            ) { _ in nil }
+            redrawer.wereTakenOver()
         }
         return images
     }

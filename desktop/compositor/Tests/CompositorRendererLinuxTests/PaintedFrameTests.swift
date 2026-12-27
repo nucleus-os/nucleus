@@ -368,6 +368,71 @@ import Vulkan
         }
     }
 
+    // MARK: - What a frame takes over
+
+    /// A frame has what Graphite painted for it ready to be sampled in its own
+    /// time, whose passes are timed apart from that. One that paints nothing
+    /// takes nothing over. How long any of it took is not judged here.
+    @Test func gpuHeadless_aFramesTimeCoversWhatItTakesOver() throws {
+        try withLabel { frames, labels in
+            frames.composer.timesPasses = true
+            let image = try frames.makeImage()
+            @MainActor func draw() throws -> Composer.Time {
+                _ = try frames.render(frames.prepare(isWhole: true), into: image, isTimed: true)
+                frames.answer()
+                try frames.finish()
+                return try requireValue(
+                    frames.composer.takeTime(of: frames.serial), "no time")
+            }
+            let painted = try draw()
+            let takeover = try requireValue(painted.takeover, "nothing was taken over")
+            #expect(painted.timing == .afterPaintings)
+            #expect(!painted.passes.isEmpty)
+            let parts = painted.passes.reduce(takeover) { $0 + $1.nanoseconds }
+            #expect(try requireValue(painted.nanoseconds, "no clock") >= parts)
+
+            let repeated = try draw()
+            #expect(repeated.timing == .whole)
+            #expect(repeated.takeover == nil)
+            #expect(repeated.passes.count == painted.passes.count)
+        }
+    }
+
+    /// The queue can take a frame's paintings and not get the frame. They are
+    /// there for the next one, which takes them over as Graphite left them, and
+    /// Graphite can draw over them again after it.
+    @Test func gpuHeadless_aFrameThatFailsLeavesItsPaintingsToTheNext() throws {
+        try withLabel { frames, labels in
+            let image = try frames.makeImage()
+            _ = try frames.render(frames.prepare(), into: image)
+            frames.answer()
+            let shown = try requireValue(
+                frames.inputs.images[NativeFrames.client], "no client")
+            for step in 0..<3 {
+                try labels.change(20)
+                // An image that no frame can sample stops this one late.
+                frames.commit(
+                    try frames.composer.adopt(
+                        shown.image, of: shown.owner, width: shown.width, height: shown.height,
+                        format: shown.format, use: .sampled, isSampled: false))
+                _ = frames.renderer.stores.paintings.takeWork()
+                #expect(throws: FrameRenderer.Failure.device(.missingImage)) {
+                    try frames.render(frames.prepare(), into: image)
+                }
+                #expect(frames.renderer.stores.paintings.takeWork() == PaintWork(partial: 1))
+                // Graphite reads what no frame took over, too.
+                if step == 1 { try labels.change(20) }
+                frames.commit(shown)
+                _ = try frames.render(frames.prepare(isWhole: true), into: image)
+                frames.answer()
+                #expect(
+                    frames.renderer.stores.paintings.takeWork()
+                        == PaintWork(partial: step == 1 ? 1 : 0))
+                #expect(try frames.compare(image, frames.redraw(), "step \(step)"))
+            }
+        }
+    }
+
     // MARK: - What fails
 
     /// Where the device does not take what Graphite drew, it does not get the
