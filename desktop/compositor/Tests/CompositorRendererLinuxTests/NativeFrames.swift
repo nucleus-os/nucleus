@@ -31,13 +31,16 @@ extension Composer.Work {
 final class NativeInputs: FrameInputs, FrameContentSource {
     var images: [FrameComposition.Content: CompositionImage] = [:]
     var acquires: [UInt64: Composer.SemaphorePoint] = [:]
+    /// What the paintings draw where they need no image.
+    var paints = RepairPixelTests.paintings
 
     func image(of content: FrameComposition.Content) -> CompositionImage? { images[content] }
 
     func acquire(ofClientSurfaceID id: UInt64) -> Composer.SemaphorePoint? { acquires[id] }
 
-    // Paintings come as finished images, so no frame draws one's commands.
-    func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content? { nil }
+    func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content? {
+        paints[handle]
+    }
 
     func runtimeEffect(for handle: UInt64) -> RuntimeEffectSource? { nil }
 }
@@ -157,7 +160,8 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         return FramePlanRequest(
             snapshot: snapshot, damage: snapshot.damage, target: target,
             frame: FrameInfo(outputId: 1, frameSerial: serial + 1, fullDamage: isWhole),
-            history: renderer.stores.compositions.history(of: 1), cursor: cursor)
+            history: renderer.stores.compositions.history(of: 1), cursor: cursor,
+            drawsTextInPlace: false)
     }
 
     func draft(isWhole: Bool = false, cursor: OutputCursor? = nil) throws -> FrameDraft {
@@ -300,9 +304,18 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         for index in plan.ops.indices {
             guard let area = plan.ops[index].footprint?.intersection(output) else { continue }
             let region = Region(area)
+            // Commands and an image of them cover an edge's pixels differently,
+            // so this takes the way a frame does.
+            var inPlace = false
+            if case .textureQuad(let quad) = plan.ops[index], quad.role == .paint,
+                let handle = quad.texture,
+                let painting = inputs.paints[PaintContentHandle(raw: handle.raw)]?.direct
+            {
+                inPlace = quad.draws(painting)
+            }
             try submit(
                 .init(
-                    .scene(.draw([.init(operation: index, area: area)])),
+                    .scene(.draw([.init(operation: index, area: area, inPlace: inPlace)])),
                     reads: [.init(.init(.composition, 0), region, .blend)],
                     write: .init(.init(.composition, 1), region)),
                 of: plan, over: ground, into: composed)
@@ -331,7 +344,9 @@ final class NativeInputs: FrameInputs, FrameContentSource {
     ) throws {
         let graph = FrameGraph([copy], of: .composition(output, .standard))
         var draws = FrameDraws()
-        try draws.draw(graph, of: FramePlan(), over: (0, 0, 0, 1), copies: [copy]) { _ in nil }
+        try draws.draw(
+            graph, of: FramePlan(), paints: [:], scale: 1, over: (0, 0, 0, 1), copies: [copy]
+        ) { _ in nil }
         let picture = try cursor.map {
             try composer.makeImage(
                 width: $0.width, height: $0.height, format: VK_FORMAT_B8G8R8A8_UNORM,
@@ -369,7 +384,7 @@ final class NativeInputs: FrameInputs, FrameContentSource {
         var draws = FrameDraws()
         try draws.draw(
             FrameGraph(storage: [.composition: storage, .target: storage], passes: [pass]),
-            of: plan, over: ground
+            of: plan, paints: inputs.paints, scale: target.fractionalScale, over: ground
         ) { content in
             inputs.image(of: content).map { .init(width: $0.width, height: $0.height) }
         }

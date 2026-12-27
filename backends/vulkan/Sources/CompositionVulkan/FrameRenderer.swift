@@ -170,6 +170,8 @@ package final class FrameRenderer {
         }
         work.waits = target.waits
         work.signals = target.signals
+        work.paints = frame.content.paints
+        work.scale = frame.target.fractionalScale
 
         stores.drew(drawing)
         do throws(Failure) {
@@ -192,6 +194,8 @@ package final class FrameRenderer {
         guard let storage = graph.storage[.composition], let image = scratchImage(storage)
         else { throw discarded(.unavailable) }
         work.images[.composition] = image
+        work.paints = draft.content.paints
+        work.scale = draft.target.fractionalScale
         do throws(Failure) {
             try submit(graph, of: draft.plan, over: (0, 0, 0, 0), work, as: serial, inputs)
         } catch { throw discarded(error) }
@@ -250,6 +254,9 @@ package final class FrameRenderer {
         var conversion: OutputConversion?
         var waits: [Composer.SemaphorePoint] = []
         var signals: [Composer.SemaphorePoint] = []
+        /// The paintings its graph was made with, and the pixels to a point.
+        var paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+        var scale = 1.0
     }
 
     /// The images `copies` take, but for those whose pointer has no picture.
@@ -283,6 +290,9 @@ package final class FrameRenderer {
         for producer in graph.producers {
             contents[producer.content] = inputs.image(of: producer.content)
         }
+        for image in graph.images {
+            contents[.image(image)] = inputs.image(of: .image(image))
+        }
         var waits = work.waits
         for id in graph.clientSurfaceIDs {
             guard contents[.texture(.init(role: .content, handle: .init(raw: id)))] != nil,
@@ -291,7 +301,10 @@ package final class FrameRenderer {
             waits.append(acquire)
         }
         do throws(FrameDraws.Refusal) {
-            try draws.draw(graph, of: plan, over: background, copies: work.copies) {
+            try draws.draw(
+                graph, of: plan, paints: work.paints, scale: work.scale, over: background,
+                copies: work.copies
+            ) {
                 contents[$0].map { .init(width: $0.width, height: $0.height) }
             }
         } catch { throw .refused(error) }

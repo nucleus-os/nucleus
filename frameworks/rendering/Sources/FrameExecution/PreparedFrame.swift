@@ -118,14 +118,18 @@ package struct FramePlanRequest: Sendable {
     package var history: CompositionHistory
     /// The pointer drawn over the composition.
     package var cursor: CursorComposition
+    /// Whether the renderer can draw a painting's text among the operations
+    /// around it. Otherwise one with text is drawn into a texture.
+    package var drawsTextInPlace: Bool
 
     package init(
         snapshot: RenderSnapshot, damage: [UInt64: DamageState]? = nil, target: RenderTarget,
         frame: FrameInfo, publicationNs: UInt64 = 0,
         roots: (contexts: [ContextID], layers: [UInt64])? = nil,
         history: CompositionHistory = CompositionHistory(),
-        cursor: CursorComposition = CursorComposition()
+        cursor: CursorComposition = CursorComposition(), drawsTextInPlace: Bool = true
     ) {
+        self.drawsTextInPlace = drawsTextInPlace
         self.snapshot = snapshot
         self.damage = damage
         self.target = target
@@ -163,15 +167,19 @@ extension SwiftResourceHost: FrameContentSource {
 }
 
 extension FrameContent {
-    /// The content `summary` names, as far as `source` still has it.
-    package init(_ summary: FrameResourceSummary, from source: some FrameContentSource) {
+    /// The content `summary` names, as far as `source` still has it, for a
+    /// renderer that draws text as `FramePlanRequest.drawsTextInPlace` says.
+    package init(
+        _ summary: FrameResourceSummary, from source: some FrameContentSource,
+        drawsTextInPlace: Bool = true
+    ) {
         self.init()
         for request in summary.paintRequests {
             let handle = PaintContentHandle(raw: request.reference.handle.raw)
             guard paints[handle] == nil, let content = source.paintContent(for: handle) else {
                 continue
             }
-            paints[handle] = content
+            paints[handle] = drawsTextInPlace ? content : content.keepingTextInTexture
             for command in content.commands
             where command.effectHandle != 0 && effects[command.effectHandle] == nil {
                 effects[command.effectHandle] = source.runtimeEffect(for: command.effectHandle)
@@ -361,7 +369,9 @@ package struct FrameDraft: Sendable {
             sampleTime: { saturatingNanoseconds(started.duration(to: clock.now)) }
         )
         self.init(
-            request, plan: plan, content: FrameContent(plan.resourceSummary, from: source),
+            request, plan: plan,
+            content: FrameContent(
+                plan.resourceSummary, from: source, drawsTextInPlace: request.drawsTextInPlace),
             planNs: elapsedNanoseconds(started, clock.now))
     }
 

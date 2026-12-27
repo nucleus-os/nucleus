@@ -169,6 +169,7 @@ internal import VulkanC
         switch program {
         case .quad: ("quadVertex", "quadFragment")
         case .shrunk: ("quadVertex", "shrunkFragment")
+        case .shape: ("quadVertex", "shapeFragment")
         case .styled: ("styledVertex", "styledFragment")
         case .convert: ("quadVertex", "convertFragment")
         }

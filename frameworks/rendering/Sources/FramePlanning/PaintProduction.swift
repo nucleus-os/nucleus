@@ -196,6 +196,44 @@ package struct PaintEdges: Equatable, Sendable {
     package struct Local {
         package let x: Axis
         package let y: Axis
+
+        /// Move a command's rectangle to the pixels it is drawn over.
+        package func align(_ command: inout PaintCommand) {
+            var across = Span(start: command.x, length: command.w)
+            var down = Span(start: command.y, length: command.h)
+            switch command.kind {
+            case .path, .clipPath, .textLayout, .save, .restore: return
+            case .rect where command.stroke, .roundedRect where command.stroke:
+                // The outer edges and the thickness are whole pixels, so all
+                // four sides are as thick and none is a blend.
+                let width = command.strokeWidth
+                guard width > 0, abs(x.pixels - y.pixels) < 1 / 1024 else { return }
+                let aligned = x.thickness(width)
+                func outline(_ span: Span, _ axis: Axis) -> Span {
+                    let outer = axis.nearest(
+                        Span(start: span.start - width / 2, length: span.length + width))
+                    return Span(start: outer.start + aligned / 2, length: outer.length - aligned)
+                }
+                across = outline(across, x)
+                down = outline(down, y)
+                guard across.length > 0, down.length > 0 else { return }
+                if command.radius > 0 {
+                    command.radius = max(command.radius + (width - aligned) / 2, 0)
+                }
+                command.strokeWidth = aligned
+            case .image where command.blurSigma == 0:
+                across = x.nearest(across)
+                down = y.nearest(down)
+            case .rect where command.blurSigma == 0 && (x.isRule(across) || y.isRule(down)):
+                across = x.isRule(across) ? x.rule(across) : x.nearest(across)
+                down = y.isRule(down) ? y.rule(down) : y.nearest(down)
+            case .rect, .roundedRect, .image:
+                across.length = max(x.edge(across.end) - across.start, 0)
+                down.length = max(y.edge(down.end) - down.start, 0)
+            }
+            (command.x, command.w) = (across.start, across.length)
+            (command.y, command.h) = (down.start, down.length)
+        }
     }
 
     /// One axis of a command's own space.

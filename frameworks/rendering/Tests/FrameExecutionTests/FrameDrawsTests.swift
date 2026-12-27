@@ -38,19 +38,45 @@ import Testing
     private static func draws(
         _ plan: FramePlan, repair: Region? = nil, route: FrameGraph.Route = .direct,
         pointer: RegionRect? = nil, copies: [FrameGraph.Copy] = [],
+        paints: [PaintContentHandle: PaintContentStore.Content] = [:], scale: Double = 1,
         missing: Set<FrameComposition.Content> = [], size: FrameDraws.ImageSize = image
     ) throws -> (draws: FrameDraws, run: FrameDraws.Run) {
         let graph = FrameGraph(
             .init(
-                .replayed(FrameComposition(plan, output: output, repair: repair)),
+                .replayed(FrameComposition(plan, output: output, repair: repair, paints: paints)),
                 range: .standard, route: route, target: output, pointer: pointer),
             of: plan)
         #expect(graph.violation == nil)
         var draws = FrameDraws()
-        try draws.draw(graph, of: plan, over: ground, copies: copies) {
+        try draws.draw(graph, of: plan, paints: paints, scale: scale, over: ground, copies: copies)
+        {
             missing.contains($0) ? nil : size
         }
         return (draws, try #require(draws.runs.first))
+    }
+
+    /// The draws of a painting of `commands`, 100 points by 60, shown at
+    /// `place` with nothing else.
+    private static func painted(
+        _ commands: [PaintCommand], at place: PlanRect = PlanRect(x: 20, y: 30, w: 100, h: 60),
+        scale: Double = 1, alpha: Float = 1, mask: RRectMask? = nil, repair: Region? = nil
+    ) throws -> FrameDraws {
+        let content = PaintContentStore.Content(commands: commands, width: 100, height: 60)
+        try #require(content.direct != nil)
+        let plan = plan(
+            TextureQuad(
+                role: .paint, texture: .init(raw: 4), dst: place, src: nil, alpha: alpha,
+                maskRRect: mask))
+        return try draws(plan, repair: repair, paints: [.init(raw: 4): content], scale: scale).draws
+    }
+
+    private static func shape(
+        _ x: Float, _ y: Float, _ w: Float, _ h: Float, radius: Float = 0, stroke: Float? = nil,
+        color: Color = Color(r: 1, g: 0.5, b: 0, a: 0.5), transform: PaintTransform? = nil
+    ) -> PaintCommand {
+        PaintCommand(
+            kind: radius > 0 ? .roundedRect : .rect, x: x, y: y, w: w, h: h, radius: radius,
+            strokeWidth: stroke ?? 0, color: color, stroke: stroke != nil, transform: transform)
     }
 
     /// Where `quad` reads its image at the center of pixel (x, y).
@@ -274,7 +300,8 @@ import Testing
             .init(
                 .retained(group), range: .standard, route: .direct, target: Self.output), of: plan)
         var draws = FrameDraws()
-        try draws.draw(graph, of: plan, over: Self.ground) { _ in Self.image }
+        try draws.draw(graph, of: plan, paints: [:], scale: 1, over: Self.ground) { _ in Self.image
+        }
         #expect(draws.runs.map(\.image) == [.retained, .target])
         #expect(draws.runs.map(\.load) == [.clear(SIMD4(0.25, 0.5, 0.75, 1)), .discard])
         let batches = draws.batches[draws.runs[1].batches]
@@ -412,6 +439,169 @@ import Testing
         let quad = try #require(
             try Self.draws(Self.plan(Self.window(1, 0, 0, mask: mask))).draws.quads.first)
         #expect(quad.radii == SIMD4(30, 10, 0, 10))
+    }
+
+    // MARK: - Paintings drawn in place
+
+    /// A window's small drawings are many, so what goes in one draw matters.
+    @Test func aPaintingsPlainShapesAndImagesGoInOneDraw() throws {
+        let draws = try Self.painted([
+            Self.shape(0, 0, 100, 60), Self.shape(10, 10, 30, 20, radius: 6),
+            PaintCommand(kind: .image, x: 50, y: 10, w: 40, h: 40, imageHandle: 77),
+            Self.shape(5, 5, 90, 1),
+        ])
+        #expect(draws.batches.map(\.program) == [.quad])
+        #expect(draws.batches.map(\.count) == [4])
+        #expect(draws.batches.first?.source == .content(.image(77)))
+        #expect(draws.quads.map(\.features) == [[], .mask, .image, []])
+        #expect(draws.quads.first?.area == SIMD4(20, 30, 120, 90))
+        #expect(draws.quads.first?.color == SIMD4(0.5, 0.25, 0, 0.5))
+        #expect(draws.quads[1].mask == SIMD4(30, 40, 60, 60))
+        #expect(draws.quads[1].radii == SIMD4(repeating: 6))
+        // The image is 100 by 80, and is stretched over its place.
+        #expect(Self.texel(draws.quads[2], 70, 40) == SIMD2(1.25, 1))
+    }
+
+    /// Lengths scale with the output, and rules and strokes take whole pixels,
+    /// as they do in a painting's texture.
+    @Test func aPaintingIsDrawnAtTheOutputsScale() throws {
+        let place = PlanRect(x: 20, y: 30, w: 125, h: 75)
+        let draws = try Self.painted(
+            [Self.shape(10, 10, 40, 1), Self.shape(20, 20, 40, 20, radius: 4, stroke: 2)],
+            at: place, scale: 1.25)
+        // From 12.5 to 62.5 across and 12.5 to 13.75 down, on whole pixels.
+        #expect(draws.quads.first?.features == [])
+        let rule = try #require(draws.quads.first).area
+        #expect(rule.w - rule.y == 1)
+        #expect(draws.batches.map(\.program) == [.quad, .shape])
+        let ring = try #require(draws.quads.last)
+        #expect(ring.features == .hollow)
+        // 2.5 pixels thick is drawn as whole pixels, the same on every side.
+        let width = ring.texels - ring.edges
+        #expect(width.x == width.x.rounded() && width.x > 0)
+        #expect(width == SIMD4(width.x, width.x, -width.x, -width.x))
+        #expect(ring.edges == ring.edges.rounded(.toNearestOrEven))
+    }
+
+    /// An opaque color is written without reading what it hides. One small
+    /// enough costs less blended with its neighbors than in a draw of its own.
+    @Test func onlyALargeOpaqueShapeReplacesWhatItCovers() throws {
+        let opaque = Color(r: 0, g: 1, b: 0, a: 1)
+        func batches(_ command: PaintCommand, alpha: Float = 1) throws -> [Bool] {
+            try Self.painted([command, Self.shape(1, 1, 4, 4)], alpha: alpha).batches
+                .map(\.replaces)
+        }
+        #expect(try batches(Self.shape(0, 0, 100, 60, color: opaque)) == [true, false])
+        #expect(try batches(Self.shape(0, 0, 100, 60, color: opaque), alpha: 0.5) == [false])
+        #expect(try batches(Self.shape(0, 0, 40, 40, color: opaque)) == [false])
+        #expect(try batches(Self.shape(0, 0, 100, 60, radius: 4, color: opaque)) == [false])
+    }
+
+    @Test func aPaintingOverEverythingIsClearedTo() throws {
+        let content = PaintContentStore.Content(
+            commands: [
+                Self.shape(0, 0, 200, 120, color: Color(r: 0, g: 1, b: 0, a: 1)),
+                Self.shape(9, 9, 9, 9),
+            ], width: 200, height: 120)
+        let plan = Self.plan(
+            TextureQuad(
+                role: .paint, texture: .init(raw: 4), dst: PlanRect(Self.output), src: nil,
+                alpha: 1))
+        let (draws, run) = try Self.draws(plan, paints: [.init(raw: 4): content])
+        #expect(run.load == .clear(SIMD4(0, 1, 0, 1)))
+        #expect(draws.quads.count == 1)
+    }
+
+    /// Nothing is drawn where a border leaves a large hole.
+    @Test func aBorderSkipsTheHoleItLeaves() throws {
+        func covered(_ command: PaintCommand) throws -> [SIMD4<Float>] {
+            try Self.painted(
+                [command], at: PlanRect(x: 0, y: 0, w: 200, h: 120), scale: 2
+            ).quads.map(\.area)
+        }
+        let areas = try covered(Self.shape(1, 1, 98, 58, radius: 8, stroke: 2))
+        #expect(areas.count == 4)
+        let pixels = areas.reduce(Float(0)) { $0 + ($1.z - $1.x) * ($1.w - $1.y) }
+        #expect(pixels < 200 * 120 / 2)
+        // None of what is left out lies on the stroke or its corners.
+        for area in areas { #expect(all(area .>= 0)) }
+        #expect(try covered(Self.shape(10, 10, 20, 20, stroke: 2)).count == 1)
+    }
+
+    /// Where a command turns, its own space decides what a pixel is part of.
+    @Test func aTurnedShapeKeepsItsOwnSpace() throws {
+        let turn = PaintTransform(a: 0, b: 2, c: -2, d: 0, tx: 50, ty: 10)
+        let quarter = try Self.painted([Self.shape(0, 0, 20, 10, transform: turn)])
+        // A quarter turn's sides are still along the pixels.
+        #expect(quarter.batches.map(\.program) == [.quad])
+        #expect(quarter.quads.first?.area == SIMD4(50, 40, 70, 80))
+
+        let slanted = PaintTransform(a: 0.6, b: 0.8, c: -0.8, d: 0.6, tx: 50, ty: 10)
+        let draws = try Self.painted([Self.shape(0, 0, 20, 10, transform: slanted)])
+        let quad = try #require(draws.quads.first)
+        #expect(draws.batches.map(\.program) == [.shape])
+        #expect(quad.edges == SIMD4(0, 0, 20, 10))
+        // (10, 5) lies at (6 - 4 + 50, 8 + 3 + 10) in the painting.
+        let there = Self.texel(quad, 71.5, 50.5)
+        #expect(abs(there.x - 10) < 0.001 && abs(there.y - 5) < 0.001)
+        #expect(quad.area == SIMD4(62, 40, 82, 62))
+    }
+
+    /// A repair cuts what is drawn and changes nothing else about it.
+    @Test func aCutPaintingDrawsAsItDoesWhole() throws {
+        let commands = [
+            Self.shape(3.3, 4.7, 60, 30, radius: 7),
+            Self.shape(10, 10, 70, 40, radius: 3, stroke: 3),
+            PaintCommand(kind: .image, x: 50, y: 10, w: 40, h: 40, imageHandle: 77),
+        ]
+        let whole = try Self.painted(commands).quads
+        let repair = RegionRect(x: 40, y: 42, width: 50, height: 20)
+        let cut = try Self.painted(commands, repair: Region(repair)).quads
+        #expect(cut.count == whole.count)
+        for (var piece, original) in zip(cut, whole) {
+            #expect(piece.area.x >= 40 && piece.area.y >= 42)
+            #expect(piece.area.z <= 90 && piece.area.w <= 62)
+            piece.area = original.area
+            #expect(piece == original)
+        }
+    }
+
+    @Test func aPaintingsMissingImageLeavesTheRestDrawn() throws {
+        let content = PaintContentStore.Content(
+            commands: [
+                Self.shape(0, 0, 10, 10),
+                PaintCommand(kind: .image, x: 50, y: 10, w: 40, h: 40, imageHandle: 77),
+                Self.shape(20, 0, 10, 10),
+            ], width: 100, height: 60)
+        let plan = Self.plan(
+            TextureQuad(
+                role: .paint, texture: .init(raw: 4), dst: PlanRect(x: 0, y: 0, w: 100, h: 60),
+                src: nil, alpha: 1))
+        let draws = try Self.draws(
+            plan, paints: [.init(raw: 4): content], missing: [.image(77)]
+        ).draws
+        #expect(draws.quads.count == 2)
+        #expect(draws.batches.map(\.source) == [nil])
+    }
+
+    /// A renderer that draws no text of its own is given it as an image, and
+    /// one that is asked to draw it anyway says so.
+    @Test func textIsDrawnFromATextureOrRefused() throws {
+        let label = PaintCommand(kind: .textLayout, w: 40, h: 16, textLayoutHandle: 5)
+        let content = PaintContentStore.Content(commands: [label], width: 100, height: 60)
+        let plan = Self.plan(
+            TextureQuad(
+                role: .paint, texture: .init(raw: 4), dst: PlanRect(x: 0, y: 0, w: 100, h: 60),
+                src: nil, alpha: 1))
+        #expect(throws: FrameDraws.Refusal.text) {
+            try Self.draws(plan, paints: [.init(raw: 4): content])
+        }
+        let draws = try Self.draws(
+            plan, paints: [.init(raw: 4): content.keepingTextInTexture]
+        ).draws
+        #expect(
+            draws.batches.map(\.source)
+                == [.content(.texture(.init(role: .paint, handle: .init(raw: 4))))])
     }
 
     // MARK: - What it refuses

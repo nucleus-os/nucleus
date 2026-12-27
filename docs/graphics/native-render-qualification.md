@@ -505,6 +505,10 @@ writer. Require zero validation errors and check that:
   level, and a rounded one within 13 of 255. Neither may be further off
   than Graphite, which misses the reference by up to 32 levels at the
   corners of a fractional rectangle and 14 on the rounded ones.
+- A painting's rectangles, strokes and images drawn in place match
+  Graphite, whole, between pixels, turned, faded and under a corner. Hold
+  each shape to the sampled reference too: a turned rectangle's corners may
+  miss it by 22 levels, and never by more than Graphite does.
 - A repair in two pieces equals the whole frame inside it and the earlier
   image outside it, byte for byte.
 - A repeated frame makes no pipeline, allocation or descriptor write, and
@@ -552,7 +556,8 @@ a refused frame and buffers of another size. Also require the exact number
 of ownership transfers in every frame. Pixels and validation do not
 show a missing one: on the RTX 4090 both passed with every transfer left out.
 
-The scenes leave out backdrops. Paintings and shadows are ready images.
+The scenes leave out backdrops. One painting draws its commands in place
+in every sequence. Those that need a texture, and shadows, are ready images.
 
 ```sh
 collider test gpu-headless.linux-x86_64 --filter FrameRendererTests
@@ -580,7 +585,7 @@ submission for the frame, the pixels that the test read back and no write
 outside the planned region. A lent image must pass between the foreign queue
 family and ours in the general layout.
 
-RenderDoc 1.47 on the RTX 4090 replayed 32 encoder pairs and four native
+RenderDoc 1.47 on the RTX 4090 replayed 54 encoder pairs and four native
 frames. All of it agreed. Counts leave out the readback.
 
 | Native frame | Passes | Draws | Pixels in passes | What it shows |
@@ -588,7 +593,7 @@ frames. All of it agreed. Counts leave out the readback.
 | Pointer moved, with a scaled copy | 3 | 5 | 6,736 | The scene is not drawn again. The display takes 192 pixels, and the copy samples the scene without the pointer |
 | Retained stack drawn | 3 | 5 | 2,352 | Each pass covers the 784 repaired pixels |
 | Retained stack read | 2 | 3 | 1,568 | The scene samples a stack that no pass of the frame writes |
-| Lent buffers | 3 | 11 | 42,526 | The client's and the display's buffers are taken, and those two and the capture given back. The submission waits for the client at the fragment shader and signals the display |
+| Lent buffers | 3 | 9 | 42,526 | The client's and the display's buffers are taken, and those two and the capture given back. The submission waits for the client at the fragment shader and signals the display |
 
 Only the last loads what its images held, because its seven repaired
 rectangles leave gaps. Every other pass draws all of its area and begins
@@ -596,8 +601,10 @@ with a clear or a discard. No frame binds the same pipeline or image twice in
 a row.
 
 Both encoders submit each comparison once, with as many passes. They record
-equal draws in every case but the bordered shape, where Graphite takes two
-draws and the composer one. An opaque fill between blended images splits a
+equal draws in all but five cases. The composer takes one draw fewer for the
+bordered shape and for a painting's plain shapes, images and faded shapes. It
+takes one more for a painting under a corner, whose rounded shape needs a
+pipeline of its own there. An opaque fill between blended images splits a
 batch in both, because it replaces what it covers. The composer binds one
 pipeline more than Graphite in the stacked cases. Conversion records three
 barriers natively and four through Graphite. The fixture gives Graphite new

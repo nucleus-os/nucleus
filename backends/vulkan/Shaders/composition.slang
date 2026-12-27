@@ -36,6 +36,8 @@ static const uint readsImage = 1;
 static const uint isExact = 2;
 static const uint hasEdges = 4;
 static const uint hasMask = 8;
+static const uint tintsImage = 16;
+static const uint isHollow = 32;
 
 bool has(uint features, uint feature) { return (features & feature) != 0; }
 
@@ -120,10 +122,53 @@ float4 quadFragment(Quad quad) : SV_Target {
     float4 color = quad.color;
     if (has(features, readsImage)) {
         float2 texel = clamp(quad.texel(p), quad.texels.xy, quad.texels.zw);
-        color *= has(features, isExact)
+        float4 shown = has(features, isExact)
             ? image.Load(int3(int2(texel), 0)) : sampled(texel, imageSize());
+        color *= has(features, tintsImage) ? shown.aaaa : shown;
     }
     return color * quad.coverage(p, features);
+}
+
+// How much of a pixel, whose center lies at p in the shape's own space, a
+// rounded rectangle of one radius covers. `column` and `row` are how p.x and p.y
+// change from one pixel to the next.
+float shapeCoverage(float2 p, float4 rect, float radius, float2 column, float2 row) {
+    if (radius <= 0) {
+        // The pixels of one unit along each axis of the space.
+        float2 pixels = 1 / float2(length(column), length(row));
+        return overlap(p * pixels, rect * pixels.xyxy);
+    }
+    float distance = roundedRectDistance(p, rect, radius);
+    // The distance grows straight away from the nearest edge. From one pixel to
+    // the next it changes by this much.
+    float2 d = p - (rect.xy + rect.zw) * 0.5;
+    float2 q = abs(d) - (rect.zw - rect.xy) * 0.5 + radius;
+    float2 away = all(q > 0) ? normalize(q) : (q.x > q.y ? float2(1, 0) : float2(0, 1));
+    away *= float2(d.x < 0 ? -1 : 1, d.y < 0 ? -1 : 1);
+    return saturate(0.5 - distance / length(away.x * column + away.y * row));
+}
+
+// A rectangle, its stroke or an image, in a space of its own.
+[shader("fragment")]
+float4 shapeFragment(Quad quad) : SV_Target {
+    float2 p = quad.position.xy;
+    uint features = uint(quad.column.w);
+    float2 at = quad.texel(p);
+    float2 column = quad.column.xy;
+    float2 row = quad.row.xy;
+    float radius = quad.row.w;
+    float covered = shapeCoverage(at, quad.edges, radius, column, row);
+    if (has(features, isHollow)) {
+        float inner = max(radius - (quad.texels.x - quad.edges.x), 0);
+        covered = max(covered - shapeCoverage(at, quad.texels, inner, column, row), 0);
+    }
+    if (has(features, hasMask)) covered *= roundedRectCoverage(p, quad.mask, quad.radii);
+    float4 color = quad.color;
+    if (has(features, readsImage)) {
+        float4 shown = sampled(clamp(at, quad.texels.xy, quad.texels.zw), imageSize());
+        color *= has(features, tintsImage) ? shown.aaaa : shown;
+    }
+    return color * covered;
 }
 
 // The most pixels of an image one pixel averages along an axis is twice this:

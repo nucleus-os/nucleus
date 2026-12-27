@@ -18,6 +18,9 @@ package struct FrameDraws: Sendable {
         /// An image shrunk by more than a pixel, averaged so that none of its
         /// pixels is skipped.
         case shrunk
+        /// A rectangle, stroke or image that is turned, or whose edge is not
+        /// that of the pixels a `quad` covers.
+        case shape
         /// A rounded rectangle with a background and borders.
         case styled
         /// Composed colors converted into the display's.
@@ -28,8 +31,8 @@ package struct FrameDraws: Sendable {
     package enum Refusal: Error, Equatable, Sendable {
         /// A backdrop filters what lies beneath it.
         case backdrop
-        /// A painting's commands are to be drawn among the operations.
-        case paintingInPlace
+        /// A painting's text is to be drawn among the operations.
+        case text
         /// Something translucent replaces pixels it covers in part, which
         /// blending cannot express.
         case partialReplacement
@@ -65,11 +68,20 @@ package struct FrameDraws: Sendable {
         package static let edges = Features(rawValue: 4)
         /// A rounded mask may cut a pixel.
         package static let mask = Features(rawValue: 8)
+        /// Take only the image's alpha, and color it.
+        package static let tint = Features(rawValue: 16)
+        /// Leave out what lies inside a shape's inner rectangle.
+        package static let hollow = Features(rawValue: 32)
     }
 
     /// One instance of any program but `styled`. Rectangles are left, top,
     /// right and bottom in the pixels of the image drawn into; corners go from
     /// the top left clockwise. The shaders read it as it lies here.
+    ///
+    /// A `shape` lies in a space of its own, which `column` and `row` take a
+    /// pixel to. There `edges` is its outer rectangle, whose corners have the
+    /// radius `row.w`, and `texels` the inner one of a hollow shape. An image's
+    /// space is its own pixels.
     package struct Quad: BitwiseCopyable, Equatable, Sendable {
         /// The whole pixels to draw.
         package var area = SIMD4<Float>()
@@ -143,16 +155,21 @@ package struct FrameDraws: Sendable {
     package private(set) var runs: [Run] = []
     /// Whether the next record cannot go with the last batch.
     private var needsBreak = true
+    /// How the operation being drawn is drawn; kept for its storage.
+    private var operation: [Draw] = []
 
     package init() {}
 
     /// Replace the draws with those of `graph`, which draws `plan` over
-    /// `background` and serves `copies`. `size` is that of the image that shows
-    /// some content; where it is nil nothing shows it, and nothing is drawn of
-    /// it.
+    /// `background` and serves `copies`. `paints` are the paintings the graph
+    /// was made with, on an output with `scale` pixels to a point. `size` is
+    /// that of the image that shows some content; where it is nil nothing shows
+    /// it, and nothing is drawn of it.
     package mutating func draw(
-        _ graph: FrameGraph, of plan: FramePlan, over background: Float4,
-        copies: [FrameGraph.Copy] = [], size: (FrameComposition.Content) -> ImageSize?
+        _ graph: FrameGraph, of plan: FramePlan,
+        paints: [PaintContentHandle: PaintContentStore.Content], scale: Double,
+        over background: Float4, copies: [FrameGraph.Copy] = [],
+        size: (FrameComposition.Content) -> ImageSize?
     ) throws(Refusal) {
         quads.removeAll(keepingCapacity: true)
         styled.removeAll(keepingCapacity: true)
@@ -197,8 +214,8 @@ package struct FrameDraws: Sendable {
                 switch pass.work {
                 case .scene(let part):
                     try draw(
-                        part, of: plan, bounds: graph.storage, over: ground, within: area,
-                        after: first, load: &load, size: size)
+                        part, of: plan, paints: paints, scale: scale, bounds: graph.storage,
+                        over: ground, within: area, after: first, load: &load, size: size)
                 case .copy, .scale, .convert, .blendPointer:
                     drawImage(of: pass, in: graph, copies: copies, over: ground, size: size)
                 }
@@ -212,6 +229,7 @@ package struct FrameDraws: Sendable {
 
     private mutating func draw(
         _ pass: FrameComposition.Pass, of plan: FramePlan,
+        paints: [PaintContentHandle: PaintContentStore.Content], scale: Double,
         bounds: [FrameGraph.Resource: FrameGraph.Storage], over ground: SIMD4<Float>,
         within area: RegionRect, after first: Int, load: inout Load,
         size: (FrameComposition.Content) -> ImageSize?
@@ -237,45 +255,51 @@ package struct FrameDraws: Sendable {
                 append(quad, by: .quad, replaces: true, source: .image(.retained))
             }
         case .draw(let pieces):
-            var operation: (index: Int, draw: Draw?)?
+            // The operation and texel that `operation` draws.
+            var drawn: (operation: Int, texel: PlanRect?)?
             for piece in pieces {
-                if piece.inPlace { throw .paintingInPlace }
-                let op = plan.ops[piece.operation]
-                let draw: Draw?
-                if let texel = piece.texel {
-                    draw = try Self.draw(op, texel: texel, size: size)
-                } else if let operation, operation.index == piece.operation {
-                    draw = operation.draw
-                } else {
-                    // The planner leaves out what an operation hides, so one
-                    // that cannot be drawn shows the background there.
-                    draw =
-                        try Self.draw(op, texel: nil, size: size)
-                        ?? op.opaqueArea.map {
-                            .quad(Quad(color: ground), .quad, nil, clip: $0, opaque: $0)
-                        }
-                    operation = (piece.operation, draw)
-                }
-                guard let draw else { continue }
-                // Under something that hides everything nothing is cleared, and
-                // a color that does is what to clear to.
-                if load != .keep, batches.count == first, piece.area == area,
-                    draw.isHiding(area)
-                {
-                    if case .quad(let quad, _, nil, clip: _, opaque: _) = draw {
-                        load = .clear(quad.color)
-                        continue
+                if drawn?.operation != piece.operation || drawn?.texel != piece.texel {
+                    drawn = (piece.operation, piece.texel)
+                    operation.removeAll(keepingCapacity: true)
+                    let op = plan.ops[piece.operation]
+                    if piece.inPlace {
+                        guard case .textureQuad(let quad) = op, let handle = quad.texture,
+                            let content = paints[PaintContentHandle(raw: handle.raw)]
+                        else { preconditionFailure("no painting to draw in place") }
+                        try Self.append(
+                            content, shownBy: quad, scale: scale, size: size, to: &operation)
+                    } else if let draw = try Self.draw(op, texel: piece.texel, size: size) {
+                        operation.append(draw)
+                    } else if piece.texel == nil, let hidden = op.opaqueArea {
+                        // The planner leaves out what an operation hides, so
+                        // one that cannot be drawn shows the background there.
+                        operation.append(
+                            .quad(
+                                Quad(color: ground), .quad, nil, clip: hidden, opaque: hidden))
                     }
-                    load = .discard
                 }
-                append(draw, in: piece.area)
+                for draw in operation {
+                    // Under something that hides everything nothing is cleared,
+                    // and a color that does is what to clear to.
+                    if load != .keep, batches.count == first, piece.area == area,
+                        draw.isHiding(area)
+                    {
+                        if case .quad(let quad, _, nil, clip: _, opaque: _) = draw {
+                            load = .clear(quad.color)
+                            continue
+                        }
+                        load = .discard
+                    }
+                    append(draw, in: piece.area)
+                }
             }
         case .backdrop: throw .backdrop
         }
     }
 
-    /// How one operation is drawn wherever it shows.
-    private enum Draw {
+    /// How one operation, or one command of a painting, is drawn wherever it
+    /// shows.
+    enum Draw {
         /// `clip` holds the pixels to stop at. `opaque` holds those it covers
         /// with nothing showing through.
         case quad(Quad, Program, Source?, clip: RegionRect?, opaque: RegionRect?)
@@ -490,7 +514,7 @@ package struct FrameDraws: Sendable {
 
     /// Read `size` pixels of image as `mapping` lays them. Returns whether that
     /// shrinks them by more than a pixel, or nil when nothing of them shows.
-    private static func setImage(
+    static func setImage(
         _ mapping: SourceMapping, of size: ImageSize, for quad: inout Quad
     ) -> Bool? {
         let whole = PlanRect(w: Float(size.width), h: Float(size.height))
@@ -527,13 +551,13 @@ package struct FrameDraws: Sendable {
         return source.w - stored.x > 1 || source.h - stored.y > 1
     }
 
-    private static func setEdges(_ rect: PlanRect, of quad: inout Quad) {
+    static func setEdges(_ rect: PlanRect, of quad: inout Quad) {
         guard rect.exactPixels == nil else { return }
         quad.edges = edges(rect)
         quad.features.insert(.edges)
     }
 
-    private static func setMask(_ mask: RRectMask?, of quad: inout Quad) {
+    static func setMask(_ mask: RRectMask?, of quad: inout Quad) {
         guard let mask else { return }
         quad.mask = edges(mask.rect)
         quad.radii = fitted(mask.radii, to: mask.rect)
@@ -542,14 +566,14 @@ package struct FrameDraws: Sendable {
 
     // MARK: - Values
 
-    private static func unit(_ value: Float) -> Float { min(max(value, 0), 1) }
+    static func unit(_ value: Float) -> Float { min(max(value, 0), 1) }
 
-    private static func premultiplied(_ color: Float4) -> SIMD4<Float> {
+    static func premultiplied(_ color: Float4) -> SIMD4<Float> {
         let alpha = unit(color.3)
         return SIMD4(color.0 * alpha, color.1 * alpha, color.2 * alpha, alpha)
     }
 
-    private static func edges(_ rect: PlanRect) -> SIMD4<Float> {
+    static func edges(_ rect: PlanRect) -> SIMD4<Float> {
         SIMD4(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h)
     }
 
@@ -557,7 +581,7 @@ package struct FrameDraws: Sendable {
 
     /// The centers of the outermost pixels of `source` that an image of `size`
     /// has. A source narrower than a pixel has only its own center.
-    private static func texels(_ source: PlanRect, in size: ImageSize) -> SIMD4<Float> {
+    static func texels(_ source: PlanRect, in size: ImageSize) -> SIMD4<Float> {
         let left = max(source.x, 0)
         let top = max(source.y, 0)
         let right = min(source.x + source.w, Float(size.width))

@@ -221,6 +221,12 @@ submissions. Swapchain images follow in step 2, with the Android
 applications that present them: on the RTX 4090, the Linux driver offers no
 graphics queue that presents to a headless surface.
 
+Step 2 is under way. The native renderer draws a painting's rectangles,
+strokes and images [in place](../../frameworks/rendering/Sources/FrameExecution/PaintingDraws.swift),
+without a texture or a submission of their own. Plain ones share a draw with
+the fills and images around them. A painting with text keeps a texture there,
+which Graphite has still to hand over.
+
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
 no repair, cover or content edge changes a corner. This ends Graphite's

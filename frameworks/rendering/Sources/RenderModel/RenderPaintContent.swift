@@ -44,7 +44,15 @@ package final class PaintContentStore: Sendable {
         /// gradient stop.
         package let needsExtendedRange: Bool
         /// How the drawing is drawn without a texture; nil where it keeps one.
-        package let direct: DirectPainting?
+        package private(set) var direct: DirectPainting?
+        /// The same drawing for a renderer that draws no text among other
+        /// operations: with any in it, it keeps a texture.
+        package var keepingTextInTexture: Content {
+            guard direct?.hasText == true else { return self }
+            var content = self
+            content.direct = nil
+            return content
+        }
         /// What owns the resources the commands name by handle: whoever holds
         /// the content can draw them.
         private let resources: [any AnyObject & Sendable]

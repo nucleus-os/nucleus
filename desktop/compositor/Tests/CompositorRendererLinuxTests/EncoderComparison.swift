@@ -23,6 +23,11 @@ import VulkanC
     static let other = PlanTextureReference(role: .content, handle: .init(raw: 8))
     /// The same number in another role is another image.
     static let shadow = PlanTextureReference(role: .shadow, handle: .init(raw: 7))
+    /// What paintings draw: the client's picture, and one whose alpha varies.
+    static let picture: UInt64 = 77
+    static let shade: UInt64 = 78
+
+    typealias Paints = [PaintContentHandle: PaintContentStore.Content]
 
     enum Encoder: String, CaseIterable { case graphite, vulkan }
 
@@ -38,8 +43,10 @@ import VulkanC
     let gpu: VulkanDeviceLifetime
     private let context: nucleus.skia.GraphiteContext
     private let recorder: nucleus.skia.Recorder
-    private var native: [PlanTextureReference: CompositionImage] = [:]
+    private var native: [FrameComposition.Content: CompositionImage] = [:]
     private var resources = FrameResources()
+    /// What Graphite draws the images of paintings from.
+    private var pictures: [UInt64: nucleus.skia.Image] = unsafe [:]
     private var serial: UInt64 = 0
 
     init(
@@ -53,26 +60,30 @@ import VulkanC
         try requireTrue(composer.labelPasses(), "no Vulkan capture labels")
         for (reference, plan) in [
             Self.client: Self.pattern(1, alpha: 0.75), Self.other: Self.pattern(2, alpha: 1),
-            Self.shadow: Self.shade(),
+            Self.shadow: Self.gradient(),
         ] {
             let image = try ComparisonImage(
                 gpu, extent: Self.extent, format: VK_FORMAT_B8G8R8A8_UNORM)
             let adopted = try adopt(image, home: .sampled, isSampled: true)
             try submit(plan, into: adopted)
-            native[reference] = adopted
+            native[.texture(reference)] = adopted
             let wrapped = unsafe recorder.wrapBackendImage(
                 ScanoutSurface.descriptor(
                     image.params(layout: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)))
             try requireTrue(unsafe wrapped.isValid(), "Graphite rejected \(reference)")
             unsafe resources.textures[reference] = wrapped
         }
+        for (id, reference) in [Self.picture: Self.client, Self.shade: Self.shadow] {
+            native[.image(id)] = native[.texture(reference)]
+            unsafe pictures[id] = resources.textures[reference]
+        }
     }
 
     /// What `plan` shows, a red, green, blue and alpha byte per pixel. A
     /// `repair` is drawn alone, into an image of `before`.
     func pixels(
-        of plan: FramePlan, by encoder: Encoder, repair: Region? = nil, route: Route = .direct,
-        named name: String? = nil
+        of plan: FramePlan, paints: Paints = [:], by encoder: Encoder, repair: Region? = nil,
+        route: Route = .direct, named name: String? = nil
     ) throws -> [UInt8] {
         let display = try ComparisonImage(
             gpu, extent: Self.extent, format: VK_FORMAT_B8G8R8A8_UNORM)
@@ -102,9 +113,10 @@ import VulkanC
             let before = composer.work
             switch encoder {
             case .vulkan:
-                try drawNative(plan, repair, route, composed: composed, target: target)
+                try drawNative(plan, paints, repair, route, composed: composed, target: target)
             case .graphite:
-                try unsafe drawGraphite(plan, repair, route, composition: composition, onto: shown)
+                try unsafe drawGraphite(
+                    plan, paints, repair, route, composition: composition, onto: shown)
             }
             let pixels = try requireValue(
                 unsafe readGraphiteSurfaceRGBA(context: context, surface: shown),
@@ -140,12 +152,12 @@ import VulkanC
             isSampled: isSampled)
     }
 
-    static func graph(_ plan: FramePlan, repair: Region? = nil, converts: Bool = false)
-        -> FrameGraph
-    {
+    static func graph(
+        _ plan: FramePlan, paints: Paints = [:], repair: Region? = nil, converts: Bool = false
+    ) -> FrameGraph {
         FrameGraph(
             .init(
-                .replayed(FrameComposition(plan, output: output, repair: repair)),
+                .replayed(FrameComposition(plan, output: output, repair: repair, paints: paints)),
                 range: converts ? .extended : .standard,
                 route: converts
                     ? .composed(repair: repair, converts: true, copies: []) : .direct,
@@ -153,20 +165,20 @@ import VulkanC
             of: plan)
     }
 
-    func draws(_ graph: FrameGraph, of plan: FramePlan) throws -> FrameDraws {
+    func draws(
+        _ graph: FrameGraph, of plan: FramePlan, paints: Paints = [:]
+    ) throws -> FrameDraws {
         try requireTrue(graph.violation == nil, "invalid graph")
         var draws = FrameDraws()
-        try draws.draw(graph, of: plan, over: Self.background) { content in
-            guard case .texture(let reference) = content, let image = native[reference]
-            else { return nil }
-            return .init(width: image.width, height: image.height)
+        try draws.draw(graph, of: plan, paints: paints, scale: 1, over: Self.background) {
+            native[$0].map { .init(width: $0.width, height: $0.height) }
         }
         return draws
     }
 
     func image(_ source: FrameDraws.Source) -> CompositionImage? {
-        guard case .content(.texture(let reference)) = source else { return nil }
-        return native[reference]
+        guard case .content(let content) = source else { return nil }
+        return native[content]
     }
 
     /// Draw `plan` into `image`.
@@ -184,8 +196,8 @@ import VulkanC
     }
 
     private func drawNative(
-        _ plan: FramePlan, _ repair: Region?, _ route: Route, composed: CompositionImage,
-        target: CompositionImage
+        _ plan: FramePlan, _ paints: Paints, _ repair: Region?, _ route: Route,
+        composed: CompositionImage, target: CompositionImage
     ) throws {
         var conversion: OutputConversion?
         if case .converted(let pipeline) = route {
@@ -193,7 +205,8 @@ import VulkanC
             conversion = try composer.makeConversion(parameters, parameters.makeTables())
         }
         let draws = try draws(
-            Self.graph(plan, repair: repair, converts: conversion != nil), of: plan)
+            Self.graph(plan, paints: paints, repair: repair, converts: conversion != nil),
+            of: plan, paints: paints)
         try composer.submit(draws, as: nextSerial(), conversion: conversion) {
             switch $0 {
             case .image(.composition): composed
@@ -212,13 +225,16 @@ import VulkanC
     }
 
     private func drawGraphite(
-        _ plan: FramePlan, _ repair: Region?, _ route: Route, composition: ComparisonImage,
-        onto shown: nucleus.skia.Surface
+        _ plan: FramePlan, _ paints: Paints, _ repair: Region?, _ route: Route,
+        composition: ComparisonImage, onto shown: nucleus.skia.Surface
     ) throws {
+        for (handle, content) in paints {
+            unsafe resources.paintings[handle] = .init(content: content, images: pictures)
+        }
         let composed = unsafe route == .direct ? shown : wrap(composition)
         try requireTrue(unsafe shown.isValid() && composed.isValid(), "target wrap failed")
         let recorded = unsafe FramePlanRenderer.draw(
-            FrameComposition(plan, output: Self.output, repair: repair), of: plan,
+            FrameComposition(plan, output: Self.output, repair: repair, paints: paints), of: plan,
             onto: composed, background: FramePlanRenderer.color(Self.background),
             resources: resources)
         try requireTrue(recorded.drawn > 0, "empty reference")
@@ -264,7 +280,7 @@ import VulkanC
     }
 
     /// Black that grows denser toward the right.
-    private static func shade() -> FramePlan {
+    private static func gradient() -> FramePlan {
         var plan = FramePlan()
         for x in stride(from: Int32(0), to: output.width, by: 2) {
             plan.appendFillQuad(

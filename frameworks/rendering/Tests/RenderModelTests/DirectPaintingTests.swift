@@ -28,6 +28,34 @@ import Testing
         let labelled = try #require(Self.painting([Self.rect(0, 0, 40, 20), label]))
         #expect(!labelled.fadesByCommand)
         #expect(!labelled.staysInside)
+        #expect(labelled.hasText)
+        #expect(!apart.hasText)
+    }
+
+    @Test func rareShapesKeepATexture() {
+        func stroke(
+            _ kind: PaintCommandKind, radius: Float = 0, _ join: PaintStrokeJoin = .miter,
+            width: Float = 2
+        ) -> PaintCommand {
+            var command = Self.rect(4, 4, 20, 10, kind: kind)
+            command.radius = radius
+            command.stroke = true
+            command.strokeWidth = width
+            command.strokeJoin = join
+            return command
+        }
+        #expect(Self.painting([stroke(.rect)]) != nil)
+        #expect(Self.painting([stroke(.rect, .round)]) != nil)
+        #expect(Self.painting([stroke(.roundedRect, radius: 3, .bevel)]) != nil)
+        #expect(Self.painting([stroke(.rect, .bevel)]) == nil)
+        #expect(Self.painting([stroke(.roundedRect, .bevel)]) == nil)
+        #expect(Self.painting([stroke(.rect, width: 0)]) == nil)
+        for kind in [PaintCommandKind.rect, .roundedRect, .image] {
+            var jagged = Self.rect(0, 0, 4, 4, kind: kind)
+            #expect(Self.painting([jagged]) != nil)
+            jagged.antialias = false
+            #expect(Self.painting([jagged]) == nil)
+        }
     }
 
     @Test func neighborsThatShareAnEdgeAreComposedToFade() throws {

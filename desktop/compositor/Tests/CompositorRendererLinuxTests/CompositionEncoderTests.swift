@@ -45,6 +45,8 @@ import VulkanC
         /// `gpuHeadless_coverageIsTheShareOfThePixelInside` says how well.
         let tolerance: Int
         let plan: FramePlan
+        /// The paintings `plan` shows, whose commands are drawn in place.
+        var paints: EncoderComparison.Paints = [:]
         var testDescription: String { name }
 
         init(_ name: String, tolerance: Int = 1, _ build: (inout FramePlan) -> Void) {
@@ -52,7 +54,103 @@ import VulkanC
             self.tolerance = tolerance
             plan = CompositionEncoderTests.plan(build)
         }
+
+        /// A painting of `commands`, 80 points by 50, over something to show
+        /// through it.
+        init(
+            _ name: String, tolerance: Int = 1,
+            at place: PlanRect = PlanRect(x: 8, y: 6, w: 80, h: 50),
+            alpha: Float = 1, mask: RRectMask? = nil, painting commands: [PaintCommand]
+        ) {
+            self.init(name, tolerance: tolerance) {
+                $0.appendFillQuad(fill(0, 0, 40, 64, (0.75, 0.5, 0.25, 1)))
+                $0.appendTextureQuad(
+                    TextureQuad(
+                        role: .paint, texture: .init(raw: 20), dst: place, src: nil, alpha: alpha,
+                        maskRRect: mask))
+            }
+            paints = [
+                PaintContentHandle(raw: 20): .init(commands: commands, width: 80, height: 50)
+            ]
+        }
     }
+
+    private static func shape(
+        _ x: Float, _ y: Float, _ w: Float, _ h: Float, radius: Float = 0, stroke: Float? = nil,
+        join: PaintStrokeJoin = .miter, alpha: Float = 0.8, transform: PaintTransform? = nil
+    ) -> PaintCommand {
+        PaintCommand(
+            kind: radius > 0 ? .roundedRect : .rect, x: x, y: y, w: w, h: h, radius: radius,
+            strokeWidth: stroke ?? 0, color: Color(r: 0.9, g: 0.4, b: 0.2, a: alpha),
+            stroke: stroke != nil, strokeJoin: join, transform: transform)
+    }
+
+    private static func picture(
+        _ x: Float, _ y: Float, _ w: Float, _ h: Float,
+        of image: UInt64 = EncoderComparison.picture,
+        tinted: Bool = false, alpha: Float = 1, transform: PaintTransform? = nil
+    ) -> PaintCommand {
+        PaintCommand(
+            kind: .image, x: x, y: y, w: w, h: h, alpha: alpha,
+            color: Color(r: 0.2, g: 0.7, b: 0.4, a: 0.9), imageHandle: image, tintsImage: tinted,
+            transform: transform)
+    }
+
+    /// A turn by about 37 degrees around the painting's middle.
+    private static let turn = PaintTransform(a: 0.8, b: 0.6, c: -0.6, d: 0.8, tx: 40, ty: 25)
+
+    /// Paintings drawn without a texture of their own.
+    private static let painted: [Case] = [
+        Case(
+            "painted shapes",
+            painting: [
+                shape(0, 0, 80, 50, alpha: 1), shape(4, 4, 20, 12), shape(30, 5, 40, 1),
+                shape(6, 30, 60, 0.5),
+            ]),
+        Case("painted fraction", tolerance: 16, painting: [shape(3.3, 4.6, 40.5, 21.7)]),
+        Case("painted corners", tolerance: 8, painting: [shape(5, 6, 50, 30, radius: 9)]),
+        Case(
+            "painted between pixels", tolerance: 16,
+            at: PlanRect(x: 6.4, y: 3.7, w: 84.5, h: 53.25),
+            painting: [shape(4, 4, 30, 20, radius: 6), shape(40, 8, 30, 30)]),
+        Case(
+            "painted strokes", tolerance: 8,
+            painting: [
+                shape(4, 4, 30, 20, stroke: 2), shape(42, 6, 30, 20, radius: 7, stroke: 3),
+                shape(6, 32, 24, 12, stroke: 6, join: .round), shape(44, 34, 20, 8, stroke: 1),
+            ]),
+        Case(
+            "painted turn", tolerance: 24,
+            painting: [
+                shape(-20, -12, 40, 24, transform: turn),
+                shape(-12, -8, 24, 16, radius: 5, stroke: 2, transform: turn),
+            ]),
+        Case(
+            "painted images", tolerance: 2,
+            painting: [
+                picture(2, 2, 30, 20), picture(36, 4, 40, 30, alpha: 0.6),
+                picture(4, 26, 28, 20, of: EncoderComparison.shade, tinted: true, alpha: 0.7),
+            ]),
+        Case(
+            "painted image turn", tolerance: 24,
+            painting: [picture(-20, -14, 40, 28, transform: turn)]),
+        Case(
+            "painted mirror", tolerance: 2,
+            painting: [
+                picture(
+                    0, 0, 60, 40,
+                    transform: PaintTransform(a: -1, b: 0, c: 0, d: 1, tx: 70, ty: 5))
+            ]),
+        Case(
+            "painted fade", tolerance: 8, alpha: 0.5,
+            painting: [shape(2, 2, 30, 40), shape(40, 5, 30, 30, radius: 8)]),
+        Case(
+            "painted under a corner", tolerance: 8,
+            mask: .init(rect: PlanRect(x: 8, y: 6, w: 80, h: 50), radii: (14, 14, 14, 14)),
+            painting: [shape(0, 0, 80, 24), shape(0, 30, 80, 20, radius: 6)]),
+    ]
+
+    private static let cases = exact + filtered + painted
 
     private static func stack(_ plan: inout FramePlan) {
         plan.appendFillQuad(fill(0, 0, 96, 64, (0.25, 0.125, 0.375, 1)))
@@ -166,13 +264,16 @@ import VulkanC
     @Test func gpuHeadless_nativeCompositionMatchesGraphite() throws {
         try withComparison { comparison in
             for route in [EncoderComparison.Route.direct, .converted(Self.night)] {
-                for (index, test) in (Self.exact + Self.filtered).enumerated() {
+                for (index, test) in Self.cases.enumerated() {
+                    let graph = EncoderComparison.graph(test.plan, paints: test.paints)
+                    #expect(graph.producers.isEmpty, "\(test.name) is not drawn in place")
                     // Either encoder goes first.
                     let order: [EncoderComparison.Encoder] =
                         index.isMultiple(of: 2) ? [.vulkan, .graphite] : [.graphite, .vulkan]
                     let name = route == .direct ? test.name : test.name + "-converted"
                     let shown = try order.map {
-                        try comparison.pixels(of: test.plan, by: $0, route: route, named: name)
+                        try comparison.pixels(
+                            of: test.plan, paints: test.paints, by: $0, route: route, named: name)
                     }
                     let difference = Self.difference(shown[0], shown[1])
                     #expect(
@@ -186,11 +287,51 @@ import VulkanC
     /// A shape covers as much of a pixel as lies inside it.
     @Test func gpuHeadless_coverageIsTheShareOfThePixelInside() throws {
         struct Shape {
-            let rect: PlanRect
-            let radii: Float4
-            let isMask: Bool
+            let name: String
+            /// How far a byte may be from the share. The distance to a curve or a
+            /// slanted edge stands for the share inside it.
+            let tolerance: Int
+            let plan: FramePlan
+            var paints: EncoderComparison.Paints = [:]
+            let contains: (Float, Float) -> Bool
 
-            func contains(_ x: Float, _ y: Float) -> Bool {
+            init(
+                _ name: String, tolerance: Int, _ quad: FillQuad,
+                contains: @escaping (Float, Float) -> Bool
+            ) {
+                self.name = name
+                self.tolerance = tolerance
+                plan = CompositionEncoderTests.plan {
+                    $0.appendFillQuad(CompositionEncoderTests.fill(0, 0, 96, 64, (0, 0, 0, 1)))
+                    $0.appendFillQuad(quad)
+                }
+                self.contains = contains
+            }
+
+            /// `command` drawn in white, by a painting over the whole output.
+            init(
+                _ name: String, tolerance: Int, painting command: PaintCommand,
+                contains: @escaping (Float, Float) -> Bool
+            ) {
+                self.name = name
+                self.tolerance = tolerance
+                plan = CompositionEncoderTests.plan {
+                    $0.appendFillQuad(CompositionEncoderTests.fill(0, 0, 96, 64, (0, 0, 0, 1)))
+                    $0.appendTextureQuad(
+                        TextureQuad(
+                            role: .paint, texture: .init(raw: 20),
+                            dst: PlanRect(EncoderComparison.output), src: nil, alpha: 1))
+                }
+                var command = command
+                command.color = Color(r: 1, g: 1, b: 1, a: 1)
+                paints = [
+                    PaintContentHandle(raw: 20): .init(commands: [command], width: 96, height: 64)
+                ]
+                self.contains = contains
+            }
+        }
+        func inside(_ rect: PlanRect, _ radii: Float4) -> (Float, Float) -> Bool {
+            { x, y in
                 guard x >= rect.x, y >= rect.y, x < rect.x + rect.w, y < rect.y + rect.h
                 else { return false }
                 let left = x < rect.x + rect.w / 2
@@ -202,29 +343,58 @@ import VulkanC
                 return dx <= 0 || dy <= 0 || dx * dx + dy * dy <= radius * radius
             }
         }
+        /// Where a point of the output lies in the space `turn` maps from.
+        func turned(_ contains: @escaping (Float, Float) -> Bool) -> (Float, Float) -> Bool {
+            { x, y in
+                let (x, y) = (x - 40, y - 25)
+                return contains(0.8 * x + 0.6 * y, 0.8 * y - 0.6 * x)
+            }
+        }
+        func masked(_ name: String, _ rect: PlanRect, _ radii: Float4) -> Shape {
+            Shape(
+                name, tolerance: 13,
+                Self.fill(0, 0, 96, 64, (1, 1, 1, 1), mask: .init(rect: rect, radii: radii)),
+                contains: inside(rect, radii))
+        }
+        let square: Float4 = (0, 0, 0, 0)
+        let between = PlanRect(x: 11.5, y: 8.25, w: 60, h: 42)
+        let ring = (
+            outer: inside(PlanRect(x: 9, y: 7, w: 43, h: 33), (9.5, 9.5, 9.5, 9.5)),
+            inner: inside(PlanRect(x: 12, y: 10, w: 37, h: 27), (6.5, 6.5, 6.5, 6.5))
+        )
         let shapes = [
             Shape(
-                rect: PlanRect(x: 11.5, y: 8.25, w: 60, h: 42), radii: (0, 0, 0, 0), isMask: false),
-            Shape(rect: PlanRect(x: 8, y: 6, w: 70, h: 50), radii: (4, 9, 16, 25), isMask: true),
+                "fill", tolerance: 1, FillQuad(dst: between, color: (1, 1, 1, 1)),
+                contains: inside(between, square)),
+            masked("mask", PlanRect(x: 8, y: 6, w: 70, h: 50), (4, 9, 16, 25)),
+            masked("mask between pixels", PlanRect(x: 8.5, y: 6.25, w: 70, h: 50), (12, 2, 1, 6)),
             Shape(
-                rect: PlanRect(x: 8.5, y: 6.25, w: 70, h: 50), radii: (12, 2, 1, 6), isMask: true),
+                "painted rectangle", tolerance: 1, painting: Self.shape(3.25, 4.625, 40.5, 21.75),
+                contains: inside(PlanRect(x: 3.25, y: 4.625, w: 40.5, h: 21.75), square)),
+            Shape(
+                "painted corners", tolerance: 13,
+                painting: Self.shape(5.5, 6.25, 50, 30, radius: 9),
+                contains: inside(PlanRect(x: 5.5, y: 6.25, w: 50, h: 30), (9, 9, 9, 9))),
+            Shape(
+                "painted stroke", tolerance: 13,
+                painting: Self.shape(10.5, 8.5, 40, 30, radius: 8, stroke: 3),
+                contains: { ring.outer($0, $1) && !ring.inner($0, $1) }),
+            Shape(
+                // Its corners take the product of two slanted edges.
+                "turned rectangle", tolerance: 22,
+                painting: Self.shape(-20, -12, 40, 24, transform: Self.turn),
+                contains: turned(inside(PlanRect(x: -20, y: -12, w: 40, h: 24), square))),
+            Shape(
+                "turned corners", tolerance: 13,
+                painting: Self.shape(-20, -12, 40, 24, radius: 7, transform: Self.turn),
+                contains: turned(inside(PlanRect(x: -20, y: -12, w: 40, h: 24), (7, 7, 7, 7)))),
         ]
         try withComparison { comparison in
-            for (index, shape) in shapes.enumerated() {
-                let plan = Self.plan {
-                    $0.appendFillQuad(Self.fill(0, 0, 96, 64, (0, 0, 0, 1)))
-                    if shape.isMask {
-                        $0.appendFillQuad(
-                            Self.fill(
-                                0, 0, 96, 64, (1, 1, 1, 1),
-                                mask: .init(rect: shape.rect, radii: shape.radii)))
-                    } else {
-                        $0.appendFillQuad(FillQuad(dst: shape.rect, color: (1, 1, 1, 1)))
-                    }
-                }
+            for shape in shapes {
                 var errors: [EncoderComparison.Encoder: Int] = [:]
                 for encoder in EncoderComparison.Encoder.allCases {
-                    let shown = try comparison.pixels(of: plan, by: encoder)
+                    let shown = try comparison.pixels(
+                        of: shape.plan, paints: shape.paints, by: encoder)
                     for y in 0..<64 {
                         for x in 0..<96 {
                             var inside = 0
@@ -240,11 +410,10 @@ import VulkanC
                         }
                     }
                 }
-                // The distance to a curve stands for the share inside it.
                 let native = try #require(errors[.vulkan])
                 let graphite = try #require(errors[.graphite])
-                #expect(native <= (shape.isMask ? 13 : 1), "shape \(index)")
-                #expect(native <= graphite, "shape \(index)")
+                #expect(native <= shape.tolerance, "\(shape.name)")
+                #expect(native <= graphite, "\(shape.name)")
             }
         }
     }
@@ -256,10 +425,12 @@ import VulkanC
             for route in [EncoderComparison.Route.direct, .converted(Self.night)] {
                 let before = try comparison.pixels(
                     of: Self.plan { _ in }, by: .vulkan, repair: Region(), route: route)
-                for test in Self.exact + Self.filtered {
-                    let whole = try comparison.pixels(of: test.plan, by: .vulkan, route: route)
+                for test in Self.cases {
+                    let whole = try comparison.pixels(
+                        of: test.plan, paints: test.paints, by: .vulkan, route: route)
                     let part = try comparison.pixels(
-                        of: test.plan, by: .vulkan, repair: Self.repair, route: route,
+                        of: test.plan, paints: test.paints, by: .vulkan, repair: Self.repair,
+                        route: route,
                         named: route == .direct ? "\(test.name)-repair" : nil)
                     let width = Int(Self.output.width)
                     let wrong = (0..<whole.count / 4).filter { pixel in
@@ -320,9 +491,10 @@ import VulkanC
             let target = try composer.makeImage(
                 width: Self.output.width, height: Self.output.height,
                 format: VK_FORMAT_B8G8R8A8_UNORM)
-            for test in Self.exact + Self.filtered {
+            for test in Self.cases {
                 let draws = try comparison.draws(
-                    EncoderComparison.graph(test.plan), of: test.plan)
+                    EncoderComparison.graph(test.plan, paints: test.paints), of: test.plan,
+                    paints: test.paints)
                 try composer.submit(draws, as: comparison.nextSerial()) {
                     $0 == .image(.target) ? target : comparison.image($0)
                 }

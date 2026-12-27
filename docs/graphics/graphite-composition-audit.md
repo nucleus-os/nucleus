@@ -26,7 +26,9 @@ when the group fades or a rounded mask cuts it. For an accepted `inPlace`
 piece it resolves the embedded images and skips the paint producer.
 [The renderer](../../backends/skia/Sources/Renderer/render/Renderer.swift)
 replays the commands into the surrounding canvas. The quad's handle
-can therefore refer to commands alone.
+can therefore refer to commands alone. Shapes with jagged edges, a stroke
+without width or beveled square corners keep a texture, so every encoder
+draws the same paintings in place.
 
 Keep simple eligible commands in the native draw stream. For example, a
 list of colored rules should need no paint targets. Keep the existing

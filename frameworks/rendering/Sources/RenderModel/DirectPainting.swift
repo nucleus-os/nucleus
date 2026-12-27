@@ -21,10 +21,14 @@ package struct DirectPainting: Sendable, Equatable {
     /// at a time. Where one covers another, that would let the lower show
     /// through, and the drawing must be composed on its own first.
     package let fadesByCommand: Bool
+    /// Whether any command draws text, which not every renderer can do among
+    /// other operations.
+    package let hasText: Bool
 
     /// Nil where the drawing keeps a texture: it has too many commands, state
     /// between them, or one that reads its backdrop or costs more to draw than
-    /// to sample.
+    /// to sample. So does one with a shape that is rarely asked for: with
+    /// jagged edges, the thinnest line there is, or corners cut off.
     init?(_ commands: [PaintCommand], width: Float, height: Float) {
         guard width > 0, height > 0, commands.count <= Self.maximumCommands else { return nil }
         var areas: [RenderRect] = []
@@ -45,7 +49,13 @@ package struct DirectPainting: Sendable, Equatable {
                 command.blurSigma == 0, command.saturation == 1
             else { return nil }
             switch command.kind {
-            case .rect, .roundedRect, .image: break
+            case .rect, .roundedRect:
+                guard command.antialias else { return nil }
+                guard command.stroke else { break }
+                let isSquare = command.kind == .rect || command.radius <= 0
+                guard command.strokeWidth > 0, !isSquare || command.strokeJoin != .bevel
+                else { return nil }
+            case .image: guard command.antialias else { return nil }
             case .textLayout:
                 // Letters that join, as in Arabic, cover one another. A
                 // translucent layout is composed on its own.
@@ -63,7 +73,7 @@ package struct DirectPainting: Sendable, Equatable {
         guard saved == 0, textArea <= Self.maximumTextArea else { return nil }
         self.staysInside = staysInside
         // Text fades as a whole, and its ink can leave its box.
-        let hasText = commands.contains { $0.kind == .textLayout }
+        hasText = commands.contains { $0.kind == .textLayout }
         fadesByCommand = !hasText && !Self.overlap(areas)
     }
 

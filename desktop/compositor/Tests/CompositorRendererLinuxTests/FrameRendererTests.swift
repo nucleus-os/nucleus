@@ -83,6 +83,7 @@ import VulkanC
             var reused = 0
             var disjoint = 0
             var blended = 0
+            var painted = 0
             for step in 0..<steps {
                 if isDirect {
                     frames.pipeline = converted.contains(step) ? FinalPassTests.sRGB8 : nil
@@ -128,6 +129,14 @@ import VulkanC
                 if rendered.written != nil { reused += 1 }
                 if frame.damage.repair.rectangleCount > 1 { disjoint += 1 }
                 if rendered.graph.storage[.pointerBlend] != nil { blended += 1 }
+                let paintsInPlace = rendered.scene.composition.passes.contains {
+                    if case .draw(let pieces) = $0 {
+                        pieces.contains(where: \.inPlace)
+                    } else {
+                        false
+                    }
+                }
+                if paintsInPlace { painted += 1 }
 
                 let name = "seed \(seed) step \(step), \(frame.isDirect ? "direct" : "kept")"
                 let shown = try frames.converted(frames.redraw(with: cursor))
@@ -151,6 +160,7 @@ import VulkanC
             }
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(disjoint > 5, "only \(disjoint) frames repaired separate areas")
+            #expect(painted > 3, "only \(painted) frames drew a painting's commands")
             #expect(isDirect ? direct > 20 : direct == 0, "\(direct) frames were drawn directly")
             if frames.pipeline != nil || isDirect { #expect(blended > 0) }
         }
