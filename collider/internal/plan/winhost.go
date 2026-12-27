@@ -1,12 +1,18 @@
 package plan
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/supervise"
 	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
@@ -51,6 +57,34 @@ func windowsTrees() func(role.Baseline, string) (string, error) {
 		})
 		return read.fact, read.err
 	}
+}
+
+// contained reports why this host cannot start the Windows role's build
+// actions, or nil when it can: it has a container read the checkout and do
+// nothing.
+//
+// It also has to come before the first task. A container reads the checkout
+// once the checkout's access list names it, and the system passes that on to
+// every file below, one at a time. Were that left to the first action, other
+// tasks would be extracting trees into the checkout meanwhile, and a directory
+// made at the wrong moment stays closed to every container.
+func contained(ctx context.Context, workspace string) error {
+	directory, err := os.MkdirTemp("", "nucleus-contained-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(directory)
+	system := os.Getenv("SystemRoot")
+	var output bytes.Buffer
+	_, err = supervise.Runner{Silence: 10 * time.Minute}.Run(ctx, process.Command{
+		Path: filepath.Join(system, "System32", "cmd.exe"), Args: []string{"/d", "/c", "exit"},
+		Dir: directory, Isolated: true, Root: new(process.Root).Read(workspace).Write(directory),
+		Env: []string{"SystemRoot=" + system, "LOCALAPPDATA=" + directory},
+	}, &output)
+	if err != nil {
+		return fmt.Errorf("this host cannot start the Windows role's build actions: %w\n%s", err, output.String())
+	}
+	return nil
 }
 
 // WindowsSurvey compares the system and each declared tree with this host's.

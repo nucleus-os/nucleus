@@ -308,8 +308,9 @@ type planner struct {
 	materialize func(ctx context.Context, output oci.Descriptor, destination string) error
 	observe     func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error)
 	// sandboxed says why this host cannot start its role's build actions,
-	// in a root on Linux and under a profile on macOS, once for the
-	// resolution. A planner that executes no task of a role has none.
+	// in a root on Linux, under a profile on macOS and in a container on
+	// Windows, once for the resolution. No task of the role starts before it
+	// has answered.
 	sandboxed func(ctx context.Context) error
 }
 
@@ -430,22 +431,21 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 	}
 	p := newPlanner(options, host, baseline, kept)
 	p.leave = leave
-	var once sync.Once
-	var lacking error
+	probe := sandboxed
 	switch host {
-	case role.Linux:
-		p.sandboxed = func(ctx context.Context) error {
-			once.Do(func() { lacking = sandboxed(ctx) })
-			return lacking
-		}
 	case role.MacOS:
 		// A run that holds the role's declared keys builds what other
 		// hosts fetch, so it needs the sealed system those keys assume. Any
 		// other run on an unsealed host builds under keys of its own.
-		p.sandboxed = func(ctx context.Context) error {
-			once.Do(func() { lacking = thisMac.confined(ctx, options.declaredKeys()) })
-			return lacking
-		}
+		probe = func(ctx context.Context) error { return thisMac.confined(ctx, options.declaredKeys()) }
+	case role.Windows:
+		probe = func(ctx context.Context) error { return contained(ctx, options.Workspace) }
+	}
+	var once sync.Once
+	var lacking error
+	p.sandboxed = func(ctx context.Context) error {
+		once.Do(func() { lacking = probe(ctx) })
+		return lacking
 	}
 	if os.Getenv("GITHUB_ACTIONS") != "true" {
 		p.producing = func(ctx context.Context) (cirun.Run, bool) {
@@ -2087,9 +2087,9 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	if result.Local {
 		reason += ", this host's toolchains"
 	}
-	// A role's actions start in roots on Linux and under profiles on macOS,
-	// which the host must be able to make: a host that cannot is told what
-	// it lacks before the first action fails on it.
+	// A role's actions start in roots on Linux, under profiles on macOS and in
+	// containers on Windows, which the host must be able to make: a host that
+	// cannot is told what it lacks before the first action fails on it.
 	if t.Role == p.host && p.sandboxed != nil {
 		if err := p.sandboxed(ctx); err != nil {
 			return result, err

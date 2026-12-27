@@ -27,6 +27,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/layout"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -920,11 +921,14 @@ func TestDevelopersWaitForTheCIRunProducingTheirRevision(t *testing.T) {
 }
 
 // Tasks resolving at once that read one producer's tree all get it,
-// extracted once.
+// extracted once, and only when the host can start an action: a tree written
+// while Windows opens the checkout to its containers can stay closed to them.
 func TestConcurrentTasksShareOneExtractedTree(t *testing.T) {
 	root, baseline := planWorkspace(t)
+	var ready atomic.Bool
 	producer := task.Task{
-		Name: "prebuilt", Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"tree"},
+		// Of no role, it asks nothing of the host, like one the store holds.
+		Name: "prebuilt", Recipe: identity.Module + "/internal/recipe", Outputs: []string{"tree"},
 		Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
 			content := filepath.Join(directory, "content")
 			if err := os.MkdirAll(content, 0755); err != nil {
@@ -947,6 +951,9 @@ func TestConcurrentTasksShareOneExtractedTree(t *testing.T) {
 				return identity.Inputs{Arguments: []string{name}}, nil
 			},
 			Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+				if !ready.Load() {
+					return nil, errors.New("extracts a tree before the host can start an action")
+				}
 				tree, err := env.Tree(ctx, "prebuilt")
 				if err != nil {
 					return nil, err
@@ -961,10 +968,22 @@ func TestConcurrentTasksShareOneExtractedTree(t *testing.T) {
 		selected[name] = true
 	}
 	p := testPlanner(t, root, baseline, role.Linux, Options{})
+	var once sync.Once
+	p.sandboxed = func(context.Context) error {
+		once.Do(func() {
+			time.Sleep(20 * time.Millisecond)
+			ready.Store(true)
+		})
+		return nil
+	}
 	session := Session{planner: p}
 	defer session.Close()
 	if err := p.resolveAll(context.Background(), catalog, selected); err != nil {
 		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(layout.Tree(root, "digest")))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("the checkout holds %d trees, %v", len(entries), err)
 	}
 }
 
