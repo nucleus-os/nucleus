@@ -56,10 +56,10 @@ package struct Region: Equatable, Sendable {
         rectangles = rect.isEmpty ? [] : [rect]
     }
 
+    /// The union of `rectangles`, which may overlap. It costs far less than
+    /// adding them one after another.
     package init(rectangles: [RegionRect]) {
-        self = rectangles.reduce(into: Region()) { result, rect in
-            result.formUnion(rect)
-        }
+        self = Self.sweep(rectangles, [], maximum: nil, where: { either, _ in either }) ?? Region()
     }
 
     package var isEmpty: Bool { rectangles.isEmpty }
@@ -119,10 +119,12 @@ package struct Region: Equatable, Sendable {
     }
 
     package func translated(x: Int32, y: Int32) -> Region {
-        Region(
-            rectangles: rectangles.map {
-                RegionRect(x: $0.x + x, y: $0.y + y, width: $0.width, height: $0.height)
-            })
+        var moved = self
+        for index in moved.rectangles.indices {
+            moved.rectangles[index].x += x
+            moved.rectangles[index].y += y
+        }
+        return moved
     }
 
     /// Coverage of at most `count` disjoint rectangles that holds this one,
@@ -133,15 +135,20 @@ package struct Region: Equatable, Sendable {
         // Past this many, finding the best join costs more than it saves.
         guard rectangles.count <= 256 else { return Region(bounds) }
         var boxes = rectangles
+        /// The pixels that joining a box and the one after it adds.
+        func cost(of index: Int) -> Int64 {
+            let joined = boxes[index].union(boxes[index + 1])
+            return joined.area - boxes[index].area - boxes[index + 1].area
+        }
+        var costs = (0..<(boxes.count - 1)).map(cost)
         while boxes.count > count {
             var best = 0
-            var bestCost = Int64.max
-            for index in 0..<(boxes.count - 1) {
-                let joined = boxes[index].union(boxes[index + 1])
-                let cost = joined.area - boxes[index].area - boxes[index + 1].area
-                if cost < bestCost { (best, bestCost) = (index, cost) }
-            }
+            for index in costs.indices where costs[index] < costs[best] { best = index }
             boxes[best] = boxes[best].union(boxes.remove(at: best + 1))
+            // Only the joins with the box before and after it changed.
+            costs.remove(at: best)
+            if best < costs.count { costs[best] = cost(of: best) }
+            if best > 0 { costs[best - 1] = cost(of: best - 1) }
         }
         // A join can cover part of another box. Overlaps join too, so each
         // pixel is in one rectangle.
@@ -168,7 +175,7 @@ package struct Region: Equatable, Sendable {
         guard !rect.isEmpty else { return true }
         guard
             let result = Self.sweep(
-                self, Region(rect), maximum: maximum,
+                rectangles, [rect], maximum: maximum,
                 where: {
                     subtracting ? ($0 && !$1) : ($0 || $1)
                 })
@@ -184,47 +191,61 @@ package struct Region: Equatable, Sendable {
     ) -> Region {
         // No fragment limit. The bounded edit also rejects unrepresentable
         // origins instead of admitting a partial protocol update.
-        sweep(lhs, rhs, maximum: nil, where: include) ?? Region()
+        sweep(lhs.rectangles, rhs.rectangles, maximum: nil, where: include) ?? Region()
     }
 
+    /// The pixels that `include` takes, given whether a rectangle of `lhs` and
+    /// one of `rhs` cover them. Those of either may overlap.
     private static func sweep(
-        _ lhs: Region, _ rhs: Region, maximum: Int?,
+        _ lhs: [RegionRect], _ rhs: [RegionRect], maximum: Int?,
         where include: (Bool, Bool) -> Bool
     ) -> Region? {
         struct Edge {
             let x: Int64
-            let rect: RegionRect
+            let maxY: Int64
             let left: Bool
             let delta: Int
         }
-        var edges: [Edge] = []
-        var heights = Set<Int64>()
-        for (region, left) in [(lhs, true), (rhs, false)] {
-            for rect in region.rectangles {
-                heights.insert(rect.minY)
-                heights.insert(rect.maxY)
-                edges.append(Edge(x: rect.minX, rect: rect, left: left, delta: 1))
-                edges.append(Edge(x: rect.maxX, rect: rect, left: left, delta: -1))
-            }
-        }
-        guard !edges.isEmpty else { return Region() }
-        let ys = heights.sorted()
-        edges.sort { $0.x < $1.x }
-        struct Span: Hashable {
+        struct Span: Equatable {
             var minX: Int64
             var maxX: Int64
         }
+        var rects =
+            lhs.lazy.filter { !$0.isEmpty }.map { (rect: $0, left: true) }
+            + rhs.lazy.filter { !$0.isEmpty }.map { (rect: $0, left: false) }
+        guard !rects.isEmpty else { return Region() }
+        rects.sort { $0.rect.minY < $1.rect.minY }
+        var ys: [Int64] = []
+        for (rect, _) in rects { ys += [rect.minY, rect.maxY] }
+        ys.sort()
         var output: [RegionRect] = []
-        var active: [Span: Int] = [:]
+        // The edges of the rectangles that cross a band, from left to right,
+        // and the first rectangle that starts below it.
+        var edges: [Edge] = []
+        var next = 0
+        // The spans of the band above and the output they went to, from left
+        // to right.
+        var above: [(span: Span, output: Int)] = []
 
         for yIndex in 0..<(ys.count - 1) {
             let minY = ys[yIndex]
             let maxY = ys[yIndex + 1]
+            guard maxY > minY else { continue }
             var spans: [Span] = []
             var spanStart: Int64?
 
-            // Each horizontal band visits each sorted edge once. Edges at
-            // the same x take effect together, including touching intervals.
+            edges.removeAll { $0.maxY <= minY }
+            let first = next
+            while next < rects.count, rects[next].rect.minY == minY {
+                let (rect, left) = rects[next]
+                edges.append(Edge(x: rect.minX, maxY: rect.maxY, left: left, delta: 1))
+                edges.append(Edge(x: rect.maxX, maxY: rect.maxY, left: left, delta: -1))
+                next += 1
+            }
+            if next > first { edges.sort { $0.x < $1.x } }
+
+            // A band visits only the edges that cross it. Edges at the same x
+            // take effect together, including touching intervals.
             var left = 0
             var right = 0
             var index = 0
@@ -233,7 +254,6 @@ package struct Region: Equatable, Sendable {
                 repeat {
                     let edge = edges[index]
                     index += 1
-                    guard edge.rect.minY <= minY, minY < edge.rect.maxY else { continue }
                     if edge.left { left += edge.delta } else { right += edge.delta }
                 } while index < edges.count && edges[index].x == x
                 if include(left > 0, right > 0) {
@@ -252,25 +272,31 @@ package struct Region: Equatable, Sendable {
                 }
             }
 
-            var nextActive: [Span: Int] = [:]
+            var here: [(span: Span, output: Int)] = []
+            here.reserveCapacity(spans.count)
+            var candidate = 0
             for span in spans {
-                if let index = active[span], output[index].maxY == minY,
+                while candidate < above.count, above[candidate].span.minX < span.minX {
+                    candidate += 1
+                }
+                if candidate < above.count, above[candidate].span == span,
                     let extended = rect(
-                        minX: span.minX, minY: output[index].minY, maxX: span.maxX, maxY: maxY)
+                        minX: span.minX, minY: output[above[candidate].output].minY,
+                        maxX: span.maxX, maxY: maxY)
                 {
-                    output[index] = extended
-                    nextActive[span] = index
+                    output[above[candidate].output] = extended
+                    here.append((span, above[candidate].output))
                 } else if let newRect = rect(
                     minX: span.minX, minY: minY, maxX: span.maxX, maxY: maxY)
                 {
                     if let maximum, output.count >= maximum { return nil }
                     output.append(newRect)
-                    nextActive[span] = output.count - 1
+                    here.append((span, output.count - 1))
                 } else if maximum != nil {
                     return nil
                 }
             }
-            active = nextActive
+            above = here
         }
         var result = Region()
         result.rectangles = output

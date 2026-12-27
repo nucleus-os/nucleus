@@ -53,6 +53,10 @@ package struct FrameDamage: Sendable {
         let bounds = RegionRect(
             x: 0, y: 0, width: Int32(clamping: width), height: Int32(clamping: height))
         let target = Region(bounds)
+        /// The union of `rects` inside the target.
+        func region(of rects: [RegionRect]) -> Region {
+            Region(rectangles: rects.compactMap { $0.intersection(bounds) })
+        }
         let whole = FrameDamage(repair: target, presented: target, full: true)
         guard !forceFull, let previous else { return whole }
 
@@ -78,7 +82,7 @@ package struct FrameDamage: Sendable {
         }
         changed += reordered(drawn, previous)
 
-        var repair = region(of: changed, within: target)
+        var repair = region(of: changed)
         // Growing the repair can reach another backdrop, and bounding it can
         // too, so both repeat until neither does. It only ever grows.
         var remaining = backdrops
@@ -107,19 +111,9 @@ package struct FrameDamage: Sendable {
             region(
                 of: cursorDamage.map {
                     RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                }, within: target))
+                }))
         return FrameDamage(
             repair: repair, presented: presented.bounded(to: maximumRectangles), full: false)
-    }
-
-    /// The union of `rects` inside `target`.
-    private static func region(of rects: [RegionRect], within target: Region) -> Region {
-        rects.reduce(into: Region()) { result, rect in
-            // One rectangle's clipping keeps the union of many off-screen or
-            // overlapping ones small.
-            let visible = Region(rect).intersection(target)
-            if !visible.isEmpty { result.formUnion(visible) }
-        }
     }
 
     /// Where drawing order changed: the coverage of the fewest appearances

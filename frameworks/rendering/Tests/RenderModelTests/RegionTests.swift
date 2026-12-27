@@ -97,6 +97,37 @@ extension RegionTests {
         #expect(region == Region(row))
     }
 
+    /// However many rectangles there are and however they overlap, their union
+    /// is the one that adding each to the last makes, and bounding it keeps it.
+    @Test func aUnionOfManyIsThatOfOneAfterAnother() {
+        var seed: UInt64 = 0xace5
+        func draw(_ bound: Int32) -> Int32 {
+            seed = seed &* 6364136223846793005 &+ 1
+            return Int32(seed >> 33) % bound
+        }
+        for count in [0, 1, 2, 5, 40, 300] {
+            for side: Int32 in [30, 400] {
+                let rects = (0..<count).map { _ in
+                    RegionRect(
+                        x: draw(side) - 9, y: draw(side) - 9, width: draw(24), height: draw(24))
+                }
+                var one = Region()
+                for rect in rects { one.formUnion(rect) }
+                let many = Region(rectangles: rects)
+                #expect(many == one)
+                #expect(many.translated(x: -7, y: 11).translated(x: 7, y: -11) == many)
+
+                let bounded = many.bounded(to: 16)
+                #expect(bounded.rectangleCount <= 16)
+                #expect(many.subtracting(bounded).isEmpty)
+                let pixels = bounded.rectangles.reduce(0) { $0 + Int($1.width) * Int($1.height) }
+                let covered = Region(rectangles: bounded.rectangles).rectangles
+                    .reduce(0) { $0 + Int($1.width) * Int($1.height) }
+                #expect(pixels == covered)
+            }
+        }
+    }
+
     @Test func sweepMatchesAnIndependentPixelGridAfterEveryMutation() {
         var region = Region()
         var grid = [Bool](repeating: false, count: 256)
