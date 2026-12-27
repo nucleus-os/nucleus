@@ -1,9 +1,9 @@
 # Shared rendering and presentation
 
 Status: active. Phases 1 and 2 are complete.
-[Phase 3](#phase-3--own-submission-and-native-output) is next.
-The [Vulkan comparison](native-render-qualification.md#composition-encoders)
-is a test fixture. Production still composes through Graphite. The
+[Phase 3](#phase-3--own-submission-and-native-output) is in progress.
+The [Vulkan composer](native-render-qualification.md#composition-encoders)
+runs in tests alone. Production still composes through Graphite. The
 [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
 is the display control. Neither establishes an end-to-end gain from a
 native renderer.
@@ -46,7 +46,7 @@ Complete. [FrameComposition](../../frameworks/rendering/Sources/FramePlanning/Fr
 lists each draw's clipped pieces, which keep the original source mapping.
 One record defines what a backdrop reads and writes.
 [Graphite drawing](../../backends/skia/Sources/Renderer/render/Renderer.swift),
-the [Vulkan fixture](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VulkanComposition.swift),
+the [native draws](../../frameworks/rendering/Sources/FrameExecution/FrameDraws.swift),
 coverage accounting and validation all use
 [those decisions](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 Only the planner decides what shows: no encoder consults coverage. Keep the
@@ -191,6 +191,19 @@ desktop fixture and its GPL implementation outside the SDK.
 3. **Complete Metal and compare it too.** Carry the same contract
    through Metal command buffers and drawable lifetimes. Choose binding
    and memory strategies on each device. Run the same comparison there.
+
+Step 1 is in progress. [Frame draws](../../frameworks/rendering/Sources/FrameExecution/FrameDraws.swift)
+lower a whole graph into records, batches and runs that any device's
+encoder takes. The Vulkan
+[composer](../../backends/vulkan/Sources/CompositionVulkan/Composer.swift)
+draws them, converts the result and hands the images on in one submission.
+It fills its command storage, binds and draws. Pipelines, views,
+descriptor sets and tables are made once and found again. The
+[encoder comparison](native-render-qualification.md#composition-encoders)
+checks its pixels against Graphite, a sampled reference and itself under
+repair. What remains is a driver over the frame stores that takes the
+composer through pointer, copies, retained destinations, the image budget
+and device loss, and the rounded corner cases on it.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

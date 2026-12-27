@@ -1,0 +1,80 @@
+/// What a shader takes `FinalPassParameters` as, the same for every device: a
+/// number for the encoding, and images for the tables.
+extension FinalPassParameters {
+    /// An image of red, green, blue and alpha in half floats, rows from the top.
+    package struct Table: Equatable, Sendable {
+        package let width: Int
+        package let height: Int
+        /// The bits of each component.
+        package let halves: [UInt16]
+        /// The entries along each axis of what it looks up.
+        package let size: Int
+
+        fileprivate init(width: Int, height: Int, size: Int, rgba: [Float]) {
+            self.width = width
+            self.height = height
+            self.size = size
+            halves = rgba.map { Float16($0).bitPattern }
+        }
+
+        /// A row of interleaved red, green and blue.
+        fileprivate init(row values: [Float]) {
+            var rgba: [Float] = []
+            rgba.reserveCapacity(values.count / 3 * 4)
+            for index in stride(from: 0, to: values.count, by: 3) {
+                rgba += [values[index], values[index + 1], values[index + 2], 1]
+            }
+            self.init(width: values.count / 3, height: 1, size: values.count / 3, rgba: rgba)
+        }
+
+        /// One pixel, for where a shader takes a table that nothing looks up.
+        package static let unused = Table(width: 1, height: 1, size: 0, rgba: [0, 0, 0, 1])
+
+        /// `BlueNoise`'s thresholds, in every color.
+        package static let noise = Table(
+            width: BlueNoise.size, height: BlueNoise.size, size: BlueNoise.size,
+            rgba: BlueNoise.thresholds.flatMap { [$0, $0, $0, 1] })
+    }
+
+    /// The encoding's number, and the one value it takes: the power of a gamma
+    /// curve, or the signal's share of its peak that linear one stands for.
+    package var program: (encoding: Float, value: Float) {
+        switch encoding {
+        case .sRGB: (0, 1)
+        case .gamma(let exponent): (1, exponent)
+        case .perceptualQuantizer(let white): (2, white / 10_000)
+        case .hybridLogGamma(let white): (3, white / 1_000)
+        case .toneCurves: (4, 1)
+        case .cube: (5, 1)
+        }
+    }
+
+    /// The tone curves in a row; nil for another encoding.
+    package var curveTable: Table? {
+        guard case .toneCurves(let curves) = encoding else { return nil }
+        return Table(row: curves)
+    }
+
+    /// The cube, with red along each row, a row for each green, and blue in
+    /// successive blocks; nil for another encoding.
+    package var cubeTable: Table? {
+        guard case .cube(let lut) = encoding else { return nil }
+        let size = lut.size
+        var rgba = [Float](repeating: 1, count: size * size * size * 4)
+        for b in 0..<size {
+            for g in 0..<size {
+                for r in 0..<size {
+                    let value = lut.value(r: r, g: g, b: b)
+                    let pixel = ((g * size + b) * size + r) * 4
+                    rgba[pixel] = value.x
+                    rgba[pixel + 1] = value.y
+                    rgba[pixel + 2] = value.z
+                }
+            }
+        }
+        return Table(width: size * size, height: size, size: size, rgba: rgba)
+    }
+
+    /// The gamma ramp in a row; nil without one.
+    package var rampTable: Table? { ramp.map(Table.init(row:)) }
+}

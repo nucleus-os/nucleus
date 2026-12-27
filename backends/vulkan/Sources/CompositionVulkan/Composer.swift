@@ -1,0 +1,567 @@
+#if os(Linux) || os(Android) || os(Windows)
+package import FrameExecution
+package import Vulkan
+package import VulkanC
+
+/// Draws frames on a Vulkan device: takes the `FrameDraws` that say what to
+/// draw, and the images to draw them with, and submits each frame's work whole.
+///
+/// What a frame needs is made before frames repeat, and then found: pipelines,
+/// an image's view and descriptor set, and the memory for records. A frame
+/// then binds, draws and submits once.
+///
+/// Only the thread that owns the device's queue uses it.
+@safe package final class Composer {
+    /// A point on a semaphore to wait for or to signal. Its owner keeps the
+    /// semaphore until the submission completes.
+    package struct SemaphorePoint {
+        package let semaphore: VK.Semaphore
+        /// Ignored by one that is no timeline.
+        package let value: UInt64
+        /// What waits for it, or what it follows.
+        package let stages: VK.PipelineStageFlags2
+
+        package init(_ semaphore: VK.Semaphore, value: UInt64, stages: VK.PipelineStageFlags2) {
+            self.semaphore = semaphore
+            self.value = value
+            self.stages = stages
+        }
+    }
+
+    /// What it has asked of the device since the start.
+    package struct Work: Equatable, Sendable {
+        package internal(set) var submissions = 0
+        /// Render passes, and those of them that load what the image held.
+        package internal(set) var passes = 0
+        package internal(set) var loads = 0
+        package internal(set) var draws = 0
+        package internal(set) var pipelineBinds = 0
+        package internal(set) var descriptorBinds = 0
+        /// Commands that wait for images, and the images they name.
+        package internal(set) var barriers = 0
+        package internal(set) var transitions = 0
+        /// Images filled with pixels from memory.
+        package internal(set) var uploads = 0
+        /// Pieces of device memory, for images and for records.
+        package internal(set) var allocations = 0
+        package internal(set) var pipelines = 0
+        package internal(set) var descriptorWrites = 0
+    }
+
+    private let device: VulkanDeviceLifetime
+    private let commands: CompositionCommands
+    private let images: ImageBindings
+    private let tables: ImageBindings
+    private let pipelines: CompositionPipelines
+    /// Counts the submissions that completed.
+    private let timeline: VkOwned<VK.Semaphore>
+    /// One pixel, for a shader that takes an image it does not read.
+    private let unused: CompositionImage
+    private let noise: CompositionImage
+
+    private var slots: [FrameSlot] = []
+    private var submitted: UInt64 = 0
+    /// The last submission known to have completed.
+    package private(set) var completed: UInt64 = 0
+
+    private var uploads: [Upload] = []
+    private var counted = Work()
+
+    // A frame's scratch, kept for its storage.
+    private var targets: [CompositionImage] = []
+    private var batches: [ResolvedBatch] = []
+    private var barriers: [VkImageMemoryBarrier2] = unsafe []
+    /// What images were last used for before this frame, oldest first.
+    private var journal: [(image: CompositionImage, use: ImageUse)] = []
+
+    /// Pixels to copy into an image before the next frame draws.
+    private struct Upload {
+        let image: CompositionImage
+        let bytes: [UInt8]
+    }
+
+    private struct ResolvedBatch {
+        let pipeline: VK.Pipeline
+        /// Nil for one that reads no image.
+        let image: CompositionImage?
+    }
+
+    package var work: Work {
+        var work = counted
+        work.pipelines = pipelines.made
+        work.descriptorWrites = images.written + tables.written
+        return work
+    }
+
+    /// `cachedPipelines` is what `pipelineCache` held in an earlier run.
+    package init(_ device: VulkanDeviceLifetime, cachedPipelines: [UInt8] = [])
+        throws(CompositionError)
+    {
+        self.device = device
+        commands = try CompositionCommands(device.dispatch)
+        let sampler = try Sampler(device)
+        let images = try ImageBindings(device, sampler: sampler, count: 1)
+        let tables = try ImageBindings(device, sampler: sampler, count: 4)
+        self.images = images
+        self.tables = tables
+        pipelines = try CompositionPipelines(
+            device, images: images, tables: tables, cached: cachedPipelines)
+        timeline = try device.createTimeline()
+        func make(_ table: FinalPassParameters.Table) throws(CompositionError) -> Upload {
+            try Self.upload(table, device, images)
+        }
+        let unused = try make(.unused)
+        let noise = try make(.noise)
+        self.unused = unused.image
+        self.noise = noise.image
+        uploads = [unused, noise]
+        counted.allocations = 2
+    }
+
+    deinit {
+        // The GPU may still read what goes away with this.
+        if submitted > 0, !device.isLost { _ = try? wait(for: submitted) }
+    }
+
+    // MARK: - What frames draw with
+
+    /// Make every pipeline that draws into an image of `format`, so that no
+    /// frame waits for one.
+    package func prepare(_ format: VkFormat) throws(CompositionError) {
+        try pipelines.prepare(format)
+    }
+
+    /// What a later run can make its pipelines from.
+    package var pipelineCache: [UInt8] { pipelines.cacheData() }
+
+    /// A new image, which holds nothing until a frame draws into it.
+    package func makeImage(
+        width: Int32, height: Int32, format: VkFormat,
+        usage: VK.ImageUsageFlags = [.colorAttachmentBit, .sampledBit]
+    ) throws(CompositionError) -> CompositionImage {
+        let image = try CompositionImage(
+            device, width: width, height: height, format: format, usage: usage, bindings: images)
+        counted.allocations += 1
+        return image
+    }
+
+    /// A new image of `pixels`, whose rows follow each other. The next frame
+    /// carries them to the device.
+    package func makeImage(
+        width: Int32, height: Int32, format: VkFormat, pixels: [UInt8]
+    ) throws(CompositionError) -> CompositionImage {
+        let image = try makeImage(
+            width: width, height: height, format: format, usage: [.sampledBit, .transferDstBit])
+        uploads.append(Upload(image: image, bytes: pixels))
+        return image
+    }
+
+    /// Draw into or sample `image`, which `owner` keeps and `use` was the last
+    /// use of. `isSampled` says whether it may be sampled.
+    package func adopt(
+        _ image: VkBorrowed<VK.Image>, of owner: AnyObject, width: Int32, height: Int32,
+        format: VkFormat, use: ImageUse, isSampled: Bool
+    ) throws(CompositionError) -> CompositionImage {
+        try CompositionImage(
+            image, of: owner, bytes: 0, on: device, width: width, height: height, format: format,
+            use: use, bindings: isSampled ? images : nil)
+    }
+
+    /// What `pipeline` converts an output's composition with.
+    package func makeConversion(_ pipeline: OutputColorPipeline)
+        throws(CompositionError) -> OutputConversion
+    {
+        var made: [Upload] = []
+        let conversion = try OutputConversion(pipeline, noise: noise, bindings: tables) {
+            table throws(CompositionError) in
+            guard table.size > 0 else { return unused }
+            let upload = try Self.upload(table, device, images)
+            made.append(upload)
+            return upload.image
+        }
+        counted.allocations += made.count
+        uploads += made
+        return conversion
+    }
+
+    private static func upload(
+        _ table: FinalPassParameters.Table, _ device: VulkanDeviceLifetime,
+        _ bindings: ImageBindings
+    ) throws(CompositionError) -> Upload {
+        let image = try CompositionImage(
+            device, width: Int32(table.width), height: Int32(table.height),
+            format: VK_FORMAT_R16G16B16A16_SFLOAT, usage: [.sampledBit, .transferDstBit],
+            bindings: bindings)
+        return Upload(image: image, bytes: table.halves.withUnsafeBytes { unsafe Array($0) })
+    }
+
+    // MARK: - Completion
+
+    /// Look at what completed, and let go of what that kept.
+    package func retire() throws(CompositionError) {
+        var value: UInt64 = 0
+        try device.check(
+            unsafe commands.vkGetSemaphoreCounterValue(
+                device.handle, timeline.handle.raw, &value), .vkGetSemaphoreCounterValue)
+        completed = value
+        for slot in slots where slot.value <= value { slot.retained.removeAll() }
+    }
+
+    /// Wait until submission `value` completes.
+    package func wait(for value: UInt64) throws(CompositionError) {
+        let result = unsafe withUnsafePointer(to: Optional(timeline.handle.raw)) { semaphore in
+            withUnsafePointer(to: value) { value in
+                var info = unsafe VkSemaphoreWaitInfo()
+                unsafe info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO
+                unsafe info.semaphoreCount = 1
+                unsafe info.pSemaphores = semaphore
+                unsafe info.pValues = value
+                return unsafe commands.vkWaitSemaphores(device.handle, &info, .max)
+            }
+        }
+        try device.check(result, .vkWaitSemaphores)
+        try retire()
+    }
+
+    // MARK: - Drawing
+
+    /// Draw `draws` and submit them. Returns the submission's number, which
+    /// `completed` reaches when the GPU is done with it.
+    ///
+    /// `image` gives the image a batch samples, or a run draws into as
+    /// `.image`. `conversion` is what a converting pass reads. `handoffs` say
+    /// what images are used for after this, and `retained` what the submission
+    /// needs kept until it completes, besides its images.
+    ///
+    /// When this throws, the device was given nothing, and every image is as it
+    /// was.
+    @discardableResult
+    package func submit(
+        _ draws: FrameDraws, conversion: OutputConversion? = nil,
+        waits: [SemaphorePoint] = [], signals: [SemaphorePoint] = [],
+        handoffs: [(image: CompositionImage, use: ImageUse)] = [],
+        retaining retained: [AnyObject] = [],
+        image: (FrameDraws.Source) -> CompositionImage?
+    ) throws(CompositionError) -> UInt64 {
+        guard !device.isLost else { throw .deviceLost }
+        defer { forget() }
+        try resolve(draws, conversion, image)
+        let slot = try idleSlot()
+        let placement = try place(draws, in: slot)
+        let before = counted
+        do throws(CompositionError) {
+            let recorded = slot.commands.record(with: commands.encoding) { recording in
+                record(recording, draws, conversion, handoffs, slot, placement)
+            }
+            try device.check(recorded, .vkEndCommandBuffer)
+            try submit(slot, waits, signals)
+        } catch {
+            for (image, use) in journal.reversed() { image.use = use }
+            counted = before
+            throw error
+        }
+        submitted += 1
+        slot.value = submitted
+        slot.retained += targets
+        slot.retained += batches.lazy.compactMap(\.image)
+        slot.retained += uploads.lazy.map(\.image)
+        slot.retained += handoffs.lazy.map(\.image)
+        slot.retained += retained
+        if let conversion { slot.retained.append(conversion) }
+        uploads.removeAll()
+        counted.submissions += 1
+        return submitted
+    }
+
+    private func forget() {
+        targets.removeAll(keepingCapacity: true)
+        batches.removeAll(keepingCapacity: true)
+        journal.removeAll(keepingCapacity: true)
+    }
+
+    /// Find every image and pipeline first, so that recording cannot fail.
+    private func resolve(
+        _ draws: FrameDraws, _ conversion: OutputConversion?,
+        _ image: (FrameDraws.Source) -> CompositionImage?
+    ) throws(CompositionError) {
+        for run in draws.runs {
+            guard let target = image(.image(run.image)) else { throw .missingImage }
+            let area = run.area
+            precondition(
+                area.x >= 0 && area.y >= 0 && area.x + area.width <= target.width
+                    && area.y + area.height <= target.height, "a run draws outside its image")
+            targets.append(target)
+            for batch in draws.batches[run.batches] {
+                var source: CompositionImage?
+                if let wanted = batch.source {
+                    source = image(wanted)
+                    guard source?.binding != nil else { throw .missingImage }
+                }
+                if batch.program == .convert, conversion == nil { throw .missingImage }
+                batches.append(
+                    ResolvedBatch(
+                        pipeline: try pipelines.pipeline(
+                            batch.program, replaces: batch.replaces, into: target.format),
+                        image: source))
+            }
+        }
+    }
+
+    /// One that nothing submitted still uses.
+    private func idleSlot() throws(CompositionError) -> FrameSlot {
+        try retire()
+        if let idle = slots.first(where: { $0.value <= completed }) { return idle }
+        let slot = try FrameSlot(device)
+        slots.append(slot)
+        return slot
+    }
+
+    /// Where a frame's data lies in its slot's memory.
+    private struct Placement {
+        let quads: Int
+        let styled: Int
+        /// One for each upload.
+        let uploads: [Int]
+    }
+
+    private func place(
+        _ draws: FrameDraws, in slot: FrameSlot
+    ) throws(CompositionError) -> Placement {
+        // Every record and pixel is a multiple of what comes after it needs.
+        var end = 0
+        func take(_ bytes: Int) -> Int {
+            let start = end
+            end = (start + bytes + 15) & ~15
+            return start
+        }
+        let placement = Placement(
+            quads: take(draws.quads.count * MemoryLayout<FrameDraws.Quad>.stride),
+            styled: take(draws.styled.count * MemoryLayout<FrameDraws.Styled>.stride),
+            uploads: uploads.map { take($0.bytes.count) })
+        if try slot.reserve(end) { counted.allocations += 1 }
+        guard let memory = slot.memory else { return placement }
+        memory.write(draws.quads, at: placement.quads)
+        memory.write(draws.styled, at: placement.styled)
+        for (upload, offset) in zip(uploads, placement.uploads) {
+            memory.write(upload.bytes, at: offset)
+        }
+        return placement
+    }
+
+    private func submit(
+        _ slot: FrameSlot, _ waits: [SemaphorePoint], _ signals: [SemaphorePoint]
+    ) throws(CompositionError) {
+        func info(_ point: SemaphorePoint) -> VkSemaphoreSubmitInfo {
+            unsafe VkSemaphoreSubmitInfo(
+                semaphore: point.semaphore, value: point.value, stageMask: point.stages,
+                deviceIndex: 0)
+        }
+        let done = SemaphorePoint(
+            timeline.handle, value: submitted + 1, stages: .allCommandsBit)
+        let waits = unsafe waits.map(info)
+        let signals = unsafe (signals + [done]).map(info)
+        let buffers = unsafe [
+            VkCommandBufferSubmitInfo(commandBuffer: slot.commands.command, deviceMask: 0)
+        ]
+        try device.check(
+            unsafe commands.encoding.queueSubmit2(
+                device.graphicsQueue, waitSemaphoreInfos: waits.span,
+                commandBufferInfos: buffers.span, signalSemaphoreInfos: signals.span, fence: nil),
+            .vkQueueSubmit2)
+    }
+
+    // MARK: - Recording
+
+    /// What a command buffer has bound, so that nothing is bound twice.
+    private struct Bound {
+        var pipeline: VK.Pipeline?
+        var images: VK.DescriptorSet?
+        var tables: VK.DescriptorSet?
+        /// Where the records drawn begin.
+        var records: Int?
+        var constants: CompositionPipelines.Constants?
+    }
+
+    private func record(
+        _ recording: borrowing VulkanRecording, _ draws: FrameDraws,
+        _ conversion: OutputConversion?, _ handoffs: [(image: CompositionImage, use: ImageUse)],
+        _ slot: FrameSlot, _ placement: Placement
+    ) {
+        upload(recording, slot, placement)
+        var bound = Bound()
+        var next = 0
+        for (index, run) in draws.runs.enumerated() {
+            let target = targets[index]
+            let resolved = batches[next..<next + run.batches.count]
+            next += run.batches.count
+            // Whatever a run reads is ready before it begins.
+            var fallback = unused
+            for batch in resolved {
+                guard let image = batch.image else { continue }
+                move(image, to: .sampled)
+                fallback = image
+            }
+            if fallback === unused { move(unused, to: .sampled) }
+            let converts = draws.batches[run.batches].contains { $0.program == .convert }
+            if converts, let conversion {
+                for table in conversion.tables { move(table, to: .sampled) }
+            }
+            let isWhole =
+                run.area.width == target.width && run.area.height == target.height
+            move(target, to: .drawn, discarding: isWhole && run.load != .keep)
+            flushBarriers(recording)
+            begin(recording, run, target)
+            var constants = converts ? conversion?.constants ?? .init() : .init()
+            constants.scale = SIMD2(2 / Float(target.width), 2 / Float(target.height))
+            for (batch, resolved) in zip(draws.batches[run.batches], resolved) {
+                draw(
+                    recording, batch, resolved.pipeline, resolved.image ?? fallback,
+                    batch.program == .convert ? conversion : nil, constants, slot, placement,
+                    &bound)
+            }
+            unsafe commands.vkCmdEndRendering(recording.commandBuffer.raw)
+            counted.passes += 1
+            if run.load == .keep { counted.loads += 1 }
+        }
+        for (image, use) in handoffs { move(image, to: use) }
+        flushBarriers(recording)
+    }
+
+    private func upload(
+        _ recording: borrowing VulkanRecording, _ slot: FrameSlot, _ placement: Placement
+    ) {
+        guard !uploads.isEmpty, let memory = slot.memory else { return }
+        for upload in uploads { move(upload.image, to: .filled, discarding: true) }
+        flushBarriers(recording)
+        for (upload, offset) in zip(uploads, placement.uploads) {
+            var region = VkBufferImageCopy()
+            region.bufferOffset = UInt64(offset)
+            region.imageSubresource = VkImageSubresourceLayers(
+                aspectMask: VK.ImageAspectFlags.colorBit.rawValue, mipLevel: 0, baseArrayLayer: 0,
+                layerCount: 1)
+            region.imageExtent = VkExtent3D(
+                width: UInt32(upload.image.width), height: UInt32(upload.image.height), depth: 1)
+            let regions = [region]
+            unsafe recording.copyBufferToImage(
+                srcBuffer: memory.buffer.handle, dstImage: upload.image.image.handle,
+                dstImageLayout: ImageUse.filled.layout, regions: regions.span)
+        }
+        counted.uploads += uploads.count
+    }
+
+    /// Begin drawing into `target`, only in the run's area.
+    private func begin(
+        _ recording: borrowing VulkanRecording, _ run: FrameDraws.Run, _ target: CompositionImage
+    ) {
+        let buffer = recording.commandBuffer
+        let area = VkRect2D(
+            offset: VkOffset2D(x: run.area.x, y: run.area.y),
+            extent: VkExtent2D(width: UInt32(run.area.width), height: UInt32(run.area.height)))
+        var attachment = unsafe VkRenderingAttachmentInfo()
+        unsafe attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
+        unsafe attachment.imageView = target.view.handle.raw
+        unsafe attachment.imageLayout = ImageUse.drawn.layout
+        unsafe attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE
+        switch run.load {
+        case .keep: unsafe attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD
+        case .discard: unsafe attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE
+        case .clear(let color):
+            unsafe attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR
+            unsafe attachment.clearValue.color.float32 = (color.x, color.y, color.z, color.w)
+        }
+        withUnsafePointer(to: attachment) { attachment in
+            var info = unsafe VkRenderingInfo()
+            unsafe info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO
+            unsafe info.renderArea = area
+            unsafe info.layerCount = 1
+            unsafe info.colorAttachmentCount = 1
+            unsafe info.pColorAttachments = attachment
+            unsafe commands.vkCmdBeginRendering(buffer.raw, &info)
+        }
+        var viewport = VkViewport(
+            x: 0, y: 0, width: Float(target.width), height: Float(target.height), minDepth: 0,
+            maxDepth: 1)
+        unsafe commands.vkCmdSetViewport(buffer.raw, 0, 1, &viewport)
+        var scissor = area
+        unsafe commands.vkCmdSetScissor(buffer.raw, 0, 1, &scissor)
+    }
+
+    private func draw(
+        _ recording: borrowing VulkanRecording, _ batch: FrameDraws.Batch,
+        _ pipeline: VK.Pipeline, _ image: CompositionImage, _ conversion: OutputConversion?,
+        _ constants: CompositionPipelines.Constants, _ slot: FrameSlot, _ placement: Placement,
+        _ bound: inout Bound
+    ) {
+        guard let memory = slot.memory else { preconditionFailure("a batch without records") }
+        let buffer = recording.commandBuffer
+        if bound.pipeline != pipeline {
+            unsafe commands.vkCmdBindPipeline(
+                buffer.raw, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.raw)
+            bound.pipeline = pipeline
+            counted.pipelineBinds += 1
+        }
+        if bound.constants != constants {
+            withUnsafeBytes(of: constants) { bytes in
+                unsafe commands.vkCmdPushConstants(
+                    buffer.raw, pipelines.layout.handle.raw,
+                    CompositionPipelines.Constants.stages.rawValue, 0,
+                    UInt32(MemoryLayout<CompositionPipelines.Constants>.size), bytes.baseAddress)
+            }
+            bound.constants = constants
+        }
+        if batch.program != .styled, let binding = image.binding, bound.images != binding.set {
+            bind(buffer, binding.set, at: 0)
+            bound.images = binding.set
+        }
+        if let conversion, bound.tables != conversion.binding.set {
+            bind(buffer, conversion.binding.set, at: 1)
+            bound.tables = conversion.binding.set
+        }
+        let records = batch.program == .styled ? placement.styled : placement.quads
+        if bound.records != records {
+            var vertices = unsafe Optional(memory.buffer.handle.raw)
+            var offset = UInt64(records)
+            unsafe commands.vkCmdBindVertexBuffers(buffer.raw, 0, 1, &vertices, &offset)
+            bound.records = records
+        }
+        unsafe commands.vkCmdDraw(buffer.raw, 4, UInt32(batch.count), 0, UInt32(batch.first))
+        counted.draws += 1
+    }
+
+    private func bind(_ buffer: VK.CommandBuffer, _ set: VK.DescriptorSet, at index: UInt32) {
+        var set = unsafe Optional(set.raw)
+        unsafe commands.vkCmdBindDescriptorSets(
+            buffer.raw, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.layout.handle.raw, index, 1,
+            &set, 0, nil)
+        counted.descriptorBinds += 1
+    }
+
+    // MARK: - Barriers
+
+    /// Have `image` ready for `use`, once `flushBarriers` records it. What it
+    /// holds is lost if `discarding`.
+    private func move(_ image: CompositionImage, to use: ImageUse, discarding: Bool = false) {
+        let last = image.use
+        guard !last.allows(use) else { return }
+        let ignored = UInt32(VK_QUEUE_FAMILY_IGNORED)
+        unsafe barriers.append(
+            VkImageMemoryBarrier2(
+                srcStageMask: last.stages, srcAccessMask: last.written, dstStageMask: use.stages,
+                dstAccessMask: use.access,
+                oldLayout: discarding ? VK_IMAGE_LAYOUT_UNDEFINED : last.layout,
+                newLayout: use.layout, srcQueueFamilyIndex: ignored,
+                dstQueueFamilyIndex: ignored, image: image.image.handle,
+                subresourceRange: CompositionImage.range))
+        journal.append((image, last))
+        image.use = use
+    }
+
+    private func flushBarriers(_ recording: borrowing VulkanRecording) {
+        guard unsafe !barriers.isEmpty else { return }
+        unsafe recording.pipelineBarrier2(imageMemoryBarriers: barriers.span)
+        counted.barriers += 1
+        unsafe counted.transitions += barriers.count
+        unsafe barriers.removeAll(keepingCapacity: true)
+    }
+}
+#endif

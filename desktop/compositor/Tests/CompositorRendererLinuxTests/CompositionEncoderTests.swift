@@ -1,267 +1,363 @@
+import CompositionVulkan
 import FrameExecution
+import NucleusGraphics
 import RenderModel
-import RendererVulkan
 import SkiaGraphiteBridge
 import Testing
 import Vulkan
 import VulkanC
 
 @testable import FramePlanning
-@testable import Renderer
 
+/// The native composer shows what Graphite does, and what each pixel of a
+/// frame comes out as depends on nothing but the plan.
 @Suite struct CompositionEncoderTests {
-    static let output = RegionRect(x: 0, y: 0, width: 96, height: 64)
-    static let client = PlanTextureReference(role: .content, handle: .init(raw: 7))
-    static let other = PlanTextureReference(role: .content, handle: .init(raw: 8))
-    static let shadow = PlanTextureReference(role: .shadow, handle: .init(raw: 7))
-    static let background: Float4 = (0.0625, 0.125, 0.25, 1)
+    private static let output = EncoderComparison.output
+    private static let night = OutputColorPipeline(
+        color: .sRGBDefault, nightLightKelvin: 3400, targetBits: 8)
 
-    static func window(_ x: Float, _ y: Float) -> TextureQuad {
+    private static func window(
+        _ x: Float, _ y: Float, w: Float = 60, h: Float = 42,
+        src: PlanRect? = PlanRect(x: 2, y: 5, w: 60, h: 42), alpha: Float = 0.75
+    ) -> TextureQuad {
         TextureQuad(
-            role: client.role, texture: client.handle,
-            dst: PlanRect(x: x, y: y, w: 60, h: 42),
-            src: PlanRect(x: 2, y: 5, w: 60, h: 42), alpha: 0.75)
+            role: .content, texture: EncoderComparison.client.handle,
+            dst: PlanRect(x: x, y: y, w: w, h: h), src: src, alpha: alpha)
     }
 
-    @Test func nativeCompositionRejectsUnsupportedWorkBeforeRecording() {
-        let window = Self.window(4, 4)
-        func accepts(_ quad: TextureQuad, over fill: PlanRect) -> Bool {
-            var plan = FramePlan()
-            plan.appendFillQuad(.init(dst: fill, color: Self.background))
-            plan.appendTextureQuad(quad)
-            let composition = FrameComposition(plan, output: Self.output, repair: nil)
-            return VulkanComposition(
-                composition, of: plan, background: Self.background,
-                sources: [Self.client: Self.output]) != nil
-        }
-        #expect(accepts(window, over: window.dst))
-        for index in 0..<6 {
-            var quad = window
-            switch index {
-            case 0: quad.dst.x = 0.5
-            case 1: quad.src?.w += 1
-            case 2: quad.src?.x = 40
-            case 3: quad.src = nil
-            case 4: quad.maskRRect = .init(rect: quad.dst, radii: (2, 2, 2, 2))
-            default: quad.texture = .init(raw: 8)
-            }
-            #expect(!accepts(quad, over: window.dst), "case \(index)")
-        }
-        // An edge just off a pixel's takes in a pixel the source has none for.
-        for off: Float in [0.005, -0.005] {
-            for index in 0..<4 {
-                var quad = window
-                switch index {
-                case 0: quad.dst.x += off
-                case 1: quad.dst.h += off
-                case 2: quad.src?.y += off
-                default: quad.src?.w += off
-                }
-                #expect(!accepts(quad, over: window.dst), "case \(index) off by \(off)")
-            }
-            var fill = window.dst
-            fill.x += off
-            #expect(!accepts(window, over: fill), "a fill off by \(off)")
+    private static func fill(
+        _ x: Float, _ y: Float, _ w: Float, _ h: Float, _ color: Float4, mask: RRectMask? = nil
+    ) -> FillQuad {
+        FillQuad(dst: PlanRect(x: x, y: y, w: w, h: h), color: color, maskRRect: mask)
+    }
+
+    private static func plan(_ build: (inout FramePlan) -> Void) -> FramePlan {
+        var plan = FramePlan()
+        build(&plan)
+        return plan
+    }
+
+    struct Case: CustomTestStringConvertible, Sendable {
+        let name: String
+        /// How far a byte may be from Graphite's. One allows for rounding, two
+        /// for that of several layers. Where an edge crosses pixels the two
+        /// estimate what it covers differently, and
+        /// `gpuHeadless_coverageIsTheShareOfThePixelInside` says how well.
+        let tolerance: Int
+        let plan: FramePlan
+        var testDescription: String { name }
+
+        init(_ name: String, tolerance: Int = 1, _ build: (inout FramePlan) -> Void) {
+            self.name = name
+            self.tolerance = tolerance
+            plan = CompositionEncoderTests.plan(build)
         }
     }
 
-    @Test func gpuHeadless_nativeCompositionMatchesGraphite() throws {
+    private static func stack(_ plan: inout FramePlan) {
+        plan.appendFillQuad(fill(0, 0, 96, 64, (0.25, 0.125, 0.375, 1)))
+        plan.appendTextureQuad(window(-12, 3))
+        plan.appendFillQuad(fill(14, 12, 24, 21, (0.75, 0.25, 0.125, 1)))
+        plan.appendTextureQuad(window(32, 24))
+        var front = window(14, 18)
+        front.texture = EncoderComparison.other.handle
+        plan.appendTextureQuad(front)
+        plan.appendShadowQuad(
+            .init(
+                texture: EncoderComparison.shadow.handle, dst: PlanRect(x: 19, y: 5, w: 72, h: 56),
+                src: PlanRect(x: 0, y: 0, w: 72, h: 56), alpha: 0.625))
+        plan.appendTextureQuad(window(24, 10))
+    }
+
+    /// Whole pixels alone, so nothing is filtered or covered in part.
+    private static let exact: [Case] = [
+        Case("blend") { $0.appendTextureQuad(window(11, 8)) },
+        Case("stack", tolerance: 2) { stack(&$0) },
+        Case("replace", tolerance: 2) {
+            stack(&$0)
+            var front = window(14, 18)
+            front.texture = EncoderComparison.other.handle
+            front.blendMode = .src
+            $0.appendTextureQuad(front)
+        },
+    ]
+
+    /// Images that are scaled, turned or off the pixel grid, and shapes with
+    /// edges inside pixels.
+    private static let filtered: [Case] =
+        [
+            Case("enlarged") {
+                $0.appendTextureQuad(window(4, 3, w: 88, h: 57, src: nil, alpha: 1))
+            },
+            Case("shrunk") {
+                $0.appendTextureQuad(window(4, 3, w: 34, h: 23, src: nil, alpha: 1))
+            },
+            Case("fraction", tolerance: 24) {
+                $0.appendTextureQuad(window(11.5, 8.25, alpha: 1))
+            },
+            Case("rounded fill", tolerance: 8) {
+                let mask = RRectMask(
+                    rect: PlanRect(x: 8, y: 6, w: 70, h: 50), radii: (4, 9, 16, 25))
+                $0.appendFillQuad(fill(8, 6, 70, 50, (0.9, 0.4, 0.2, 1), mask: mask))
+            },
+            Case("rounded client", tolerance: 3) {
+                var quad = window(8, 6, alpha: 1)
+                quad.maskRRect = .init(rect: quad.dst, radii: (12, 12, 12, 12))
+                $0.appendTextureQuad(quad)
+            },
+            Case("style") {
+                $0.appendVisualStyle(
+                    .init(
+                        dst: PlanRect(x: 6, y: 5, w: 80, h: 52),
+                        backgroundColor: (0.2, 0.6, 0.9, 0.8), borderWidths: (2, 5, 3, 7),
+                        borderTopColor: (1, 0, 0, 1), borderRightColor: (0, 1, 0, 1),
+                        borderBottomColor: (0, 0, 1, 0.5), borderLeftColor: (1, 1, 0, 1),
+                        cornerRadii: (12, 6, 18, 0), alpha: 0.9))
+            },
+        ]
+        + (UInt8(1)..<8).map { raw in
+            let transform = BufferTransform(rawValue: raw)!
+            return Case("transform \(raw)") {
+                var quad = window(
+                    20, 4, src: PlanRect(x: 6, y: 7, w: 40, h: 50), alpha: 1)
+                quad.dst = PlanRect(
+                    x: 20, y: 4, w: transform.swapsAxes ? 50 : 40, h: transform.swapsAxes ? 40 : 50)
+                quad.transform = transform
+                $0.appendTextureQuad(quad)
+            }
+        }
+
+    /// Fragments that leave holes in the box around them.
+    private static let repair = Region(rectangles: [
+        RegionRect(x: 4, y: 6, width: 36, height: 34),
+        RegionRect(x: 52, y: 16, width: 40, height: 43),
+    ])
+
+    private func withComparison(
+        _ body: (EncoderComparison) throws -> Void
+    ) throws {
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "Composition encoders", labelPasses: true
         ) { gpu, context, recorder in
             let report = try requireValue(gpu.instance.validation, "no Vulkan validation")
-            var serial: UInt64 = 0
-            try unsafe Self.compare(gpu, context, recorder, serial: &serial, convert: false)
-            try unsafe Self.compare(gpu, context, recorder, serial: &serial, convert: true)
+            try body(unsafe EncoderComparison(gpu, context, recorder))
             #expect(report.errorCount == 0)
         }
     }
 
-    /// Keep all wrappers inside the allocation owners' scope. Neither encoder
-    /// can mutate an input. Each target borrow starts after the previous
-    /// readback completes and the fixture resets the image.
-    private static func compare(
-        _ gpu: VulkanDeviceLifetime, _ context: nucleus.skia.GraphiteContext,
-        _ recorder: nucleus.skia.Recorder, serial: inout UInt64, convert: Bool
-    ) throws {
-        let fixture = try ComparisonCommands(
-            gpu, extent: VkExtent2D(width: UInt32(output.width), height: UInt32(output.height)),
-            textures: [client, other, shadow],
-            format: convert ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_B8G8R8A8_UNORM)
-        let display =
-            convert
-            ? try ComparisonImage(
-                gpu, extent: fixture.target.extent, format: VK_FORMAT_B8G8R8A8_UNORM)
-            : fixture.target
-        defer { withExtendedLifetime((fixture, display)) {} }
-        var resources = FrameResources()
-        for (reference, image) in fixture.sources {
-            let descriptor = unsafe ScanoutSurface.descriptor(
-                image.params(layout: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))
-            let wrapped = unsafe recorder.wrapBackendImage(descriptor)
-            try requireTrue(unsafe wrapped.isValid(), "Graphite rejected \(reference)")
-            unsafe resources.textures[reference] = wrapped
-        }
-        func compare(_ name: String, _ plan: FramePlan, repair: Region? = nil, bar: Bool = false)
-            throws
-        {
-            let composition = FrameComposition(plan, output: output, repair: repair)
-            let commands = try requireValue(
-                VulkanComposition(
-                    composition, of: plan, background: background,
-                    sources: fixture.sources.mapValues { _ in output }),
-                "unsupported \(name)")
-            func render(native: Bool) throws -> [UInt8] {
-                try fixture.resetTarget()
-                let variant = native ? "vulkan" : "graphite"
-                let title = "encoder-\(name)-\(variant)"
-                // Each encoder gets a cold final pass, including table uploads.
-                let finalPass =
-                    convert
-                    ? unsafe FinalPass(
-                        recorder: recorder, storage: ImageStorage(limits: .init(deviceBytes: 0)))
-                    : nil
-                return try VulkanFrameCapture.record(
-                    title, device: gpu, target: ("display", display.image.borrowed)
-                ) {
-                    if native {
-                        try fixture.render(commands, label: "Nucleus native \(title)")
-                    }
-                    let surface = unsafe ScanoutSurface.wrap(
-                        recorder: recorder,
-                        params: fixture.target.params(
-                            layout: VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL))
-                    try requireTrue(unsafe surface.isValid(), "target wrap failed")
-                    if !native {
-                        let recorded = unsafe FramePlanRenderer.draw(
-                            composition, of: plan, onto: surface,
-                            background: FramePlanRenderer.color(background), resources: resources)
-                        try requireTrue(recorded.drawn > 0, "empty reference")
-                    }
-                    let shown: nucleus.skia.Surface
-                    if convert {
-                        if bar {
-                            let effect = ExecSpec(
-                                layerId: 1, groupId: 1, region: PlanRect(x: 0, y: 0, w: 96, h: 19),
-                                shape: .rect((0, 0, 96, 19)), mask: .none,
-                                tintRgba: (0.2, 0.2, 0.3, 1), tintBlend: 0.25,
-                                materialSigma: 3, saturation: 1.25)
-                            let drawn = unsafe Backdrop.draw(
-                                effect, on: surface, onto: surface.getCanvas())
-                            try requireTrue(drawn == 1, "bar did not draw")
-                        }
-                        unsafe shown = ScanoutSurface.wrap(
-                            recorder: recorder,
-                            params: display.params(layout: VK_IMAGE_LAYOUT_UNDEFINED))
-                        let converted = unsafe finalPass?.draw(
-                            surface.imageView(), onto: shown, outputID: 1,
-                            pipeline: .init(
-                                color: .sRGBDefault, nightLightKelvin: 3400, targetBits: 8))
-                        try requireTrue(converted == true, "color conversion failed")
-                    } else {
-                        unsafe shown = surface
-                    }
-                    if !native || convert {
-                        serial += 1
-                        let recording = unsafe recorder.snapRecording()
-                        if convert {
-                            let scene = unsafe recording.bindAttachment(.composition, surface)
-                            try requireTrue(scene != 0, "unbound composition")
-                        }
-                        let resource = unsafe recording.bindAttachment(.target, shown)
-                        try requireTrue(resource != 0, "unbound reference target")
-                        let complete = unsafe submitGraphiteAndWait(
-                            context: context, recording: recording, serial: serial)
-                        try requireTrue(complete, "reference did not retire")
-                    }
-                    let rgba = try requireValue(
-                        unsafe readGraphiteSurfaceRGBA(context: context, surface: shown),
-                        "readback failed")
-                    try VulkanFrameCapture.save(
-                        title, shown: rgba, repair: repair ?? Region(output), written: repair)
-                    return rgba
-                }
-            }
-            // The transfer clear and shader conversion can round a half
-            // channel differently. Check untouched bytes against the
-            // actual initialization on this device.
-            var initial: [UInt8] = []
-            if repair != nil {
-                try fixture.resetTarget()
-                let surface = unsafe ScanoutSurface.wrap(
-                    recorder: recorder,
-                    params: fixture.target.params(layout: VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL))
-                initial = try requireValue(
-                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                    "missing initial pixels")
-            }
-            // Alternate which encoder gets the first borrow.
-            let first = serial.isMultiple(of: 2) != bar
-            let a = try render(native: first)
-            let b = try render(native: !first)
-            try requireTrue(
-                a.count == Int(output.width * output.height) * 4 && a.count == b.count,
-                "unexpected readback size")
-            for i in a.indices where abs(Int(a[i]) - Int(b[i])) > 1 {
-                throw VulkanLaneTestFailure.requirement(
-                    "\(name) pixel \(i / 4 % 96),\(i / 4 / 96) channel \(i % 4): \(a[i]) vs \(b[i])"
-                )
-            }
-            if let repair {
-                try requireTrue(initial.count == a.count, "initial readback size")
-                let gaps = Region(output).subtracting(repair)
-                for rect in gaps.rectangles {
-                    for y in rect.y..<(rect.y + rect.height) {
-                        let start = Int(y * output.width + rect.x) * 4
-                        let row = start..<(start + Int(rect.width) * 4)
-                        try requireTrue(
-                            a[row] == initial[row] && b[row] == initial[row],
-                            "overwrote a gap in the repair at row \(y)")
-                    }
-                }
+    /// The largest difference of a byte, where it is, and how many differ by
+    /// more than one.
+    private static func difference(
+        _ a: [UInt8], _ b: [UInt8]
+    ) -> (largest: Int, x: Int, y: Int, count: Int) {
+        var result = (largest: 0, x: 0, y: 0, count: 0)
+        for index in a.indices {
+            let difference = abs(Int(a[index]) - Int(b[index]))
+            if difference > 1 { result.count += 1 }
+            if difference > result.largest {
+                result.largest = difference
+                result.x = index / 4 % Int(output.width)
+                result.y = index / 4 / Int(output.width)
             }
         }
+        return result
+    }
 
-        var blend = FramePlan()
-        blend.appendTextureQuad(window(11, 8))
-        if !convert { try compare("blend", blend) }
-        var stack = FramePlan()
-        stack.appendFillQuad(
-            .init(
-                dst: PlanRect(x: 0, y: 0, w: 96, h: 64), color: (0.25, 0.125, 0.375, 1),
-                blendMode: .src))
-        stack.appendTextureQuad(window(-12, 3))
-        stack.appendFillQuad(
-            .init(
-                dst: PlanRect(x: 14, y: 12, w: 24, h: 21), color: (0.75, 0.25, 0.125, 1)))
-        stack.appendTextureQuad(window(32, 24))
-        if !convert {
-            try compare("overlap", stack)
-            var clients = stack
-            var front = window(14, 18)
-            front.texture = other.handle
-            clients.appendTextureQuad(front)
-            try compare("clients", clients)
-            front.blendMode = .src
-            clients.appendTextureQuad(front)
-            try compare("replace", clients)
+    @Test func gpuHeadless_nativeCompositionMatchesGraphite() throws {
+        try withComparison { comparison in
+            for route in [EncoderComparison.Route.direct, .converted(Self.night)] {
+                for (index, test) in (Self.exact + Self.filtered).enumerated() {
+                    // Either encoder goes first.
+                    let order: [EncoderComparison.Encoder] =
+                        index.isMultiple(of: 2) ? [.vulkan, .graphite] : [.graphite, .vulkan]
+                    let name = route == .direct ? test.name : test.name + "-converted"
+                    let shown = try order.map {
+                        try comparison.pixels(of: test.plan, by: $0, route: route, named: name)
+                    }
+                    let difference = Self.difference(shown[0], shown[1])
+                    #expect(
+                        difference.largest <= test.tolerance,
+                        "\(name) at \(difference.x), \(difference.y), \(difference.count) bytes")
+                }
+            }
         }
-        stack.appendShadowQuad(
-            .init(
-                texture: shadow.handle, dst: PlanRect(x: 19, y: 5, w: 72, h: 56),
-                src: PlanRect(x: 0, y: 0, w: 72, h: 56), alpha: 0.625))
-        stack.appendTextureQuad(window(24, 10))
-        if convert {
-            try compare("convert", stack)
-            try compare("bar", stack, bar: true)
-            return
+    }
+
+    /// A shape covers as much of a pixel as lies inside it.
+    @Test func gpuHeadless_coverageIsTheShareOfThePixelInside() throws {
+        struct Shape {
+            let rect: PlanRect
+            let radii: Float4
+            let isMask: Bool
+
+            func contains(_ x: Float, _ y: Float) -> Bool {
+                guard x >= rect.x, y >= rect.y, x < rect.x + rect.w, y < rect.y + rect.h
+                else { return false }
+                let left = x < rect.x + rect.w / 2
+                let top = y < rect.y + rect.h / 2
+                let radius =
+                    top ? (left ? radii.0 : radii.1) : (left ? radii.3 : radii.2)
+                let dx = radius - min(x - rect.x, rect.x + rect.w - x)
+                let dy = radius - min(y - rect.y, rect.y + rect.h - y)
+                return dx <= 0 || dy <= 0 || dx * dx + dy * dy <= radius * radius
+            }
         }
-        try compare("shadow", stack)
-        try compare(
-            "repair", stack,
-            repair: Region(rectangles: [
-                RegionRect(x: 4, y: 6, width: 36, height: 34),
-                RegionRect(x: 52, y: 16, width: 40, height: 43),
-            ]))
+        let shapes = [
+            Shape(
+                rect: PlanRect(x: 11.5, y: 8.25, w: 60, h: 42), radii: (0, 0, 0, 0), isMask: false),
+            Shape(rect: PlanRect(x: 8, y: 6, w: 70, h: 50), radii: (4, 9, 16, 25), isMask: true),
+            Shape(
+                rect: PlanRect(x: 8.5, y: 6.25, w: 70, h: 50), radii: (12, 2, 1, 6), isMask: true),
+        ]
+        try withComparison { comparison in
+            for (index, shape) in shapes.enumerated() {
+                let plan = Self.plan {
+                    $0.appendFillQuad(Self.fill(0, 0, 96, 64, (0, 0, 0, 1)))
+                    if shape.isMask {
+                        $0.appendFillQuad(
+                            Self.fill(
+                                0, 0, 96, 64, (1, 1, 1, 1),
+                                mask: .init(rect: shape.rect, radii: shape.radii)))
+                    } else {
+                        $0.appendFillQuad(FillQuad(dst: shape.rect, color: (1, 1, 1, 1)))
+                    }
+                }
+                var errors: [EncoderComparison.Encoder: Int] = [:]
+                for encoder in EncoderComparison.Encoder.allCases {
+                    let shown = try comparison.pixels(of: plan, by: encoder)
+                    for y in 0..<64 {
+                        for x in 0..<96 {
+                            var inside = 0
+                            for sample in 0..<256 {
+                                let dx = (Float(sample % 16) + 0.5) / 16
+                                let dy = (Float(sample / 16) + 0.5) / 16
+                                if shape.contains(Float(x) + dx, Float(y) + dy) { inside += 1 }
+                            }
+                            let expected = Int((Float(inside) / 256 * 255).rounded())
+                            errors[encoder] = max(
+                                errors[encoder] ?? 0,
+                                abs(expected - Int(shown[(y * 96 + x) * 4])))
+                        }
+                    }
+                }
+                // The distance to a curve stands for the share inside it.
+                let native = try #require(errors[.vulkan])
+                let graphite = try #require(errors[.graphite])
+                #expect(native <= (shape.isMask ? 13 : 1), "shape \(index)")
+                #expect(native <= graphite, "shape \(index)")
+            }
+        }
+    }
+
+    /// However a frame is cut, each pixel comes out as in a whole one, and the
+    /// others stay as they were, to the byte.
+    @Test func gpuHeadless_aRepairDrawsWhatTheWholeFrameShows() throws {
+        try withComparison { comparison in
+            for route in [EncoderComparison.Route.direct, .converted(Self.night)] {
+                let before = try comparison.pixels(
+                    of: Self.plan { _ in }, by: .vulkan, repair: Region(), route: route)
+                for test in Self.exact + Self.filtered {
+                    let whole = try comparison.pixels(of: test.plan, by: .vulkan, route: route)
+                    let part = try comparison.pixels(
+                        of: test.plan, by: .vulkan, repair: Self.repair, route: route,
+                        named: route == .direct ? "\(test.name)-repair" : nil)
+                    let width = Int(Self.output.width)
+                    let wrong = (0..<whole.count / 4).filter { pixel in
+                        let isDrawn = Self.repair.contains(
+                            x: Double(pixel % width), y: Double(pixel / width))
+                        let expected = isDrawn ? whole : before
+                        return (0..<4).contains {
+                            part[pixel * 4 + $0] != expected[pixel * 4 + $0]
+                        }
+                    }
+                    #expect(wrong.isEmpty, "\(test.name): \(wrong.count) pixels")
+                }
+            }
+        }
+    }
+
+    /// What a frame needs is found, not made, from its second time on.
+    @Test func gpuHeadless_aRepeatedFrameOnlyDraws() throws {
+        try withComparison { comparison in
+            let composer = comparison.composer
+            let plan = Self.plan(Self.stack)
+            let draws = try comparison.draws(EncoderComparison.graph(plan), of: plan)
+            let target = try composer.makeImage(
+                width: Self.output.width, height: Self.output.height,
+                format: VK_FORMAT_B8G8R8A8_UNORM)
+            func frame() throws -> Composer.Work {
+                let value = try composer.submit(draws) {
+                    $0 == .image(.target) ? target : comparison.image($0)
+                }
+                try composer.wait(for: value)
+                #expect(composer.completed == value)
+                return composer.work
+            }
+            _ = try frame()
+            let before = try frame()
+            let after = try frame()
+            #expect(after.submissions - before.submissions == 1)
+            #expect(after.passes - before.passes == 1)
+            #expect(after.loads == before.loads)
+            #expect(after.draws - before.draws == draws.batches.count)
+            // Nothing but the image drawn into changes hands.
+            #expect(after.barriers - before.barriers == 1)
+            #expect(after.transitions - before.transitions == 1)
+            #expect(after.pipelines == before.pipelines)
+            #expect(after.descriptorWrites == before.descriptorWrites)
+            #expect(after.allocations == before.allocations)
+            #expect(after.uploads == before.uploads)
+        }
+    }
+
+    /// Pipelines can all be made before the first frame, and none is missed.
+    @Test func gpuHeadless_preparedPipelinesServeEveryFrame() throws {
+        try withComparison { comparison in
+            let composer = try Composer(comparison.gpu)
+            try composer.prepare(VK_FORMAT_B8G8R8A8_UNORM)
+            let prepared = composer.work.pipelines
+            let target = try composer.makeImage(
+                width: Self.output.width, height: Self.output.height,
+                format: VK_FORMAT_B8G8R8A8_UNORM)
+            for test in Self.exact + Self.filtered {
+                let draws = try comparison.draws(
+                    EncoderComparison.graph(test.plan), of: test.plan)
+                try composer.submit(draws) {
+                    $0 == .image(.target) ? target : comparison.image($0)
+                }
+            }
+            #expect(composer.work.pipelines == prepared)
+
+            // A later run starts from what this one made.
+            let cache = composer.pipelineCache
+            #expect(!cache.isEmpty)
+            let later = try Composer(comparison.gpu, cachedPipelines: cache)
+            try later.prepare(VK_FORMAT_B8G8R8A8_UNORM)
+            #expect(later.work.pipelines == prepared)
+        }
+    }
+
+    /// A frame that cannot be drawn leaves its images for the next as though it
+    /// had never been tried.
+    @Test func gpuHeadless_aRefusedFrameChangesNothing() throws {
+        try withComparison { comparison in
+            let composer = comparison.composer
+            let plan = Self.plan(Self.stack)
+            let draws = try comparison.draws(EncoderComparison.graph(plan), of: plan)
+            let target = try composer.makeImage(
+                width: Self.output.width, height: Self.output.height,
+                format: VK_FORMAT_B8G8R8A8_UNORM)
+            let work = composer.work
+            #expect(throws: CompositionError.missingImage) {
+                try composer.submit(draws) { $0 == .image(.target) ? target : nil }
+            }
+            #expect(target.use == .untouched)
+            #expect(composer.work.submissions == work.submissions)
+            #expect(composer.work.draws == work.draws)
+            try composer.submit(draws) {
+                $0 == .image(.target) ? target : comparison.image($0)
+            }
+            #expect(target.use == .drawn)
+        }
     }
 }

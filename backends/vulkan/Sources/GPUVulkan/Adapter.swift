@@ -3,30 +3,6 @@ internal import Vulkan
 internal import VulkanC
 internal import GPUCore
 
-// Vulkan borrows nested structures for one call. Keep typed copies alive for
-// exactly the scope of that call, including arrays and extension chains.
-final class Parameters {
-    private var cleanup: [() -> Void] = []
-    deinit { for release in cleanup { release() } }
-
-    @unsafe func copy<T: BitwiseCopyable>(_ value: T) -> UnsafeMutablePointer<T> {
-        let p = UnsafeMutablePointer<T>.allocate(capacity: 1)
-        unsafe p.initialize(to: value)
-        cleanup.append { unsafe p.deallocate() }
-        return unsafe p
-    }
-
-    @unsafe func array<T: BitwiseCopyable>(_ values: [T]) -> UnsafePointer<T> {
-        precondition(!values.isEmpty)
-        let p = UnsafeMutablePointer<T>.allocate(capacity: values.count)
-        values.withUnsafeBufferPointer {
-            unsafe p.initialize(from: $0.baseAddress!, count: $0.count)
-        }
-        cleanup.append { unsafe p.deallocate() }
-        return unsafe UnsafePointer(p)
-    }
-}
-
 func checked(_ result: VkResult, _ operation: String) throws(GPUError) {
     guard result == VK_SUCCESS else {
         throw .deviceUnavailable("\(operation) failed (VkResult \(result.rawValue))")

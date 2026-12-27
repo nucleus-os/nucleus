@@ -16,7 +16,8 @@ package enum VkRequirements {
     }
 
     enum Feature: String, CaseIterable, Sendable {
-        case timelineSemaphore, synchronization2, samplerYcbcrConversion, swapchainMaintenance1
+        case timelineSemaphore, synchronization2, dynamicRendering, samplerYcbcrConversion
+        case swapchainMaintenance1
     }
 
     /// The complete, non-negotiable Vulkan contract for one presentation
@@ -90,6 +91,7 @@ package enum VkRequirements {
 
         package var requiresTimelineSemaphore: Bool { requested.contains(.timelineSemaphore) }
         package var requiresSynchronization2: Bool { requested.contains(.synchronization2) }
+        package var requiresDynamicRendering: Bool { requested.contains(.dynamicRendering) }
         package var requiresSamplerYcbcrConversion: Bool {
             requested.contains(.samplerYcbcrConversion)
         }
@@ -135,6 +137,17 @@ package enum VkRequirements {
             .vkGetImageMemoryRequirements2, .vkQueueSubmit2, .vkQueueWaitIdle,
             .vkResetCommandPool, .vkResetFences, .vkWaitForFences,
         ]
+        // What `CompositionVulkan` draws a frame with.
+        let compositionEntryPoints: [VK.DeviceDispatch.Command] = [
+            .vkAllocateDescriptorSets, .vkCmdBeginRendering, .vkCmdBindDescriptorSets,
+            .vkCmdBindPipeline, .vkCmdBindVertexBuffers, .vkCmdDraw, .vkCmdEndRendering,
+            .vkCmdPushConstants, .vkCmdSetScissor, .vkCmdSetViewport,
+            .vkCreateDescriptorSetLayout, .vkCreateGraphicsPipelines, .vkCreatePipelineCache,
+            .vkCreateSampler, .vkCreateShaderModule, .vkDestroyDescriptorSetLayout,
+            .vkDestroyPipeline, .vkDestroyPipelineCache, .vkDestroySampler,
+            .vkDestroyShaderModule, .vkGetPipelineCacheData, .vkGetSemaphoreCounterValue,
+            .vkMapMemory, .vkUpdateDescriptorSets, .vkWaitSemaphores,
+        ]
         let commonInstanceEntryPoints: [VK.InstanceDispatch.Command] = [
             .vkGetPhysicalDeviceProperties2, .vkGetPhysicalDeviceImageFormatProperties2,
             .vkCreateDevice, .vkDestroyInstance, .vkEnumerateDeviceExtensionProperties,
@@ -156,6 +169,9 @@ package enum VkRequirements {
         ]
         #endif
         let requiresWSI = mode == .swapchain
+        let features: Set<Feature> = [
+            .timelineSemaphore, .synchronization2, .dynamicRendering, .samplerYcbcrConversion,
+        ]
         #if os(Android)
         let floor = requiresWSI ? VkVersion(major: 1, minor: 3) : minimumApiVersion
         #else
@@ -168,13 +184,9 @@ package enum VkRequirements {
             deviceExtensions: deviceExtensions(for: mode),
             instanceCommands: commonInstanceEntryPoints
                 + (requiresWSI ? wsiInstanceEntryPoints : []),
-            deviceCommands: commonDeviceEntryPoints + presentationEntryPoints,
-            requested: requiresWSI
-                ? [
-                    .timelineSemaphore, .synchronization2, .samplerYcbcrConversion,
-                    .swapchainMaintenance1,
-                ]
-                : [.timelineSemaphore, .synchronization2, .samplerYcbcrConversion])
+            deviceCommands: commonDeviceEntryPoints + compositionEntryPoints
+                + presentationEntryPoints,
+            requested: requiresWSI ? features.union([.swapchainMaintenance1]) : features)
     }
 
     /// The extensions that make a surface over the platform's native window,

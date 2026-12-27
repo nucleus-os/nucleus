@@ -314,12 +314,18 @@ import Testing
             try #require(try Self.draws(Self.plan(quad)).draws.quads.first).features
         }
         #expect(try features(Self.window(1, 4, 4)) == [.image, .exact])
-        // An edge just off a pixel's takes in a pixel the source has none for.
-        #expect(try features(Self.window(1, 4.005, 4)) == [.image, .edges])
         #expect(try features(Self.window(1, 4, 4, w: 61)) == .image)
-        #expect(
-            try features(Self.window(1, 4, 4, src: PlanRect(x: 10.005, y: 20, w: 60, h: 40)))
-                == .image)
+        // An edge just off a pixel's takes in a pixel the source has none for.
+        for off: Float in [0.005, -0.005] {
+            #expect(try features(Self.window(1, 4 + off, 4)) == [.image, .edges])
+            #expect(try features(Self.window(1, 4, 4, h: 40 + off)) == [.image, .edges])
+            for source in [
+                PlanRect(x: 10 + off, y: 20, w: 60, h: 40),
+                PlanRect(x: 10, y: 20, w: 60 + off, h: 40),
+            ] {
+                #expect(try features(Self.window(1, 4, 4, src: source)) == .image)
+            }
+        }
     }
 
     /// Linear filtering takes in two pixels of an axis, so it reads all of an

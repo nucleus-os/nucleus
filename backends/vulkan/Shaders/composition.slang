@@ -1,0 +1,341 @@
+// Draws the records of `FrameDraws`, one instance each.
+//
+// A pixel's color follows from its own center and the record alone. The area
+// only says which pixels to draw, so an operation cut into pieces comes out as
+// it does whole. Colors are premultiplied, in the working space.
+
+struct Pass {
+    // Clip space per pixel of the image drawn into.
+    float2 scale;
+    // The rest is for `convert`.
+    float levels;
+    float headroom;
+    // Rows from linear working colors to the display's.
+    float4 red;
+    float4 green;
+    float4 blue;
+    float encoding;
+    float exponent;
+    float knee;
+    float curveSize;
+    float cubeSize;
+    float rampSize;
+};
+
+[[vk::push_constant]] ConstantBuffer<Pass> pass;
+
+[[vk::binding(0, 0)]] Sampler2D<float4> image;
+
+[[vk::binding(0, 1)]] Sampler2D<float4> curve;
+[[vk::binding(1, 1)]] Sampler2D<float4> cube;
+[[vk::binding(2, 1)]] Sampler2D<float4> ramp;
+[[vk::binding(3, 1)]] Sampler2D<float4> noise;
+
+// The features of a record, as `FrameDraws.Features` numbers them.
+static const uint readsImage = 1;
+static const uint isExact = 2;
+static const uint hasEdges = 4;
+static const uint hasMask = 8;
+
+bool has(uint features, uint feature) { return (features & feature) != 0; }
+
+// The corner of `area` that vertex `id` of a strip of two triangles is.
+float4 place(uint id, float4 area) {
+    float2 corner = float2(has(id, 1) ? area.z : area.x, has(id, 2) ? area.w : area.y);
+    return float4(corner * pass.scale - 1, 0, 1);
+}
+
+// MARK: - Shapes
+
+// How far p lies outside a rounded rectangle, negative inside. Radii go from
+// the top left clockwise.
+float roundedRectDistance(float2 p, float4 rect, float4 radii) {
+    float2 center = (rect.xy + rect.zw) * 0.5;
+    float2 halfSize = (rect.zw - rect.xy) * 0.5;
+    float2 d = p - center;
+    float radius = d.y < 0 ? (d.x < 0 ? radii.x : radii.y) : (d.x < 0 ? radii.w : radii.z);
+    float2 q = abs(d) - halfSize + radius;
+    return length(max(q, 0)) + min(max(q.x, q.y), 0) - radius;
+}
+
+float roundedRectCoverage(float2 p, float4 rect, float4 radii) {
+    return saturate(0.5 - roundedRectDistance(p, rect, radii));
+}
+
+// How much of the pixel around p the rectangle covers.
+float overlap(float2 p, float4 rect) {
+    float2 covered = saturate(min(p + 0.5, rect.zw) - max(p - 0.5, rect.xy));
+    return covered.x * covered.y;
+}
+
+// MARK: - Quads
+
+struct Quad {
+    float4 position : SV_Position;
+    nointerpolation float4 edges : EDGES;
+    nointerpolation float4 mask : MASK;
+    nointerpolation float4 radii : RADII;
+    nointerpolation float4 color : COLOR;
+    nointerpolation float4 texels : TEXELS;
+    nointerpolation float4 column : COLUMN;
+    nointerpolation float4 row : ROW;
+
+    // Where the image is read for the pixel around p.
+    float2 texel(float2 p) {
+        return float2(dot(column.xyz, float3(p, 1)), dot(row.xyz, float3(p, 1)));
+    }
+
+    float coverage(float2 p, uint features) {
+        float covered = 1;
+        if (has(features, hasEdges)) covered = overlap(p, edges);
+        if (has(features, hasMask)) covered *= roundedRectCoverage(p, mask, radii);
+        return covered;
+    }
+};
+
+[shader("vertex")]
+Quad quadVertex(
+    uint id : SV_VulkanVertexID, [[vk::location(0)]] float4 area : AREA,
+    [[vk::location(1)]] float4 edges : EDGES, [[vk::location(2)]] float4 mask : MASK,
+    [[vk::location(3)]] float4 radii : RADII, [[vk::location(4)]] float4 color : COLOR,
+    [[vk::location(5)]] float4 texels : TEXELS, [[vk::location(6)]] float4 column : COLUMN,
+    [[vk::location(7)]] float4 row : ROW) {
+    return { place(id, area), edges, mask, radii, color, texels, column, row };
+}
+
+float4 sampled(float2 texel, float2 size) {
+    return image.SampleLevel(texel / size, 0);
+}
+
+float2 imageSize() {
+    float2 size;
+    image.GetDimensions(size.x, size.y);
+    return size;
+}
+
+[shader("fragment")]
+float4 quadFragment(Quad quad) : SV_Target {
+    float2 p = quad.position.xy;
+    uint features = uint(quad.column.w);
+    float4 color = quad.color;
+    if (has(features, readsImage)) {
+        float2 texel = clamp(quad.texel(p), quad.texels.xy, quad.texels.zw);
+        color *= has(features, isExact)
+            ? image.Load(int3(int2(texel), 0)) : sampled(texel, imageSize());
+    }
+    return color * quad.coverage(p, features);
+}
+
+// The most pixels of an image one pixel averages along an axis is twice this:
+// a tent this many pixels to each side.
+static const float maximumShrink = 4;
+
+// Shrinks an image with a tent as wide as the shrink: each pixel of the image
+// weighs by its distance from the center, so none is skipped. At no shrink the
+// tent is linear filtering itself. A linear sample between two neighbors takes
+// both at their weights, so a pair costs one.
+[shader("fragment")]
+float4 shrunkFragment(Quad quad) : SV_Target {
+    float2 p = quad.position.xy;
+    float2 size = imageSize();
+    float2 center = quad.texel(p);
+    float2 ratio = float2(
+        abs(quad.column.x) + abs(quad.column.y), abs(quad.row.x) + abs(quad.row.y));
+    float2 reach = clamp(ratio, 1, maximumShrink);
+    float2 first = floor(center - reach + 0.5) + 0.5;
+    float4 sum = 0;
+    float total = 0;
+    for (int j = 0; j < 4; ++j) {
+        float y = first.y + 2 * float(j);
+        float2 down = max(1 - abs(float2(y, y + 1) - center.y) / reach.y, 0);
+        float height = down.x + down.y;
+        if (height <= 0) continue;
+        for (int i = 0; i < 4; ++i) {
+            float x = first.x + 2 * float(i);
+            float2 across = max(1 - abs(float2(x, x + 1) - center.x) / reach.x, 0);
+            float width = across.x + across.y;
+            if (width <= 0) continue;
+            float2 texel = float2(x + across.y / width, y + down.y / height);
+            sum += sampled(clamp(texel, quad.texels.xy, quad.texels.zw), size) * (width * height);
+            total += width * height;
+        }
+    }
+    return sum / total * quad.color * quad.coverage(p, uint(quad.column.w));
+}
+
+// MARK: - Styled rectangles
+
+struct Styled {
+    float4 position : SV_Position;
+    nointerpolation float4 rect : RECT;
+    nointerpolation float4 radii : RADII;
+    nointerpolation float4 widths : WIDTHS;
+    nointerpolation float4 background : BACKGROUND;
+    nointerpolation float4 top : TOP;
+    nointerpolation float4 right : RIGHT;
+    nointerpolation float4 bottom : BOTTOM;
+    nointerpolation float4 left : LEFT;
+};
+
+[shader("vertex")]
+Styled styledVertex(
+    uint id : SV_VulkanVertexID, [[vk::location(0)]] float4 area : AREA,
+    [[vk::location(1)]] float4 rect : RECT, [[vk::location(2)]] float4 radii : RADII,
+    [[vk::location(3)]] float4 widths : WIDTHS,
+    [[vk::location(4)]] float4 background : BACKGROUND, [[vk::location(5)]] float4 top : TOP,
+    [[vk::location(6)]] float4 right : RIGHT, [[vk::location(7)]] float4 bottom : BOTTOM,
+    [[vk::location(8)]] float4 left : LEFT) {
+    return { place(id, area), rect, radii, widths, background, top, right, bottom, left };
+}
+
+// The border's color at p, between the rounded rectangle and the one its widths
+// leave inside. A pixel takes the color of the edge it lies shallowest in,
+// measured as a fraction of that edge's width: the CSS corner split along the
+// line from the outer to the inner corner.
+float4 border(Styled style, float2 p, float outer) {
+    float4 widths = style.widths;
+    if (all(widths <= 0)) return 0;
+    // Widths go from the top clockwise.
+    float4 inside = style.rect + float4(widths.w, widths.x, -widths.y, -widths.z);
+    float inner = 0;
+    if (all(inside.zw > inside.xy)) {
+        float4 radii = max(
+            style.radii
+                - max(
+                    float4(widths.x, widths.x, widths.z, widths.z),
+                    float4(widths.w, widths.y, widths.y, widths.w)),
+            0);
+        inner = roundedRectCoverage(p, inside, radii);
+    }
+    // How deep the pixel is into each edge's band, in that band's widths.
+    float4 into = float4(
+        p.y - style.rect.y, style.rect.z - p.x, style.rect.w - p.y, p.x - style.rect.x);
+    float4 depth = select(widths > 0, into / max(widths, 1e-6), 1e9);
+    float shallowest = min(min(depth.x, depth.y), min(depth.z, depth.w));
+    // A pixel-wide blend across each corner seam.
+    float4 weight = saturate(1 - (depth - shallowest) * max(widths, 1));
+    float4 color = style.top * weight.x + style.right * weight.y + style.bottom * weight.z
+        + style.left * weight.w;
+    return color / (weight.x + weight.y + weight.z + weight.w) * (outer * (1 - inner));
+}
+
+[shader("fragment")]
+float4 styledFragment(Styled style) : SV_Target {
+    float2 p = style.position.xy;
+    float outer = roundedRectCoverage(p, style.rect, style.radii);
+    float4 above = border(style, p, outer);
+    return above + style.background * outer * (1 - above.a);
+}
+
+// MARK: - Conversion
+
+// `FinalPassParameters` describes the steps.
+
+float decodeSRGB(float v) {
+    float a = abs(v);
+    float l = a <= 0.04045 ? a / 12.92 : pow((a + 0.055) / 1.055, 2.4);
+    return v < 0 ? -l : l;
+}
+
+float encodeSRGB(float v) {
+    return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+}
+
+float encodePQ(float v) {
+    float p = pow(max(v, 0), 0.1593017578125);
+    return pow((0.8359375 + 18.8515625 * p) / (1 + 18.6875 * p), 78.84375);
+}
+
+float encodeHLG(float v) {
+    v = max(v, 0);
+    return v <= 1.0 / 12
+        ? sqrt(3 * v) : 0.17883277 * log(12 * v - 0.28466892) + 0.55991073;
+}
+
+// Each channel through its own column of a table of `size` entries in a row.
+float3 looked(Sampler2D<float4> table, float size, float3 v) {
+    float3 at = (saturate(v) * (size - 1) + 0.5) / size;
+    return float3(
+        table.SampleLevel(float2(at.r, 0.5), 0).r, table.SampleLevel(float2(at.g, 0.5), 0).g,
+        table.SampleLevel(float2(at.b, 0.5), 0).b);
+}
+
+// Red along each row, a row per green, blue in successive blocks.
+float3 corner(float3 i) {
+    return cube.Load(int3(int(i.r + i.b * pass.cubeSize), int(i.g), 0)).rgb;
+}
+
+float3 tetrahedral(float3 v) {
+    float3 p = saturate(v) * (pass.cubeSize - 1);
+    float3 i = min(floor(p), pass.cubeSize - 2);
+    float3 f = p - i;
+    float3 c000 = corner(i);
+    float3 c111 = corner(i + 1);
+    if (f.r > f.g) {
+        if (f.g > f.b) {
+            return c000 * (1 - f.r) + corner(i + float3(1, 0, 0)) * (f.r - f.g)
+                + corner(i + float3(1, 1, 0)) * (f.g - f.b) + c111 * f.b;
+        } else if (f.r > f.b) {
+            return c000 * (1 - f.r) + corner(i + float3(1, 0, 0)) * (f.r - f.b)
+                + corner(i + float3(1, 0, 1)) * (f.b - f.g) + c111 * f.g;
+        }
+        return c000 * (1 - f.b) + corner(i + float3(0, 0, 1)) * (f.b - f.r)
+            + corner(i + float3(1, 0, 1)) * (f.r - f.g) + c111 * f.g;
+    }
+    if (f.b > f.g) {
+        return c000 * (1 - f.b) + corner(i + float3(0, 0, 1)) * (f.b - f.g)
+            + corner(i + float3(0, 1, 1)) * (f.g - f.r) + c111 * f.r;
+    } else if (f.b > f.r) {
+        return c000 * (1 - f.g) + corner(i + float3(0, 1, 0)) * (f.g - f.b)
+            + corner(i + float3(0, 1, 1)) * (f.b - f.r) + c111 * f.r;
+    }
+    return c000 * (1 - f.g) + corner(i + float3(0, 1, 0)) * (f.g - f.r)
+        + corner(i + float3(1, 1, 0)) * (f.r - f.b) + c111 * f.b;
+}
+
+float threshold(int2 pixel) {
+    uint2 size;
+    noise.GetDimensions(size.x, size.y);
+    return noise.Load(int3(pixel & (int2(size) - 1), 0)).r;
+}
+
+[shader("fragment")]
+float4 convertFragment(Quad quad) : SV_Target {
+    float2 p = quad.position.xy;
+    int2 texel = int2(clamp(quad.texel(p), quad.texels.xy, quad.texels.zw));
+    float3 composed = image.Load(int3(texel, 0)).rgb;
+    float3 light = float3(
+        decodeSRGB(composed.r), decodeSRGB(composed.g), decodeSRGB(composed.b));
+    float3 color = max(
+        float3(dot(pass.red.xyz, light), dot(pass.green.xyz, light), dot(pass.blue.xyz, light)),
+        0);
+    float largest = max(color.r, max(color.g, color.b));
+    if (largest > pass.knee) {
+        float span = pass.headroom - pass.knee;
+        float mapped = span > 0
+            ? pass.knee + span * (1 - exp(-(largest - pass.knee) / span)) : pass.headroom;
+        color *= mapped / largest;
+    }
+    float3 encoded;
+    if (pass.encoding < 0.5) {
+        encoded = float3(encodeSRGB(color.r), encodeSRGB(color.g), encodeSRGB(color.b));
+    } else if (pass.encoding < 1.5) {
+        encoded = pow(color, 1 / pass.exponent);
+    } else if (pass.encoding < 2.5) {
+        color *= pass.exponent;
+        encoded = float3(encodePQ(color.r), encodePQ(color.g), encodePQ(color.b));
+    } else if (pass.encoding < 3.5) {
+        color *= pass.exponent;
+        encoded = float3(encodeHLG(color.r), encodeHLG(color.g), encodeHLG(color.b));
+    } else if (pass.encoding < 4.5) {
+        encoded = looked(curve, pass.curveSize, color);
+    } else {
+        encoded = tetrahedral(
+            float3(encodeSRGB(color.r), encodeSRGB(color.g), encodeSRGB(color.b)));
+    }
+    if (pass.rampSize > 0.5) encoded = looked(ramp, pass.rampSize, encoded);
+    int2 pixel = int2(p);
+    float3 dither = float3(
+        threshold(pixel), threshold(pixel + int2(21, 37)), threshold(pixel + int2(43, 11)));
+    return float4(encoded + (dither - 0.5) / pass.levels, 1);
+}

@@ -69,7 +69,7 @@ private extension BlendOperation {
             let vkCreateGraphicsPipelines = unsafe gpu.dispatch.vkCreateGraphicsPipelines,
             let vkDestroyPipeline = unsafe gpu.dispatch.vkDestroyPipeline
         else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
-        let p = Parameters()
+        let p = VulkanParameters()
         defer { withExtendedLifetime(p) {} }
         var slots: [VkDescriptorSetLayoutBinding] = unsafe []
         for slot in storage.union(uniforms.keys).sorted() {
@@ -105,7 +105,7 @@ private extension BlendOperation {
         }
         var info = unsafe VkPipelineLayoutCreateInfo()
         unsafe info.setLayoutCount = 1
-        unsafe info.pSetLayouts = UnsafePointer(p.copy(descriptorSet))
+        unsafe info.pSetLayouts = p.copy(descriptorSet)
         guard let pipelineLayout = unsafe gpu.createPipelineLayout(info: info) else {
             throw .invalidResource
         }
@@ -141,7 +141,7 @@ private extension BlendOperation {
         unsafe format.colorAttachmentCount = 1
         let color =
             colorFormat == .rgba16Float ? VK_FORMAT_R16G16B16A16_SFLOAT : presentationVkFormat
-        unsafe format.pColorAttachmentFormats = UnsafePointer(p.copy(color))
+        unsafe format.pColorAttachmentFormats = p.copy(color)
         if d.depthStencil != nil { unsafe format.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT }
         var input = unsafe VkPipelineVertexInputStateCreateInfo()
         unsafe input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO
@@ -182,7 +182,7 @@ private extension BlendOperation {
         }
         write.colorWriteMask = UInt32(d.blend.writeMask.rawValue)
         unsafe blend.attachmentCount = 1
-        unsafe blend.pAttachments = UnsafePointer(p.copy(write))
+        unsafe blend.pAttachments = p.copy(write)
         var dynamic = unsafe VkPipelineDynamicStateCreateInfo()
         unsafe dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO
         unsafe dynamic.dynamicStateCount = 4
@@ -194,14 +194,14 @@ private extension BlendOperation {
         var ci = unsafe VkGraphicsPipelineCreateInfo()
         unsafe ci.stageCount = 2
         unsafe ci.pStages = p.array(stages)
-        unsafe ci.pVertexInputState = UnsafePointer(p.copy(input))
-        unsafe ci.pInputAssemblyState = UnsafePointer(p.copy(assembly))
-        unsafe ci.pViewportState = UnsafePointer(p.copy(viewport))
-        unsafe ci.pRasterizationState = UnsafePointer(p.copy(raster))
-        unsafe ci.pMultisampleState = UnsafePointer(p.copy(ms))
-        unsafe ci.pDepthStencilState = UnsafePointer(p.copy(depth))
-        unsafe ci.pColorBlendState = UnsafePointer(p.copy(blend))
-        unsafe ci.pDynamicState = UnsafePointer(p.copy(dynamic))
+        unsafe ci.pVertexInputState = p.copy(input)
+        unsafe ci.pInputAssemblyState = p.copy(assembly)
+        unsafe ci.pViewportState = p.copy(viewport)
+        unsafe ci.pRasterizationState = p.copy(raster)
+        unsafe ci.pMultisampleState = p.copy(ms)
+        unsafe ci.pDepthStencilState = p.copy(depth)
+        unsafe ci.pColorBlendState = p.copy(blend)
+        unsafe ci.pDynamicState = p.copy(dynamic)
         unsafe ci.layout = layout.handle.raw
         var output: VkPipeline?
         let result = unsafe VK.withInput(&ci, &format) {

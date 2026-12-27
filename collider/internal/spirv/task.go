@@ -40,12 +40,12 @@ type Set struct {
 	WGSL bool
 }
 
-// Composition tests the compositor's Vulkan encoder against Graphite.
+// Composition are the shaders CompositionVulkan draws a frame's records with.
 var Composition = Set{
-	Output:  "desktop/compositor/Tests/CompositorRendererLinuxTests/CompositionShaders.swift",
+	Output:  "backends/vulkan/Sources/CompositionVulkan/CompositionShaders.swift",
 	Type:    "CompositionShaders",
-	Source:  "desktop/compositor/Shaders/comparison.slang",
-	Entries: []string{"cover", "composite"},
+	Source:  "backends/vulkan/Shaders/composition.slang",
+	Entries: []string{"quadVertex", "quadFragment", "shrunkFragment", "styledVertex", "styledFragment", "convertFragment"},
 }
 
 // GPUView are the shaders of the GPU view's tests. They include the header

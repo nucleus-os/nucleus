@@ -164,36 +164,12 @@ import Testing
         #expect(composition.coverage.draw == 4800)
     }
 
-    /// Only a picture that lies on the output's pixels, one for one, can be
-    /// copied. Cutting it into pieces moves none of it.
-    @Test func onlyAnUnfilteredPictureIsATranslation() throws {
-        func mapping(
-            _ source: PlanRect?, _ destination: PlanRect, _ transform: BufferTransform = .none
-        ) -> SourceMapping {
-            SourceMapping(source: source, destination: destination, transform: transform)
-        }
-        let source = Self.rect(4, 6, 20, 10)
-        let offset = try #require(mapping(source, Self.rect(10, 1, 20, 10)).translation)
-        #expect(offset.x == -6 && offset.y == 5)
-        #expect(mapping(source, Self.rect(10, 1, 40, 20)).translation == nil)
-        #expect(mapping(source, Self.rect(10.5, 1, 20, 10)).translation == nil)
-        #expect(mapping(source, Self.rect(10, 1, 20, 10), .half).translation == nil)
-        #expect(mapping(nil, Self.rect(10, 1, 20, 10)).translation == nil)
-
-        // Less than a pixel's hundredth off, a picture's pieces already hold
-        // a column its source does not.
+    /// Less than a pixel's hundredth off, a picture's pieces already hold a
+    /// column its source does not.
+    @Test func anEdgeJustPastAPixelsTakesThatPixel() {
         for (off, left) in [(Float(0.005), Int32(10)), (-0.005, 9)] {
-            let near = Self.rect(10 + off, 1, 20, 10)
-            #expect(mapping(source, near).translation == nil)
-            #expect(mapping(Self.rect(4 + off, 6, 20, 10), near).translation == nil)
-            #expect(
-                mapping(Self.rect(4 + off, 6, 20, 10), Self.rect(10, 1, 20, 10)).translation
-                    == nil)
-            #expect(
-                mapping(Self.rect(4, 6, 20, 10 + off), Self.rect(10, 1, 20, 10)).translation
-                    == nil)
             var plan = FramePlan(FrameInfo(width: 100, height: 100))
-            plan.appendTextureQuad(Self.texture(.content, 1, near))
+            plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(10 + off, 1, 20, 10)))
             let composition = FrameComposition(plan, output: Self.output, repair: nil)
             #expect(composition.passes.last == .draw([Self.piece(0, left, 1, 21, 10)]))
         }

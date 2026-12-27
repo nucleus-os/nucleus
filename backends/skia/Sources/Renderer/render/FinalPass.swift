@@ -22,16 +22,15 @@ import SkiaGraphiteBridge
 
     @safe private struct Table {
         let image: nucleus.skia.Image
+        /// The entries along each axis; 0 when nothing looks it up.
+        let size: Int
         let hold: ImageStorage.Hold
     }
 
     private struct Tables {
-        var curve: Table
-        var curveSize: Int
-        var cube: Table
-        var cubeSize: Int
-        var ramp: Table
-        var rampSize: Int
+        let curve: Table
+        let cube: Table
+        let ramp: Table
     }
 
     /// Nil when the GPU cannot make the pass's program or its threshold map.
@@ -42,16 +41,8 @@ import SkiaGraphiteBridge
         let effect = nucleus.skia.makeRuntimeEffect(source.span)
         guard effect.isValid() else { return nil }
         self.effect = effect
-        var thresholds: [Float] = []
-        for threshold in BlueNoise.thresholds {
-            thresholds += [threshold, threshold, threshold, 1]
-        }
-        guard
-            let noise = unsafe Self.table(
-                recorder, storage, width: BlueNoise.size, height: BlueNoise.size,
-                rgba: thresholds),
-            let unused = unsafe Self.table(
-                recorder, storage, width: 1, height: 1, rgba: [0, 0, 0, 1])
+        guard let noise = unsafe Self.table(recorder, storage, .noise),
+            let unused = unsafe Self.table(recorder, storage, .unused)
         else { return nil }
         self.noise = noise
         self.unused = unused
@@ -83,19 +74,11 @@ import SkiaGraphiteBridge
         unsafe children.addImage(noise.image, false, true)
         for table in [tables.curve, tables.cube, tables.ramp, noise] { table.hold.read() }
         let m = parameters.matrix
-        let (encoding, exponent): (Float, Float) =
-            switch parameters.encoding {
-            case .sRGB: (0, 1)
-            case .gamma(let value): (1, value)
-            case .perceptualQuantizer(let white): (2, white / 10_000)
-            case .hybridLogGamma(let white): (3, white / 1_000)
-            case .toneCurves: (4, 1)
-            case .cube: (5, 1)
-            }
+        let (encoding, exponent) = parameters.program
         let uniforms: [Float] =
             m + [
-                encoding, exponent, Float(tables.curveSize), Float(tables.cubeSize),
-                Float(tables.rampSize), parameters.levels, parameters.headroom,
+                encoding, exponent, Float(tables.curve.size), Float(tables.cube.size),
+                Float(tables.ramp.size), parameters.levels, parameters.headroom,
                 parameters.knee, Float(origin.x), Float(origin.y),
             ]
         let shader = unsafe effect.makeShaderWithChildren(uniforms.span, children)
@@ -124,68 +107,30 @@ import SkiaGraphiteBridge
             return (cached.parameters, cached.tables)
         }
         let parameters = FinalPassParameters(pipeline)
-        var made = Tables(
-            curve: unused, curveSize: 0, cube: unused, cubeSize: 0, ramp: unused, rampSize: 0)
-        switch parameters.encoding {
-        case .toneCurves(let curves):
-            guard let curve = row(curves) else { return nil }
-            made.curve = curve
-            made.curveSize = curves.count / 3
-        case .cube(let lut):
-            // Red along each row, a row per green, blue in successive blocks.
-            var rgba = [Float](repeating: 1, count: lut.size * lut.size * lut.size * 4)
-            for b in 0..<lut.size {
-                for g in 0..<lut.size {
-                    for r in 0..<lut.size {
-                        let value = lut.value(r: r, g: g, b: b)
-                        let pixel = (g * lut.size * lut.size + b * lut.size + r) * 4
-                        rgba[pixel] = value.x
-                        rgba[pixel + 1] = value.y
-                        rgba[pixel + 2] = value.z
-                    }
-                }
-            }
-            guard
-                let cube = unsafe Self.table(
-                    recorder, storage, width: lut.size * lut.size, height: lut.size, rgba: rgba)
-            else { return nil }
-            made.cube = cube
-            made.cubeSize = lut.size
-        default:
-            break
+        func table(_ table: FinalPassParameters.Table?) -> Table? {
+            guard let table else { return unused }
+            return unsafe Self.table(recorder, storage, table)
         }
-        if let ramp = parameters.ramp {
-            guard let table = row(ramp) else { return nil }
-            made.ramp = table
-            made.rampSize = ramp.count / 3
-        }
+        guard let curve = table(parameters.curveTable), let cube = table(parameters.cubeTable),
+            let ramp = table(parameters.rampTable)
+        else { return nil }
+        let made = Tables(curve: curve, cube: cube, ramp: ramp)
         outputs[outputID] = (pipeline, parameters, made)
         return (parameters, made)
     }
 
-    /// A one-row image of an interleaved RGB table.
-    private func row(_ values: [Float]) -> Table? {
-        var rgba: [Float] = []
-        rgba.reserveCapacity(values.count / 3 * 4)
-        for index in stride(from: 0, to: values.count, by: 3) {
-            rgba += [values[index], values[index + 1], values[index + 2], 1]
-        }
-        return unsafe Self.table(
-            recorder, storage, width: values.count / 3, height: 1, rgba: rgba)
-    }
-
     private static func table(
-        _ recorder: nucleus.skia.Recorder, _ storage: ImageStorage, width: Int, height: Int,
-        rgba: [Float]
+        _ recorder: nucleus.skia.Recorder, _ storage: ImageStorage,
+        _ table: FinalPassParameters.Table
     ) -> Table? {
-        let halves = rgba.map { Float16($0).bitPattern }
         let raster = nucleus.skia.makeRasterImageRGBAHalf(
-            Int32(width), Int32(height), halves.span)
+            Int32(table.width), Int32(table.height), table.halves.span)
         let made = unsafe storage.make(
-            .table, bytes: UInt64(width * height) * 8, need: .required
+            .table, bytes: UInt64(table.halves.count) * 2, need: .required
         ) { unsafe recorder.texture(of: raster) }
         guard case .made(let (image, lease)) = unsafe made else { return nil }
-        return unsafe Table(image: image, hold: ImageStorage.Hold(lease, in: storage))
+        return unsafe Table(
+            image: image, size: table.size, hold: ImageStorage.Hold(lease, in: storage))
     }
 
     /// The program. Children, in order: the composition, the tone curves,

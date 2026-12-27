@@ -494,13 +494,25 @@ cross-process synchronization and scanout to the live checks.
 #### Composition encoders
 
 The [encoder comparison](../../desktop/compositor/Tests/CompositorRendererLinuxTests/CompositionEncoderTests.swift)
-uses the same prepared composition, input images, target allocation
-and graphics queue on both paths. It alternates the first writer,
-initializes the target before each borrow and checks every channel
-against Graphite with a tolerance of one level. Bytes outside repair
-must match the initial readback exactly. Require zero validation errors.
-The [Slang program](../../desktop/compositor/Shaders/comparison.slang)
-belongs to the fixture. Regenerate its embedded SPIR-V with
+draws each plan with Graphite and with the reusable
+[composer](../../backends/vulkan/Sources/CompositionVulkan/Composer.swift),
+from the same images on one device and queue. It alternates the first
+writer. Require zero validation errors and check that:
+
+- Whole-pixel work matches Graphite within one level, or two where
+  several layers each round.
+- A fractional rectangle covers what a sampled reference does within one
+  level, and a rounded one within 13 of 255. Neither may be further off
+  than Graphite, which misses the reference by up to 32 levels at the
+  corners of a fractional rectangle and 14 on the rounded ones.
+- A repair in two pieces equals the whole frame inside it and the earlier
+  image outside it, byte for byte.
+- A repeated frame makes no pipeline, allocation or descriptor write, and
+  prepared pipelines serve every case.
+- A refused frame leaves images, uploads and counts as they were.
+
+The [Slang program](../../backends/vulkan/Shaders/composition.slang)
+belongs to the composer. Regenerate its embedded SPIR-V with
 `collider generate composition-shaders`.
 
 Use the RenderDoc environment above. For Nsight use the
@@ -509,13 +521,15 @@ Use the RenderDoc environment above. For Nsight use the
 ```sh
 collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuHeadless_nativeComposition
 python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings
-collider test gpu-headless.linux-x86_64 --filter gpuHeadless_nativeComposition --nsight encoder-bar-vulkan
-collider test gpu-headless.linux-x86_64 --filter gpuHeadless_nativeComposition --nsight encoder-bar-graphite
+collider test gpu-headless.linux-x86_64 --filter gpuHeadless_nativeComposition --nsight encoder-stack-vulkan
+collider test gpu-headless.linux-x86_64 --filter gpuHeadless_nativeComposition --nsight encoder-stack-graphite
 ```
 
-On the RTX 4090, RenderDoc 1.47 replayed all sixteen captures of
-the 96×64 target. All eight pairs matched byte for byte. Counts
-exclude source setup, target reset and the readback command buffer.
+An earlier fixture, which drew unscaled images alone and returned to
+Graphite for conversion, gave the captures below. On the RTX 4090,
+RenderDoc 1.47 replayed all sixteen of the 96×64 target. All eight pairs
+matched byte for byte. Counts exclude source setup, target reset and the
+readback command buffer.
 
 | Work | Graphite draws | Native path draws | Passes on each path | Queue submissions, Graphite / native |
 | --- | ---: | ---: | ---: | ---: |
@@ -5211,8 +5225,8 @@ Each native frame is one submission. It holds the transfer from
 staging, when the image changed, and the draw, and it signals the
 semaphore the presenter waits on. A storage thread fills exported
 host-visible staging through its own mapping of the descriptor. Three
-allocations rotate as leases. The device enables no dynamic rendering,
-so the probe uses a render pass and one framebuffer per scanout image.
+allocations rotate as leases. The device enabled no dynamic rendering
+then, so the probe used a render pass and one framebuffer per scanout image.
 Its shaders are assembled SPIR-V.
 
 **Command cost.** Swift and C encode the same stream through the same
@@ -5326,9 +5340,9 @@ submission, so a native frame is its own submission on the queue. The
 presenter stamps a frame with Graphite's last submitted serial, and the
 completed serial advances only from Graphite's callbacks. Native
 submissions need serials and completion in that ledger before leases
-and frame resources can retire outside the page flip. The device needs
-dynamic rendering enabled, the bindings need typed commands and the
-renderer needs a shader build. The [submission gate](rendering-plan.md#phase-3--own-submission-and-native-output)
+and frame resources can retire outside the page flip. The device now
+requires dynamic rendering, and the [composer](#composition-encoders)
+builds its shaders and counts its own completions. The [submission gate](rendering-plan.md#phase-3--own-submission-and-native-output)
 checks these requirements on the complete path.
 
 This check covers one opaque window. It omits blending, clips, rounded

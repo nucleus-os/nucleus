@@ -50,6 +50,7 @@ package import VulkanC
     var supported: Set<VkRequirements.Feature> {
         var features: Set<VkRequirements.Feature> = []
         if unsafe v13.synchronization2 != 0 { features.insert(.synchronization2) }
+        if unsafe v13.dynamicRendering != 0 { features.insert(.dynamicRendering) }
         if unsafe v12.timelineSemaphore != 0 { features.insert(.timelineSemaphore) }
         if unsafe v11.samplerYcbcrConversion != 0 { features.insert(.samplerYcbcrConversion) }
         if unsafe maintenance.swapchainMaintenance1 != 0 { features.insert(.swapchainMaintenance1) }
@@ -63,6 +64,7 @@ package import VulkanC
 ) -> R {
     var features = RendererFeatures()
     unsafe features.v13.synchronization2 = contract.requiresSynchronization2 ? 1 : 0
+    unsafe features.v13.dynamicRendering = contract.requiresDynamicRendering ? 1 : 0
     unsafe features.v12.timelineSemaphore = contract.requiresTimelineSemaphore ? 1 : 0
     unsafe features.v11.samplerYcbcrConversion = contract.requiresSamplerYcbcrConversion ? 1 : 0
     unsafe features.maintenance.swapchainMaintenance1 =

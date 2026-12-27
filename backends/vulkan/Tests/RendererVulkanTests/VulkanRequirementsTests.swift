@@ -194,7 +194,7 @@ struct VulkanRequirementsTests {
         }
         #expect(queries == (mode == .dmaBuf ? DmaBufImageUse.allCases : []))
 
-        for bits in 0..<16 {
+        for bits in 0..<32 {
             let missing = unsafe missingFeatures(contract: contract) { head in
                 let v13 = unsafe head.pointee.pNext!.assumingMemoryBound(
                     to: VkPhysicalDeviceVulkan13Features.self)
@@ -203,6 +203,7 @@ struct VulkanRequirementsTests {
                 let v11 = unsafe v12.pointee.pNext!.assumingMemoryBound(
                     to: VkPhysicalDeviceVulkan11Features.self)
                 unsafe v13.pointee.synchronization2 = bits & 1 == 0 ? 0 : 1
+                unsafe v13.pointee.dynamicRendering = bits & 16 == 0 ? 0 : 1
                 unsafe v12.pointee.timelineSemaphore = bits & 2 == 0 ? 0 : 1
                 unsafe v11.pointee.samplerYcbcrConversion = bits & 4 == 0 ? 0 : 1
                 if let next = unsafe v11.pointee.pNext {
@@ -212,6 +213,7 @@ struct VulkanRequirementsTests {
                 }
             }
             #expect(missing.contains(.synchronization2) == (bits & 1 == 0))
+            #expect(missing.contains(.dynamicRendering) == (bits & 16 == 0))
             #expect(missing.contains(.timelineSemaphore) == (bits & 2 == 0))
             #expect(missing.contains(.samplerYcbcrConversion) == (bits & 4 == 0))
             #expect(missing.contains(.swapchainMaintenance1) == (swapchain && bits & 8 == 0))
