@@ -15,7 +15,9 @@
 // 10,000 rows and reports each time it comes to rest. With `--spring` a click
 // starts a spring and then stops the application for half a second. With
 // `--two-pictures` it goes fullscreen and draws two pictures in turn, one each
-// frame.
+// frame. With `--scene` it goes fullscreen and moves the named part of a scene
+// one step a frame. It rests partway until `SIGUSR1` and for good at the end,
+// and prints `scene moves` and `scene rests` with the step and the time.
 
 import Foundation
 import Nucleus
@@ -31,6 +33,8 @@ struct LinuxHostFixtureApp: App {
                 TwoPicturesView()
             } else if CommandLine.arguments.contains("--list") {
                 ScrollingList(options: .init(arguments: CommandLine.arguments))
+            } else if let name = CommandLine.arguments.firstIndex(of: "--scene") {
+                MovingScene(part: .init(rawValue: CommandLine.arguments[name + 1])!)
             } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_LATE_VIEW"] != nil {
                 LateContentView()
             } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_CONTENT"] != nil {

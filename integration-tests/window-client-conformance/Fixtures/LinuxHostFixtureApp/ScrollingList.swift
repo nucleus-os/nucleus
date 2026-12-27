@@ -234,7 +234,7 @@ private final class ScrollingRow: View {
 
 /// Small distinct PNG files, written before the window opens so that no
 /// scrolled frame pays for making them, and kept for the next run.
-private enum RowImage {
+enum RowImage {
     static func write(count: Int) -> [String] {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("nucleus-scrolling-list")
