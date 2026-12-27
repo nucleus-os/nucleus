@@ -704,7 +704,9 @@ records passes and submits them in dependency order. Graphics describes
 and [source encoding](../../frameworks/graphics/Sources/NucleusGraphics/SurfaceColorSpace.swift).
 The backend determines whether it can perform the conversion.
 
-The [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
+The [rendering architecture](../graphics/rendering-architecture.md)
+defines the intended split between portable frame ownership, painting
+and native composition. Today the [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
 uses one device for queue retirement, Graphite drawing and image exchange.
 The [presenter](../../backends/skia/Sources/Renderer/render/PresentationBackend.swift)
 agrees with drawing on the borrowed target type. DRM also supplies a
@@ -794,7 +796,7 @@ unresolved heads with approximate receipt time. An unsupported result
 also uses receipt time. Neither result supplies a physical count or
 claims a hardware clock. Wayland feedback, lock coverage, shown windows
 and copy timestamps settle together. Late evidence cannot settle them
-again. The [image observation contract](../graphics/rendering-pipeline-plan.md#image-observation-contract)
+again. The [image observation contract](../desktop/compositor/compositor-hardware-qualification.md#image-observation-contract)
 keeps scheduling independent of this estimate.
 
 The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)

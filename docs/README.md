@@ -39,6 +39,7 @@ pending work.
 ## Current architecture and contracts
 
 - [Runtime architecture](architecture/nucleus-runtime-architecture.md)
+- [Rendering architecture](graphics/rendering-architecture.md) defines the shared target for applications and the desktop.
 - [Collider architecture](collider/collider-architecture.md)
 - [CI architecture](collider/ci-architecture.md)
 - [NucleusUI API contract](frameworks/ui/nucleus-ui-api-contract.md)
@@ -140,29 +141,22 @@ verification below.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
 10. The [scrolling architecture](frameworks/ui/scrolling-architecture.md) and the
     [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) it
-    arbitrates through are complete. Preserve their rules. Phases 1 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
-    established the baseline. Complete [retained composition](graphics/rendering-pipeline-plan.md#retained-composition)
-    with its [recording contract](graphics/render-benchmarking.md#recording-contract)
-    and Phase 12 timing before host qualification. Windowed content on
-    planes waits for a display that scales it. The
-    [NVIDIA display driver plan](desktop/compositor/nvidia-display-driver-plan.md)
-    delivers the fixed-primary timeline, scheduling support and recovery
-    checks alongside Phase 12. Phases 3 through 5 of
-    the rendering pipeline give every display its own
-    minimal redraw and execution graph. Phase 6 draws by cost, and
-    Phase 7 keeps Graphite pending the retained composition comparison.
-    Phase 8 moved motion off the UI, and
-    Phase 9 keeps each owner's own memory limits. Phase 10 draws
-    windows straight into the buffers they present. Phases 11 and 12 use
-    hardware planes and meet deadlines. Phase 12 requires the
-    [patched driver](desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
-    for physical NVIDIA outputs. Establish the [image and retrace evidence](desktop/compositor/compositor-hardware-qualification.md#hardware-presentation-evidence)
-    before changing [refresh prediction](graphics/rendering-pipeline-plan.md#refresh-prediction).
-    Use [one display timeline](graphics/rendering-pipeline-plan.md#one-display-timeline)
-    to pace the desktop, qualify timed presentation and trace application
-    input through scanout.
-    Its [window frame timing contract](graphics/rendering-pipeline-plan.md#window-frame-timing)
-    supplies desktop foundations Phase 3. Phase 13 keeps one input sample per frame.
+    arbitrates through are complete. Preserve their rules. Follow
+    [shared rendering and presentation](graphics/rendering-plan.md)
+    in order across applications and the desktop.
+    - **Phases 1–2** share preparation and [frame identity](graphics/render-benchmarking.md#frame-attribution),
+      then separate execution and retirement from Skia.
+    - **Phases 3–6** give Vulkan and Metal ownership of composition and
+      output conversion. Implement [coverage shadows](graphics/rendering-architecture.md#shadows),
+      [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials)
+      and reuse. Qualify the complete path before adoption.
+    - **Phases 7–8** qualify driver observations and recovery, then
+      use [one display timeline](graphics/rendering-architecture.md#one-display-timeline)
+      for scheduling and feedback. Physical NVIDIA scanout requires
+      the [patched driver](desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
+      throughout. The driver owns observations and Nucleus owns policy.
+    - **Phase 9** qualifies [plane eligibility](desktop/compositor/direct-scanout.md#plane-eligibility)
+      and the [host matrix](graphics/application-render-qualification.md#shared-renderer-matrix).
 11. Shutdown, revocation, the lock and device loss hold in combination.
     Preserve the [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
 12. Views, borders, rules and text lie on whole pixels at every scale.
@@ -443,7 +437,7 @@ consumer before verifying published packages.
 2. The [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) are complete.
    Phase 1 of the [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md) establishes commands and the keymap in the [shell order](#desktop-shell-parity).
    Build the [per-window report](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
-   after rendering Phase 12 qualifies [window frame timing](graphics/rendering-pipeline-plan.md#window-frame-timing)
+   after [rendering Phase 8](graphics/rendering-plan.md#phase-8--schedule-and-report-from-one-timeline) qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
    on the macOS Phase 4 and Linux Phase 2 hosts. This work can proceed
    independently of macOS Phase 7.
 3. Phase 7 of the [macOS Metal app host plan](platforms/macos/macos-metal-app-host-plan.md):
@@ -560,9 +554,8 @@ and the following work independent of each other.
    Phases 1 through 5 passed with native Swift views, disposable emulator
    coverage and Pixel 7 Pro presentation at 120 Hz. NitroUI integration
    remains deferred.
-4. Complete Phases 14 and 15 of the [rendering pipeline](graphics/rendering-pipeline-plan.md#phase-14--qualify-every-application-host):
-   check repair, lifetimes and recovery on every application host, then
-   close the plan.
+4. Complete the [rendering host gate](graphics/rendering-plan.md#phase-9--qualify-display-paths-and-hosts)
+   with repair, lifetimes and recovery evidence for each supported path.
 5. Complete the [distributed actors plan](desktop/session/distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and

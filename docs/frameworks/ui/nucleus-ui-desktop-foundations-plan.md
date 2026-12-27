@@ -8,8 +8,9 @@ follows the completed Phase 2 of the
 [Linux application host plan](../../platforms/linux/linux-app-host-plan.md), whose touch and
 trackpad gesture events it recognizes, and precedes Phase 4 of the
 [NitroUI platform plan](../nitro-ui/nitro-ui-platform-plan.md).
-Phase 3 follows the [window frame timing contract](../../graphics/rendering-pipeline-plan.md#window-frame-timing)
-in rendering Phase 12, macOS host Phase 4 and Linux host Phase 2.
+Phase 3 follows [window frame timing](../../graphics/application-render-qualification.md#window-frame-timing)
+in [rendering Phase 8](../../graphics/rendering-plan.md#phase-8--schedule-and-report-from-one-timeline),
+macOS host Phase 4 and Linux host Phase 2.
 Phase 4 also requires macOS host Phase 7. Phase 5 follows Phase 4.
 The [Nucleus terminal](../../desktop/nucleus-terminal-plan.md) and downstream editors build on this plan.
 
@@ -173,8 +174,8 @@ tried them.
 ## Phase 3 — Report frame time
 
 Expose a public `FrameTimingReport` for a selected span of one window's
-frames. Consume the [window frame timing contract](../../graphics/rendering-pipeline-plan.md#window-frame-timing)
-qualified in rendering Phase 12. Keep platform clock conversion, refresh
+frames. Consume the [window frame timing contract](../../graphics/application-render-qualification.md#window-frame-timing)
+qualified on each host. Keep platform clock conversion, refresh
 prediction, missed-slot accounting and input attribution in the rendering
 and host implementations.
 

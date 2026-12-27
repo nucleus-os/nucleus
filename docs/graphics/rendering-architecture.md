@@ -1,0 +1,281 @@
+# Rendering architecture
+
+## Invariant
+
+Every pixel comes from an authorized revision. A change costs the work
+needed to show its effect, including what it reveals and what samples it.
+Each output shows the newest eligible result it can finish. An unchanged
+desktop sleeps.
+
+This is the target for the [rendering plan](rendering-plan.md).
+The [runtime architecture](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+describes what runs today. The [desktop vision](../strategy/nucleus-desktop-vision.md)
+defines the experience, including motion while application code stalls,
+the first input after idle, accessibility, capture and recovery.
+
+## One renderer in each process
+
+```text
+Application or shell                            Desktop
+input → UI → retained layers                    input → authorized surface tree
+           ↓                                               ↓
+  scene compiler → frame planner                 scene compiler → frame planner
+           ↓                                               ↓
+  device execution → window buffer → commit → imported content → device execution
+                                                           ↓
+                                              display owner → scanout
+```
+
+Both columns use the same compiler, planner, execution contracts and
+instrumentation. Each owns its own revisions, queues, memory and policy.
+A client publishes buffers and protocol state. The compositor sees no
+application display lists. A revision can contribute to several windows,
+displays, captures or refreshes. One output can combine many clients.
+
+| Boundary | Owns | Input to the next owner |
+| --- | --- | --- |
+| UI or desktop scene authority | Input grants, policy, layout, synchronized transactions, security | Immutable revision, changed roots and causal identities |
+| Shared scene compiler | Stable identities, local transforms, bounds, paint and effect dependencies | Persistent scene, reconstructible from a complete revision |
+| Shared preparation | Sample time, appearances, visibility, repair, reuse, plane candidates, capture and effect reads | Immutable plan with logical resource versions |
+| Shared execution orchestration | Admission, realization, offer state, cancellation, accounting and retirement rules | Ordered work with explicit uses for one device generation |
+| Device implementation | Allocations, imports, barriers, encoding, queue and completion primitives | Submitted images, fences, use records and completion evidence |
+| Presentation adapter | Surface generation, host credit, acquire and present, feedback | Outcomes for the precise work accepted |
+
+Keep portable orchestration under `frameworks/rendering`. FramePlanning
+owns device-free decisions. Separate the portable parts of PreparedFrame,
+FrameDriver, RenderCore, retained groups and output history from Skia
+handles. Keep painting, shaping, rasterization and their bridges in Skia.
+Vulkan and Metal own native encoders. The host assembles a supported
+combination under the [backend rules](graphics-backend-architecture-plan.md).
+Keep Swift package access, generated interfaces and the SDK dependency
+boundary. Shared code contains no compositor implementation, protocol,
+kernel, vendor or backend handles. Each process gets its own device owner
+per GPU and independent budgets. A shared implementation grants no
+cross-process resource authority.
+
+Keep the neutral renderer independent of the public GPU facade. Place
+the concrete Graphite-to-device image exchange at backend assembly.
+Neither a general GPU client nor the compiler needs a desktop dependency.
+Keep third-party licensing and the compositor and shell's GPL boundary
+intact when deriving reusable implementations from experiments.
+
+## Scene and execution graph
+
+Compile once per revision and update affected local records. At the host
+opportunity sample eligible input, animations and scroll offsets once per
+target. Keep a moving subtree's drawing local. Preserve the last usable
+content of a late client. Sample only motion the scene authorized, using
+the [scrolling rules](../frameworks/ui/scrolling-architecture.md). Controls
+whose value requires application code stay with their UI. The display can
+move an authorized hardware pointer independently.
+
+Start at the required roots, including display, copies, capture and
+offscreen consumers. Walk backwards through paint, ordered composition,
+effect inputs, output conversion and plane uses. A draw visible twice has
+two placements and can have one producer. A fully covered source can
+still supply a filter, a capture or a release obligation. Only proven
+opaque coverage ends a read. Plan clipped pieces and their original
+source mappings once. Batch compatible neighbors without crossing a
+dependency, changing blend order or flattening isolation.
+
+Each node declares ordered input versions and sample footprints, writes,
+precision, coordinate space, initialization, security domain, dependencies
+and last use. Validate every read and root. Bind a late destination and
+resident resources against the prepared generations. Realization can
+remove valid work or materialize declared misses. It cannot consult live
+scene state. Reject stale work before commitment and retain damage.
+Preserve distinct histories for each of these questions.
+
+| History | Advance on | Invalidate on |
+| --- | --- | --- |
+| Scene and contribution | Acknowledgment of a specific revision by that consumer | Discontinuity in the consumer's history |
+| Cached content | A valid producer with an ordered dependency to its reader | Changed inputs, eviction, failed production or incompatible generation |
+| Destination repair | Known writes to that specific acquired image | Lost contents, format, extent or generation change |
+| Presentation | Evidence for the accepted offer and its contributors | Output discontinuity or missing attribution leaves visibility unknown |
+
+Reuse paint, tiles, groups, masks and filtered results by content and
+valid region. Budget persistent and transient bytes separately, including
+peak overlap, pending writers and retired allocations still in flight.
+Evict reconstructible results before admitting speculative work. Never
+overwrite a live reader. A miss rebuilds from the revision. If required
+storage cannot be secured, refuse the frame safely and keep demand.
+Never expose another security domain's pixels through caches, copies,
+filter halos or recycled storage.
+
+## Painting and composition
+
+Graphite paints text, paths, complex graphics and application shaders.
+A native composition encoder samples the resulting textures alongside imported
+images and retained groups. It draws ordinary fills, edges, shadows,
+materials, transformed layers, pointer blends and the final output
+conversion. Keep simple geometry in composition when that avoids
+rasterizing an intermediate. A GPU view supplies a synchronized image
+under the [producer contract](gpu-view-plan.md). Its queue and device can
+be independent of the window renderer.
+
+The device owner connects passes into one ordered submission wherever the
+API permits. Target one composition submission including effects and
+conversion, zero for eligible direct presentation. When painting is
+needed, record it before its first read. Keep an unavoidable producer
+submission explicit with GPU ordering, cost and one retirement authority.
+Never bounce a composed image back to Graphite for an effect or require a
+CPU fence wait to join encoders. If a paint operation depends on the
+destination, represent the read in the graph and implement its composition
+semantics before moving that path. Render pass count, queue submission
+count and frames in flight are independent.
+
+### Submission and retirement
+
+Allocate a submission identity per device generation and queue. A
+logical frame records all of its submissions and external uses. Publish
+their dependencies before consumers can be admitted. Attach each wait
+to the first real reader and release each use after its final reader.
+An encoder's private completion serial covers only work it submitted.
+Across queues, require an explicit dependency or completion evidence
+from each. A display release cannot retire a separate capture read.
+
+| Transition | Required outcome |
+| --- | --- |
+| Superseded before submit | Cancel reservations, restore damage and return unused credit |
+| Producer accepted, consumer rejected | Retain submitted resources to completion, release unsubmitted uses and keep the destination invalid where uncertain |
+| Presentation refused | Record the actual GPU writes and preserve pending presentation obligations without advancing visible history |
+| Presentation accepted | Hold the exact contributor set through outcome and the buffers through last use, even after replacement |
+| Device lost | Close admission, terminate uses under the loss contract, discard residency, rebuild from the scene and ignore old-generation callbacks |
+
+Keep reservations bounded. On Linux preserve the single pending primary
+per output, explicit sync and independent position-only cursor path.
+Direct scanout may still have separate copy obligations. Validate
+[owner handoffs](../desktop/desktop-handoff-qualification.md#render-and-display-owners)
+and [retirement](swift-vulkan-qualification.md#ownership-and-retirement)
+when any boundary changes.
+
+### Color and storage
+
+Preserve the [working space and precision](../frameworks/ui/nucleus-ui-graphics-contract.md#color-gradients-and-compositing).
+Specify transfer, premultiplication, dynamic range and edge extension at
+each image boundary. Keep extended values through effects and convert
+once per output or capture contract. Choose a regional intermediate,
+persistent accumulator or direct destination from the reads, repair
+and ownership the frame requires. Use no full-frame intermediate solely
+to cross an encoder boundary.
+
+Compare conversion and blending at the actual destination precision.
+Use FP16 intermediates where the working range requires them. A
+reused image retains its color description and valid region. Rebuild
+affected results on a change to output profile, SDR white, transfer,
+range or tone mapping. Keep display corrections out of captures whose
+contract excludes them. Preserve matching hardware and composited
+results under the [output rules](../architecture/nucleus-runtime-architecture.md#output-color).
+
+## Shadows
+
+A standard shadow is coverage of a shape with spread and Gaussian
+falloff. Apply shadow color and inherited opacity at composition. Move
+the result with the layer and scale offset, radii and padding consistently.
+Use analytic rectangular coverage and a shared nine-slice alpha mask for
+rounded rectangles. Preserve fractional placement, asymmetric corners
+and the complete filter support on each fixed patch. Stretch only where
+the opposed corners and edge falloffs are independent. Use exact
+size-dependent coverage where they overlap. Blur arbitrary masks with
+separable Gaussian passes when shape coverage requires it.
+
+Key reusable coverage by the shape and sampling parameters that change
+it, including raster density and fractional phase where relevant. Omit
+size only on stretchable axes. Keep tint, placement and fade out of
+coverage generation. Skip the middle only when later opaque coverage
+makes it unreadable by every root. Background surfaces fill their
+authorized extent. Panels keep their declared decoration.
+
+## Backdrop materials
+
+A semantic material uses true Dual Kawase diffusion. A request for
+[Gaussian blur](../frameworks/ui/nucleus-ui-graphics-contract.md#procedural-paint-and-backdrop-sampling)
+retains its sigma in points. Shadows, material strength and explicit
+Gaussian sigma have separate meanings. Preserve Reduce Transparency,
+appearance, opacity and foreground vibrancy.
+
+Identify the ordered scene prefix and isolation boundary first. A
+within-window effect reads earlier contributions in its window. A
+behind-window effect reads the authorized scene below that window.
+The write clip and source footprint differ. Work backwards from visible
+writes through every level, including bilinear support. Read past the
+rounded clip, clamp at the true source boundary and clip the final result.
+Propagate source damage forward through the same footprints, including
+nested filters. A tile boundary cannot truncate the kernel.
+
+Use the sampling convention of Niri's Dual Kawase filter. Specify the
+kernel and pass geometry once and implement the math independently
+of Niri's source. Keep backend implementations under the shared pixel
+contract.
+
+- Specify level count and offset independently. Start visual qualification
+  with three levels and offset three at unit scale. Define the logical
+  strength across backing scales against reference images. Never collapse
+  the parameters into a Gaussian sigma.
+- Anchor each level to a stable grid in the source coordinate space.
+  Halve each full extent with floor and a minimum of one, then return
+  through those exact extents. A regional allocation retains its offset
+  on the full grid. Map destination pixel centers to normalized source
+  coordinates. Use bilinear sampling of premultiplied working values.
+- Downsample with the center weighted four and four diagonals weighted
+  one, divided by eight. The diagonal step on each axis is the offset
+  times half a **destination** texel in normalized coordinates.
+- Upsample with four axial taps at twice the step weighted one and
+  four diagonals weighted two, divided by twelve. The step now uses
+  half a **source** texel. Fuse the last pass with material treatment,
+  clip and composition when their dependencies and precision permit.
+  Keep the noise pattern stable for unchanged content.
+
+Cache the filtered source separately from tint and foreground. Share
+levels only across compatible prefix versions, transforms, grids,
+filter parameters, color and access domains. Preserve still-needed levels
+when reusing scratch on ascent. A ticking label over unchanged glass
+needs no blur work. Moving the glass can reveal missing samples. Moving
+content below it invalidates the affected filtered region even when that
+content is hidden by the material itself.
+
+## Host boundaries
+
+Linux and Android use Vulkan, macOS uses Metal. Windows qualifies Vulkan
+and Direct3D 12 through Dawn separately under its launch policy. WebGPU
+keeps the browser's device, queue and callback rules. Share semantics
+and validate capability at assembly. Support an operation on each
+declared path before routing it there. Reject unsupported required
+capabilities clearly. Keep presentation policy with each host.
+
+### Browser execution
+
+The single-threaded Swift Wasm host samples, prepares, records and
+submits inside a callback. Acquire the canvas texture late and release it
+before returning. A fresh texture requires complete contents. Retain
+only owned intermediates across turns. Coalesce suspended demand. Never
+wait on a worker, promise or fence inside the callback. Leave deadlines
+and actual presentation unknown when the browser supplies no evidence.
+Keep [worker execution](../platforms/web/web-render-concurrency-plan.md)
+independent of these rules.
+
+## One display timeline
+
+Each output binding owns one timeline. The driver supplies hardware
+observations and enforces qualified constraints. The display adapter
+matches events and publishes immutable evidence. Nucleus chooses the
+target, lead, client cutoff and latest authorized work. Applications
+receive [opportunities](../architecture/nucleus-runtime-architecture.md#frame-opportunities)
+and feedback through their host. Ordinary Wayland clients need no
+private driver connection. Preserve independent displays, GPU ownership
+and bounded demand. A slow display or client cannot stall another.
+
+Keep acceptance, render readiness, flip completion, observed image,
+retrace phase and storage release distinct. A delayed timing result can
+settle visibility without blocking the next commit. A refused offer
+advances no displayed state. Every use retires once after its last
+reader, including presentation, capture and cross-device copies.
+See the [image observation contract](../desktop/compositor/compositor-hardware-qualification.md#image-observation-contract)
+and [window frame timing](application-render-qualification.md#window-frame-timing).
+
+Follow causal edges from input through UI, revision, application work,
+commit, compositor work and accepted output to the first scanout that
+contains the effect. Record coalescing, fan-out, replacement, reuse and
+absence of evidence. Preserve clock domain and uncertainty. The
+[recording contract](render-benchmarking.md#recording-contract) governs
+how to inspect this path without changing its decisions.

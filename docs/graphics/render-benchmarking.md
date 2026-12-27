@@ -74,10 +74,9 @@ timestamps or infer scanout latency from a callback.
 Each workload judges the change its row names. The first three rows gated the [ownership transfer](#across-the-ownership-move).
 They ran on `ac1bd41a1`, the last build whose renderer shares the
 desktop's thread. It draws, commits and answers through the same requests
-as the builds after it, so only the thread differs. The rest name a phase
-of the [rendering pipeline](rendering-pipeline-plan.md), which measures them
-only when a decision depends on the result, against the revision before
-its change. Use the same inputs,
+as the builds after it, so only the thread differs. For the
+[shared renderer](rendering-plan.md), compare a change with its control
+when a decision depends on the result. Use the same inputs,
 rendering commands, clock policy and presentation path on both sides.
 
 | Control | Judges | Evidence on the current executor | Still required |
@@ -85,12 +84,12 @@ rendering commands, clock policy and presentation path on both sides.
 | [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. One run on each side of the [request contract](#across-the-request-contract) and of the [ownership move](#across-the-ownership-move) costs the same. | Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
 | [Input and Wayland response](#wayland-session-delivery) | Ownership transfer | The inspector joins native responses to flips. The native response pairs still have [unstable stage tails](#frame-inspector). One physical run on each side of the [ownership move](#across-the-ownership-move) costs the same, and the [driver stall](#driver-stall) measures both builds under rendering load. | Pair at least ten independent same-build trials on the physical display before judging a difference smaller than one run's spread. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
 | [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | Ownership transfer | Traced physical runs on automatic clocks attribute the misses to the upload at the lowest link speed. [Changed rows and GPU images](native-render-qualification.md#changed-rows-and-images-the-gpu-drew) miss none. Untraced runs on each side of the [ownership move](#across-the-ownership-move) miss the same. | Pair independent trials in matched clock states. |
-| [Application and shell](#application-and-shell-traces) | Rendering Phases 2 through 6 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
-| [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Rendering Phases 2 through 6 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
-| [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | Rendering Phases 11 and 12 | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware before Phase 11 and idle power before Phase 12. Keep unsupported configurations unmeasured. |
-| [List scrolling](#list-scrolling) | Rendering Phases 2 through 6 | The scrolling test replays a drag, fling, reversal and jump over 10,000 rows. Physical traces found the [accessibility cost](#list-scrolling) and the stale frame times since removed. | Time a browser and a terminal. Name the wait behind a rare long main-thread sleep and the slow atomic commits. |
+| [Application and shell](#application-and-shell-traces) | Shared preparation and execution | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
+| [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Shared preparation and execution | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
+| [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | Presentation | Composed and virtual retirement controls cover only part of the matrix. | Check idle power before changing scheduling. Qualify promotion separately on eligible hardware. Keep unsupported configurations unmeasured. |
+| [List scrolling](#list-scrolling) | Shared preparation and execution | The scrolling test replays a drag, fling, reversal and jump over 10,000 rows. Physical traces found the [accessibility cost](#list-scrolling) and the stale frame times since removed. | Time a browser and a terminal. Name the wait behind a rare long main-thread sleep and the slow atomic commits. |
 
-Review each missing result against the [measurement rules](rendering-pipeline-plan.md#measurement-rules).
+Review each missing result against the [recording contract](#recording-contract).
 Do not infer a passing baseline from a single clean run or substitute
 virtual timing for missing hardware.
 
@@ -283,7 +282,7 @@ times. Report per frame:
 Name the first late stage of every missed frame. A stall in row building
 or layout belongs to the [layout qualification](../frameworks/ui/native-layout-qualification.md).
 One in publication belongs to [layer publication](../frameworks/ui/incremental-ui-layer-publication-plan.md).
-The [rendering pipeline](rendering-pipeline-plan.md) owns the rest. For
+The [rendering plan](rendering-plan.md) owns the rest. For
 other clients report only what the compositor observes.
 
 `ListScrollingTests` drives the list through a virtual touchpad, so every
@@ -325,6 +324,39 @@ Use a host lane for application events. An isolated Linux test root
 lacks the host's trace marker. A successful test and a nonempty kernel
 trace alone cannot confirm application recording. Check the test log
 and match the process in `nucleus_reports` with `nucleus_points`.
+
+### Frame attribution
+
+Use a shared vocabulary for application and compositor work. Emit native
+tool events from the owner that knows the fact. Keep a bounded summary
+for untraced decisions. Enable detailed records only for a stated question.
+Verify trace loss, CPU overhead and changed command streams against that
+control. Reconstruct causal edges from identities instead of timestamp
+proximity. Test these joins as part of [shared preparation](rendering-plan.md#phase-1--share-frame-preparation-and-identity).
+
+| Edge | Evidence |
+| --- | --- |
+| Input to publication | Process, window generation, input sequence, opportunity, transaction and revision. Preserve many inputs per revision and no-effect events |
+| Publication to commit | Sample, prepared frame, logical producers, device generation, queue submission and surface buffer use. Preserve replacement and discard |
+| Commit to composition | Match the same protocol surface lifetime and commit on both sides where observable. Record content reused on several outputs, including direct presentation |
+| Plan to commands | Map logical nodes to recorded passes, attachment roles and specific resource uses at encoding. Support splitting, merging and elision |
+| Composition to scanout | Output generation, accepted submission, contribution set, readiness, flip receipt and independent image result. Resolve first inclusion per input and output |
+
+Use Perfetto tracks and flows for cross-owner causality, scheduling,
+kernel events and calibrated intervals. Keep SQL as a reproducible
+view of those events. Use Tracy zones for CPU call paths and scoped
+costs. Keep Vulkan labels and Metal debug groups aligned with actual
+encoding. Inspect render state and intermediate pixels in deterministic
+captures. Ask Nsight GPU Trace about queue overlap, execution and
+counters in a separate physical run. Include the GPU/API and tool
+version, calibration error, available counters and observer settings.
+Keep captures and raw traces outside version control.
+
+Reject ambiguous joins, recycled identities, unknown clock relations
+and incomplete pass sets. Report coverage explicitly. Never manufacture
+client input timing for an unrelated Wayland process. Bind a capture
+to a known workload and revision within its run. Compare distributions
+across runs. A replay can confirm commands and pixels only.
 
 ### Frame inspector
 
@@ -3019,7 +3051,7 @@ reference, which ran without event recording.
 ## Desktop responsiveness
 
 Use this procedure for changes to the desktop's [owners and handoffs](../architecture/nucleus-runtime-architecture.md#owners-and-handoffs)
-and the [rendering pipeline](rendering-pipeline-plan.md).
+and the [shared renderer](rendering-plan.md).
 It defines qualification work. The existing Wayland measurements above
 remain the protocol and session references. Their key-to-client interval
 ends at event receipt. A separately submitted image cannot establish how

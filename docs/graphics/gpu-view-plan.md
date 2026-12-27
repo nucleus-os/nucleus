@@ -15,7 +15,7 @@ compiles on every platform. A view at rest requests no frames.
 which stays public for producers with their own device, such as a decoder.
 The window's renderer composites the view like any other content.
 Presenting without that composition is
-[left out](rendering-pipeline-plan.md#phase-14--qualify-every-application-host)
+[outside the shared renderer contract](rendering-architecture.md#painting-and-composition)
 until a real application needs it, and must then fit beneath this interface.
 
 ## Why now

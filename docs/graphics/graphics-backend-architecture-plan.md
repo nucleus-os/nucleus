@@ -14,6 +14,11 @@ that can draw offscreen alone cannot satisfy a windowed application.
 Keep the application, scene, input and accessibility model independent
 of that choice. Keep one Swift entry point and `import Nucleus`.
 
+This plan selects the packaged path. The [rendering plan](rendering-plan.md)
+owns shared frame execution and the division between paint and native
+composition inside that path. Keep the backend choice fixed throughout
+the lifetime of a device generation.
+
 ## Phase 1 — Separate build inputs and rendering ownership
 
 Complete. Linux Vulkan, Android Vulkan and macOS Metal kept distinct

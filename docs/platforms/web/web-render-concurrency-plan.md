@@ -9,7 +9,7 @@ delivery independently. Threaded SDK delivery remains open.
 ## Invariant
 
 Keep one full Swift application model, scene representation and incremental
-compiler. The [single-threaded browser path](../../graphics/rendering-pipeline-plan.md#browser-execution-with-full-swift-wasm)
+compiler. The [single-threaded browser path](../../graphics/rendering-architecture.md#browser-execution)
 must work without cross-origin isolation. For isolated deployments, test
 whether sharing Wasm memory lets a render worker keep an animation moving
 while application code is busy, at acceptable startup, memory and input cost.
@@ -45,7 +45,6 @@ flowchart TB
 ## Decision order
 
 Run the phases in order using the [threaded checks](web-platform-qualification.md#threaded-rendering-investigation).
-Here, **rendering Phase** refers to the [rendering pipeline](../../graphics/rendering-pipeline-plan.md).
 Record the first failed gate, a minimal reproducer, affected contracts and
 the condition for retry. A reproducible blocker stops dependent phases.
 Record which checks it precludes. An unattempted experiment supplies no
@@ -109,8 +108,8 @@ browser capabilities prevent equivalence.
 
 ## Phase 5 — Measure independent progress
 
-After rendering Phase 5 integrate bounded preparation. Exercise animation
-and momentum after rendering Phase 8 and overload after Phase 12.
+Integrate bounded [frame preparation](../../graphics/rendering-architecture.md#scene-and-execution-graph).
+Exercise published animations, scrolling momentum and overload.
 Preserve browser callback timing throughout.
 
 **Gate.** Compare both modes under the same UI stalls and normal load.

@@ -79,6 +79,11 @@ backdrop contributes no semantic tint or material fill. Changes to sampled
 content or the filter invalidate the affected output. Never split a
 backdrop's sampling neighborhood at an intermediate tile boundary.
 
+The Gaussian parameter belongs to the clear filter. A semantic
+[backdrop material](../../graphics/rendering-architecture.md#backdrop-materials)
+owns its own diffusion, appearance and foreground treatment. Preserve
+the opaque Reduce Transparency alternative in either case.
+
 ## Color, gradients, and compositing
 
 A `Color` is created in a `ColorSpace` (`sRGB`, `displayP3`, `extendedSRGB`,

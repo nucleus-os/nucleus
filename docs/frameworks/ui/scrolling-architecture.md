@@ -2,7 +2,7 @@
 
 This document owns scrolling for every view and host: tracking, motion,
 prepared content, floating views and observers. The [UI contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
-holds what an application sees. The [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
+holds what an application sees. The [rendering architecture](../../graphics/rendering-architecture.md)
 owns animation in general, frame timing and late input sampling. The scroll
 position is the clip view's [bounds origin](bounds-origin-model.md).
 
@@ -242,7 +242,7 @@ renderer only `ScrollOffsetSource`, two protocols beside the engine.
 
 ### Followers
 
-Whatever follows the offset does so through the [presentation graph](../../graphics/rendering-pipeline-plan.md#phase-8--animate-and-scroll-without-the-ui),
+Whatever follows the offset does so through the [presentation graph](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation),
 so the renderer places it in the frame that shows the content.
 
 - `ScrollView.addFloatingSubview(_:for:)` keeps a view in place on one axis and

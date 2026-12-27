@@ -7,8 +7,8 @@ frame callback follows accepted submission. Only a confirmed flip
 supplies presentation feedback. Today this path takes one
 explicitly synchronized RGB or YCbCr surface on the display's own GPU,
 alone or [with something over it](#a-covered-client). The
-[rendering pipeline](../../graphics/rendering-pipeline-plan.md#phase-11--assign-visible-content-to-hardware-planes)
-adds further planes.
+[rendering plan](../../graphics/rendering-plan.md#phase-9--qualify-display-paths-and-hosts)
+qualifies further assignments against the same image and lifetime rules.
 
 **Storage eligibility.** NVIDIA's display hardware reads a framebuffer
 from one physical block of video memory, and `nvidia-drm` makes one of
@@ -33,6 +33,43 @@ holds the measurements.
 A [frame copy](../screen-recording-plan.md#phase-1--frame-copies-that-cost-the-compositor-no-main-thread-work)
 keeps direct scanout active and uses a separate GPU submission. This
 creates two independent readers of one client attachment.
+
+## Active display path
+
+`nucomp msg outputs` reports one snapshot per output generation.
+It identifies requested and active HDR and VRR, reported depth limits,
+render and display devices, transfer path, conversion, primary, overlay,
+cursor and reasons for composition. It distinguishes accepted, presented,
+direct, covered and cursor-only frames and retains eight distinct decisions
+without titles or pixels. Coalesce notifications. Queries wake no display.
+An advertised depth limit cannot prove the current link depth.
+
+## Plane eligibility
+
+Apply storage, acquisition, color, sampling, capture and retirement
+requirements to every candidate. Preserve the [covered client](#a-covered-client)
+as an opaque crop of the ordinary composition. Keep windowed promotion
+out until a supported driver scales planes correctly. YCbCr alone
+cannot establish that capability.
+
+For additional assignments, derive ordered candidates from visible
+contributors. The display owner arbitrates across its CRTCs before
+binding. Bound probes and search by the latest safe start of composition.
+Keep a valid assignment when differences fall within noise. Scope cached
+test failures to deterministic inputs. Retry transient fence, pressure
+and busy failures. Commit all affected planes together, clearing obsolete
+ones. On refusal compose the same revision or retain the last permitted
+image and carry the damage. Preserve lock exclusion, cursor mode, copies,
+per-surface feedback and refresh policy across transitions.
+
+Require equivalent working-space blend, range, precision, tone mapping,
+gamma and night light. Qualify SDR over HDR and above-peak highlights
+independently. Keep unproven conversions in composition. Compare link
+checksums for arithmetic and a capable HDR panel for appearance. Check
+[overlay behavior](compositor-hardware-qualification.md#overlay-plane)
+and [edge reveal](compositor-hardware-qualification.md#fullscreen-video-and-edge-reveal)
+through first and last frames, held flips, capture, refusal and loss.
+Measure under shared bandwidth contention before expanding eligibility.
 
 ## Buffer safety
 

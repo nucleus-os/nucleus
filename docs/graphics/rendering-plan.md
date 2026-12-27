@@ -1,0 +1,272 @@
+# Shared rendering and presentation
+
+Status: active. Start with [Phase 1](#phase-1--share-frame-preparation-and-identity).
+The [Vulkan comparison](native-render-qualification.md#composition-encoders)
+is a test fixture. Production still composes through Graphite. The
+[qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
+is the display control. Neither establishes an end-to-end gain from a
+native renderer.
+
+## Invariant
+
+Implement the [rendering architecture](rendering-architecture.md) once
+for applications and the desktop. Moving, fading and scrolling should
+reuse drawing. Glass should react only to changes in what it samples.
+Input should reach the earliest eligible scanout without extra queued
+work, broken client lifetimes or an idle power cost.
+
+Run the phases in order. Each replaces its predecessor's superseded
+production decisions, updates the [runtime description](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+and records the checks in the owning qualification. Use test-only
+comparisons until a replacement covers its contract. Ship one
+implementation per operation and selected backend. Keep independent
+pixel and event oracles in tests. A failed gate calls for correcting
+the design before depending on it.
+
+Use the same two consumers throughout. On the desktop, move, resize
+and close a rounded window over wallpaper and a translucent panel.
+In an application, scroll a document behind glass while moving and
+fading a sidebar and updating text. Vary the size of the scene separately
+from the size of the change. Include an independent Wayland client.
+Preserve [application handoffs](application-render-qualification.md),
+[direct scanout](../desktop/compositor/direct-scanout.md),
+[Web portability](../platforms/web/web-platform-qualification.md#shared-rendering-changes)
+and [recovery](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+throughout. Use the [recording contract](render-benchmarking.md#recording-contract)
+for diagnosis and [matched physical comparisons](render-benchmarking.md#acceptance-and-reporting)
+for decisions about cost and latency. Keep GPU timing out of correctness gates.
+Establish the physical control before moving the owner it measures.
+Use deterministic tests between decisions. A new capture or driver build
+needs a specific unresolved question.
+
+## Phase 1 — Share frame preparation and identity
+
+Start at the two encoders' common input. Have
+[FrameComposition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
+enumerate clipped pieces with the original source mapping. Define
+sample regions and storage bounds once. Replace the separate calculations
+in [Graphite drawing](../../backends/skia/Sources/Renderer/render/Renderer.swift)
+and the [Vulkan fixture](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VulkanComposition.swift).
+Use those same decisions for coverage accounting and validation. Keep
+an independent full redraw as the pixel control.
+
+Connect ordered composition to the
+[output graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
+by resource version. Traverse both from the same roots and remove
+redundant discovery of reads and writes.
+Name paint, retained group, shadow, filter, composition, conversion,
+capture, cursor and plane uses. Carry initialization, precision, bounds,
+access, dependency and last reader. Preserve the distinction between a
+logical pass and the physical passes that implement it.
+
+Extract reusable frame, pass and completion records from the desktop's
+[CompositionTrace](../../desktop/compositor/Sources/CompositorRendererLinux/CompositionTrace.swift).
+Bind identities at preparation, device submission and
+accepted presentation. Connect publication, buffer and surface commit
+without assuming one frame per input or a shared process clock. Keep
+DRM, Wayland and application callback facts in their adapters. Apply the
+[attribution checks](render-benchmarking.md#frame-attribution) to every
+subsequent phase.
+
+**Exit.** One application frame and one compositor frame can be inspected
+from revision to outcome, including rejected and unobserved work.
+Randomized incremental preparation agrees with full replay for fractional
+clips, repeated content, disjoint repair, nested reads and destination
+rotation. No encoder repeats visibility planning. Tracing off preserves
+work, order, queue depth and outcome.
+
+## Phase 2 — Separate the renderer from Skia
+
+Move [PreparedFrame](../../backends/skia/Sources/Renderer/render/PreparedFrame.swift)
+and device-free validation first. Separate admission, retained validity,
+resource uses, output history and completion accounting from the native
+parts of [FrameDriver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
+and [RenderCore](../../backends/skia/Sources/Renderer/render/RenderCore.swift).
+Move each portable owner with both its application and desktop callers.
+Split concrete types at the first native handle. Replace backend-specific
+fields in shared values with logical uses. Keep the scene independent of
+device lifetime. Make Skia a paint producer and let host assembly supply
+the selected device and presenter. Keep the existing encoder drawing
+while ownership changes.
+
+Handle pressure before increasing reuse. Bound bytes and outstanding
+work per device and process. Distinguish the cost of holding a result
+from the cost of rebuilding it. Reserve required storage, evict unused
+entries, retire outstanding readers and reconstruct after rejection
+or device loss. Close the [retained group checks](native-render-qualification.md#renderdoc-captures)
+for cold construction, steady reuse, a second target and forced eviction.
+
+**Exit.** A device-free test realizes the same plan with admitted,
+evicted, rejected and stale resources. Replay, reuse and reconstruction
+agree under pressure, including held client acquires and lock changes.
+Compare first use and reuse on the physical display before choosing a
+retention policy. Verify [module ownership](../collider/collider-architecture.md#frameworks),
+[build keys and reuse](../collider/collider-build-qualification.md#native-frame-planning),
+package access, SDK closure and host adapters on each affected role.
+No desktop or backend code enters portable planning.
+
+## Phase 3 — Own submission and native output
+
+Build a complete Vulkan output for the shared test workloads, starting
+with frames whose producers are ready. Encode fills, transformed textures,
+clips, opacity, blending, repair, pointer, copies and output conversion
+under the device owner. Implement in the reusable backend from the
+shared contract. Keep the desktop fixture and its GPL implementation
+outside the SDK. Exercise direct and retained destinations.
+Add Graphite-produced images with explicit format, queue ownership,
+layouts, waits, signals and lifetime. Account for any producer submission
+the library requires. Eliminate the observed return to Graphite for final
+conversion. Carry the same contract through Metal command buffers and
+drawable lifetimes. Keep backend-specific operations private. Exercise
+Linux applications and Android swapchains before relying on a Linux
+display-specific capability. Preserve the Android device minimum.
+
+**Exit.** Ready content reaches a converted target in one composition
+submission and eligible direct presentation needs none. New paint
+orders before its reader without a synchronous host wait, a boundary
+copy or a second composition submission. Check external fences, partial
+failure, readback, surface replacement and device loss. Inspect actual
+commands and pixels with the [native controls](native-render-qualification.md#execution-and-effect-checks).
+Keep the whole replacement in tests until it covers required effects.
+
+## Phase 4 — Replace window-sized shadow rasters
+
+Implement [coverage shadows](rendering-architecture.md#shadows) in
+the shared planner and native encoders. Generate canonical patches once
+and draw only required coverage. Preserve the exact small-shape and
+arbitrary-mask cases. Apply placement, opacity and color as draw data.
+Avoid reading a hidden middle only after accounting for all filter reads.
+
+**Exit.** Compare to independent Gaussian references at fractional scales,
+with unequal radii, spread, overlapping edges, translucent interiors
+and animated transforms. A move, fade or tint change reuses coverage.
+Resizing between stretchable sizes allocates no window-sized shadow.
+Track generation count, retained bytes and drawn area separately.
+
+## Phase 5 — Implement material filtering
+
+Encode [Dual Kawase](rendering-architecture.md#backdrop-materials)
+from a shared sequence of levels and footprints. Start with a full
+reference pyramid. Derive regional reads and writes from it. Implement
+material treatment and final composition together where equivalent.
+Keep the clear Gaussian API exact. Qualify both native backends with
+the same inputs and independent filter oracles.
+
+**Exit.** Verify the actual taps, intermediate extents, blend order,
+edge extension, color range and clipping. Match regional replay to the
+full pyramid through motion and nested glass. Check scale, temporal
+stability, visual strength and accessibility on a physical display.
+Record intentional material appearance changes separately from encoder
+parity. A frame with glass and conversion stays in one composition
+submission with ready inputs.
+
+## Phase 6 — Reuse filtered content and adopt native composition
+
+Extend group validity to filtered versions and compatible intermediate
+levels. Share reads across effects only with matching prefix and sampling
+identity. Invalidate through each level, repair only missing regions and
+reuse transient storage after the last read. Make residency independent
+of whether the application or desktop requested the effect.
+
+Compare graph improvements, encoder cost and material changes separately.
+Use the same filtering math on both sides of encoder comparisons. Include
+cold pipelines, upload, queue waits, peak memory, transient pressure,
+capture and final conversion. Compare full replay with reuse and the
+complete path with the shipping renderer. Apply the
+[adoption record](native-render-qualification.md#adoption-record)
+per backend. Resolve regressions before replacing production composition.
+Remove replaced Graphite composition, obsolete scratch warm-up, duplicate
+caches and handoff code at adoption. Keep paint producers and independent
+test controls. For Windows Dawn and browser WebGPU, lower supported
+composition operations through their own device owner. Qualify every
+shared operation they expose, preserving the browser's single callback
+and Windows launch selection. Do not make those hosts depend on Vulkan
+or Metal. Verify staged SDK clients with the same scene inputs.
+
+**Exit.** A label update over resident, unchanged glass executes no filter passes.
+Moving content underneath repairs the affected samples. Eviction changes
+cost alone. Both workloads pass pixel, lifetime and physical gates.
+Recheck every [declared graphics path](graphics-backend-architecture-plan.md)
+that consumes the changed contracts. No permanent comparison switch
+or second production frame loop remains.
+
+## Phase 7 — Qualify hardware observations and recovery
+
+Keep the scheduler fixed. Require the patched driver for physical
+NVIDIA scanout. Follow the [driver qualification](../desktop/compositor/compositor-hardware-qualification.md#driver-qualification)
+and [observation contract](../desktop/compositor/compositor-hardware-qualification.md#image-observation-contract).
+Replace build-specific feature selection with negotiated semantics.
+Validate on join and rebind. Keep driver construction, signing and
+recovery outside application and renderer builds.
+
+1. Match per-layer starts to applied images through slot reuse,
+   interleaved cursor changes, promotion, mixed planes, VRR and multiple
+   outputs. Preserve unknown results where no unique match exists.
+2. Qualify [retrace after idle](../desktop/compositor/compositor-hardware-qualification.md#retrace-continuity-and-idle-power)
+   against an independent reference. Bound clock conversion, wrap and
+   discontinuities. Measure interrupts, wakeups and energy. Keep automatic
+   clocks and no persistent polling.
+3. Verify [earliest-time enforcement](../desktop/compositor/compositor-hardware-qualification.md#timed-presentation)
+   with independent readiness, replacement and refusal. Follow the
+   exported render fence to its owner. Establish whether a useful
+   deadline arrives before changing driver behavior. Separate queue
+   delay, execution, signal delivery, atomic admission and hardware latch.
+4. Repeat handoff, stale color state, suspend, hotplug, compositor
+   death, loss, rollback and cold boot. Remove obsolete probes from
+   production. Keep diagnostics separately reproducible.
+
+**Exit.** Publish the capability matrix and exact qualified artifacts.
+Every admitted path preserves completion, release and recovery with
+observations late or absent. Require physical evidence before enabling
+a new timing capability. Leave unsupported configurations explicitly
+outside its scope.
+
+## Phase 8 — Schedule and report from one timeline
+
+Use [one display timeline](rendering-architecture.md#one-display-timeline)
+per binding. Evaluate predictions against observations at the original
+decision instant before driving deadlines. Project a rational fixed
+period from a qualified anchor. Bound drift and expire confidence when
+error consumes the margin. Reacquire on demand, serve first input promptly
+and keep physical counts unknown across gaps. Model VRR by eligibility
+and minimum spacing. Preserve the current bounded work and readiness
+history independently of phase.
+
+Replace independent cursor and desktop phase updates with one immutable
+snapshot carrying generation, source, order, uncertainty and expiry.
+Keep issued targets immutable. Use hardware thresholds only for qualified
+explicit earliest times. Preserve replaceability before submission and
+ordinary interaction at the earliest feasible opportunity. Check public
+Wayland feedback and [window frame timing](application-render-qualification.md#window-frame-timing)
+through coalescing and migration. Preserve unknown refresh and clear
+unsupported clock and rate claims. Report a missed fixed target only
+against its original uninterrupted grid. Exercise a third-party compositor
+and a GPU producer alongside the native clients. Deliver the qualified samples to
+[desktop foundations](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time).
+
+**Exit.** Compare on the same driver and physical workload, including
+first input after idle, CPU and GPU contention, independent refresh
+rates and stalled clients. Report prediction coverage, missed eligible
+slots, latency tails and power. Reject gains from deferred input, deeper
+queues or selective attribution. No unqualified timestamp becomes a
+presentation claim.
+
+## Phase 9 — Qualify display paths and hosts
+
+Use ordered contributors to propose [plane assignments](../desktop/compositor/direct-scanout.md#plane-eligibility)
+only on capable hardware. Preserve whole-image composition on refusal.
+Check client release, cursor, capture, HDR, lock and revocation under
+contention. Keep uncovered direct scanout free of composition work.
+Exercise renderer and display loss during these transitions.
+
+Run the [application matrix](application-render-qualification.md#shared-renderer-matrix)
+on each supported host, including browser and both Windows paths.
+Reconcile the runtime, SDK, diagnostics and platform contracts. Carry
+repeatable checks and per-device gaps in qualification. Keep unavailable
+evidence open and bound capability claims to measured configurations.
+
+**Exit.** Every supported route has one implementation owner and named
+correctness, lifetime and recovery evidence. Every performance claim
+has a physical control. No stale resources, idle work or duplicate
+outcomes remain after teardown. Update the index and downstream owners,
+then retire this plan.

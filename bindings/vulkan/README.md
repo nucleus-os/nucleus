@@ -24,8 +24,8 @@ generated from the Khronos registry (`vk.xml`).
 
 Declare direct imports of `Vulkan` and `VulkanC` in the
 [Collider catalog](../../collider/internal/modules/bindings.go) for each
-consuming target. The [rendering pipeline](../../docs/graphics/rendering-pipeline-plan.md#phase-1--encode-a-real-copy)
-adds the typed command calls with their first consumers.
+consuming target. Add typed commands with their first consumers and
+verify [command cost](../../docs/graphics/swift-vulkan-qualification.md#command-cost).
 
 ## Ownership
 

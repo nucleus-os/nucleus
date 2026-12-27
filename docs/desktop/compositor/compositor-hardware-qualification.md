@@ -18,12 +18,23 @@ node, virtual KMS and applications running under another compositor
 do not own that display. Other physical drivers must meet the same
 behavioral contract. Qualify each independently.
 
-The [driver implementation plan](nvidia-display-driver-plan.md) defines
+The [hardware observation gate](../../graphics/rendering-plan.md#phase-7--qualify-hardware-observations-and-recovery) defines
 the remaining gates. Admission is enforced. The [research baseline](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 qualifies specific paths on one mode. Keep the pre-enforcement build
 for comparison. There is no runtime override.
 
 ### Clock and boot verification
+
+Research Candidate 21 is the signed comparison pair from driver revision
+`1fa990c`, package `620.85.02.nucleus21`. Implementation Candidate 1
+uses `620.85.02.nucleus22` at driver revision `a9cdebb`. Implementation
+Candidate 2 uses `620.85.02.nucleus23` at `d1dba0b`. Candidate 3 uses
+`620.85.02.nucleus24` at `69db0dd`. Candidate 4 uses
+`620.85.02.nucleus25` at `f3087d1`. Candidate 5 uses
+`620.85.02.nucleus26` at `5d5c799`. Continue increasing the
+package suffix independently of the human label. Record both module
+build IDs, driver revision, package, kernel, firmware, userspace and
+compositor revision with each physical result.
 
 Build, sign and verify both display modules together using the
 [driver tools](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/nucleus/620.85.02/nucleus).
@@ -169,14 +180,83 @@ Repeat affected checks after a kernel, driver or patch change.
    with the current scheduler. Record missing evidence per configuration.
    A successful module load or startup check alone cannot qualify a driver.
 
+### Image observation contract
+
+Ordinary completion opens the commit slot. A matched observation
+identifies the image and its first active scan. The last reader and
+applicable fences determine storage reuse. Qualify these requirements
+per capability. The [fixed-primary implementation](../../graphics/native-render-qualification.md#candidate-5-compositor-integration)
+has limited mode coverage. Keep unsupported fields, including a physical
+count across idle, unknown.
+
+**Request.** Advertise the supported observation revision on the CRTC.
+Request a result with a transient CRTC property on an atomic commit
+that requests a flip event. Clear the request when duplicating state.
+Test-only validates without arming. Before swapping state, reserve one
+private DRM event and bounded tracking storage per requested CRTC on
+the submitting file. Copy the ordinary flip event's 64-bit user data
+before transferring that event to the completion queue. Reject before
+the swap if reservation fails, unwinding every reservation on rejection.
+After acceptance resolve each request once, including an explicit
+failure if modeset application fails. Cancel safely on file teardown.
+Leave ordinary events and out-fences unchanged for every client.
+
+Keep event ownership in nvidia-drm. Reserve before
+`drm_atomic_helper_swap_state`, while the flip event still belongs to
+the new CRTC state. In `nv_drm_atomic_apply_modeset_config`, associate
+the reservation with a driver-issued key per apply and head. Pass only
+that key and layer metadata through `nucleus_images` to `nvNucleusBind`.
+Return observations from `nvNucleusRaster` through deferred work keyed to
+the reservation. A late callback after cancellation must find no owner.
+This path must work with tracing disabled and with identical user cookies
+on different files.
+
+**Attribution.** Bind the file, cookie and CRTC to the NVKMS apply ID,
+head and changed content layers before programming. Track each layer's
+slot through reuse. Publish only accepted bindings. Distinguish fresh
+BEGUN evidence from a previous FINISHED value in the same slot.
+Corroborate with FINISHED when available. The last image before idle
+must resolve without another submission. Require a unique raster match
+within the calibrated clock and mode error bounds for every changed
+content layer on the same retrace. Exclude unchanged layers and track
+cursor updates separately. Report partial evidence or ambiguity when
+layers disagree, readiness slips, or the mode lacks qualification.
+Never shift a completion timestamp by a fixed refresh interval.
+
+**Result.** Define a length-checked, fixed-width event for independently
+deployed driver and compositor builds. Carry cookie, CRTC, changed and
+observed layer masks, status and reason, continuity epoch and a retrace
+identifier local to that epoch. Mark validity separately for the retrace
+identity, monotonic first-active timestamp with uncertainty, and physical
+sequence. Neither a local ordinal nor elapsed periods establish a hardware
+count. Break continuity on modeset, suspend or clock discontinuity.
+Bound observation work to outstanding demand and expire unresolved
+requests explicitly. Leave no idle poll or permanent vblank reference.
+
+**Consumption.** Keep one bounded reader
+for flip, sequence and observation records. Validate record boundaries
+before dispatch. Preserve the output and generation from acceptance.
+Join by file, cookie and CRTC, never by framebuffer or nearest time.
+Keep immutable contribution and feedback IDs in a bounded table separate
+from pending buffers. An early observation cannot advance visibility.
+Completion proceeds even when the observation is late, including lock
+and copy obligations under their existing visibility rules. A later
+commit can complete while the preceding observation is unresolved.
+Resolve feedback once in presentation order, expiring missing evidence
+at a bounded deadline or retiring it on output removal. Missing timing
+alone never discards shown content. Label any necessary receipt estimate
+as approximate and exclude it from phase and hardware latency. Ignore
+duplicates and late results after resolution. Compare observations in
+traces before changing Wayland claims or scheduling.
+
 ### Hardware presentation evidence
 
-The [display timeline](../../graphics/rendering-pipeline-plan.md#one-display-timeline)
+The [display timeline](../../graphics/rendering-architecture.md#one-display-timeline)
 needs two independent answers. Which image reached scanout? Where is the
 display in its refresh cycle? A query at event delivery can answer the
 second while describing a later image.
 
-Qualify the [image observation contract](../../graphics/rendering-pipeline-plan.md#image-observation-contract)
+Qualify the [image observation contract](#image-observation-contract)
 against a replay of both event orders, including a result after the
 next completion. Inject missing, duplicate, truncated and wrong-CRTC
 records, reuse a CRTC after hotplug, and interleave cursor and sequence
@@ -722,7 +802,7 @@ and recovery still need device evidence.
     and fail together with an optional plane. Verify a coherent fallback
     with both modes preserved. Repeat with incompatible explicit layouts
     and with no legal assignment. Check rollback and the old fronts.
-    Replay with real overlays when [planes](../../graphics/rendering-pipeline-plan.md#phase-11--assign-visible-content-to-hardware-planes) land. Report
+    Replay on hardware with [eligible planes](direct-scanout.md#plane-eligibility). Report
     physical bandwidth limits only on hardware that exhibits them.
 
 ## Scanout allocation and color

@@ -534,7 +534,7 @@ The Graphite bar ran first and issued four graphics pipeline creation
 calls. The hybrid bar reused the warmed context and issued none.
 Use independent contexts for a cold comparison. Cold pipeline cost and
 physical presentation performance remain open. Keep the comparison
-out of the desktop until the [encoder decision](rendering-pipeline-plan.md#retained-composition).
+out of the desktop until the [native adoption gate](rendering-plan.md#phase-6--reuse-filtered-content-and-adopt-native-composition).
 
 #### Paired painting and repair
 
@@ -673,7 +673,7 @@ vblank initialization on kernels with `crtc_state.no_vblank`. Its
 Without vblank support the helper samples monotonic time and supplies
 sequence zero. This explains the timing source. The reason completion
 arrives so soon after idle remains open. Check
-[refresh prediction](rendering-pipeline-plan.md#refresh-prediction)
+[refresh prediction](rendering-plan.md#phase-8--schedule-and-report-from-one-timeline)
 before using the event as evidence of scanout phase.
 
 Load [the frame inspector](../../tools/frame-inspector.sql). Form
@@ -718,7 +718,7 @@ FROM samples GROUP BY 1;
 
 #### Physical refresh comparison
 
-The [refresh prediction work](rendering-pipeline-plan.md#refresh-prediction)
+The [refresh prediction work](rendering-plan.md#phase-8--schedule-and-report-from-one-timeline)
 needs separate measurements of the timing source and the scheduler.
 The [December observation](#physical-resize-after-sharing-the-backdrop-prefix)
 identifies a wake-up case. Both runs below cover fixed-rate composition.
@@ -878,7 +878,7 @@ WHERE f.receipt_only = 1 GROUP BY 1, 2;
 ##### NVIDIA display baseline
 
 Research Candidates 1–21 establish which observations can support
-[driver implementation](../desktop/compositor/nvidia-display-driver-plan.md).
+[hardware observation](rendering-plan.md#phase-7--qualify-hardware-observations-and-recovery).
 The [full research record](https://github.com/nucleus-os/nucleus/blob/14bd1076b946ef1fab89da6e0f8eb516e4547510/docs/graphics/native-render-qualification.md#first-patched-clock-run)
 preserves individual runs, rejected approaches, SQL replays, background
 load and trace health. The findings below come from separate builds.
@@ -1928,7 +1928,7 @@ at 210 MHz graphics and 405 MHz memory. The other 82, and all 91 at
 0.051–0.314 ms.
 
 **Drawing straight into the scanout image cost more GPU time.** A prototype of
-[that path](rendering-pipeline-plan.md#phase-10--draw-straight-to-the-displays-image)
+[that path](rendering-architecture.md#painting-and-composition)
 removed the copy. Each backdrop copied its own region out of the scanout
 image, which allows a transfer read but no sampling. The prototype matched
 full redraws and all 765 of its recorded frames were direct.
@@ -5197,8 +5197,8 @@ Its shaders are assembled SPIR-V.
 **Command cost.** Swift and C encode the same stream through the same
 resolved function pointers. Swift writes C structures on the stack and
 calls the function types directly. These are hand-written calls, not
-the generated wrappers [rendering Phase 1](rendering-pipeline-plan.md#phase-1--encode-a-real-copy)
-adds. A recording sink hashed every argument of both streams and the
+the [generated wrappers](swift-vulkan-qualification.md#command-cost).
+A recording sink hashed every argument of both streams and the
 hashes matched for 1, 16 and 256 draws. Collider built the Swift with
 `-O` and the C with `-Os`.
 
@@ -5307,8 +5307,8 @@ completed serial advances only from Graphite's callbacks. Native
 submissions need serials and completion in that ledger before leases
 and frame resources can retire outside the page flip. The device needs
 dynamic rendering enabled, the bindings need typed commands and the
-renderer needs a shader build, as the
-[rendering pipeline](rendering-pipeline-plan.md) orders them.
+renderer needs a shader build. The [submission gate](rendering-plan.md#phase-3--own-submission-and-native-output)
+checks these requirements on the complete path.
 
 This check covers one opaque window. It omits blending, clips, rounded
 corners, effects, colour conversion, several windows, real display
@@ -5634,6 +5634,30 @@ missed. The other cost over 13 ms and missed.
 clocks and pursue it no further. Reopen when an application people use
 misses refreshes this way.
 
+## Execution and effect checks
+
+Exercise the [shared graph](rendering-architecture.md#scene-and-execution-graph)
+on Vulkan and Metal. Keep expected values independent of the optimized
+planner. Capture the smallest failing case before attributing it to an
+encoder. These checks specify evidence to collect.
+
+| Case | Required comparison |
+| --- | --- |
+| Repair | Replay into three rotating, differently initialized images. Compare with a full redraw for fractional movement, reversal, partial clips, source reuse, rejected frames, lost contents and nested reads. Preserve bytes outside the repair |
+| Lifetime | Hold an acquire, reject after preparation, fail between submissions, replace the device and deliver stale completions. Require balanced uses and no premature scratch alias |
+| Retention | Compare cold build, hit, partial validity, second display, forced eviction and rebuild. Hold previous readers, replace content under the same handle and change lock domain. Check peak resident, transient and pending bytes against policy |
+| Shadows | Compare coverage before tint with a high precision Gaussian reference. Include thin shapes, opposing corners, subpixel edges, extreme radii, negative offsets and translucent clients. Check seams during animated resize |
+| Glass | Compare a scalar full-image Dual Kawase reference with each intermediate and the final result. Use asymmetric impulses, edges, a constant field, premultiplied transparency, extended color, odd extents and one-texel axes. Include overlapping materials, output edges and disjoint damage |
+| Motion | Translate glass over a static pattern in fractional steps, reverse it and cross backing scales. Compare the same scene position on return. Check halo continuity, shimmer, stability of noise and unchanged source reuse |
+| Output | Verify first and last use, conversion, pointer inclusion, capture exclusion, direct presentation, SDR and HDR with the same logical inputs. Confirm actual submissions, barriers and waits in the capture |
+
+Declare format-specific error bounds before comparison, including each
+rounding step. Match the same kernel across implementations. Judge a
+material redesign separately using visual references. Count filtered
+pixels, pass and submission counts, upload bytes, reuse, peak storage
+and pipeline creation. For time and energy use the
+[physical recording contract](render-benchmarking.md#recording-contract).
+
 ## Adoption record
 
 Keep a decision per operation and backend with artifact identities, tested
@@ -5641,9 +5665,9 @@ hardware, matched results, noise allowances, pixel and lifetime checks,
 rejected alternatives and the condition for reopening. Require a primary
 gain beyond measured noise on the integrated workload and all existing
 regression gates. Reject added host round trips, full-image copies and
-blocking waits. Allow at most one added queue submission per frame at
-the library boundary, only in a frame that carries a transfer, and
-count it in the comparison. Repeat the relevant
+blocking waits. Require one composition submission when producers are
+ready. Identify any necessary paint or transfer submission separately
+and count it in the comparison. Repeat the relevant
 matrix on changes to a shader compiler, Skia milestone, synchronization
 contract or supported device capability.
 
@@ -5655,9 +5679,10 @@ Graphite operation. Establish that evidence in the controlled comparison.
 
 ### Graphite composition
 
-Decision: Graphite keeps drawing every composition operation, on Vulkan
-and Metal. No native replacement is built, and no further comparison was
-run for this decision.
+Graphite is the production composition control. The
+[paired Vulkan fixture](#composition-encoders) reduced some draw counts
+but added a submission when returning to Graphite. It establishes
+neither physical latency nor parity for a complete native path.
 
 - The [native probe](#native-frames-on-the-compositor-device) found its
   large gain in client uploads, which already
@@ -5666,10 +5691,9 @@ run for this decision.
   0.2 to 0.45 ms of GPU time on a 4096×2160 output of the RTX 4090. The
   probe drew straight into the scanout image while Graphite drew through
   the output's own image, so part of that belongs to the extra pass.
-- Graphite accepts no external commands, so a frame drawn by both needs
-  another submission. Text, paths and filters would stay with Graphite.
+- The tested Graphite integration accepts no external commands in its
+  submission. Account for paint production separately from composition.
 
-The probe covers neither many overlapping windows nor an integrated GPU.
-Reopen this when a trace on the display's own GPU shows Graphite's recording
-or drawing taking a material share of a refresh that a better graph cannot
-remove.
+The single-window probe leaves overlap and integrated GPUs unqualified.
+Compare the [complete path](rendering-plan.md#phase-6--reuse-filtered-content-and-adopt-native-composition)
+with equivalent producers, effects, output history and color conversion.
