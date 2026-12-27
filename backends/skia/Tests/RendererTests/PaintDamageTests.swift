@@ -109,7 +109,15 @@ import Testing
         #expect(pixel(pixels, x: 6, y: 1, width: Int(width)) == (255, 0, 0, 255))
     }
 
-    @Test func presentationProjectsLocalPaintDamageThroughPlacementAndScale() throws {
+    /// On whole pixels, what changed reaches one pixel past what was drawn, as
+    /// antialiasing does. Resized, it also reaches what filtering blends.
+    @Test(arguments: [
+        (Float(1), RegionRect(x: 29, y: 51, width: 22, height: 26)),
+        (Float(1.5), RegionRect(x: 31, y: 54, width: 38, height: 44)),
+    ])
+    func presentationProjectsLocalPaintDamageThroughPlacementAndScale(
+        layerScale: Float, changed: RegionRect
+    ) throws {
         var tree = LayerTree()
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [
@@ -126,6 +134,7 @@ import Testing
         var first = LayerPropertyUpdate(nodeId: 7)
         first.content = .paint(PaintContentHandle(raw: 8))
         first.contentDamage = []
+        first.transform = .scale(layerScale, layerScale, 1)
         var content = LayerPropertyUpdate(nodeId: 7)
         content.content = .paint(PaintContentHandle(raw: 9))
         content.contentDamage = [RenderRect(x: 5, y: 6, w: 10, h: 12)]
@@ -163,9 +172,7 @@ import Testing
                 return nil
             }.first)
 
-        #expect(
-            snapshot.content
-                == .within([RegionRect(x: 30, y: 52, width: 20, height: 24)]))
+        #expect(snapshot.content == .within([changed]))
         #expect(
             quad.localPaintDamage
                 == PaintDamage(

@@ -120,6 +120,23 @@ package struct PaintProduction {
     }
 }
 
+extension RenderRect {
+    /// The pixels of a painting at `scale` that differ when only what is drawn
+    /// inside the rectangle, in the painting's units, does.
+    ///
+    /// Whoever names the rectangle knows its own geometry and not the pixels,
+    /// so this adds what drawing reaches past it: edges that move to whole
+    /// pixels, less than one away, and antialiasing, which colors the pixel
+    /// beyond an edge even where the edge lies between two.
+    package func paintedPixels(at scale: Float) -> PlanRect {
+        let left = (x * scale).rounded(.down) - 1
+        let top = (y * scale).rounded(.down) - 1
+        return PlanRect(
+            x: left, y: top, w: ((x + w) * scale).rounded(.up) + 1 - left,
+            h: ((y + h) * scale).rounded(.up) + 1 - top)
+    }
+}
+
 extension FramePaintRequest {
     package func production(content: PaintContentStore.Content, scale: Double) -> PaintProduction {
         PaintProduction(

@@ -165,7 +165,8 @@ extension VirtualDisplayTests {
                 frame.paintRepaintCount == (control == .producer || control == .gpu ? 1 : 0))
             #expect(
                 frame.paintInPlaceCount + frame.paintRepaintCount == (control == .acquire ? 0 : 1))
-            if control == .sparse { #expect(frame.damagePixelCount == 32 * 32) }
+            // The damage, and the pixel beyond it that antialiasing can reach.
+            if control == .sparse { #expect(frame.damagePixelCount == 33 * 33) }
             if control == .full { #expect(frame.fullDamage) }
             if let acquired = cost.latestClientAcquireNs, let drawn = flip.renderCompleteNs {
                 #expect(acquired <= drawn)

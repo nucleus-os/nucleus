@@ -431,13 +431,11 @@ extension PaintProduction {
         guard damage.x.isFinite, damage.y.isFinite, damage.w.isFinite, damage.h.isFinite,
             damage.w > 0, damage.h > 0, scale.isFinite, scale > 0
         else { return nil }
-        let scale = Float(scale)
-        // Rounding up reaches the last pixel, which the painting's far edges
-        // may only touch.
-        let left = max(0, (damage.x * scale).rounded(.down))
-        let top = max(0, (damage.y * scale).rounded(.down))
-        let right = min(Float(width), ((damage.x + damage.w) * scale).rounded(.up))
-        let bottom = min(Float(height), ((damage.y + damage.h) * scale).rounded(.up))
+        let touched = damage.paintedPixels(at: Float(scale))
+        let left = max(0, touched.x)
+        let top = max(0, touched.y)
+        let right = min(Float(width), touched.x + touched.w)
+        let bottom = min(Float(height), touched.y + touched.h)
         guard right > left, bottom > top else { return nil }
         if left == 0, top == 0, right == Float(width), bottom == Float(height) { return nil }
         return PlanRect(x: left, y: top, w: right - left, h: bottom - top)

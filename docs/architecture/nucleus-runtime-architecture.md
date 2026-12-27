@@ -651,6 +651,13 @@ culling. Only a preserved backing permits a query. Expand the pixel clip
 by one pixel for antialiasing before mapping to local units. The original
 payload and complete list remain authoritative for fresh targets.
 
+A view names the rectangle it draws anew, not the pixels that change.
+Planning adds what drawing reaches past it, because only planning knows the
+output's scale. A painting redraws the pixel beyond each edge, which
+antialiasing colors even where the edge lies between two. An output that
+shows the painting resized or between pixels repairs one more, which
+filtering blends in. A client's damage has its own filter margin already.
+
 Each native frame driver and browser painter owns one disposable
 [compiled scene](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift).
 Its index maps layer identities to local geometry, scroll offsets, effect

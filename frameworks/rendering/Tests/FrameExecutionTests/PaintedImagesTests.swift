@@ -104,7 +104,7 @@ import Testing
         let changed = try #require(
             bench.paint(Self.production(2, changed: corner, since: [1])))
         var expected = first[0]
-        expected.fill(PlanRect(x: 0, y: 0, w: 2, h: 3), with: 2)
+        expected.fill(PlanRect(x: 0, y: 0, w: 3, h: 4), with: 2)
         #expect(changed == [expected])
         #expect(bench.images.takeWork() == PaintWork(partial: 1))
         #expect(bench.images.count == 1)
@@ -149,11 +149,16 @@ import Testing
         #expect(rescaled != held)
     }
 
-    @Test func damageCoversEachPixelItTouches() {
+    /// Antialiasing colors the pixel beyond an edge, also where the edge lies
+    /// between two pixels.
+    @Test func damageCoversEachPixelItTouchesAndTheNext() {
         let painting = Self.production(1, scale: 2)
         #expect(
             painting.pixels(damagedBy: RenderRect(x: 1.25, y: -2, w: 3.5, h: 4.5))
-                == PlanRect(x: 2, y: 0, w: 8, h: 5))
+                == PlanRect(x: 1, y: 0, w: 10, h: 6))
+        #expect(
+            painting.pixels(damagedBy: RenderRect(x: 2, y: 3, w: 1, h: 1))
+                == PlanRect(x: 3, y: 5, w: 4, h: 4))
         #expect(painting.pixels(damagedBy: RenderRect(x: 0, y: 0, w: 8, h: 8)) == nil)
         #expect(painting.pixels(damagedBy: RenderRect(x: 9, y: 0, w: 1, h: 1)) == nil)
     }

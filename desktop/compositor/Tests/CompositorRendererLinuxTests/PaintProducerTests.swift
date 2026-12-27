@@ -117,7 +117,9 @@ import VulkanC
                 for x in 0..<48 {
                     let at = (y * 48 + x) * 4
                     let shown = Array(after[at..<at + 4])
-                    if x < 8, y < 8 {
+                    // The damage's 8 pixels, and the next, which antialiasing
+                    // can reach.
+                    if x < 9, y < 9 {
                         #expect(shown == [0, 0, 255, 255], "at \(x), \(y)")
                     } else {
                         #expect(shown == Array(before[at..<at + 4]), "at \(x), \(y)")

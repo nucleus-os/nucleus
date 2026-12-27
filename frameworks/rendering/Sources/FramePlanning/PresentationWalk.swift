@@ -321,19 +321,36 @@ package enum PresentationWalk {
     /// What the layer's content changed on the target: its paint damage through
     /// the transform and clip its content draws with, or all of it where that
     /// is not known.
+    ///
+    /// A client's damage already has the pixels that filtering its buffer
+    /// reaches. A painting's has only what was drawn, and its pixels are this
+    /// target's.
     private static func contentChange(
         _ input: LayerInput, _ target: RenderTarget
     ) -> DrawnAppearance.ContentChange {
         guard input.layer.damage.flags.content else { return .none }
         guard let damage = input.layer.damage.localContentRects else { return .all }
+        let isPaint = contentTexture(input.layer.presentedContent())?.role == .paint
+        let scale = Float(target.fractionalScale)
+        // Off the pixel grid the painting is filtered, or drawn there without
+        // an image. Either blends one pixel more: of the image or the target.
+        let blended: Float = isPaint && !input.aligned ? 1 : 0
+        func shown(_ rect: RenderRect) -> RenderRect? {
+            intersectRect(rect, RenderRect(x: 0, y: 0, w: input.bounds.w, h: input.bounds.h))
+        }
         var areas: [RegionRect] = []
         for rect in damage {
-            let left = max(0, rect.x)
-            let top = max(0, rect.y)
-            let right = min(input.bounds.w, rect.x + rect.w)
-            let bottom = min(input.bounds.h, rect.y + rect.h)
-            guard right > left, bottom > top else { continue }
-            let mapped = input.worldMatrix.mapRect(left, top, right - left, bottom - top)
+            guard var changed = shown(rect) else { continue }
+            if isPaint, scale > 0 {
+                let pixels = rect.paintedPixels(at: scale)
+                changed =
+                    shown(
+                        RenderRect(
+                            x: (pixels.x - blended) / scale, y: (pixels.y - blended) / scale,
+                            w: (pixels.w + 2 * blended) / scale,
+                            h: (pixels.h + 2 * blended) / scale)) ?? changed
+            }
+            let mapped = input.worldMatrix.mapRect(changed.x, changed.y, changed.w, changed.h)
             // Damage the layer's clip hides changes nothing on the target.
             guard
                 let clipped = clipLayerRect(
@@ -342,10 +359,14 @@ package enum PresentationWalk {
                         x: Double(mapped.x), y: Double(mapped.y), width: Double(mapped.w),
                         height: Double(mapped.h)))
             else { continue }
-            guard let area = planRectFromLogicalRect(target, clipped).outwardRect else {
-                return .all
-            }
-            areas.append(area)
+            let area = planRectFromLogicalRect(target, clipped)
+            guard
+                let pixels = PlanRect(
+                    x: area.x - blended, y: area.y - blended, w: area.w + 2 * blended,
+                    h: area.h + 2 * blended
+                ).outwardRect
+            else { return .all }
+            areas.append(pixels)
         }
         // Content that says it changed, and names nothing the layer shows, is
         // not believed.
