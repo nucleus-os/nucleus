@@ -258,29 +258,24 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 }
 
 /// A client surface's texture: the complete image the transfers keep current
-/// and Graphite samples.
+/// and frames sample.
 @safe private final class ClientTexture {
     /// Graphite's image of the texture in the current context, in the layout
     /// the transfers leave: wrapped by the first upload into it, and again
     /// after the context is replaced. Released before the texture it borrows.
     var sampled: nucleus.skia.Image?
-    /// The image, which frees its memory with it.
-    let image: VkOwned<VK.Image>
-    let width: Int32
-    let height: Int32
-    let opaque: Bool
+    /// The image, which frees its memory with it, as a composer finds it too.
+    let shared: SharedImage
+    var width: Int32 { shared.width }
+    var height: Int32 { shared.height }
+    var opaque: Bool { shared.ignoresAlpha }
     /// Whether a submitted transfer filled it. Until then its content and
     /// layout are undefined.
     var filled = false
     /// Submitted transfers into it that have not been seen to finish.
     var writers = 0
 
-    init(image: consuming VkOwned<VK.Image>, width: Int32, height: Int32, opaque: Bool) {
-        self.image = image
-        self.width = width
-        self.height = height
-        self.opaque = opaque
-    }
+    init(_ shared: SharedImage) { self.shared = shared }
 }
 
 /// The transfers of client images into their textures: one submission a
@@ -464,8 +459,8 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     ) -> nucleus.skia.Image? {
         if let sampled = unsafe texture.sampled { return unsafe sampled }
         var descriptor = unsafe nucleus.skia.VulkanImageDescriptor()
-        unsafe descriptor.image = UnsafeMutableRawPointer(texture.image.handle.raw)
-        unsafe descriptor.format = VK_FORMAT_B8G8R8A8_UNORM.rawValue
+        unsafe descriptor.image = UnsafeMutableRawPointer(texture.shared.image.handle.raw)
+        unsafe descriptor.format = texture.shared.format.rawValue
         unsafe descriptor.width = texture.width
         unsafe descriptor.height = texture.height
         unsafe descriptor.imageTiling = VK_IMAGE_TILING_OPTIMAL.rawValue
@@ -552,7 +547,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
                     oldLayout: layouts.0, newLayout: layouts.1,
                     // Every submission is on the graphics queue.
                     srcQueueFamilyIndex: UInt32.max, dstQueueFamilyIndex: UInt32.max,
-                    image: texture.image.handle,
+                    image: texture.shared.image.handle,
                     subresourceRange: VkImageSubresourceRange(
                         aspectMask: color, baseMipLevel: 0, levelCount: 1, baseArrayLayer: 0,
                         layerCount: 1))
@@ -587,7 +582,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
                     unsafe regions.initializeElement(at: index, to: region)
                 }
                 unsafe recording.copyBufferToImage(
-                    srcBuffer: transfer.staging.buffer, dstImage: texture.image.handle,
+                    srcBuffer: transfer.staging.buffer, dstImage: texture.shared.image.handle,
                     dstImageLayout: VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     regions: UnsafeBufferPointer(regions).span)
             }
@@ -620,8 +615,8 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         idle.append(submission.slot)
     }
 
-    /// Whether `clientSurfaceID` shows a texture that transfers fill.
-    func fills(_ clientSurfaceID: UInt64) -> Bool { textures[clientSurfaceID] != nil }
+    /// The image that transfers fill for `clientSurfaceID`, if it shows one.
+    func image(of clientSurfaceID: UInt64) -> SharedImage? { textures[clientSurfaceID]?.shared }
 
     /// Retire `clientSurfaceID`'s texture at `serial`, the last submission
     /// that may sample it.
@@ -731,7 +726,10 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
                 unsafe destroyImage(device, image.raw, nil)
                 unsafe freeMemory(device, bound, nil)
             })
-        return ClientTexture(image: owned, width: width, height: height, opaque: opaque)
+        return ClientTexture(
+            SharedImage(
+                VkOwnedImageBox(consuming: owned), width: UInt32(width), height: UInt32(height),
+                format: VK_FORMAT_B8G8R8A8_UNORM, ignoresAlpha: opaque))
     }
 
     deinit {

@@ -564,8 +564,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// shows nothing.
     package func composerClient(_ clientSurfaceID: UInt64) -> ComposerClient? {
         guard let storage = importedSurfaceImages[clientSurfaceID]?.storage else {
-            return clientTransfers?.fills(clientSurfaceID) == true
-                ? .graphite("a client's memory") : nil
+            return clientTransfers?.image(of: clientSurfaceID).map { .filled($0) }
         }
         return DrmFourcc.isYCbCr(storage.layout.format)
             ? .graphite("YCbCr content") : .lent(storage.shared)

@@ -279,22 +279,31 @@ import WindowClientRender
             try edit(update)
         }
 
-        /// Have the view show pixels that its client left in memory.
-        func upload(_ value: UInt8) throws {
+        /// What the view's client holds in memory.
+        private var memory = [UInt8](repeating: 0, count: 32 * 32 * 4)
+
+        /// Have the view show what its client left in memory, once `pixel`, blue
+        /// first, is in each of `rows`. Only these are sent, or all without any.
+        func upload(
+            _ pixel: [UInt8], rows: Range<Int>? = nil,
+            format: ClientPixelFormat = .premultipliedBGRA
+        ) throws {
+            for at in ((rows ?? 0..<32).lowerBound * 32)..<((rows ?? 0..<32).upperBound * 32) {
+                memory.replaceSubrange(at * 4..<at * 4 + 4, with: pixel)
+            }
             let staging = try requireValue(
-                core.makeClientStaging(byteCount: 32 * 32 * 4), "the renderer stages no images")
+                core.makeClientStaging(byteCount: memory.count), "the renderer stages no images")
             let mapped = unsafe mmap(
-                nil, staging.byteCount, PROT_READ | PROT_WRITE, MAP_SHARED, staging.descriptor, 0)
+                nil, memory.count, PROT_READ | PROT_WRITE, MAP_SHARED, staging.descriptor, 0)
             try requireTrue(unsafe mapped != MAP_FAILED, "could not map the staging")
-            let bytes = unsafe UnsafeMutableRawBufferPointer(
-                start: mapped, count: staging.byteCount)
-            for index in 0..<staging.byteCount { unsafe bytes[index] = value }
-            unsafe munmap(mapped, staging.byteCount)
+            unsafe UnsafeMutableRawBufferPointer(start: mapped, count: memory.count)
+                .copyBytes(from: memory)
+            unsafe munmap(mapped, memory.count)
             let upload = try requireValue(
                 ClientUpload(
-                    staging: staging, width: 32, height: 32, stride: 32 * 4,
-                    format: .premultipliedBGRA, rows: nil, lease: nil,
-                    receipt: ClientUploadReceipt()), "could not describe the upload")
+                    staging: staging, width: 32, height: 32, stride: 32 * 4, format: format,
+                    rows: rows.map { [$0] }, lease: nil, receipt: ClientUploadReceipt()),
+                "could not describe the upload")
             try requireTrue(
                 core.registerClientUpload(clientSurfaceID: surface, upload: upload),
                 "the renderer refused the upload")
@@ -542,9 +551,67 @@ import WindowClientRender
         try window.expectNoValidationErrors()
     }
 
-    /// Pixels a client left in memory have no image the native renderer can
-    /// sample yet. A frame that shows them is not drawn without them: the
-    /// window keeps the frame before, and the next one it can draw is whole.
+    /// A client that leaves its pixels in memory looks the same from either
+    /// renderer: all of them, the rows it changed, without the alpha it does
+    /// not mean, and as it goes from a buffer of its own to memory and back.
+    /// Nobody hands over the image of its memory.
+    @Test func gpuDRM_aClientsMemoryLooksTheSameFromEitherRenderer() throws {
+        let windows = try [Window(isNative: false), Window(isNative: true)]
+        defer { for window in windows { window.close() } }
+        let composer = try requireValue(
+            windows[1].core.composer as? VulkanFrameComposer, "no native renderer")
+        /// Shows what `change` did in both, and returns the native one's. The
+        /// window takes its own buffer if that holds a frame, and gives it back.
+        /// It does both with a lent one.
+        func show(
+            _ step: String, isLent: Bool = false, _ change: (Window) throws -> Void
+        ) throws -> [UInt8] {
+            let before = composer.work
+            let shown = try windows.map { window in
+                try change(window)
+                #expect(try window.show() == .submitted, "\(step)")
+                return try window.pixels()
+            }
+            let difference = Self.difference(shown[0], shown[1], beyond: 2)
+            #expect(
+                difference.count == 0,
+                "\(step): \(difference.count) pixels differ, by \(difference.largest) at most: \(difference.first)"
+            )
+            #expect(windows[0].buffers.written == windows[1].buffers.written, "\(step)")
+            #expect(windows[0].log.released == windows[1].log.released, "\(step)")
+            let handovers = (windows[1].buffers.written == nil ? 1 : 2) + (isLent ? 2 : 0)
+            #expect(composer.work.handovers - before.handovers == handovers, "\(step)")
+            return shown[1]
+        }
+
+        for window in windows {
+            try window.lend(Self.color(0.2, 0.8, 0.2), named: "lent")
+            try window.settle()
+        }
+        let first = try show("all of it") { try $0.upload([30, 60, 90, 128]) }
+        // Half of the ground, 0.1, 0.2 and 0.3, is under it.
+        for (shown, expected) in zip(Self.pixel(first, 50, 12), [103, 85, 68, 255]) {
+            #expect(abs(Int(shown) - expected) <= 1)
+        }
+        let rows = try show("some rows") { try $0.upload([200, 100, 50, 255], rows: 8..<14) }
+        #expect(Self.pixel(rows, 50, 12) == Self.pixel(first, 50, 12))
+        #expect(Self.pixel(rows, 50, 18) == [50, 100, 200, 255])
+        let opaque = try show("no alpha") {
+            try $0.upload([10, 20, 240, 7], format: .opaqueBGRX)
+        }
+        #expect(Self.pixel(opaque, 50, 12) == [240, 20, 10, 255])
+        let moved = try show("something else") { try $0.repaint(3) }
+        #expect(Self.pixel(moved, 50, 12) == [240, 20, 10, 255])
+        let lent = try show("a buffer again", isLent: true) {
+            try $0.lend(Self.color(0.2, 0.2, 0.8), named: "lent again")
+        }
+        #expect(Self.pixel(lent, 50, 12) == [51, 51, 204, 255])
+        for window in windows { try window.expectNoValidationErrors() }
+    }
+
+    /// The native renderer cannot decode every color a client declares yet. A
+    /// frame that shows such a client is not drawn without it: the window keeps
+    /// the frame before, and the next one it can draw is whole.
     @Test func gpuDRM_aWindowIsNotDrawnWithoutWhatItsComposerCannotSample() throws {
         let window = try Window(isNative: true)
         defer { window.close() }
@@ -553,12 +620,18 @@ import WindowClientRender
         let before = try window.pixels()
         #expect(Self.pixel(before, 50, 12) == [51, 204, 51, 255])
 
-        try window.upload(200)
+        func declare(_ alpha: SurfaceAlpha) {
+            window.core.setClientSurfaceColor(
+                clientSurfaceID: window.surface, SurfaceColor(space: .sRGB, alpha: alpha))
+        }
+        declare(.straight)
+        try window.damageView()
         #expect(try window.show() == .failed(.recording))
         #expect(try window.pixels() == before)
         try window.repaint(2)
         #expect(try window.show() == .failed(.recording))
 
+        declare(.premultiplied)
         try window.lend(Self.color(0.2, 0.2, 0.8), named: "second")
         #expect(window.core.gpu.hasPendingAcquire(forClientSurface: window.surface))
         #expect(try window.show() == .submitted)

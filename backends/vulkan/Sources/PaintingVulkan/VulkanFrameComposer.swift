@@ -240,16 +240,17 @@ import VulkanC
 
         private func client(_ id: UInt64) throws(UnsupportedContent) -> CompositionImage? {
             let shared: SharedImage
+            let home: ImageUse
             switch composer.gpu.composerClient(id) {
             case nil: return nil
             case .graphite(let what): throw UnsupportedContent(what)
-            case .lent(let image): shared = image
+            case .lent(let image): (shared, home) = (image, .lent(until: .fragmentShaderBit))
+            case .filled(let image): (shared, home) = (image, .sampled)
             }
             let color = source.color(ofClientSurface: id)
             guard color.space == .sRGB else { throw UnsupportedContent("colors other than sRGB") }
             guard color.alpha == .premultiplied || shared.ignoresAlpha
             else { throw UnsupportedContent("colors that are not premultiplied") }
-            let home = ImageUse.lent(until: .fragmentShaderBit)
             do throws(CompositionError) {
                 return try composer.adopt(shared, use: home, home: home, isSampled: true)
             } catch { throw UnsupportedContent("a client's buffer: \(error)") }

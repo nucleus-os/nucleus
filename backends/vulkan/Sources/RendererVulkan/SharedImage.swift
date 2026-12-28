@@ -1,13 +1,13 @@
-// What a frame composer needs of the images this device shares with others:
-// those that windows are drawn into, and those that clients lend.
+// What a frame composer needs of the images it does not make itself: those that
+// windows are drawn into, and those that show what clients made.
 
 #if os(Linux) || os(Android) || os(Windows)
 package import Vulkan
 package import VulkanC
 
-/// An image that this device draws into or samples by turns with another device,
-/// another process or a swapchain. Whoever submits work on it keeps `owner`
-/// until that completes.
+/// An image that frames draw into or sample by turns with another device,
+/// another process, a swapchain or this device's own transfers. Whoever submits
+/// work on it keeps `owner` until that completes.
 @safe package final class SharedImage {
     package let image: VkBorrowed<VK.Image>
     /// The image lives as long as this does. It keeps no `SharedImage`.
@@ -61,6 +61,9 @@ package final class FrameTargetBacking {
 package enum ComposerClient {
     /// Its client's buffer.
     case lent(SharedImage)
+    /// An image that this queue's transfers fill from the client's memory, and
+    /// leave as fragment shaders sample it. Frames leave it so too.
+    case filled(SharedImage)
     /// Content that only Graphite samples, by what it is.
     case graphite(String)
 }
