@@ -5572,10 +5572,24 @@ records above, in kcycles on the RTX 4090 and in GPU time on the M2 Ultra.
 ### Moving glass
 
 Three overlapping [materials](#materials) drift over content that stands
-still, so every step filters all three again. Use
+still, so every step filters what each of them reveals. Use
 `--filter RendererComparisonTests/glassMoves` on either display.
 
-On December 28, 2026, on the same displays. The Gaussian is Graphite's at the
+On December 28, 2026, on the same displays, with what was filtered kept from
+step to step:
+
+| Per step | Graphite | Native |
+| --- | ---: | ---: |
+| RTX 4090, median estimated kcycles | 309.5 | 226.7 |
+| RTX 4090, 95th percentile kcycles | 345.4 | 258.7 |
+| RTX 4090, median recording µs | 908 | 460 |
+| M2 Ultra, mean GPU µs, two runs | 537, 542 | 512, 506 |
+
+On the RTX 4090 a step repaired 1.68 million pixels and drew 4.71 million, at
+210 to 570 MHz.
+
+The table below chose the strength on the same day, while every step still
+filtered all three materials whole. The Gaussian is Graphite's at the
 commit before the new blur, with the same scene. Materials ship with three
 levels at an offset of three:
 

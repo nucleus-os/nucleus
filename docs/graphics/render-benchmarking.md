@@ -1023,6 +1023,22 @@ In the opaque window's drag over one panel, the five passes with a title
 bar's extents took 0.18 ms of each 0.34 ms frame, more than an image of
 the stack ever spared it.
 
+**What the title bar filters.** On December 28 at `c59affe98`, on the same
+display, the glass of a window samples what lies behind the window, and each
+output keeps what was filtered. The 151834 UTC run gives the means of 60
+steps of the shipping renderer, with its passes timed:
+
+| Window | Drag | Filtered per step, at half size | Steps of the blur, GPU µs | Whole frame, GPU µs | Clock, MHz |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 480×300 | New pixels | 1×22 | 18 | 68 | 2535 |
+| 480×300 | Held pixels | None | 0 | 82 | 375–570 |
+| 1600×1000 | New pixels | 1×22 | 152 | 708 | 210–240 |
+| 1600×1000 | Held pixels | None | 0 | 411 | 210 |
+
+Compare the times only within a row, as the clocks differ. At the idle clock
+each of the five steps takes at least 22 µs however little it draws. Most of
+the large window's frame draws the window itself.
+
 #### Resize and turnover
 
 The [resize and turnover fixture](../../integration-tests/session/Tests/SessionIntegrationTests/WindowTurnoverTests.swift)
