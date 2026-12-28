@@ -103,6 +103,8 @@ enum CompositionShaders {
                                               texture2d<half> src [[texture(0)]]) {
             return shaded<float4>(&q, at.xy, src);
         }
+        fragment half4 fillFragment(constant Quad& q [[buffer(1)]]) { return half4(q.color); }
+        fragment float4 fillReplacingFragment(constant Quad& q [[buffer(1)]]) { return q.color; }
 
         // Pixels of an image as they are, moved by whole ones.
         struct Moved {

@@ -32,6 +32,8 @@ package final class Composer {
     private var pending: [Submission] = []
     /// Slots that no submission has.
     private var idle: [CompositionSlot] = []
+    /// How the frame being encoded is drawn.
+    private var division = DrawDivision()
     /// The textures of the frame being encoded, each once.
     private var used: [any MTLTexture] = []
     /// Those of the last one submitted. An idle slot keeps no others.
@@ -115,9 +117,13 @@ package final class Composer {
             used.removeAll(keepingCapacity: true)
             if !isSubmitted { idle.append(slot) }
         }
-        try slot.reserve(Self.size(of: draws), on: queue.device)
+        division.divide(draws)
+        try slot.reserve(size(of: draws), on: queue.device)
+        let quads = slot.write(draws.quads)
+        // The parts follow the frame's own records, as they are numbered.
+        _ = slot.write(division.parts)
         let records = Records(
-            quads: slot.write(draws.quads), styled: slot.write(draws.styled),
+            quads: quads, styled: slot.write(draws.styled),
             conversion: conversion.map { slot.write([$0.values]) })
         slot.begin(using: drawables)
         do {
@@ -168,9 +174,9 @@ package final class Composer {
 
     /// Room for the frame's records, a conversion, and a scale and a clear for
     /// each pass.
-    private static func size(of draws: FrameDraws) -> Int {
+    private func size(of draws: FrameDraws) -> Int {
         let quad = MemoryLayout<FrameDraws.Quad>.stride
-        return draws.quads.count * quad
+        return (draws.quads.count + division.parts.count) * quad
             + draws.styled.count * MemoryLayout<FrameDraws.Styled>.stride
             + draws.runs.count * (MemoryLayout<SIMD4<Float>>.stride + quad)
             + MemoryLayout<OutputConversion.Values>.stride
@@ -225,7 +231,7 @@ package final class Composer {
         let format = texture.pixelFormat
         if !whole, let clear = run.clearQuad {
             encoder.setRenderPipelineState(
-                try pipelines.state(.lone, replacing: true, into: format))
+                try pipelines.state(.fill, replacing: true, into: format))
             let address = slot.write([clear])
             vertex.setAddress(address, index: 0)
             fragment.setAddress(address, index: 1)
@@ -238,7 +244,8 @@ package final class Composer {
         var placed: UInt64?
         var shaded: UInt64?
         var hasTables = false
-        for batch in draws.batches[run.batches] {
+        for index in run.batches {
+            let batch = draws.batches[index]
             let address = batch.program == .styled ? records.styled : records.quads
             if address != placed {
                 vertex.setAddress(address, index: 0)
@@ -274,23 +281,24 @@ package final class Composer {
                 bind(unused, to: fragment, at: 0)
                 sampled = unused
             }
-            try CompositionPipelines.Shader.divide(batch, of: draws) { shader, range in
-                let state = try pipelines.state(shader, replacing: batch.replaces, into: format)
+            for draw in division[index] {
+                let state = try pipelines.state(
+                    draw.shader, replacing: batch.replaces, into: format)
                 if state !== bound {
                     encoder.setRenderPipelineState(state)
                     bound = state
                 }
+                let first = draw.records.lowerBound
                 let read =
-                    shader == .lone
-                    ? address + UInt64(range.lowerBound * MemoryLayout<FrameDraws.Quad>.stride)
-                    : address
+                    draw.shader.isAlone
+                    ? address + UInt64(first * MemoryLayout<FrameDraws.Quad>.stride) : address
                 if read != shaded {
                     fragment.setAddress(read, index: 1)
                     shaded = read
                 }
                 encoder.drawPrimitives(
                     primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4,
-                    instanceCount: range.count, baseInstance: range.lowerBound)
+                    instanceCount: draw.records.count, baseInstance: first)
             }
         }
     }

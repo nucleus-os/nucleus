@@ -24,53 +24,12 @@ struct CompositionPipelines {
         case lone
         /// Quads that show an image's pixels as they are, whole pixels away.
         case copy
+        /// One quad of a color that nothing cuts.
+        case fill
         case shrunk, shape, styled, convert
 
-        /// Call `draw` with the records of `batch`, in order, and the shader to
-        /// draw them with. A few quads cover most of a window. Each of those is
-        /// drawn alone, where its pixels cost least, and small ones together.
-        static func divide(
-            _ batch: FrameDraws.Batch, of draws: FrameDraws,
-            _ draw: (Shader, Range<Int>) throws -> Void
-        ) rethrows {
-            let all = batch.first..<(batch.first + batch.count)
-            switch batch.program {
-            case .shrunk: return try draw(.shrunk, all)
-            case .shape: return try draw(.shape, all)
-            case .styled: return try draw(.styled, all)
-            case .convert: return try draw(.convert, all)
-            case .fill, .quad: break
-            }
-            var first = all.lowerBound
-            var areCopies = true
-            for index in all {
-                let quad = draws.quads[index]
-                let isCopy = isCopy(quad)
-                let size = quad.area.highHalf - quad.area.lowHalf
-                guard size.x * size.y >= 65_536 else {
-                    areCopies = areCopies && isCopy
-                    continue
-                }
-                if first < index { try draw(areCopies ? .copy : .quad, first..<index) }
-                try draw(isCopy ? .copy : .lone, index..<(index + 1))
-                first = index + 1
-                areCopies = true
-            }
-            if first < all.upperBound {
-                try draw(areCopies ? .copy : .quad, first..<all.upperBound)
-            }
-        }
-
-        private static func isCopy(_ quad: FrameDraws.Quad) -> Bool {
-            guard quad.features == [.image, .exact], quad.color == SIMD4(repeating: 1),
-                quad.column.lowHalf == SIMD2(1, 0), quad.row.lowHalf == SIMD2(0, 1)
-            else { return false }
-            // The other shaders stay within these texels.
-            let (x, y) = (quad.column.z, quad.row.z)
-            let texels = quad.area + SIMD4(x, y, x, y) + SIMD4(0.5, 0.5, -0.5, -0.5)
-            return texels.x >= quad.texels.x && texels.y >= quad.texels.y
-                && texels.z <= quad.texels.z && texels.w <= quad.texels.w
-        }
+        /// Whether it draws a single quad, whose record it is given.
+        var isAlone: Bool { self == .lone || self == .fill }
     }
 
     private struct Key: Hashable {
@@ -108,7 +67,7 @@ struct CompositionPipelines {
                 color.pixelFormat = format
                 for replaces in [true, false] where replaces || shader != .convert {
                     color.blendingState = replaces ? .disabled : .enabled
-                    let hasOwn = replaces && (shader == .quad || shader == .lone)
+                    let hasOwn = replaces && (shader == .quad || shader.isAlone)
                     descriptor.fragmentFunctionDescriptor = function(
                         shader.rawValue + (hasOwn ? "ReplacingFragment" : "Fragment"))
                     let key = Key(format: format, shader: shader, replaces: replaces)
