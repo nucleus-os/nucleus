@@ -71,6 +71,15 @@ var Generators = []generated.Generator{
 	{Name: "gpu-view-d3d12-shaders", Producer: "gpu-view-d3d12-shaders.generate", Role: role.Linux, Roots: []string{dxil.GPUView.Output}},
 }
 
+// StressTests identifies exhaustive cases by their runner filter. The full
+// lane always includes them. Only local change selection consults this list.
+func StressTests(lane string) []string {
+	if strings.HasPrefix(lane, "test.FrameExecutionTests.") {
+		return []string{"FrameStoresTests/aFrameShowsItsSceneWhateverItsImagesDo"}
+	}
+	return nil
+}
+
 // Graph is the graph of the checkout's declarations. They are constants,
 // so an error in them is a programming error the catalog's tests catch.
 func Graph() framework.Graph {

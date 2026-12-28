@@ -38,6 +38,7 @@ Usage: `collider affected [flags]`
 
 Flags:
 
+- `--debug`: Show the selection for test --changed --debug
 - `--json`: Print the report as JSON
 - `--since` `<string>`: Compare with the merge base of HEAD and this revision (default `origin/main`)
 

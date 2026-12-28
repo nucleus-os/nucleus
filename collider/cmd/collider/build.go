@@ -191,11 +191,13 @@ func resolveCommand(mode mode) *cobra.Command {
 			// The modules build as any build does; only the lanes take the
 			// test selection.
 			building := plan.Options{Workspace: options.Workspace, Repository: options.Repository, Verifier: options.Verifier, Log: options.Log}
+			building.Test = options.Test
 			report, err := findAffected(cmd.Context(), building, configuration(debug), since)
 			if err != nil {
 				return err
 			}
 			writeAffected(cmd.OutOrStdout(), report, downstream)
+			options.LaneSkips = laneSkips(report)
 			host, err := role.Host()
 			if err != nil {
 				return err

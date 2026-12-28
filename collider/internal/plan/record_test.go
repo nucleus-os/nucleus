@@ -27,6 +27,37 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
 
+func TestFocusedPassCannotHideAFailingFullLane(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	failure := errors.New("matrix failed")
+	lane := task.Task{
+		Name: "test.example", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+		Outputs: []string{"record"},
+		Inputs: func(_ context.Context, env *task.Env) (identity.Inputs, error) {
+			return identity.Inputs{Arguments: env.Test.Skips}, nil
+		},
+		Run: func(_ context.Context, env *task.Env, directory string) (map[string]string, error) {
+			if !slices.Contains(env.Test.Skips, "matrix") {
+				return nil, failure
+			}
+			path := filepath.Join(directory, "record")
+			return map[string]string{"record": path}, os.WriteFile(path, []byte("pass"), 0600)
+		},
+	}
+	run := func(opts Options) error {
+		p := testPlanner(t, root, baseline, role.Linux, opts)
+		_, err := recordedRun(t, context.Background(), p, []task.Task{lane})
+		return err
+	}
+	if err := run(Options{LaneSkips: map[string][]string{lane.Name: {"matrix"}}}); err != nil {
+		t.Fatal(err)
+	}
+	var failures *Failures
+	if err := run(Options{}); !errors.As(err, &failures) || !strings.Contains(failures.Unwrap().Error(), failure.Error()) {
+		t.Fatalf("full run: %v", err)
+	}
+}
+
 // recordedRun resolves every task of catalog as one recorded run and returns
 // the run's directory.
 func recordedRun(t *testing.T, ctx context.Context, p *planner, catalog []task.Task) (string, error) {

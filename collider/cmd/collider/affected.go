@@ -28,7 +28,7 @@ const mainline = "origin/main"
 // affectedCommand shows which lanes a change reaches, and how closely.
 func affectedCommand() *cobra.Command {
 	var since string
-	var asJSON bool
+	var asJSON, debug bool
 	command := &cobra.Command{
 		Use:   "affected",
 		Short: "Show which test lanes the checkout's changes reach, and how closely",
@@ -51,7 +51,7 @@ func affectedCommand() *cobra.Command {
 			if options.Verifier, err = product.NewVerifier(""); err != nil {
 				return err
 			}
-			report, err := findAffected(cmd.Context(), options, framework.Release, since)
+			report, err := findAffected(cmd.Context(), options, configuration(debug), since)
 			if err != nil {
 				return err
 			}
@@ -66,6 +66,7 @@ func affectedCommand() *cobra.Command {
 	}
 	command.Flags().StringVar(&since, "since", mainline, "Compare with the merge base of HEAD and this revision")
 	command.Flags().BoolVar(&asJSON, "json", false, "Print the report as JSON")
+	command.Flags().BoolVar(&debug, "debug", false, "Show the selection for test --changed --debug")
 	return command
 }
 
@@ -171,7 +172,44 @@ func findAffected(ctx context.Context, options plan.Options, test framework.Conf
 	}
 	report.Unrecorded = reach.Unrecorded
 	report.Modules, report.Lanes = affected.Lanes(graph, lanes, host, modules, reach, reached)
+	if test.Name == framework.Debug.Name && len(options.Test.Filters) == 0 && len(options.Test.Skips) == 0 && os.Getenv("GITHUB_ACTIONS") != "true" {
+		focusIteration(&report, host)
+		options.LaneSkips = laneSkips(report)
+	}
 	return report, markPassed(ctx, options, test, host, &report)
+}
+
+// A missing comparison widens the selection. Editing a suite must exercise
+// the edited cases, even when the suite also owns a stress matrix.
+func focusIteration(report *affected.Report, host string) {
+	if len(report.Unrecorded) != 0 {
+		return
+	}
+	for _, module := range report.Modules {
+		if module.Interface == affected.Unknown {
+			return
+		}
+	}
+	for i, lane := range report.Lanes {
+		if lane.Role != host || lane.Needs != "" || lane.Group == affected.Downstream {
+			continue
+		}
+		if !slices.ContainsFunc(report.Modules, func(module affected.Module) bool {
+			return lane.Name == "test."+module.Name+"."+host
+		}) {
+			report.Lanes[i].Stress = catalog.StressTests(lane.Name)
+		}
+	}
+}
+
+func laneSkips(report affected.Report) map[string][]string {
+	skips := map[string][]string{}
+	for _, lane := range report.Lanes {
+		if len(lane.Stress) > 0 {
+			skips[lane.Name] = lane.Stress
+		}
+	}
+	return skips
 }
 
 // markPassed finds the host's lanes that a passing record already judges.
@@ -275,6 +313,10 @@ func writeAffected(output io.Writer, report affected.Report, downstream bool) {
 				line += "  already passed"
 			}
 			fmt.Fprintln(output, strings.TrimRight(line, " "))
+			if len(lane.Stress) > 0 {
+				fmt.Fprintf(output, "    Stress tests left out: %s (full lane: collider test %s --debug)\n",
+					strings.Join(lane.Stress, ", "), strings.TrimPrefix(lane.Name, "test."))
+			}
 		case lane.Passed:
 			passed = append(passed, lane.Name)
 		case lane.Needs != "":

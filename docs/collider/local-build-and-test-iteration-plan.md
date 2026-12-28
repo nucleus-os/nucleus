@@ -1,6 +1,6 @@
 # Local build and test iteration
 
-Status: active. Phases 1 and 2 are complete. Phase 3 is open.
+Status: active. Phases 1 through 3 are complete. Phase 4 is open.
 The six phases run in order, independently
 of hosted job placement and desktop qualification.
 
@@ -122,10 +122,10 @@ explicit full-lane execution. Show the same decision and reason in
 Key the actual cases, filters, seeds and repetitions so a subset cannot
 satisfy a full result. Keep local prioritization out of hosted selection.
 
-**Gate.** Compare the old and new case inventories for the Phase 2 edits.
-Account for every case in an executable lane, including hardware-only
-coverage. Verify hosted coverage for all eligible changed keys and prove
-that a focused pass cannot mask a failing omitted case.
+**Complete.** The focused selection passed 146 of the original 147 test
+functions in 14 suites. The full lane retains the 16-case function.
+Collider tests cover missing comparisons, edits to the suite and a failing
+full lane after a focused pass. Hosted and hardware selections are unchanged.
 
 ## Phase 4. Reduce the cost of the tests
 

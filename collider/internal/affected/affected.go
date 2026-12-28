@@ -75,6 +75,8 @@ type Lane struct {
 	Needs string `json:"needs,omitempty"`
 	// Passed says a passing record already judges the lane as it stands.
 	Passed bool `json:"passed,omitempty"`
+	// Stress names cases left to an explicit run of the complete lane.
+	Stress []string `json:"stress,omitempty"`
 }
 
 // Report is what a change reaches.

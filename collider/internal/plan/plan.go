@@ -115,6 +115,8 @@ type Options struct {
 	Expect map[string]string
 	// Test narrows the selected test tasks.
 	Test task.TestSelection
+	// LaneSkips narrows only the named lanes, for both identity and execution.
+	LaneSkips map[string][]string
 	// Confirm asks the user before a run executes a task that interrupts
 	// them, naming it; it answers whether the user is at the machine, or
 	// an error when the task must not run. Nil refuses every such task.
@@ -1034,6 +1036,9 @@ func (p *planner) environment(consumer string, reads *[]trace.Read) *task.Env {
 	}
 	if p.env != nil {
 		env.Attended = p.env.Attended
+	}
+	if skips := p.LaneSkips[consumer]; len(skips) != 0 {
+		env.Test.Skips = slices.Concat(env.Test.Skips, skips)
 	}
 	return env
 }

@@ -10,6 +10,35 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
+func TestIterationKeepsStressWhenEvidenceIsMissingOrTheSuiteChanged(t *testing.T) {
+	host, err := role.Host()
+	if err != nil {
+		t.Skip(err)
+	}
+	lane := "test.FrameExecutionTests." + host
+	for _, test := range []struct {
+		module string
+		state  affected.State
+		full   bool
+	}{
+		{"FrameExecution", affected.Unchanged, false},
+		{"FrameExecution", affected.Unknown, true},
+		{"FrameExecutionTests", "", true},
+	} {
+		report := affected.Report{
+			Modules: []affected.Module{{Name: test.module, Interface: test.state}},
+			Lanes:   []affected.Lane{{Name: lane, Role: host, Group: affected.Direct}},
+		}
+		focusIteration(&report, host)
+		var out bytes.Buffer
+		writeAffected(&out, report, false)
+		if (len(laneSkips(report)[lane]) == 0) != test.full ||
+			strings.Contains(out.String(), "full lane: collider test FrameExecutionTests.") == test.full {
+			t.Fatalf("%+v: %s", test, out.String())
+		}
+	}
+}
+
 // A change that reaches the SDK selects its check, though no lane does.
 func TestChangedRunsTheSDKCheckItReaches(t *testing.T) {
 	host, err := role.Host()

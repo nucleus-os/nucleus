@@ -1475,7 +1475,13 @@ runs every lane whose key changed.
   the base is selected and reported as such. Protected main records its
   builds, so this follows from comparing with an unpublished commit.
 
-The sorting enters no key and no hosted job reads it.
+The sorting enters no key and no hosted job reads it. For local
+`test --changed --debug`, the catalog identifies exhaustive cases within
+selected lanes. The report and `affected --debug` name each omission and
+the command that runs the full lane. A suite edit, missing comparison,
+explicit filter or skip preserves the caller's full selection. An automatic
+skip enters only its own lane's ordinary test selection key. Explicit
+lanes, optimized verification and hosted jobs retain every case.
 
 ## Observation
 
