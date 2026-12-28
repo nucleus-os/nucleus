@@ -9,6 +9,7 @@ internal import NucleusPresentation
 internal import NucleusWindowClientWayland
 internal import NucleusRendering
 internal import NucleusSynchronization
+internal import PaintingVulkan
 internal import RenderModel
 internal import Renderer
 internal import RendererVulkan
@@ -137,7 +138,7 @@ final class RenderMailbox: AsyncRenderWakeSink {
 
     func start(
         device: UInt64, validation: Bool, resources: SwiftResourceHost,
-        composer: WindowComposer?, finished: @escaping @Sendable () -> Void
+        finished: @escaping @Sendable () -> Void
     ) async -> RenderStartup? {
         await withCheckedContinuation { continuation in
             let entry = Entry { [self] in
@@ -145,7 +146,7 @@ final class RenderMailbox: AsyncRenderWakeSink {
                 guard
                     let renderer = RenderOwner(
                         mainDevice: device, enableValidation: validation,
-                        resourceHost: resources, composer: composer, mailbox: self)
+                        resourceHost: resources, mailbox: self)
                 else {
                     continuation.resume(returning: nil)
                     return
@@ -199,7 +200,7 @@ private final class RenderOwner {
 
     init?(
         mainDevice: UInt64, enableValidation: Bool, resourceHost: SwiftResourceHost,
-        composer: WindowComposer?, mailbox: RenderMailbox
+        mailbox: RenderMailbox
     ) {
         guard let drmDevice = DrmDeviceLifetime(renderNodeOf: mainDevice),
             let renderNode = drmDevice.deviceID, let gbm = GbmDevice(drmDevice)
@@ -221,7 +222,7 @@ private final class RenderOwner {
                 },
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: mailbox,
-                makeComposer: composer?.make
+                makeComposer: { VulkanFrameComposer($0, $1) }
             )
         else { return nil }
 

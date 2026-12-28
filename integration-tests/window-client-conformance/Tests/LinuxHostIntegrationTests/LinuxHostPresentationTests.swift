@@ -13,9 +13,6 @@ import RenderServerTestSupport
 import Renderer
 import Testing
 
-/// What draws an application's windows.
-enum WindowRenderer: CaseIterable { case graphite, native }
-
 /// Launches a real `@main` application through `App.main()` against the
 /// compositor's Wayland runtime and holds it to the Linux host contract: its
 /// scene becomes an xdg-shell toplevel, the compositor's configure and
@@ -65,12 +62,10 @@ struct LinuxHostPresentationTests {
 
     /// Exercise the shared application renderer with both standalone
     /// window policy and the layer role used by the shell.
-    @Test(arguments: ["window", "layer"], WindowRenderer.allCases)
-    func gpuDRM_renderOwnersRecoverFromIndependentStalls(
-        _ role: String, drawnBy renderer: WindowRenderer
-    ) throws {
+    @Test(arguments: ["window", "layer"])
+    func gpuDRM_renderOwnersRecoverFromIndependentStalls(_ role: String) throws {
         let app = try LaunchedApp(
-            test: self, executable: "WindowClientReleaseFixture", drawnBy: renderer,
+            test: self, executable: "WindowClientReleaseFixture",
             environment: ["NUCLEUS_RENDER_ROLE=\(role)"])
         let wayland = app.fixture.desktop.wayland
         wayland.declareVirtualDevices(pointer: true, keyboard: true, touch: false)
@@ -99,12 +94,9 @@ struct LinuxHostPresentationTests {
 
     /// An animation whose steps draw nothing new keeps its frames coming
     /// while the application's own actor is held.
-    @Test(arguments: WindowRenderer.allCases)
-    func gpuDRM_anUnchangedAnimationKeepsTickingWithoutTheUI(
-        drawnBy renderer: WindowRenderer
-    ) throws {
+    @Test func gpuDRM_anUnchangedAnimationKeepsTickingWithoutTheUI() throws {
         let app = try LaunchedApp(
-            test: self, executable: "WindowClientReleaseFixture", drawnBy: renderer,
+            test: self, executable: "WindowClientReleaseFixture",
             environment: ["NUCLEUS_RENDER_ROLE=still"])
         app.run(until: { app.exitStatus != nil }) { app.serve() }
         let transcript = app.finish()
@@ -115,10 +107,9 @@ struct LinuxHostPresentationTests {
 
     /// A window that repairs its reused buffers shows what one drawn whole
     /// would: the last square and none of those before it.
-    @Test(arguments: WindowRenderer.allCases)
-    func gpuDRM_repairedBuffersKeepNoEarlierFrame(drawnBy renderer: WindowRenderer) throws {
+    @Test func gpuDRM_repairedBuffersKeepNoEarlierFrame() throws {
         let app = try LaunchedApp(
-            test: self, executable: "WindowClientReleaseFixture", drawnBy: renderer,
+            test: self, executable: "WindowClientReleaseFixture",
             environment: ["NUCLEUS_RENDER_ROLE=sparse"])
         app.run(until: {
             app.exitStatus != nil || app.transcript.contains("sparse edits shown")
@@ -504,11 +495,8 @@ struct LinuxHostPresentationTests {
     /// its background fills the middle of its content, and the marker it
     /// draws 64 points square at (16 + frames % 32, 16) covers the logical
     /// point (60, 48) of its content in every frame.
-    @Test(arguments: WindowRenderer.allCases)
-    func gpuDRM_anAppWindowsPixelsReadBackFromItsOutput(
-        drawnBy renderer: WindowRenderer
-    ) throws {
-        let app = try LaunchedApp(test: self, drawnBy: renderer)
+    @Test func gpuDRM_anAppWindowsPixelsReadBackFromItsOutput() throws {
+        let app = try LaunchedApp(test: self)
         app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
             app.serve()
         }
@@ -548,10 +536,11 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
-    /// An application's text, image, curves, gradient and shadowed card look
-    /// the same from either renderer, in buffers repaired while they moved.
-    @Test func gpuDRM_anAppsContentLooksTheSameFromEitherRenderer() throws {
-        let windows = try WindowRenderer.allCases.map { try restingContent(drawnBy: $0) }
+    /// An application's text and shadowed card moved over an image, curves and
+    /// a gradient, and its buffers were repaired behind them. They look as if
+    /// they had always been where they came to rest.
+    @Test func gpuDRM_contentThatMovedLooksLikeContentThatDidNot() throws {
+        let windows = try ["moving", "at-rest"].map { try restingContent($0) }
         #expect(windows[0].width == windows[1].width && windows[0].height == windows[1].height)
         try #require(windows[0].pixels.count == windows[1].pixels.count)
         // The content is there, not two empty windows.
@@ -571,7 +560,7 @@ struct LinuxHostPresentationTests {
             }
         }
         #expect(
-            furthest.2 <= 2,
+            differences.isEmpty,
             "furthest at (\(furthest.0), \(furthest.1)), pixels by difference: \(differences.sorted { $0.key < $1.key })"
         )
     }
@@ -579,10 +568,10 @@ struct LinuxHostPresentationTests {
     /// The content window's pixels once nothing in it moves, without the edges
     /// that the desktop rounds.
     private func restingContent(
-        drawnBy renderer: WindowRenderer
+        _ content: String
     ) throws -> (width: Int, height: Int, pixels: [UInt8]) {
         let app = try LaunchedApp(
-            test: self, drawnBy: renderer, environment: ["NUCLEUS_FIXTURE_CONTENT=1"])
+            test: self, environment: ["NUCLEUS_FIXTURE_CONTENT=\(content)"])
         app.run(until: { app.transcript.contains("content rests") }) { app.serve() }
         // Let the window open fully and its last commit reach the output.
         let settled = monotonicNanoseconds() + 1_000_000_000
@@ -743,12 +732,10 @@ struct LinuxHostPresentationTests {
     /// client's surfaces, their swapchains, and the host in any order reaches
     /// no destroyed parent: the validation layer reports no error, and the
     /// compositor posts no protocol error.
-    @Test(arguments: releaseOrders, WindowRenderer.allCases)
-    func gpuDRM_windowClientSurfacesReleaseInAnyOrder(
-        _ order: String, drawnBy renderer: WindowRenderer
-    ) throws {
+    @Test(arguments: releaseOrders)
+    func gpuDRM_windowClientSurfacesReleaseInAnyOrder(_ order: String) throws {
         let app = try LaunchedApp(
-            test: self, executable: "WindowClientReleaseFixture", drawnBy: renderer,
+            test: self, executable: "WindowClientReleaseFixture",
             environment: ["NUCLEUS_RELEASE_ORDER=\(order)"])
         app.run(until: { app.exitStatus != nil }) { app.serve() }
         let transcript = app.finish()
@@ -762,12 +749,8 @@ struct LinuxHostPresentationTests {
     /// standard again once the color is gone. Its swapchain presents
     /// half-float for the extended frames where the driver's Wayland WSI
     /// offers a half-float format, and says it clips them where it does not.
-    @Test(arguments: WindowRenderer.allCases)
-    func gpuDRM_aWideGamutColorMovesTheWindowToExtendedRangeAndBack(
-        drawnBy renderer: WindowRenderer
-    ) throws {
-        let app = try LaunchedApp(
-            test: self, drawnBy: renderer, environment: ["NUCLEUS_FIXTURE_WIDE_GAMUT=1"])
+    @Test func gpuDRM_aWideGamutColorMovesTheWindowToExtendedRangeAndBack() throws {
+        let app = try LaunchedApp(test: self, environment: ["NUCLEUS_FIXTURE_WIDE_GAMUT=1"])
         app.run(until: { frameLines(app.transcript).count >= 150 }) { app.serve() }
         app.terminate()
         app.run(until: { app.exitStatus != nil }) { app.serve() }
@@ -807,12 +790,9 @@ struct LinuxHostPresentationTests {
     /// in its own space, so the composition shows the color the window draws
     /// throughout; read as sRGB, the buffer's P3 values would show a different
     /// one.
-    @Test(arguments: WindowRenderer.allCases)
-    func gpuDRM_aWindowRendersToTheOutputsSpaceWhileItFillsIt(
-        drawnBy renderer: WindowRenderer
-    ) throws {
+    @Test func gpuDRM_aWindowRendersToTheOutputsSpaceWhileItFillsIt() throws {
         let app = try LaunchedApp(
-            test: self, drawnBy: renderer,
+            test: self,
             primary: VirtualOutputBackend.Output(
                 id: 7, name: "DP-1",
                 colorFacts: DisplayColorFacts(primaries: .displayP3, gamma: 2.2),
@@ -953,9 +933,6 @@ struct LinuxHostPresentationTests {
     }
 
     private func expectCleanExit(_ app: LaunchedApp, _ transcript: String) throws {
-        #expect(
-            transcript.contains("native renderer") == (app.renderer == .native),
-            "not drawn by \(app.renderer):\n\(transcript)")
         let status = try #require(
             app.exitStatus, "the application did not exit:\n\(transcript)")
         // WIFEXITED with status 0: the host shut down through its own loop.
@@ -970,7 +947,6 @@ struct LinuxHostPresentationTests {
     @MainActor
     final class LaunchedApp {
         let fixture: WaylandRouterTestFixture
-        let renderer: WindowRenderer
         private let process: SpawnedClient
 
         var transcript: String { process.transcript }
@@ -978,7 +954,7 @@ struct LinuxHostPresentationTests {
 
         init(
             test: LinuxHostPresentationTests, executable: String = "LinuxHostFixtureApp",
-            drawnBy renderer: WindowRenderer = .graphite, environment: [String] = [],
+            environment: [String] = [],
             neighbor: VirtualOutputBackend.Output? = nil,
             primary: VirtualOutputBackend.Output? = nil,
             colorFacts: DisplayColorFacts = .unreported,
@@ -1001,10 +977,8 @@ struct LinuxHostPresentationTests {
                                 pixelHeight: 1620)
                     ] + (neighbor.map { [$0] } ?? []),
                     configuredOutputs: [OutputConfig(name: "DP-1", scale: 1.5, hdr: hdr)]))
-            self.renderer = renderer
             process = try SpawnedClient(
-                fixture: fixture, path: test.fixturePath(executable),
-                environment: environment + ["NUCLEUS_FIXTURE_RENDERER=\(renderer)"])
+                fixture: fixture, path: test.fixturePath(executable), environment: environment)
         }
 
         /// Serve the outputs in real time for one pass: flip what is due and

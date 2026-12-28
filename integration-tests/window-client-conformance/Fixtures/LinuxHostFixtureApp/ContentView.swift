@@ -3,7 +3,8 @@ import Nucleus
 
 /// What an ordinary window shows: text, an image, curves, a gradient, and a
 /// card with round corners and a shadow. The card and the text move for a
-/// while, so that every buffer of the window is repaired, and then rest.
+/// while, so that every buffer of the window is repaired, and then rest. With
+/// `isAtRest` they begin where they would come to rest.
 @MainActor
 final class ContentView: View {
     private let title = Label()
@@ -19,12 +20,14 @@ final class ContentView: View {
     /// The frames after which nothing moves.
     private static let moving = 40
 
-    override init() {
+    init(isAtRest: Bool) {
         super.init()
+        if isAtRest { frames = Self.moving }
         backgroundColor = Color(0.12, 0.13, 0.15, 1)
         title.text = "Harbor survey"
         title.fontSize = 22
         title.textColor = Color(0.8, 0.82, 0.86, 1)
+        detail.text = measured
         detail.fontSize = 13
         detail.textColor = Color(0.6, 0.62, 0.66, 1)
         caption.text = "Filed with the spring collection"
@@ -55,10 +58,12 @@ final class ContentView: View {
         caption.frame = Rect(x: 14, y: 20, width: 210, height: 20)
     }
 
+    private var measured: String { "Measured \(frames) times at the north marker" }
+
     private func move() {
         frames += 1
         if frames <= Self.moving {
-            detail.text = "Measured \(frames) times at the north marker"
+            detail.text = measured
             setNeedsLayout()
         } else if isImageLoaded {
             movement?.cancel()

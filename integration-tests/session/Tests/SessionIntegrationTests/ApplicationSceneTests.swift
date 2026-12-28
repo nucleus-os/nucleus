@@ -1,0 +1,132 @@
+import ControlProtocol
+import Foundation
+import SessionTestSupport
+import Testing
+
+extension SessionTests {
+    /// An application that fills the display shows a scene, changes one part of
+    /// it at every frame, and shows the right step on the way and at the end.
+    /// On the machine's own display it also shows every step, and a trace says
+    /// what each frame between the times reported here cost.
+    @MainActor
+    @Suite
+    struct ApplicationSceneTests {
+        /// What changes in a frame, as the fixture names it.
+        enum Part: String { case card, all, shadows, glass, signs, beneath, labels, charts, table }
+
+        // Each is a test of its own, so that a filter can trace one.
+        @Test func aCardMoves() async throws { try await show(.card) }
+        @Test func everythingMoves() async throws { try await show(.all) }
+        @Test func shadowsResize() async throws { try await show(.shadows) }
+        @Test func glassMoves() async throws { try await show(.glass) }
+        @Test func textChangesOverGlass() async throws { try await show(.signs) }
+        @Test func aCardMovesBeneathGlass() async throws { try await show(.beneath) }
+        @Test func labelsChange() async throws { try await show(.labels) }
+        @Test func chartsChange() async throws { try await show(.charts) }
+        @Test func aTableChanges() async throws { try await show(.table) }
+
+        private func show(_ part: Part) async throws {
+            try await TestSession.run { session in
+                let application = URL(fileURLWithPath: CommandLine.arguments[0])
+                    .deletingLastPathComponent().appendingPathComponent("LinuxHostFixtureApp").path
+                let app = try session.launch(application, arguments: ["--scene", part.rawValue])
+                let window = try await session.awaitWindow {
+                    $0.processId == app.processID && $0.fullscreen && !$0.animating
+                }
+                let output = try #require(window.output)
+                session.pointer.move(dx: 10_000, dy: 10_000)
+
+                /// `output` shows the step of `event`, where the scene rests.
+                @MainActor func check(at event: SceneEvent) async throws {
+                    try await session.awaitQuiet(output)
+                    let shown = try session.capture(output, source: .composited)
+                    #expect(
+                        Self.isMarked(shown, step: event.step)
+                            && !Self.isMarked(shown, step: event.step - 1),
+                        "step \(event.step) is not shown")
+                    // Pictures and panels, or text alone, not an empty window.
+                    let colors = Self.colors(of: shown)
+                    #expect(colors > (part == .table ? 20 : 200), "\(colors) colors")
+                }
+
+                let halt = try await Self.event("rests", of: app)
+                try await check(at: halt)
+                let recorder = TestEventRecorder(session.client)
+                try await recorder.awaitWatching()
+                try app.signal(SIGUSR1)
+                let moves = try await Self.event("moves", of: app)
+                let rests = try await Self.event("rests", after: halt.step, of: app)
+                try await check(at: rests)
+
+                // Every step changes what is shown, so a renderer that skips
+                // some spends less than one that shows them all.
+                let steps = rests.step - moves.step
+                let shown = Set(
+                    recorder.stop().compactMap { event -> UInt64? in
+                        guard event.kind == .framePresented, event.output == output,
+                            let presentation = event.presentation,
+                            presentation.composition != nil,
+                            presentation.presentationNanoseconds > moves.time
+                        else { return nil }
+                        return presentation.sequence
+                    }
+                ).count
+                TestSession.report(
+                    "Scene \(part) pid=\(app.processID) start=\(moves.time) end=\(rests.time) "
+                        + "steps=\(steps) presented=\(shown)")
+                if TestSession.measures {
+                    #expect(shown * 100 >= steps * 98, "\(shown) of \(steps) steps were shown")
+                }
+
+                try app.signal(SIGTERM)
+                let end = ContinuousClock.now + .seconds(10)
+                while app.isRunning, ContinuousClock.now < end {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                try #require(!app.isRunning, "\(app.report)")
+            }
+        }
+
+        /// Something the scene says it does, at which of its steps, and when.
+        private struct SceneEvent {
+            let step: Int
+            let time: UInt64
+        }
+
+        /// The first event of that name past `step`.
+        private static func event(
+            _ name: String, after step: Int = 0, of app: TestClient
+        ) async throws -> SceneEvent {
+            let deadline = ContinuousClock.now + .seconds(30)
+            while ContinuousClock.now < deadline, app.isRunning {
+                for line in app.log.split(separator: "\n") where line.hasPrefix("scene \(name) ") {
+                    let words = line.split(separator: " ")
+                    guard words.count == 4, let reached = Int(words[2]), reached > step,
+                        let time = UInt64(words[3])
+                    else { continue }
+                    return SceneEvent(step: reached, time: time)
+                }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw TestSessionFailure("the scene says no \"\(name)\": \(app.report)")
+        }
+
+        /// Whether the mark at the scene's lower edge is at `step`, one of the
+        /// 360 places it can be.
+        private static func isMarked(_ capture: TestCapture, step: Int) -> Bool {
+            capture.color(
+                x: (2 * step + 1) * capture.width / 720, y: capture.height - 2
+            ).isNear(TestColor(red: 107, green: 110, blue: 117), tolerance: 4)
+        }
+
+        private static func colors(of capture: TestCapture) -> Int {
+            Set(
+                stride(from: 0, to: capture.height, by: 3).flatMap { y in
+                    stride(from: 0, to: capture.width, by: 3).map { x in
+                        capture.color(x: x, y: y).description
+                    }
+                }
+            ).count
+        }
+    }
+}

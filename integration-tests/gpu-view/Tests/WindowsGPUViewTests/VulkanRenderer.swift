@@ -3,6 +3,7 @@ import GPUViewTestSupport
 import NucleusGraphics
 import NucleusRendering
 import NucleusUI
+import PaintingVulkan
 import RenderModel
 import Renderer
 import RendererVulkan
@@ -30,7 +31,8 @@ final class VulkanRenderer: GPUViewTestRenderer {
                 applicationName: "GPUViewTests", pipelineCache: nil, presentation: .headless),
             let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap, qualification: .none, resourceHost: host,
-                asyncRenderWakeSink: IgnoredWake())
+                asyncRenderWakeSink: IgnoredWake(),
+                makeComposer: { VulkanFrameComposer($0, $1) })
         else { throw Unavailable(what: "Vulkan device") }
         guard let uuid = core.gpu.lentImageDeviceUUID else {
             throw Unavailable(what: "import of shared images")
@@ -95,14 +97,15 @@ private final class OffscreenPresenter: @MainActor PresentationBackend {
     private static let usage: VK.ImageUsageFlags = [
         .colorAttachmentBit, .inputAttachmentBit, .sampledBit, .transferSrcBit, .transferDstBit,
     ]
-    private let image: VkOwnedImageBox
+    private let image: SharedImage
     private let queueFamily: UInt32
 
     init(device: VulkanDeviceLifetime) throws {
         guard let image = device.makeOffscreenImage(usage: Self.usage) else {
             throw Unavailable(what: "output image")
         }
-        self.image = image
+        self.image = SharedImage(
+            image, width: 64, height: 64, format: VK_FORMAT_B8G8R8A8_UNORM)
         queueFamily = device.graphicsQueueFamily
     }
 
@@ -112,8 +115,7 @@ private final class OffscreenPresenter: @MainActor PresentationBackend {
 
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         VulkanFrameTarget(
-            image: image.borrowed, width: 64, height: 64, format: VK_FORMAT_B8G8R8A8_UNORM,
-            tiling: VK_IMAGE_TILING_OPTIMAL, initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            image, tiling: VK_IMAGE_TILING_OPTIMAL, initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: Self.usage, queueFamily: queueFamily, hasAlpha: true, kind: .offscreen)
     }
 

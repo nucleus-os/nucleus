@@ -23,8 +23,8 @@ const imageDir = "system-images/android-37.2/google_apis"
 // virtualDevice is what every emulator lane needs, so each runs only by name.
 const virtualDevice = "KVM, a Vulkan GPU and an Android 17 x86_64 virtual device"
 
-// limit bounds one lane, with every application on both renderers.
-const limit = 8 * time.Minute
+// limit bounds one lane.
+const limit = 4 * time.Minute
 
 var tools = []androiddevice.Tool{
 	androiddevice.PlatformTools(),

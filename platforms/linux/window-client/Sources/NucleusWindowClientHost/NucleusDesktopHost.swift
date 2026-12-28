@@ -108,18 +108,9 @@ public final class NucleusDesktopHost {
     /// Call from the desktop main loop. Returns nil outside that loop, on
     /// cancellation, connection failure, startup timeout or device failure.
     /// An inherited display descriptor transfers to the host on entry.
-    public convenience init?(
+    public init?(
         configuration: NucleusDesktopHostConfiguration = .init(),
         asyncRenderWakeSink: any AsyncRenderWakeSink
-    ) async {
-        await self.init(
-            configuration: configuration, asyncRenderWakeSink: asyncRenderWakeSink, composer: nil)
-    }
-
-    /// The same, with `composer` drawing the frames of its windows.
-    package init?(
-        configuration: NucleusDesktopHostConfiguration = .init(),
-        asyncRenderWakeSink: any AsyncRenderWakeSink, composer: WindowComposer?
     ) async {
         let wayland: NucleusDesktopConnection?
         if let descriptor =
@@ -181,7 +172,7 @@ public final class NucleusDesktopHost {
                 enableValidation: configuration.enableVulkanValidation,
                 store: retainedStore,
                 resourceHost: resourceHost,
-                asyncRenderWakeSink: asyncRenderWakeSink, composer: composer)
+                asyncRenderWakeSink: asyncRenderWakeSink)
         else {
             log.error("no Vulkan device presents to the Wayland compositor's surfaces")
             return nil

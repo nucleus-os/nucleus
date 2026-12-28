@@ -1,5 +1,5 @@
 internal import AndroidC
-package import AndroidPresentation
+internal import AndroidPresentation
 package import NucleusUI
 internal import NucleusPresentation
 internal import RenderModel
@@ -8,16 +8,10 @@ package struct AndroidRegistration: Sendable {
     package typealias Probe = @MainActor @Sendable (View?, TextField?) -> (Int64, UInt64, Bool)
     let entry: @MainActor @Sendable () -> Void
     let probe: Probe?
-    let composer: WindowComposer?
 
-    /// Graphite draws the application's frames unless `composer` does.
-    package init(
-        _ entry: @escaping @MainActor @Sendable () -> Void, probe: Probe? = nil,
-        composer: WindowComposer? = nil
-    ) {
+    package init(_ entry: @escaping @MainActor @Sendable () -> Void, probe: Probe? = nil) {
         self.entry = entry
         self.probe = probe
-        self.composer = composer
     }
 }
 

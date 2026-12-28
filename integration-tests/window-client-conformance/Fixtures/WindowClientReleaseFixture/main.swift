@@ -4,14 +4,11 @@
 // them and the desktop host in the order `NUCLEUS_RELEASE_ORDER` names. It
 // prints one `released` line with what the validation layer and the
 // compositor reported and exits 0 only when both reported nothing. A
-// release that reached a destroyed parent would crash instead. With
-// `NUCLEUS_FIXTURE_RENDERER=native` set the native renderer draws its
-// surfaces, and it prints `native renderer`.
+// release that reached a destroyed parent would crash instead.
 
 #if os(Linux)
 import Foundation
 import Glibc
-import PaintingVulkan
 import RendererVulkan
 import Vulkan
 import NucleusWindowClientContracts
@@ -69,16 +66,8 @@ func fail(_ message: String) -> Never {
 @MainActor
 func makeHost() async -> NucleusDesktopHost? {
     guard let wake = NucleusDesktopRenderWakeSink() else { return nil }
-    var composer: WindowComposer?
-    if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_RENDERER"] == "native" {
-        composer = WindowComposer { gpu, driver in
-            print("native renderer")
-            return VulkanFrameComposer(gpu, driver)
-        }
-    }
     return await NucleusDesktopHost(
-        configuration: .init(enableVulkanValidation: true), asyncRenderWakeSink: wake,
-        composer: composer)
+        configuration: .init(enableVulkanValidation: true), asyncRenderWakeSink: wake)
 }
 
 /// Build every object into `Held`, so nothing else holds them once this

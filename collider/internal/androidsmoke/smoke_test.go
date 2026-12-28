@@ -38,7 +38,7 @@ func TestGuestDrawsOnTheHostGPU(t *testing.T) {
 	}
 }
 
-func TestSameSceneIgnoresOnlyBarsMotionAndRounding(t *testing.T) {
+func TestSameSceneIgnoresOnlyBarsAndMotion(t *testing.T) {
 	picture := func(changes map[image.Point]color.RGBA) image.Image {
 		frame := image.NewRGBA(image.Rect(0, 0, 720, 1280))
 		draw.Draw(frame, frame.Bounds(), image.NewUniform(selectedScene), image.Point{}, draw.Src)
@@ -48,21 +48,20 @@ func TestSameSceneIgnoresOnlyBarsMotionAndRounding(t *testing.T) {
 		return frame
 	}
 	want := picture(nil)
-	rounded, wrong := selectedScene, selectedScene
-	rounded.G -= rounding
-	wrong.B += rounding + 1
-	if unequal, err := sameScene(want, picture(map[image.Point]color.RGBA{
+	wrong := selectedScene
+	wrong.B++
+	if err := sameScene(want, picture(map[image.Point]color.RGBA{
 		{300, 0}: color.RGBA{A: 255}, {300, 47}: color.RGBA{A: 255}, {300, 1232}: color.RGBA{A: 255},
-		{300, 424}: color.RGBA{A: 255}, {400, 550}: color.RGBA{A: 255}, {300, 640}: rounded,
-	}), rounding); err != nil || unequal != 1 {
-		t.Fatal(unequal, err)
+		{300, 424}: color.RGBA{A: 255}, {400, 550}: color.RGBA{A: 255},
+	})); err != nil {
+		t.Fatal(err)
 	}
 	for _, at := range []image.Point{{0, 48}, {719, 1231}, {300, 640}, {300, 407}, {100, 574}} {
-		if _, err := sameScene(want, picture(map[image.Point]color.RGBA{at: wrong}), rounding); err == nil {
+		if err := sameScene(want, picture(map[image.Point]color.RGBA{at: wrong})); err == nil {
 			t.Fatalf("accepted a wrong pixel at %v", at)
 		}
 	}
-	if _, err := sameScene(want, image.NewRGBA(image.Rect(0, 0, 1280, 720)), 255); err == nil {
+	if err := sameScene(want, image.NewRGBA(image.Rect(0, 0, 1280, 720))); err == nil {
 		t.Fatal("accepted a turned screen")
 	}
 }

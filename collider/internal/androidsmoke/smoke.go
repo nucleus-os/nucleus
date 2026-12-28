@@ -49,9 +49,8 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 	build := fmt.Sprintf("%x", hash.Sum(nil))
 	seen := pictures{}
 	var pacing error
-	// Graphite draws an application, and the native renderer the same one by
-	// another name. Each runs twice, in separate processes.
-	for _, consumer := range []string{"CapeSolis", "ColorSwitch", "CapeSolisNative", "ColorSwitchNative"} {
+	// Each application runs twice, in separate processes.
+	for _, consumer := range []string{"CapeSolis", "ColorSwitch"} {
 		for pass := range 2 {
 			token := rand.Text()
 			launch := []string{"--es", "application", consumer, "--es", "launch", token, "--ez", "validation", strconv.FormatBool(g.validation)}
@@ -66,7 +65,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 				return g.failure(ctx, fmt.Sprintf("%s PID on launch %d (%s, pidof: %v)", consumer, pass+1, start, err))
 			}
 			session := frameSession{consumer, token, pid, build}
-			if strings.HasPrefix(consumer, "ColorSwitch") {
+			if consumer == "ColorSwitch" {
 				err = g.switchLifecycle(ctx, session, launch)
 			} else {
 				err = g.capeLifecycle(ctx, session, launch, pass, seen, &pacing)
@@ -267,7 +266,7 @@ func (g guest) interact(ctx context.Context, session frameSession, replacement i
 	if err := check(initialScene, false); err != nil {
 		return err
 	}
-	if err := seen.check(ctx, g, session.consumer, "initial scene"); err != nil {
+	if err := seen.check(ctx, g, "initial scene"); err != nil {
 		return err
 	}
 	var view geometry
@@ -300,7 +299,7 @@ func (g guest) interact(ctx context.Context, session frameSession, replacement i
 	if !emulator {
 		return g.observe(ctx, view, selectedScene)
 	}
-	if err := seen.check(ctx, g, session.consumer, "selected scene"); err != nil {
+	if err := seen.check(ctx, g, "selected scene"); err != nil {
 		return err
 	}
 	if _, err := g.Run(ctx, "shell", "input", "swipe", "480", "1110", "480", "760", "400"); err != nil {

@@ -49,11 +49,8 @@ extension SessionTests {
         @Test func variableRichBesideAnimation() async throws {
             try await scroll(rows: .variableRich, load: .besideAnimation)
         }
-        @Test func variableRichFromTheNativeRenderer() async throws {
-            try await scroll(rows: .variableRich, load: .alone, renderer: "native")
-        }
 
-        private func scroll(rows: Rows, load: Load, renderer: String = "graphite") async throws {
+        private func scroll(rows: Rows, load: Load) async throws {
             try await TestSession.run(configuration: Self.config, surface: .touchpad) { session in
                 let touchpad = try #require(session.surface)
                 let application = URL(fileURLWithPath: CommandLine.arguments[0])
@@ -67,11 +64,9 @@ extension SessionTests {
                 }
                 let app = try session.launch(
                     application,
-                    arguments: ["--list"] + rows.arguments + (load == .busy ? ["--busy"] : []),
-                    environment: ["NUCLEUS_FIXTURE_RENDERER": renderer])
+                    arguments: ["--list"] + rows.arguments + (load == .busy ? ["--busy"] : []))
                 TestSession.report(
-                    "List \(rows.rawValue) \(load.rawValue) renderer=\(renderer) "
-                        + "pid=\(app.processID)")
+                    "List \(rows.rawValue) \(load.rawValue) pid=\(app.processID)")
                 let opened = try await session.awaitWindow {
                     $0.processId == app.processID && $0.focused && !$0.animating
                 }

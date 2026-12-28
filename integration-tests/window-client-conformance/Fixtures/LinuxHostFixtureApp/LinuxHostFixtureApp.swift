@@ -11,7 +11,8 @@
 // window draws once and goes idle until SIGUSR1 lets a task add the reporting view, named
 // `late`, after printing `adding late view`. With `NUCLEUS_FIXTURE_CONTENT`
 // set its window shows text, an image, curves and shadows, and prints
-// `content rests` once nothing in it moves. With `--list` it shows a list of
+// `content rests` once nothing in it moves. Set to `at-rest`, nothing in it
+// ever does. With `--list` it shows a list of
 // 10,000 rows and reports each time it comes to rest. With `--spring` a click
 // starts a spring and then stops the application for half a second. With
 // `--two-pictures` it goes fullscreen and draws two pictures in turn, one each
@@ -23,6 +24,7 @@ import Foundation
 import Nucleus
 import RendererScenes
 
+@main
 struct LinuxHostFixtureApp: App {
     var body: some Scene {
         WindowGroup("Linux host fixture") {
@@ -38,8 +40,8 @@ struct LinuxHostFixtureApp: App {
                 MovingScene(part: .init(rawValue: CommandLine.arguments[name + 1])!)
             } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_LATE_VIEW"] != nil {
                 LateContentView()
-            } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_CONTENT"] != nil {
-                ContentView()
+            } else if let content = ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_CONTENT"] {
+                ContentView(isAtRest: content == "at-rest")
             } else {
                 FixtureRootView(name: "first")
             }

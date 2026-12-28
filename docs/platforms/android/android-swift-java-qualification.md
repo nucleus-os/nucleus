@@ -147,9 +147,8 @@ Require selection and scroll position to survive pause and resume.
 Repeat from the initial state after replacing the view and after process
 restart. Repeat the physical checks below on the Pixel 7 Pro.
 
-Run both consumers on Graphite and on the
-[native renderer](../../graphics/native-render-qualification.md#native-android-applications),
-each twice in separate processes. Reject an unknown app
+Run both consumers twice in separate processes, on the
+[native renderer](../../graphics/native-render-qualification.md#native-android-applications). Reject an unknown app
 and a second selection on the same host. Color Switch starts blue.
 Tap the center and require copper through pause and resume, then blue
 on a replacement host. Require a fresh submission with zero injected
@@ -274,7 +273,7 @@ changes of mode separately. Reject missing tracks and lost data.
 Scheduled CPU time is the intersection of the render callback with
 its thread's running intervals. Wall time includes waits. SurfaceFlinger's
 GPU track measures buffer queue to acquire fence, including waits.
-The reference presenter publishes Graphite's Vulkan timestamp duration
+The reference presenter publishes the frame's Vulkan timestamp duration
 as `Nucleus.gpu_ns` when the submission completes. The counter's timestamp
 records observation, so do not assign the value to the callback reading
 it. Allow the two in-flight slots at the ends of the trace window.
@@ -306,8 +305,8 @@ measurements. Neither trace lost data or showed a missed refresh.
 | Second | 587 | 8.332 / 9.150 | 5.136 | 588 | 3.965 | 3.786 |
 
 Complete display intervals and timestamp samples can differ at trace
-boundaries. GPU durations span the timestamp queries around Graphite's
-submitted work. They can overlap work on the CPU. Recheck
+boundaries. Graphite still drew these frames, and GPU durations span the
+timestamp queries around its submitted work. They can overlap work on the CPU. Recheck
 cadence after changing callback scheduling or submission behavior.
 
 For device diagnosis, follow the app's SurfaceView layer separately
@@ -340,8 +339,8 @@ present used to trigger that warning on every frame. Keep the rotated
 generation until the host resizes it or Vulkan reports it out of date.
 
 Without a phone, run `collider test android-emulator-validation.linux-x86_64`.
-It holds the guest to the same report through the emulator's own lifecycle,
-on both renderers. Each launch may report that advisory four times: twice for
+It holds the guest to the same report through the emulator's own lifecycle.
+Each launch may report that advisory four times: twice for
 the turn into landscape, once for the density change that replaces the
 swapchain, and once for the turn back, when the new surface can come before the
 display has turned. On December 27 launches reported two or three. The lane

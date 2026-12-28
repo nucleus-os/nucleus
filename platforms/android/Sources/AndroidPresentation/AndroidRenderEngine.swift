@@ -2,6 +2,7 @@ internal import AndroidC
 internal import AndroidImages
 internal import NucleusDiagnostics
 package import NucleusRendering
+internal import PaintingVulkan
 package import RenderModel
 internal import Renderer
 internal import RendererVulkan
@@ -41,14 +42,13 @@ package final class AndroidRenderEngine {
     package var lastStatus: RenderStatus { presenter.lastStatus }
 
     /// Bring up the render core (Vulkan instance/device + Graphite context) and the
-    /// swapchain presenter over its device. Returns nil if the GPU stack or
-    /// what `composer` makes is unavailable.
+    /// swapchain presenter over its device. Returns nil if the GPU stack is
+    /// unavailable.
     package init?(
         window: UnsafeMutableRawPointer,
         cacheDirectory: String?,
         reference: Bool,
         validation: Bool,
-        composer: WindowComposer?,
         resourceHost: SwiftResourceHost,
         images: AndroidImageStore,
         asyncRenderWakeSink: any AsyncRenderWakeSink
@@ -86,7 +86,7 @@ package final class AndroidRenderEngine {
                 qualification: .surface(surface),
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink,
-                makeComposer: composer?.make)
+                makeComposer: { VulkanFrameComposer($0, $1) })
         else { return nil }
         guard
             let presenter = AndroidVulkanPresenter(

@@ -2,6 +2,7 @@
 import FrameExecution
 import NucleusDiagnostics
 import NucleusRendering
+import PaintingVulkan
 import RenderModel
 import Renderer
 import RendererVulkan
@@ -38,10 +39,11 @@ final class WindowsVulkanDevice {
         guard
             let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap, qualification: qualification,
-                resourceHost: resourceHost, asyncRenderWakeSink: wake)
+                resourceHost: resourceHost, asyncRenderWakeSink: wake,
+                makeComposer: { VulkanFrameComposer($0, $1) })
         else {
             NucleusLogger(subsystem: "windows-render").error(
-                "no Vulkan device presents to Win32 windows and records with Graphite")
+                "no Vulkan device presents to Win32 windows and draws their frames")
             return nil
         }
         self.bootstrap = bootstrap

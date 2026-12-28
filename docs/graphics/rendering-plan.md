@@ -5,9 +5,10 @@ Status: active. Phases 1 to 5 are complete, and
 under way. Nobody has watched a native window resize, change displays or
 move glass on a Mac's display. That is deferred and holds nothing up: all
 three are [taken to work](native-render-qualification.md#mac-windows-on-metal).
-The desktop composes through the
-[Vulkan composer](native-render-qualification.md#vulkan-composition-on-the-desktop).
-Applications still draw through Graphite, and the
+The [desktop](native-render-qualification.md#vulkan-composition-on-the-desktop)
+and the [applications](native-render-qualification.md#vulkan-composition-of-applications)
+on Linux, Android and Windows compose through the Vulkan composer. A Mac's
+applications still draw through Graphite, and the
 [Metal composer](native-render-qualification.md#painted-frames-on-metal)
 runs in tests alone. The
 [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
@@ -266,7 +267,7 @@ its swapchain image at the stage that draws to it, leaves it ready to
 present and signals the present, all in its one submission. The image keeps
 its swapchain, so a frame still on the GPU outlives a resized or replaced
 surface. [Emulator launches](native-render-qualification.md#native-android-applications)
-check both renderers through the same lifecycle.
+check their lifecycle. Windows applications present the same way.
 
 The compositor's [outputs](native-render-qualification.md#the-compositors-outputs)
 give it their images the same way: a buffer that a display scans out, one
@@ -274,9 +275,9 @@ that is copied for a display on another GPU, and a virtual output's. Each
 [slot](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutSwapchain.swift)
 keeps the image it was adopted as until another device imports its buffer.
 
-The compositor's renderer makes this composer for every device it brings up.
-A test can ask for Graphite instead. Applications pass no composer outside
-test fixtures.
+The compositor and the hosts of Linux, Android and Windows applications make
+this composer for every device they bring up. None offers another. The
+compositor's own pixel tests can ask for Graphite, as a control.
 
 Text and pictures with a [gain map](native-render-qualification.md#pictures-with-a-gain-map)
 stay with Graphite. A painting with
@@ -319,11 +320,10 @@ reports them through the same [records](render-benchmarking.md#frame-attribution
 A frame's time adds that of the paintings submitted before it, without the
 overlap.
 
-The [comparison](native-render-qualification.md#applications-on-the-rtx-4090)
-runs both renderers over five changing scenes. With one background fill
-and reusable page locations, median recording and GPU times fell below
-Graphite's for a moving card, whole-window motion, charts and the table
-of 1,920 labels. For eight changing labels, [tighter rows](native-render-qualification.md#changing-labels-and-charts-on-vulkan)
+The [last comparison](native-render-qualification.md#applications-on-the-rtx-4090)
+ran both renderers over nine changing scenes. The native one took 15–38%
+fewer GPU cycles in eight of them. For eight changing labels it takes 11%
+more, about 6 µs a frame. There, [tighter rows](native-render-qualification.md#changing-labels-and-charts-on-vulkan)
 removed a second painting pass. The slow label frames at low clocks came
 from the driver waiting to release an old recording, which the composer
 now [releases before the painter submits](native-render-qualification.md#releasing-recordings-before-the-painter-submits).
@@ -490,8 +490,10 @@ time to move the window. A record now covers only the pixels its edges
 and corners reach. What lies between is drawn as a plain rectangle, or not at
 all where a border surrounds nothing.
 
-Adopt it for Linux, Android and Windows applications next, then for the Mac.
-Delete Graphite's composition from the shared renderer once no host uses it.
+[Applications](native-render-qualification.md#vulkan-composition-of-applications)
+on Linux, Android and Windows compose with it too. Adopt the Metal composer
+for the Mac next. Delete Graphite's composition from the shared renderer
+once no host uses it.
 
 Sweep the saving limit again with filtered content near its threshold. The
 repair still grows to filter again for glass that the stack holds finished

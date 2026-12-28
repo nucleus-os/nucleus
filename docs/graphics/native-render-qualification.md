@@ -647,13 +647,13 @@ Require zero validation errors, and that:
   for it, and is missing when either part is.
 
 The [application tests](../../integration-tests/window-client-conformance/Tests/LinuxHostIntegrationTests/LinuxHostPresentationTests.swift)
-run fixture processes with either renderer against a test compositor. Require
-the same of both for stalls of the interface and of the GPU, animations that
-change nothing, repaired buffers, extended range, a window that fills a
-Display P3 output, and surfaces released in any order. Each process says when
-it draws natively, so that a run cannot pass on the wrong renderer. One window
-shows text, a picture, a curve over a gradient and a shadowed card. Its
-settled pixels agree within 2 of 255.
+run fixture processes against a test compositor. They cover stalls of the
+interface and of the GPU, animations that change nothing, repaired buffers,
+extended range, a window that fills a Display P3 output, and surfaces
+released in any order. One window moves text and a shadowed card over a
+picture and a curve on a gradient. At rest it must equal, pixel for pixel, a
+window that drew them there from the start. While Graphite could still draw
+these windows, the two renderers agreed within 2 of 255.
 
 ```sh
 collider test gpu-drm.linux-x86_64 --filter 'NativeWindowTests|LinuxHostPresentationTests'
@@ -665,22 +665,20 @@ belong to the right frame and image, never how long anything took.
 ##### Native Android applications
 
 The [emulator lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
-launches each qualification application by two names, and the
-[assembly](../../platforms/android/Sources/AndroidDeployment/AndroidDeployment.swift)
-gives the native composer to one of them. An application whose composer
-cannot be made draws nothing, so a launch cannot pass on the wrong renderer.
-Require the same lifecycle of both, including the holds that keep both GPU
-slots full through a pause, a replaced view and a changed size and density.
+launches each qualification application twice. An application whose composer
+cannot be made draws nothing. Require the whole lifecycle, including the
+holds that keep both GPU slots full through a pause, a replaced view and a
+changed size and density.
 
 Compare each settled scene with the
-[first picture](../../collider/internal/androidsmoke/pictures.go) of it.
-Leave out the guest's bars and the beam, boat and glints, which never rest.
-The rest holds text, a photo, curves, gradients and translucent controls.
-On an RTX 4090 every Graphite launch repeated that picture exactly. Every
-native one stayed within 2 of 255, with 607 pixels that were not equal
-before the switch and 656 after it. The validation lane repeats the launches
-under the Khronos layer and requires no error of Cape Solis on either
-renderer.
+[first picture](../../collider/internal/androidsmoke/pictures.go) of it, which
+every later launch must repeat exactly. Leave out the guest's bars and the
+beam, boat and glints, which never rest. The rest holds text, a photo,
+curves, gradients and translucent controls. While Graphite could still draw
+them, the two renderers agreed within 2 of 255 on an RTX 4090, with 607
+pixels that were not equal before the switch and 656 after it. The
+validation lane repeats the launches under the Khronos layer and requires no
+error of Cape Solis.
 
 ```sh
 collider test android-emulator.linux-x86_64 android-emulator-validation.linux-x86_64
@@ -688,7 +686,7 @@ collider test android-emulator.linux-x86_64 android-emulator-validation.linux-x8
 
 The guest draws on the host's GPU through the emulator, so this says nothing
 of speed or of a phone's driver. On a Pixel 7 Pro (Android 17
-CP31.260623.005, Mali-G710) both renderers passed the
+CP31.260623.005, Mali-G710) both renderers passed what were then the
 [phone lanes](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device),
 with and without validation. In captures of both scenes, everything below
 the moving artwork, from row 1170 of 3120 down, was within 2 of 255 of what
@@ -5554,20 +5552,21 @@ differently from a clear of the whole window.
 
 ### Applications on the RTX 4090
 
-The [comparison](../../integration-tests/session/Tests/SessionIntegrationTests/RendererComparisonTests.swift)
-shows one full-screen application window under each renderer in turn, Graphite
-first and last. Each of seven scenes takes 250 steps, and every step changes
-what is shown. Those with [shadows](#overlapping-windows-with-shadows) and
+The [scenes](../../integration-tests/session/Tests/SessionIntegrationTests/ApplicationSceneTests.swift)
+each fill the display with one application window for 250 steps, and every
+step changes what is shown. Those with [shadows](#overlapping-windows-with-shadows) and
 [glass](#moving-glass) have records of their own. The fixture checks the step
-marker and compares captures before motion and at rest afterward, allowing
-three levels per channel.
-On the physical display it requires at least 98 presentations per 100
-steps. The count includes settling frames and cannot identify individual
-skipped steps.
+marker before motion and at rest afterward. On the physical display it
+requires at least 98 presentations per 100 steps. The count includes settling
+frames and cannot identify individual skipped steps.
 
 ```sh
-collider test session-seat.linux-x86_64 --interrupt-desktop --trace --trace-gpu-state --filter RendererComparisonTests
+collider test session-seat.linux-x86_64 --interrupt-desktop --trace --trace-gpu-state --filter ApplicationSceneTests
 ```
+
+The comparisons below ran the same scenes under each renderer in turn,
+Graphite first and last, while an application could still choose one. They
+also compared the captures, allowing three levels per channel.
 
 Use the application's PID and motion interval in each `Scene` record.
 Match submissions in that interval to completions by process, context and
@@ -5606,6 +5605,30 @@ per trace received presented feedback. In the later trace, the interval
 between successive presentations of the table had a median of 21.21 ms
 on native and 22.84 ms on Graphite. The 95th percentiles were 36.85 and
 36.83 ms. Renderer savings alone do not ensure smooth presentation.
+
+The last comparison, on December 28, 2026, chose the renderer. It has the
+rule that a mask or border costs only the pixels it reaches, and no browser
+ran:
+
+| Scene | Estimated kcycles, Graphite | Native | GPU µs, Graphite | Native | CPU µs, Graphite | Native |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| One card moves | 19.7 | 14.4 | 58.9 | 40.1 | 315 | 211 |
+| Everything moves | 260.8 | 216.7 | 901.9 | 686.0 | 926 | 619 |
+| Shadows resize | 134.5 | 92.5 | 350.0 | 288.2 | 484 | 352 |
+| Glass moves | 306.8 | 189.8 | 208.1 | 403.1 | 1,030 | 612 |
+| Text changes over glass | 19.8 | 16.8 | 52.6 | 51.0 | 312 | 337 |
+| A card moves beneath glass | 251.7 | 155.4 | 647.0 | 475.8 | 783 | 425 |
+| Eight labels change | 18.9 | 20.9 | 56.6 | 57.7 | 413 | 420 |
+| Charts change | 187.6 | 156.4 | 537.1 | 449.4 | 457 | 491 |
+| A table of 1,920 labels changes | 170.5 | 127.8 | 775.6 | 579.9 | 6,617 | 5,664 |
+
+At one graphics clock native took less GPU time in every scene but the
+labels. There it took 12% more on average over 16 clocks and less at none,
+about 6 µs a frame. Part of Graphite's glass ran at 2535 MHz, which its
+elapsed time shows. One of the two native chart runs shared the CPU with
+other tests. Without it recording took 448 µs.
+
+The comparisons that led there gave, with a browser open:
 
 | Scene | Estimated kcycles, Graphite | Native | GPU µs, Graphite | Native | CPU µs, Graphite | Native |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -5658,8 +5681,9 @@ and presentation latency open.
 
 Three opaque rounded panels overlap like windows. Each casts a shadow with a
 blur of 40 points and changes size at every step, so no shadow could be
-reused. Run it on either display with the commands above and
-`--filter RendererComparisonTests/shadowsResize`.
+reused. Run `shadowsResize` on either display with the commands above. The
+suite is `ApplicationSceneTests` on the RTX 4090 and
+`RendererComparisonTests` on the Mac.
 
 On December 28, 2026, on the displays of the two comparisons above:
 
@@ -5698,8 +5722,8 @@ records above, in kcycles on the RTX 4090 and in GPU time on the M2 Ultra.
 ### Moving glass
 
 Three overlapping [materials](#materials) drift over content that stands
-still, so every step filters what each of them reveals. Use
-`--filter RendererComparisonTests/glassMoves` on either display.
+still, so every step filters what each of them reveals. The scene is
+`glassMoves`, on either display.
 
 On December 28, 2026, on the same displays, with what was filtered kept from
 step to step:
@@ -5748,8 +5772,8 @@ before working on it further.
 ### Still glass
 
 The same three materials stand still, each with its corner over the one
-before. Use `--filter RendererComparisonTests/textChangesOverGlass`, where a
-line of text on each changes in every step, and `aCardMovesBeneathGlass`,
+before. The scenes are `textChangesOverGlass`, where a line of text on each
+changes in every step, and `aCardMovesBeneathGlass`,
 where a card of 240×150 points passes under all three.
 
 On December 28, 2026, on the same displays, with three levels. "Before" is
@@ -5777,7 +5801,7 @@ Use the same application windows and serials as in the
 passes separately because the extra timestamps change the commands.
 
 ```sh
-collider test session-seat.linux-x86_64 --interrupt-desktop --trace --trace-gpu-state --trace-passes --filter 'RendererComparisonTests/(labelsChange|chartsChange)'
+collider test session-seat.linux-x86_64 --interrupt-desktop --trace --trace-gpu-state --trace-passes --filter 'ApplicationSceneTests/(labelsChange|chartsChange)'
 ```
 
 Match `renderer.vulkan.pass` and `renderer.vulkan.handoff` to a submission
@@ -5903,8 +5927,8 @@ the RTX 4090 the pixels changed at each transition and matched each
 earlier image on return. The frame reports and the composer's pipeline
 count showed no additional compilation.
 
-Repeat the [application comparison](#applications-on-the-rtx-4090) with
-only `RendererComparisonTests/labelsChange`. Inspect each process from
+Run `ApplicationSceneTests/labelsChange` as for the
+[application scenes](#applications-on-the-rtx-4090). Inspect each process from
 its first serial, including the frames before measured motion. Find the
 first `conversion = 1` in `nucleus_stages` and check `compiled_pipelines`
 and `record_total_ns` there and on every later conversion.
@@ -5993,9 +6017,29 @@ window's hairline frame, a quarter of the frame's time, and drew nothing.
 **Open.** Integrated GPUs, AMD and Intel drivers, half-float compositions and
 sustained boost are unmeasured. Reopen the decision if one of them loses.
 
+### Vulkan composition of applications
+
+**Decision.** Adopted on December 28, 2026, for Linux, Android and Windows.
+Their hosts make the composer with every device and offer no other. The
+desktop's own shell is one of these applications.
+
+**Comparison.** Graphite and the composer drew the same nine
+[scenes](#applications-on-the-rtx-4090) in turn on an RTX 4090, at one
+revision, before the option was removed. Native took 15–38% fewer GPU cycles
+in eight. In the ninth eight short labels change, and it took 11% more. Those
+labels are painted into a page in a submission of their own before the frame
+samples them, and Graphite draws them in place. That is about 6 µs a frame,
+within the frame's budget many times over, and the desktop's own frames gain
+more than that. CPU recording fell by 14–46% in six scenes and stayed within
+8% in the other three.
+
+**Open.** A phone's GPU, integrated GPUs, AMD and Intel drivers and a real
+Windows PC are unmeasured. Reopen the decision if one of them loses, or if an
+application that mostly edits small text runs close to its budget.
+
 ### Graphite composition
 
-Graphite composes applications. The
+Graphite composes a Mac's applications. The
 [paired captures](#recorded-commands) show the Vulkan composer doing the
 same work in as many passes, draws and submissions, conversion included.
 They establish neither physical latency nor parity for a complete native

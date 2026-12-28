@@ -5,7 +5,6 @@ import NucleusDiagnostics
 internal import NucleusWindowClientContracts
 internal import NucleusWindowClientHost
 import WindowClientProcessC
-package import WindowClientRender
 import NucleusWindowClientWayland
 
 /// Install process signal policy before any presentation worker starts.
@@ -17,8 +16,7 @@ package enum LinuxApplicationAssembly {
 
     /// Only the standalone default enters the process loop. An installed host
     /// has already supplied its own loop and never reaches this entry point.
-    /// `composer` draws the frames of its windows; without one, Graphite does.
-    package static func run<A: App>(_ type: A.Type, composer: WindowComposer? = nil) -> Never {
+    package static func run<A: App>(_ type: A.Type) -> Never {
         // Set the inherited mask before the run loop can start any workers.
         let exitSignalFileDescriptor = nucleus_window_client_create_exit_signal_fd()
         guard exitSignalFileDescriptor >= 0 else {
@@ -27,9 +25,7 @@ package enum LinuxApplicationAssembly {
             exit(1)
         }
         NucleusDesktopHost.runMainLoop {
-            guard
-                let host = await makeHost(
-                    exitSignalFileDescriptor: exitSignalFileDescriptor, composer: composer)
+            guard let host = await makeHost(exitSignalFileDescriptor: exitSignalFileDescriptor)
             else {
                 return 1
             }
@@ -50,19 +46,14 @@ package enum LinuxApplicationAssembly {
     /// Returns nil when there is no compositor, when it lacks xdg-shell,
     /// `wp_viewporter`, or `wp_fractional_scale_manager_v1`, or when no Vulkan
     /// device can present to it.
-    private static func makeHost(
-        exitSignalFileDescriptor: Int32, composer: WindowComposer?
-    ) async -> NucleusLinuxHost? {
+    private static func makeHost(exitSignalFileDescriptor: Int32) async -> NucleusLinuxHost? {
         let log = NucleusLogger(subsystem: "linux-host")
         guard let renderWake = NucleusDesktopRenderWakeSink() else {
             close(exitSignalFileDescriptor)
             log.error("cannot create the render wake descriptor")
             return nil
         }
-        guard
-            let desktop = await NucleusDesktopHost(
-                asyncRenderWakeSink: renderWake, composer: composer)
-        else {
+        guard let desktop = await NucleusDesktopHost(asyncRenderWakeSink: renderWake) else {
             close(exitSignalFileDescriptor)
             log.error("no Wayland compositor with a Vulkan-presentable device")
             return nil
