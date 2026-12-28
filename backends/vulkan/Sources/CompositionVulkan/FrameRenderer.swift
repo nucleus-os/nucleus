@@ -680,7 +680,8 @@ package final class FrameRenderer {
         }
     }
 
-    /// The image of `cursor`'s pixels, wherever it lies.
+    /// The image of `cursor`'s pixels, wherever it lies. There is none for one
+    /// that lacks pixels. What it has beyond its size is not shown.
     private func picture(of cursor: OutputCursor) -> CompositionImage? {
         // One that shares a kept picture's storage compares without reading.
         let kept = pointers.use { known, _, _ in
@@ -689,12 +690,13 @@ package final class FrameRenderer {
         }
         if let kept { return kept }
         let size = CompositionFormat(width: cursor.width, height: cursor.height, range: .standard)
-        precondition(cursor.pixels.count == size.bytes, "a pointer of other than its own size")
+        guard let shown = Int(exactly: size.bytes), cursor.pixels.count >= shown else { return nil }
+        let pixels = cursor.pixels.count == shown ? cursor.pixels : Array(cursor.pixels[..<shown])
         let made = stores.storage.make(.pointer, bytes: size.bytes, need: .required) {
             self.made { () throws(CompositionError) in
                 try composer.makeImage(
                     width: size.width, height: size.height, format: Self.format(of: .standard),
-                    pixels: cursor.pixels)
+                    pixels: pixels)
             }
         }
         guard let (image, lease) = made.image else { return nil }

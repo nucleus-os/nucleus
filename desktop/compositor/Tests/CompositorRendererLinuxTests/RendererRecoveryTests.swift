@@ -33,8 +33,6 @@ import Testing
     private static let heldDmabuf: UInt64 = 12
     private static let animated: UInt64 = 13
     private static let surfaces = [idleSHM, heldDmabuf, animated]
-    /// The layer of `paintCurve`.
-    private static let curve: UInt64 = 9
 
     private static let red: [UInt8] = [0, 0, 255, 255]
     private static let blue = nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1)
@@ -200,37 +198,9 @@ import Testing
             placed.created.append(layer)
             placed.inserted.append(LayerInserted(nodeId: node, parentId: 0, index: UInt32(index)))
         }
-        placed.created.append(
-            LayerCreated(
-                nodeId: Self.curve, kind: .container, position: Point2D(x: 0, y: 0),
-                anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 8, h: 8)))
-        placed.inserted.append(
-            LayerInserted(
-                nodeId: Self.curve, parentId: 0, index: UInt32(Self.surfaces.count)))
         try lane.scene.store.ingest(placed).get()
+        try lane.scene.store.addCurve(over: Self.surfaces.count)
         return lane
-    }
-
-    /// Show another curve in the first window's corner. Graphite paints it for
-    /// the next frame, whatever composes that.
-    private func paintCurve(_ step: Int, in lane: Lane) throws {
-        var payload: [UInt8] = []
-        let curve = try requireValue(
-            PaintPayload.append(
-                to: &payload, verbs: [.move, .cubic], points: [0, 7, 2, 0, 5, 8, 7, Float(step)]),
-            "no curve")
-        var update = LayerPropertyUpdate(nodeId: Self.curve)
-        update.content = .paint(
-            lane.scene.store.resourceHost.paintContents.register(
-                [
-                    PaintCommand(
-                        kind: .path, x: 0, y: 0, w: 8, h: 8, strokeWidth: 1,
-                        color: Color(1, 1, 1, 1), payloadOffset: curve.offset,
-                        payloadLength: curve.length, stroke: true)
-                ], payload: payload, width: 8, height: 8))
-        var transaction = Transaction(contextId: compositorContextId)
-        transaction.propertyUpdates = [update]
-        try lane.scene.store.ingest(transaction).get()
     }
 
     /// Mark `surface`'s whole window changed, as its client's commit does.
@@ -419,7 +389,7 @@ import Testing
                 try upload(Self.green(image), to: Self.animated, content: id, in: lane)
                 try copy(id, in: lane, into: copies)
                 if round == 0 {
-                    try paintCurve(cycle, in: lane)
+                    try lane.scene.store.paintCurve(cycle)
                     unsafe lane.core.gpu.graphiteContext.failNextInsertion(.addCommandsFailed)
                 }
                 let drawn = try frame(in: lane)

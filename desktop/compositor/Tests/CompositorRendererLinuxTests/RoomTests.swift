@@ -115,7 +115,7 @@ import Testing
 
     /// One output over one layer, which `content` fills.
     private func makeLane(
-        _ content: (SwiftResourceHost) -> InitialContent
+        _ composing: Composing, _ content: (SwiftResourceHost) -> InitialContent
     ) throws -> Lane {
         let resourceHost = SwiftResourceHost()
         let wake = WakeSink()
@@ -123,7 +123,7 @@ import Testing
         let renderer = try requireValue(
             CompositorRenderer.create(
                 renderNode: renderNode, enableValidation: true, resourceHost: resourceHost,
-                asyncRenderWakeSink: wake),
+                asyncRenderWakeSink: wake, makeComposer: composing.maker),
             "no renderer")
         let offscreen = try requireValue(
             OffscreenPresenter.create(renderer: renderer), "no offscreen presenter")
@@ -149,21 +149,19 @@ import Testing
     }
 
     /// A lane whose layer is a client's window, 16 pixels square.
-    private func makeWindow() throws -> Lane {
-        let lane = try makeLane { _ in .external(ClientSurfaceID(raw: UInt32(Self.client))) }
-        let pixels = [UInt8](repeating: 255, count: 16 * 16 * 4)
-        let driver = try requireValue(lane.core.frameDriver, "no renderer")
-        let image = unsafe driver.recorder.makeTextureImage(
-            nucleus.skia.makeRasterImageRGBA(16, 16, pixels.span))
-        unsafe driver.clients.show(
-            image, on: Self.client, revision: lane.core.freshContentGeneration())
+    private func makeWindow(_ composing: Composing) throws -> Lane {
+        let lane = try makeLane(composing) { _ in
+            .external(ClientSurfaceID(raw: UInt32(Self.client)))
+        }
+        try lane.core.showClient(Self.client, gray: 255)
         return lane
     }
 
     /// A frame without room for its images comes to nothing. The renderer asks
     /// its host for another, again and again, and shows it once there is room.
-    @Test func gpuDRM_aFrameWithoutRoomIsShownOnceThereIsSome() throws {
-        let lane = try makeWindow()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aFrameWithoutRoomIsShownOnceThereIsSome(_ composing: Composing) throws {
+        let lane = try makeWindow(composing)
         let core = lane.core
         let storage = try lane.storage()
         let others = try requireValue(
@@ -186,10 +184,13 @@ import Testing
 
     /// A frame the queue refuses failed to be recorded, whatever ran out of
     /// room before it: a frame of the same renderer, which the refusal then
-    /// replaces, or a copy the frame had taken.
-    @Test(arguments: [false, true])
-    func gpuDRM_aRefusedFrameIsNotTakenForOneWithoutRoom(replaces: Bool) throws {
-        let lane = try makeWindow()
+    /// replaces, or a copy the frame had taken. A composer whose painter goes on
+    /// takes what that refuses for a painting without memory.
+    @Test(arguments: [(Composing.graphite, false), (.graphite, true), (.native, true)])
+    func gpuDRM_aRefusedFrameIsNotTakenForOneWithoutRoom(
+        _ composing: Composing, replaces: Bool
+    ) throws {
+        let lane = try makeWindow(composing)
         let core = lane.core
         let storage = try lane.storage()
         func takeRoom() throws -> ImageStorage.Lease {
@@ -198,6 +199,8 @@ import Testing
                     .composition, bytes: storage.limits.ceiling - storage.takenBytes,
                     need: .required), "no room to take")
         }
+        try lane.scene.store.addCurve(over: 1)
+        try lane.scene.store.paintCurve(0)
         var others = try takeRoom()
         #expect(try lane.show() == .failed(.exhausted))
         storage.release(others)
@@ -207,7 +210,8 @@ import Testing
         others = try takeRoom()
         var hasFailed = false
         if !replaces { try lane.copy(1) { if case .failed = $0 { hasFailed = true } } }
-        try lane.move(to: 20)
+        // The first curve's page has room for the second.
+        try lane.scene.store.paintCurve(1)
         unsafe core.gpu.graphiteContext.failNextInsertion(
             replaces ? .addCommandsFailed : .invalidRecording)
         #expect(try lane.show() == .failed(.recording))
@@ -222,8 +226,9 @@ import Testing
     }
 
     /// A copy without room fails, and the frame it was asked of is shown.
-    @Test func gpuDRM_aCopyWithoutRoomCostsNoFrame() throws {
-        let lane = try makeWindow()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aCopyWithoutRoomCostsNoFrame(_ composing: Composing) throws {
+        let lane = try makeWindow(composing)
         let storage = try lane.storage()
         #expect(try lane.show() == .submitted)
         lane.core.waitForGpuIdle()
@@ -245,8 +250,9 @@ import Testing
     /// While the device has not finished as much as its queue may hold,
     /// nothing more is given to it. The frame that was due follows once it
     /// has.
-    @Test func gpuDRM_aFullQueueTakesNothingMore() throws {
-        let lane = try makeWindow()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aFullQueueTakesNothingMore(_ composing: Composing) throws {
+        let lane = try makeWindow(composing)
         let core = lane.core
         #expect(try lane.show() == .submitted)
         core.waitForGpuIdle()
@@ -285,16 +291,18 @@ import Testing
 
     /// What a capture is drawn into, and what a frame needs only to be made,
     /// take room until the device is done with them. The pointer's picture
-    /// stays.
-    @Test func gpuDRM_whatOneSubmissionNeedsTakesRoomUntilItFinishes() throws {
-        let lane = try makeWindow()
+    /// stays. A composer keeps the rest as well, for the submissions that
+    /// follow, until there is no memory for something.
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_whatOneSubmissionNeedsTakesRoomUntilItFinishes(_ composing: Composing) throws {
+        let lane = try makeWindow(composing)
         let core = lane.core
         let storage = try lane.storage()
         #expect(try lane.show() == .submitted)
         core.waitForGpuIdle()
-        // Its composition, in half floats, and the tables that convert it.
+        // Its composition, in half floats, and whatever tables convert it.
         let resting = storage.takenBytes
-        #expect(resting > 64 * 64 * 8)
+        #expect(resting >= 64 * 64 * 8)
         let gate = try QueueGate(core.gpu.device)
         defer {
             withExtendedLifetime(lane) {
@@ -308,8 +316,16 @@ import Testing
             core.beginReadSurfaceTextureBGRA(1, clientSurfaceID: Self.client) {
                 if $0 != nil { arrived += 1 }
             }, "the window was not read")
+        /// Whether what is needed beyond `resting` takes room. A composer's
+        /// images can be larger than what they are for.
+        func takes(_ needed: UInt64) -> Bool {
+            switch composing {
+            case .graphite: storage.takenBytes == resting + needed
+            case .native: storage.takenBytes >= resting + needed
+            }
+        }
         let read: UInt64 = 16 * 16 * 4
-        #expect(storage.takenBytes == resting + read)
+        #expect(takes(read))
 
         try lane.copy(2) { if case .copied = $0 { arrived += 1 } }
         lane.display.cursor = OutputCursor(
@@ -321,22 +337,33 @@ import Testing
         // The pointer is blended in an image of its size and the
         // composition's colors.
         let blend: UInt64 = 4 * 4 * 8
-        #expect(storage.takenBytes == resting + read + copy + pointer + blend)
+        #expect(takes(read + copy + pointer + blend))
 
         gate.openAll()
         core.waitForGpuIdle()
         try lane.poll("what was captured") { arrived == 2 }
-        #expect(storage.takenBytes == resting + pointer)
+        #expect(storage.bytes(of: .pointer) == pointer)
+        switch composing {
+        case .graphite: #expect(takes(pointer))
+        case .native:
+            lane.display.cursor = nil
+            storage.deviceRefused()
+            try lane.move(to: 20)
+            #expect(try lane.show() == .submitted)
+            core.waitForGpuIdle()
+            #expect(storage.takenBytes == resting)
+        }
         try lane.expectNoValidationErrors()
     }
 
     /// Another renderer decodes a scene's images again. Each frame after that
     /// shows those it has, though the scene never changes and the renderer
     /// before it had seen more of them.
-    @Test func gpuDRM_imagesAreShownAgainByTheNextRenderer() throws {
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_imagesAreShownAgainByTheNextRenderer(_ composing: Composing) throws {
         let colors: [[UInt8]] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
         var handles: [UInt64] = []
-        let lane = try makeLane { host in
+        let lane = try makeLane(composing) { host in
             handles = colors.map { color in
                 host.images.register(
                     ImageSource(

@@ -5471,6 +5471,19 @@ must read every frame from the linear buffers it read before the loss. The
 validation layers may report nothing. What decides only where a frame goes,
 and copies that Graphite submits apart from their frame, run with Graphite.
 
+`PreparedFrameTests`, `RoomTests` and `DRMReleaseTests` do the same for a
+virtual output: what makes a prepared frame stale, how each attempt and copy
+ends, a renderer without room or with a full queue, and teardown from every
+stage. A client's image reaches them as clients send it. The renderers differ
+in two ways. The native one keeps the images it drew captures and pointers
+in, until sixty submissions did without them or memory is short. It also
+takes a painting that Graphite refuses, but can go on after, for one without
+memory, and asks for the frame again.
+
+A pointer's picture can bring more pixels than it shows, and the native
+renderer used to stop at one that did. It now shows it. One that lacks pixels
+fails only the copy it was asked for.
+
 On December 28, 2026, all passed on the RTX 4090. No session has run on the
 native renderer yet, and no display has shown its frames for the compositor.
 
