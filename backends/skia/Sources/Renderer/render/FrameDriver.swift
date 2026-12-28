@@ -42,8 +42,8 @@ import Glibc
     var drawn: DrawnFrame {
         DrawnFrame(
             scene: scene, graph: graph, clients: clients, written: written,
-            failedCopies: failedCopies, backdropDraws: backdropDraws, timings: timings,
-            attachments: attachments)
+            copies: DrawnCopies(failed: failedCopies), backdropDraws: backdropDraws,
+            timings: timings, attachments: attachments)
     }
 }
 
@@ -861,16 +861,26 @@ extension FrameDriver: HeldContent {
         }
     }
 
-    /// A layer's own colors, its client surfaces, its paint content and the
-    /// images that draws, which are known once decoded.
+    /// A layer's own colors, its client surfaces and the snapshots of them, its
+    /// paint content and the images that draws, which are known once decoded.
     package func contentRange(of draft: FrameDraft) -> ContentRange {
         let extended =
             draft.plan.needsExtendedRange
-            || draft.plan.resourceSummary.clientSurfaceIDs.contains {
-                clients.isExtendedRange($0)
+            || draft.plan.resourceSummary.textureReferences.contains {
+                switch $0.role {
+                case .content: clients.isExtendedRange($0.handle.raw)
+                case .snapshot: snapshotRange($0.handle.raw) == .extended
+                case .paint, .remoteHost, .fill, .shell, .unknown: false
+                }
             }
             || draft.content.paints.values.contains { paintRange($0) == .extended }
         return extended ? .extended : .standard
+    }
+
+    /// The colors that the snapshot behind `handle` shows here.
+    private func snapshotRange(_ handle: UInt64) -> ContentRange {
+        resourceHost.snapshots.resolve(SnapshotHandle(raw: handle), in: retiredSnapshots)
+            .map { snapshots.range(of: $0.texture.raw) } ?? .standard
     }
 
     package func compositionHistory(outputID: UInt64) -> CompositionHistory {

@@ -268,11 +268,20 @@ surface. [Emulator launches](native-render-qualification.md#native-android-appli
 check both renderers through the same lifecycle.
 
 Assembly chooses the composer, and today only test fixtures do. Until these
-are native too, a window that needs one is not drawn, or its copy is refused
-by name:
+are native too, assembly cannot choose it everywhere:
 
-- pictures with a gain map, and snapshots;
-- copies of a window, which the application launch check takes.
+- a picture with a gain map, which leaves its window undrawn;
+- the compositor's own outputs, whose
+  [targets](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
+  give the composer no image it can hold.
+
+The composer draws what is [taken of a window](native-render-qualification.md#what-is-taken-of-a-window)
+too: copies of a frame, of what an output shows and of some layers, the
+pixels a client shows, and the snapshot that stands in for a client. A copy
+of a new frame is drawn in that frame's submission. The GPU writes the rows
+that the CPU reads into [memory](../../frameworks/rendering/Sources/FrameExecution/CopiedRows.swift)
+that is used again once nobody holds it. One copy that finds no room fails
+by itself.
 
 A client's buffer is drawn from as it is, whether it was lent or its pixels
 were left in memory. One whose colors are not the working space's is

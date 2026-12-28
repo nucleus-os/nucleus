@@ -66,14 +66,16 @@ import VulkanC
     /// renderer on another thread has come up, shown the scene with a client
     /// image a third thread filled, and gone.
     @MainActor
-    @Test func gpuDRM_aRendererNeedsOnlyItsOwnThread() throws {
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aRendererNeedsOnlyItsOwnThread(_ composing: Composing) throws {
         let renderNode = try requireProvisionedDrmRenderNode()
         let scene = try Scene()
         let publication = scene.publication
         let resourceHost = scene.resourceHost
         let outcome = try withExclusiveVulkan {
             try Self.onAnotherThread {
-                try Self.render(publication, resourceHost: resourceHost, renderNode: renderNode)
+                try Self.render(
+                    publication, resourceHost: resourceHost, renderNode: renderNode, composing)
             }
         }
         #expect(outcome.center == Self.color)
@@ -91,26 +93,28 @@ import VulkanC
 
     /// Bring a renderer up on this thread, use it and release it here.
     private static func render(
-        _ publication: ScenePublication, resourceHost: SwiftResourceHost, renderNode: String
+        _ publication: ScenePublication, resourceHost: SwiftResourceHost, renderNode: String,
+        _ composing: Composing
     ) throws -> Outcome {
         weak var device: VulkanDeviceLifetime?
         var outcome = Outcome()
         try show(
-            publication, resourceHost: resourceHost, renderNode: renderNode, device: &device,
-            outcome: &outcome)
+            publication, resourceHost: resourceHost, renderNode: renderNode, composing,
+            device: &device, outcome: &outcome)
         outcome.released = device == nil
         return outcome
     }
 
     private static func show(
         _ publication: ScenePublication, resourceHost: SwiftResourceHost, renderNode: String,
-        device: inout VulkanDeviceLifetime?, outcome: inout Outcome
+        _ composing: Composing, device: inout VulkanDeviceLifetime?, outcome: inout Outcome
     ) throws {
         let drm = try requireValue(
             DrmDeviceLifetime(openingNode: renderNode), "could not open \(renderNode)")
         let gbm = try requireValue(GbmDeviceLifetime(drm: drm), "GBM rejected \(renderNode)")
         let core = try makeRenderCore(
-            on: drm, applicationName: "RenderOwnerTests", resourceHost: resourceHost)
+            on: drm, applicationName: "RenderOwnerTests", resourceHost: resourceHost,
+            makeComposer: composing.maker)
         device = core.gpu.device
         let target = try outputBuffer(gbm: gbm, core: core)
         defer { core.waitForGpuIdle() }
@@ -216,15 +220,7 @@ import VulkanC
     private static func presenter(
         _ target: ScanoutBuffer, core: RenderCore<VulkanRenderGPU>
     ) -> DmaBufTestPresenter {
-        DmaBufTestPresenter(
-            target: VulkanFrameTarget(
-                image: target.imageHandle, width: Int32(side), height: Int32(side),
-                format: vulkanFormatForDrm(target.drmFormat),
-                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                usageFlags: DmaBufImageUse.renderTarget.usage,
-                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-                kind: .clientBackingStore))
+        DmaBufTestPresenter(target: target.frameTarget(on: core.gpu))
     }
 
     /// Show `publication` and return the pixel in the middle of the frame.

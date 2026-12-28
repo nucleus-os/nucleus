@@ -12,6 +12,9 @@ import SkiaGraphiteBridge
 /// which events order: a frame reads finished paintings, and a page is painted
 /// on once the frames that show it are done. Only frames wait on external
 /// textures. Both submissions belong to the serial allocated by RenderCore.
+///
+/// Whoever hosts it has the system show the pointer and scan out what clients
+/// draw, so it draws neither a pointer nor a buffer that a display was given.
 @safe package final class MetalFrameComposer: FrameComposer {
     package typealias Target = MetalFrameTarget
     private typealias Contents = PaintedImages<PaintImage>
@@ -30,6 +33,7 @@ import SkiaGraphiteBridge
     private var conversions: [UInt64: Conversion] = [:]
     /// What one submission alone draws into and reads.
     private var scratch = KeptImages<CompositionFormat, any MTLTexture>()
+    private var rowMemories = RowMemories<RowMemory>()
     /// What a texture can have at most, on every GPU that this runs on.
     private static let longestSide: Int32 = 16_384
 
@@ -53,26 +57,37 @@ import SkiaGraphiteBridge
         painter.upload(raster)
     }
 
+    package func makeKept(_ format: CompositionFormat) -> MadeImage<AnyObject> {
+        painter.make(format).map { PaintImage($0) }
+    }
+
     /// The producer may have been the last submission if composition failed.
     var painted: UInt64 { painter.submitted }
     var composed: UInt64 { composer.submitted }
 
+    /// What became of the recording for `serial`, of `drawing` if that was
+    /// submitted and drew a frame.
+    private func settle(_ serial: UInt64, isSubmitted: Bool, drawing: Drawing? = nil) {
+        painter.sources = PaintSources()
+        contents.removeAll(keepingCapacity: true)
+        if !isSubmitted { painter.discard() }
+        let isFull = stores.storage.deviceIsFull
+        let isShort = stores.storage.isShort
+        scratch.settle(submitted: isSubmitted, isShort: isShort)
+        if isSubmitted || isShort { rowMemories.settle(isShort: isShort) }
+        stores.settle(
+            submitted: isSubmitted ? serial : nil, painted: painted == serial ? serial : nil,
+            drawing: drawing)
+        if isFull { painter.driver.freeUnusedResources() }
+    }
+
     package func render(
         _ frame: PreparedFrame, as serial: UInt64, into target: MetalFrameTarget,
-        history: FinalPassHistory.Target?, showing source: any ComposerSource
+        history: FinalPassHistory.Target?, copies: [ComposerCopy<MetalFrameTarget>],
+        showing source: any ComposerSource
     ) throws(ComposerFailure) -> DrawnFrame {
         var submitted: Drawing?
-        defer {
-            painter.sources = PaintSources()
-            contents.removeAll(keepingCapacity: true)
-            if submitted == nil { painter.discard() }
-            let full = stores.storage.deviceIsFull
-            scratch.settle(submitted: submitted != nil, isShort: stores.storage.isShort)
-            stores.settle(
-                submitted: submitted == nil ? nil : serial,
-                painted: painted == serial ? serial : nil, drawing: submitted)
-            if full { painter.driver.freeUnusedResources() }
-        }
+        defer { settle(serial, isSubmitted: submitted != nil, drawing: submitted) }
         let start = ContinuousClock.now
         let format = frame.compositionFormat
         guard target.texture.width == format.width, target.texture.height == format.height else {
@@ -91,75 +106,226 @@ import SkiaGraphiteBridge
                 stores.storage.shortages == shortages ? .outdated : .exhausted, isPainted: false)
         }
         let settled = ContinuousClock.now
-        painter.sources = painter.driver.paintSources(of: frame.content)
+        // A stationary stack that lacks something must not be kept.
         if let group = drawing.scene.group,
-            try resolve(group.materialize, frame: frame, source: source) != .complete
+            try resolve(
+                group.materialize, of: frame.plan, content: frame.content, target: frame.target,
+                source) != .complete
         {
             stores.replay(&drawing)
         }
-        guard try resolve(drawing.scene.composition, frame: frame, source: source) != .refused
+        guard
+            try resolve(
+                drawing.scene.composition, of: frame.plan, content: frame.content,
+                target: frame.target, source) != .refused
         else { throw ComposerFailure(.exhausted, isPainted: false) }
 
-        let graph = drawing.graph(of: frame, target: frame.composition.output)
-        for handle in graph.images {
-            guard let picture = source.picture(handle, outputID: frame.outputID) else { continue }
-            guard let image = picture.native as? PaintImage else {
-                throw ComposerFailure(.unsupported("gain map"), isPainted: false)
-            }
-            show(image, as: .image(handle))
-        }
+        var (work, drawn) = ready(copies)
+        let graph = drawing.graph(
+            of: frame, target: frame.composition.output, copies: work.copies)
+        try lendPictures(to: graph, on: frame.outputID, from: source)
         let clients = drawing.clients(
-            of: frame, in: graph,
-            hasImage: { painter.gpu.composerClient($0.handle.raw) != nil },
+            of: frame, in: graph, hasImage: { contents[.texture($0)] != nil },
             hasPendingAcquire: pending)
+        work.images[.composition] = drawing.composition
+        work.images[.retained] = drawing.retained
+        work.images[.filtered] = drawing.filtered
+        work.conversion = try conversion(for: frame)
+        work.paints = frame.content.paints
+        work.scale = frame.target.fractionalScale
+        var timings = RenderFrameTimings()
+        timings.resolveNs = elapsedNanoseconds(settled, ContinuousClock.now)
+        stores.drew(drawing)
+        try submit(
+            graph, of: frame.plan, over: (0, 0, 0, 1), work, as: serial,
+            into: target.presentation.map {
+                .drawable(target.texture, residency: $0.residency, admit: $0.admit)
+            } ?? .image(target.texture), timings: &timings)
+        submitted = drawing
+        timings.planNs = frame.planNs
+        timings.damageNs = frame.damageNs
+        timings.resourceSummaryNs = frame.plan.resourceSummaryConstructionNs
+        timings.accumulatorNs = elapsedNanoseconds(start, settled)
+        timings.totalNs = elapsedNanoseconds(start, ContinuousClock.now)
+        return DrawnFrame(
+            scene: drawing.scene, graph: graph, clients: clients, written: drawing.written,
+            copies: drawn, timings: timings)
+    }
+
+    package func copy(
+        _ copies: [ComposerCopy<MetalFrameTarget>], of subject: ComposerSubject,
+        as serial: UInt64, showing source: any ComposerSource
+    ) throws(ComposerFailure) -> DrawnCopies {
+        var isSubmitted = false
+        defer { settle(serial, isSubmitted: isSubmitted) }
+        let shortages = stores.storage.shortages
+        var (work, drawn) = ready(copies)
+        func unavailable() -> ComposerFailure {
+            ComposerFailure(
+                stores.storage.shortages == shortages ? .outdated : .exhausted, isPainted: false)
+        }
+        guard !work.copies.isEmpty else { throw unavailable() }
+        let graph: FrameGraph
+        var plan = FramePlan()
+        var ground: Float4 = (0, 0, 0, 1)
+        switch subject {
+        case .layers(let draft):
+            // Drafted without a history, it composes everything.
+            let composition = draft.repair.composition
+            guard
+                try resolve(
+                    composition, of: draft.plan, content: draft.content, target: draft.target,
+                    source) != .refused
+            else { throw unavailable() }
+            graph = FrameGraph(composition, of: draft.plan, for: work.copies)
+            try lendPictures(to: graph, on: UInt64(draft.target.outputId), from: source)
+            guard let storage = graph.storage[.composition], let image = scratchTexture(storage)
+            else { throw unavailable() }
+            work.images[.composition] = image
+            work.paints = draft.content.paints
+            work.scale = draft.target.fractionalScale
+            plan = draft.plan
+            ground = (0, 0, 0, 0)
+        case .output(let output):
+            guard let (image, format) = stores.compositions.shown(by: output)
+            else { throw unavailable() }
+            work.images[.composition] = image
+            graph = FrameGraph(
+                work.copies,
+                of: .composition(
+                    RegionRect(x: 0, y: 0, width: format.width, height: format.height),
+                    format.range))
+        case .client(let id):
+            let shown = PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: id))
+            guard try lend(shown, from: source) else { throw unavailable() }
+            graph = FrameGraph(work.copies, of: .client(shown))
+        case .scannedOut:
+            throw ComposerFailure(.unsupported("desktop planes"), isPainted: false)
+        }
+        var timings = RenderFrameTimings()
+        try submit(graph, of: plan, over: ground, work, as: serial, timings: &timings)
+        isSubmitted = true
+        return drawn
+    }
+
+    // MARK: - What a submission takes
+
+    /// All of it but its graph.
+    private struct Work {
+        var copies: [FrameGraph.Copy] = []
+        var readbacks: [Composer.Readback] = []
+        var images: [FrameGraph.Resource: any MTLTexture] = [:]
+        var conversion: OutputConversion?
+        /// The paintings its graph was made with, and the pixels to a point.
+        var paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+        var scale = 1.0
+    }
+
+    /// What `copies` take, but for those that lack an image of their size or
+    /// room for their rows, or would show a pointer. Leaving one out costs the
+    /// others and the frame nothing.
+    private func ready(
+        _ copies: [ComposerCopy<MetalFrameTarget>]
+    ) -> (work: Work, drawn: DrawnCopies) {
+        var work = Work()
+        var drawn = DrawnCopies()
+        for request in copies {
+            let copy = request.copy
+            if let pointer = copy.pointer, copy.pixels(showing: pointer) != nil {
+                drawn.failed.insert(copy.id)
+                continue
+            }
+            let image: (any MTLTexture)?
+            switch request.destination {
+            case .target(let target): image = target.texture
+            case .kept(let kept): image = (kept as? PaintImage)?.texture
+            case .rows:
+                guard let read = scratchTexture(.init(bounds: copy.bounds, range: .standard)),
+                    let rows = rows(copy.width, copy.height)
+                else {
+                    drawn.failed.insert(copy.id)
+                    continue
+                }
+                work.images[.copy(copy.id)] = read
+                work.readbacks.append((read, rows))
+                work.copies.append(copy)
+                drawn.rows[copy.id] = rows
+                continue
+            }
+            guard let image, image.width == Int(copy.width), image.height == Int(copy.height),
+                composer.canDraw(into: image)
+            else {
+                drawn.failed.insert(copy.id)
+                continue
+            }
+            work.images[.copy(copy.id)] = image
+            work.copies.append(copy)
+        }
+        return (work, drawn)
+    }
+
+    /// Memory for the rows of a copy; nil when there is none.
+    private func rows(_ width: Int32, _ height: Int32) -> ImageRows? {
+        let memory = try? rowMemories.take(ImageRows.bytes(width: width, height: height)) {
+            bytes throws(CompositionError) in
+            guard let memory = RowMemory(bytes, on: queue.device) else { throw .allocation }
+            return memory
+        }
+        return memory.map { ImageRows(width, height, in: $0) }
+    }
+
+    /// A texture that holds all of `storage`, whose top left corner is its own,
+    /// and that nothing else in the submission uses.
+    private func scratchTexture(_ storage: FrameGraph.Storage) -> (any MTLTexture)? {
+        scratch.scratch(
+            CompositionFormat(
+                width: storage.bounds.width, height: storage.bounds.height,
+                range: storage.range ?? .standard),
+            longestSide: Self.longestSide, in: stores.storage, make: painter.make)
+    }
+
+    /// Submit what the painter drew, and then `graph`. A `target` is what its
+    /// frame is for; copies alone have none.
+    private func submit(
+        _ graph: FrameGraph, of plan: FramePlan, over ground: Float4, _ work: Work,
+        as serial: UInt64, into target: Composer.Target? = nil,
+        timings: inout RenderFrameTimings
+    ) throws(ComposerFailure) {
         // Wait for the imports the graph actually reads, independent of
         // which views the host tracks for presentation feedback.
-        var waits: [(event: any MTLSharedEvent, value: UInt64)] = []
+        var waits: [CompositionQueue.Point] = []
         for id in graph.clientSurfaceIDs {
             guard let client = painter.gpu.composerClient(id),
                 client.event.signaledValue < client.readyValue
             else { continue }
             waits.append((client.event, client.readyValue))
         }
-        let conversion = try conversion(for: frame)
-        var levels: [FrameGraph.Resource: any MTLTexture] = [:]
+        var images = work.images
         for level in graph.levels {
-            let size = CompositionFormat(
-                width: level.storage.bounds.width, height: level.storage.bounds.height,
-                range: level.storage.range ?? .standard)
-            guard
-                let image = scratch.scratch(
-                    size, longestSide: Self.longestSide, in: stores.storage, make: painter.make)
+            guard let image = scratchTexture(level.storage)
             else { throw ComposerFailure(.exhausted, isPainted: false) }
-            for resource in level.resources { levels[resource] = image }
+            for resource in level.resources { images[resource] = image }
         }
-        let resolved = ContinuousClock.now
+        let started = ContinuousClock.now
         do throws(FrameDraws.Refusal) {
             try draws.draw(
-                graph, of: frame.plan, paints: frame.content.paints,
-                scale: frame.target.fractionalScale, over: (0, 0, 0, 1)
+                graph, of: plan, paints: work.paints, scale: work.scale, over: ground,
+                copies: work.copies
             ) { contents[$0]?.layout }
         } catch {
             throw ComposerFailure(.unsupported(String(describing: error)), isPainted: false)
         }
         let encoded = ContinuousClock.now
-        stores.drew(drawing)
         try painter.submit(as: serial, after: queue.end)
         if let paintings = painter.gpu.unfinishedPaintings { waits.append(paintings) }
         let snapped = ContinuousClock.now
         do {
             try composer.submit(
-                draws, as: serial,
-                into: target.presentation.map {
-                    .drawable(target.texture, residency: $0.residency, admit: $0.admit)
-                } ?? .image(target.texture),
-                conversion: conversion, waits: waits
+                draws, as: serial, into: target, conversion: work.conversion,
+                readbacks: work.readbacks, waits: waits
             ) { input in
                 switch input {
-                case .image(.composition): drawing.composition
-                case .image(.retained): drawing.retained
-                case .image(.filtered): drawing.filtered
-                case .image(let resource): levels[resource]
+                case .image(let resource): images[resource]
                 case .page(let number): stores.paintings.page(number)?.texture
                 case .content(let content, let tile):
                     contents[content].flatMap {
@@ -180,53 +346,75 @@ import SkiaGraphiteBridge
                 reason, isPainted: painted == serial,
                 isContextUsable: (error as? CompositionError) != .submissionFailed)
         }
-        submitted = drawing
         // The host can drain the queue without polling the core. The
         // encoder also retires what completed each time it takes a frame.
         painter.retire(through: composer.completed)
-        let finished = ContinuousClock.now
-        var timings = RenderFrameTimings()
-        timings.planNs = frame.planNs
-        timings.damageNs = frame.damageNs
-        timings.resourceSummaryNs = frame.plan.resourceSummaryConstructionNs
-        timings.accumulatorNs = elapsedNanoseconds(start, settled)
-        timings.resolveNs = elapsedNanoseconds(settled, resolved)
-        timings.compositeNs = elapsedNanoseconds(resolved, encoded)
+        timings.compositeNs = elapsedNanoseconds(started, encoded)
         timings.frameSnapNs = elapsedNanoseconds(encoded, snapped)
-        timings.submitNs = elapsedNanoseconds(snapped, finished)
-        timings.totalNs = elapsedNanoseconds(start, finished)
-        return DrawnFrame(
-            scene: drawing.scene, graph: graph, clients: clients, written: drawing.written,
-            timings: timings)
+        timings.submitNs = elapsedNanoseconds(snapped, ContinuousClock.now)
     }
 
-    private func show(_ image: PaintImage, as content: FrameComposition.Content) {
+    // MARK: - What it samples
+
+    private func show(
+        _ texture: any MTLTexture, as content: FrameComposition.Content,
+        decoding: ColorDecoding? = nil
+    ) {
         contents[content] = Contents.Shown(
-            image, width: Int32(image.texture.width), height: Int32(image.texture.height))
+            PaintImage(texture), width: Int32(texture.width), height: Int32(texture.height),
+            decoding: decoding)
     }
 
+    /// Have the submission sample the pictures that `graph` shows by themselves.
+    private func lendPictures(
+        to graph: FrameGraph, on output: UInt64, from source: any ComposerSource
+    ) throws(ComposerFailure) {
+        for handle in graph.images {
+            guard let picture = source.picture(handle, outputID: output) else { continue }
+            guard let image = picture.native as? PaintImage else {
+                throw ComposerFailure(.unsupported("gain map"), isPainted: false)
+            }
+            show(image.texture, as: .image(handle))
+        }
+    }
+
+    /// Have the submission sample what `reference` stands for. Returns whether
+    /// that is anything.
+    private func lend(
+        _ reference: PlanTextureReference, from source: any ComposerSource
+    ) throws(ComposerFailure) -> Bool {
+        let id = reference.handle.raw
+        switch reference.role {
+        case .content:
+            guard let client = painter.gpu.composerClient(id) else { return false }
+            show(
+                client.texture, as: .texture(reference),
+                decoding: source.decoding(ofClientSurface: id, isOpaque: false))
+        case .snapshot:
+            guard let kept = source.snapshot(id) as? PaintImage else { return false }
+            show(kept.texture, as: .texture(reference))
+        case .paint, .remoteHost, .fill, .shell, .unknown:
+            throw ComposerFailure(.unsupported("texture \(reference.role)"), isPainted: false)
+        }
+        return true
+    }
+
+    /// Find the images of all that `composition` samples, and have the painter
+    /// draw those of its paintings that are missing.
     private func resolve(
-        _ composition: FrameComposition, frame: PreparedFrame, source: any ComposerSource
+        _ composition: FrameComposition, of plan: FramePlan, content: FrameContent,
+        target: RenderTarget, _ source: any ComposerSource
     ) throws(ComposerFailure) -> Contents.Resolution {
+        painter.sources = painter.driver.paintSources(of: content)
         for handle in composition.images {
-            painter.sources.show(source.picture(handle, outputID: frame.outputID), for: handle)
+            painter.sources.show(
+                source.picture(handle, outputID: UInt64(target.outputId)), for: handle)
         }
         var found = stores.paintings.resolve(
-            composition, of: frame.plan, paints: frame.content.paints, target: frame.target,
-            by: painter, into: &contents)
-        for reference in composition.imports {
-            let id = reference.handle.raw
-            guard reference.role == .content else {
-                throw ComposerFailure(.unsupported("texture \(reference.role)"), isPainted: false)
-            }
-            guard let client = painter.gpu.composerClient(id) else {
-                if found == .complete { found = .partial }
-                continue
-            }
-            contents[.texture(reference)] = Contents.Shown(
-                PaintImage(client.texture), width: Int32(client.texture.width),
-                height: Int32(client.texture.height),
-                decoding: source.decoding(ofClientSurface: id, isOpaque: false))
+            composition, of: plan, paints: content.paints, target: target, by: painter,
+            into: &contents)
+        for reference in composition.imports where try !lend(reference, from: source) {
+            if found == .complete { found = .partial }
         }
         return found
     }
@@ -285,6 +473,7 @@ import SkiaGraphiteBridge
 
     package func relieveMemory() {
         conversions.removeAll()
+        rowMemories.removeAll()
         composer.trim()
     }
 
@@ -293,6 +482,7 @@ import SkiaGraphiteBridge
         painter.retire(through: .max)
         conversions.removeAll()
         scratch.removeAll()
+        rowMemories.removeAll()
         stores.removeAll()
         composer.trim()
     }

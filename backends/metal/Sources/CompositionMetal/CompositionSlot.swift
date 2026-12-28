@@ -17,7 +17,7 @@ final class CompositionSlot: @unchecked Sendable {
 
     private var records: (any MTLBuffer)?
     private var written = 0
-    private(set) var textures: [any MTLTexture] = []
+    private var resources: [any MTLResource] = []
     private var isStale = true
 
     init(device: any MTLDevice, pipelines: CompositionPipelines) throws {
@@ -71,24 +71,24 @@ final class CompositionSlot: @unchecked Sendable {
     }
 
     /// Keep `used` in memory for the commands about to be committed. Successive
-    /// frames mostly use the same textures, and then nothing changes.
-    func hold(_ used: [any MTLTexture]) {
+    /// frames mostly use the same resources, and then nothing changes.
+    func hold(_ used: [any MTLResource]) {
         guard isStale || !holds(used) else { return }
-        textures = used
+        resources = used
         residency.removeAllAllocations()
         if let records { residency.addAllocation(records) }
-        for texture in used { residency.addAllocation(texture) }
+        for resource in used { residency.addAllocation(resource) }
         residency.commit()
         isStale = false
     }
 
-    func holds(_ others: [any MTLTexture]) -> Bool {
-        textures.count == others.count && zip(textures, others).allSatisfy { $0 === $1 }
+    func holds(_ others: [any MTLResource]) -> Bool {
+        resources.count == others.count && zip(resources, others).allSatisfy { $0 === $1 }
     }
 
-    /// Let go of every texture, once no submission has the slot.
+    /// Let go of every resource, once no submission has the slot.
     func empty() {
-        guard !textures.isEmpty else { return }
+        guard !resources.isEmpty else { return }
         hold([])
     }
 }

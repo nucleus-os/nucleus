@@ -114,14 +114,15 @@ extension RenderCore {
             changed: admission.changesOfNextFrame(outputID: outputID, damage))
         let ready = readyFrameCopies(
             copies, from: prepared.composition.output, showing: shown, driver: driver)
-        let submission: Submission
+        let submission: Submission<DrawnFrame>
         if let surface = unsafe surface {
             unsafe submission = draw(
                 prepared, into: surface, of: target, finalPassTarget: finalPassTarget,
-                copies: ready, with: driver)
+                copies: ready.compactMap(\.graphite), with: driver)
         } else if let composer {
             submission = compose(
-                prepared, into: target, finalPassTarget: finalPassTarget, with: composer)
+                prepared, into: target, finalPassTarget: finalPassTarget,
+                copies: ready.compactMap(\.composed), with: composer)
         } else {
             submission = .failed(.recording)
         }
@@ -171,16 +172,16 @@ extension RenderCore {
                 acquiredClientSurfaceIDs: drawn.clients.acquired,
                 changed: prepared.damage.full ? nil : prepared.damage.presented,
                 written: drawn.written, cover: prepared.cover),
-            copies: trackFrameCopies(ready, failed: drawn.failedCopies, serial: serial),
+            copies: trackFrameCopies(ready, drawn: drawn.copies, serial: serial),
             damage: damage, commits: commits)
         return .submitted(composed, telemetry)
     }
 
-    /// What drawing a frame came to.
-    private enum Submission {
+    /// What drawing something came to.
+    enum Submission<Drawn> {
         /// The queue took it as `serial`.
-        case submitted(DrawnFrame, serial: UInt64)
-        /// The display was given nothing. The renderer can be another by now.
+        case submitted(Drawn, serial: UInt64)
+        /// Nobody was given anything. The renderer can be another by now.
         case failed(OutputRenderOutcome.Failure)
     }
 
@@ -188,16 +189,16 @@ extension RenderCore {
     /// wrap of `target`.
     private func draw(
         _ prepared: PreparedFrame, into surface: nucleus.skia.Surface, of target: GPU.FrameTarget,
-        finalPassTarget: FinalPassHistory.Target?, copies: [ReadyFrameCopy],
+        finalPassTarget: FinalPassHistory.Target?, copies: [FrameCopyTarget],
         with driver: FrameDriver
-    ) -> Submission {
+    ) -> Submission<DrawnFrame> {
         // A copy that found no room before this has failed alone.
         let shortages = driver.shortages
         guard
             var encoded = unsafe driver.encode(
                 prepared, into: surface,
                 resolver: RenderCoreFrameResourceResolver(owner: self, lease: prepared.lease),
-                finalPassTarget: finalPassTarget, copies: copies.map(\.target))
+                finalPassTarget: finalPassTarget, copies: copies)
         else {
             // A lost device makes no image either.
             let foundNoRoom = driver.shortages != shortages && !gpu.isDeviceLost
@@ -223,18 +224,35 @@ extension RenderCore {
         return .submitted(encoded.drawn, serial: serial)
     }
 
-    /// Have `composer` draw `prepared` into `target`.
+    /// Have `composer` draw `prepared` into `target`, and `copies` of it.
     private func compose(
         _ prepared: PreparedFrame, into target: GPU.FrameTarget,
-        finalPassTarget: FinalPassHistory.Target?,
+        finalPassTarget: FinalPassHistory.Target?, copies: [ComposerCopy<GPU.FrameTarget>],
         with composer: any FrameComposer<GPU.FrameTarget>
-    ) -> Submission {
-        let serial = submissions.allocate()
-        Trace.plot("swift.renderer.record.serial", serial)
-        do throws(ComposerFailure) {
-            let drawn = try composer.render(
-                prepared, as: serial, into: target, history: finalPassTarget,
+    ) -> Submission<DrawnFrame> {
+        let outputID = prepared.outputID
+        return submit("output \(outputID)") { serial throws(ComposerFailure) in
+            Trace.plot("swift.renderer.record.serial", serial)
+            return try composer.render(
+                prepared, as: serial, into: target, history: finalPassTarget, copies: copies,
                 showing: RenderCoreFrameResourceResolver(owner: self, lease: prepared.lease))
+        } refused: {
+            // The renderer that replaces this one withdraws every frame. This
+            // one failed before that.
+            admission.endAttempt(outputID: outputID, .failed(.recording))
+        }
+    }
+
+    /// Have the composer `draw` something, which `what` names in a log, under a
+    /// serial of its own. A failure can cost the core its renderer or its
+    /// device, and `refused` hears of one that does before that.
+    func submit<Drawn>(
+        _ what: @autoclosure () -> String,
+        _ draw: (_ serial: UInt64) throws(ComposerFailure) -> Drawn, refused: () -> Void = {}
+    ) -> Submission<Drawn> {
+        let serial = submissions.allocate()
+        do throws(ComposerFailure) {
+            let drawn = try draw(serial)
             submissions.submitted(serial, at: telemetryClock.now)
             return .submitted(drawn, serial: serial)
         } catch {
@@ -243,17 +261,15 @@ extension RenderCore {
             switch error.reason {
             case .exhausted where !isLost && error.isContextUsable: return .failed(.exhausted)
             case .exhausted, .outdated: break
-            case .unsupported(let what):
+            case .unsupported(let content):
                 NucleusLogger(subsystem: "renderer").error(
-                    "output \(prepared.outputID): the composer cannot draw \(what)")
-            case .device(let what):
+                    "\(what()): the composer cannot draw \(content)")
+            case .device(let failure):
                 NucleusLogger(subsystem: "renderer").error(
-                    "output \(prepared.outputID): the composer failed: \(what)")
+                    "\(what()): the composer failed: \(failure)")
             }
             guard isLost || !error.isContextUsable else { return .failed(.recording) }
-            // The renderer that replaces this one withdraws every frame. This
-            // one failed before that.
-            admission.endAttempt(outputID: prepared.outputID, .failed(.recording))
+            refused()
             if isLost { loseDevice() } else { _ = recreateGraphiteRenderer() }
             return .failed(.recording)
         }

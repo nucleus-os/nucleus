@@ -252,7 +252,7 @@ final class HeldProducer {
                 try composer.wait(for: serial)
                 try VulkanFrameCapture.save(
                     name, shown: pixels(of: reading(image)),
-                    copied: copies.first.map { try pixels(of: reading($0.image)) } ?? [],
+                    copied: copies.first?.image.map { try pixels(of: reading($0)) } ?? [],
                     repair: frame.damage.repair, written: rendered.written, work: work)
                 return rendered
             }
@@ -637,6 +637,21 @@ final class HeldProducer {
             params: read.params(layout: VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL))
         return try requireValue(
             unsafe readGraphiteSurfaceRGBA(context: context, surface: surface), "no readback")
+    }
+
+    /// The same for `rows`, which hold blue first and which the last submission
+    /// or one before it writes.
+    func pixels(of rows: any CopiedRows) throws -> [UInt8] {
+        try composer.wait(for: composer.submitted)
+        var pixels: [UInt8] = []
+        let isRead = rows.withRows { rows in
+            for start in stride(from: 0, to: rows.count, by: 4) {
+                pixels += [rows[start + 2], rows[start + 1], rows[start], rows[start + 3]]
+            }
+            return true
+        }
+        try requireTrue(isRead, "no rows")
+        return pixels
     }
 
     /// Record an issue where `image` shows other than `wanted`, and say where.

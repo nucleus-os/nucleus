@@ -118,7 +118,8 @@ import Testing
 
         func render(
             _ frame: PreparedFrame, as serial: UInt64, into target: MetalFrameTarget,
-            history: FinalPassHistory.Target?, showing source: any ComposerSource
+            history: FinalPassHistory.Target?, copies: [ComposerCopy<MetalFrameTarget>],
+            showing source: any ComposerSource
         ) throws(ComposerFailure) -> DrawnFrame {
             let number = script.nextFrame()
             guard let presentation = target.presentation else {
@@ -130,7 +131,7 @@ import Testing
                 let drawn = try composer.render(
                     frame, as: serial,
                     into: MetalFrameTarget(texture: target.texture, presentation: watched),
-                    history: history, showing: source)
+                    history: history, copies: copies, showing: source)
                 script.end(.drawn(presentations: watched.count))
                 return drawn
             } catch {
@@ -139,7 +140,17 @@ import Testing
             }
         }
 
+        func copy(
+            _ copies: [ComposerCopy<MetalFrameTarget>], of subject: ComposerSubject,
+            as serial: UInt64, showing source: any ComposerSource
+        ) throws(ComposerFailure) -> DrawnCopies {
+            try composer.copy(copies, of: subject, as: serial, showing: source)
+        }
+
         var kept: any FrameKeeper { composer.kept }
+        func makeKept(_ format: CompositionFormat) -> MadeImage<AnyObject> {
+            composer.makeKept(format)
+        }
         func warmup() -> @Sendable () -> Int { composer.warmup() }
         func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage> {
             composer.upload(raster)

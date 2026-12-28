@@ -20,7 +20,7 @@ internal import VulkanC
     /// Made for the first submission to be timed.
     private(set) lazy var timer = SubmissionTimer(device)
     private let device: VulkanDeviceLifetime
-    private(set) var memory: Memory?
+    private(set) var memory: MappedBuffer?
 
     /// Buffers above this size go back when a frame needs far less.
     private static let kept = 1 << 20
@@ -66,44 +66,8 @@ internal import VulkanC
         memory = nil
         var size = 1 << 16
         while size < bytes { size *= 2 }
-        memory = try Memory(device, bytes: size)
+        memory = try MappedBuffer(device, for: .records, bytes: size)
         return true
-    }
-
-    /// A buffer the CPU writes and the GPU reads, mapped for as long as it is.
-    @safe final class Memory {
-        let buffer: VkOwned<VK.Buffer>
-        let bytes: Int
-        private let memory: VkOwned<VK.DeviceMemory>
-        private let start: UnsafeMutableRawPointer
-
-        init(_ device: VulkanDeviceLifetime, bytes: Int) throws(CompositionError) {
-            guard let map = unsafe device.dispatch.vkMapMemory else { throw .missingCommands }
-            var info = unsafe VkBufferCreateInfo()
-            unsafe info.size = UInt64(bytes)
-            let usage: VK.BufferUsageFlags = [.vertexBufferBit, .transferSrcBit]
-            unsafe info.usage = usage.rawValue
-            unsafe info.sharingMode = VK_SHARING_MODE_EXCLUSIVE
-            guard let buffer = unsafe device.createBuffer(info: info) else { throw .outOfMemory }
-            let memory = try device.allocateMemory(for: buffer)
-            var start: UnsafeMutableRawPointer?
-            try device.check(
-                unsafe map(device.handle, memory.handle.raw, 0, UInt64(bytes), 0, &start),
-                .vkMapMemory)
-            unsafe self.start = start!
-            self.buffer = buffer
-            self.memory = memory
-            self.bytes = bytes
-        }
-
-        /// Copy `values` in from `offset` on.
-        func write<T: BitwiseCopyable>(_ values: [T], at offset: Int) {
-            values.withUnsafeBytes { source in
-                guard let from = source.baseAddress else { return }
-                precondition(offset >= 0 && offset + source.count <= bytes, "no room to write")
-                unsafe (start + offset).copyMemory(from: from, byteCount: source.count)
-            }
-        }
     }
 }
 #endif

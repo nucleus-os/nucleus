@@ -10,10 +10,12 @@ import SkiaGraphiteBridge
     // color space. Preserve this output's accepted view.
     let image: nucleus.skia.Image?
     let source: ScanoutSource?
+    let color: ClientSurfaceColor?
 
-    init(image: nucleus.skia.Image?, source: ScanoutSource?) {
+    init(image: nucleus.skia.Image?, source: ScanoutSource?, color: ClientSurfaceColor?) {
         unsafe self.image = image
         self.source = source
+        self.color = color
     }
 }
 
@@ -47,7 +49,8 @@ extension RenderCore {
         admission.present(offer, client: client, for: due, of: scene)
         awaitingAnswer[offer.outputID] = unsafe AwaitingAnswer(
             buffer: ScannedOutBuffer(
-                image: frameDriver?.clients.image(of: client), source: source),
+                image: frameDriver?.clients.image(of: client), source: source,
+                color: clientColors[client]),
             directCopies: takeFrameCopies(offer.outputID, nil) {
                 $0.lockGeneration <= scene.lockGeneration
             })

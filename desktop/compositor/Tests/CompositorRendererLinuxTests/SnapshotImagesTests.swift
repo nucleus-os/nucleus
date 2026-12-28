@@ -24,7 +24,8 @@ import VulkanC
             let source = unsafe recorder.makeTextureImage(
                 nucleus.skia.makeRasterImageRGBA(32, 16, pixels.span))
             let name = try requireValue(
-                unsafe snapshots.copy(source, recorder: recorder), "the copy was refused")
+                unsafe snapshots.copy(source, range: .standard, recorder: recorder),
+                "the copy was refused")
             #expect(storage.bytes(of: .snapshot) == 32 * 16 * 4)
 
             let read = unsafe recorder.makeOffscreenSurface(32, 16, .standard)
@@ -59,7 +60,8 @@ import VulkanC
             let pixels = [UInt8](repeating: 255, count: 32 * 32 * 4)
             let source = unsafe recorder.makeTextureImage(
                 nucleus.skia.makeRasterImageRGBA(32, 32, pixels.span))
-            #expect(unsafe snapshots.copy(source, recorder: recorder) == nil)
+            #expect(
+                unsafe snapshots.copy(source, range: .standard, recorder: recorder) == nil)
             #expect(snapshots.count == 0 && storage.takenBytes == 0)
         }
     }

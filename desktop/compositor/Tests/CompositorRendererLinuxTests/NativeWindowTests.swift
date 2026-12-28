@@ -8,10 +8,12 @@ import Glibc
 import NucleusDmaBuf
 import NucleusGraphics
 internal import NucleusRendering
+import NucleusTypography
 import PaintingVulkan
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
+import TextBackend
 import Vulkan
 import VulkanC
 import WindowClientRender
@@ -118,15 +120,26 @@ import WindowClientRender
         func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage> {
             composer.upload(raster)
         }
+        func makeKept(_ format: CompositionFormat) -> MadeImage<AnyObject> {
+            composer.makeKept(format)
+        }
         func render(
             _ frame: PreparedFrame, as serial: UInt64, into target: VulkanFrameTarget,
-            history: FinalPassHistory.Target?, showing source: any ComposerSource
+            history: FinalPassHistory.Target?, copies: [ComposerCopy<VulkanFrameTarget>],
+            showing source: any ComposerSource
         ) throws(ComposerFailure) -> DrawnFrame {
             if let unsupported {
                 throw ComposerFailure(.unsupported(unsupported), isPainted: false)
             }
             return try composer.render(
-                frame, as: serial, into: target, history: history, showing: source)
+                frame, as: serial, into: target, history: history, copies: copies,
+                showing: source)
+        }
+        func copy(
+            _ copies: [ComposerCopy<VulkanFrameTarget>], of subject: ComposerSubject,
+            as serial: UInt64, showing source: any ComposerSource
+        ) throws(ComposerFailure) -> DrawnCopies {
+            try composer.copy(copies, of: subject, as: serial, showing: source)
         }
         func finished(through graphite: UInt64) -> UInt64 { composer.finished(through: graphite) }
         func takeTime(of serial: UInt64, with graphite: SubmissionTime) -> SubmissionTime {
@@ -381,17 +394,142 @@ import WindowClientRender
             }
         }
 
+        /// The pixels that `ask` has the renderer copy and give to what it is
+        /// handed.
+        private func taken(
+            _ what: String, _ ask: (@escaping (FrameCopyOutcome) -> Void) throws -> Bool
+        ) throws -> [UInt8] {
+            let copied = try finished(what, ask)
+            return try requireValue(copied?.bytes(), "\(what) has no pixels")
+        }
+
+        /// Wait for the copy that `ask` asks for. One into an image has no
+        /// pixels to give.
+        @discardableResult private func finished(
+            _ what: String, _ ask: (@escaping (FrameCopyOutcome) -> Void) throws -> Bool
+        ) throws -> FrameCopyPixels? {
+            var ended: FrameCopyOutcome?
+            let isTaken = try ask { ended = $0 }
+            try requireTrue(isTaken, "\(what) was refused")
+            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            while ended == nil, ContinuousClock.now < deadline {
+                core.pollWork()
+                sched_yield()
+            }
+            guard case .copied(let pixels) = ended else {
+                throw VulkanLaneTestFailure.requirement("\(what) was not copied")
+            }
+            return pixels
+        }
+
+        /// Its next frame, as `request` copies it.
+        func nextFrame(_ request: FrameCopyRequest<VulkanFrameTarget>) throws -> [UInt8] {
+            try taken("the next frame") { done in
+                guard core.requestFrameCopy(1, request, completion: done) else { return false }
+                return try ask() == .submitted
+            }
+        }
+
+        /// What it shows now, as `request` copies it.
+        func shownFrame(_ request: FrameCopyRequest<VulkanFrameTarget>) throws -> [UInt8] {
+            try taken("the shown frame") { core.copyShownFrame(2, request, completion: $0) }
+        }
+
+        /// Have its plate show `label`, and nothing cut its corners, so that
+        /// Graphite draws the label without a texture.
+        func write(_ label: PaintCommand) throws {
+            var update = LayerPropertyUpdate(nodeId: 4)
+            update.cornerRadii = (0, 0, 0, 0)
+            update.content = .paint(host.paintContents.register([label], width: 36, height: 36))
+            try edit(update)
+        }
+
+        /// The plate and its shadow over nothing, at twice their size.
+        func plate() throws -> [UInt8] {
+            let published = try requireValue(node.scene.publish(), "no room for the scene")
+            return try taken("the plate") {
+                core.copyLayers(
+                    3, Self.plate(into: .pixels), adopted: published, completion: $0)
+            }
+        }
+
+        /// The same, drawn into a buffer that a client lends for it.
+        func plateInBuffer() throws -> [UInt8] {
+            let buffer = try requireValue(
+                ScanoutBuffer.allocate(
+                    gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: UInt32(plateSide),
+                    height: UInt32(plateSide),
+                    modifiers: node.renderableAdvertisedModifiers(images),
+                    usage: .renderableOnly, device: core.gpu.device, keepDmaBufFdForKms: true),
+                "no buffer for the plate")
+            let planes = buffer.planes.map {
+                DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+            }
+            let target = try requireValue(
+                core.frameCopyTarget(
+                    fd: buffer.keptDmaBufFd, width: buffer.width, height: buffer.height,
+                    drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes,
+                    buffer: buffer, client: 1), "the buffer is no capture target")
+            let published = try requireValue(node.scene.publish(), "no room for the scene")
+            try finished("the plate") {
+                core.copyLayers(3, Self.plate(into: target), adopted: published, completion: $0)
+            }
+            core.waitForGpuIdle()
+            defer { core.gpu.releaseClientImports(of: buffer) }
+            return try read(
+                DmaBufImageDescriptor(
+                    fd: dup(buffer.keptDmaBufFd), width: buffer.width, height: buffer.height,
+                    drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes,
+                    use: .renderTarget))
+        }
+
+        private static func plate(
+            into destination: FrameCopyDestination<VulkanFrameTarget>
+        ) -> LayerCopyRequest<VulkanFrameTarget> {
+            LayerCopyRequest(
+                contextID: compositorContextId.raw, rootLayerID: 4, outputID: 1, logicalX: 20,
+                logicalY: 20, scale: 2, width: plateSide, height: plateSide,
+                destination: destination)
+        }
+
+        /// What its view's client shows, as the client's own pixels.
+        func clientPixels() throws -> [UInt8] {
+            var read: RenderCorePixelCapture?
+            try requireTrue(
+                core.beginReadSurfaceTextureBGRA(4, clientSurfaceID: surface) { read = $0 },
+                "the client was not read")
+            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            while core.hasPendingCaptureWork, ContinuousClock.now < deadline {
+                core.pollWork()
+                sched_yield()
+            }
+            return try requireValue(read, "the client has no pixels").pixels
+        }
+
+        /// Have its view show a snapshot of what its client shows now.
+        func freeze() throws {
+            let snapshot = host.snapshots.reserve()
+            try requireTrue(
+                core.captureSurfaceSnapshot(snapshot, of: surface), "no snapshot was taken")
+            var update = LayerPropertyUpdate(nodeId: 3)
+            update.content = .snapshot(snapshot)
+            try edit(update)
+        }
+
         /// Its pixels, read from the buffer as its compositor reads it.
         func pixels() throws -> [UInt8] {
             let image = try requireValue(buffers.shown, "nothing was shown").image
+            return try read(
+                DmaBufImageDescriptor(
+                    fd: dup(image.fileDescriptor), width: image.width, height: image.height,
+                    drmFormat: image.drmFormat, modifier: image.modifier,
+                    planes: image.planes, use: .renderTarget))
+        }
+
+        /// The pixels of a buffer the renderer gave back to whoever lent it.
+        private func read(_ image: DmaBufImageDescriptor) throws -> [UInt8] {
             let gpu = core.gpu
-            guard
-                let imported = importDmaBufImage(
-                    device: gpu.device,
-                    descriptor: DmaBufImageDescriptor(
-                        fd: dup(image.fileDescriptor), width: image.width, height: image.height,
-                        drmFormat: image.drmFormat, modifier: image.modifier,
-                        planes: image.planes, use: .renderTarget))
+            guard let imported = importDmaBufImage(device: gpu.device, descriptor: image)
             else { throw VulkanLaneTestFailure.requirement("the buffer did not import") }
             let read = VkOwnedImageBox(consuming: imported)
             defer { withExtendedLifetime(read) {} }
@@ -428,6 +566,8 @@ import WindowClientRender
     }
 
     private nonisolated static let side: Int32 = 144
+    /// The size of what its plate is copied into.
+    private nonisolated static let plateSide: Int32 = 120
 
     /// The BGRA pixel at (`x`, `y`) points, in order red, green, blue, alpha.
     private static func pixel(_ pixels: [UInt8], _ x: Double, _ y: Double) -> [UInt8] {
@@ -511,6 +651,129 @@ import WindowClientRender
         }
         #expect(repaired > 6, "only \(repaired) frames kept what a buffer held")
         #expect(windows[1].log.released == ["buffer 0", "buffer 4", "buffer 8"])
+        for window in windows { try window.expectNoValidationErrors() }
+    }
+
+    /// What is taken of a window looks the same from either renderer: its next
+    /// frame, the one it shows, some of its layers over nothing, what its
+    /// client shows, and the snapshot that stands in for the client afterwards.
+    /// The second client is brighter than the window's buffers can say.
+    @Test(arguments: [
+        SurfaceColorSpace.sRGB,
+        .parametric(primaries: .bt2020, transfer: .perceptualQuantizer(referenceWhite: 203)),
+    ])
+    func gpuDRM_whatIsTakenOfAWindowLooksTheSameFromEitherRenderer(
+        _ space: SurfaceColorSpace
+    ) throws {
+        let windows = try [Window(isNative: false), Window(isNative: true)]
+        defer { for window in windows { window.close() } }
+        /// Compares what `take` returns of both windows.
+        func compare(
+            _ what: String, beyond tolerance: Int = 2, _ take: (Window) throws -> [UInt8]
+        ) throws {
+            let taken = try windows.map(take)
+            try requireTrue(
+                taken[0].count == taken[1].count && !taken[0].isEmpty, "\(what) differs in size")
+            let colors = Set(
+                stride(from: 0, to: taken[1].count, by: 4).map { taken[1][$0..<$0 + 4] })
+            #expect(colors.count > 1, "\(what) shows nothing")
+            let difference = Self.difference(taken[0], taken[1], beyond: tolerance)
+            #expect(
+                difference.count == 0,
+                "\(what): \(difference.count) pixels differ, by \(difference.largest) at most: \(difference.first)"
+            )
+        }
+        for window in windows {
+            try window.lend(Self.color(0.8, 0.4, 0.2), named: "buffer")
+            window.core.setClientSurfaceColor(
+                clientSurfaceID: window.surface, SurfaceColor(space: space, alpha: .premultiplied))
+            try window.settle()
+        }
+        // Translucent and partly outside, as an arrow at an edge is.
+        let pointer = OutputCursor(
+            pixels: (0..<144).flatMap { pixel -> [UInt8] in
+                let alpha = pixel % 12 * 23
+                return [UInt8(alpha / 4), UInt8(alpha / 2), UInt8(alpha), UInt8(alpha)]
+            }, width: 12, height: 12, x: -3, y: 40, generation: 1)
+        typealias Request = FrameCopyRequest<VulkanFrameTarget>
+        let requests: [(name: String, request: Request)] = [
+            (
+                "whole",
+                Request(outputID: 1, width: Self.side, height: Self.side, destination: .pixels)
+            ),
+            (
+                "with the pointer",
+                Request(
+                    outputID: 1, width: Self.side, height: Self.side, destination: .pixels,
+                    cursor: pointer)
+            ),
+            (
+                "a part, enlarged",
+                Request(
+                    outputID: 1, source: FrameCopyRegion(x: 60, y: 9, width: 48, height: 40),
+                    width: 72, height: 60, destination: .pixels)
+            ),
+            (
+                "shrunk, with the pointer",
+                Request(
+                    outputID: 1, width: Self.side / 2, height: Self.side / 2, destination: .pixels,
+                    cursor: pointer)
+            ),
+        ]
+        for (step, (name, request)) in requests.enumerated() {
+            try compare("the next frame, \(name)") { window in
+                try window.repaint(step + 1)
+                return try window.nextFrame(request)
+            }
+            try compare("the shown frame, \(name)") { try $0.shownFrame(request) }
+        }
+        try compare("the plate over nothing") { window in
+            let plate = try window.plate()
+            // Nothing in the corner, and neither the plate nor its shadow is
+            // opaque.
+            #expect(Array(plate.prefix(4)) == [0, 0, 0, 0])
+            let alphas = Set(stride(from: 3, to: plate.count, by: 4).map { plate[$0] })
+            let most = try #require(alphas.max())
+            #expect(most > 204 && most < 255 && alphas.count > 20)
+            return plate
+        }
+        let texts = TextSystem()
+        try requireTrue(SkiaTextLayoutBackend.install(in: texts), "no text backend")
+        let layout = try requireValue(
+            SkiaTextLayoutBackend().createLayout(
+                AttributedText(runs: [TextRun(text: "Agfy", font: Font(pointSize: 12))]),
+                containerWidth: 34, paragraphStyle: ParagraphStyle(), scale: 1), "no layout")
+        defer { SkiaTextLayoutBackend().releaseLayout(layout.handle) }
+        var label = PaintCommand(
+            kind: .textLayout, x: 3, y: 8, w: 32, h: 16, color: Color(0.9, 0.8, 0.4, 1),
+            textLayoutHandle: layout.handle.rawValue)
+        label.overridesForeground = true
+        for window in windows { try window.write(label) }
+        try compare("the labeled plate over nothing") { window in
+            let plate = try window.plate()
+            #expect(stride(from: 3, to: plate.count, by: 4).contains { plate[$0] == 255 })
+            return plate
+        }
+        try compare("the labeled plate in a client's buffer") { try $0.plateInBuffer() }
+        try compare("the client") { try $0.clientPixels() }
+
+        // The client goes once it is in the snapshot, which looks as it did.
+        let client = try windows.map { Self.pixel(try $0.pixels(), 50, 12) }
+        if space.isSRGB { #expect(client[1] == [204, 102, 51, 255]) }
+        for window in windows {
+            try window.freeze()
+            window.images.releaseSurface(window.surface)
+            #expect(try window.show() == .submitted)
+            #expect(window.log.released == ["buffer"])
+        }
+        for step in 6..<8 {
+            for (window, client) in zip(windows, client) {
+                try window.repaint(step)
+                #expect(try window.show() == .submitted)
+                #expect(Self.pixel(try window.pixels(), 50, 12) == client)
+            }
+            try compare("a snapshot, step \(step)") { try $0.pixels() }
+        }
         for window in windows { try window.expectNoValidationErrors() }
     }
 

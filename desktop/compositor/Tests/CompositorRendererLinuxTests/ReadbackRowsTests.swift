@@ -20,7 +20,7 @@ import Testing
             _ = unsafe context.pollCompletedSubmissionSerial()
         }
         try requireTrue(unsafe readback.isComplete(), "completion")
-        return unsafe FrameCopyPixels(readback: readback, width: 3, height: 2)
+        return unsafe FrameCopyPixels(GraphiteRows(readback), width: 3, height: 2)
     }
     let valid = await Task.detached {
         pixels.withRows { rows in

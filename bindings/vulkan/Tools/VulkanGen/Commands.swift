@@ -8,13 +8,14 @@
 /// The commands with typed calls. Add one with its first consumer.
 private let encodingCommands = [
     "vkBeginCommandBuffer", "vkEndCommandBuffer", "vkCmdPipelineBarrier2", "vkCmdCopyImage",
-    "vkCmdCopyBufferToImage", "vkQueueSubmit2",
+    "vkCmdCopyBufferToImage", "vkCmdCopyImageToBuffer", "vkQueueSubmit2",
 ]
 
 /// The array elements those calls read, with initializers that set the
 /// structure type and take typed flags and handles.
 private let encodingElements = [
-    "VkImageMemoryBarrier2", "VkSemaphoreSubmitInfo", "VkCommandBufferSubmitInfo",
+    "VkMemoryBarrier2", "VkImageMemoryBarrier2", "VkSemaphoreSubmitInfo",
+    "VkCommandBufferSubmitInfo",
 ]
 
 /// How a Swift call spells a C function's arguments.

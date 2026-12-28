@@ -129,10 +129,11 @@ import VulkanC
 
     /// Both formats decode with every matrix and range a client can declare,
     /// and one buffer decodes anew when its client declares another.
-    @Test(arguments: [DrmFourcc.nv12, DrmFourcc.p010])
-    func gpuDRM_videoDecodesAsItsClientDeclares(_ format: UInt32) throws {
+    @Test(arguments: [DrmFourcc.nv12, DrmFourcc.p010], Composing.allCases)
+    func gpuDRM_videoDecodesAsItsClientDeclares(_ format: UInt32, _ composing: Composing) throws {
         let node = try ExternalImageDmaBufTests.NodeCore(
-            applicationName: "YCbCrImageTests", enableValidation: true)
+            applicationName: "YCbCrImageTests", enableValidation: true,
+            makeComposer: composing.maker)
         let core = node.core
         defer {
             core.waitForGpuIdle()
@@ -163,9 +164,11 @@ import VulkanC
     /// Chroma changes where its declared location puts it. A sample on the
     /// first of its pixels gives that pixel its whole color, and one halfway
     /// between them mixes in its neighbor's.
-    @Test func gpuDRM_chromaLiesWhereItsClientDeclares() throws {
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_chromaLiesWhereItsClientDeclares(_ composing: Composing) throws {
         let node = try ExternalImageDmaBufTests.NodeCore(
-            applicationName: "ChromaLocationTests", enableValidation: true)
+            applicationName: "ChromaLocationTests", enableValidation: true,
+            makeComposer: composing.maker)
         let core = node.core
         defer {
             core.waitForGpuIdle()

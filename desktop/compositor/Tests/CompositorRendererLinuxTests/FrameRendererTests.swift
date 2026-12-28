@@ -125,11 +125,18 @@ import VulkanC
                             pointer: cursor.map {
                                 RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
                             }), into: scaled, cursor: cursor),
+                    // The same again, for the CPU to read.
+                    FrameRenderer.CopyTarget(
+                        .init(
+                            id: 3, source: frames.output, width: half, height: half,
+                            pointer: cursor.map {
+                                RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                            }, readsBack: true), into: nil, cursor: cursor),
                 ]
                 let slot = Int(random.next(3))
                 let rendered = try frames.render(
                     frame, into: images[slot], history: history, copies: isCopied ? copies : [])
-                #expect(rendered.failedCopies.isEmpty)
+                #expect(rendered.copies.failed.isEmpty)
                 holdsCopy = isCopied
                 if frame.isDirect { direct += 1 }
                 if rendered.written != nil { reused += 1 }
@@ -162,6 +169,10 @@ import VulkanC
                     let expected = try frames.makeImage(width: half, height: half)
                     try frames.scale(redrawn, copies[1].copy, into: expected, cursor)
                     guard try frames.compare(scaled, expected, "\(name), scaled") else { return }
+                    let rows = try requireValue(rendered.copies.rows[3], "no rows")
+                    let isRead = try frames.pixels(of: rows) == frames.pixels(of: expected)
+                    #expect(isRead, "\(name), read")
+                    guard isRead else { return }
                 }
                 let isAccepted = random.next(10) != 0
                 frames.answer(isAccepted: isAccepted)
@@ -377,6 +388,13 @@ import VulkanC
             func copy(_ bounds: RegionRect) -> FrameGraph.Copy {
                 .init(id: 1, source: bounds, width: bounds.width, height: bounds.height)
             }
+            // The same as `copy`, for the CPU to read.
+            func read(_ bounds: RegionRect) -> FrameRenderer.CopyTarget {
+                .init(
+                    .init(
+                        id: 2, source: bounds, width: bounds.width, height: bounds.height,
+                        readsBack: true), into: nil)
+            }
             let renderer = frames.renderer
             let copied = try frames.makeImage()
             #expect(throws: FrameRenderer.Failure.unavailable) {
@@ -386,29 +404,56 @@ import VulkanC
             }
             _ = try frames.render(frames.prepare(), into: frames.makeImage())
             frames.answer()
-            #expect(
-                try renderer.copy(
-                    [.init(copy(frames.output), into: copied)], of: .output(1),
-                    as: frames.nextSerial(), inputs: frames.inputs) == [])
+            let shown = try renderer.copy(
+                [.init(copy(frames.output), into: copied), read(frames.output)], of: .output(1),
+                as: frames.nextSerial(), inputs: frames.inputs
+            ).copies
+            #expect(shown.failed.isEmpty)
             #expect(try frames.compare(copied, frames.redraw(), "shown"))
+            #expect(
+                try frames.pixels(of: requireValue(shown.rows[2], "no rows"))
+                    == frames.pixels(of: copied))
 
             let alone = try frames.makeImage()
-            #expect(
-                try renderer.renderOffscreen(
-                    frames.draft(isWhole: true), as: frames.nextSerial(),
-                    copies: [.init(copy(frames.output), into: alone)], inputs: frames.inputs) == []
-            )
+            let layers = try renderer.renderOffscreen(
+                frames.draft(isWhole: true), as: frames.nextSerial(),
+                copies: [.init(copy(frames.output), into: alone), read(frames.output)],
+                inputs: frames.inputs
+            ).copies
+            #expect(layers.failed.isEmpty)
             #expect(try frames.compare(alone, frames.redraw(over: (0, 0, 0, 0)), "alone"))
+            #expect(
+                try frames.pixels(of: requireValue(layers.rows[2], "no rows"))
+                    == frames.pixels(of: alone))
 
             guard case .texture(let client) = NativeFrames.client else { return }
             let buffer = try requireValue(frames.inputs.images[NativeFrames.client], "no client")
             let taken = try frames.makeImage(width: 16, height: 16)
             let bounds = RegionRect(x: 0, y: 0, width: 16, height: 16)
-            #expect(
-                try renderer.copy(
-                    [.init(copy(bounds), into: taken)], of: .client(client),
-                    as: frames.nextSerial(), inputs: frames.inputs) == [])
+            let clients = try renderer.copy(
+                [.init(copy(bounds), into: taken), read(bounds)], of: .client(client),
+                as: frames.nextSerial(), inputs: frames.inputs
+            ).copies
+            #expect(clients.failed.isEmpty)
             #expect(try frames.compare(taken, buffer, "a client's"))
+            #expect(
+                try frames.pixels(of: requireValue(clients.rows[2], "no rows"))
+                    == frames.pixels(of: buffer))
+
+            // One of another size than its copy fails alone, and what is not
+            // there gives nothing.
+            let half = try frames.makeImage(width: 8, height: 8)
+            let mixed = try renderer.copy(
+                [.init(copy(bounds), into: half), read(bounds)], of: .client(client),
+                as: frames.nextSerial(), inputs: frames.inputs
+            ).copies
+            #expect(mixed.failed == [1] && mixed.rows[2] != nil)
+            frames.inputs.images[NativeFrames.client] = nil
+            #expect(throws: FrameRenderer.Failure.unavailable) {
+                try renderer.copy(
+                    [read(bounds)], of: .client(client), as: frames.nextSerial(),
+                    inputs: frames.inputs)
+            }
         }
     }
 
@@ -503,7 +548,7 @@ import VulkanC
             #expect(passes.count == frames.counted["passes"])
             #expect(
                 passes.map(\.image) == [
-                    drawn.composition, drawn.pointerBlend, drawn.target, copies[0].image.id,
+                    drawn.composition, drawn.pointerBlend, drawn.target, copies[0].image?.id,
                 ])
             #expect(Set(passes.map(\.image)).count == 4)
             #expect(passes.map(\.width) == [64, 12, 64, 16])
@@ -558,7 +603,7 @@ import VulkanC
             #expect(frame.damage.full)
             let rendered = try frames.render(
                 frame, into: image, history: history, copies: copies)
-            #expect(rendered.failedCopies == [2])
+            #expect(rendered.copies.failed == [2])
             let redrawn = try frames.redraw()
             #expect(try frames.compare(image, frames.converted(redrawn), "shown"))
             #expect(try frames.compare(copied[0], redrawn, "copied"))

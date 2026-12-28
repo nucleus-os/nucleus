@@ -45,10 +45,19 @@ final class RenderCoreFrameResourceResolver<
     }
 
     func decoding(ofClientSurface id: UInt64, isOpaque: Bool) -> ColorDecoding? {
-        guard let declared = owner.clientColors[id],
-            ColorDecoding.isNeeded(for: declared.color, isOpaque: isOpaque)
+        owner.clientColors[id]?.decoding(isOpaque: isOpaque)
+    }
+
+    func snapshot(_ handle: UInt64) -> AnyObject? {
+        guard let driver = owner.frameDriver, let name = name(ofSnapshot: handle, in: driver)
         else { return nil }
-        return declared.decoding
+        return driver.snapshots.composed(name)
+    }
+
+    /// What `driver` knows the copy that the snapshot behind `handle` shows as.
+    private func name(ofSnapshot handle: UInt64, in driver: FrameDriver) -> UInt64? {
+        owner.snapshots.resolve(SnapshotHandle(raw: handle), in: driver.retiredSnapshots)?
+            .texture.raw
     }
 
     func texture(
@@ -57,13 +66,9 @@ final class RenderCoreFrameResourceResolver<
         guard let driver = owner.frameDriver else { return nil }
         switch reference.role {
         case .snapshot:
-            guard
-                let entry = owner.snapshots.resolve(
-                    SnapshotHandle(raw: reference.handle.raw), in: driver.retiredSnapshots)
-            else {
-                return nil
-            }
-            return unsafe driver.snapshots.image(entry.texture.raw)
+            guard let name = name(ofSnapshot: reference.handle.raw, in: driver)
+            else { return nil }
+            return unsafe driver.snapshots.image(name)
         case .content:
             return unsafe driver.clients.image(of: reference.handle.raw)
         case .paint, .remoteHost, .fill, .shell, .unknown:

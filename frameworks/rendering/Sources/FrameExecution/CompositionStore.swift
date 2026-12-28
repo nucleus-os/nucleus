@@ -110,6 +110,11 @@ package final class CompositionStore<Image> {
         return (image, format)
     }
 
+    /// The pixels of the image that `shown` gives; nil when there is none.
+    package func formatShown(by output: UInt64) -> CompositionFormat? {
+        outputs[output].flatMap { $0.isIntact && $0.image != nil ? $0.format : nil }
+    }
+
     /// Whether `output`'s last frame was drawn into the display's image.
     package func drawsDirectly(_ output: UInt64) -> Bool {
         outputs[output].map { $0.image == nil && $0.format != nil } ?? false

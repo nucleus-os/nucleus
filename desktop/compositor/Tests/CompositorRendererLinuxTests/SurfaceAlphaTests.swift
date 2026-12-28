@@ -127,9 +127,11 @@ import VulkanC
     /// A buffer in each mode shows what its premultiplied equivalent shows,
     /// in the working space and in another, and one buffer reads anew when
     /// its client declares another mode.
-    @Test func gpuDRM_everyAlphaModeShowsTheSamePicture() throws {
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_everyAlphaModeShowsTheSamePicture(_ composing: Composing) throws {
         let node = try ExternalImageDmaBufTests.NodeCore(
-            applicationName: "SurfaceAlphaTests", enableValidation: true)
+            applicationName: "SurfaceAlphaTests", enableValidation: true,
+            makeComposer: composing.maker)
         let core = node.core
         defer {
             core.waitForGpuIdle()
@@ -189,9 +191,11 @@ import VulkanC
     }
 
     /// An image a client shares through memory shows the same way.
-    @Test func gpuDRM_uploadsCarryAlphaAsDeclared() throws {
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_uploadsCarryAlphaAsDeclared(_ composing: Composing) throws {
         let node = try ExternalImageDmaBufTests.NodeCore(
-            applicationName: "SurfaceAlphaUploadTests", enableValidation: true)
+            applicationName: "SurfaceAlphaUploadTests", enableValidation: true,
+            makeComposer: composing.maker)
         let core = node.core
         defer {
             core.waitForGpuIdle()

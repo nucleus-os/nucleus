@@ -1,5 +1,6 @@
 package import FrameExecution
 package import FramePlanning
+package import NucleusRendering
 package import RenderModel
 import SkiaGraphiteBridge
 
@@ -24,13 +25,26 @@ package protocol FrameComposer<Target>: AnyObject {
     /// both sample with `raster`.
     func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage>
 
-    /// Draw `frame` into `target` and submit it as `serial`, which is higher
-    /// than any before it. `history` knows what the target holds; without it,
-    /// all of that is drawn. When this throws, the display was given nothing.
+    /// A new image with the pixels of `format`, which one copy fills and frames
+    /// then sample. Its owner counts it.
+    func makeKept(_ format: CompositionFormat) -> MadeImage<AnyObject>
+
+    /// Draw `frame` into `target`, and `copies` of it, and submit them as
+    /// `serial`, which is higher than any before it. `history` knows what the
+    /// target holds; without it, all of that is drawn. When this throws, the
+    /// display was given nothing.
     func render(
         _ frame: PreparedFrame, as serial: UInt64, into target: Target,
-        history: FinalPassHistory.Target?, showing source: any ComposerSource
+        history: FinalPassHistory.Target?, copies: [ComposerCopy<Target>],
+        showing source: any ComposerSource
     ) throws(ComposerFailure) -> DrawnFrame
+
+    /// Draw `copies` of `subject`, which no frame draws, and submit them as
+    /// `serial`. When this throws, nobody was given anything.
+    func copy(
+        _ copies: [ComposerCopy<Target>], of subject: ComposerSubject, as serial: UInt64,
+        showing source: any ComposerSource
+    ) throws(ComposerFailure) -> DrawnCopies
 
     /// The newest serial through which all work is finished, where Graphite's
     /// own is through `graphite`.
@@ -61,9 +75,66 @@ package protocol ComposerSource: AnyObject {
     /// How to read the colors of a client surface's content, whose alpha counts
     /// as one if it `isOpaque`; nil where they are the working space's.
     func decoding(ofClientSurface id: UInt64, isOpaque: Bool) -> ColorDecoding?
+
+    /// The image from `makeKept` that the snapshot behind `handle` is; nil once
+    /// nothing holds it.
+    func snapshot(_ handle: UInt64) -> AnyObject?
 }
 
-/// Why a frame was not drawn.
+/// A copy for a composer to draw.
+package struct ComposerCopy<Target> {
+    package enum Destination {
+        /// Someone else's image. The composer hands it to whoever reads it.
+        case target(Target)
+        /// Memory of the composer's, for the CPU to read.
+        case rows
+        /// An image from `makeKept`.
+        case kept(AnyObject)
+    }
+
+    package let copy: FrameGraph.Copy
+    package let destination: Destination
+    /// The pointer `copy` says is drawn over it.
+    package let cursor: OutputCursor?
+
+    package init(_ copy: FrameGraph.Copy, into destination: Destination, cursor: OutputCursor?) {
+        self.copy = copy
+        self.destination = destination
+        self.cursor = cursor
+    }
+}
+
+/// What a composer takes copies of between frames.
+package enum ComposerSubject {
+    /// The layers of a draft, over transparency.
+    case layers(FrameDraft)
+    /// The composition an output keeps.
+    case output(UInt64)
+    /// What a client surface shows now.
+    case client(UInt64)
+    /// A client's buffer that a display shows by itself. The surface can show
+    /// another by now, or be read in other colors.
+    case scannedOut(ScannedOutClient)
+}
+
+/// A client's buffer as a display was given it.
+package struct ScannedOutClient {
+    package let surface: UInt64
+    package let source: ScanoutSource
+    /// How to read its colors; see `ComposerSource.decoding`.
+    package let decoding: (_ isOpaque: Bool) -> ColorDecoding?
+
+    package init(
+        surface: UInt64, source: ScanoutSource,
+        decoding: @escaping (_ isOpaque: Bool) -> ColorDecoding?
+    ) {
+        self.surface = surface
+        self.source = source
+        self.decoding = decoding
+    }
+}
+
+/// Why a composer drew nothing.
 package struct ComposerFailure: Error {
     package enum Reason: Equatable, Sendable {
         /// There is no room or no memory for an image it needs, for now.
@@ -99,8 +170,7 @@ package struct DrawnFrame {
     package var clients: FrameClients
     /// What was written into the target; nil when it was drawn whole.
     package var written: Region?
-    /// The copies that were not drawn in full. What they hold is worth nothing.
-    package var failedCopies: Set<UInt64>
+    package var copies: DrawnCopies
     package var backdropDraws: Int
     package var timings: RenderFrameTimings
     package var attachments: FrameAttachments?
@@ -109,7 +179,7 @@ package struct DrawnFrame {
 
     package init(
         scene: FrameGraph.Scene, graph: FrameGraph, clients: FrameClients, written: Region?,
-        failedCopies: Set<UInt64> = [], backdropDraws: Int = 0,
+        copies: DrawnCopies = DrawnCopies(), backdropDraws: Int = 0,
         timings: RenderFrameTimings = RenderFrameTimings(), attachments: FrameAttachments? = nil,
         compiledPipelines: [String] = []
     ) {
@@ -117,7 +187,7 @@ package struct DrawnFrame {
         self.graph = graph
         self.clients = clients
         self.written = written
-        self.failedCopies = failedCopies
+        self.copies = copies
         self.backdropDraws = backdropDraws
         self.timings = timings
         self.attachments = attachments

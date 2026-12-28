@@ -132,7 +132,7 @@ package enum VkRequirements {
         }
         let commonDeviceEntryPoints: [VK.DeviceDispatch.Command] = [
             .vkBindBufferMemory, .vkGetBufferMemoryRequirements,
-            .vkCmdCopyBufferToImage,
+            .vkCmdCopyBufferToImage, .vkCmdCopyImageToBuffer,
             .vkCreateQueryPool, .vkDestroyQueryPool, .vkGetQueryPoolResults,
             .vkCmdResetQueryPool, .vkCmdWriteTimestamp,
             .vkAllocateCommandBuffers, .vkAllocateMemory, .vkBeginCommandBuffer,

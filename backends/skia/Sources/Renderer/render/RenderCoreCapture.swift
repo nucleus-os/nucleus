@@ -1,4 +1,5 @@
 internal import FrameExecution
+internal import FramePlanning
 import NucleusDiagnostics
 internal import RenderModel
 import SkiaGraphiteBridge
@@ -7,8 +8,8 @@ import Tracy
 extension RenderCore {
     // MARK: - Client texture readback
 
-    /// Start a nonblocking read of a registered client texture. The temporary
-    /// offscreen surface stays alive through callback completion. Returns
+    /// Start a nonblocking read of a registered client texture. What it is
+    /// drawn into stays alive through callback completion. Returns
     /// whether the read started; `completion` is never called from this call,
     /// nor for a read that did not start. See `requestFrameCopy` for `id`.
     package func beginReadSurfaceTextureBGRA(
@@ -40,28 +41,23 @@ extension RenderCore {
             return false
         }
         let startedAt = telemetryClock.now
-        guard let capture = driver.captureSurface(width: width, height: height) else {
-            rejectCapture()
-            return false
+        let read: (rows: PendingRows, surface: CaptureSurface?)?
+        if let composer {
+            read = composed(
+                clientSurfaceID, width: width, height: height, as: id, by: composer
+            ).map { ($0, nil) }
+        } else {
+            guard let capture = driver.captureSurface(width: width, height: height) else {
+                rejectCapture()
+                return false
+            }
+            read = unsafe draw(image, of: clientSurfaceID, into: capture, with: driver)
+                .map { ($0, capture) }
         }
-        let surface = unsafe capture.surface
-        var source = nucleus.skia.RectF()
-        source.width = Float(width)
-        source.height = Float(height)
-        var paint = nucleus.skia.Paint()
-        paint.blend = nucleus.skia.BlendMode.src
-        unsafe surface.getCanvas().drawImageRect(image, source, source, paint)
-        let submitted = unsafe submitRecording(of: driver) { recording, serial in
-            unsafe gpu.submitOffscreen(
-                recording, waitingOnClientSurfaces: [clientSurfaceID],
-                submissionSerial: serial)
-        }
-        guard submitted != nil else { return false }
-        let readback = unsafe context.beginSurfaceReadbackBGRA(surface)
-        guard unsafe readback.isValid() else { return false }
-        pendingPixelCaptureJobs[id] = unsafe PendingPixelCaptureJob(
-            readback: readback,
-            retainedSurface: capture,
+        guard let read else { return false }
+        pendingPixelCaptureJobs[id] = PendingPixelCaptureJob(
+            read.rows,
+            retainedSurface: read.surface,
             width: Int(width),
             height: Int(height),
             byteCount: byteCount,
@@ -71,6 +67,44 @@ extension RenderCore {
         capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
         publishCaptureQueueTelemetry()
         return true
+    }
+
+    /// Have `composer` draw what `client` shows and write its rows. Nil when
+    /// nothing was submitted.
+    private func composed(
+        _ client: UInt64, width: Int32, height: Int32, as id: UInt64,
+        by composer: any FrameComposer<GPU.FrameTarget>
+    ) -> PendingRows? {
+        let copy = FrameGraph.Copy(
+            id: id, source: RegionRect(x: 0, y: 0, width: width, height: height), width: width,
+            height: height, readsBack: true)
+        let submitted = compose(
+            [ComposerCopy(copy, into: .rows, cursor: nil)], of: .client(client), with: composer)
+        guard let submitted, let rows = submitted.drawn.rows[id] else { return nil }
+        return .composed(rows, serial: submitted.serial)
+    }
+
+    /// Have Graphite draw `image`, which `client` shows, into `capture` and read
+    /// that back. Nil when nothing will come of it.
+    private func draw(
+        _ image: nucleus.skia.Image, of client: UInt64, into capture: CaptureSurface,
+        with driver: FrameDriver
+    ) -> PendingRows? {
+        let surface = unsafe capture.surface
+        var source = nucleus.skia.RectF()
+        source.width = unsafe Float(image.width())
+        source.height = unsafe Float(image.height())
+        var paint = nucleus.skia.Paint()
+        paint.blend = nucleus.skia.BlendMode.src
+        unsafe surface.getCanvas().drawImageRect(image, source, source, paint)
+        let submitted = unsafe submitRecording(of: driver) { recording, serial in
+            unsafe gpu.submitOffscreen(
+                recording, waitingOnClientSurfaces: [client], submissionSerial: serial)
+        }
+        guard submitted != nil else { return nil }
+        let readback = unsafe context.beginSurfaceReadbackBGRA(surface)
+        guard unsafe readback.isValid() else { return nil }
+        return unsafe .graphite(GraphiteRows(readback))
     }
 
     package var hasPendingCaptureWork: Bool {
@@ -99,7 +133,7 @@ extension RenderCore {
 
         if pollFrameCopies(completedSerial: completedSerial) { madeProgress = true }
         let completedPixelIDs = pendingPixelCaptureJobs.compactMap {
-            unsafe $0.value.readback.isComplete() ? $0.key : nil
+            $0.value.rows.isComplete(completedSerial: completedSerial) ? $0.key : nil
         }
         for jobID in completedPixelIDs {
             guard let pending = pendingPixelCaptureJobs.removeValue(forKey: jobID) else {
@@ -107,15 +141,14 @@ extension RenderCore {
             }
             madeProgress = true
             pendingPixelCaptureBytes -= pending.byteCount
-            var pixels = [UInt8](repeating: 0, count: pending.byteCount)
-            var pixelSpan = pixels.mutableSpan
-            let status = unsafe pending.readback.copyPixels(&pixelSpan, Int32(pending.width * 4))
-            let capture: RenderCorePixelCapture? =
-                status == nucleus.skia.Status.ok
-                ? RenderCorePixelCapture(
-                    pixels: pixels, width: pending.width, height: pending.height)
-                : nil
-            pending.completion?(capture)
+            let pixels = FrameCopyPixels(
+                pending.rows.rows, width: pending.width, height: pending.height
+            ).bytes()
+            pending.completion?(
+                pixels.map {
+                    RenderCorePixelCapture(
+                        pixels: $0, width: pending.width, height: pending.height)
+                })
         }
 
         detectStall()

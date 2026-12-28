@@ -41,9 +41,7 @@ extension RenderCore {
                 copies: (pendingFrameCopies[outputID] ?? [])
                     .filter { $0.request.lockGeneration <= publication.scene.lockGeneration }
                     .map(\.id),
-                cursor: cursor, scansOut: scansOut,
-                // Only Graphite draws text among what surrounds it.
-                drawsTextInPlace: composer == nil)
+                cursor: cursor, scansOut: scansOut, drawsTextInPlace: drawsTextInPlace)
         }
     }
 

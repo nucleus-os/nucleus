@@ -48,7 +48,7 @@ private final class Driver {
                 .vkCreateFence, .vkDestroyFence, .vkCreateSemaphore, .vkDestroySemaphore,
                 .vkGetSemaphoreFdKHR, .vkResetCommandPool, .vkResetFences, .vkBeginCommandBuffer,
                 .vkCmdPipelineBarrier2, .vkCmdCopyImage, .vkCmdCopyBufferToImage,
-                .vkEndCommandBuffer, .vkQueueSubmit2,
+                .vkCmdCopyImageToBuffer, .vkEndCommandBuffer, .vkQueueSubmit2,
                 .vkGetFenceStatus, .vkWaitForFences, .vkImportSemaphoreFdKHR,
             ], loader: lookup)
         return unsafe VulkanDeviceLifetime(
@@ -130,6 +130,9 @@ private final class Driver {
         return unsafe unsafeBitCast(command, to: PFN_vkVoidFunction.self)
     case "vkCmdCopyBufferToImage":
         let command: PFN_vkCmdCopyBufferToImage = { _, _, _, _, _, _ in }
+        return unsafe unsafeBitCast(command, to: PFN_vkVoidFunction.self)
+    case "vkCmdCopyImageToBuffer":
+        let command: PFN_vkCmdCopyImageToBuffer = { _, _, _, _, _, _ in }
         return unsafe unsafeBitCast(command, to: PFN_vkVoidFunction.self)
     case "vkEndCommandBuffer":
         let command: PFN_vkEndCommandBuffer = { command in unsafe state(command).end }

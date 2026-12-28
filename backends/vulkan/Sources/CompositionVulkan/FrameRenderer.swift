@@ -67,20 +67,29 @@ package final class FrameRenderer {
         }
     }
 
-    /// A copy, and the image it is drawn into.
+    /// A copy, and what it is drawn into.
     package struct CopyTarget {
         package let copy: FrameGraph.Copy
-        package let image: CompositionImage
+        /// The copy's own size. Nil for one that `readsBack`, which is drawn
+        /// into an image that lasts only until its rows are read.
+        package let image: CompositionImage?
         /// The pointer `copy` says is drawn over it.
         package let cursor: OutputCursor?
 
         package init(
-            _ copy: FrameGraph.Copy, into image: CompositionImage, cursor: OutputCursor? = nil
+            _ copy: FrameGraph.Copy, into image: CompositionImage?, cursor: OutputCursor? = nil
         ) {
             self.copy = copy
             self.image = image
             self.cursor = cursor
         }
+    }
+
+    /// Submitted copies of what no frame drew with them.
+    package struct Copied {
+        package let copies: DrawnCopies
+        /// The client surfaces whose producers the submission waited for.
+        package let acquired: [UInt64]
     }
 
     /// What copies can be taken of between frames.
@@ -108,8 +117,7 @@ package final class FrameRenderer {
         /// What was written into the display's image; nil for all of it.
         package let written: Region?
         package let clients: FrameClients
-        /// The copies that were left out, for want of their pointer.
-        package let failedCopies: Set<UInt64>
+        package let copies: DrawnCopies
         /// The images its passes drew into, by `CompositionImage.id`.
         package let attachments: FrameAttachments
         /// How long the CPU took to settle how it is drawn (`accumulatorNs`),
@@ -137,6 +145,7 @@ package final class FrameRenderer {
     private var pointers = KeptImages<OutputCursor, CompositionImage>()
     /// What one submission alone draws into and reads.
     private var scratch = KeptImages<CompositionFormat, CompositionImage>()
+    private var rowMemories = RowMemories<MappedBuffer>()
 
     // A submission's own, kept for their storage.
     private var draws = FrameDraws()
@@ -221,7 +230,7 @@ package final class FrameRenderer {
                 target: frame.target, inputs) != .refused
         else { throw discarded(.unavailable) }
         timings.resolveNs = elapsedNanoseconds(settled, clock.now)
-        var (work, failed) = ready(copies)
+        var (work, drawn) = ready(copies)
         let graph = drawing.graph(
             of: frame,
             target: RegionRect(x: 0, y: 0, width: target.image.width, height: target.image.height),
@@ -261,7 +270,7 @@ package final class FrameRenderer {
             graph, of: frame.plan, over: (0, 0, 0, 1), work, as: serial, drawing: drawing, inputs)
         return Rendered(
             graph: graph, scene: drawing.scene, written: drawing.written, clients: clients,
-            failedCopies: failed,
+            copies: drawn,
             attachments: FrameAttachments(
                 composition: drawing.composition?.id ?? 0, target: target.image.id,
                 pointerBlend: work.images[.pointerBlend]?.id ?? 0,
@@ -270,10 +279,10 @@ package final class FrameRenderer {
     }
 
     /// Draw `draft` over transparency and `copies` of that, and submit them as
-    /// `serial`. Returns the copies that were left out.
+    /// `serial`. Nothing is submitted when every copy has to be left out.
     package func renderOffscreen(
         _ draft: FrameDraft, as serial: UInt64, copies: [CopyTarget], inputs: some FrameInputs
-    ) throws(Failure) -> Set<UInt64> {
+    ) throws(Failure) -> Copied {
         try begin()
         // Drafted without a history, it composes everything.
         let composition = draft.repair.composition
@@ -282,27 +291,35 @@ package final class FrameRenderer {
                 composition, of: draft.plan, content: draft.content, target: draft.target, inputs)
                 != .refused
         else { throw discarded(.unavailable) }
-        var (work, failed) = ready(copies)
+        var (work, drawn) = ready(copies)
+        guard !work.copies.isEmpty else { throw discarded(.unavailable) }
         let graph = FrameGraph(composition, of: draft.plan, for: work.copies)
         guard let storage = graph.storage[.composition], let image = scratchImage(storage)
         else { throw discarded(.unavailable) }
         work.images[.composition] = image
         work.paints = draft.content.paints
         work.scale = draft.target.fractionalScale
-        try submit(graph, of: draft.plan, over: (0, 0, 0, 0), work, as: serial, inputs)
-        return failed
+        let acquired = try submit(
+            graph, of: draft.plan, over: (0, 0, 0, 0), work, as: serial, inputs)
+        return Copied(copies: drawn, acquired: acquired)
     }
 
     /// Draw `copies` of what is shown between frames, and submit them as
-    /// `serial`. Returns those that were left out.
+    /// `serial`. Nothing is submitted when every copy has to be left out, or
+    /// nothing is shown.
     package func copy(
         _ copies: [CopyTarget], of shown: Shown, as serial: UInt64, inputs: some FrameInputs
-    ) throws(Failure) -> Set<UInt64> {
+    ) throws(Failure) -> Copied {
         try begin()
-        var (work, failed) = ready(copies)
+        var (work, drawn) = ready(copies)
+        guard !work.copies.isEmpty else { throw discarded(.unavailable) }
         let graph: FrameGraph
         switch shown {
-        case .client(let buffer): graph = FrameGraph(work.copies, of: .client(buffer))
+        case .client(let buffer):
+            guard lend(.texture(buffer), from: inputs) else {
+                throw discarded(unsupported.map(Failure.unsupported) ?? .unavailable)
+            }
+            graph = FrameGraph(work.copies, of: .client(buffer))
         case .output(let output):
             guard let (image, format) = stores.compositions.shown(by: output)
             else { throw discarded(.unavailable) }
@@ -313,8 +330,9 @@ package final class FrameRenderer {
                     RegionRect(x: 0, y: 0, width: format.width, height: format.height),
                     format.range))
         }
-        try submit(graph, of: FramePlan(), over: (0, 0, 0, 1), work, as: serial, inputs)
-        return failed
+        let acquired = try submit(
+            graph, of: FramePlan(), over: (0, 0, 0, 1), work, as: serial, inputs)
+        return Copied(copies: drawn, acquired: acquired)
     }
 
     // MARK: - What it keeps
@@ -330,9 +348,18 @@ package final class FrameRenderer {
     package func relieveMemory() {
         pointers.removeAll()
         scratch.removeAll()
+        rowMemories.removeAll()
         stores.storage.relieve()
         surfaces.removeAll()
         painter.relieveMemory()
+    }
+
+    /// A new image of `format` for one copy to fill and frames to sample.
+    package func makeKept(_ format: CompositionFormat) -> MadeImage<CompositionImage> {
+        made { () throws(CompositionError) in
+            try composer.makeImage(
+                width: format.width, height: format.height, format: Self.format(of: format.range))
+        }
     }
 
     // MARK: - Painting
@@ -442,6 +469,7 @@ package final class FrameRenderer {
     /// What a submission takes besides its graph.
     private struct Work {
         var copies: [FrameGraph.Copy] = []
+        var readbacks: [(image: CompositionImage, rows: ImageRows)] = []
         var images: [FrameGraph.Resource: CompositionImage] = [:]
         var conversion: OutputConversion?
         var waits: [Composer.SemaphorePoint] = []
@@ -452,33 +480,68 @@ package final class FrameRenderer {
         var isTimed = false
     }
 
-    /// The images `copies` take, but for those whose pointer has no picture.
-    /// Leaving one out costs the frame nothing.
-    private func ready(_ copies: [CopyTarget]) -> (work: Work, failed: Set<UInt64>) {
+    /// What `copies` take, but for those that lack an image of their size, room
+    /// for their rows, or their pointer's picture. Leaving one out costs the
+    /// others and the frame nothing.
+    private func ready(_ copies: [CopyTarget]) -> (work: Work, drawn: DrawnCopies) {
         var work = Work()
-        var failed: Set<UInt64> = []
+        var drawn = DrawnCopies()
         for target in copies {
             let copy = target.copy
-            if let pointer = copy.pointer, copy.pixels(showing: pointer) != nil {
-                guard let cursor = target.cursor, let picture = picture(of: cursor) else {
-                    failed.insert(copy.id)
+            var pointer: CompositionImage?
+            if let shown = copy.pointer, copy.pixels(showing: shown) != nil {
+                pointer = target.cursor.flatMap(picture)
+                if pointer == nil {
+                    drawn.failed.insert(copy.id)
                     continue
                 }
-                work.images[.copyPointer(copy.id)] = picture
             }
+            if copy.readsBack {
+                guard
+                    let image = scratchImage(.init(bounds: copy.bounds, range: .standard)),
+                    let rows = rows(copy.width, copy.height)
+                else {
+                    drawn.failed.insert(copy.id)
+                    continue
+                }
+                work.images[.copy(copy.id)] = image
+                work.readbacks.append((image, rows))
+                drawn.rows[copy.id] = rows
+            } else if let image = target.image, image.width == copy.width,
+                image.height == copy.height
+            {
+                work.images[.copy(copy.id)] = image
+            } else {
+                drawn.failed.insert(copy.id)
+                continue
+            }
+            work.images[.copyPointer(copy.id)] = pointer
             work.copies.append(copy)
-            work.images[.copy(copy.id)] = target.image
         }
-        return (work, failed)
+        return (work, drawn)
+    }
+
+    /// Memory for the rows of a copy; nil when there is none.
+    private func rows(_ width: Int32, _ height: Int32) -> ImageRows? {
+        do throws(CompositionError) {
+            let memory = try rowMemories.take(ImageRows.bytes(width: width, height: height)) {
+                bytes throws(CompositionError) in try composer.makeRowMemory(bytes)
+            }
+            return ImageRows(width, height, in: memory)
+        } catch {
+            if error != .outOfMemory { fault = error }
+            return nil
+        }
     }
 
     /// Submit what the painter drew, and then `graph`. `drawing` is the frame it
-    /// draws, if any.
+    /// draws, if any. Returns the client surfaces whose producers it waits for.
+    @discardableResult
     private func submit(
         _ graph: FrameGraph, of plan: FramePlan, over background: Float4, _ work: Work,
         as serial: UInt64, drawing: FrameDrawing<CompositionImage>? = nil,
         _ inputs: some FrameInputs
-    ) throws(Failure) {
+    ) throws(Failure) -> [UInt64] {
         for reference in graph.imports where contents[.texture(reference)] == nil {
             lend(.texture(reference), from: inputs)
         }
@@ -499,11 +562,13 @@ package final class FrameRenderer {
         let laidOut = clock.now
         timings.compositeNs = elapsedNanoseconds(started, laidOut)
         var waits = work.waits
+        var acquired: [UInt64] = []
         for id in graph.clientSurfaceIDs {
             guard contents[.texture(.init(role: .content, handle: .init(raw: id)))] != nil,
                 let acquire = inputs.acquire(ofClientSurfaceID: id)
             else { continue }
             waits.append(acquire)
+            acquired.append(id)
         }
         var paintedAs: UInt64?
         do throws(CompositionError) {
@@ -517,8 +582,9 @@ package final class FrameRenderer {
             let painted = painter.filled()
             let timing: Composer.Timing = paintedAs == nil ? .whole : .afterPaintings
             timings.submission = try composer.submit(
-                draws, as: serial, conversion: work.conversion, painted: painted, waits: waits,
-                signals: work.signals, timing: work.isTimed ? timing : nil
+                draws, as: serial, conversion: work.conversion, painted: painted,
+                readbacks: work.readbacks, waits: waits, signals: work.signals,
+                timing: work.isTimed ? timing : nil
             ) { source in
                 switch source {
                 case .content(let content, let tile):
@@ -538,6 +604,7 @@ package final class FrameRenderer {
             throw discarded(.unavailable, painted: paintedAs)
         }
         settle(submitted: serial, drawing: drawing)
+        return acquired
     }
 
     /// No frame was submitted. The device has what the painter drew for it all
@@ -556,6 +623,7 @@ package final class FrameRenderer {
         let isShort = stores.storage.isShort
         pointers.settle(submitted: serial != nil, isShort: isShort)
         scratch.settle(submitted: serial != nil, isShort: isShort)
+        if serial != nil || isShort { rowMemories.settle(isShort: isShort) }
         let isFull = stores.storage.deviceIsFull
         stores.settle(submitted: serial, painted: painted, drawing: drawing)
         surfaces.settle(submitted: serial != nil)

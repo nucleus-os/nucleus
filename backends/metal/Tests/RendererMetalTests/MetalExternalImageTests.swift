@@ -1,4 +1,5 @@
 #if canImport(Metal)
+import FramePlanning
 import Metal
 import NucleusGraphics
 import NucleusRendering
@@ -433,6 +434,123 @@ private final class Producer {
         }
     }
 
+    /// What is taken of an output looks the same from either renderer: its next
+    /// frame, the one it shows, some of its layers over nothing, what its
+    /// client shows, and the snapshot that stands in for the client afterwards.
+    /// The second client is brighter and more saturated than the pixels taken
+    /// can say.
+    @Test(arguments: [
+        SurfaceColorSpace.sRGB,
+        .parametric(primaries: .bt2020, transfer: .perceptualQuantizer(referenceWhite: 203)),
+    ])
+    static func whatIsTakenLooksTheSameFromEitherRenderer(_ space: SurfaceColorSpace) throws {
+        let stages = try [Self(native: false), Self(native: true)]
+        for stage in stages {
+            try stage.showColors(.premultiplied, side: 40)
+            stage.core.setClientSurfaceColor(
+                clientSurfaceID: stage.surfaceID, SurfaceColor(space: space, alpha: .premultiplied))
+            try stage.damageExternalLayer()
+            _ = try stage.renderAndWait()
+        }
+        func compare(_ what: String, _ take: (Self) throws -> [[UInt8]]) throws {
+            let taken = try stages.map(take)
+            for (index, (one, other)) in zip(taken[0], taken[1]).enumerated() {
+                try #require(one.count == other.count && !one.isEmpty)
+                #expect(Set(other).count > 8, "\(what) \(index) shows nothing")
+                let largest = zip(one, other).map { abs(Int($0) - Int($1)) }.max()
+                #expect(try #require(largest) <= 2, "\(what) \(index)")
+            }
+        }
+        // Several from one frame: whole, a part enlarged, and shrunk.
+        let requests: [FrameCopyRequest<MetalFrameTarget>] = [
+            .init(outputID: outputID, width: 64, height: 64, destination: .pixels),
+            .init(
+                outputID: outputID, source: FrameCopyRegion(x: 4, y: 7, width: 20, height: 30),
+                width: 50, height: 75, destination: .pixels),
+            .init(outputID: outputID, width: 32, height: 32, destination: .pixels),
+        ]
+        for step in 0..<3 {
+            try compare("the next frame, step \(step),") { stage in
+                try stage.damageExternalLayer()
+                return try stage.taken(requests.count) { id, done in
+                    stage.core.requestFrameCopy(id, requests[Int(id)], completion: done)
+                } then: {
+                    _ = try stage.renderAndWait()
+                }
+            }
+        }
+        try compare("the shown frame") { stage in
+            try stage.taken(requests.count) { id, done in
+                stage.core.copyShownFrame(id, requests[Int(id)], completion: done)
+            }
+        }
+        try compare("the client over nothing") { stage in
+            let publication = try #require(stage.scene.publish())
+            return try stage.taken(1) { id, done in
+                stage.core.copyLayers(
+                    id,
+                    LayerCopyRequest(
+                        contextID: compositorContextId.raw, rootLayerID: 2, outputID: outputID,
+                        logicalX: 0, logicalY: 0, scale: 1.5, width: 80, height: 80,
+                        destination: .pixels), adopted: publication, completion: done)
+            }
+        }
+        try compare("the client") { stage in
+            var read: RenderCorePixelCapture?
+            try #require(
+                stage.core.beginReadSurfaceTextureBGRA(9, clientSurfaceID: stage.surfaceID) {
+                    read = $0
+                })
+            try stage.poll { !stage.core.hasPendingCaptureWork }
+            return [try #require(read).pixels]
+        }
+
+        // The client goes once it is in the snapshot.
+        for stage in stages {
+            let snapshot = stage.core.resourceHost.snapshots.reserve()
+            try #require(stage.core.captureSurfaceSnapshot(snapshot, of: stage.surfaceID))
+            var update = LayerPropertyUpdate(nodeId: 2)
+            update.content = .snapshot(snapshot)
+            var transaction = Transaction(contextId: compositorContextId)
+            transaction.propertyUpdates = [update]
+            try stage.scene.store.ingest(transaction).get()
+            stage.core.releaseSurfaceTexture(clientSurfaceID: stage.surfaceID)
+        }
+        let shown = try stages.map { channels(of: try $0.renderAndWait()) }
+        try #require(shown[0].count == shown[1].count)
+        let largest = zip(shown[0], shown[1]).map { abs($0 - $1) / max($0, 1) }.max()
+        #expect(try #require(largest) <= 2 / 255, "a snapshot")
+        // It keeps what is brighter than white.
+        for shown in shown where !space.isSRGB { #expect(shown.contains { $0 > 2 }) }
+    }
+
+    /// The pixels of `count` copies that `ask` asks for, each by its number,
+    /// once `then` has run.
+    private func taken(
+        _ count: Int, _ ask: (UInt64, @escaping (FrameCopyOutcome) -> Void) -> Bool,
+        then: () throws -> Void = {}
+    ) throws -> [[UInt8]] {
+        var ended = [FrameCopyOutcome?](repeating: nil, count: count)
+        for index in 0..<count {
+            let isTaken = ask(UInt64(index)) { ended[index] = $0 }
+            try #require(isTaken, "copy \(index) was refused")
+        }
+        try then()
+        try poll { !ended.contains { $0 == nil } }
+        return try ended.map { outcome in
+            guard case .copied(let pixels?) = outcome else {
+                throw ExternalImageTestFailure.noPixels
+            }
+            return try #require(pixels.bytes())
+        }
+    }
+
+    private func poll(until isDone: () -> Bool) throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while !isDone(), ContinuousClock.now < deadline { core.pollWork() }
+        try #require(isDone())
+    }
+
     /// Show a client's image of eight colors at eight alphas, stored as `alpha`
     /// allows, `side` pixels wide and high.
     private func showColors(_ alpha: SurfaceAlpha, side: Float) throws {
@@ -533,6 +651,6 @@ private final class Producer {
 }
 
 private enum ExternalImageTestFailure: Error {
-    case treeRejected
+    case treeRejected, noPixels
 }
 #endif

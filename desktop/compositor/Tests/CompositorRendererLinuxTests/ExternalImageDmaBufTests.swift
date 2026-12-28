@@ -640,9 +640,12 @@ private final class CopyLog {
     /// Replace the surface before the first GPU read of its direct frame, and
     /// before the display accepts it where that takes a while. Both the image
     /// and its acquire belong to the older attachment.
-    @Test(arguments: [PresentationAnswer.accepted, .pending])
-    func gpuDRM_lateCopyPinsTheAcceptedAttachment(answer: PresentationAnswer) throws {
-        let node = try NodeCore(applicationName: "ScanoutCopyTests")
+    @Test(arguments: [PresentationAnswer.accepted, .pending], Composing.allCases)
+    func gpuDRM_lateCopyPinsTheAcceptedAttachment(
+        answer: PresentationAnswer, _ composing: Composing
+    ) throws {
+        let node = try NodeCore(
+            applicationName: "ScanoutCopyTests", makeComposer: composing.maker)
         let scene = node.scene
         let core = node.core
         let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
@@ -752,8 +755,11 @@ private final class CopyLog {
     /// imported once, and each capture leaves the frame it copied there,
     /// whatever the buffer held before. A reader of the buffer imports it
     /// once too, and the client's release closes both imports.
-    @Test func gpuDRM_aCaptureDestinationImportsOnceWhileItLives() throws {
-        let node = try NodeCore(applicationName: "CaptureReuseTests", enableValidation: true)
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aCaptureDestinationImportsOnceWhileItLives(_ composing: Composing) throws {
+        let node = try NodeCore(
+            applicationName: "CaptureReuseTests", enableValidation: true,
+            makeComposer: composing.maker)
         let scene = node.scene
         let core = node.core
         defer { withExtendedLifetime(node) {} }
@@ -774,15 +780,7 @@ private final class CopyLog {
             throw VulkanLaneTestFailure.requirement("GBM allocation or DMA-BUF import failed")
         }
         defer { core.waitForGpuIdle() }
-        let presenter = DmaBufTestPresenter(
-            target: VulkanFrameTarget(
-                image: outputBuffer.imageHandle, width: 64, height: 64,
-                format: vulkanFormatForDrm(outputBuffer.drmFormat),
-                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                usageFlags: DmaBufImageUse.renderTarget.usage,
-                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-                kind: .clientBackingStore))
+        let presenter = DmaBufTestPresenter(target: outputBuffer.frameTarget(on: core.gpu))
         core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 64, logicalHeight: 64,
             pixelWidth: 64, pixelHeight: 64, fractionalScale: 1)
@@ -859,8 +857,9 @@ private final class CopyLog {
 
     /// A 4K copy holds the pixels of the frame that took it, including
     /// when the output scans a client buffer out directly.
-    @Test func gpuDRM_frameCopiesMatchPresentedPixelsAt4K() throws {
-        let node = try NodeCore(applicationName: "FrameCopyTests")
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_frameCopiesMatchPresentedPixelsAt4K(_ composing: Composing) throws {
+        let node = try NodeCore(applicationName: "FrameCopyTests", makeComposer: composing.maker)
         let scene = node.scene
         let core = node.core
         defer { withExtendedLifetime(node) {} }
@@ -884,15 +883,7 @@ private final class CopyLog {
             throw VulkanLaneTestFailure.requirement("GBM allocation or DMA-BUF import failed")
         }
         defer { core.waitForGpuIdle() }
-        let target = VulkanFrameTarget(
-            image: outputBuffer.imageHandle, width: width, height: height,
-            format: vulkanFormatForDrm(outputBuffer.drmFormat),
-            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-            kind: .clientBackingStore)
-        let presenter = DmaBufTestPresenter(target: target)
+        let presenter = DmaBufTestPresenter(target: outputBuffer.frameTarget(on: core.gpu))
         core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(width),
             logicalHeight: Double(height), pixelWidth: UInt32(width), pixelHeight: UInt32(height),
@@ -1102,8 +1093,11 @@ private final class CopyLog {
     /// A capture into a buffer that holds an earlier frame draws what changed
     /// since, what the client says it lacks and the cursor, and leaves the
     /// rest. It draws everything when frames went by in between.
-    @Test func gpuDRM_aCaptureDrawsOnlyWhatItsBufferLacks() throws {
-        let node = try NodeCore(applicationName: "SparseCaptureTests", enableValidation: true)
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aCaptureDrawsOnlyWhatItsBufferLacks(_ composing: Composing) throws {
+        let node = try NodeCore(
+            applicationName: "SparseCaptureTests", enableValidation: true,
+            makeComposer: composing.maker)
         let scene = node.scene
         let core = node.core
         let validation = try #require(core.gpu.device.instance.validation)
@@ -1122,15 +1116,7 @@ private final class CopyLog {
         let output = try allocate(keepsFd: false)
         let captured = try allocate(keepsFd: true)
         defer { core.waitForGpuIdle() }
-        let presenter = DmaBufTestPresenter(
-            target: VulkanFrameTarget(
-                image: output.imageHandle, width: Int32(side), height: Int32(side),
-                format: vulkanFormatForDrm(output.drmFormat),
-                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                usageFlags: DmaBufImageUse.renderTarget.usage,
-                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-                kind: .clientBackingStore))
+        let presenter = DmaBufTestPresenter(target: output.frameTarget(on: core.gpu))
         core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side),
             logicalHeight: Double(side), pixelWidth: side, pixelHeight: side, fractionalScale: 1)

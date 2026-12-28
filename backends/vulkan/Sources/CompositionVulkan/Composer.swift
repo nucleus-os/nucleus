@@ -53,7 +53,9 @@ package import VulkanC
         package internal(set) var handovers = 0
         /// Images filled with pixels from memory.
         package internal(set) var uploads = 0
-        /// Pieces of device memory, for images and for records.
+        /// Images whose pixels are copied into memory.
+        package internal(set) var readbacks = 0
+        /// Pieces of device memory, for images, records and rows.
         package internal(set) var allocations = 0
         package internal(set) var pipelines = 0
         package internal(set) var descriptorWrites = 0
@@ -181,9 +183,20 @@ package import VulkanC
     package func makeImage(
         width: Int32, height: Int32, format: VkFormat, isScratch: Bool = false
     ) throws(CompositionError) -> CompositionImage {
+        // Only what is drawn for the CPU alone to read is copied out of.
         try makeImage(
             width: width, height: height, format: format,
-            usage: [.colorAttachmentBit, .sampledBit], ignoresAlpha: false, isScratch: isScratch)
+            usage: isScratch
+                ? [.colorAttachmentBit, .sampledBit, .transferSrcBit]
+                : [.colorAttachmentBit, .sampledBit],
+            ignoresAlpha: false, isScratch: isScratch)
+    }
+
+    /// Memory for `bytes` of rows.
+    func makeRowMemory(_ bytes: Int) throws(CompositionError) -> MappedBuffer {
+        let memory = try MappedBuffer(device, for: .rows, bytes: bytes)
+        counted.allocations += 1
+        return memory
     }
 
     /// A new image for a `FramePainter` to draw into, and frames to sample.
@@ -332,7 +345,8 @@ package import VulkanC
     /// `image` gives the image a batch samples, or a run draws into as
     /// `.image`. `conversion` is what a converting pass reads. `painted` are
     /// images that others filled on this queue, which it leaves as frames sample
-    /// them, whether or not it does. With `timing`, the device notes how long it
+    /// them, whether or not it does. The pixels of each of `readbacks`, which it
+    /// draws, go into its rows. With `timing`, the device notes how long it
     /// takes, and the return value says what the CPU time went to.
     ///
     /// When this throws, the device was given nothing: every image is as it
@@ -340,7 +354,9 @@ package import VulkanC
     @discardableResult
     package func submit(
         _ draws: FrameDraws, as serial: UInt64, conversion: OutputConversion? = nil,
-        painted: [CompositionImage] = [], waits: [SemaphorePoint] = [],
+        painted: [CompositionImage] = [],
+        readbacks: [(image: CompositionImage, rows: ImageRows)] = [],
+        waits: [SemaphorePoint] = [],
         signals: [SemaphorePoint] = [], timing: Timing? = nil,
         image: (FrameDraws.Source) -> CompositionImage?
     ) throws(CompositionError) -> ComposerSubmissionTimings? {
@@ -372,6 +388,8 @@ package import VulkanC
                 }
                 takeOver(painted, recording, timer)
                 record(recording, draws, as: serial, conversion, slot, placement, timer)
+                read(readbacks, recording)
+                goHome(recording)
                 timer?.end(in: recording.commandBuffer)
             }
             try device.check(recorded, .vkEndCommandBuffer)
@@ -387,6 +405,7 @@ package import VulkanC
         slot.isTimed = timer != nil
         slot.retained += targets
         slot.retained += painted
+        slot.retained += readbacks.lazy.map(\.rows)
         slot.retained += batches.lazy.compactMap(\.image)
         slot.retained += uploads.lazy.map(\.image)
         slot.retained += waits.lazy.map(\.owner)
@@ -627,6 +646,45 @@ package import VulkanC
             counted.passes += 1
             if run.load == .keep { counted.loads += 1 }
         }
+    }
+
+    /// Copy the pixels of each image into its rows, for the CPU to read once the
+    /// submission completes.
+    private func read(
+        _ readbacks: [(image: CompositionImage, rows: ImageRows)],
+        _ recording: borrowing VulkanRecording
+    ) {
+        guard !readbacks.isEmpty else { return }
+        for (image, _) in readbacks { move(image, to: .copied) }
+        flushBarriers(recording)
+        for (image, rows) in readbacks {
+            precondition(
+                rows.width <= image.width && rows.height <= image.height
+                    && image.format == VK_FORMAT_B8G8R8A8_UNORM, "an image without those rows")
+            var region = VkBufferImageCopy()
+            region.imageSubresource = VkImageSubresourceLayers(
+                aspectMask: VK.ImageAspectFlags.colorBit.rawValue, mipLevel: 0, baseArrayLayer: 0,
+                layerCount: 1)
+            region.imageExtent = VkExtent3D(
+                width: UInt32(rows.width), height: UInt32(rows.height), depth: 1)
+            let regions = [region]
+            unsafe recording.copyImageToBuffer(
+                srcImage: image.image.handle, srcImageLayout: ImageUse.copied.layout,
+                dstBuffer: rows.memory.buffer.handle, regions: regions.span)
+        }
+        // Completion alone does not make what was written visible to the CPU.
+        let written = unsafe [
+            VkMemoryBarrier2(
+                srcStageMask: .copyBit, srcAccessMask: .transferWriteBit, dstStageMask: .hostBit,
+                dstAccessMask: .hostReadBit)
+        ]
+        unsafe recording.pipelineBarrier2(memoryBarriers: written.span)
+        counted.barriers += 1
+        counted.readbacks += readbacks.count
+    }
+
+    /// Leave every image that has a home for whoever finds it there.
+    private func goHome(_ recording: borrowing VulkanRecording) {
         // Whatever left its home is in the journal, which grows as it returns.
         for index in 0..<journal.count {
             let image = journal[index].image

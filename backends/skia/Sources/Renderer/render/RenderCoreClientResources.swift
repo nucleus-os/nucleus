@@ -310,6 +310,12 @@ extension RenderCore {
         self.decoding = decoding
     }
 
+    /// How a composer reads an image of these colors, whose alpha counts as one
+    /// if it `isOpaque`; nil where they are the working space's.
+    func decoding(isOpaque: Bool) -> ColorDecoding? {
+        ColorDecoding.isNeeded(for: color, isOpaque: isOpaque) ? decoding : nil
+    }
+
     /// `image`'s pixels as these colors.
     func reading(_ image: nucleus.skia.Image) -> nucleus.skia.Image {
         let alpha: nucleus.skia.ImageAlpha =

@@ -21,10 +21,16 @@ package final class Composer {
     private let noise: any MTLTexture
     private let unused: any MTLTexture
 
+    /// An image that a submission draws and reads back at once, from its top left
+    /// corner. No other submission sees what it holds.
+    package typealias Readback = (image: any MTLTexture, rows: ImageRows)
+
     private struct Submission {
         let serial: UInt64
         let slot: CompositionSlot
         let outcome: CompositionOutcome
+        /// Nobody else gets their memory while the GPU can write it.
+        let rows: [ImageRows]
     }
 
     /// Oldest first. Every window of a host shares this composer, so each
@@ -34,12 +40,12 @@ package final class Composer {
     private var idle: [CompositionSlot] = []
     /// How the frame being encoded is drawn.
     private var division = DrawDivision()
-    /// The textures of the frame being encoded, each once.
-    private var used: [any MTLTexture] = []
+    /// The textures and the row memory of the frame being encoded, each once.
+    private var used: [any MTLResource] = []
     /// The drawable of the frame being encoded, which its layer's own set holds.
     private var drawable: (any MTLTexture)?
     /// Those of the last one submitted. An idle slot keeps no others.
-    private var latest: [any MTLTexture] = []
+    private var latest: [any MTLResource] = []
     package private(set) var submitted: UInt64 = 0
     package private(set) var completed: UInt64 = 0
 
@@ -88,28 +94,30 @@ package final class Composer {
         for slot in idle { slot.empty() }
     }
 
-    /// Compose ready images. `image` is asked for all but the target. A source
-    /// names the same texture throughout the frame, with the extent used to
-    /// lower the draws. `waits` are the points
-    /// at which work on other queues has finished what this reads. An error
-    /// consumes neither the serial nor the drawable.
+    /// Compose ready images, and then give the CPU the rows of `readbacks`.
+    /// `image` is asked for all but the target, which copies alone do without. A
+    /// source names the same texture throughout the frame, with the extent used
+    /// to lower the draws. `waits` are the points at which work on other queues
+    /// has finished what this reads. An error consumes neither the serial nor
+    /// the drawable.
     package func submit(
-        _ draws: FrameDraws, as serial: UInt64, into target: Target,
-        conversion: OutputConversion? = nil, waits: [CompositionQueue.Point] = [],
-        image: (FrameDraws.Source) -> (any MTLTexture)?
+        _ draws: FrameDraws, as serial: UInt64, into target: Target?,
+        conversion: OutputConversion? = nil, readbacks: [Readback] = [],
+        waits: [CompositionQueue.Point] = [], image: (FrameDraws.Source) -> (any MTLTexture)?
     ) throws {
         precondition(serial > submitted)
         try retire()
         guard !queue.hasFailed else { throw CompositionError.submissionFailed }
-        let destination: any MTLTexture
+        let destination: (any MTLTexture)?
         var drawables: (any MTLResidencySet)?
         switch target {
+        case nil: destination = nil
         case .image(let texture): destination = texture
         case .drawable(let texture, let residency, _):
             destination = texture
             drawables = residency
             guard let run = draws.runs.first(where: { $0.image == .target }),
-                run.load != .keep, Self.whole(run.area, destination)
+                run.load != .keep, Self.whole(run.area, texture)
             else { throw CompositionError.incompleteDrawable }
         }
 
@@ -142,10 +150,13 @@ package final class Composer {
                     throw CompositionError.missingImage
                 }
                 use(into)
+                var isScratch = readbacks.contains { $0.image === into }
+                if case .level = run.image { isScratch = true }
                 try encode(
-                    run, of: draws, into: into, in: slot, records: records,
+                    run, of: draws, into: into, isScratch: isScratch, in: slot, records: records,
                     conversion: conversion, image: texture)
             }
+            if !readbacks.isEmpty { try read(readbacks, in: slot) }
         }
         var frame: PresentedFrame?
         if case .drawable(_, _, let admit) = target {
@@ -156,7 +167,9 @@ package final class Composer {
         slot.hold(used)
         swap(&latest, &used)
         let outcome = CompositionOutcome()
-        pending.append(Submission(serial: serial, slot: slot, outcome: outcome))
+        pending.append(
+            Submission(
+                serial: serial, slot: slot, outcome: outcome, rows: readbacks.map(\.rows)))
         submitted = serial
         isSubmitted = true
         queue.commit(slot.command, after: waits, showing: frame) {
@@ -165,13 +178,49 @@ package final class Composer {
         }
     }
 
+    /// Whether passes can draw into `texture`, whoever made it.
+    package func canDraw(into texture: any MTLTexture) -> Bool {
+        texture.device.registryID == queue.device.registryID && texture.textureType == .type2D
+            && texture.storageMode != .memoryless
+            && (texture.usage.isEmpty || texture.usage.contains(.renderTarget))
+            && (texture.pixelFormat == .bgra8Unorm || texture.pixelFormat == .rgba16Float)
+    }
+
     private static func whole(_ area: RegionRect, _ texture: any MTLTexture) -> Bool {
         area.x == 0 && area.y == 0 && area.width == texture.width && area.height == texture.height
     }
 
-    private func use(_ texture: any MTLTexture) {
-        guard texture !== drawable, !used.contains(where: { $0 === texture }) else { return }
-        used.append(texture)
+    private func use(_ resource: any MTLResource) {
+        guard resource !== drawable, !used.contains(where: { $0 === resource }) else { return }
+        used.append(resource)
+    }
+
+    /// Copy what the passes before this drew into memory the CPU can read.
+    private func read(_ readbacks: [Readback], in slot: CompositionSlot) throws {
+        for (image, rows) in readbacks {
+            guard image.pixelFormat == .bgra8Unorm, image.width >= rows.width,
+                image.height >= rows.height, rows.buffer.device === queue.device
+            else { throw CompositionError.incompatibleImage }
+        }
+        guard let encoder = slot.command.makeComputeCommandEncoder() else {
+            throw CompositionError.allocation
+        }
+        defer { encoder.endEncoding() }
+        encoder.barrier(
+            afterQueueStages: .fragment, beforeStages: .blit, visibilityOptions: .device)
+        for (image, rows) in readbacks {
+            use(image)
+            use(rows.buffer)
+            encoder.copy(
+                sourceTexture: image, sourceSlice: 0, sourceLevel: 0,
+                sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                sourceSize: MTLSize(width: rows.width, height: rows.height, depth: 1),
+                destinationBuffer: rows.buffer, destinationOffset: 0,
+                destinationBytesPerRow: rows.rowBytes,
+                destinationBytesPerImage: rows.height * rows.rowBytes)
+        }
+        // Later passes wait for passes alone, and can draw into these again.
+        encoder.barrier(afterStages: .blit, beforeQueueStages: .fragment, visibilityOptions: [])
     }
 
     /// Where the GPU finds what every pass of a frame reads.
@@ -203,17 +252,16 @@ package final class Composer {
             + MemoryLayout<OutputConversion.Values>.stride
     }
 
+    /// Draw `run` into `texture`. Nothing reads what one that `isScratch` holds
+    /// beside the area.
     private func encode(
         _ run: FrameDraws.Run, of draws: FrameDraws, into texture: any MTLTexture,
-        in slot: CompositionSlot, records: Records,
+        isScratch: Bool, in slot: CompositionSlot, records: Records,
         conversion: OutputConversion?, image: (FrameDraws.Source) -> (any MTLTexture)?
     ) throws {
         let area = run.area
-        guard texture.device.registryID == queue.device.registryID, texture.textureType == .type2D,
-            texture.storageMode != .memoryless,
-            texture.usage.isEmpty || texture.usage.contains(.renderTarget),
-            texture.pixelFormat == .bgra8Unorm || texture.pixelFormat == .rgba16Float,
-            area.x >= 0, area.y >= 0, Int(area.x) + Int(area.width) <= texture.width,
+        guard canDraw(into: texture), area.x >= 0, area.y >= 0,
+            Int(area.x) + Int(area.width) <= texture.width,
             Int(area.y) + Int(area.height) <= texture.height
         else { throw CompositionError.incompatibleImage }
 
@@ -225,10 +273,9 @@ package final class Composer {
         // discard must preserve everything outside a partial repair.
         let whole = Self.whole(area, texture)
         var extent = SIMD2(texture.width, texture.height)
-        if case .level = run.image {
-            // Nothing reads what a smaller size holds beside the area, so it
-            // is neither loaded nor stored.
-            precondition(run.load == .discard, "a step that adds to another")
+        if isScratch {
+            // What lies beside the area is neither loaded nor stored.
+            precondition(run.load == .discard, "a pass that adds to another")
             color.loadAction = .dontCare
             extent = SIMD2(Int(area.x + area.width), Int(area.y + area.height))
             pass.renderTargetWidth = extent.x

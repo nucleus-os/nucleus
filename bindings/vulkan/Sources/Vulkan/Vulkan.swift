@@ -11885,6 +11885,7 @@ extension VK {
         package let vkCmdPipelineBarrier2: PFN_vkCmdPipelineBarrier2
         package let vkCmdCopyImage: PFN_vkCmdCopyImage
         package let vkCmdCopyBufferToImage: PFN_vkCmdCopyBufferToImage
+        package let vkCmdCopyImageToBuffer: PFN_vkCmdCopyImageToBuffer
         package let vkQueueSubmit2: PFN_vkQueueSubmit2
 
         /// Nil when `table` lacks any of the functions.
@@ -11901,6 +11902,10 @@ extension VK {
                 return nil
             }
             unsafe self.vkCmdCopyBufferToImage = vkCmdCopyBufferToImage
+            guard let vkCmdCopyImageToBuffer = unsafe table.vkCmdCopyImageToBuffer else {
+                return nil
+            }
+            unsafe self.vkCmdCopyImageToBuffer = vkCmdCopyImageToBuffer
             guard let vkQueueSubmit2 = unsafe table.vkQueueSubmit2 else { return nil }
             unsafe self.vkQueueSubmit2 = vkQueueSubmit2
         }
@@ -11975,6 +11980,19 @@ extension VulkanRecording {
         }
     }
 }
+extension VulkanRecording {
+    /// `vkCmdCopyImageToBuffer`. Every handle must be live and used as Vulkan requires.
+    @unsafe package func copyImageToBuffer(
+        srcImage: VK.Image, srcImageLayout: VkImageLayout, dstBuffer: VK.Buffer,
+        regions: Span<VkBufferImageCopy>
+    ) {
+        return regions.withUnsafeBufferPointer { regionsStorage in
+            return unsafe commands.vkCmdCopyImageToBuffer(
+                commandBuffer.raw, srcImage.raw, srcImageLayout, dstBuffer.raw,
+                UInt32(regions.count), regionsStorage.baseAddress)
+        }
+    }
+}
 extension VK.EncodingCommands {
     /// `vkQueueSubmit2`. Every handle must be live and used as Vulkan requires.
     @unsafe package func queueSubmit2(
@@ -11999,6 +12017,19 @@ extension VK.EncodingCommands {
                 }
             }
         }
+    }
+}
+extension VkMemoryBarrier2 {
+    package init(
+        srcStageMask: VK.PipelineStageFlags2, srcAccessMask: VK.AccessFlags2,
+        dstStageMask: VK.PipelineStageFlags2, dstAccessMask: VK.AccessFlags2
+    ) {
+        unsafe self.init()
+        unsafe self.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2
+        unsafe self.srcStageMask = srcStageMask.rawValue
+        unsafe self.srcAccessMask = srcAccessMask.rawValue
+        unsafe self.dstStageMask = dstStageMask.rawValue
+        unsafe self.dstAccessMask = dstAccessMask.rawValue
     }
 }
 extension VkImageMemoryBarrier2 {

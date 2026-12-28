@@ -162,6 +162,12 @@ package protocol FrameKeeper: AnyObject {
     /// Nothing the stationary stack holds may be shown any more.
     func discardRetained()
 
+    /// The pixels of the image that holds all of what `output` shows; nil when
+    /// none does.
+    func formatShown(by output: UInt64) -> CompositionFormat?
+    /// Whether `output`'s last frame was drawn into the display's image.
+    func drawsDirectly(_ output: UInt64) -> Bool
+
     /// What was painted since this was last asked.
     func takePaintWork() -> PaintWork
     /// Let go of all that was painted for a layer.
@@ -177,6 +183,12 @@ extension FrameStores: FrameKeeper {
     package func adoptUnchanged(_ frame: PreparedFrame) { compositions.adoptUnchanged(frame) }
 
     package func discardRetained() { retainedGroup.discard() }
+
+    package func formatShown(by output: UInt64) -> CompositionFormat? {
+        compositions.formatShown(by: output)
+    }
+
+    package func drawsDirectly(_ output: UInt64) -> Bool { compositions.drawsDirectly(output) }
 
     package func takePaintWork() -> PaintWork { paintings.takeWork() }
 

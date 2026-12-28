@@ -56,6 +56,9 @@ package struct ImageUse: Equatable, Sendable {
     /// Pixels are copied into it.
     package static let filled = ImageUse(
         layout: VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, stages: .copyBit, access: .transferWriteBit)
+    /// Its pixels are copied out of it.
+    package static let copied = ImageUse(
+        layout: VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stages: .copyBit, access: .transferReadBit)
 
     /// What work that left the image in `layout` did with it last.
     static func last(leaving layout: VkImageLayout) -> ImageUse {

@@ -5421,6 +5421,32 @@ On December 28, 2026, both formats passed on the RTX 4090. A device whose
 modifiers offer other chroma filters or locations, and planes in separate
 memory, remain untested in the native renderer.
 
+### What is taken of a window
+
+Take the same of a window from either renderer: its next frame and the one it
+shows, whole, a part of it enlarged, and shrunk; some of its layers over
+nothing; what its client shows; and the snapshot that stands in for the
+client once that is gone. Do it with an sRGB client and with a PQ client
+brighter than white. On Linux also draw a pointer over the copies, and draw
+the layers into a buffer that a client lends. No channel may differ by more
+than two steps of 255. A snapshot must look as its client did, and keep what
+is brighter than white. Run
+`gpuDRM_whatIsTakenOfAWindowLooksTheSameFromEitherRenderer` in
+`gpu-drm.linux-x86_64` and `whatIsTakenLooksTheSameFromEitherRenderer` in
+`apple-gpu.RendererMetalTests.macos-arm64`.
+
+The compositor's own copy tests run with either renderer: a late copy of a
+buffer scanned out by itself, a 4K frame, a destination that lacks only a
+part, and a frame copied on the renderer's own thread. The Mac hosts neither
+draw a pointer over a copy nor scan a client out, so the Metal composer
+refuses both.
+
+On December 28, 2026, all passed on the RTX 4090 and the M2 Ultra. The first
+run found that Graphite kept the snapshot of an HDR client in an 8-bit image,
+and that a frame showing any HDR snapshot was composed in standard range. An
+HDR window therefore lost its highlights as soon as a snapshot replaced it.
+Both renderers now keep them.
+
 ### Applications on a Mac's display
 
 The [comparison](../../integration-tests/mac-host/Tests/MacHostIntegrationTests/RendererComparisonTests.swift)

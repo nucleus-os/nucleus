@@ -7,6 +7,7 @@ package import NucleusRendering
 // output already shows. The GPU scales each copy to its destination's size.
 // Pixels reach mapped memory on a worker, never on the renderer's thread.
 
+internal import FrameExecution
 package import FramePlanning
 import RenderModel
 import SkiaGraphiteBridge
@@ -198,23 +199,21 @@ package enum FrameCopyOutcome {
     }
 }
 
-/// A finished copy's BGRA rows, premultiplied, in the GPU's readback memory.
-@safe package final class FrameCopyPixels: @unchecked Sendable {
+/// Rows that Graphite read back.
+///
+/// Unchecked because it owns a C++ value. A completed readback publishes
+/// immutable rows and retains its context, so only the scoped borrow crosses
+/// into worker I/O.
+@safe final class GraphiteRows: CopiedRows, @unchecked Sendable {
     private let readback: nucleus.skia.SurfaceReadback
-    package let width: Int
-    package let height: Int
 
-    init(readback: nucleus.skia.SurfaceReadback, width: Int, height: Int) {
-        unsafe self.readback = unsafe readback
-        self.width = width
-        self.height = height
-    }
+    init(_ readback: nucleus.skia.SurfaceReadback) { unsafe self.readback = unsafe readback }
 
-    /// Completed readbacks publish immutable rows and retain their Graphite
-    /// context. Only the scoped borrow crosses into worker I/O.
-    package var rowBytes: Int { unsafe readback.rowBytes() }
+    var isComplete: Bool { unsafe readback.isComplete() }
 
-    package func withRows(_ body: (borrowing Span<UInt8>) -> Bool) -> Bool {
+    var rowBytes: Int { unsafe readback.rowBytes() }
+
+    func withRows(_ body: (borrowing Span<UInt8>) -> Bool) -> Bool {
         withExtendedLifetime(self) {
             // Graphite bounds the borrowed span to the last visible byte.
             let rows = unsafe readback.rows()
@@ -222,20 +221,65 @@ package enum FrameCopyOutcome {
             return !pixels.isEmpty && body(pixels)
         }
     }
+}
+
+/// Rows on their way into memory, and when they are there.
+@safe enum PendingRows {
+    /// Graphite reads them back in a submission of its own.
+    case graphite(GraphiteRows)
+    /// The composer's submission of `serial` writes them.
+    case composed(any CopiedRows, serial: UInt64)
+
+    func isComplete(completedSerial: UInt64) -> Bool {
+        switch self {
+        case .graphite(let rows): rows.isComplete
+        case .composed(_, let serial): serial <= completedSerial
+        }
+    }
+
+    var rows: any CopiedRows {
+        switch self {
+        case .graphite(let rows): rows
+        case .composed(let rows, serial: _): rows
+        }
+    }
+}
+
+/// A finished copy's BGRA rows, premultiplied.
+package final class FrameCopyPixels: Sendable {
+    private let rows: any CopiedRows
+    package let width: Int
+    package let height: Int
+
+    init(_ rows: any CopiedRows, width: Int, height: Int) {
+        self.rows = rows
+        self.width = width
+        self.height = height
+    }
+
+    package var rowBytes: Int { rows.rowBytes }
+
+    package func withRows(_ body: (borrowing Span<UInt8>) -> Bool) -> Bool { rows.withRows(body) }
 
     /// Copy the rows into `destination`, `stride` bytes apart. False when
-    /// they do not fit or the readback failed.
+    /// they do not fit or the device could not write them.
     package func copy(into destination: UnsafeMutableRawBufferPointer, stride: Int) -> Bool {
-        guard stride >= width * 4, width > 0, height > 0,
-            let stride32 = Int32(exactly: stride),
-            destination.count >= stride * (height - 1) + width * 4,
-            let base = destination.baseAddress
+        let (width, height, rowBytes) = (width * 4, height, rowBytes)
+        guard width > 0, height > 0, stride >= width, rowBytes >= width,
+            destination.count >= stride * (height - 1) + width,
+            let start = destination.baseAddress
         else { return false }
-        let bytes = unsafe UnsafeMutableBufferPointer(
-            start: base.assumingMemoryBound(to: UInt8.self),
-            count: min(destination.count, stride * height))
-        var span = unsafe bytes.mutableSpan
-        return unsafe readback.copyPixels(&span, stride32) == nucleus.skia.Status.ok
+        return withRows { pixels in
+            guard pixels.count >= rowBytes * (height - 1) + width else { return false }
+            pixels.withUnsafeBytes { source in
+                guard let from = source.baseAddress else { return }
+                for row in 0..<height {
+                    unsafe (start + row * stride).copyMemory(
+                        from: from + row * rowBytes, byteCount: width)
+                }
+            }
+            return true
+        }
     }
 
     /// The rows tightly packed, for a consumer that keeps them.

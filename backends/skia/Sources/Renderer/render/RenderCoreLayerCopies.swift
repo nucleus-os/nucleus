@@ -88,7 +88,8 @@ extension RenderCore {
                 frame: FrameInfo(
                     outputId: request.outputID, width: target.pixelSize.width,
                     height: target.pixelSize.height, scale: target.scale, fullDamage: true),
-                roots: ([ContextID(raw: request.contextID)], [request.rootLayerID])),
+                roots: ([ContextID(raw: request.contextID)], [request.rootLayerID]),
+                drawsTextInPlace: drawsTextInPlace),
             scene: scene.view, content: resourceHost)
         // The layers draw the client content committed so far, whether or not
         // an output frame has drawn it yet.
@@ -100,30 +101,49 @@ extension RenderCore {
             let ready = readyFrameCopy(
                 copy, from: draft.repair.composition.output, showing: nil, driver: driver)
         else { return false }
+        let lease = publication.scene.lease
+        let submitted =
+            if let composer {
+                compose(
+                    [ready].compactMap(\.composed), of: .layers(draft), holding: lease,
+                    with: composer)
+            } else {
+                draw(
+                    [ready].compactMap(\.graphite), of: draft, holding: lease, with: driver)
+            }
+        guard let submitted else { return false }
+        showFrameCopies(
+            trackFrameCopies([ready], drawn: submitted.drawn, serial: submitted.serial))
+        // One that could not be given to its reader has already failed.
+        guard ready.report.isAwaited else { return false }
+        submission.submitted = true
+        return true
+    }
+
+    /// Have Graphite draw `draft`'s layers, whose pictures `lease` holds, and
+    /// `copies` of them. Nil when nothing was submitted, as when any of the
+    /// copies could not be drawn.
+    private func draw(
+        _ copies: [FrameCopyTarget], of draft: FrameDraft, holding lease: SnapshotLease?,
+        with driver: FrameDriver
+    ) -> (drawn: DrawnCopies, serial: UInt64)? {
         guard
             let drawn = driver.drawOffscreen(
-                draft,
-                resolver: RenderCoreFrameResourceResolver(
-                    owner: self, lease: publication.scene.lease), copies: [ready.target]),
-            drawn.failedCopies.isEmpty
+                draft, resolver: RenderCoreFrameResourceResolver(owner: self, lease: lease),
+                copies: copies), drawn.failedCopies.isEmpty
         else {
             // The drawing samples client surfaces under acquires only this
             // submission would have waited on, so no later recording may
             // carry it.
             driver.discardRecording()
-            return false
+            return nil
         }
         let submitted = unsafe submitRecording(of: driver) { recording, serial in
             unsafe gpu.submitOffscreen(
                 recording, waitingOnClientSurfaces: drawn.acquiredSurfaceIDs,
                 submissionSerial: serial)
         }
-        guard let submitted else { return false }
-        showFrameCopies(trackFrameCopies([ready], failed: [], serial: submitted))
-        // One that could not be given to its reader has already failed.
-        guard ready.report.isAwaited else { return false }
-        submission.submitted = true
-        return true
+        return submitted.map { (DrawnCopies(), $0) }
     }
 }
 

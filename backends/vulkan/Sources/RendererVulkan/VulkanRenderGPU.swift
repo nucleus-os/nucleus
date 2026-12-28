@@ -181,24 +181,23 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// A client allocation imported as a capture destination. It keeps no
     /// pixels of ours between captures: each one overwrites the whole image.
     @safe private final class CaptureStorage: ClientImport {
-        let image: VkOwned<VK.Image>
+        /// The import, of a size that a capture must match.
+        let shared: SharedImage
         weak var buffer: AnyObject?
         let client: UInt64
-        /// The import's size and layout, which a capture must match.
+        /// The import's layout, which a capture must match too.
         let layout: DmaBufFormatModifier
-        let width: UInt32
-        let height: UInt32
 
         init(
             _ image: consuming VkOwned<VK.Image>, buffer: AnyObject, client: UInt64,
             layout: DmaBufFormatModifier, width: UInt32, height: UInt32
         ) {
-            self.image = image
+            shared = SharedImage(
+                VkOwnedImageBox(consuming: image), width: width, height: height,
+                format: vulkanFormatForDrm(layout.format))
             self.buffer = buffer
             self.client = client
             self.layout = layout
-            self.width = width
-            self.height = height
         }
     }
 
@@ -569,6 +568,34 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         return .lent(storage.shared, conversion(of: storage))
     }
 
+    /// The buffer behind `source`, which its surface may show no more, and the
+    /// semaphore that the next submission to sample it waits for; nil when this
+    /// device did not make `source`.
+    package func composerClient(
+        _ source: ScanoutSource
+    ) -> (client: ComposerClient, acquire: (semaphore: VK.Semaphore, owner: AnyObject)?)? {
+        guard let image = source.attachment as? ImportedImage else { return nil }
+        return (
+            .lent(image.storage.shared, conversion(of: image.storage)),
+            image.acquire.map { ($0.semaphore, $0) }
+        )
+    }
+
+    /// A composer's submission of `serial` sampled the buffer behind `source`,
+    /// and waited for its semaphore.
+    package func composerDidSample(_ source: ScanoutSource, at serial: UInt64) {
+        guard let image = source.attachment as? ImportedImage else { return }
+        didSample(image, at: serial)
+    }
+
+    private func didSample(_ image: ImportedImage, at serial: UInt64) {
+        image.lastCopy = serial
+        if let acquire = image.acquire {
+            image.acquire = nil
+            retiredClientAcquireSemaphores.append((serial, acquire))
+        }
+    }
+
     /// How `storage` makes RGB of luma and chroma; nil when it holds RGB.
     private func conversion(of storage: ClientStorage) -> VulkanYCbCrConversion? {
         ycbcrSampling[storage.layout]?.conversion(
@@ -867,7 +894,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         }
         let storage: CaptureStorage
         if let kept = idleCaptureTargets.take(buffer), kept.layout == layout,
-            kept.width == width, kept.height == height
+            kept.shared.width == Int32(width), kept.shared.height == Int32(height)
         {
             clientImports.captureReuses &+= 1
             storage = kept
@@ -887,17 +914,18 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         }
         // A capture that overwrites the whole image starts from UNDEFINED and
         // needs nothing back from the client's last read.
-        let target = VulkanFrameTarget(
-            image: storage.image.borrowed,
+        var target = VulkanFrameTarget(
+            image: storage.shared.image,
             width: Int32(width),
             height: Int32(height),
-            format: vulkanFormatForDrm(drmFormat),
+            format: storage.shared.format,
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: holdingFrame ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: holdingFrame ? VK_QUEUE_FAMILY_FOREIGN_EXT : device.graphicsQueueFamily,
             hasAlpha: false,
             kind: .clientBackingStore)
+        target.backing = FrameTargetBacking(storage.shared, keeping: [])
         return (target, CaptureLease(storage, gpu: self))
     }
 
@@ -919,7 +947,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         if let source = backing.source { return source }
         // The import keeps its source, so the source must not keep the GPU:
         // a lost GPU keeps its imports, and would never go.
-        let source = unsafe ScanoutSource { [weak self, backing] recording, serial in
+        let source = unsafe ScanoutSource(of: backing) { [weak self, backing] recording, serial in
             guard let self else { return nucleus.skia.SubmissionResult() }
             var waits: [UInt64] = []
             if let acquire = backing.acquire {
@@ -928,13 +956,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             }
             let result = unsafe graphiteContext.submitWithSemaphores(
                 recording, waits.span, 0, serial, false)
-            if result.isOk() {
-                backing.lastCopy = serial
-                if let acquire = backing.acquire {
-                    backing.acquire = nil
-                    retiredClientAcquireSemaphores.append((serial, acquire))
-                }
-            }
+            if result.isOk() { didSample(backing, at: serial) }
             return result
         }
         backing.source = source

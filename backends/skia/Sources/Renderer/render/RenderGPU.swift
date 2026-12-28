@@ -4,11 +4,15 @@ import SkiaGraphiteBridge
 /// Graphite borrows the GPU allocation. All views of this attachment
 /// share its allocation lifetime and the first GPU reader's acquire.
 @safe package final class ScanoutSource {
+    /// What the device that made this knows the attachment as.
+    package let attachment: AnyObject
     let submit: (nucleus.skia.Recording, UInt64) -> nucleus.skia.SubmissionResult
 
     package init(
+        of attachment: AnyObject,
         submit: @escaping (nucleus.skia.Recording, UInt64) -> nucleus.skia.SubmissionResult
     ) {
+        self.attachment = attachment
         unsafe self.submit = submit
     }
 }

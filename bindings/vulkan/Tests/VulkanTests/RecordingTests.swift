@@ -41,9 +41,15 @@ private func record(
         upload.imageExtent = VkExtent3D(width: 64, height: 1, depth: 1)
         uploads.append(upload)
     }
+    let written: [1 of VkMemoryBarrier2] = unsafe [
+        VkMemoryBarrier2(
+            srcStageMask: .copyBit, srcAccessMask: .transferWriteBit, dstStageMask: .hostBit,
+            dstAccessMask: .hostReadBit)
+    ]
     let recorded = slot.record(with: commands) { recording in
         for _ in 0..<repeats {
-            unsafe recording.pipelineBarrier2(imageMemoryBarriers: barriers.span)
+            unsafe recording.pipelineBarrier2(
+                memoryBarriers: written.span, imageMemoryBarriers: barriers.span)
             unsafe recording.copyImage(
                 srcImage: image, srcImageLayout: VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 dstImage: image, dstImageLayout: VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -51,6 +57,9 @@ private func record(
             unsafe recording.copyBufferToImage(
                 srcBuffer: VK.Buffer(OpaquePointer(bitPattern: base + 2)!), dstImage: image,
                 dstImageLayout: VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions: uploads.span)
+            unsafe recording.copyImageToBuffer(
+                srcImage: image, srcImageLayout: VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                dstBuffer: VK.Buffer(OpaquePointer(bitPattern: base + 2)!), regions: uploads.span)
         }
     }
     #expect(recorded == VK_SUCCESS)
@@ -86,7 +95,8 @@ private func record(
             handle,
             commands: [
                 .vkBeginCommandBuffer, .vkEndCommandBuffer, .vkCmdPipelineBarrier2,
-                .vkCmdCopyImage, .vkCmdCopyBufferToImage, .vkQueueSubmit2,
+                .vkCmdCopyImage, .vkCmdCopyBufferToImage, .vkCmdCopyImageToBuffer,
+                .vkQueueSubmit2,
                 .vkCreateCommandPool, .vkDestroyCommandPool, .vkAllocateCommandBuffers,
             ]
         ) { device, name in
@@ -135,7 +145,7 @@ private func record(
         unsafe vk_probe_record(
             vk_probe_command, UInt(bitPattern: slot.command.raw), UInt32(elements), 3)
         let c = taken()
-        #expect(swift.count == 12)
+        #expect(swift.count == 15)
         #expect(swift == c)
     }
 

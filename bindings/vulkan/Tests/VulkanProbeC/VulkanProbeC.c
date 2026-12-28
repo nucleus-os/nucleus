@@ -128,6 +128,15 @@ static void VKAPI_CALL record_barrier(VkCommandBuffer buffer, const VkDependency
     fold(info->memoryBarrierCount);
     fold(info->bufferMemoryBarrierCount);
     fold(info->imageMemoryBarrierCount);
+    for (uint32_t i = 0; i < info->memoryBarrierCount; i++) {
+        const VkMemoryBarrier2 *barrier = &info->pMemoryBarriers[i];
+        fold(barrier->sType);
+        fold((uintptr_t)barrier->pNext);
+        fold(barrier->srcStageMask);
+        fold(barrier->srcAccessMask);
+        fold(barrier->dstStageMask);
+        fold(barrier->dstAccessMask);
+    }
     for (uint32_t i = 0; i < info->imageMemoryBarrierCount; i++) {
         const VkImageMemoryBarrier2 *barrier = &info->pImageMemoryBarriers[i];
         fold(barrier->sType);
@@ -188,6 +197,23 @@ static void VKAPI_CALL record_copy_buffer(
     count++;
 }
 
+static void VKAPI_CALL record_copy_to_buffer(
+    VkCommandBuffer buffer, VkImage source, VkImageLayout from, VkBuffer destination,
+    uint32_t total, const VkBufferImageCopy *regions) {
+    fold(7);
+    fold((uintptr_t)buffer);
+    fold((uintptr_t)source);
+    fold(from);
+    fold((uintptr_t)destination);
+    fold(total);
+    for (uint32_t i = 0; i < total; i++) {
+        fold(regions[i].bufferOffset);
+        fold_layers(&regions[i].imageSubresource);
+        fold(regions[i].imageExtent.width);
+    }
+    count++;
+}
+
 static VkResult VKAPI_CALL record_submit(
     VkQueue queue, uint32_t total, const VkSubmitInfo2 *submits, VkFence fence) {
     fold(6);
@@ -223,6 +249,7 @@ PFN_vkVoidFunction vk_probe_command(VkDevice device, const char *name) {
         {"vkCmdPipelineBarrier2", (PFN_vkVoidFunction)record_barrier},
         {"vkCmdCopyImage", (PFN_vkVoidFunction)record_copy_image},
         {"vkCmdCopyBufferToImage", (PFN_vkVoidFunction)record_copy_buffer},
+        {"vkCmdCopyImageToBuffer", (PFN_vkVoidFunction)record_copy_to_buffer},
         {"vkQueueSubmit2", (PFN_vkVoidFunction)record_submit},
     };
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
@@ -264,6 +291,8 @@ void vk_probe_record(
     PFN_vkCmdCopyImage copy = (PFN_vkCmdCopyImage)load(NULL, "vkCmdCopyImage");
     PFN_vkCmdCopyBufferToImage upload =
         (PFN_vkCmdCopyBufferToImage)load(NULL, "vkCmdCopyBufferToImage");
+    PFN_vkCmdCopyImageToBuffer download =
+        (PFN_vkCmdCopyImageToBuffer)load(NULL, "vkCmdCopyImageToBuffer");
     PFN_vkQueueSubmit2 submit = (PFN_vkQueueSubmit2)load(NULL, "vkQueueSubmit2");
     VkCommandBuffer buffer = (VkCommandBuffer)handle;
     VkImage image = (VkImage)(handle + 1);
@@ -285,10 +314,19 @@ void vk_probe_record(
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
+    VkMemoryBarrier2 written = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+        .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
+        .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
+    };
     begin(buffer, &info);
     for (uint32_t i = 0; i < repeats; i++) {
         VkDependencyInfo dependency = {
             .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .memoryBarrierCount = 1,
+            .pMemoryBarriers = &written,
             .imageMemoryBarrierCount = elements,
             .pImageMemoryBarriers = barriers,
         };
@@ -297,6 +335,8 @@ void vk_probe_record(
              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, elements, copies);
         upload(buffer, (VkBuffer)(handle + 2), image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                elements, uploads);
+        download(buffer, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)(handle + 2),
+                 elements, uploads);
     }
     end(buffer);
     VkSemaphoreSubmitInfo wait = {

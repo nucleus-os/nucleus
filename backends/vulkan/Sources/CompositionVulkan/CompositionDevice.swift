@@ -184,17 +184,17 @@ extension VulkanDeviceLifetime {
         return memory
     }
 
-    /// Memory the CPU writes in order and the GPU reads once.
-    func allocateMemory(for buffer: borrowing VkOwned<VK.Buffer>) throws(CompositionError)
-        -> VkOwned<VK.DeviceMemory>
-    {
+    /// Memory for one buffer alone, of the first of `kinds` that it can have.
+    func allocateMemory(
+        for buffer: borrowing VkOwned<VK.Buffer>, preferring kinds: [VK.MemoryPropertyFlags]
+    ) throws(CompositionError) -> VkOwned<VK.DeviceMemory> {
         guard let getRequirements = unsafe dispatch.vkGetBufferMemoryRequirements,
             let bind = unsafe dispatch.vkBindBufferMemory
         else { throw .missingCommands }
         var needed = VkMemoryRequirements()
         unsafe getRequirements(handle, buffer.handle.raw, &needed)
         guard
-            let type = memoryType(needed.memoryTypeBits, [.hostVisibleBit, .hostCoherentBit])
+            let type = kinds.lazy.compactMap({ self.memoryType(needed.memoryTypeBits, $0) }).first
         else { throw .outOfMemory }
         var info = unsafe VkMemoryAllocateInfo()
         unsafe info.allocationSize = needed.size

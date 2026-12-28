@@ -59,6 +59,8 @@ import Tracy
     }
     /// What draws the frames with `frameDriver`'s content, if not Graphite.
     var composer: (any FrameComposer<GPU.FrameTarget>)?
+    /// Only Graphite draws text among what surrounds it.
+    var drawsTextInPlace: Bool { composer == nil }
     /// Which frame each output takes, and what became of it.
     let admission = FrameAdmission()
     /// The serials work is submitted under, and which the device finished.
@@ -125,11 +127,11 @@ import Tracy
     var nextSurfaceId: UInt32 = 1
     var nextContentGeneration: UInt64 = 1
 
-    /// Keeps a client texture's readback and the surface it read alive until
-    /// the core's owner completes it; neither outlives the context.
+    /// Keeps the rows of a client texture, and the surface that Graphite reads
+    /// them from, alive until the core's owner completes it.
     @safe final class PendingPixelCaptureJob {
-        let readback: nucleus.skia.SurfaceReadback
-        let retainedSurface: CaptureSurface
+        let rows: PendingRows
+        let retainedSurface: CaptureSurface?
         let width: Int
         let height: Int
         let byteCount: Int
@@ -137,15 +139,15 @@ import Tracy
         var completion: ((RenderCorePixelCapture?) -> Void)?
 
         init(
-            readback: nucleus.skia.SurfaceReadback,
-            retainedSurface: CaptureSurface,
+            _ rows: PendingRows,
+            retainedSurface: CaptureSurface?,
             width: Int,
             height: Int,
             byteCount: Int,
             startedAt: ContinuousClock.Instant,
             completion: @escaping (RenderCorePixelCapture?) -> Void
         ) {
-            unsafe self.readback = unsafe readback
+            self.rows = rows
             self.retainedSurface = retainedSurface
             self.width = width
             self.height = height

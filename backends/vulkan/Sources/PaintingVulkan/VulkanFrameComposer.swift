@@ -89,31 +89,29 @@ import VulkanC
         ) { image throws(CompositionError) in try painter.upload(raster, into: image) }
     }
 
+    package func makeKept(_ format: CompositionFormat) -> MadeImage<AnyObject> {
+        renderer.makeKept(format).map { $0 }
+    }
+
     // MARK: - Frames
 
     package func render(
         _ frame: PreparedFrame, as serial: UInt64, into target: VulkanFrameTarget,
-        history: FinalPassHistory.Target?, showing source: any ComposerSource
+        history: FinalPassHistory.Target?, copies: [ComposerCopy<VulkanFrameTarget>],
+        showing source: any ComposerSource
     ) throws(ComposerFailure) -> DrawnFrame {
         let clock = ContinuousClock()
         let started = clock.now
         let output = frame.outputID
-        painter.sources = driver.paintSources(of: frame.content)
-        painter.findPicture = { [unowned source] in source.picture($0, outputID: output) }
-        defer {
-            painter.sources = PaintSources()
-            painter.findPicture = { _ in nil }
+        let drawn = try submit(as: serial) { () throws(FrameRenderer.Failure) in
+            try painting(frame.content, for: output, with: source) {
+                () throws(FrameRenderer.Failure) in
+                try renderer.render(
+                    frame, as: serial, into: try display(target), history: history,
+                    copies: targets(of: copies), isTimed: target.measureGPU,
+                    inputs: Inputs(self, source, output: output))
+            }
         }
-        let shortages = driver.storage.shortages
-        let drawn: FrameRenderer.Rendered
-        do throws(FrameRenderer.Failure) {
-            drawn = try renderer.render(
-                frame, as: serial, into: try display(target), history: history,
-                isTimed: target.measureGPU, inputs: Inputs(self, source, output: output))
-        } catch {
-            throw failure(error, of: serial, isShort: driver.storage.shortages != shortages)
-        }
-        if painter.submitted == serial { shared.append(serial) }
         gpu.composerDidAcquire(drawn.clients.acquired, at: serial)
         var timings = drawn.timings
         timings.planNs = frame.planNs
@@ -122,9 +120,80 @@ import VulkanC
         timings.totalNs = UInt64(max(0, (clock.now - started) / .nanoseconds(1)))
         return DrawnFrame(
             scene: drawn.scene, graph: drawn.graph, clients: drawn.clients,
-            written: drawn.written, failedCopies: drawn.failedCopies, timings: timings,
+            written: drawn.written, copies: drawn.copies, timings: timings,
             attachments: driver.timesPasses ? drawn.attachments : nil,
             compiledPipelines: renderer.composer.takeLatePipelines())
+    }
+
+    package func copy(
+        _ copies: [ComposerCopy<VulkanFrameTarget>], of subject: ComposerSubject,
+        as serial: UInt64, showing source: any ComposerSource
+    ) throws(ComposerFailure) -> DrawnCopies {
+        let copied = try submit(as: serial) { () throws(FrameRenderer.Failure) in
+            let targets = targets(of: copies)
+            switch subject {
+            case .layers(let draft):
+                let output = UInt64(draft.target.outputId)
+                return try painting(draft.content, for: output, with: source) {
+                    () throws(FrameRenderer.Failure) in
+                    try renderer.renderOffscreen(
+                        draft, as: serial, copies: targets,
+                        inputs: Inputs(self, source, output: output))
+                }
+            case .output(let output):
+                return try renderer.copy(
+                    targets, of: .output(output), as: serial,
+                    inputs: Inputs(self, source, output: output))
+            case .client(let id):
+                return try renderer.copy(
+                    targets, of: .client(Self.content(of: id)), as: serial,
+                    inputs: Inputs(self, source, output: 0))
+            case .scannedOut(let client):
+                return try renderer.copy(
+                    targets, of: .client(Self.content(of: client.surface)), as: serial,
+                    inputs: Inputs(self, source, output: 0, scannedOut: client))
+            }
+        }
+        #if os(Linux)
+        if case .scannedOut(let client) = subject {
+            gpu.composerDidSample(client.source, at: serial)
+            return copied.copies
+        }
+        #endif
+        gpu.composerDidAcquire(copied.acquired, at: serial)
+        return copied.copies
+    }
+
+    private static func content(of client: UInt64) -> PlanTextureReference {
+        PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: client))
+    }
+
+    /// Have `draw` submit `serial`, and note what Graphite had a part in.
+    private func submit<Drawn>(
+        as serial: UInt64, _ draw: () throws(FrameRenderer.Failure) -> Drawn
+    ) throws(ComposerFailure) -> Drawn {
+        let shortages = driver.storage.shortages
+        let drawn: Drawn
+        do throws(FrameRenderer.Failure) { drawn = try draw() } catch {
+            throw failure(error, of: serial, isShort: driver.storage.shortages != shortages)
+        }
+        if painter.submitted == serial { shared.append(serial) }
+        return drawn
+    }
+
+    /// Run `draw` with a painter that finds the paintings of `content` and the
+    /// pictures that `output` shows.
+    private func painting<Drawn>(
+        _ content: FrameContent, for output: UInt64, with source: any ComposerSource,
+        _ draw: () throws(FrameRenderer.Failure) -> Drawn
+    ) throws(FrameRenderer.Failure) -> Drawn {
+        painter.sources = driver.paintSources(of: content)
+        painter.findPicture = { [unowned source] in source.picture($0, outputID: output) }
+        defer {
+            painter.sources = PaintSources()
+            painter.findPicture = { _ in nil }
+        }
+        return try draw()
     }
 
     private func failure(
@@ -212,16 +281,40 @@ import VulkanC
         } catch { throw error == .outOfMemory ? .unavailable : .device(error) }
     }
 
-    /// Finds the clients' images and the pictures of one frame.
+    /// `copies` with the images they are drawn into. One without an image that
+    /// frames can draw into fails by itself.
+    private func targets(
+        of copies: [ComposerCopy<VulkanFrameTarget>]
+    ) -> [FrameRenderer.CopyTarget] {
+        copies.map { copy in
+            let image: CompositionImage? =
+                switch copy.destination {
+                // Whoever lends one waits for the submission that draws it, and
+                // the submission gives it back.
+                case .target(let target): (try? display(target))?.image
+                case .rows: nil
+                case .kept(let image): image as? CompositionImage
+                }
+            return FrameRenderer.CopyTarget(copy.copy, into: image, cursor: copy.cursor)
+        }
+    }
+
+    /// Finds the clients' images and the pictures of one submission.
     private final class Inputs: FrameInputs {
         private let composer: VulkanFrameComposer
         private let source: any ComposerSource
         private let output: UInt64
+        /// The one client's buffer it samples, where a display was given that.
+        private let scannedOut: ScannedOutClient?
 
-        init(_ composer: VulkanFrameComposer, _ source: any ComposerSource, output: UInt64) {
+        init(
+            _ composer: VulkanFrameComposer, _ source: any ComposerSource, output: UInt64,
+            scannedOut: ScannedOutClient? = nil
+        ) {
             self.composer = composer
             self.source = source
             self.output = output
+            self.scannedOut = scannedOut
         }
 
         func image(
@@ -236,23 +329,37 @@ import VulkanC
             case .texture(let reference):
                 switch reference.role {
                 case .content: return try client(reference.handle.raw)
-                case .snapshot: throw UnsupportedContent("a snapshot")
+                case .snapshot:
+                    return (source.snapshot(reference.handle.raw) as? CompositionImage).map {
+                        LentImage($0)
+                    }
                 case .paint, .remoteHost, .fill, .shell, .unknown: return nil
                 }
             }
+        }
+
+        /// What the client surface shows, or showed when a display was given it.
+        private func shown(by id: UInt64) -> ComposerClient? {
+            #if os(Linux)
+            if let scannedOut { return composer.gpu.composerClient(scannedOut.source)?.client }
+            #endif
+            return composer.gpu.composerClient(id)
         }
 
         private func client(_ id: UInt64) throws(UnsupportedContent) -> LentImage? {
             let shared: SharedImage
             let home: ImageUse
             var conversion: VulkanYCbCrConversion?
-            switch composer.gpu.composerClient(id) {
+            switch shown(by: id) {
             case nil: return nil
             case .lent(let image, let video):
                 (shared, home, conversion) = (image, .lent(until: .fragmentShaderBit), video)
             case .filled(let image): (shared, home) = (image, .sampled)
             }
-            let decoding = source.decoding(ofClientSurface: id, isOpaque: shared.ignoresAlpha)
+            let decoding =
+                if let scannedOut { scannedOut.decoding(shared.ignoresAlpha) } else {
+                    source.decoding(ofClientSurface: id, isOpaque: shared.ignoresAlpha)
+                }
             do throws(CompositionError) {
                 let image = try composer.adopt(
                     shared, use: home, home: home, isSampled: true, conversion: conversion)
@@ -261,9 +368,13 @@ import VulkanC
         }
 
         func acquire(ofClientSurfaceID id: UInt64) -> Composer.SemaphorePoint? {
-            composer.gpu.composerAcquire(id).map {
-                .init($0.semaphore, stages: .fragmentShaderBit, of: $0.owner)
+            var acquire = composer.gpu.composerAcquire(id)
+            #if os(Linux)
+            if let scannedOut {
+                acquire = composer.gpu.composerClient(scannedOut.source)?.acquire
             }
+            #endif
+            return acquire.map { .init($0.semaphore, stages: .fragmentShaderBit, of: $0.owner) }
         }
     }
 
