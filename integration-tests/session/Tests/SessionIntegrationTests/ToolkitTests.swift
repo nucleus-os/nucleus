@@ -500,7 +500,8 @@ extension SessionTests {
                     touchpad.lift()
                     let lifted = try await rest()
 
-                    try await touchpad.scroll(millimeters: 30, over: .milliseconds(100))
+                    let pause = try await touchpad.scroll(
+                        millimeters: 30, over: .milliseconds(100))
                     let flicked = try offset()
                     let glided = try await rest()
                     #expect((60...600).contains(turned), "three notches went \(turned)")
@@ -513,7 +514,10 @@ extension SessionTests {
                     let glides = toolkit.kind != .qt || toolkit.system != .wayland
                     #expect(
                         glided > (glides ? flicked : lifted) + 50,
-                        "a flick went from \(lifted) by \(flicked) to \(glided)")
+                        """
+                        a flick went from \(lifted) by \(flicked) to \(glided), with \
+                        \(pause) between two of its reports at most
+                        """)
                 }
             }
         }

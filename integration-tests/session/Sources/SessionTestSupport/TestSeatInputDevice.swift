@@ -345,13 +345,16 @@ import Glibc
 
     /// Drag two fingers up the touchpad by `millimeters`, or down when
     /// negative, at a constant speed over `duration`, then lift them. The
-    /// travel must fit the pad.
+    /// travel must fit the pad. Returns the longest time that passed between
+    /// two reports.
+    @discardableResult
     nonisolated(nonsending) package func scroll(
         millimeters: Double, over duration: Duration
-    ) async throws {
+    ) async throws -> Duration {
         touch(at: 35 + millimeters / 2)
-        try await drag(millimeters: millimeters, over: duration)
+        let pause = try await drag(millimeters: millimeters, over: duration)
         lift()
+        return pause
     }
 
     /// Rest two fingers on the touchpad, `millimeters` from its top.
@@ -362,21 +365,29 @@ import Glibc
     /// Drag the resting fingers up by `millimeters` at a constant speed over
     /// `duration`, and leave them there. Reports come every 8 ms, as from a
     /// 125 Hz touchpad, each at its own time from the first, so a late one
-    /// never slows the drag.
+    /// never slows the drag. Returns the longest time that passed between two
+    /// reports: fingers that paused before they lift do not flick.
+    @discardableResult
     nonisolated(nonsending) package func drag(
         millimeters: Double, over duration: Duration
-    ) async throws {
+    ) async throws -> Duration {
         guard let start = fingers else { preconditionFailure("no fingers on the touchpad") }
         let travel = Int32((millimeters * Double(Touch.unitsPerMillimeter)).rounded())
         let interval = Duration.milliseconds(8)
         let steps = max(1, Int((duration / interval).rounded()))
         let began = ContinuousClock.now
+        var last = began
+        var pause = Duration.zero
         for step in 1...steps {
             try await Task.sleep(until: began + interval * step, clock: .continuous)
             report(
                 fingersAt: start
                     - Int32((Double(travel) * Double(step) / Double(steps)).rounded()))
+            let now = ContinuousClock.now
+            pause = max(pause, now - last)
+            last = now
         }
+        return pause
     }
 
     /// Lift the fingers.
