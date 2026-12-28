@@ -1,5 +1,9 @@
 // The Metal layout of FrameDraws. Only position varies across an instance.
 // The original mapping and mask survive every split of a draw.
+//
+// A pixel gets the number of its record and reads the record itself. The GPU
+// hands a fragment its inputs one component at a time, and over a window that
+// took far longer than what the pixel does with them.
 enum CompositionShaders {
     static let source = """
         #include <metal_stdlib>
@@ -13,13 +17,7 @@ enum CompositionShaders {
         };
         struct Vertex {
             float4 position [[position]];
-            float4 edges [[flat]], mask [[flat]], radii [[flat]], color [[flat]];
-            float4 texels [[flat]], column [[flat]], row [[flat]];
-        };
-        struct StyleVertex {
-            float4 position [[position]];
-            float4 rect [[flat]], radii [[flat]], widths [[flat]], background [[flat]];
-            float4 top [[flat]], right [[flat]], bottom [[flat]], left [[flat]];
+            uint record [[flat]];
         };
         float4 place(uint id, float4 area, float2 scale) {
             float2 p((id & 1) ? area.z : area.x, (id & 2) ? area.w : area.y);
@@ -28,16 +26,12 @@ enum CompositionShaders {
         vertex Vertex quadVertex(uint id [[vertex_id]], uint i [[instance_id]],
                                  const device Quad* data [[buffer(0)]],
                                  constant float2& scale [[buffer(1)]]) {
-            Quad q = data[i];
-            return { place(id, q.area, scale), q.edges, q.mask, q.radii, q.color,
-                     q.texels, q.column, q.row };
+            return { place(id, data[i].area, scale), i };
         }
-        vertex StyleVertex styledVertex(uint id [[vertex_id]], uint i [[instance_id]],
+        vertex Vertex styledVertex(uint id [[vertex_id]], uint i [[instance_id]],
                                    const device Styled* data [[buffer(0)]],
                                    constant float2& scale [[buffer(1)]]) {
-            Styled s = data[i];
-            return { place(id, s.area, scale), s.rect, s.radii, s.widths, s.background,
-                     s.top, s.right, s.bottom, s.left };
+            return { place(id, data[i].area, scale), i };
         }
 
         // All four arcs matter. An asymmetric radius can reach past the midpoint.
@@ -58,30 +52,38 @@ enum CompositionShaders {
 
         enum Features : uint { image = 1, exact = 2, edges = 4, mask = 8, tint = 16, hollow = 32 };
         constexpr sampler linearFilter(coord::pixel, address::clamp_to_edge, filter::linear);
-        float2 mapped(Vertex v) {
-            float3 p(v.position.xy, 1);
-            return float2(dot(v.column.xyz, p), dot(v.row.xyz, p));
+        float2 mapped(const device Quad& q, float2 pixel) {
+            float3 p(pixel, 1);
+            return float2(dot(q.column.xyz, p), dot(q.row.xyz, p));
         }
-        float coverage(Vertex v, uint flags) {
-            float amount = (flags & edges) ? overlap(v.position.xy, v.edges) : 1;
-            if (flags & mask) amount *= rounded(v.position.xy, v.mask, v.radii);
+        float coverage(const device Quad& q, float2 pixel, uint flags) {
+            float amount = (flags & edges) ? overlap(pixel, q.edges) : 1;
+            if (flags & mask) amount *= rounded(pixel, q.mask, q.radii);
             return amount;
         }
-        fragment float4 quadFragment(Vertex v [[stage_in]], texture2d<float> src [[texture(0)]]) {
-            uint flags = uint(v.column.w);
-            float4 color = v.color;
+        fragment float4 quadFragment(Vertex v [[stage_in]],
+                                     const device Quad* data [[buffer(1)]],
+                                     texture2d<float> src [[texture(0)]]) {
+            const device Quad& q = data[v.record];
+            uint flags = uint(q.column.w);
+            float4 color = q.color;
             if (flags & image) {
-                float2 p = clamp(mapped(v), v.texels.xy, v.texels.zw);
+                float4 texels = q.texels;
+                float2 p = clamp(mapped(q, v.position.xy), texels.xy, texels.zw);
                 float4 sample = (flags & exact) ? src.read(uint2(p)) : src.sample(linearFilter, p);
                 color *= (flags & tint) ? sample.aaaa : sample;
             }
-            return color * coverage(v, flags);
+            return color * coverage(q, v.position.xy, flags);
         }
 
         // Pair adjacent tent weights into one bilinear lookup in each direction.
-        fragment float4 shrunkFragment(Vertex v [[stage_in]], texture2d<float> src [[texture(0)]]) {
-            float2 center = mapped(v);
-            float2 ratio = abs(float2(v.column.x, v.row.x)) + abs(float2(v.column.y, v.row.y));
+        fragment float4 shrunkFragment(Vertex v [[stage_in]],
+                                       const device Quad* data [[buffer(1)]],
+                                       texture2d<float> src [[texture(0)]]) {
+            const device Quad& q = data[v.record];
+            float4 column = q.column, row = q.row, texels = q.texels;
+            float2 center = mapped(q, v.position.xy);
+            float2 ratio = abs(float2(column.x, row.x)) + abs(float2(column.y, row.y));
             float2 reach = clamp(ratio, 1.f, 4.f);
             float2 first = floor(center - reach + 0.5f) + 0.5f;
             float4 sum = 0;
@@ -97,11 +99,11 @@ enum CompositionShaders {
                     float w = wx.x + wx.y;
                     if (w <= 0) continue;
                     float2 at(x + wx.y / w, y + wy.y / h);
-                    sum += src.sample(linearFilter, clamp(at, v.texels.xy, v.texels.zw)) * (w*h);
+                    sum += src.sample(linearFilter, clamp(at, texels.xy, texels.zw)) * (w*h);
                     total += w*h;
                 }
             }
-            return sum / total * v.color * coverage(v, uint(v.column.w));
+            return sum / total * q.color * coverage(q, v.position.xy, uint(column.w));
         }
 
         float shape(float2 p, float4 rect, float radius, float2 column, float2 row) {
@@ -116,27 +118,33 @@ enum CompositionShaders {
             return saturate(0.5f - outside(p, rect, float4(radius))
                             / length(away.x * column + away.y * row));
         }
-        fragment float4 shapeFragment(Vertex v [[stage_in]], texture2d<float> src [[texture(0)]]) {
-            uint flags = uint(v.column.w);
-            float2 at = mapped(v);
-            float amount = shape(at, v.edges, v.row.w, v.column.xy, v.row.xy);
+        fragment float4 shapeFragment(Vertex v [[stage_in]],
+                                      const device Quad* data [[buffer(1)]],
+                                      texture2d<float> src [[texture(0)]]) {
+            const device Quad& q = data[v.record];
+            float4 column = q.column, row = q.row, outer = q.edges, texels = q.texels;
+            uint flags = uint(column.w);
+            float2 at = mapped(q, v.position.xy);
+            float amount = shape(at, outer, row.w, column.xy, row.xy);
             if (flags & hollow) {
-                float inner = max(v.row.w - (v.texels.x - v.edges.x), 0.f);
-                amount = max(amount - shape(at, v.texels, inner, v.column.xy, v.row.xy), 0.f);
+                float inner = max(row.w - (texels.x - outer.x), 0.f);
+                amount = max(amount - shape(at, texels, inner, column.xy, row.xy), 0.f);
             }
-            if (flags & mask) amount *= rounded(v.position.xy, v.mask, v.radii);
-            float4 color = v.color;
+            if (flags & mask) amount *= rounded(v.position.xy, q.mask, q.radii);
+            float4 color = q.color;
             if (flags & image) {
-                float4 sample = src.sample(linearFilter, clamp(at, v.texels.xy, v.texels.zw));
+                float4 sample = src.sample(linearFilter, clamp(at, texels.xy, texels.zw));
                 color *= (flags & tint) ? sample.aaaa : sample;
             }
             return color * amount;
         }
-        fragment float4 styledFragment(StyleVertex v [[stage_in]]) {
+        fragment float4 styledFragment(Vertex v [[stage_in]],
+                                       const device Styled* data [[buffer(1)]]) {
+            const device Styled& s = data[v.record];
             float2 p = v.position.xy;
-            float4 rect = v.rect, radii = v.radii, widths = v.widths;
+            float4 rect = s.rect, radii = s.radii, widths = s.widths, background = s.background;
             float outer = rounded(p, rect, radii);
-            if (all(widths <= 0)) return v.background * outer;
+            if (all(widths <= 0)) return background * outer;
             float4 inside = rect + float4(widths.w, widths.x, -widths.y, -widths.z);
             float4 innerRadii = max(radii - max(widths.xxzz, widths.wyyw), 0.f);
             float inner = all(inside.zw > inside.xy) ? rounded(p, inside, innerRadii) : 0;
@@ -144,9 +152,9 @@ enum CompositionShaders {
             float4 depth = select(float4(1e9f), into / max(widths, 1e-6f), widths > 0);
             float least = min(min(depth.x, depth.y), min(depth.z, depth.w));
             float4 w = saturate(1 - (depth - least) * max(widths, 1.f));
-            float4 above = (v.top*w.x + v.right*w.y + v.bottom*w.z + v.left*w.w)
+            float4 above = (s.top*w.x + s.right*w.y + s.bottom*w.z + s.left*w.w)
                          * (outer * (1 - inner) / (w.x+w.y+w.z+w.w));
-            return above + v.background * outer * (1 - above.a);
+            return above + background * outer * (1 - above.a);
         }
 
         """ + conversion

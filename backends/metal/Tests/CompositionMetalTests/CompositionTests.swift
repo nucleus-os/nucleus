@@ -454,6 +454,57 @@ import Testing
         #expect(abs(Int(pixels[20 * 64 + 20].z) - 128) <= 1)
     }
 
+    /// One batch takes quads that ask for different features. Each is drawn in
+    /// its turn, from its own record and with all it asks for.
+    @Test func quadsOfOneBatchKeepTheirFeaturesAndOrder() throws {
+        let source = try texture()
+        let target = try texture()
+        write(
+            (0..<(64 * 48)).map { Pixel(UInt8($0 % 64), UInt8($0 / 64), 255, 255) }, to: source)
+        let green: Float4 = (0, 1, 0, 0.5)
+        let blue: Float4 = (0, 0, 1, 0.5)
+        let disc = PlanRect(x: 36, y: 4, w: 16, h: 16)
+        let picture = PlanRect(x: 8, y: 24, w: 16, h: 16)
+        var plan = scene()
+        plan.appendFillQuad(FillQuad(dst: PlanRect(x: 4, y: 4, w: 8, h: 8), color: green))
+        plan.appendFillQuad(FillQuad(dst: PlanRect(x: 20.5, y: 4, w: 8, h: 8), color: blue))
+        plan.appendFillQuad(
+            FillQuad(dst: disc, color: green, maskRRect: RRectMask(rect: disc, radii: (8, 8, 8, 8)))
+        )
+        plan.appendFillQuad(FillQuad(dst: picture, color: blue))
+        plan.appendTextureQuad(
+            TextureQuad(
+                role: .content, texture: .init(raw: 1), dst: picture,
+                src: PlanRect(x: 40, y: 8, w: 16, h: 16), alpha: 1,
+                maskRRect: RRectMask(rect: picture, radii: (8, 8, 8, 8))))
+        let draws = try frame(plan)
+        let batch = try #require(draws.batches.last)
+        let quads = draws.quads[batch.first..<(batch.first + batch.count)]
+        #expect(Set(quads.map(\.features.rawValue)).count == 5)
+        try composer.submit(draws, as: 1, into: .image(target)) { _ in source }
+        try composer.drain()
+        let pixels = read(target)
+        for (x, y, expected) in [
+            (2, 2, SIMD4<Double>(2, 2, 255, 255)),
+            (6, 6, SIMD4(3, 130.5, 127.5, 255)),
+            // Half of this pixel lies within the fill.
+            (20, 6, SIMD4(78.75, 4.5, 191.25, 255)),
+            (24, 6, SIMD4(139.5, 3, 127.5, 255)),
+            (36, 4, SIMD4(36, 4, 255, 255)),
+            (44, 12, SIMD4(22, 133.5, 127.5, 255)),
+            // The picture's corner shows the fill beneath it.
+            (8, 24, SIMD4(131.5, 12, 127.5, 255)),
+            (16, 32, SIMD4(48, 16, 255, 255)),
+        ] {
+            let found = pixels[y * 64 + x]
+            for channel in 0..<4 {
+                #expect(
+                    abs(Double(found[channel]) - expected[channel]) <= 1,
+                    "\(found) at \(x), \(y), expected \(expected)")
+            }
+        }
+    }
+
     @Test func aRoundedStrokeLeavesItsMiddleEmpty() throws {
         let paint = PaintContentStore.Content(
             commands: [

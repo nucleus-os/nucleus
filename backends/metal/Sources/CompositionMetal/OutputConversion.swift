@@ -87,12 +87,16 @@ extension CompositionShaders {
 
         fragment float4 convertFragment(Vertex v [[stage_in]],
                                         constant Conversion& t [[buffer(0)]],
+                                        const device Quad* data [[buffer(1)]],
                                         texture2d<float> src [[texture(0)]],
                                         texture2d<float> curve [[texture(1)]],
                                         texture2d<float> cube [[texture(2)]],
                                         texture2d<float> ramp [[texture(3)]],
                                         texture2d<float> noise [[texture(4)]]) {
-            float3 s = src.read(uint2(clamp(mapped(v), v.texels.xy, v.texels.zw))).rgb;
+            const device Quad& q = data[v.record];
+            float4 texels = q.texels;
+            float2 at = clamp(mapped(q, v.position.xy), texels.xy, texels.zw);
+            float3 s = src.read(uint2(at)).rgb;
             float3 light = select(s / 12.92f, sign(s) * pow((abs(s)+0.055f)/1.055f, 2.4f),
                                   abs(s) > 0.04045f);
             float3 color = max(float3(dot(t.red.xyz, light), dot(t.green.xyz, light),

@@ -192,8 +192,9 @@ package final class Composer {
             encoder.setRenderPipelineState(
                 try pipelines.state(.quad, replacing: true, into: format))
             encoder.setFragmentTexture(unused, index: 0)
-            unsafe encoder.setVertexBytes(
-                &clear, length: MemoryLayout<FrameDraws.Quad>.stride, index: 0)
+            let size = MemoryLayout<FrameDraws.Quad>.stride
+            unsafe encoder.setVertexBytes(&clear, length: size, index: 0)
+            unsafe encoder.setFragmentBytes(&clear, length: size, index: 1)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
 
@@ -212,6 +213,7 @@ package final class Composer {
                 ? draws.quads.count * MemoryLayout<FrameDraws.Quad>.stride : 0
             if start != offset {
                 encoder.setVertexBuffer(records, offset: start, index: 0)
+                encoder.setFragmentBuffer(records, offset: start, index: 1)
                 offset = start
             }
             if batch.program == .convert && !hasTables {

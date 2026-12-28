@@ -6015,9 +6015,25 @@ runs, per step.
   and 83–150 µs on Graphite in every scene. Repairing the composition took
   643–685 µs against 119–122 µs where everything moves, and 170–180 µs
   against 43 µs for the charts. Vertex work was level.
+- **Fragment inputs.** Each pixel took its record as 28 flat inputs. The
+  trace's GPU counters put the fragment input interpolation limiter at
+  96–98% during the native passes over the window. Texture and arithmetic
+  limits stayed below 30%. Pipelines specialized for each set of features
+  left that limit in place. A pixel now takes the number of its record and
+  reads the record from the buffer.
 
-The native renderer is not ready to replace Graphite in Mac windows at this
-cost.
+The two scenes retraced with record numbers, two runs per renderer:
+
+| Scene | GPU µs, Graphite | Native | Composition pass µs, native | Drawable pass µs, native |
+| --- | ---: | ---: | ---: | ---: |
+| Everything moves | 289 | 592 | 341–362 | 164–174 |
+| Eight labels change | 214 | 287 | 21–23 | 200–201 |
+
+Graphite's passes took 120 and 117 µs where everything moves, and 28 and
+141 µs for the labels. The GPU spent more of the native runs of the first
+scene above its lowest performance state, so that comparison flatters the
+native renderer. The native renderer is not ready to replace Graphite in
+Mac windows at this cost.
 
 ### Applications on the RTX 4090
 
