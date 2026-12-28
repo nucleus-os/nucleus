@@ -159,9 +159,23 @@ package struct FrameComposition: Sendable {
         }
     }
 
-    /// How many pixels are drawn for the operations of `prefix`, each as often
-    /// as it is, in the images that filters go through too.
-    package func pixelsDrawn(for prefix: Prefix) -> UInt64 {
+    /// How many pixels a device draws in the time that a pass takes it however
+    /// little it draws.
+    package static let passCost: UInt64 = 1 << 20
+
+    /// What each frame like this one spends on the operations of `prefix`, in
+    /// pixels drawn: every pixel as often as it is, in the images that filters
+    /// go through too, and `passCost` for each step of a filter. A material
+    /// that finds its samples in the next frame spends them only once, which
+    /// is left out.
+    package func repeatedCost(of prefix: Prefix) -> UInt64 {
+        let filters = passes.compactMap {
+            if case .filter(let filtering) = $0 { filtering } else { nil }
+        }
+        var filtered = 0
+        func cost(_ writes: some Sequence<RegionRect>) -> UInt64 {
+            writes.reduce(0) { $0 + $1.pixelCount + Self.passCost }
+        }
         var pixels: UInt64 = 0
         for pass in passes {
             switch pass {
@@ -173,13 +187,19 @@ package struct FrameComposition: Sendable {
                 }
             case .filter(let filtering):
                 guard filtering.material.operation < prefix.end else { return pixels }
-                pixels += filtering.pyramid.steps.reduce(0) { $0 + $1.writes.pixelCount }
+                filtered += 1
+                let isOverwritten = filters[filtered...].contains {
+                    !$0.material.shares(with: filtering.material)
+                        && $0.writes.intersection(filtering.writes) != nil
+                }
+                if isOverwritten { pixels += cost(filtering.pyramid.steps.lazy.map(\.writes)) }
             case .backdrop(let backdrop):
                 guard backdrop.operation < prefix.end else { return pixels }
                 pixels += backdrop.draws.pixelCount
-                pixels +=
-                    backdrop.filter.clear?.steps(drawing: backdrop.filter.writes, of: output)
-                    .reduce(0) { $0 + $1.writes.pixelCount } ?? 0
+                if let clear = backdrop.filter.clear {
+                    let steps = clear.steps(drawing: backdrop.filter.writes, of: output)
+                    pixels += cost(steps.lazy.map(\.writes))
+                }
             }
         }
         return pixels

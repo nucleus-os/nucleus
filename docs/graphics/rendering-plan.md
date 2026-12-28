@@ -1,8 +1,8 @@
 # Shared rendering and presentation
 
-Status: active. Phases 1 to 5 are complete, and
-[Phase 6](#phase-6--reuse-filtered-content-and-adopt-native-composition) is
-under way. Nobody has watched a native window resize, change displays or
+Status: active. Phases 1 to 6 are complete, and
+[Phase 7](#phase-7--qualify-hardware-observations-and-recovery) is
+next. Nobody has watched a native window resize, change displays or
 move glass on a Mac's display. That is deferred and holds nothing up: all
 three are [taken to work](native-render-qualification.md#mac-windows-on-metal).
 The [desktop](native-render-qualification.md#vulkan-composition-on-the-desktop)
@@ -395,8 +395,7 @@ copy or a second composition submission. The rounded corner cases pass on
 each native renderer without an exception. Check external fences, partial
 failure, readback, surface replacement and device loss. Inspect actual
 commands and pixels with the [native controls](native-render-qualification.md#execution-and-effect-checks).
-Resolve regressions in the base path before adding effects. Keep the
-replacement in tests until the [Phase 6 decision](native-render-qualification.md#adoption-record).
+Resolve regressions in the base path before adding effects.
 
 ## Phase 4 — Replace window-sized shadow rasters
 
@@ -451,7 +450,7 @@ nobody has judged the motion on a display.
 
 ## Phase 6 — Reuse filtered content and adopt native composition
 
-Under way. In every renderer each output keeps one image at half its size
+Complete. In every renderer each output keeps one image at half its size
 with the [filtered source](rendering-architecture.md#backdrop-materials) of
 every material, each where it lies on the output. The
 [planner](../../frameworks/rendering/Sources/FramePlanning/BackdropRepair.swift)
@@ -480,6 +479,13 @@ over two that stand still draws no more than over a plain panel. Over pixels
 the image holds, that takes 30% fewer GPU cycles than with the stack ending
 at the first title bar's buttons.
 
+The renderer keeps that image where it spares a frame enough pixels or
+[passes](render-benchmarking.md#still-glass-under-a-moving-title-bar). An
+opaque window whose title bar slides along a still one takes the place of
+what that one's glass had filtered, so the still glass used to be filtered
+again in every frame. With the image it is not, which spares 30–50% of the
+frame's GPU time.
+
 The desktop composes with the native renderer. In
 [window drags](native-render-qualification.md#vulkan-composition-on-the-desktop)
 on the RTX 4090 it takes 6–41% fewer GPU cycles than Graphite and about half
@@ -504,25 +510,17 @@ nothing leaves the canvas alone. On the RTX 4090's display every sample holds
 120 frames per second. A painting that changes everywhere costs a page more
 than before.
 
-Sweep the saving limit again with filtered content near its threshold. The
-repair still grows to filter again for glass that the stack holds finished
-once what was filtered for it is gone. Measure how often that happens before
-adding a rule for it. Share reads across effects only with matching prefix
-and sampling identity. Reuse transient storage after the last read. Make
-residency independent of whether the application or desktop requested the
-effect.
+Materials share what they filtered only where they filter the same scene.
+The levels of every blur in a frame go through the same temporary images,
+which later frames use again. A client's request for a blur and the
+desktop's own materials are the same operation in the plan, and what gives
+way when memory is short depends only on its use and the cost of drawing it
+again.
 
-Compare graph improvements, encoder cost and material changes separately.
-Use the same filtering math on both sides of encoder comparisons. Include
-cold pipelines, upload, queue waits, peak memory, transient pressure,
-capture and final conversion. Compare full replay with reuse and the
-complete path with the shipping renderer. Apply the
-[adoption record](native-render-qualification.md#adoption-record)
-per backend. Resolve regressions before replacing production composition.
-Remove duplicate caches and handoff code. Keep paint producers and
-independent test controls. Keep the browser's composer behind its own device
-owner and single callback, independent of Vulkan and Metal, and qualify there
-every shared operation it exposes.
+A repair still grows to filter glass again that the stack's image holds
+finished. That [costs 5–10 µs](render-benchmarking.md#still-glass-under-a-moving-title-bar)
+of the frames it happens in, and no rule avoids it, since a plan cannot count
+on an image that may be refused.
 
 The native renderers draw the clear Gaussian of `BackdropView` too, in
 [steps](../../frameworks/rendering/Sources/FramePlanning/GaussianBlur.swift)
@@ -530,12 +528,18 @@ on a grid fixed to the output. They lie closer to an
 [independent Gaussian](native-render-qualification.md#clear-blurs) than
 Graphite does, and repairs match whole frames exactly.
 
-**Exit.** A label update over resident, unchanged glass executes no filter passes.
-Moving content underneath repairs the affected samples. Eviction changes
-cost alone. Both workloads pass pixel, lifetime and physical gates.
-Recheck every [host's graphics API](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
-that consumes the changed contracts. No permanent comparison switch
-or second production frame loop remains.
+**Evidence.** A label over still glass
+[filters nothing](../../frameworks/rendering/Tests/FramePlanningTests/BackdropRepairTests.swift),
+and content that moves beneath glass repairs only the samples it reaches.
+Scenes match a full redraw
+[whatever becomes of the images](../../frameworks/rendering/Tests/FrameExecutionTests/FrameStoresTests.swift)
+kept for them, so losing one costs time alone. The desktop and applications
+pass the pixel, lifetime and display checks of each backend's
+[adoption record](native-render-qualification.md#adoption-record), which
+also states what is unmeasured. No switch between renderers is left, and
+each backend has one frame path. The first frame after an install or a driver
+update takes the desktop [about 50 ms longer](native-render-qualification.md#vulkan-composition-on-the-desktop)
+than with Graphite.
 
 ## Phase 7 — Qualify hardware observations and recovery
 
@@ -607,7 +611,7 @@ contention. Keep uncovered direct scanout free of composition work.
 Exercise renderer and display loss during these transitions.
 
 Run the [application matrix](application-render-qualification.md#shared-renderer-matrix)
-on each supported host, including browser and both Windows paths.
+on each supported host, the browser included.
 Reconcile the runtime, SDK, diagnostics and platform contracts. Carry
 repeatable checks and per-device gaps in qualification. Keep unavailable
 evidence open and bound capability claims to measured configurations.

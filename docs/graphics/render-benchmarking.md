@@ -967,10 +967,12 @@ moves a translucent window 120 units over a translucent panel and back,
 two units every 16 ms. The repairs of a 480×300 window are too small to
 keep an image of what lies beneath it. Those of a 1600×1000 window are
 not. The way back covers only pixels the image already holds. A second test
-drags the large window over two windows that stand still.
+drags the large window over two windows that stand still. A third,
+`residentDragAlongTitleBar`, slides opaque windows along the title bar of a
+still one.
 
 ```sh
-collider test session-seat.linux-x86_64 --trace --trace-passes --trace-gpu-state --filter residentDragOver
+collider test session-seat.linux-x86_64 --trace --trace-passes --trace-gpu-state --filter residentDrag
 ```
 
 Join `nucleus_stages` with `nucleus_gpu` and split its frames by
@@ -1006,7 +1008,9 @@ most of what it covers, lost 16 and 4 µs over one and two panels and
 gained 19 and 65 µs over four and eight. An image therefore pays once it
 spares a frame about a million pixels beyond the copy it is read with.
 That is the limit. A multiple of the repair is the wrong measure: it
-refuses the large window over one panel, which gains 18%.
+refuses the large window over one panel, which gains 18%. These runs drew
+with Graphite. The native renderer [keeps the limit](#still-glass-under-a-moving-title-bar)
+and counts passes toward it.
 
 The first frame with an image cost 0.1–0.6 ms more than one drawn whole
 for the small window and up to 1.6 ms more for the large one. The large
@@ -1060,6 +1064,57 @@ windows the clock moved between 480 and 2535 MHz where the pixels were new,
 so those rows say less than the ones over held pixels, where it stayed
 between 225 and 435 MHz. There the frame costs about the same whatever lies
 beneath. Neither still window's glass was filtered again.
+
+##### Still glass under a moving title bar
+
+All materials of an output share one image of what they filtered. A title bar
+that covers part of a still one takes the place of its samples there. Without
+an image of the still window, every frame of the drag filters that window's
+glass again.
+
+The 232235 UTC run on December 28 dragged windows over two that stand still,
+two units every 16 ms, with a temporary switch that turned the image off in
+some drags. The native renderer drew on the RTX 4090, which scanned out
+3840×2160 at 120 Hz with automatic clocks and an 8-bit composition. The load
+average was 0.4. Means of steps 5 to 60 in GPU µs, nearly all at 210 MHz:
+
+| Window | Path | Drawn whole | Image, new pixels | Image, held pixels |
+| --- | --- | ---: | ---: | ---: |
+| Opaque 480×300 | Along a title bar | 398–401 | 279 | 254 |
+| Opaque 960×600 | Along a title bar | 608–613 | 336 | 310 |
+| Translucent 480×300 | Along a title bar | 451–455 | 298 | 268 |
+| Translucent 960×600 | Along a title bar | 782–788 | 385 | 355 |
+| Opaque 480×300 | Over content | 124 | Not comparable | 123 |
+| Opaque 960×600 | Over content | 172 | Not comparable | 167 |
+
+The two drags left out also filtered the strip that their own title bar
+revealed, which the drags drawn whole did not. A step of a filter costs
+28–31 µs however little it draws, a million pixels about 21 µs, and adding to
+the image 25–33 µs a frame. The first frame with an image cost up to 0.4 ms
+more and earned that back within three.
+
+Counted in pixels alone, neither opaque window along a title bar reached the
+limit, though the image spares each of them 30–50% of its frame. So a pass
+counts as a million pixels too. Only what every frame repeats counts: a
+filter whose samples nothing overwrites is not needed again, and a clear blur
+always is. The limit stays at one pass, which is about what adding to the
+image costs.
+
+The 232909 UTC run measured that rule with `residentDragAlongTitleBar`. Every
+frame used the image. The 960×600 window took 335 µs over new pixels and 248
+over held ones at 210 MHz. The 480×300 one ran at other clocks: over held
+pixels it took 59 thousand cycles, against 84 thousand drawn whole.
+
+**What the repair still grows by.** The planner knows nothing of what the
+image holds, so a repair grows to filter the still glass again even where the
+image has it finished. In a model of the planner with 8-pixel steps, sideways
+drags over content never grow. A translucent title bar that slides along a
+still one grows every frame: from 0.28 to 0.44–0.51 million pixels for a small
+window at scale 1, and from about 2 to 2.2–2.3 million for a large one. Other
+drags grow in 13–100% of their frames, usually by 1–25%. That is 5–10 µs of a
+frame at the idle clock. No rule avoids it: the plan would have to count on
+the image, which is optional and can be refused once the frame is planned.
+Reopen this if a repair grows by several million pixels a frame.
 
 #### Resize and turnover
 

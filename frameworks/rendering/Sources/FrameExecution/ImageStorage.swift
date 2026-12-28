@@ -1,3 +1,5 @@
+internal import FramePlanning
+
 /// The device memory that one renderer's images take, and which of them give
 /// way when there is too little of it.
 ///
@@ -73,12 +75,12 @@ package final class ImageStorage {
         package var images: Int
         /// The pixels an image of the stationary stack has to spare a frame,
         /// beyond the copy it is read with. A frame that adds to the image
-        /// needs another pass, however little it adds, which costs a GPU at
-        /// its idle clock about as much as drawing a million pixels.
+        /// needs another pass, however little it adds.
         package var stackSaving: UInt64
 
         package init(
-            budget: UInt64, ceiling: UInt64, images: Int = .max, stackSaving: UInt64 = 1 << 20
+            budget: UInt64, ceiling: UInt64, images: Int = .max,
+            stackSaving: UInt64 = FrameComposition.passCost
         ) {
             precondition(budget <= ceiling, "the budget lies within the ceiling")
             precondition(images > 0, "a renderer has images")
@@ -93,7 +95,8 @@ package final class ImageStorage {
         /// `allocations` of it at once. Half of them are left to clients'
         /// images, buffers and what a painter keeps for itself.
         package init(
-            deviceBytes bytes: UInt64, allocations: UInt32 = .max, stackSaving: UInt64 = 1 << 20
+            deviceBytes bytes: UInt64, allocations: UInt32 = .max,
+            stackSaving: UInt64 = FrameComposition.passCost
         ) {
             let ceiling = max(bytes / 2, 256 << 20)
             self.init(

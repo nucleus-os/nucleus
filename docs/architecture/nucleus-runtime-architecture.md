@@ -1301,6 +1301,9 @@ For a partial repair of a retained output, the planner can split off
 unchanged bottom draws. Keep an image of them only where it spares the
 frame at least a million drawn pixels beyond the copy it is read with,
 which is what [adding to it costs](../graphics/render-benchmarking.md#drag-over-a-retained-stack).
+Each step of a filter [counts as a million more](../graphics/render-benchmarking.md#still-glass-under-a-moving-title-bar),
+but only a filter that every such frame repeats: a clear blur, or a material
+whose samples a later one overwrites.
 Stop at the first changed appearance or unsupported source. Fills, styles,
 shadows, paintings and client images with known revisions and settled
 acquires can participate. So can a backdrop, together with all that it

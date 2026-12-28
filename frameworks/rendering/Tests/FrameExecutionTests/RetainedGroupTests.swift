@@ -59,6 +59,43 @@ import Testing
         #expect(try firstMove(stackSaving: repair + 1) == nil)
     }
 
+    /// Glass that moves over still glass takes the place of what that had
+    /// filtered, so every frame would filter for both. The image is worth it
+    /// for as long as they overlap, however few pixels they have, and not for
+    /// the one filter that gives the still glass its samples back.
+    @Test func theImageSparesFiltersThatEveryFrameRepeats() throws {
+        let bench = try FrameBench(side: 192, limits: .init(deviceBytes: 0))
+        let lane = Lane(bench)
+        let moving: UInt64 = 5
+        try bench.publish { change in
+            for (id, w, h) in [(UInt64(4), Float(100), Float(30)), (moving, 40, 40)] {
+                var glass = FrameBench.layer(id, x: 20, y: 20, w: w, h: h)
+                glass.backdropAttachment = BackdropAttachment(
+                    materialRole: .default, clearBlurSigma: nil, blendingMode: .behindWindow,
+                    state: .active, appearance: .auto, emphasized: false, mask: .none,
+                    shape: .rect((0, 0, w, h)))
+                change.created.append(glass)
+                change.inserted.append(LayerInserted(nodeId: id, parentId: 0, index: .max))
+            }
+        }
+        func move(x: Float, y: Float) throws -> FrameComposition.Group? {
+            try bench.publish { change in
+                var update = LayerPropertyUpdate(nodeId: moving)
+                update.position = Point2D(x: x, y: y)
+                change.propertyUpdates = [update]
+            }
+            return try lane.work()
+        }
+        _ = try lane.work()
+        for x in [24, 28, 32] as [Float] {
+            #expect(try move(x: x, y: 20) != nil)
+        }
+        #expect(lane.images.count == 1)
+        for y in [120, 124, 120] as [Float] {
+            #expect(try move(x: 32, y: y) == nil)
+        }
+    }
+
     /// Moving back and forth over the same pixels draws the stack beneath
     /// once.
     @Test func aRepairReadsWhatTheImageHolds() throws {

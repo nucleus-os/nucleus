@@ -308,6 +308,46 @@ extension SessionTests {
             }
         }
 
+        /// Drag opaque windows whose title bar covers half of one that stands
+        /// still, and so takes the place of what that had filtered. Everything
+        /// shown is dark gray.
+        @Test(.seatTier)
+        func residentDragAlongTitleBar() async throws {
+            let configuration = """
+                {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                """
+            try await TestSession.run(configuration: configuration) { session in
+                var clients: [DeliveryClient] = []
+                var still: ControlWindow?
+                for (width, height) in [(2600, 1500), (2400, 1400), (480, 300), (960, 600)] {
+                    clients.append(
+                        try DeliveryClient(
+                            session, width: width, height: height, verifyPixels: false,
+                            fill: 0xff_34_34_34))
+                    let window = try await session.awaitWindow {
+                        $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                            && $0.frame.width == Double(width)
+                    }
+                    guard width < 2400, let y = still?.frame.y else {
+                        still = window
+                        continue
+                    }
+                    session.pointer.move(dx: -10_000, dy: -10_000)
+                    session.pointer.move(
+                        dx: Int32((window.frame.x + window.frame.width / 2).rounded()),
+                        dy: Int32((window.frame.y + 14).rounded()))
+                    session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
+                    session.pointer.move(dx: 0, dy: Int32((y + 14 - window.frame.y).rounded()))
+                    session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
+                    let placed = try await session.awaitWindow {
+                        $0.id == window.id && !$0.animating && abs($0.frame.y - y - 14) <= 1
+                    }
+                    try await Self.dragThereAndBack(placed, in: session, over: "a title bar")
+                }
+                withExtendedLifetime(clients) {}
+            }
+        }
+
         /// Drag `window` by its title bar, two units every 16 ms. The way back
         /// covers only pixels that the way there drew.
         private static func dragThereAndBack(

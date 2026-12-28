@@ -5990,6 +5990,14 @@ window over held pixels of the panel took 113 thousand cycles, more than
 Graphite. The border shader ran for the 1.6 million pixels inside the
 window's hairline frame, a quarter of the frame's time, and drew nothing.
 
+**Cold start and memory.** With no stored pipelines, as after an install or a
+driver update, the first frame took 265–279 ms to record in three sessions,
+against 199–241 with Graphite. Nearly all of it waits for the
+[warm-up](../architecture/nucleus-runtime-architecture.md#gpu-pipelines), which
+makes the composer's pipelines and then Graphite's on one thread. Later
+launches load both. In the window drags the images the renderer keeps peaked
+at 77–112 MB, against 79–114 with Graphite.
+
 **Open.** Integrated GPUs, AMD and Intel drivers, half-float compositions and
 sustained boost are unmeasured. Reopen the decision if one of them loses.
 

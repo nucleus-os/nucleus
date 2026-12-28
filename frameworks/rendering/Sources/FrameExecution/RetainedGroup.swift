@@ -113,7 +113,7 @@ package final class RetainedGroup<Image> {
         guard held == nil || held?.output == frame.outputID, output.width > 0, output.height > 0,
             output.pixelCount <= Self.budget / format.range.bytesPerPixel,
             let next = Key(frame, hasPendingAcquire: hasPendingAcquire),
-            frame.composition.pixelsDrawn(for: next.prefix)
+            frame.composition.repeatedCost(of: next.prefix)
                 >= frame.damage.repair.pixelCount + storage.limits.stackSaving
         else {
             if held != nil {

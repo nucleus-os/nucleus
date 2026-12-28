@@ -54,10 +54,10 @@ import Testing
         // Only what the last frame drew the same way is part of the stack.
         let baseOnly = plan.drawn.filter { $0.key.layer == 1 }
         let base = try #require(plan.stationaryPrefix(since: baseOnly))
-        #expect(composition.pixelsDrawn(for: base) == 80 * 80)
+        #expect(composition.repeatedCost(of: base) == 80 * 80)
         let prefix = try #require(
             plan.stationaryPrefix(since: plan.drawn.filter { $0.key.layer < 3 }))
-        #expect(composition.pixelsDrawn(for: prefix) == 2 * 80 * 80)
+        #expect(composition.repeatedCost(of: prefix) == 2 * 80 * 80)
         #expect(prefix.clients == [1])
         func group(_ valid: Region) throws -> FrameComposition.Group {
             try #require(
@@ -154,6 +154,35 @@ import Testing
         #expect(filters(part) == 1)
         #expect(!part.write.intersection(Self.region(30, 30, 10, 10)).isEmpty)
         #expect(part.valid == part.held.subtracting(part.write).union(part.read))
+    }
+
+    /// Each step of a filter costs a pass. A material keeps its samples for the
+    /// next frame unless another filter takes their place, and a clear blur
+    /// keeps none.
+    @Test(arguments: [nil, 2] as [Float?], [Float(20), 50])
+    func aStackCostsThePassesThatEveryFrameRepeats(sigma: Float?, x: Float) throws {
+        let blur = DualKawase(levels: 1, offset: 1)
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        plan.beginAppearance(of: 1)
+        plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))
+        for (layer, x, sigma) in [(UInt64(2), Float(10), sigma), (3, x, nil)] {
+            plan.beginAppearance(of: layer)
+            plan.appendBackdropExecSpec(
+                Self.backdrop(Self.rect(x, 20, 20, 20), sigma: sigma, blur: blur))
+        }
+        plan.cullOccludedOps()
+        let prefix = try #require(
+            plan.stationaryPrefix(since: plan.drawn.filter { $0.key.layer < 3 }))
+        #expect(prefix.end == 2)
+        let composition = FrameComposition(plan, output: Self.output, repair: nil)
+        let steps =
+            try sigma.map { sigma in
+                let clear = try #require(GaussianBlur(sigma: Double(sigma)))
+                let area = RegionRect(x: 10, y: 20, width: 20, height: 20)
+                return clear.steps(drawing: area, of: Self.output).count
+            } ?? (x < 30 ? 1 : 0)
+        #expect(
+            composition.repeatedCost(of: prefix) / FrameComposition.passCost == UInt64(steps))
     }
 
     /// All materials share one image of what they filtered. A stack that would
