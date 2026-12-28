@@ -116,7 +116,6 @@ package struct ImageUse: Equatable, Sendable {
         let isScratch: Bool
         let home: ImageUse?
         var use: ImageUse
-        var painterRecord: AnyObject?
 
         init(
             _ image: VkBorrowed<VK.Image>, of owner: AnyObject, on device: VulkanDeviceLifetime,
@@ -173,11 +172,9 @@ package struct ImageUse: Equatable, Sendable {
         get { backing.use }
         set { backing.use = newValue }
     }
-    /// What its painter knows it as.
-    package var painterRecord: AnyObject? {
-        get { backing.painterRecord }
-        set { backing.painterRecord = newValue }
-    }
+    /// The painter's view of this use of the image. A pool keeps the
+    /// device's layout, but must not keep a recorder's canvas alive.
+    package var painterRecord: AnyObject?
     /// Whose image it is.
     package var owner: AnyObject { backing.owner }
 

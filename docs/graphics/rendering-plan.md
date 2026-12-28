@@ -234,8 +234,8 @@ semaphore, copy or host wait, and the frame's time covers it. A frame with
 nothing new to paint submits once.
 Small paintings share [pages](../../frameworks/rendering/Sources/FrameExecution/PaintedImages.swift),
 and so an allocation, a render target and a draw. Same-sized edits keep
-their place when earlier readers are ordered before the write. A page
-opens one canvas per recording. Images go back to a
+their place when earlier readers are ordered before the write. The Vulkan painter
+keeps one canvas for the page's lifetime. Images go back to a
 [pool](../../backends/vulkan/Sources/CompositionVulkan/PaintSurfaces.swift)
 once nothing shows or reads them, so changing content allocates none. The
 image budget limits their count as well as their bytes.
@@ -291,9 +291,10 @@ runs both renderers over five changing scenes. With one background fill
 and reusable page locations, median recording and GPU times fell below
 Graphite's for a moving card, whole-window motion, charts and the table
 of 1,920 labels. Eight changing labels still cost more on both processors.
-Before Metal, reduce the cost of drawing a few layouts onto pages and
-submitting them, then recheck small repairs across clock states. Preserve
-the table's gains and the lifetime of pages read by earlier frames.
+Before Metal, separate the cost of drawing a few layouts from the cost
+of submitting and sampling their pages. Reduce that overhead, then
+recheck small repairs across clock states and the slowest chart frames.
+Preserve the table's gains and the lifetime of pages read by earlier frames.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

@@ -30,6 +30,10 @@ import VulkanC
     @safe private final class Known {
         let view: nucleus.skia.Image
         private let state: nucleus.skia.VulkanImageLayout
+        /// Pages stay writable across recordings. A canvas retains its
+        /// surface, which wraps the allocation, never the CompositionImage.
+        var canvas: nucleus.skia.Canvas?
+        var recording: UInt64 = 0
 
         /// Nil when Graphite cannot sample what it drew.
         init?(_ surface: nucleus.skia.Surface) {
@@ -47,21 +51,13 @@ import VulkanC
 
     private let device: VulkanDeviceLifetime
     private let driver: FrameDriver
-
-    /// A page that the recording being made draws into. It stays open until
-    /// that is done, so that one pass draws all that changes on it.
-    @safe private struct OpenPage {
-        let image: CompositionImage
-        // getCanvas allocates a wrapper that retains its surface. Keep one
-        // for the recording, with the same lifetime as the open page.
-        let canvas: nucleus.skia.Canvas
-    }
+    /// A page needs one handoff however many labels a recording changes.
+    private var recording: UInt64 = 1
 
     private struct Untaken {
         weak var image: CompositionImage?
     }
 
-    private var pages: [OpenPage] = []
     /// The images the recording being made draws into, and those it reads.
     private var recorded: [CompositionImage] = []
     /// Those of earlier ones, since a frame last took them over. No frame can
@@ -103,10 +99,10 @@ import VulkanC
         into image: CompositionImage
     ) throws(CompositionError) {
         if let place = drawing.place {
-            let page = try page(image, isNew: place.page == nil)
+            let canvas = try unsafe page(image, isNew: place.page == nil)
             unsafe PaintProducer.draw(
                 production, as: drawing.key, at: place.area, isClear: place.isClear,
-                from: sources, on: page.canvas)
+                from: sources, on: canvas)
             return
         }
         var previous: (image: SampledImage, damage: PlanRect)?
@@ -156,22 +152,29 @@ import VulkanC
         return try unsafe willFill(image, surface)
     }
 
-    /// `image`, a page, open for all that the recording draws there. A frame
-    /// that the queue has may sample it: Graphite has what it draws wait for
-    /// every read of an image it finds ready to be sampled.
+    /// Snapping the recorder flushes its open surfaces. Reuse the page's
+    /// canvas with the layout the last submission left for it. Graphite
+    /// orders the next write after the composer's reads.
     private func page(
         _ image: CompositionImage, isNew: Bool
-    ) throws(CompositionError) -> OpenPage {
-        if let page = pages.first(where: { $0.image === image }) { return page }
+    ) throws(CompositionError) -> nucleus.skia.Canvas {
+        if let known = image.painterRecord as? Known, let canvas = unsafe known.canvas {
+            if known.recording != recording {
+                known.recording = recording
+                recorded.append(image)
+                driver.didFillImage()
+            }
+            return unsafe canvas
+        }
         let surface = try unsafe open(image)
         let canvas = unsafe surface.getCanvas()
         if isNew {
             unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
         }
-        try unsafe willFill(image, surface)
-        let page = unsafe OpenPage(image: image, canvas: canvas)
-        pages.append(page)
-        return page
+        let known = try unsafe willFill(image, surface)
+        unsafe known.canvas = canvas
+        known.recording = recording
+        return unsafe canvas
     }
 
     /// The recording being made fills `image` through `surface`.
@@ -211,7 +214,7 @@ import VulkanC
         // Another recording of the driver's took the pictures along.
         if !driver.fillsImages {
             leave(recorded)
-            recorded.removeAll(keepingCapacity: true)
+            endRecording()
         }
         return untaken.compactMap(\.image)
     }
@@ -238,8 +241,7 @@ import VulkanC
         as serial: UInt64, isTimed: Bool = false
     ) throws(CompositionError) {
         precondition(serial > submitted, "submissions follow their serials")
-        defer { recorded.removeAll(keepingCapacity: true) }
-        pages.removeAll(keepingCapacity: true)
+        defer { endRecording() }
         // Graphite makes buffers here, and says no more than that it could not.
         guard let result = driver.submitContent(as: serial, isTimed: isTimed)
         else { throw .outOfMemory }
@@ -256,8 +258,13 @@ import VulkanC
     }
 
     package func discard() {
-        pages.removeAll(keepingCapacity: true)
         driver.discardContent()
+        endRecording()
+    }
+
+    private func endRecording() {
+        guard !recorded.isEmpty else { return }
+        recording += 1
         recorded.removeAll(keepingCapacity: true)
     }
 

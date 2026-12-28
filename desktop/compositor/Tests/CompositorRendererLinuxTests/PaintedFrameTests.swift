@@ -401,6 +401,56 @@ import Vulkan
         }
     }
 
+    /// Forty layouts fill the smallest page. One page holds them
+    /// through edits. Refusing a recording then evicts that
+    /// page, so the next frame has to restore every label.
+    @Test func gpuHeadless_aRunOfLabelsSharesOnePageUntilARefusedEdit() throws {
+        try withNativeFrames(Self.client(), side: 400, scale: 1) { frames in
+            frames.isDirect = true
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            let labels = try Labels(frames)
+            let image = try frames.makeImage()
+            for index in 0..<40 {
+                let layer = UInt64(20 + index)
+                try labels.add(layer, x: Float(index % 8 * 49), y: Float(index / 8 * 32))
+                var update = LayerPropertyUpdate(nodeId: layer)
+                update.content = .paint(
+                    labels.register(
+                        .init(commands: [labels.words(2, 4)], width: 48, height: 30)))
+                try labels.edit(update)
+            }
+            let store = frames.renderer.stores
+            _ = try frames.render(frames.prepare(isWhole: true), into: image)
+            frames.answer()
+            #expect(store.storage.bytes(of: .painting) == 256 * 256 * 4)
+            #expect(try frames.compare(image, frames.redraw(), "initial"))
+            for column in 0..<3 {
+                for row in 0..<5 {
+                    var change = LayerPropertyUpdate(nodeId: UInt64(20 + column + 8 * row))
+                    change.content = .paint(
+                        labels.register(
+                            .init(commands: [labels.words(6, 9)], width: 48, height: 30)))
+                    try labels.edit(change)
+                }
+                if column == 2 {
+                    try frames.finish()
+                    unsafe frames.context.failInsertion(.invalidRecording, 0)
+                    #expect(throws: FrameRenderer.Failure.unavailable) {
+                        try frames.render(frames.prepare(isWhole: true), into: image)
+                    }
+                    #expect(store.storage.bytes(of: .painting) == 0)
+                }
+                _ = store.paintings.takeWork()
+                _ = try frames.render(frames.prepare(isWhole: true), into: image)
+                frames.answer()
+                let repaints = store.paintings.takeWork().paintings
+                #expect(repaints == (column == 2 ? 40 : 5))
+                if column < 2 { #expect(store.storage.bytes(of: .painting) == 256 * 256 * 4) }
+                #expect(try frames.compare(image, frames.redraw(), "column \(column)"))
+            }
+        }
+    }
+
     /// A page draws one layout directly under the place's clip. Compare it
     /// with replay into an image of its own, including overhanging ink.
     @Test func gpuHeadless_aLabelKeepsItsTransformAndOpacityOnAPage() throws {

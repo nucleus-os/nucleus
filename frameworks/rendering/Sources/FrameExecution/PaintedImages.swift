@@ -226,6 +226,39 @@ package final class PaintedImages<Image> {
 
         var count: Int { tiles.values.reduce(whole.count) { $0 + $1.count } }
 
+        /// An edit can overwrite an earlier revision after its queued
+        /// readers. Preserve any place this recording already sampled and
+        /// every other scale of the current revision.
+        func replacement(for key: PaintKey, recording: UInt64) -> (Int, Spot)? {
+            guard !failed.contains(key) else { return nil }
+            var candidate: (Int, Spot)?
+            for index in whole.indices {
+                let old = whole[index].key
+                if old == key { return nil }
+                guard candidate == nil, let spot = whole[index].spot, spot.read != recording,
+                    old.range == key.range, old.width == key.width, old.height == key.height,
+                    !old.showsSame(as: key)
+                else { continue }
+                candidate = (index, spot)
+            }
+            return candidate
+        }
+
+        /// Update an output and say whether anything might have fallen
+        /// out of use. The usual edit has a single image and keeps it.
+        mutating func show(_ showing: Showing) -> Bool {
+            if let index = shown.firstIndex(where: { $0.output == showing.output }) {
+                if shown[index] == showing { return false }
+                shown[index] = showing
+            } else {
+                shown.append(showing)
+            }
+            if !failed.isEmpty {
+                failed = failed.filter { $0.showsSame(as: showing.painting) }
+            }
+            return !tiles.isEmpty || whole.count != 1 || !showing.contains(whole[0].key)
+        }
+
         /// The images that hold `area` of a painting, or all of it for nil.
         func entries(of area: RegionRect?) -> [Entry] {
             guard let area else { return whole }
@@ -341,14 +374,29 @@ package final class PaintedImages<Image> {
         range: ContentRange, shown: PlanRect? = nil, outputID: UInt64,
         draw: (Drawing) -> MadeImage<Image>
     ) -> Outcome<[Part]> {
-        let damage = production.localDamage.flatMap { since in
-            production.pixels(damagedBy: since.rect).map { (pixels: $0, since: since) }
-        }
-        let tiles = production.tiles(showing: shown)
         let painting = PaintKey(
             layerID: production.layerID, revision: production.revision, pictures: pictures,
             width: production.width, height: production.height, scale: production.scale,
             range: range)
+        // Pages always repaint a place whole. Resolve a replacement before
+        // computing damage or looking for tiles, without holding a copy of
+        // the layer's entries across the write.
+        if pages != nil, production.content.isPlain,
+            let (index, spot) = layers[painting.layerID]?.replacement(
+                for: painting, recording: recording)
+        {
+            let result = drawOnPage(painting, spot, replacing: index, draw: draw)
+            if case .refused = result { return .refused }
+            show(
+                Showing(
+                    output: outputID, painting: painting, tiles: nil, extent: production.extent))
+            if case .failed = result { return .drawn([]) }
+            return .drawn(spot.parts)
+        }
+        let damage = production.localDamage.flatMap { since in
+            production.pixels(damagedBy: since.rect).map { (pixels: $0, since: since) }
+        }
+        let tiles = production.tiles(showing: shown)
         var parts: [Part] = []
         for index in 0..<(tiles?.count ?? 1) {
             let tile = tiles?[index]
@@ -485,20 +533,6 @@ package final class PaintedImages<Image> {
         _ key: PaintKey, draw: (Drawing) -> MadeImage<Image>
     ) -> Outcome<Entry>? {
         guard pages != nil else { return nil }
-        // An edit of a label usually fits exactly where it was. Keep neighbors
-        // together and spare the search for another place. Earlier submissions
-        // read before this one writes. A read or draw in this recording still
-        // needs the old place, as does another output showing the same revision
-        // at a different scale.
-        if let index = layers[key.layerID]?.whole.firstIndex(where: { entry in
-            guard let spot = entry.spot, spot.read != recording else { return false }
-            return !entry.key.showsSame(as: key) && entry.key.range == key.range
-                && entry.key.width == key.width && entry.key.height == key.height
-        }),
-            let spot = layers[key.layerID]?.whole[index].spot
-        {
-            return drawOnPage(key, spot, replacing: index, draw: draw)
-        }
         if let (page, area) = pages?.place(key) {
             return drawOnPage(key, Spot(page, area, recording: recording), draw: draw)
         }
@@ -580,23 +614,9 @@ package final class PaintedImages<Image> {
     private func show(_ showing: Showing) {
         let painting = showing.painting
         let layerID = painting.layerID
-        if let index = layers[layerID]?.shown.firstIndex(where: { $0.output == showing.output }) {
-            // Most often it shows what it did.
-            if layers[layerID]?.shown[index] == showing { return }
-            layers[layerID]?.shown[index] = showing
-        } else {
-            layers[layerID, default: Layer()].shown.append(showing)
+        if layers[layerID, default: Layer()].show(showing) {
+            releaseUnshown(layerID: layerID, of: painting)
         }
-        if let failed = layers[layerID]?.failed, !failed.isEmpty {
-            layers[layerID]?.failed = failed.filter { $0.showsSame(as: painting) }
-        }
-        // A painting in its usual place has nothing else to let go of.
-        if let layer = layers[layerID], layer.tiles.isEmpty, layer.whole.count == 1,
-            showing.contains(layer.whole[0].key)
-        {
-            return
-        }
-        releaseUnshown(layerID: layerID, of: painting)
     }
 
     /// Let go of the layer's paintings that no output shows, and of those that

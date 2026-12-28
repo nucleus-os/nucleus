@@ -576,6 +576,10 @@ Require zero validation errors to the end of the Graphite context, and that:
   Name only the changed square as damage, with none of its antialiasing.
 - A painting too large for one image draws only the tiles that show, and
   then only the one that changed.
+- A run of 40 equal layouts fills one page. Changing one column repaints
+  five layouts. Refusing the recording after the queue drains evicts the
+  page, and the retry restores all 40. Compare every submitted image with
+  the control, including earlier frames held behind an acquire.
 - No image is drawn into while a held frame still shows it. After that,
   changing content allocates nothing and writes no descriptor, and spare
   images go once unused for the retention period.
@@ -5923,35 +5927,45 @@ and clock sample. Medians pool the two runs of 250 steps per renderer.
 
 | Scene | Estimated kcycles, Graphite | Native | GPU µs, Graphite | Native | CPU µs, Graphite | Native |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| One card moves | 20.0 | 14.7 | 57.0 | 37.6 | 298 | 189 |
-| Everything moves | 273.9 | 215.6 | 811.8 | 703.0 | 916 | 541 |
-| Eight labels change | 18.7 | 21.1 | 59.0 | 69.6 | 405 | 448 |
-| Charts change | 185.9 | 155.5 | 536.8 | 411.7 | 450 | 421 |
-| A table of 1,920 labels changes | 171.5 | 127.4 | 725.0 | 540.3 | 6,616 | 5,965 |
+| One card moves | 20.8 | 14.5 | 50.0 | 39.0 | 301 | 191 |
+| Everything moves | 269.4 | 211.4 | 828.3 | 614.6 | 903 | 533 |
+| Eight labels change | 19.4 | 22.4 | 53.6 | 55.4 | 397 | 412 |
+| Charts change | 186.8 | 156.6 | 619.8 | 470.3 | 444 | 426 |
+| A table of 1,920 labels changes | 171.5 | 128.5 | 740.5 | 534.4 | 6,567 | 5,497 |
 
 - **Background.** Recognizing an opaque background painting and clearing
   large plain areas removed a second fill of 6.6 million pixels. Graphite's
   depth test had hidden that cost. The first comparison put native
   whole-window motion at 359–377 kcycles.
-- **Table.** Keeping page locations, sharing each open canvas and simplifying
-  one-to-one sampling brought native recording down from 9.26 ms. Its
-  95th percentile is now 7.45 ms against Graphite's 8.53 ms. Each frame
-  repainted 192 labels on average but requested 1,145. Bounded repairs
-  covered 5.39 million pixels on average. Finding reused paintings still
-  took 0.74 ms per frame on average. Each repaint averaged 11.0–11.1 µs,
-  including 6.0 µs inside the painter.
-- **Small text edits.** Both native runs lost on CPU and GPU time. All
-  eight requests per frame repainted, averaging 17.7 µs each including
-  10.9 µs inside the painter. Native resolution took a median 146 µs
-  against Graphite's 10 µs. Graphite draws these labels in composition.
-  Native composition itself took 61 µs against 117 µs, but first it
-  needed the painted pages. At the 95th percentile recording took 580 µs
-  against 466 µs and GPU time took 98 µs against 79 µs.
+- **Table.** Keeping page locations and simplifying one-to-one sampling
+  brought native recording down from 9.26 to 5.97 ms. Keeping the canvas
+  across recordings and resolving same-size edits before looking for
+  tiles brought it to 5.50 ms. The 95th percentile was 6.79 ms against
+  Graphite's 8.51 ms. Each native run repainted 48,007 labels. A frame
+  requested 1,145 labels and repaired 5.39 million pixels on average.
+  Reusing paintings took 0.72 ms per frame. Each repaint averaged
+  9.1–9.2 µs, including 5.7–5.8 µs inside the painter.
+- **Small text edits.** The recording gap fell from 43 to 15 µs. All
+  eight requests per frame repainted, averaging 14.1 µs each including
+  9.3 µs inside the painter. Native resolution took a median 119 µs
+  against Graphite's 9 µs. Graphite draws these labels in composition.
+  Native composition took 61 µs against 116 µs, but first it needed the
+  painted pages. At the 95th percentile recording took 535 µs against
+  446 µs and GPU time took 88 µs against 79 µs. At each of 300, 330,
+  360 and 390 MHz, median native GPU time was about 6 µs higher.
+- **Page size.** Starting with larger pages to fit the upcoming labels
+  raised median native GPU time at 345 MHz to 73 µs from 64 µs with
+  the same canvas reuse. Keep geometric growth unless fewer passes
+  outweigh the extra work on larger targets.
+- **Charts.** Recording at the 95th percentile took 526 µs against
+  Graphite's 496 µs. Only one native run showed that gap. GPU time at
+  the same percentile was 653 µs against 785 µs.
 
-The clock mix affects the tails. At 2535 MHz the moving card's two
-native runs had median GPU times of 25.9 and 11.2 µs (31 and 43 samples).
-Only one Graphite run reached that clock, at 12.9 µs over 65 samples.
-That subset is inconclusive. Check it separately before claiming parity.
+The clock mix affects the tails. Where three consecutive 20 ms samples
+read 2535 MHz, the moving card's two native runs had median GPU times
+of 26.6 and 26.5 µs (15 and 34 frames). Graphite took 32.7 and 13.0 µs
+(42 and 49 frames). That subset is inconclusive. Check it separately
+before claiming parity.
 This comparison leaves integrated GPUs, physical Android devices, power
 and presentation latency open.
 

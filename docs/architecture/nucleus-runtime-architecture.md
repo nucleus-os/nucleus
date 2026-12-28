@@ -702,6 +702,10 @@ to a backing before its previous readers finish.
 
 The native composer packs small, simple paintings onto shared
 [pages](../../frameworks/rendering/Sources/FrameExecution/PaintPages.swift).
+The Vulkan painter keeps a page's Graphite canvas across recordings.
+Each recording that writes the page hands it off once. Returning the
+allocation to the pool drops the canvas and preserves the device's
+image layout.
 Each place owns its clip and sampling bounds. A whole repaint of the
 same size and color range can keep the place of a superseded revision.
 The graphics queue orders the write after earlier submissions' reads.
