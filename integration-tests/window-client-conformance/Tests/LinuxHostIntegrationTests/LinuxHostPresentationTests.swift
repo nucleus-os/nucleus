@@ -285,9 +285,9 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, app.finish())
     }
 
-    /// A view a task adds to an idle window draws at once. No event reaches
-    /// the application then, so the request itself must end the host loop's
-    /// wait.
+    /// A task adds a view to an idle window. Dispatch releases the task
+    /// without sending input or a Wayland frame callback. The request
+    /// itself must end the host loop's wait.
     @Test func gpuDRM_aViewATaskAddsToAnIdleWindowDraws() throws {
         let bus = try SilentSessionBus()
         defer { withExtendedLifetime(bus) {} }
@@ -299,10 +299,17 @@ struct LinuxHostPresentationTests {
             ])
         // Show the window and complete its frame callbacks, then go quiet, as
         // a compositor does with nothing to repaint.
-        app.run(until: { !app.fixture.desktop.server.windows.windows.isEmpty }) { app.serve() }
+        // The toplevel exists before the renderer has presented any buffer.
+        // Start the quiet period only after the first commit has mapped it.
+        let mapped = {
+            app.fixture.desktop.server.windows.windows.contains { $0.committedLogicalSize.w > 1 }
+        }
+        app.run(until: mapped) { app.serve() }
+        try #require(mapped(), "\(app.transcript)")
         let settled = monotonicNanoseconds() + 500_000_000
         app.run(until: { monotonicNanoseconds() >= settled }) { app.serve() }
         try #require(!app.transcript.contains("adding late view"), "\(app.transcript)")
+        try app.finishLoading()
         app.run(until: { app.transcript.contains("adding late view") }) {}
         try #require(app.transcript.contains("adding late view"), "\(app.transcript)")
 
@@ -1010,6 +1017,11 @@ struct LinuxHostPresentationTests {
 
         func terminate() {
             process.terminate()
+        }
+
+        func finishLoading() throws {
+            try #require(process.exitStatus == nil)
+            try #require(kill(process.child, SIGUSR1) == 0)
         }
 
         /// Serve the client and run `pass` until `done` holds, the

@@ -1467,7 +1467,7 @@ settlement. Report the longest interval during motion, skipped refreshes
 and the distribution of intervals relative to the output period. Separate
 cold pipeline compilation and the wait for client content. Use presentation
 feedback for cadence. The [pixel checks](../../integration-tests/window-client-conformance/Tests/LinuxHostIntegrationTests/KittyWindowMotionTests.swift)
-scan two full images on the serving thread, so capture completion times
+scan the full image for both colors on the serving thread, so capture completion times
 include observer work. Keep timing out of the visual pass criteria.
 
 ### Choose a pacing output

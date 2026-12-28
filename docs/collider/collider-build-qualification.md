@@ -1255,6 +1255,16 @@ overlapped another test. These selections differ and do not measure
 instrumentation overhead. Keep per-case durations unknown when only
 the function reports completion.
 
+Keep the two-path redraw regression in the local selection. Run the
+full FrameExecutionTests lane to exercise all 16 combinations. For Linux
+host changes, check opaque and translucent motion, stray pixels beyond
+the frame, and the idle-window case both alone and beside other clients.
+Confirm that a failed client releases its seat for the next run. Keep
+the renderer's warm-up per context. Sharing mutable devices across loss
+and teardown tests would change their contract. The effect on physical
+[window motion](../graphics/render-benchmarking.md#window-motion-cadence)
+and the cost of repeated device creation on that display remain unmeasured.
+
 ### Local edits and the compiler's own reuse
 
 Measure what an edit costs from the edit to its test result:

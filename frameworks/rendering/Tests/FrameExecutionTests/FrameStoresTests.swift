@@ -383,6 +383,17 @@ import Testing
         }
     }
 
+    /// Keep a short redraw comparison in the edit loop for both painting
+    /// paths, including frames where the device can refuse an allocation.
+    @Test(arguments: [false, true])
+    func movingPaintingsMatchARedraw(isDirect: Bool) throws {
+        let lane = try Lane(
+            seed: 2, isDirect: isDirect,
+            limits: .init(budget: 44 << 10, ceiling: 50 << 10, stackSaving: 1))
+        for _ in 0..<8 { try lane.step() }
+        for _ in 0..<4 { try lane.step(denies: true) }
+    }
+
     /// Every image can be drawn again, finds no room or goes out of date at
     /// any time, with frames still in the device's queue.
     @Test(arguments: [false, true], 1...8 as ClosedRange<UInt64>)

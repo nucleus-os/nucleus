@@ -158,13 +158,11 @@ struct KittyWindowMotionTests {
                     width: shown.width - insets.horizontal,
                     height: shown.height - insets.vertical)
                 let capture = try #require(scene.fixture.capture(outputID: Self.outputID))
-                let (content, contentStray) = contentPixels(
-                    capture, within: frame, isContent: isContent)
-                let (tabBar, tabBarStray) = contentPixels(
-                    capture, within: frame, isContent: isTabBar)
+                let (content, tabBar, stray) = contentPixels(
+                    capture, within: frame, isContent: isContent, isMarker: isTabBar)
                 frame.content = tabBar.map { content?.union($0) ?? $0 } ?? content
                 frame.marker = tabBar
-                frame.stray = contentStray + tabBarStray
+                frame.stray = stray
                 frame.at = monotonicNanoseconds() - start
                 path.append(frame)
                 // A resize can wait on kitty past its timeout, and kitty's

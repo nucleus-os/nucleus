@@ -8,7 +8,7 @@
 // marker is Display P3 red, outside sRGB, from frame 40 to frame 100. A
 // display headroom above one is reported once per change, as
 // `headroom <value> window <name>`. With `NUCLEUS_FIXTURE_LATE_VIEW` set its
-// window draws once and goes idle until a task adds the reporting view, named
+// window draws once and goes idle until SIGUSR1 lets a task add the reporting view, named
 // `late`, after printing `adding late view`. With `NUCLEUS_FIXTURE_CONTENT`
 // set its window shows text, an image, curves and shadows, and prints
 // `content rests` once nothing in it moves. With `--list` it shows a list of
@@ -131,22 +131,25 @@ private final class TwoPicturesView: View {
 /// while the window is idle, with no event to carry the change.
 @MainActor
 private final class LateContentView: View {
-    private var loading: Task<Void, Never>?
+    private let completion = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
 
     override init() {
         super.init()
         backgroundColor = Color(0.1, 0.2, 0.3, 1)
-        loading = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
-            guard let self else { return }
-            FileHandle.standardOutput.write(Data("adding late view\n".utf8))
-            let content = uiContext.construct { FixtureRootView(name: "late") }
-            content.frame = bounds
-            addSubview(content)
+        signal(SIGUSR1, SIG_IGN)
+        completion.setEventHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                FileHandle.standardOutput.write(Data("adding late view\n".utf8))
+                let content = uiContext.construct { FixtureRootView(name: "late") }
+                content.frame = bounds
+                addSubview(content)
+            }
         }
+        completion.resume()
     }
 
-    isolated deinit { loading?.cancel() }
+    isolated deinit { completion.cancel() }
 }
 
 @MainActor

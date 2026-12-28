@@ -1,6 +1,6 @@
 # Local build and test iteration
 
-Status: active. Phases 1 through 3 are complete. Phase 4 is open.
+Status: active. Phases 1 through 4 are complete. Phase 5 is open.
 The six phases run in order, independently
 of hosted job placement and desktop qualification.
 
@@ -147,10 +147,13 @@ small deterministic regressions in the edit path and retain every seed,
 pressure condition and lifecycle permutation in comprehensive runs.
 Remove serialization only after proving resource independence.
 
-**Gate.** Compare matched selections against Phase 2. Reproduce known
-failures, run cases alone and in different orders, and check resource
-cleanup after failure. Preserve all assertions and full matrix coverage.
-Record remaining costs by owner.
+**Complete.** The full frame lane passed 148 functions, including the
+original matrix and a short two-path regression. All 12 window motion
+checks passed after combining the two pixel scans. The idle-window
+failure reproduced alone. Its Wayland trace showed the fixture withholding
+the first callback. Waiting for the mapped buffer before releasing the
+task passed twice. Physical-display costs remain open in
+[local iteration](collider-build-qualification.md#local-iteration).
 
 ## Phase 5. Shorten the path to a result
 

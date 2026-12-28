@@ -1,6 +1,7 @@
 #if os(Linux)
 import CompositorServer
 import Renderer
+import Testing
 
 /// Pixel bounds in an output capture.
 struct ContentBox {
@@ -79,41 +80,76 @@ struct ShownFrame: CustomStringConvertible {
     }
 }
 
-/// The bounds of the pixels in `capture` that `isContent` accepts, given
-/// each pixel's blue, green, and red bytes, and how many lie outside `rect`
-/// grown by two pixels for the rounded, filtered edge.
+private struct PixelBounds {
+    var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1
+
+    mutating func include(_ first: Int, _ last: Int, _ y: Int) {
+        minX = min(minX, first)
+        minY = min(minY, y)
+        maxX = max(maxX, last)
+        maxY = max(maxY, y)
+    }
+
+    var box: ContentBox? {
+        guard maxX >= 0 else { return nil }
+        return ContentBox(
+            x: Double(minX), y: Double(minY), width: Double(maxX - minX + 1),
+            height: Double(maxY - minY + 1))
+    }
+}
+
+/// Scan the whole output once. Both predicates read only BGR, so a run of
+/// equal colors on one row needs just one classification. Count each match
+/// outside the two-pixel allowance, even if both predicates accept it.
 func contentPixels(
     _ capture: RenderCorePixelCapture, within rect: ShownFrame,
-    isContent: (UInt8, UInt8, UInt8) -> Bool
-) -> (ContentBox?, Int) {
-    var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1, stray = 0
+    isContent: (UInt8, UInt8, UInt8) -> Bool,
+    isMarker: (UInt8, UInt8, UInt8) -> Bool = { _, _, _ in false }
+) -> (content: ContentBox?, marker: ContentBox?, stray: Int) {
+    var content = PixelBounds(), marker = PixelBounds(), stray = 0
     let left = Int((rect.x - 2).rounded(.down)), top = Int((rect.y - 2).rounded(.down))
     let right = Int((rect.x + rect.width + 2).rounded(.up))
     let bottom = Int((rect.y + rect.height + 2).rounded(.up))
     let width = capture.width
-    capture.pixels.withUnsafeBufferPointer { pixels in
-        for y in 0..<capture.height {
-            var offset = y * width * 4
-            for x in 0..<width {
-                defer { offset += 4 }
-                guard unsafe isContent(pixels[offset], pixels[offset + 1], pixels[offset + 2])
-                else {
-                    continue
-                }
-                minX = min(minX, x)
-                minY = min(minY, y)
-                maxX = max(maxX, x)
-                maxY = max(maxY, y)
-                if x < left || y < top || x > right || y > bottom { stray += 1 }
-            }
+    let pixels = capture.pixels
+    for y in 0..<capture.height {
+        var x = 0
+        while x < width {
+            let first = x
+            var offset = (y * width + x) * 4
+            let b = pixels[offset], g = pixels[offset + 1], r = pixels[offset + 2]
+            repeat {
+                x += 1
+                offset += 4
+            } while x < width && pixels[offset] == b && pixels[offset + 1] == g
+                && pixels[offset + 2] == r
+            let body = isContent(b, g, r), mark = isMarker(b, g, r)
+            guard body || mark else { continue }
+            if body { content.include(first, x - 1, y) }
+            if mark { marker.include(first, x - 1, y) }
+            let inside =
+                y < top || y > bottom ? 0 : max(0, min(x - 1, right) - max(first, left) + 1)
+            stray += (x - first - inside) * (body && mark ? 2 : 1)
         }
     }
-    guard maxX >= 0 else { return (nil, stray) }
-    return (
-        ContentBox(
-            x: Double(minX), y: Double(minY), width: Double(maxX - minX + 1),
-            height: Double(maxY - minY + 1)), stray
-    )
+    return (content.box, marker.box, stray)
+}
+
+@Test func aColorRunCountsEveryStrayPixelAndKeepsTheMarkerSeparate() {
+    let row: [UInt8] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    let colors = row + [0, 2, 2, 0, 0, 0, 0, 0, 0, 3]
+    let capture = RenderCorePixelCapture(
+        pixels: colors.flatMap { [$0, 0, 0, 255] }, width: 10, height: 2)
+    let frame = ShownFrame(x: 4, y: 0, width: 1, height: 1)
+    let pixels = contentPixels(
+        capture, within: frame, isContent: { b, _, _ in b == 1 || b == 3 },
+        isMarker: { b, _, _ in b == 2 || b == 3 })
+    #expect(pixels.content?.width == 10)
+    #expect(pixels.content?.height == 2)
+    #expect(pixels.marker?.x == 1)
+    #expect(pixels.marker?.width == 9)
+    #expect(pixels.marker?.y == 1)
+    #expect(pixels.stray == 7)
 }
 
 /// Whether `path` eases from `from` to `to` without a jump: every refresh

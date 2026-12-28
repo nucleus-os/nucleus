@@ -281,7 +281,7 @@ struct WindowMotionTests {
             x: presented.x + insets.left, y: presented.y + insets.top,
             width: presented.width - insets.horizontal, height: presented.height - insets.vertical)
         let capture = try #require(scene.fixture.capture(outputID: Self.outputID))
-        (frame.content, frame.stray) = contentPixels(
+        (frame.content, _, frame.stray) = contentPixels(
             capture, within: frame, isContent: Self.isContent)
         return frame
     }
