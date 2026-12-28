@@ -415,12 +415,12 @@ of appearance are recorded there. A frame with glass and conversion is one
 composition submission.
 
 With [three moving materials](native-render-qualification.md#moving-glass) on
-an RTX 4090, the new blur takes Graphite 13% less GPU work than the Gaussian
-it replaced, and the native renderer 16% less. On an M2 Ultra it takes
-Graphite 4% more GPU time and the native renderer 14% more.
+an RTX 4090, the new blur takes Graphite 1% less GPU work than the Gaussian
+it replaced, and the native renderer 7% less. On an M2 Ultra it takes
+Graphite 16% more GPU time and the native renderer 29% more.
 
-Materials blur through three levels at an offset of three, about twice as
-far as the Gaussian did. [One constant](native-render-qualification.md#materials)
+For that, materials blur about twice as far as the Gaussian did, through
+three levels at an offset of three. [One constant](native-render-qualification.md#materials)
 sets that. Glass that glides over still content changes at its rim alone, and
 Reduce Transparency replaces it with a solid color. Tests hold both, and
 nobody has judged the motion on a display.

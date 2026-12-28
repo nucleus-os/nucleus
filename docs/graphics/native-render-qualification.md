@@ -5574,26 +5574,28 @@ Three overlapping [materials](#materials) drift over content that stands
 still, so every step filters all three again. Use
 `--filter RendererComparisonTests/glassMoves` on either display.
 
-On December 28, 2026, on the same displays, with two levels at an offset of
-three. The Gaussian is Graphite's at the commit before the new blur, with the
-same scene:
+On December 28, 2026, on the same displays. The Gaussian is Graphite's at the
+commit before the new blur, with the same scene. Materials ship with three
+levels at an offset of three:
 
-| Per step | Gaussian, Graphite | Dual Kawase, Graphite | Native |
-| --- | ---: | ---: | ---: |
-| RTX 4090, median estimated kcycles | 347.1 | 301.1 | 291.6 |
-| RTX 4090, 95th percentile kcycles | 394.6 | 365.2 | 380.2 |
-| RTX 4090, median recording µs | 812 | 783 | 428 |
-| M2 Ultra, mean GPU µs | 492 | 513 | 559 |
-| M2 Ultra, mean rendering thread µs | 4,098 | 4,121 | 4,229 |
-| M2 Ultra, mean thousands of instructions | 24,866 | 25,215 | 23,929 |
+| Per step | Gaussian, Graphite | Two levels, Graphite | Two levels, native | Three levels, Graphite | Three levels, native |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RTX 4090, median estimated kcycles | 347.1 | 301.1 | 291.6 | 344.0 | 323.9 |
+| RTX 4090, 95th percentile kcycles | 394.6 | 365.2 | 380.2 | 416.7 | 370.1 |
+| RTX 4090, median recording µs | 812 | 783 | 428 | 871 | 453 |
+| M2 Ultra, mean GPU µs | 492 | 513 | 559 | 571 | 633 |
+| M2 Ultra, mean rendering thread µs | 4,098 | 4,121 | 4,229 | 4,064 | 4,175 |
+| M2 Ultra, mean thousands of instructions | 24,866 | 25,215 | 23,929 | 27,892 | 26,340 |
 
-On the RTX 4090 a step repaired 1.74 million pixels and drew 5.42 million.
-With the Gaussian it repaired 1.59 million and drew 5.14 million, because
-that blur read nothing past a material's edges. The clocks ranged from 225 to
-2535 MHz, so compare cycles there. On the M2 Ultra each material covered
-2048×1152 pixels.
+Both displays show a point as two pixels, which takes one level more. That
+level costs 11 to 14% on either GPU and blurs twice as far. On the RTX 4090 a
+step repaired 1.94 million pixels and drew 5.82 million. With two levels it
+repaired 1.74 and drew 5.42 million, and with the Gaussian 1.59 and 5.14
+million, because that blur read nothing past a material's edges. The clocks
+ranged from 225 to 2535 MHz, so compare cycles there. On the M2 Ultra each
+material covered 2048×1152 pixels.
 
-The native renderer first took 630 µs on the Mac. Relaxed arithmetic in the
+With two levels the native renderer first took 630 µs on the Mac. Relaxed arithmetic in the
 steps of the blur, as for shadows, brought the last step of each material from
 about 93 to 66 µs. Graphite's takes 24 µs. Filling the same area with one
 constant color takes the native renderer 32 µs, so the rest is its shading.
