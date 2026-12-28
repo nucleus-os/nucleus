@@ -225,7 +225,7 @@ package final class Composer {
         let format = texture.pixelFormat
         if !whole, let clear = run.clearQuad {
             encoder.setRenderPipelineState(
-                try pipelines.state(.quad, replacing: true, into: format))
+                try pipelines.state(.lone, replacing: true, into: format))
             let address = slot.write([clear])
             vertex.setAddress(address, index: 0)
             fragment.setAddress(address, index: 1)
@@ -235,21 +235,14 @@ package final class Composer {
 
         var bound: (any MTLRenderPipelineState)?
         var sampled: (any MTLTexture)?
-        var start: UInt64?
+        var placed: UInt64?
+        var shaded: UInt64?
         var hasTables = false
         for batch in draws.batches[run.batches] {
-            let state = try pipelines.state(
-                CompositionPipelines.Shader(batch, of: draws), replacing: batch.replaces,
-                into: format)
-            if state !== bound {
-                encoder.setRenderPipelineState(state)
-                bound = state
-            }
             let address = batch.program == .styled ? records.styled : records.quads
-            if address != start {
+            if address != placed {
                 vertex.setAddress(address, index: 0)
-                fragment.setAddress(address, index: 1)
-                start = address
+                placed = address
             }
             if batch.program == .convert && !hasTables {
                 guard let conversion, let values = records.conversion else {
@@ -281,9 +274,24 @@ package final class Composer {
                 bind(unused, to: fragment, at: 0)
                 sampled = unused
             }
-            encoder.drawPrimitives(
-                primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4,
-                instanceCount: batch.count, baseInstance: batch.first)
+            try CompositionPipelines.Shader.divide(batch, of: draws) { shader, range in
+                let state = try pipelines.state(shader, replacing: batch.replaces, into: format)
+                if state !== bound {
+                    encoder.setRenderPipelineState(state)
+                    bound = state
+                }
+                let read =
+                    shader == .lone
+                    ? address + UInt64(range.lowerBound * MemoryLayout<FrameDraws.Quad>.stride)
+                    : address
+                if read != shaded {
+                    fragment.setAddress(read, index: 1)
+                    shaded = read
+                }
+                encoder.drawPrimitives(
+                    primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4,
+                    instanceCount: range.count, baseInstance: range.lowerBound)
+            }
         }
     }
 

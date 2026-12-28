@@ -95,7 +95,7 @@ extension CompositionShaders {
                                         texture2d<float> noise [[texture(4)]]) {
             const device Quad& q = data[v.record];
             float4 texels = q.texels;
-            float2 at = clamp(mapped(q, v.position.xy), texels.xy, texels.zw);
+            float2 at = clamp(mapped(&q, v.position.xy), texels.xy, texels.zw);
             float3 s = src.read(uint2(at)).rgb;
             float3 light = select(s / 12.92f, sign(s) * pow((abs(s)+0.055f)/1.055f, 2.4f),
                                   abs(s) > 0.04045f);

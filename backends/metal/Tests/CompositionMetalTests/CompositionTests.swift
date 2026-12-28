@@ -24,9 +24,12 @@ import Testing
         composer = try Composer(queue: commands)
     }
 
-    private func texture(_ format: MTLPixelFormat = .bgra8Unorm) throws -> any MTLTexture {
+    private func texture(
+        _ format: MTLPixelFormat = .bgra8Unorm, covering area: RegionRect? = nil
+    ) throws -> any MTLTexture {
+        let area = area ?? output
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: format, width: Int(output.width), height: Int(output.height),
+            pixelFormat: format, width: Int(area.width), height: Int(area.height),
             mipmapped: false)
         descriptor.storageMode = .shared
         descriptor.usage = [.shaderRead, .renderTarget]
@@ -56,10 +59,11 @@ import Testing
     }
 
     private func frame(
-        _ plan: FramePlan, repair: Region? = nil, route: FrameGraph.Route = .direct,
-        background: Float4 = (0, 0, 0, 1),
+        _ plan: FramePlan, covering area: RegionRect? = nil, repair: Region? = nil,
+        route: FrameGraph.Route = .direct, background: Float4 = (0, 0, 0, 1),
         paints: [PaintContentHandle: PaintContentStore.Content] = [:]
     ) throws -> FrameDraws {
+        let output = area ?? output
         let graph = FrameGraph(
             .init(
                 .replayed(FrameComposition(plan, output: output, repair: repair, paints: paints)),
@@ -559,6 +563,66 @@ import Testing
                     "\(found) at \(x), \(y), expected \(expected)")
             }
         }
+    }
+
+    /// A quad that covers much of a window is drawn alone, and the small pieces
+    /// of a repair together. A pixel gets the same from either.
+    @Test func smallPiecesOfLargeQuadsMatchThemWhole() throws {
+        let area = RegionRect(x: 0, y: 0, width: 512, height: 384)
+        let source = try texture(covering: area)
+        let whole = try texture(covering: area)
+        let pieced = try texture(covering: area)
+        var gradient: [Pixel] = []
+        for y in 0..<384 {
+            for x in 0..<512 { gradient.append(Pixel(UInt8(x / 2), UInt8(y / 2), 90, 200)) }
+        }
+        write(gradient, to: source)
+        write(Array(repeating: .zero, count: gradient.count), to: pieced)
+        let picture = PlanRect(x: 20, y: 10, w: 440, h: 330)
+        let panel = PlanRect(x: 100.5, y: 60.25, w: 380, h: 300)
+        var plan = FramePlan()
+        plan.appendTextureQuad(
+            TextureQuad(
+                role: .content, texture: .init(raw: 1), dst: picture,
+                src: PlanRect(x: 8, y: 4, w: 300, h: 250), alpha: 1,
+                maskRRect: RRectMask(rect: picture, radii: (30, 12, 44, 8))))
+        plan.appendTextureQuad(
+            TextureQuad(
+                role: .content, texture: .init(raw: 1),
+                dst: PlanRect(x: 40, y: -30, w: 512, h: 384),
+                src: nil, alpha: 0.5))
+        plan.appendFillQuad(
+            FillQuad(
+                dst: panel, color: (0.3, 0.6, 0.1, 0.4),
+                maskRRect: RRectMask(rect: panel, radii: (26, 26, 26, 26))))
+        plan.appendFillQuad(
+            FillQuad(dst: PlanRect(x: 200, y: 30.5, w: 300, h: 320), color: (0, 0.2, 0.9, 0.3)))
+        func largest(_ draws: FrameDraws) -> Float {
+            draws.quads.map {
+                let size = $0.area.highHalf - $0.area.lowHalf
+                return size.x * size.y
+            }.max() ?? 0
+        }
+        let draws = try frame(plan, covering: area)
+        #expect(largest(draws) > 100_000)
+        try composer.submit(draws, as: 1, into: .image(whole)) { _ in source }
+        // Two halves of a checkerboard, so that no piece grows into its neighbor.
+        for half in 0..<2 {
+            let tiles = (0..<48).filter { ($0 % 8 + $0 / 8) % 2 == half }.map {
+                RegionRect(x: Int32($0 % 8 * 64), y: Int32($0 / 8 * 64), width: 64, height: 64)
+            }
+            let pieces = try frame(plan, covering: area, repair: Region(rectangles: tiles))
+            #expect(largest(pieces) <= 4096)
+            try composer.submit(pieces, as: UInt64(half + 2), into: .image(pieced)) { _ in source }
+        }
+        try composer.drain()
+        let (expected, found) = (read(whole), read(pieced))
+        let wrong = expected.indices.filter { expected[$0] != found[$0] }
+        #expect(wrong.isEmpty, "\(wrong.count) pixels, first \(wrong.prefix(4))")
+        // Along this row each of the four comes to lie over the ones before.
+        let row = expected[(200 * 512)..<(201 * 512)]
+        let shown = [5, 30, 60, 150, 300].map { row[row.startIndex + $0] }
+        #expect(Set(shown).count == 5)
     }
 
     @Test func aRoundedStrokeLeavesItsMiddleEmpty() throws {

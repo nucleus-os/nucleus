@@ -42,7 +42,12 @@ enum CompositionShaders {
             float4 arcs = select(float4(sides), sqrt(x*x + y*y) - radii, min(x,y) > 0);
             return max(sides, max(max(arcs.x, arcs.y), max(arcs.z, arcs.w)));
         }
+        // Most pixels lie between the corners, away from any edge. The arcs would
+        // cost them more than all else that is done for them.
         float rounded(float2 p, float4 rect, float4 radii) {
+            float2 within = min(p - rect.xy, rect.zw - p);
+            float reach = max(max(radii.x, radii.y), max(radii.z, radii.w));
+            if (within.x >= 0.5f && within.y >= max(reach, 0.5f)) return 1;
             return saturate(0.5f - outside(p, rect, radii));
         }
         float overlap(float2 p, float4 rect) {
@@ -52,31 +57,51 @@ enum CompositionShaders {
 
         enum Features : uint { image = 1, exact = 2, edges = 4, mask = 8, tint = 16, hollow = 32 };
         constexpr sampler linearFilter(coord::pixel, address::clamp_to_edge, filter::linear);
-        float2 mapped(const device Quad& q, float2 pixel) {
+        // A record is a `const device Quad*` that each pixel looks up, or a
+        // `constant Quad*` that a whole draw shares.
+        template <typename Record> float2 mapped(Record q, float2 pixel) {
             float3 p(pixel, 1);
-            return float2(dot(q.column.xyz, p), dot(q.row.xyz, p));
+            return float2(dot(q->column.xyz, p), dot(q->row.xyz, p));
         }
-        float coverage(const device Quad& q, float2 pixel, uint flags) {
-            float amount = (flags & edges) ? overlap(pixel, q.edges) : 1;
-            if (flags & mask) amount *= rounded(pixel, q.mask, q.radii);
+        template <typename Record> float coverage(Record q, float2 pixel, uint flags) {
+            float amount = (flags & edges) ? overlap(pixel, q->edges) : 1;
+            if (flags & mask) amount *= rounded(pixel, q->mask, q->radii);
             return amount;
         }
-        // A half cannot hold every color a clear can, and a repair that draws
-        // one has to round it as the clear did.
-        fragment float4 quadFragment(Vertex v [[stage_in]],
-                                     const device Quad* data [[buffer(1)]],
-                                     texture2d<half> src [[texture(0)]]) {
-            const device Quad& q = data[v.record];
-            uint flags = uint(q.column.w);
-            float4 color = q.color;
+        // The GPU blends in the precision of the color it is given, so one that
+        // blends is a half4. A half cannot hold every color a clear can, though,
+        // and a repair that replaces pixels has to round as the clear did.
+        template <typename Color, typename Record>
+        Color shaded(Record q, float2 pixel, texture2d<half> src) {
+            uint flags = uint(q->column.w);
+            Color color = Color(q->color);
             if (flags & image) {
-                float4 texels = q.texels;
-                float2 p = clamp(mapped(q, v.position.xy), texels.xy, texels.zw);
+                float4 texels = q->texels;
+                float2 p = clamp(mapped(q, pixel), texels.xy, texels.zw);
                 half4 sample = (flags & exact) ? src.read(uint2(p)) : src.sample(linearFilter, p);
-                color *= float4((flags & tint) ? sample.aaaa : sample);
+                color *= Color((flags & tint) ? sample.aaaa : sample);
             }
-            if (flags & (edges | mask)) color *= coverage(q, v.position.xy, flags);
+            if (flags & (edges | mask)) color *= Color(coverage(q, pixel, flags));
             return color;
+        }
+        fragment half4 quadFragment(Vertex v [[stage_in]],
+                                    const device Quad* data [[buffer(1)]],
+                                    texture2d<half> src [[texture(0)]]) {
+            return shaded<half4>(data + v.record, v.position.xy, src);
+        }
+        fragment float4 quadReplacingFragment(Vertex v [[stage_in]],
+                                              const device Quad* data [[buffer(1)]],
+                                              texture2d<half> src [[texture(0)]]) {
+            return shaded<float4>(data + v.record, v.position.xy, src);
+        }
+        fragment half4 loneFragment(float4 at [[position]], constant Quad& q [[buffer(1)]],
+                                    texture2d<half> src [[texture(0)]]) {
+            return shaded<half4>(&q, at.xy, src);
+        }
+        fragment float4 loneReplacingFragment(float4 at [[position]],
+                                              constant Quad& q [[buffer(1)]],
+                                              texture2d<half> src [[texture(0)]]) {
+            return shaded<float4>(&q, at.xy, src);
         }
 
         // Pixels of an image as they are, moved by whole ones.
@@ -100,7 +125,7 @@ enum CompositionShaders {
                                        texture2d<float> src [[texture(0)]]) {
             const device Quad& q = data[v.record];
             float4 column = q.column, row = q.row, texels = q.texels;
-            float2 center = mapped(q, v.position.xy);
+            float2 center = mapped(&q, v.position.xy);
             float2 ratio = abs(float2(column.x, row.x)) + abs(float2(column.y, row.y));
             float2 reach = clamp(ratio, 1.f, 4.f);
             float2 first = floor(center - reach + 0.5f) + 0.5f;
@@ -121,7 +146,7 @@ enum CompositionShaders {
                     total += w*h;
                 }
             }
-            return sum / total * q.color * coverage(q, v.position.xy, uint(column.w));
+            return sum / total * q.color * coverage(&q, v.position.xy, uint(column.w));
         }
 
         float shape(float2 p, float4 rect, float radius, float2 column, float2 row) {
@@ -142,7 +167,7 @@ enum CompositionShaders {
             const device Quad& q = data[v.record];
             float4 column = q.column, row = q.row, outer = q.edges, texels = q.texels;
             uint flags = uint(column.w);
-            float2 at = mapped(q, v.position.xy);
+            float2 at = mapped(&q, v.position.xy);
             float amount = shape(at, outer, row.w, column.xy, row.xy);
             if (flags & hollow) {
                 float inner = max(row.w - (texels.x - outer.x), 0.f);
