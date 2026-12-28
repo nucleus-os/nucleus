@@ -34,6 +34,7 @@ struct DrawDivision {
             case .shadow: draws.append(Draw(shader: .shadow, records: all))
             case .styled: draws.append(Draw(shader: .styled, records: all))
             // These cover many pixels, and hardly ever share a batch.
+            case .decoded: alone(.decoded, all)
             case .descend: alone(.descend, all)
             case .ascend: alone(.ascend, all)
             case .glass: alone(.glass, all)

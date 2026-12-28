@@ -393,6 +393,87 @@ private final class Producer {
         #expect(mismatches == 0, "every backing pixel is the producer's pixel")
     }
 
+    /// A client's colors look the same from either renderer, whatever space and
+    /// alpha it declares for them, shown at their size, enlarged and shrunk.
+    @Test(arguments: SurfaceAlpha.allCases)
+    static func aClientsColorsLookTheSameFromEitherRenderer(_ alpha: SurfaceAlpha) throws {
+        let spaces: [(name: String, space: SurfaceColorSpace)] = [
+            ("sRGB", .sRGB),
+            ("Display P3", .parametric(primaries: .displayP3, transfer: .curve(.sRGB))),
+            ("linear", .parametric(primaries: .bt2020, transfer: .curve(.linear))),
+            (
+                "PQ",
+                .parametric(
+                    primaries: .bt2020, transfer: .perceptualQuantizer(referenceWhite: 203))
+            ),
+            (
+                "HLG",
+                .parametric(
+                    primaries: .bt2020,
+                    transfer: .hybridLogGamma(referenceWhite: 203, peak: 1000, systemGamma: 1.2))
+            ),
+        ]
+        for side: Float in [32, 50, 20] {
+            let stages = try [Self(native: false), Self(native: true)]
+            for stage in stages { try stage.showColors(alpha, side: side) }
+            for (name, space) in spaces {
+                let shown = try stages.map { stage in
+                    stage.core.setClientSurfaceColor(
+                        clientSurfaceID: stage.surfaceID, SurfaceColor(space: space, alpha: alpha))
+                    try stage.damageExternalLayer()
+                    return Self.channels(of: try stage.renderAndWait())
+                }
+                // Two steps of 255, or as large a part of what is brighter than
+                // white.
+                try #require(shown[0].count == shown[1].count)
+                let largest = zip(shown[0], shown[1]).map { abs($0 - $1) / max($0, 1) }.max()
+                #expect(try #require(largest) <= 2 / 255, "\(name) at \(side)")
+                if name == "PQ" { #expect(shown[1].contains { $0 > 2 }) }
+            }
+        }
+    }
+
+    /// Show a client's image of eight colors at eight alphas, stored as `alpha`
+    /// allows, `side` pixels wide and high.
+    private func showColors(_ alpha: SurfaceAlpha, side: Float) throws {
+        attachOutput(scale: 1)
+        let alphas = [255, 200, 128, 64, 255, 230, 90, 0]
+        let colors: [[Int]] = [
+            [255, 255, 255], [128, 128, 128], [230, 40, 20], [30, 200, 60], [20, 60, 240],
+            [250, 210, 30], [12, 8, 4], [180, 90, 200],
+        ]
+        var pixels: [UInt8] = []
+        for y in 0..<32 {
+            for x in 0..<32 {
+                let share = alphas[x / 4]
+                pixels += colors[y / 4].map {
+                    UInt8(alpha == .straight ? $0 : $0 * share / 255)
+                }
+                pixels.append(UInt8(share))
+            }
+        }
+        let texture = try producer.makeTexture(width: 32, height: 32)
+        producer.upload(pixels, to: texture, signalling: 1)
+        try #require(present(texture, ready: 1, release: 2))
+        try commitTree(external: (6, 6, side, side))
+        _ = try renderAndWait()
+    }
+
+    /// Every channel of `texture`, white being one.
+    private static func channels(of texture: any MTLTexture) -> [Float] {
+        func read<Channel: BitwiseCopyable>(_ zero: Channel) -> [Channel] {
+            var channels = [Channel](repeating: zero, count: 4 * texture.width * texture.height)
+            channels.withUnsafeMutableBytes {
+                unsafe texture.getBytes(
+                    $0.baseAddress!, bytesPerRow: $0.count / texture.height,
+                    from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+            }
+            return channels
+        }
+        return texture.pixelFormat == .rgba16Float
+            ? read(Float16(0)).map(Float.init) : read(UInt8(0)).map { Float($0) / 255 }
+    }
+
     @Test func aResizedViewCompositesTheResizedFrame() throws {
         attachOutput(scale: 1)
         let small = try producer.makeTexture(width: 16, height: 16)

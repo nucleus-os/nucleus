@@ -21,6 +21,9 @@ package struct FrameDraws: Sendable {
         /// An image shrunk by more than a pixel, averaged so that none of its
         /// pixels is skipped.
         case shrunk
+        /// A client's image whose colors are not the working space's, averaged
+        /// where it is shrunk.
+        case decoded
         /// A rectangle, stroke or image that is turned, or whose edge is not
         /// that of the pixels a `quad` covers.
         case shape
@@ -49,7 +52,18 @@ package struct FrameDraws: Sendable {
             switch self {
             case .descend, .ascend, .halve, .gaussian, .convert: replacing
             case .enlarge: !replacing
-            case .fill, .quad, .shrunk, .shape, .shadow, .styled, .glass: true
+            case .fill, .quad, .shrunk, .decoded, .shape, .shadow, .styled, .glass: true
+            }
+        }
+
+        /// The bytes of one record it draws.
+        package var recordStride: Int {
+            switch self {
+            case .styled: MemoryLayout<Styled>.stride
+            case .decoded: MemoryLayout<Decoded>.stride
+            case .fill, .quad, .shrunk, .shape, .shadow, .descend, .ascend, .glass, .halve,
+                .gaussian, .enlarge, .convert:
+                MemoryLayout<Quad>.stride
             }
         }
     }
@@ -105,13 +119,19 @@ package struct FrameDraws: Sendable {
         package let tiles: [PaintProduction.Tile]
         /// Nil where the image holds nothing else.
         package let place: Place?
+        /// How to read its colors; nil where they are the working space's. Only
+        /// one image that holds everything has it.
+        package let decoding: ColorDecoding?
 
         package init(
-            width: Int32, height: Int32, tiles: [PaintProduction.Tile] = [], place: Place? = nil
+            width: Int32, height: Int32, tiles: [PaintProduction.Tile] = [], place: Place? = nil,
+            decoding: ColorDecoding? = nil
         ) {
+            precondition(decoding == nil || tiles.isEmpty && place == nil, "a painting to decode")
             size = ImageSize(width: width, height: height)
             self.tiles = tiles
             self.place = place
+            self.decoding = decoding
         }
     }
 
@@ -137,9 +157,10 @@ package struct FrameDraws: Sendable {
         package static let limited = Features(rawValue: 64)
     }
 
-    /// One instance of any program but `styled`. Rectangles are left, top,
-    /// right and bottom in the pixels of the image drawn into; corners go from
-    /// the top left clockwise. The shaders read it as it lies here.
+    /// One instance of any program but `styled` and `decoded`. Rectangles are
+    /// left, top, right and bottom in the pixels of the image drawn into;
+    /// corners go from the top left clockwise. The shaders read it as it lies
+    /// here.
     ///
     /// A `shape` lies in a space of its own, which `column` and `row` take a
     /// pixel to. There `edges` is its outer rectangle, whose corners have the
@@ -180,6 +201,13 @@ package struct FrameDraws: Sendable {
             get { Features(rawValue: UInt32(column.w)) }
             set { column.w = Float(newValue.rawValue) }
         }
+    }
+
+    /// One instance of `Program.decoded`, laid out like a `Quad`: one that shows
+    /// an image, and how to read its colors.
+    @frozen package struct Decoded: BitwiseCopyable, Equatable, Sendable {
+        package fileprivate(set) var quad: Quad
+        package let decoding: ColorDecoding
     }
 
     /// One instance of `Program.styled`, laid out like a `Quad`.
@@ -241,6 +269,7 @@ package struct FrameDraws: Sendable {
 
     package private(set) var quads: [Quad] = []
     package private(set) var styled: [Styled] = []
+    package private(set) var decoded: [Decoded] = []
     package private(set) var batches: [Batch] = []
     package private(set) var runs: [Run] = []
     /// Whether the next record cannot go with the last batch.
@@ -266,6 +295,7 @@ package struct FrameDraws: Sendable {
     ) throws(Refusal) {
         quads.removeAll(keepingCapacity: true)
         styled.removeAll(keepingCapacity: true)
+        decoded.removeAll(keepingCapacity: true)
         batches.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
         bare = Region()
@@ -560,12 +590,14 @@ package struct FrameDraws: Sendable {
         /// `clip` holds the pixels to stop at. `opaque` holds those it covers
         /// with nothing showing through.
         case quad(Quad, Program, Source?, clip: RegionRect?, opaque: RegionRect?)
+        case decoded(Decoded, Source, clip: RegionRect?, opaque: RegionRect?)
         case styled(Styled, opaque: RegionRect?)
 
         /// Whether nothing beneath shows in any pixel of `area`.
         func isHiding(_ area: RegionRect) -> Bool {
             switch self {
-            case .quad(_, _, _, clip: _, let opaque), .styled(_, let opaque):
+            case .quad(_, _, _, clip: _, let opaque), .decoded(_, _, clip: _, let opaque),
+                .styled(_, let opaque):
                 opaque?.intersection(area) == area
             }
         }
@@ -620,6 +652,11 @@ package struct FrameDraws: Sendable {
                 var opaque = try opaqueArea(
                     of: op, replacing: texture.blendMode == .src, by: quad, isOpaque: false)
                 if let clip { opaque = opaque?.intersection(clip) }
+                if let decoding = shown.decoding {
+                    let record = Decoded(quad: quad, decoding: decoding)
+                    draws.append(.decoded(record, source, clip: clip, opaque: opaque))
+                    return
+                }
                 draws.append(
                     .quad(
                         quad, shrinks && texture.role == .content ? .shrunk : .quad, source,
@@ -715,6 +752,7 @@ package struct FrameDraws: Sendable {
         let blends = pass.work == .blendPointer
         let source: Source
         let extent: ImageSize
+        var decoding: ColorDecoding?
         /// The output's pixels the source shows, all told.
         let whole: RegionRect
         if let read = pass.reads.first(where: { $0.access == .sample }) {
@@ -725,9 +763,11 @@ package struct FrameDraws: Sendable {
             extent = bounds.size
             whole = bounds
         } else if let content = pass.contents.first {
-            guard let size = shown(content)?.size, size.width > 0, size.height > 0 else {
+            guard let shown = shown(content), shown.size.width > 0, shown.size.height > 0 else {
                 return fill(pass.write.region, with: ground)
             }
+            let size = shown.size
+            decoding = shown.decoding
             source = .content(content)
             extent = size
             whole = RegionRect(x: 0, y: 0, width: size.width, height: size.height)
@@ -762,9 +802,14 @@ package struct FrameDraws: Sendable {
         if blends { Self.setEdges(destination, of: &quad) }
         for rect in pass.write.region.translated(x: -target.x, y: -target.y).rectangles {
             quad.area = Self.edges(rect)
-            append(
-                quad, by: pass.work == .convert ? .convert : .quad, replaces: !blends,
-                source: source)
+            if let decoding {
+                append(
+                    Decoded(quad: quad, decoding: decoding), replaces: !blends, source: source)
+            } else {
+                append(
+                    quad, by: pass.work == .convert ? .convert : .quad, replaces: !blends,
+                    source: source)
+            }
         }
     }
 
@@ -796,6 +841,10 @@ package struct FrameDraws: Sendable {
             if isHiding, source == nil { return fill(area, with: quad.color) }
             quad.area = Self.edges(area)
             append(quad, by: program, replaces: isHiding, source: source)
+        case .decoded(var record, let source, let clip, opaque: _):
+            guard let area = clip.map({ $0.intersection(area) }) ?? area else { return }
+            record.quad.area = Self.edges(area)
+            append(record, replaces: draw.isHiding(area), source: source)
         case .styled(var record, opaque: _):
             record.area = Self.edges(area)
             join(.styled, replaces: draw.isHiding(area), source: nil, at: styled.count)
@@ -808,6 +857,11 @@ package struct FrameDraws: Sendable {
     ) {
         join(program, replaces: replaces, source: source, at: quads.count)
         quads.append(quad)
+    }
+
+    private mutating func append(_ record: Decoded, replaces: Bool, source: Source) {
+        join(.decoded, replaces: replaces, source: source, at: decoded.count)
+        decoded.append(record)
     }
 
     /// Count the next record, which is number `index` of its kind, in the last

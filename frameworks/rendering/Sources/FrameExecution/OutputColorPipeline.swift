@@ -305,6 +305,15 @@ enum ColorMath {
         return columns * Matrix3.diagonal(scale)
     }
 
+    /// The matrix from linear `primaries` to CIE XYZ, their white shown as D65,
+    /// which is the working space's.
+    static func toAdaptedXYZ(_ primaries: DisplayPrimaries) -> Matrix3 {
+        bradford(from: primaries.white, to: .d65) * toXYZ(primaries)
+    }
+
+    /// The white of the XYZ that ICC profiles map to: D50, as ICC.1 rounds it.
+    static let profileWhite = SIMD3(0.9642, 1.0, 0.8249)
+
     private static let bradfordCone = Matrix3(
         rows: [
             SIMD3(0.8951, 0.2664, -0.1614), SIMD3(-0.7502, 1.7135, 0.0367),

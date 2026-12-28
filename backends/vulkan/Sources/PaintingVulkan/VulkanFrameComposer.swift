@@ -222,13 +222,13 @@ import VulkanC
 
         func image(
             of content: FrameComposition.Content
-        ) throws(UnsupportedContent) -> CompositionImage? {
+        ) throws(UnsupportedContent) -> LentImage? {
             switch content {
             case .image(let handle):
                 guard let picture = source.picture(handle, outputID: output) else { return nil }
                 guard let image = picture.native as? CompositionImage
                 else { throw UnsupportedContent("a picture with a gain map") }
-                return image
+                return LentImage(image)
             case .texture(let reference):
                 switch reference.role {
                 case .content: return try client(reference.handle.raw)
@@ -238,7 +238,7 @@ import VulkanC
             }
         }
 
-        private func client(_ id: UInt64) throws(UnsupportedContent) -> CompositionImage? {
+        private func client(_ id: UInt64) throws(UnsupportedContent) -> LentImage? {
             let shared: SharedImage
             let home: ImageUse
             switch composer.gpu.composerClient(id) {
@@ -247,12 +247,10 @@ import VulkanC
             case .lent(let image): (shared, home) = (image, .lent(until: .fragmentShaderBit))
             case .filled(let image): (shared, home) = (image, .sampled)
             }
-            let color = source.color(ofClientSurface: id)
-            guard color.space == .sRGB else { throw UnsupportedContent("colors other than sRGB") }
-            guard color.alpha == .premultiplied || shared.ignoresAlpha
-            else { throw UnsupportedContent("colors that are not premultiplied") }
+            let decoding = source.decoding(ofClientSurface: id, isOpaque: shared.ignoresAlpha)
             do throws(CompositionError) {
-                return try composer.adopt(shared, use: home, home: home, isSampled: true)
+                let image = try composer.adopt(shared, use: home, home: home, isSampled: true)
+                return LentImage(image, decoding: decoding)
             } catch { throw UnsupportedContent("a client's buffer: \(error)") }
         }
 

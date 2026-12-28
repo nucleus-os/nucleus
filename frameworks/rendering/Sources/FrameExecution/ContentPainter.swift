@@ -31,16 +31,22 @@ extension PaintedImages {
         package let height: Int32
         /// One image, or those of a large painting's tiles that are needed.
         package let parts: [Part]
+        /// How to read a client's colors; nil where they are the working space's.
+        private let decoding: ColorDecoding?
 
-        init(width: Int32, height: Int32, parts: [Part]) {
+        init(width: Int32, height: Int32, parts: [Part], decoding: ColorDecoding? = nil) {
             self.width = width
             self.height = height
             self.parts = parts
+            self.decoding = decoding
         }
 
         /// Content that `image`, of its own size, holds all of.
-        package init(_ image: Image, width: Int32, height: Int32) {
-            self.init(width: width, height: height, parts: [Part(image: image)])
+        package init(
+            _ image: Image, width: Int32, height: Int32, decoding: ColorDecoding? = nil
+        ) {
+            self.init(
+                width: width, height: height, parts: [Part(image: image)], decoding: decoding)
         }
 
         /// What there is to draw from.
@@ -48,7 +54,7 @@ extension PaintedImages {
             .init(
                 width: width, height: height,
                 tiles: parts.first?.tile == nil ? [] : parts.compactMap(\.tile),
-                place: parts.first?.place)
+                place: parts.first?.place, decoding: decoding)
         }
     }
 

@@ -270,24 +270,6 @@ class RasterImage;
 class Image;
 class ColorSpace;
 
-/// The color space an image's values are interpreted in: Skia converts an
-/// image drawn into a surface from its space to the surface's. Invalid when
-/// its description could not be built.
-class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ColorSpace {
-public:
-    struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(ColorSpace)
-    /// Seven transfer coefficients followed by the row-major XYZ D50 matrix.
-    bool copyCalibration(std::span<float> values [[clang::noescape]]) const noexcept;
-    ColorSpace() noexcept;
-    explicit ColorSpace(std::shared_ptr<Impl> impl) noexcept;
-    bool isValid() const noexcept;
-
-private:
-    friend struct GraphiteInternalAccess;
-    std::shared_ptr<Impl> impl_;
-};
-
 /// How a color space's encoded values decode to linear light.
 enum class TransferKind : uint8_t {
     /// The skcms parametric curve: seven parameters `g, a, b, c, d, e, f`,
@@ -302,6 +284,28 @@ enum class TransferKind : uint8_t {
     hybridLogGamma = 2,
 };
 
+/// The color space an image's values are interpreted in: Skia converts an
+/// image drawn into a surface from its space to the surface's. Invalid when
+/// its description could not be built.
+class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ColorSpace {
+public:
+    struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(ColorSpace)
+    ColorSpace() noexcept;
+    explicit ColorSpace(std::shared_ptr<Impl> impl) noexcept;
+    bool isValid() const noexcept;
+    /// How a valid space decodes.
+    TransferKind transferKind() const noexcept;
+    /// Seven values that begin with the transfer function's parameters,
+    /// followed by the row-major matrix to XYZ at D50. False for a space with
+    /// a transfer function of no `TransferKind`.
+    bool copyCalibration(std::span<float> values [[clang::noescape]]) const noexcept;
+
+private:
+    friend struct GraphiteInternalAccess;
+    std::shared_ptr<Impl> impl_;
+};
+
 /// A color space from a transfer function and primaries with their white
 /// point as eight CIE 1931 xy values: red, green, blue, white. Invalid when
 /// the parameters don't describe one.
@@ -309,7 +313,11 @@ ColorSpace makeColorSpace(
     TransferKind transfer, std::span<const float> parameters [[clang::noescape]],
     std::span<const float> primaries [[clang::noescape]]) noexcept;
 
-ColorSpace makeCalibratedRGB(std::span<const float> values [[clang::noescape]]) noexcept;
+/// A color space from a transfer function and the nine entries of the
+/// row-major matrix from linear values to CIE XYZ at D50.
+ColorSpace makeCalibratedColorSpace(
+    TransferKind transfer, std::span<const float> parameters [[clang::noescape]],
+    std::span<const float> toXYZD50 [[clang::noescape]]) noexcept;
 
 /// The color space of an ICC profile Skia can convert from: version 2 or 4,
 /// three-channel RGB, of the Display or ColorSpace class. Invalid for any

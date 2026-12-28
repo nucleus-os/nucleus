@@ -300,13 +300,14 @@ half4 main(float2 p) {
     return *effect;
 }
 
-/// A shader of `image`'s `src` shrunk onto `dst`, or null when it is not
-/// shrunk by more than a pixel along either axis.
-sk_sp<SkShader> shrunkImage(const SkImage &image, const SkRect &src, const SkRect &dst) {
+/// A shader of `image`'s `src` shrunk onto `dst`, its colors premultiplied like
+/// the working space's, or null when it is not shrunk by more than a pixel
+/// along either axis.
+sk_sp<SkShader> shrunkImage(const Image::Impl &image, const SkRect &src, const SkRect &dst) {
     if (src.isEmpty() || dst.isEmpty()) return nullptr;
     if (src.width() - dst.width() <= 1 && src.height() - dst.height() <= 1) return nullptr;
-    sk_sp<SkShader> pixels = image.makeShader(
-        SkTileMode::kClamp, SkTileMode::kClamp, SkSamplingOptions(SkFilterMode::kLinear));
+    sk_sp<SkShader> pixels =
+        imageShader(image, SkTileMode::kClamp, SkSamplingOptions(SkFilterMode::kLinear));
     if (!pixels) return nullptr;
     const float ratioX = src.width() / dst.width();
     const float ratioY = src.height() / dst.height();
@@ -963,16 +964,24 @@ void Canvas::Impl::drawImage(
     // The fill color is irrelevant for an image draw; carry only alpha/blend/filters.
     sk.setColor(SkColors::kTransparent);
     sk.setAlphaf(SkTPin(paint.alpha, 0.0f, 1.0f));
+    const SkRect srcRect = src ? SkRect::MakeXYWH(src->x, src->y, src->width, src->height)
+                               : SkRect::Make(im->image->dimensions());
+    const SkRect dstRect = SkRect::MakeXYWH(dst.x, dst.y, dst.width, dst.height);
+    const SkSamplingOptions sampling(SkFilterMode::kLinear);
+    const bool hasGainmap = im->gainmap && gainmapApplies(im->gainmapInfo, headroom);
+    if (paint.averagesWhenShrunk && !hasGainmap) {
+        if (sk_sp<SkShader> shrunk = shrunkImage(*im, srcRect, dstRect)) {
+            sk.setShader(std::move(shrunk));
+            canvas->drawRect(dstRect, sk);
+            return;
+        }
+    }
     if (im->alpha == ImageAlpha::premultipliedLight) {
         const SkColorFilter *paintFilter = sk.getColorFilter();
         sk.setColorFilter(
             paintFilter ? paintFilter->makeComposed(lightAlphaFilter()) : lightAlphaFilter());
     }
-    const SkRect srcRect = src ? SkRect::MakeXYWH(src->x, src->y, src->width, src->height)
-                               : SkRect::Make(im->image->dimensions());
-    const SkRect dstRect = SkRect::MakeXYWH(dst.x, dst.y, dst.width, dst.height);
-    const SkSamplingOptions sampling(SkFilterMode::kLinear);
-    if (im->gainmap && gainmapApplies(im->gainmapInfo, headroom)) {
+    if (hasGainmap) {
         const float sx = static_cast<float>(im->gainmap->width()) / im->image->width();
         const float sy = static_cast<float>(im->gainmap->height()) / im->image->height();
         const SkRect gainmapRect = SkRect::MakeXYWH(
@@ -982,13 +991,6 @@ void Canvas::Impl::drawImage(
             im->gainmapInfo, dstRect, headroom));
         canvas->drawRect(dstRect, sk);
         return;
-    }
-    if (paint.averagesWhenShrunk) {
-        if (sk_sp<SkShader> shrunk = shrunkImage(*im->image, srcRect, dstRect)) {
-            sk.setShader(std::move(shrunk));
-            canvas->drawRect(dstRect, sk);
-            return;
-        }
     }
     if (src != nullptr) {
         canvas->drawImageRect(

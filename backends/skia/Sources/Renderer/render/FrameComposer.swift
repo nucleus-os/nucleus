@@ -1,6 +1,5 @@
 package import FrameExecution
 package import FramePlanning
-package import NucleusGraphics
 package import RenderModel
 import SkiaGraphiteBridge
 
@@ -59,8 +58,9 @@ package protocol ComposerSource: AnyObject {
     /// nil until there is one.
     func picture(_ handle: UInt64, outputID: UInt64) -> SampledImage?
 
-    /// The colors a client surface's content holds.
-    func color(ofClientSurface id: UInt64) -> SurfaceColor
+    /// How to read the colors of a client surface's content, whose alpha counts
+    /// as one if it `isOpaque`; nil where they are the working space's.
+    func decoding(ofClientSurface id: UInt64, isOpaque: Bool) -> ColorDecoding?
 }
 
 /// Why a frame was not drawn.

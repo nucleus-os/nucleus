@@ -22,12 +22,12 @@ import VulkanC
         (81, 90, 180), (145, 110, 90), (60, 160, 120), (126, 128, 128),
     ]
 
-    private static let (width, height) = (64, 16)
+    static let (width, height) = (64, 16)
 
     /// A linear buffer whose pixels hold `sample`, which gives one chroma
     /// value to each two by two pixels. 10-bit codes are four times the 8-bit
     /// ones, at the top of their 16 bits.
-    private static func buffer(
+    static func buffer(
         _ format: UInt32, device: VulkanDeviceLifetime, sample: (_ x: Int, _ y: Int) -> Sample
     ) throws -> VulkanDmaBuf {
         var refusal = ""

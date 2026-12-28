@@ -1,5 +1,6 @@
 internal import DmaBufLayout
 import Drm
+import EncodedImageTestSupport
 import FrameExecution
 import FramePlanning
 import Gbm
@@ -291,6 +292,24 @@ import WindowClientRender
             for at in ((rows ?? 0..<32).lowerBound * 32)..<((rows ?? 0..<32).upperBound * 32) {
                 memory.replaceSubrange(at * 4..<at * 4 + 4, with: pixel)
             }
+            try sendMemory(rows: rows, format: format)
+        }
+
+        /// Have the view show `pixels`, 32 to a row, from its client's memory.
+        func upload(pixels: [UInt8]) throws {
+            memory = pixels
+            try sendMemory(rows: nil, format: .premultipliedBGRA)
+        }
+
+        /// Have the view's client declare the colors of its buffers.
+        func declare(_ color: SurfaceColor) throws {
+            try requireTrue(
+                core.setClientSurfaceColor(clientSurfaceID: surface, color),
+                "the renderer cannot read \(color)")
+            try damageView()
+        }
+
+        private func sendMemory(rows: Range<Int>?, format: ClientPixelFormat) throws {
             let staging = try requireValue(
                 core.makeClientStaging(byteCount: memory.count), "the renderer stages no images")
             let mapped = unsafe mmap(
@@ -609,8 +628,103 @@ import WindowClientRender
         for window in windows { try window.expectNoValidationErrors() }
     }
 
-    /// The native renderer cannot decode every color a client declares yet. A
-    /// frame that shows such a client is not drawn without it: the window keeps
+    /// A client's colors look the same from either renderer, whatever space and
+    /// alpha it declares for them: enlarged to the display's scale, shrunk, and
+    /// after it declares them anew without another buffer.
+    @Test(arguments: SurfaceAlpha.allCases)
+    func gpuDRM_aClientsColorsLookTheSameFromEitherRenderer(_ alpha: SurfaceAlpha) throws {
+        let windows = try [Window(isNative: false), Window(isNative: true)]
+        defer { for window in windows { window.close() } }
+        // The columns differ in alpha and the rows in color. Every value is one
+        // that its alpha allows.
+        let alphas: [Int] = [255, 200, 128, 64, 255, 230, 90, 0]
+        let colors: [[Int]] = [
+            [255, 255, 255], [128, 128, 128], [230, 40, 20], [30, 200, 60], [20, 60, 240],
+            [250, 210, 30], [12, 8, 4], [180, 90, 200],
+        ]
+        var pixels: [UInt8] = []
+        for y in 0..<32 {
+            for x in 0..<32 {
+                let share = alphas[x / 4]
+                for channel in colors[y / 4].reversed() {
+                    pixels.append(UInt8(alpha == .straight ? channel : channel * share / 255))
+                }
+                pixels.append(UInt8(share))
+            }
+        }
+        for window in windows {
+            try window.upload(pixels: pixels)
+            try window.settle()
+        }
+        // Adobe RGB (1998) as its profile maps it to D50.
+        let profile = SurfaceColorSpace.calibrated(
+            transfer: .curve(.power(2.19921875)),
+            toXYZ: [
+                0.60974, 0.20528, 0.14919, 0.31111, 0.62567, 0.06322, 0.01947, 0.06087, 0.74457,
+            ])
+        let camera = SurfaceTransfer.curve(
+            .inverseCameraCurve(alpha: 1.099, power: 0.45, slope: 4.5, beta: 0.018))
+        let spaces: [(name: String, space: SurfaceColorSpace)] = [
+            ("sRGB", .sRGB),
+            ("Display P3", .parametric(primaries: .displayP3, transfer: .curve(.sRGB))),
+            ("linear", .parametric(primaries: .sRGB, transfer: .curve(.linear))),
+            ("BT.2020", .parametric(primaries: .bt2020, transfer: camera)),
+            (
+                "PQ",
+                .parametric(
+                    primaries: .bt2020, transfer: .perceptualQuantizer(referenceWhite: 203))
+            ),
+            (
+                "HLG",
+                .parametric(
+                    primaries: .bt2020,
+                    transfer: .hybridLogGamma(referenceWhite: 203, peak: 1000, systemGamma: 1.2))
+            ),
+            ("a profile", profile),
+        ]
+        /// Compares what both show, and returns the native one's.
+        @discardableResult func compare(_ step: String) throws -> [UInt8] {
+            let shown = try windows.map { window in
+                #expect(try window.show() == .submitted, "\(step)")
+                return try window.pixels()
+            }
+            let difference = Self.difference(shown[0], shown[1], beyond: 2)
+            #expect(
+                difference.count == 0,
+                "\(step): \(difference.count) pixels differ, by \(difference.largest) at most: \(difference.first)"
+            )
+            return shown[1]
+        }
+        var seen: [String: [UInt8]] = [:]
+        for (name, space) in spaces {
+            // The window is settled in premultiplied sRGB.
+            if space.isSRGB, alpha == .premultiplied { continue }
+            for window in windows { try window.declare(SurfaceColor(space: space, alpha: alpha)) }
+            let shown = try compare(name)
+            #expect(!seen.values.contains(shown), "\(name) changed nothing")
+            seen[name] = shown
+        }
+        // A client that declares what its display is described as declares the
+        // display's whole profile.
+        for window in windows {
+            try window.declare(
+                SurfaceColor(space: .icc(TestPNG.displayP3Profile()), alpha: alpha))
+        }
+        let profiled = try compare("a whole profile")
+        let named = try #require(seen["Display P3"])
+        #expect(Self.difference(profiled, named, beyond: 1).count == 0)
+
+        for window in windows {
+            var shrink = LayerPropertyUpdate(nodeId: 3)
+            shrink.bounds = Bounds(w: 12, h: 12)
+            try window.edit(shrink)
+        }
+        try compare("shrunk")
+        for window in windows { try window.expectNoValidationErrors() }
+    }
+
+    /// The native renderer cannot sample a client's YCbCr buffers yet. A frame
+    /// that shows such a client is not drawn without it: the window keeps
     /// the frame before, and the next one it can draw is whole.
     @Test func gpuDRM_aWindowIsNotDrawnWithoutWhatItsComposerCannotSample() throws {
         let window = try Window(isNative: true)
@@ -620,18 +734,24 @@ import WindowClientRender
         let before = try window.pixels()
         #expect(Self.pixel(before, 50, 12) == [51, 204, 51, 255])
 
-        func declare(_ alpha: SurfaceAlpha) {
-            window.core.setClientSurfaceColor(
-                clientSurfaceID: window.surface, SurfaceColor(space: .sRGB, alpha: alpha))
+        let video = try YCbCrImageTests.buffer(DrmFourcc.nv12, device: window.core.gpu.device) {
+            _, _ in (81, 90, 180)
         }
-        declare(.straight)
+        try requireTrue(
+            window.core.registerSurfaceTexture(
+                clientSurfaceID: window.surface, fd: video.fileDescriptor,
+                width: UInt32(YCbCrImageTests.width), height: UInt32(YCbCrImageTests.height),
+                drmFormat: DrmFourcc.nv12, modifier: video.modifier,
+                planes: video.planes.map { DmaBufPlane(offset: $0.offset, rowPitch: $0.rowPitch) },
+                contentGeneration: window.core.freshContentGeneration(), bufferIdentity: video,
+                client: 1, encoding: .undeclared),
+            "the video did not import")
         try window.damageView()
         #expect(try window.show() == .failed(.recording))
         #expect(try window.pixels() == before)
         try window.repaint(2)
         #expect(try window.show() == .failed(.recording))
 
-        declare(.premultiplied)
         try window.lend(Self.color(0.2, 0.2, 0.8), named: "second")
         #expect(window.core.gpu.hasPendingAcquire(forClientSurface: window.surface))
         #expect(try window.show() == .submitted)

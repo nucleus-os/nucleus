@@ -93,7 +93,7 @@ package enum TestPNG {
 
     /// A Display P3 ICC profile: matrix/TRC, the P3-D65 colorants adapted to
     /// the D50 connection space, and the sRGB curve as a parametric curve.
-    private static func displayP3Profile() -> [UInt8] {
+    package static func displayP3Profile() -> [UInt8] {
         func fixed(_ value: Double) -> [UInt8] {
             beBytes(UInt32(bitPattern: Int32((value * 65536).rounded())))
         }

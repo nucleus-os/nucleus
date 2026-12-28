@@ -1,3 +1,4 @@
+internal import FrameExecution
 internal import FramePlanning
 internal import NucleusGraphics
 internal import RenderModel
@@ -43,7 +44,12 @@ final class RenderCoreFrameResourceResolver<
             outputID: outputID)
     }
 
-    func color(ofClientSurface id: UInt64) -> SurfaceColor { owner.clientSurfaceColor(id) }
+    func decoding(ofClientSurface id: UInt64, isOpaque: Bool) -> ColorDecoding? {
+        guard let declared = owner.clientColors[id],
+            ColorDecoding.isNeeded(for: declared.color, isOpaque: isOpaque)
+        else { return nil }
+        return declared.decoding
+    }
 
     func texture(
         for reference: PlanTextureReference

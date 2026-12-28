@@ -123,14 +123,20 @@ enum CompositionShaders {
             return src.read(uint2(int2(v.position.xy) + v.by));
         }
 
+        // Takes what an image holds to the premultiplied colors of the working
+        // space, which these are already.
+        struct OwnColors {
+            float4 shown(float4 held) const { return held; }
+        };
         // Pair adjacent tent weights into one bilinear lookup in each direction.
-        fragment float4 shrunkFragment(Vertex v [[stage_in]],
-                                       const device Quad* data [[buffer(1)]],
-                                       texture2d<float> src [[texture(0)]]) {
-            const device Quad& q = data[v.record];
-            float4 column = q.column, row = q.row, texels = q.texels;
-            float2 center = mapped(&q, v.position.xy);
+        template <typename Record, typename Colors>
+        float4 averaged(Record q, Colors colors, float2 pixel, texture2d<float> src) {
+            float4 column = q->column, row = q->row, texels = q->texels;
+            float2 center = mapped(q, pixel);
             float2 ratio = abs(float2(column.x, row.x)) + abs(float2(column.y, row.y));
+            if (all(ratio <= 1)) {
+                return colors.shown(src.sample(linearFilter, clamp(center, texels.xy, texels.zw)));
+            }
             float2 reach = clamp(ratio, 1.f, 4.f);
             float2 first = floor(center - reach + 0.5f) + 0.5f;
             float4 sum = 0;
@@ -146,11 +152,86 @@ enum CompositionShaders {
                     float w = wx.x + wx.y;
                     if (w <= 0) continue;
                     float2 at(x + wx.y / w, y + wy.y / h);
-                    sum += src.sample(linearFilter, clamp(at, texels.xy, texels.zw)) * (w*h);
+                    float4 held = src.sample(linearFilter, clamp(at, texels.xy, texels.zw));
+                    sum += colors.shown(held) * (w*h);
                     total += w*h;
                 }
             }
-            return sum / total * q.color * coverage(&q, v.position.xy, uint(column.w));
+            return sum / total;
+        }
+        fragment float4 shrunkFragment(Vertex v [[stage_in]],
+                                       const device Quad* data [[buffer(1)]],
+                                       texture2d<float> src [[texture(0)]]) {
+            const device Quad* q = data + v.record;
+            float2 p = v.position.xy;
+            return averaged(q, OwnColors(), p, src) * q->color
+                * coverage(q, p, uint(q->column.w));
+        }
+
+        // A client's image whose colors are not the working space's. The record
+        // ends with a `ColorDecoding` as it lies in memory.
+        struct Decoded {
+            Quad quad;
+            float4 curve, rest, red, green, blue;
+        };
+        enum Steps : uint {
+            dividesColor = 1, converts = 2, dividesLight = 4, isPQ = 8, isHLG = 16
+        };
+        vertex Vertex decodedVertex(uint id [[vertex_id]], uint i [[instance_id]],
+                                    const device Decoded* data [[buffer(0)]],
+                                    constant float2& scale [[buffer(1)]]) {
+            return { place(id, data[i].quad.area, scale), i };
+        }
+        // Every curve goes on below zero as it does above.
+        float3 light(constant Decoded& d, uint steps, float3 color) {
+            float3 v = abs(color), l;
+            if (steps & isPQ) {
+                float3 root = pow(v, 1 / 78.84375f);
+                l = pow(max(root - 0.8359375f, 0.f) / (18.8515625f - 18.6875f*root),
+                        1 / 0.1593017578125f);
+            } else if (steps & isHLG) {
+                l = select((exp((v - 0.55991073f) / 0.17883277f) + 0.28466892f) / 12, v*v / 3,
+                           v <= 0.5f);
+            } else {
+                l = select(pow(max(d.curve.y*v + d.curve.z, 0.f), d.curve.x) + d.rest.y,
+                           d.curve.w*v + d.rest.z, v < d.rest.x);
+            }
+            l *= select(float3(1), float3(-1), color < 0);
+            if ((steps & isHLG) && d.curve.x != 0) {
+                float luminance = dot(l, float3(d.red.w, d.green.w, d.blue.w));
+                l *= sign(luminance) * pow(abs(luminance), d.curve.x);
+            }
+            return l;
+        }
+        struct DecodedColors {
+            constant Decoded& d;
+            float4 shown(float4 held) const {
+                uint steps = uint(d.rest.w);
+                float share = held.a > 0 ? 1 / held.a : 0;
+                float3 color = held.rgb;
+                if (steps & dividesColor) color *= share;
+                if (steps & converts) {
+                    float3 l = light(d, steps, color);
+                    l = float3(dot(d.red.xyz, l), dot(d.green.xyz, l), dot(d.blue.xyz, l));
+                    if (steps & dividesLight) l *= share;
+                    float3 v = abs(l);
+                    v = select(1.055f * pow(v, 1/2.4f) - 0.055f, v * 12.92f, v <= 0.0031308f);
+                    color = v * select(float3(1), float3(-1), l < 0);
+                }
+                return float4(color * held.a, held.a);
+            }
+        };
+        fragment float4 decodedFragment(float4 position [[position]],
+                                        constant Decoded& d [[buffer(1)]],
+                                        texture2d<float> src [[texture(0)]]) {
+            constant Quad* q = &d.quad;
+            float2 p = position.xy;
+            uint flags = uint(q->column.w);
+            DecodedColors colors{d};
+            float4 shown = (flags & exact)
+                ? colors.shown(src.read(uint2(clamp(mapped(q, p), q->texels.xy, q->texels.zw))))
+                : averaged(q, colors, p, src);
+            return shown * q->color * coverage(q, p, flags);
         }
 
         float shape(float2 p, float4 rect, float radius, float2 column, float2 row) {

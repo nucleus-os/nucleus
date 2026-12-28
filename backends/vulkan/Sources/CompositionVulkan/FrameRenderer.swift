@@ -12,12 +12,22 @@ package protocol FrameInputs: AnyObject {
     /// The image that shows `content`, a client's or a decoded picture; nil
     /// while nothing does. Throws when something does that the composer cannot
     /// sample.
-    func image(
-        of content: FrameComposition.Content
-    ) throws(UnsupportedContent) -> CompositionImage?
+    func image(of content: FrameComposition.Content) throws(UnsupportedContent) -> LentImage?
     /// What a submission that samples the client surface has to wait for; nil
     /// once its producer is done.
     func acquire(ofClientSurfaceID id: UInt64) -> Composer.SemaphorePoint?
+}
+
+/// An image that a frame samples, whose maker chose how it holds colors.
+package struct LentImage {
+    package let image: CompositionImage
+    /// How to read its colors; nil where they are the working space's.
+    package let decoding: ColorDecoding?
+
+    package init(_ image: CompositionImage, decoding: ColorDecoding? = nil) {
+        self.image = image
+        self.decoding = decoding
+    }
 }
 
 /// Content that the composer has no way to sample. A frame that shows some is
@@ -409,8 +419,10 @@ package final class FrameRenderer {
         _ content: FrameComposition.Content, from inputs: some FrameInputs
     ) -> Bool {
         do throws(UnsupportedContent) {
-            guard let image = try inputs.image(of: content) else { return false }
-            contents[content] = Contents.Shown(image, width: image.width, height: image.height)
+            guard let lent = try inputs.image(of: content) else { return false }
+            contents[content] = Contents.Shown(
+                lent.image, width: lent.image.width, height: lent.image.height,
+                decoding: lent.decoding)
             return true
         } catch {
             unsupported = error

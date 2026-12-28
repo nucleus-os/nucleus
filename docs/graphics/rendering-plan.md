@@ -271,10 +271,15 @@ Assembly chooses the composer, and today only test fixtures do. Until these
 are native too, a window that needs one is not drawn, or its copy is refused
 by name:
 
-- pixels that a client leaves in memory, YCbCr buffers, and client colors
-  other than premultiplied sRGB;
+- YCbCr buffers;
 - pictures with a gain map, and snapshots;
 - copies of a window, which the application launch check takes.
+
+A client's buffer is drawn from as it is, whether it was lent or its pixels
+were left in memory. One whose colors are not the working space's is
+[decoded](../../frameworks/rendering/Sources/FrameExecution/ColorDecoding.swift)
+where it is drawn, in every space and alpha mode a client can declare, on
+Vulkan and Metal [alike](native-render-qualification.md#clients-colors).
 
 The composer's pipelines are made on the
 [warm-up's](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)

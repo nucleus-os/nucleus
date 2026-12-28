@@ -257,6 +257,7 @@ package struct PipelinePreparation: Sendable {
         case .fill: nil
         case .quad: ("quadVertex", "quadFragment")
         case .shrunk: ("quadVertex", "shrunkFragment")
+        case .decoded: ("decodedVertex", "decodedFragment")
         case .shape: ("quadVertex", "shapeFragment")
         case .shadow: ("quadVertex", "shadowFragment")
         case .descend: ("quadVertex", "descendFragment")
@@ -270,18 +271,12 @@ package struct PipelinePreparation: Sendable {
         }
     }
 
-    /// The bytes of one record `program` draws.
-    static func stride(of program: FrameDraws.Program) -> Int {
-        program == .styled
-            ? MemoryLayout<FrameDraws.Styled>.stride : MemoryLayout<FrameDraws.Quad>.stride
-    }
-
     func make(_ key: Key) throws(CompositionError) -> Pipeline {
         guard let names = Self.stages(of: key.program), let vertex = modules[names.vertex],
             let fragment = modules[names.fragment]
         else { preconditionFailure("no shaders draw \(key.program)") }
         // A record is an array of four-component vectors, one attribute each.
-        let stride = UInt32(Self.stride(of: key.program))
+        let stride = UInt32(key.program.recordStride)
         let attributes = (0..<stride / 16).map {
             VkVertexInputAttributeDescription(
                 location: $0, binding: 0, format: VK_FORMAT_R32G32B32A32_SFLOAT, offset: $0 * 16)

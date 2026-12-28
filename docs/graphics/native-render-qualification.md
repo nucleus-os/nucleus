@@ -5387,6 +5387,26 @@ Window movement between displays and live resize need someone to watch a
 window on a Mac's display. That is deferred and holds nothing up: both are
 taken to work, and neither has been observed.
 
+### Clients' colors
+
+A client's image holds eight colors at eight alphas. Show it from Graphite
+and from the native renderer under every alpha mode, in sRGB, Display P3,
+linear light, BT.2020 with its camera curve, PQ, HLG and the numbers of an
+Adobe RGB profile. Enlarge it, shrink it, and declare its colors anew without
+another buffer. Run `NativeWindowTests` in `gpu-drm.linux-x86_64` and
+`MetalExternalImageTests` in `apple-gpu.RendererMetalTests.macos-arm64`.
+
+No channel may differ by more than two steps of 255. Above white, which the
+Mac's half-float target keeps, the same share of the value is allowed. A
+client that declares its display's whole ICC profile must look as if it
+declared the space that profile describes. On December 28, 2026, both passed
+on the RTX 4090 and the M2 Ultra.
+
+The first run found the renderers averaging a shrunk image in different
+orders. Both now decode each sample before they average, so the hidden color
+of a transparent pixel takes no part in it. Graphite had divided light by
+its alpha after the average.
+
 ### Applications on a Mac's display
 
 The [comparison](../../integration-tests/mac-host/Tests/MacHostIntegrationTests/RendererComparisonTests.swift)

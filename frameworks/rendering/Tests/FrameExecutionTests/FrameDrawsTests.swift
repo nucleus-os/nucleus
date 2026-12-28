@@ -463,6 +463,74 @@ import Testing
         #expect(try program(painting) == .quad)
     }
 
+    /// A client's own colors change how its image is read and nothing else, in
+    /// a frame and in a copy of its buffer.
+    @Test func aClientsOwnColorsAreDecodedWhereverItIsShown() throws {
+        let decoding = try #require(
+            ColorDecoding(
+                SurfaceColor(
+                    space: .parametric(primaries: .displayP3, transfer: .curve(.power(2.2))))))
+        let declared = FrameDraws.Shown(width: 100, height: 80, decoding: decoding)
+        let plan = Self.plan(
+            Self.window(1, 0, 0, w: 30, h: 20), Self.window(1, 40, 30, alpha: 1),
+            Self.window(1, 80, 30, transform: .quarter))
+        let plain = try Self.draws(plan).draws
+        let decoded = try Self.draws(plan, shown: declared).draws
+        #expect(decoded.quads.isEmpty)
+        #expect(decoded.decoded.map(\.quad) == plain.quads)
+        #expect(decoded.decoded.allSatisfy { $0.decoding == decoding })
+        #expect(decoded.batches.map(\.program) == [.decoded])
+        #expect(decoded.batches.map(\.count) == [3])
+
+        let copy = FrameGraph.Copy(
+            id: 9, source: RegionRect(x: 0, y: 0, width: 100, height: 80), width: 50, height: 40)
+        let buffer = PlanTextureReference(role: .content, handle: .init(raw: 1))
+        var copied = FrameDraws()
+        try copied.draw(
+            FrameGraph([copy], of: .client(buffer)), of: FramePlan(), paints: [:], scale: 1,
+            over: Self.ground, copies: [copy]
+        ) { _ in declared }
+        #expect(copied.batches.map(\.program) == [.decoded])
+        #expect(copied.batches.map(\.source) == [.content(Self.client(1))])
+        #expect(copied.batches.map(\.replaces) == [true])
+    }
+
+    /// White is white in every space, at the brightness its encoding gives it.
+    @Test func everyDecodingKeepsWhiteWhite() throws {
+        let light = SurfaceTransfer.hybridLogGamma(
+            referenceWhite: 200, peak: 1000, systemGamma: 1.2)
+        let warm = DisplayPrimaries(
+            red: DisplayPrimaries.sRGB.red, green: DisplayPrimaries.sRGB.green,
+            blue: DisplayPrimaries.sRGB.blue, white: Chromaticity(x: 0.3457, y: 0.3585))
+        let spaces: [(space: SurfaceColorSpace, white: Float)] = [
+            (.parametric(primaries: .displayP3, transfer: .curve(.sRGB)), 1),
+            (.parametric(primaries: warm, transfer: .curve(.linear)), 1),
+            (
+                .parametric(
+                    primaries: .bt2020, transfer: .perceptualQuantizer(referenceWhite: 200)), 50
+            ),
+            (.parametric(primaries: .bt2020, transfer: light), 5),
+            (
+                // sRGB as its profile maps it to D50.
+                .calibrated(
+                    transfer: .curve(.sRGB),
+                    toXYZ: [
+                        0.4361, 0.3851, 0.1431, 0.2225, 0.7169, 0.0606, 0.0139, 0.0971, 0.7141,
+                    ]), 1
+            ),
+        ]
+        for (space, white) in spaces {
+            let decoding = try #require(ColorDecoding(SurfaceColor(space: space)))
+            let rows = [decoding.red, decoding.green, decoding.blue]
+            for row in rows {
+                let sum = row.x + row.y + row.z
+                #expect(abs(sum / white - 1) < 0.002, "\(space): \(sum), not \(white)")
+            }
+            #expect(abs(rows.map(\.w).reduce(0, +) - 1) < 0.002)
+        }
+        #expect(ColorDecoding(SurfaceColor(space: .icc([0, 1, 2]))) == nil)
+    }
+
     @Test func aSharedPaintingStopsWhereItsPlaceDoes() throws {
         let painting = TextureQuad(
             role: .paint, texture: .init(raw: 4), dst: PlanRect(x: 7, y: 9, w: 99, h: 80),

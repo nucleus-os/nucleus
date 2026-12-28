@@ -80,9 +80,7 @@ package struct PlaneColorConversion: Sendable, Hashable {
         let finalPass = FinalPassParameters(pipeline)
         if case .cube = finalPass.encoding { return nil }
         let toWorkingSpace =
-            ColorMath.toXYZ(.sRGB).inverse
-            * ColorMath.bradford(from: primaries.white, to: Chromaticity.d65)
-            * ColorMath.toXYZ(primaries)
+            ColorMath.toXYZ(.sRGB).inverse * ColorMath.toAdaptedXYZ(primaries)
         let displayRows = (0..<3).map { row -> SIMD3<Double> in
             let offset = row * 3
             return SIMD3(

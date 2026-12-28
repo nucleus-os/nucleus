@@ -223,11 +223,10 @@ import SkiaGraphiteBridge
                 if found == .complete { found = .partial }
                 continue
             }
-            let color = source.color(ofClientSurface: id)
-            guard color.space == .sRGB, color.alpha == .premultiplied else {
-                throw ComposerFailure(.unsupported("client color"), isPainted: false)
-            }
-            show(PaintImage(client.texture), as: .texture(reference))
+            contents[.texture(reference)] = Contents.Shown(
+                PaintImage(client.texture), width: Int32(client.texture.width),
+                height: Int32(client.texture.height),
+                decoding: source.decoding(ofClientSurface: id, isOpaque: false))
         }
         return found
     }

@@ -438,8 +438,19 @@ package import VulkanC
     private struct Placement {
         let quads: Int
         let styled: Int
+        let decoded: Int
         /// One for each upload.
         let uploads: [Int]
+
+        func records(of program: FrameDraws.Program) -> Int {
+            switch program {
+            case .styled: styled
+            case .decoded: decoded
+            case .fill, .quad, .shrunk, .shape, .shadow, .descend, .ascend, .glass, .halve,
+                .gaussian, .enlarge, .convert:
+                quads
+            }
+        }
     }
 
     private func place(
@@ -455,11 +466,13 @@ package import VulkanC
         let placement = Placement(
             quads: take(draws.quads.count * MemoryLayout<FrameDraws.Quad>.stride),
             styled: take(draws.styled.count * MemoryLayout<FrameDraws.Styled>.stride),
+            decoded: take(draws.decoded.count * MemoryLayout<FrameDraws.Decoded>.stride),
             uploads: uploads.map { take($0.bytes.count) })
         if try slot.reserve(end) { counted.allocations += 1 }
         guard let memory = slot.memory else { return placement }
         memory.write(draws.quads, at: placement.quads)
         memory.write(draws.styled, at: placement.styled)
+        memory.write(draws.decoded, at: placement.decoded)
         for (upload, offset) in zip(uploads, placement.uploads) {
             memory.write(upload.bytes, at: offset)
         }
@@ -711,7 +724,7 @@ package import VulkanC
             bind(buffer, tables.set, at: 1)
             bound.tables = tables.set
         }
-        let records = batch.program == .styled ? placement.styled : placement.quads
+        let records = placement.records(of: batch.program)
         if bound.records != records {
             var vertices = unsafe Optional(memory.buffer.handle.raw)
             var offset = UInt64(records)

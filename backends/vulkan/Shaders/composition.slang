@@ -179,17 +179,27 @@ float4 shapeFragment(Quad quad) : SV_Target {
 // a tent this many pixels to each side.
 static const float maximumShrink = 4;
 
+// Takes what an image holds to the premultiplied colors of the working space.
+interface IColors {
+    float4 shown(float4 held);
+}
+
+struct OwnColors : IColors {
+    float4 shown(float4 held) { return held; }
+}
+
 // Shrinks an image with a tent as wide as the shrink: each pixel of the image
 // weighs by its distance from the center, so none is skipped. At no shrink the
 // tent is linear filtering itself. A linear sample between two neighbors takes
 // both at their weights, so a pair costs one.
-[shader("fragment")]
-float4 shrunkFragment(Quad quad) : SV_Target {
-    float2 p = quad.position.xy;
+float4 averaged<Colors : IColors>(Quad quad, Colors colors, float2 p) {
     float2 size = imageSize();
     float2 center = quad.texel(p);
     float2 ratio = float2(
         abs(quad.column.x) + abs(quad.column.y), abs(quad.row.x) + abs(quad.row.y));
+    if (all(ratio <= 1)) {
+        return colors.shown(sampled(clamp(center, quad.texels.xy, quad.texels.zw), size));
+    }
     float2 reach = clamp(ratio, 1, maximumShrink);
     float2 first = floor(center - reach + 0.5) + 0.5;
     float4 sum = 0;
@@ -205,11 +215,127 @@ float4 shrunkFragment(Quad quad) : SV_Target {
             float width = across.x + across.y;
             if (width <= 0) continue;
             float2 texel = float2(x + across.y / width, y + down.y / height);
-            sum += sampled(clamp(texel, quad.texels.xy, quad.texels.zw), size) * (width * height);
+            float4 held = sampled(clamp(texel, quad.texels.xy, quad.texels.zw), size);
+            sum += colors.shown(held) * (width * height);
             total += width * height;
         }
     }
-    return sum / total * quad.color * quad.coverage(p, uint(quad.column.w));
+    return sum / total;
+}
+
+[shader("fragment")]
+float4 shrunkFragment(Quad quad) : SV_Target {
+    float2 p = quad.position.xy;
+    OwnColors colors;
+    return averaged(quad, colors, p) * quad.color * quad.coverage(p, uint(quad.column.w));
+}
+
+// MARK: - Clients' colors
+
+float decodeSRGB(float v) {
+    float a = abs(v);
+    float l = a <= 0.04045 ? a / 12.92 : pow((a + 0.055) / 1.055, 2.4);
+    return v < 0 ? -l : l;
+}
+
+float encodeSRGB(float v) {
+    return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+}
+
+// The steps of a decoding, as `ColorDecoding.Steps` numbers them.
+static const uint dividesColor = 1;
+static const uint converts = 2;
+static const uint dividesLight = 4;
+static const uint isPQ = 8;
+static const uint isHLG = 16;
+
+// How to read a client's colors: `ColorDecoding` as it lies in memory.
+struct Decoding : IColors {
+    float4 curve;
+    float4 rest;
+    float4 red;
+    float4 green;
+    float4 blue;
+
+    // Every curve goes on below zero as it does above.
+    float3 light(uint steps, float3 color) {
+        float3 v = abs(color);
+        float3 l;
+        if (has(steps, isPQ)) {
+            float3 root = pow(v, 1 / 78.84375);
+            l = pow(
+                max(root - 0.8359375, 0) / (18.8515625 - 18.6875 * root), 1 / 0.1593017578125);
+        } else if (has(steps, isHLG)) {
+            l = select(
+                v <= 0.5, v * v / 3, (exp((v - 0.55991073) / 0.17883277) + 0.28466892) / 12);
+        } else {
+            l = select(
+                v < rest.x, curve.w * v + rest.z,
+                pow(max(curve.y * v + curve.z, 0), curve.x) + rest.y);
+        }
+        l *= select(color < 0, -1, 1);
+        if (has(steps, isHLG) && curve.x != 0) {
+            float luminance = dot(l, float3(red.w, green.w, blue.w));
+            l *= sign(luminance) * pow(abs(luminance), curve.x);
+        }
+        return l;
+    }
+
+    float4 shown(float4 held) {
+        uint steps = uint(rest.w);
+        float share = held.a > 0 ? 1 / held.a : 0;
+        float3 color = held.rgb;
+        if (has(steps, dividesColor)) color *= share;
+        if (has(steps, converts)) {
+            float3 l = light(steps, color);
+            l = float3(dot(red.xyz, l), dot(green.xyz, l), dot(blue.xyz, l));
+            if (has(steps, dividesLight)) l *= share;
+            color = float3(encodeSRGB(abs(l.r)), encodeSRGB(abs(l.g)), encodeSRGB(abs(l.b)))
+                * select(l < 0, -1, 1);
+        }
+        return float4(color * held.a, held.a);
+    }
+};
+
+// A quad that shows an image, and how to read its colors.
+struct Decoded {
+    Quad quad;
+    nointerpolation float4 curve : CURVE;
+    nointerpolation float4 rest : REST;
+    nointerpolation float4 red : RED;
+    nointerpolation float4 green : GREEN;
+    nointerpolation float4 blue : BLUE;
+};
+
+[shader("vertex")]
+Decoded decodedVertex(
+    uint id : SV_VulkanVertexID, [[vk::location(0)]] float4 area : AREA,
+    [[vk::location(1)]] float4 edges : EDGES, [[vk::location(2)]] float4 mask : MASK,
+    [[vk::location(3)]] float4 radii : RADII, [[vk::location(4)]] float4 color : COLOR,
+    [[vk::location(5)]] float4 texels : TEXELS, [[vk::location(6)]] float4 column : COLUMN,
+    [[vk::location(7)]] float4 row : ROW, [[vk::location(8)]] float4 curve : CURVE,
+    [[vk::location(9)]] float4 rest : REST, [[vk::location(10)]] float4 red : RED,
+    [[vk::location(11)]] float4 green : GREEN, [[vk::location(12)]] float4 blue : BLUE) {
+    return {
+        { place(id, area), edges, mask, radii, color, texels, column, row }, curve, rest, red,
+        green, blue
+    };
+}
+
+[shader("fragment")]
+float4 decodedFragment(Decoded input) : SV_Target {
+    Quad quad = input.quad;
+    Decoding colors = { input.curve, input.rest, input.red, input.green, input.blue };
+    float2 p = quad.position.xy;
+    uint features = uint(quad.column.w);
+    float4 shown;
+    if (has(features, isExact)) {
+        float2 texel = clamp(quad.texel(p), quad.texels.xy, quad.texels.zw);
+        shown = colors.shown(image.Load(int3(int2(texel), 0)));
+    } else {
+        shown = averaged(quad, colors, p);
+    }
+    return shown * quad.color * quad.coverage(p, features);
 }
 
 // MARK: - Shadows
@@ -461,16 +587,6 @@ float4 styledFragment(Styled style) : SV_Target {
 [[vk::constant_id(1)]] const bool hasRamp = false;
 // The side of the threshold map, a power of two.
 [[vk::constant_id(2)]] const int noiseSize = 1;
-
-float decodeSRGB(float v) {
-    float a = abs(v);
-    float l = a <= 0.04045 ? a / 12.92 : pow((a + 0.055) / 1.055, 2.4);
-    return v < 0 ? -l : l;
-}
-
-float encodeSRGB(float v) {
-    return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
-}
 
 float encodePQ(float v) {
     float p = pow(max(v, 0), 0.1593017578125);

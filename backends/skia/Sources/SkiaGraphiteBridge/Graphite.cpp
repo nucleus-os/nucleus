@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -665,41 +666,56 @@ ColorSpace wrapColorSpace(sk_sp<SkColorSpace> space) {
     impl->space = std::move(space);
     return ColorSpace(std::move(impl));
 }
+
+std::optional<skcms_TransferFunction> transferFunction(
+    TransferKind kind, std::span<const float> parameters) {
+    skcms_TransferFunction function{};
+    switch (kind) {
+        case TransferKind::parametric:
+            if (parameters.size() != 7) return std::nullopt;
+            function = {parameters[0], parameters[1], parameters[2], parameters[3],
+                        parameters[4], parameters[5], parameters[6]};
+            if (!skcms_TransferFunction_isSRGBish(&function)) return std::nullopt;
+            return function;
+        case TransferKind::perceptualQuantizer:
+            if (parameters.size() != 1 || !(parameters[0] > 0)) return std::nullopt;
+            skcms_TransferFunction_makePQ(&function, parameters[0]);
+            return function;
+        case TransferKind::hybridLogGamma:
+            if (parameters.size() != 3 || !(parameters[0] > 0) || !(parameters[1] > 0) ||
+                !(parameters[2] > 0)) {
+                return std::nullopt;
+            }
+            skcms_TransferFunction_makeHLG(
+                &function, parameters[0], parameters[1], parameters[2]);
+            return function;
+    }
+    return std::nullopt;
+}
 }  // namespace
 
 ColorSpace makeColorSpace(
     TransferKind transfer, std::span<const float> parameters [[clang::noescape]],
     std::span<const float> primaries [[clang::noescape]]) noexcept {
     return interopOr(ColorSpace(), [&] {
-        if (primaries.size() != 8) return ColorSpace();
-        skcms_TransferFunction function{};
-        switch (transfer) {
-            case TransferKind::parametric:
-                if (parameters.size() != 7) return ColorSpace();
-                function = {parameters[0], parameters[1], parameters[2], parameters[3],
-                            parameters[4], parameters[5], parameters[6]};
-                if (!skcms_TransferFunction_isSRGBish(&function)) return ColorSpace();
-                break;
-            case TransferKind::perceptualQuantizer:
-                if (parameters.size() != 1 || !(parameters[0] > 0)) return ColorSpace();
-                skcms_TransferFunction_makePQ(&function, parameters[0]);
-                break;
-            case TransferKind::hybridLogGamma:
-                if (parameters.size() != 3 || !(parameters[0] > 0) || !(parameters[1] > 0) ||
-                    !(parameters[2] > 0)) {
-                    return ColorSpace();
-                }
-                skcms_TransferFunction_makeHLG(
-                    &function, parameters[0], parameters[1], parameters[2]);
-                break;
-            default:
-                return ColorSpace();
-        }
+        const auto function = transferFunction(transfer, parameters);
+        if (!function || primaries.size() != 8) return ColorSpace();
         const SkColorSpacePrimaries xy{primaries[0], primaries[1], primaries[2], primaries[3],
                                        primaries[4], primaries[5], primaries[6], primaries[7]};
         skcms_Matrix3x3 toXYZD50;
         if (!xy.toXYZD50(&toXYZD50)) return ColorSpace();
-        return wrapColorSpace(SkColorSpace::MakeRGB(function, toXYZD50));
+        return wrapColorSpace(SkColorSpace::MakeRGB(*function, toXYZD50));
+    });
+}
+
+TransferKind ColorSpace::transferKind() const noexcept {
+    return interopOr(TransferKind::parametric, [&] {
+        if (!isValid()) return TransferKind::parametric;
+        skcms_TransferFunction function;
+        impl_->space->transferFn(&function);
+        if (skcms_TransferFunction_isPQ(&function)) return TransferKind::perceptualQuantizer;
+        if (skcms_TransferFunction_isHLG(&function)) return TransferKind::hybridLogGamma;
+        return TransferKind::parametric;
     });
 }
 
@@ -709,21 +725,26 @@ bool ColorSpace::copyCalibration(std::span<float> values [[clang::noescape]]) co
         if (values.size() != 16 || !isValid() || !impl_->space->toXYZD50(&matrix)) return false;
         skcms_TransferFunction fn;
         impl_->space->transferFn(&fn);
-        const float coefficients[] = {fn.g, fn.a, fn.b, fn.c, fn.d, fn.e, fn.f};
-        for (int i = 0; i < 7; ++i) values[i] = coefficients[i];
+        // PQ and HLG mark themselves in `g`, and their parameters follow it.
+        const bool isNamed =
+            skcms_TransferFunction_isPQ(&fn) || skcms_TransferFunction_isHLG(&fn);
+        if (!isNamed && !skcms_TransferFunction_isSRGBish(&fn)) return false;
+        const float coefficients[] = {fn.g, fn.a, fn.b, fn.c, fn.d, fn.e, fn.f, 0};
+        for (int i = 0; i < 7; ++i) values[i] = coefficients[isNamed ? i + 1 : i];
         for (int i = 0; i < 9; ++i) values[i + 7] = matrix.vals[i / 3][i % 3];
         return true;
     });
 }
 
-ColorSpace makeCalibratedRGB(std::span<const float> values [[clang::noescape]]) noexcept {
+ColorSpace makeCalibratedColorSpace(
+    TransferKind transfer, std::span<const float> parameters [[clang::noescape]],
+    std::span<const float> toXYZD50 [[clang::noescape]]) noexcept {
     return interopOr(ColorSpace(), [&] {
-        if (values.size() != 16) return ColorSpace();
-        const skcms_TransferFunction fn = {
-            values[0], values[1], values[2], values[3], values[4], values[5], values[6]};
+        const auto function = transferFunction(transfer, parameters);
+        if (!function || toXYZD50.size() != 9) return ColorSpace();
         skcms_Matrix3x3 matrix;
-        for (int i = 0; i < 9; ++i) matrix.vals[i / 3][i % 3] = values[i + 7];
-        return wrapColorSpace(SkColorSpace::MakeRGB(fn, matrix));
+        for (int i = 0; i < 9; ++i) matrix.vals[i / 3][i % 3] = toXYZD50[i];
+        return wrapColorSpace(SkColorSpace::MakeRGB(*function, matrix));
     });
 }
 

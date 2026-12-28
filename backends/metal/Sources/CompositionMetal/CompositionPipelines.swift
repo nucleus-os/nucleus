@@ -26,13 +26,14 @@ struct CompositionPipelines {
         case copy
         /// One quad of a color that nothing cuts.
         case fill
-        case shrunk, shape, shadow, styled, descend, ascend, glass, halve, gaussian, enlarge
-        case convert
+        case shrunk, decoded, shape, shadow, styled, descend, ascend, glass, halve, gaussian
+        case enlarge, convert
 
         /// Whether it draws a single quad, whose record it is given.
         var isAlone: Bool {
             switch self {
-            case .lone, .fill, .descend, .ascend, .glass, .halve, .gaussian, .enlarge: true
+            case .lone, .fill, .decoded, .descend, .ascend, .glass, .halve, .gaussian, .enlarge:
+                true
             case .quad, .copy, .shrunk, .shape, .shadow, .styled, .convert: false
             }
         }
@@ -42,6 +43,7 @@ struct CompositionPipelines {
             switch self {
             case .quad, .lone, .copy, .fill: .quad
             case .shrunk: .shrunk
+            case .decoded: .decoded
             case .shape: .shape
             case .shadow: .shadow
             case .styled: .styled
@@ -81,7 +83,11 @@ struct CompositionPipelines {
         for shader in Shader.allCases {
             let descriptor = MTL4RenderPipelineDescriptor()
             descriptor.label = "composition \(shader.rawValue)"
-            let input = shader == .copy || shader == .styled ? shader : .quad
+            let input: Shader =
+                switch shader {
+                case .copy, .styled, .decoded: shader
+                default: .quad
+                }
             descriptor.vertexFunctionDescriptor = function(input.rawValue + "Vertex")
             let color = descriptor.colorAttachments[0]!
             color.sourceRGBBlendFactor = .one

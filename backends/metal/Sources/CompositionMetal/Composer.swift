@@ -128,7 +128,7 @@ package final class Composer {
         // The parts follow the frame's own records, as they are numbered.
         _ = slot.write(division.parts)
         let records = Records(
-            quads: quads, styled: slot.write(draws.styled),
+            quads: quads, styled: slot.write(draws.styled), decoded: slot.write(draws.decoded),
             conversion: conversion.map { slot.write([$0.values]) })
         // A material reads what the target holds by then.
         func texture(_ source: FrameDraws.Source) -> (any MTLTexture)? {
@@ -178,7 +178,18 @@ package final class Composer {
     private struct Records {
         let quads: UInt64
         let styled: UInt64
+        let decoded: UInt64
         let conversion: UInt64?
+
+        func address(of program: FrameDraws.Program) -> UInt64 {
+            switch program {
+            case .styled: styled
+            case .decoded: decoded
+            case .fill, .quad, .shrunk, .shape, .shadow, .descend, .ascend, .glass, .halve,
+                .gaussian, .enlarge, .convert:
+                quads
+            }
+        }
     }
 
     /// Room for the frame's records, a conversion, and a scale and a clear for
@@ -187,6 +198,7 @@ package final class Composer {
         let quad = MemoryLayout<FrameDraws.Quad>.stride
         return (draws.quads.count + division.parts.count) * quad
             + draws.styled.count * MemoryLayout<FrameDraws.Styled>.stride
+            + draws.decoded.count * MemoryLayout<FrameDraws.Decoded>.stride
             + draws.runs.count * (MemoryLayout<SIMD4<Float>>.stride + quad)
             + MemoryLayout<OutputConversion.Values>.stride
     }
@@ -268,7 +280,7 @@ package final class Composer {
         var hasTables = false
         for index in run.batches {
             let batch = draws.batches[index]
-            let address = batch.program == .styled ? records.styled : records.quads
+            let address = records.address(of: batch.program)
             if address != placed {
                 vertex.setAddress(address, index: 0)
                 placed = address
@@ -314,7 +326,7 @@ package final class Composer {
                 let first = draw.records.lowerBound
                 let read =
                     draw.shader.isAlone
-                    ? address + UInt64(first * MemoryLayout<FrameDraws.Quad>.stride) : address
+                    ? address + UInt64(first * batch.program.recordStride) : address
                 if read != shaded {
                     fragment.setAddress(read, index: 1)
                     shaded = read

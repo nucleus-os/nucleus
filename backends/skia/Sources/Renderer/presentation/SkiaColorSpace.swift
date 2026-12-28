@@ -12,7 +12,21 @@ extension SurfaceColorSpace {
         guard color.copyCalibration(&destination), values.allSatisfy({ $0.isFinite }) else {
             return nil
         }
-        let result = SurfaceColorSpace.calibratedRGB(values)
+        let transfer: SurfaceTransfer
+        switch color.transferKind() {
+        case .parametric:
+            transfer = .curve(
+                ParametricCurve(
+                    g: values[0], a: values[1], b: values[2], c: values[3], d: values[4],
+                    e: values[5], f: values[6]))
+        case .perceptualQuantizer: transfer = .perceptualQuantizer(referenceWhite: values[0])
+        case .hybridLogGamma:
+            transfer = .hybridLogGamma(
+                referenceWhite: values[0], peak: values[1], systemGamma: values[2])
+        default: return nil
+        }
+        let result = SurfaceColorSpace.calibrated(
+            transfer: transfer, toXYZ: Array(values.dropFirst(7)))
         return result.isConvertible ? result : nil
     }
 
@@ -31,8 +45,9 @@ extension SurfaceColorSpace {
             ].map(Float.init)
             let (kind, parameters) = transfer.skiaParameters
             space = nucleus.skia.makeColorSpace(kind, parameters.span, xy.span)
-        case .calibratedRGB(let values):
-            space = nucleus.skia.makeCalibratedRGB(values.span)
+        case .calibrated(let transfer, let matrix):
+            let (kind, parameters) = transfer.skiaParameters
+            space = nucleus.skia.makeCalibratedColorSpace(kind, parameters.span, matrix.span)
         case .icc(let bytes):
             space = nucleus.skia.makeColorSpaceFromICC(bytes.span)
         }

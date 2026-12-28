@@ -1,3 +1,4 @@
+internal import FrameExecution
 package import NucleusGraphics
 package import NucleusRendering
 import NucleusDiagnostics
@@ -255,14 +256,13 @@ extension RenderCore {
             clientColors[clientSurfaceID]?.color = wanted
             return true
         }
-        var skia = wanted.space.skiaColorSpace()
-        let converted = skia != nil
+        var read = ClientSurfaceColor(wanted)
+        let converted = read != nil
         if !converted {
             wanted = SurfaceColor(space: .sRGB, alpha: wanted.alpha)
-            skia = SurfaceColorSpace.sRGB.skiaColorSpace()
+            read = ClientSurfaceColor(wanted)
         }
-        guard let skia else { return false }
-        let read = ClientSurfaceColor(color: wanted, skia: skia)
+        guard let read else { return false }
         clientColors[clientSurfaceID] =
             wanted.space.isSRGB && wanted.alpha == .premultiplied ? nil : read
         guard let clients = frameDriver?.clients,
@@ -290,10 +290,25 @@ extension RenderCore {
     }
 }
 
-/// A client surface's declared colors and the Skia space it samples in.
+/// A client surface's declared colors, the Skia space it samples in, and how a
+/// composer's shaders read it.
 @safe struct ClientSurfaceColor {
     var color: SurfaceColor
-    var skia: nucleus.skia.ColorSpace
+    let skia: nucleus.skia.ColorSpace
+    let decoding: ColorDecoding
+
+    /// Nil when the renderer cannot convert from its space.
+    init?(_ color: SurfaceColor) {
+        // An output's own description names its whole profile, and a client may
+        // declare that one.
+        guard let skia = color.space.skiaColorSpace(),
+            let space = color.space.preparedForRendering(),
+            let decoding = ColorDecoding(SurfaceColor(space: space, alpha: color.alpha))
+        else { return nil }
+        self.color = color
+        self.skia = skia
+        self.decoding = decoding
+    }
 
     /// `image`'s pixels as these colors.
     func reading(_ image: nucleus.skia.Image) -> nucleus.skia.Image {

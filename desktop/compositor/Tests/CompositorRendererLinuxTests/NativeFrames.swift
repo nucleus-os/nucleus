@@ -35,7 +35,9 @@ final class NativeInputs: FrameInputs, FrameContentSource {
     var acquires: [UInt64: Composer.SemaphorePoint] = [:]
     var paints = RepairPixelTests.paintings
 
-    func image(of content: FrameComposition.Content) -> CompositionImage? { images[content] }
+    func image(of content: FrameComposition.Content) -> LentImage? {
+        images[content].map { LentImage($0) }
+    }
 
     func acquire(ofClientSurfaceID id: UInt64) -> Composer.SemaphorePoint? { acquires[id] }
 
@@ -602,13 +604,13 @@ final class HeldProducer {
             FrameGraph(storage: [.composition: storage, .target: storage], passes: [pass]),
             of: plan, paints: inputs.paints, scale: target.fractionalScale, over: ground
         ) {
-            (content ?? inputs.image(of: $0)).map { .init(width: $0.width, height: $0.height) }
+            (content ?? inputs.images[$0]).map { .init(width: $0.width, height: $0.height) }
         }
         try composer.submit(
             draws, as: nextSerial(), conversion: conversion, signals: signals
         ) { wanted in
             switch wanted {
-            case .content(let sampled, tile: _): content ?? inputs.image(of: sampled)
+            case .content(let sampled, tile: _): content ?? inputs.images[sampled]
             case .page: nil
             case .image(let resource):
                 source != nil && resource == .composition ? source : image
