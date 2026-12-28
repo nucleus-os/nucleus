@@ -1230,6 +1230,31 @@ share is low.
 A plan adds to what a run records: the inputs of the 1,565 framework tasks
 grew from 13 MB to 18 MB, and the largest plan is 65 KB.
 
+### Local iteration
+
+Compare a warm unchanged command, a fully cached lane and the same
+executable with a new selection. Separate launcher time from the trace.
+Keep the [UI body and test edits](#local-edits-and-the-compilers-own-reuse)
+and shared interface invalidation checks as controls. Compare identical
+selections with `collider report --trials`. For an edit, compare the plan,
+resolved keys and actual compiles, links and rerun lanes.
+
+On the Linux workstation on December 27, 2026, under ordinary load
+(one-minute load average about 2), a debug FrameDrawsTests selection
+reused 28 tasks and built the test objects and executable before testing
+in 6.908 seconds overall. Reusing all 31 tasks still took 1.516 seconds
+inside Collider and 1.921 seconds including launch. Remote lookups ran
+along the dependency path for debug products. An edit confined to Collider
+selected zero native lanes in 0.853 seconds including launch.
+
+With the same 30 prerequisites cached, the frame-store matrix alone ran
+in 14.834 seconds. Every other FrameExecutionTests case together took
+0.463 seconds. The instrumented FrameStoresTests executable took 14.996
+seconds, of which 11.3 seconds had only the matrix open and 3.7 seconds
+overlapped another test. These selections differ and do not measure
+instrumentation overhead. Keep per-case durations unknown when only
+the function reports completion.
+
 ### Local edits and the compiler's own reuse
 
 Measure what an edit costs from the edit to its test result:

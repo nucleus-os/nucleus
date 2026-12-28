@@ -33,10 +33,12 @@ const (
 	KindEnd   = "end"
 	KindReady = "ready"
 	// KindOffer is when a task's early outputs became usable.
-	KindOffer    = "offer"
-	KindTask     = "task"
-	KindPressure = "pressure"
-	KindFinish   = "finish"
+	KindOffer      = "offer"
+	KindTask       = "task"
+	KindPressure   = "pressure"
+	KindFinish     = "finish"
+	KindDiagnostic = "diagnostic"
+	KindTest       = "test"
 )
 
 // The spans of a task's resolution, in the order a task passes through them.
@@ -190,7 +192,9 @@ type Event struct {
 	For    string `json:"for,omitempty"`
 	Action string `json:"action,omitempty"`
 	Class  string `json:"class,omitempty"`
-	Bytes  int64  `json:"bytes,omitempty"`
+	// Test names a runner event. Its At is receipt time, not CPU time.
+	Test  string `json:"test,omitempty"`
+	Bytes int64  `json:"bytes,omitempty"`
 	// Retries counts what a span repeated, by class: requests a service
 	// throttled, requests it failed transiently, transfers that restarted,
 	// and polls for a product not yet there.
@@ -265,6 +269,9 @@ func (recorder *Recorder) emit(event Event) {
 		event.At = int64(time.Since(recorder.start))
 	}
 	event.Error = recorder.redact(event.Error)
+	if event.Test != "" {
+		event.Test = recorder.redact(event.Test)
+	}
 	if event.Result != nil {
 		result := *event.Result
 		result.Error = recorder.redact(result.Error)

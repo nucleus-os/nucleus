@@ -89,6 +89,18 @@ the originating upload. Count each task's tag check and write on
 `publish`. Its byte count describes logical product size including
 reused blobs. Signing includes batching and local proof verification.
 
+A `diagnostic` event marks the first recognized error received per action.
+A `test` event identifies a Swift Testing function start or end, argument
+set start or repetition as reported by the runner. The `test` field holds
+the redacted identity. Runner start and end bound startup and shutdown
+inside unattributed time. Count device selection and pipeline warm-up
+messages separately. Report receipt intervals with one function open,
+multiple functions open and no attribution separately per executable.
+Open functions at interruption have no inferred end. These intervals include
+waits and exclude no runner overhead. They cannot establish individual
+argument durations, actor occupancy or GPU latency. Earlier records without
+events leave the whole executable unattributed.
+
 A `ready` event releases verified inputs to local consumers in a
 publishing job. The producer can still fail before it settles.
 A `task` event settles a task: its key, role, configuration, state, the

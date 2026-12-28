@@ -77,6 +77,24 @@ func TestConsoleStreamsDistinctIssuesBeforeSlowWorkEnds(t *testing.T) {
 	}
 }
 
+func TestSwiftTestingReportsArgumentStartsAndOneFunctionEnd(t *testing.T) {
+	for _, row := range [][3]string{
+		{"◇ Test run started.", "", "runner-start"},
+		{"✔ Test run with 1 test passed after 1 second.", "", "runner-end"},
+		{"[nucleus][info][vulkan-device] selected GPU", "", "device"},
+		{"[nucleus][info][renderer] pipeline warm-up compiled 241 pipelines in 100 ms", "", "warmup"},
+		{"◇ Test draw(seed:) started.", "draw(seed:)", "start"},
+		{"◇ Test case passing 1 argument seed → 2 to draw(seed:) started.", "case passing 1 argument seed → 2 to draw(seed:)", "case"},
+		{"◇ Test draw(seed:) started (repetition 2).", "draw(seed:) (repetition 2).", "repeat"},
+		{"✔ Test draw(seed:) with 2 test cases passed after 1 second.", "draw(seed:)", "end"},
+		{"✘ Test draw() failed after 2 seconds with 1 issue.", "draw()", "end"},
+	} {
+		if name, state := testEvent(row[0]); name != row[1] || state != row[2] {
+			t.Fatalf("%q gave %q %q", row[0], name, state)
+		}
+	}
+}
+
 func TestCrashAndCancellationKeepTheirOutcomes(t *testing.T) {
 	var log, console bytes.Buffer
 	report := &Report{Output: &console}

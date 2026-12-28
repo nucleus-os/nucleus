@@ -32,8 +32,10 @@ type RunSummary struct {
 	Revision string `json:"revision,omitempty"`
 	Attempt  string `json:"attempt,omitempty"`
 	// State is the finished run's state, or interrupted.
-	State       string  `json:"state"`
-	WallSeconds float64 `json:"wallSeconds"`
+	State           string       `json:"state"`
+	WallSeconds     float64      `json:"wallSeconds"`
+	FirstDiagnostic *float64     `json:"firstDiagnosticSeconds,omitempty"`
+	Tests           []TestWindow `json:"tests,omitempty"`
 	// PeakLoad and MinMemoryAvailableKB are the extremes of its pressure
 	// samples.
 	PeakLoad             float64       `json:"peakLoad,omitempty"`
@@ -196,7 +198,8 @@ func Summarize(runs []Run) Summary {
 			state = "interrupted"
 		}
 		entry := RunSummary{
-			ID: run.Header.ID, Host: run.Header.Host, Job: run.Header.Job, Revision: run.Header.Revision,
+			Tests: testWindows(run),
+			ID:    run.Header.ID, Host: run.Header.Host, Job: run.Header.Job, Revision: run.Header.Revision,
 			Attempt: run.Header.Attempt, State: state, WallSeconds: seconds(run.End),
 		}
 		summary.RunnerSeconds += seconds(run.End)
@@ -207,6 +210,11 @@ func Summarize(runs []Run) Summary {
 		var lastAction int64 = -1
 		for _, event := range run.Events {
 			switch event.Kind {
+			case KindDiagnostic:
+				if entry.FirstDiagnostic == nil {
+					at := seconds(event.At)
+					entry.FirstDiagnostic = &at
+				}
 			case KindBegin:
 				begun[event.ID] = event
 				entry.PeakExecuting = max(entry.PeakExecuting, event.Executing)
@@ -494,6 +502,12 @@ func (summary Summary) Write(output io.Writer) error {
 			name += " (" + run.Job + ")"
 		}
 		fmt.Fprintf(table, "run %s\t%s\t%s\t%s\n", name, run.Host, run.State, duration(run.WallSeconds))
+		if run.FirstDiagnostic != nil {
+			fmt.Fprintf(table, "first diagnostic\t%s\n", duration(*run.FirstDiagnostic))
+		}
+		for _, test := range run.Tests {
+			test.write(table)
+		}
 		if after := run.AfterActions; after != nil && after.Publications > 0 {
 			fmt.Fprintf(table, "after last action\t%d publications ended\t\t%s\n", after.Publications, duration(after.Seconds))
 		}

@@ -312,7 +312,8 @@ func (session *Session) Run(ctx context.Context, owner string, actions []Action)
 		if err != nil {
 			return err
 		}
-		output := &taskOutput{report: session.report, log: log, task: task.Name}
+		output := &taskOutput{report: session.report, log: log, task: task.Name, trace: session.trace,
+			detail: trace.Event{Task: owner, Action: task.Name, Class: action.Class}}
 		running := session.trace.Begin(owner, trace.SpanAction, detail)
 		var used *trace.Usage
 		if action.Func != nil {

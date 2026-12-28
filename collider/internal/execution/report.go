@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"golang.org/x/term"
+
+	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
 
 // Report shows a run on the console. Every action's output goes to its log
@@ -428,11 +430,14 @@ func escapeCommandProperty(value string) string {
 }
 
 type taskOutput struct {
-	report   *Report
-	log      io.Writer
-	task     string
-	pending  []byte
-	tooLarge bool
+	trace     *trace.Recorder
+	detail    trace.Event
+	diagnosed bool
+	report    *Report
+	log       io.Writer
+	task      string
+	pending   []byte
+	tooLarge  bool
 }
 
 const maxOutputLine = 1 << 20
@@ -476,5 +481,58 @@ func (output *taskOutput) flush(ended bool) error {
 	if _, err := io.WriteString(output.log, line+suffix); err != nil {
 		return err
 	}
+	if output.trace != nil {
+		event := output.detail
+		if !output.diagnosed && isDiagnostic(line) {
+			output.diagnosed = true
+			event.Kind = trace.KindDiagnostic
+			output.trace.Emit(event)
+		}
+		if event.Class == "test" {
+			if name, state := testEvent(line); state != "" {
+				event.Kind, event.Test, event.State = trace.KindTest, name, state
+				output.trace.Emit(event)
+			}
+		}
+	}
 	return output.report.line(output.task, line)
+}
+
+// Swift Testing reports a start per argument set but only one completion
+// for the whole function. Never assign that duration to every argument.
+func testEvent(line string) (string, string) {
+	switch {
+	case strings.HasPrefix(line, "[nucleus][info][vulkan-device] selected "):
+		return "", "device"
+	case strings.HasPrefix(line, "[nucleus][info][renderer] pipeline warm-up compiled "):
+		return "", "warmup"
+	case line == "◇ Test run started.":
+		return "", "runner-start"
+	case strings.HasPrefix(line, "✔ Test run with "), strings.HasPrefix(line, "✘ Test run with "), strings.HasPrefix(line, "━ Test run with "):
+		return "", "runner-end"
+	}
+	if name, ok := strings.CutPrefix(line, "◇ Test "); ok {
+		name, suffix, found := strings.Cut(name, " started")
+		if !found || name == "run" {
+			return "", ""
+		}
+		if strings.HasPrefix(name, "case passing ") {
+			return name, "case"
+		}
+		if strings.Contains(suffix, "repetition ") {
+			return name + suffix, "repeat"
+		}
+		return name, "start"
+	}
+	for _, prefix := range []string{"✔ Test ", "✘ Test ", "━ Test "} {
+		if body, ok := strings.CutPrefix(line, prefix); ok && !strings.HasPrefix(body, "run ") {
+			for _, end := range []string{" passed after ", " failed after "} {
+				if name, _, found := strings.Cut(body, end); found {
+					name, _, _ = strings.Cut(name, " with ")
+					return name, "end"
+				}
+			}
+		}
+	}
+	return "", ""
 }

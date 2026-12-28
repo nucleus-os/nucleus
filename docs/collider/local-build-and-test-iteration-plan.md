@@ -1,6 +1,7 @@
 # Local build and test iteration
 
-Status: active. Phase 1 is complete. Phase 2 is open. The six phases run in order, independently
+Status: active. Phases 1 and 2 are complete. Phase 3 is open.
+The six phases run in order, independently
 of hosted job placement and desktop qualification.
 
 ## Invariant
@@ -93,9 +94,11 @@ integration case and an early failure beside slow work. Include a UI edit
 as a control outside rendering. Record selection, keys, reuse, compile,
 link and execution costs, host load and the cost of collecting evidence.
 
-**Gate.** Reconcile elapsed time with the run record for overlapping,
-serialized and interrupted fixtures. A report identifies the dominant
-work or names the missing evidence without manual log processing.
+**Complete.** The trace tests reconcile single, overlapping and interrupted
+intervals. The [iteration baseline](collider-build-qualification.md#local-iteration)
+isolates the frame-store cost. Swift Testing supplies no individual case
+end or fixture boundary. Keep those costs unattributed unless the fixture
+supplies evidence. Phase 4 owns fixture-specific investigation.
 
 ## Phase 3. Select the right verification
 
