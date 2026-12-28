@@ -32,6 +32,22 @@ import Testing
         #expect(!apart.hasText)
     }
 
+    @Test func whatARendererDrawsApartKeepsATexture() {
+        var picture = Self.rect(0, 0, 10, 20, kind: .image)
+        picture.imageHandle = 7
+        var label = Self.rect(20, 0, 20, 12, kind: .textLayout)
+        label.textLayoutHandle = 1
+        func isInPlace(_ commands: [PaintCommand], _ apart: DrawnApart) -> Bool {
+            PaintContentStore.Content(commands: commands, width: 40, height: 20)
+                .keepingTexture(for: apart).direct != nil
+        }
+        #expect(isInPlace([picture, label], DrawnApart()))
+        #expect(!isInPlace([picture, label], DrawnApart(text: true)))
+        #expect(isInPlace([picture], DrawnApart(text: true, pictures: [8])))
+        #expect(!isInPlace([picture], DrawnApart(text: true, pictures: [7, 8])))
+        #expect(isInPlace([label], DrawnApart(pictures: [7])))
+    }
+
     @Test func rareShapesKeepATexture() {
         func stroke(
             _ kind: PaintCommandKind, radius: Float = 0, _ join: PaintStrokeJoin = .miter,

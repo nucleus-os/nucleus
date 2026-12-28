@@ -5421,6 +5421,18 @@ On December 28, 2026, both formats passed on the RTX 4090. A device whose
 modifiers offer other chroma filters or locations, and planes in separate
 memory, remain untested in the native renderer.
 
+### Pictures with a gain map
+
+Show an Ultra HDR picture of one gray, whose right half may get four times
+the light, by itself and inside a longer painting. Set the display's headroom
+to one, two, eight and one again without painting anew. The right half must
+get as much more light as the headroom allows, within two steps of 255, and
+no channel may differ by more than that between the renderers. Run
+`gpuDRM_aGainMapIsAsBrightFromEitherRenderer` in `gpu-drm.linux-x86_64` and
+`aGainMapIsAsBrightFromEitherRenderer` in
+`apple-gpu.RendererMetalTests.macos-arm64`. On December 28, 2026, both passed
+on the RTX 4090 and the M2 Ultra.
+
 ### What is taken of a window
 
 Take the same of a window from either renderer: its next frame and the one it

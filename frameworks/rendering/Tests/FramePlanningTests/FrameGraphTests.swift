@@ -545,6 +545,7 @@ import Testing
             of: plan)
         #expect(graph.violation == nil)
         #expect(graph.images == [30, 31, 32])
+        #expect(graph.imagesInPlace == [30, 31])
         let texture = Self.texture(.paint, 3)
         #expect(graph.passes[1].contents == [.image(30), .image(31), texture])
         #expect(graph.paintings.map(\.samples) == [[.image(30), .image(32)]])

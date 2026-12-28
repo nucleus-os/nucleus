@@ -545,7 +545,7 @@ package final class FrameRenderer {
         for reference in graph.imports where contents[.texture(reference)] == nil {
             lend(.texture(reference), from: inputs)
         }
-        for image in graph.images { lend(.image(image), from: inputs) }
+        for image in graph.imagesInPlace { lend(.image(image), from: inputs) }
         if let unsupported { throw discarded(.unsupported(unsupported)) }
         var work = work
         for level in graph.levels {

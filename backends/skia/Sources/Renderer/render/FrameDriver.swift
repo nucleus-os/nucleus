@@ -322,6 +322,9 @@ import Glibc
             ? .extended : .standard
     }
 
+    /// The decoded pictures that a composer has no image of.
+    var picturesOnlyGraphiteDraws: Set<UInt64> { imageResources.withoutNative }
+
     func imageResidency(handle: UInt64) -> RenderImageResidency {
         imageResources.residency(for: handle)
     }

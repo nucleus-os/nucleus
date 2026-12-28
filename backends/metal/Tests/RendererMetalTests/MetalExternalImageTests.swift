@@ -422,7 +422,7 @@ private final class Producer {
                     stage.core.setClientSurfaceColor(
                         clientSurfaceID: stage.surfaceID, SurfaceColor(space: space, alpha: alpha))
                     try stage.damageExternalLayer()
-                    return Self.channels(of: try stage.renderAndWait())
+                    return channels(of: try stage.renderAndWait())
                 }
                 // Two steps of 255, or as large a part of what is brighter than
                 // white.
@@ -575,21 +575,6 @@ private final class Producer {
         try #require(present(texture, ready: 1, release: 2))
         try commitTree(external: (6, 6, side, side))
         _ = try renderAndWait()
-    }
-
-    /// Every channel of `texture`, white being one.
-    private static func channels(of texture: any MTLTexture) -> [Float] {
-        func read<Channel: BitwiseCopyable>(_ zero: Channel) -> [Channel] {
-            var channels = [Channel](repeating: zero, count: 4 * texture.width * texture.height)
-            channels.withUnsafeMutableBytes {
-                unsafe texture.getBytes(
-                    $0.baseAddress!, bytesPerRow: $0.count / texture.height,
-                    from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
-            }
-            return channels
-        }
-        return texture.pixelFormat == .rgba16Float
-            ? read(Float16(0)).map(Float.init) : read(UInt8(0)).map { Float($0) / 255 }
     }
 
     @Test func aResizedViewCompositesTheResizedFrame() throws {

@@ -1,4 +1,6 @@
 #if canImport(Metal)
+import EncodedImageTestSupport
+import Foundation
 import FrameExecution
 import Metal
 import NucleusGraphics
@@ -429,6 +431,55 @@ private let side = 256
                 let expected: [UInt8] = [90, 40, UInt8((y * 8 + x) * 3), 255]
                 #expect(Array(pixels[at..<(at + 4)]) == expected)
                 #expect(Array(pixels[(at + 64)..<(at + 68)]) == expected)
+            }
+        }
+    }
+
+    /// A picture's gain map brightens it as far as the display can show, by
+    /// itself and inside a painting, and it follows the display.
+    @Test func aGainMapIsAsBrightFromEitherRenderer() throws {
+        let picture = ImageSource(
+            content: .encoded(
+                bytes: TestUltraHDR.encode(width: 64, height: 32, gray: 128, boostStops: 2)),
+            maxWidth: 64, maxHeight: 32)
+        let stages = try [Stage(), Stage(native: true)]
+        for stage in stages {
+            let handle = stage.host.images.register(picture)
+            let command = PaintCommand(kind: .image, x: 0, y: 0, w: 64, h: 32, imageHandle: handle)
+            let clear = Self.fill(0, 0, 1, 1, Color(0, 0, 0, 0))
+            var transaction = Transaction(contextId: compositorContextId)
+            for id: UInt64 in [1, 2] {
+                let count = id == 1 ? 0 : DirectPainting.maximumCommands
+                let paint = stage.host.paintContents.register(
+                    [command] + Array(repeating: clear, count: count), width: 64, height: 32)
+                transaction.created.append(
+                    Self.layer(id, paint, x: 16, y: Float(id * 48), w: 64, h: 32))
+                transaction.inserted.append(LayerInserted(nodeId: id, parentId: 0, index: .max))
+            }
+            try stage.scene.store.ingest(transaction).get()
+            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            repeat {
+                try #require(ContinuousClock.now < deadline, "the picture never arrived")
+                stage.core.pollWork()
+                _ = stage.scene.renderReady(backend: stage.presenter)
+                stage.presenter.waitForPresentation()
+            } while stage.core.imageResidency(for: handle) != .resident
+        }
+        // Gray 128 is 0.2159 of white's light.
+        for (headroom, light) in [(Float(1), Float(0.2159)), (2, 0.4318), (8, 0.8635), (1, 0.2159)]
+        {
+            let shown = try stages.map { stage in
+                stage.core.setOutputHeadroom(outputID: 1, headroom: headroom)
+                _ = stage.scene.renderReady(backend: stage.presenter)
+                stage.presenter.waitForPresentation()
+                return channels(of: try #require(stage.presenter.presentedTexture))
+            }
+            let largest = zip(shown[0], shown[1]).map { abs($0 - $1) }.max()
+            #expect(try #require(largest) <= 2 / 255, "at \(headroom)")
+            let expected = 1.055 * pow(light, 1 / 2.4) - 0.055
+            for y in [64, 112] {
+                let right = shown[1][4 * (y * side + 16 + 56)]
+                #expect(abs(right - expected) <= 2 / 255, "\(right) at \(headroom)")
             }
         }
     }

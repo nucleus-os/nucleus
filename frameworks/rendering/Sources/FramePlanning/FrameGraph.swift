@@ -316,6 +316,16 @@ package struct FrameGraph: Sendable {
         self.passes = passes
     }
 
+    /// The `images` that a pass samples itself, for a painting drawn in place.
+    /// Only what draws the paintings reads the others.
+    package var imagesInPlace: [UInt64] {
+        guard !images.isEmpty else { return [] }
+        let sampled = passes.reduce(into: Set<FrameComposition.Content>()) {
+            $0.formUnion($1.contents)
+        }
+        return images.filter { sampled.contains(.image($0)) }
+    }
+
     /// The passes `request` needs to draw `plan`, and no others. Copies come
     /// last: they read the composition, which nothing after it changes.
     package init(_ request: Request, of plan: FramePlan) {

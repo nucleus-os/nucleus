@@ -875,7 +875,7 @@ import Testing
             try Self.draws(plan, paints: [.init(raw: 4): content])
         }
         let draws = try Self.draws(
-            plan, paints: [.init(raw: 4): content.keepingTextInTexture]
+            plan, paints: [.init(raw: 4): content.keepingTexture(for: DrawnApart(text: true))]
         ).draws
         #expect(
             draws.batches.map(\.source)

@@ -41,7 +41,7 @@ extension RenderCore {
                 copies: (pendingFrameCopies[outputID] ?? [])
                     .filter { $0.request.lockGeneration <= publication.scene.lockGeneration }
                     .map(\.id),
-                cursor: cursor, scansOut: scansOut, drawsTextInPlace: drawsTextInPlace)
+                cursor: cursor, scansOut: scansOut, drawnApart: drawnApart)
         }
     }
 
@@ -52,13 +52,15 @@ extension RenderCore {
     /// knew: with less than all of that content's damage, the frame would mix
     /// the two. Its output then claims another. The content source keeps
     /// newer content back meanwhile, so only another reader of the same
-    /// client brings this about.
+    /// client brings this about. And nil where a picture was decoded since
+    /// that may only be drawn into a texture, for which the draft has no use.
     func finishFrame(
         _ draft: FrameDraft, of claim: FrameClaim,
         displayConverts: (ContentRange) -> Bool = { _ in false },
         targetHolds: (ContentRange) -> Bool = { _ in false }
     ) -> PreparedFrame? {
-        guard let driver = frameDriver, admission.holds(claim) else { return nil }
+        guard let driver = frameDriver, admission.holds(claim), draft.drawnApart == drawnApart
+        else { return nil }
         let clients = draft.plan.resourceSummary.clientSurfaceIDs
         func content(_ client: UInt64) -> UInt64? {
             pendingClientUploads[client]?.generation

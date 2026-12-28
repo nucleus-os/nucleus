@@ -435,6 +435,20 @@ import WindowClientRender
             try taken("the shown frame") { core.copyShownFrame(2, request, completion: $0) }
         }
 
+        /// Have both its paintings show `source`, one of them alone.
+        func show(_ source: ImageSource) throws {
+            picture = host.images.register(source)
+            let command = PaintCommand(kind: .image, x: 0, y: 0, w: 32, h: 32, imageHandle: picture)
+            let clear = PaintCommand(kind: .rect, x: 0, y: 0, w: 1, h: 1, color: Color(0, 0, 0, 0))
+            for (layer, count) in [(UInt64(2), 0), (5, DirectPainting.maximumCommands)] {
+                var update = LayerPropertyUpdate(nodeId: layer)
+                update.content = .paint(
+                    host.paintContents.register(
+                        [command] + Array(repeating: clear, count: count), width: 32, height: 32))
+                try edit(update)
+            }
+        }
+
         /// Have its plate show `label`, and nothing cut its corners, so that
         /// Graphite draws the label without a texture.
         func write(_ label: PaintCommand) throws {
@@ -773,6 +787,40 @@ import WindowClientRender
                 #expect(Self.pixel(try window.pixels(), 50, 12) == client)
             }
             try compare("a snapshot, step \(step)") { try $0.pixels() }
+        }
+        for window in windows { try window.expectNoValidationErrors() }
+    }
+
+    /// A picture's gain map brightens it as far as the display can show, by
+    /// itself and inside a painting, and it follows the display.
+    @Test func gpuDRM_aGainMapIsAsBrightFromEitherRenderer() throws {
+        let windows = try [Window(isNative: false), Window(isNative: true)]
+        defer { for window in windows { window.close() } }
+        // The gain map leaves its left half gray and gives the right half up to
+        // four times the light.
+        let picture = ImageSource(
+            content: .encoded(
+                bytes: TestUltraHDR.encode(width: 64, height: 64, gray: 128, boostStops: 2)),
+            maxWidth: 64, maxHeight: 64)
+        for window in windows {
+            try window.settle()
+            try window.show(picture)
+        }
+        for (headroom, code) in [(Float(1), 128), (2, 176), (8, 239), (1, 128)] {
+            let shown = try windows.map { window in
+                window.core.setOutputHeadroom(outputID: 1, headroom: headroom)
+                try window.settle()
+                return try window.pixels()
+            }
+            let difference = Self.difference(shown[0], shown[1], beyond: 2)
+            #expect(
+                difference.count == 0,
+                "at \(headroom) \(difference.count) pixels differ: \(difference.first)")
+            // Clear of the plate and its shadow.
+            for (x, y) in [(34.0, 12.0), (32.0, 80.0)] {
+                let right = Self.pixel(shown[1], x, y)
+                #expect(abs(Int(right[0]) - code) <= 2, "\(right) at \(headroom)")
+            }
         }
         for window in windows { try window.expectNoValidationErrors() }
     }

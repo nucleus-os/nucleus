@@ -89,7 +89,7 @@ extension RenderCore {
                     outputId: request.outputID, width: target.pixelSize.width,
                     height: target.pixelSize.height, scale: target.scale, fullDamage: true),
                 roots: ([ContextID(raw: request.contextID)], [request.rootLayerID]),
-                drawsTextInPlace: drawsTextInPlace),
+                drawnApart: drawnApart),
             scene: scene.view, content: resourceHost)
         // The layers draw the client content committed so far, whether or not
         // an output frame has drawn it yet.

@@ -338,15 +338,15 @@ package final class FrameAdmission {
         package var cursor: CursorComposition
         /// Whether the display may show a client's buffer under the frame.
         package var scansOut: Bool
-        /// See `FramePlanRequest.drawsTextInPlace`.
-        package var drawsTextInPlace: Bool
+        /// See `FramePlanRequest.drawnApart`.
+        package var drawnApart: DrawnApart
 
         package init(
             scene: CompiledView, resourceHost: SwiftResourceHost, nextContentGeneration: UInt64,
             copies: [UInt64], cursor: CursorComposition, scansOut: Bool,
-            drawsTextInPlace: Bool = true
+            drawnApart: DrawnApart = DrawnApart()
         ) {
-            self.drawsTextInPlace = drawsTextInPlace
+            self.drawnApart = drawnApart
             self.scene = scene
             self.resourceHost = resourceHost
             self.nextContentGeneration = nextContentGeneration
@@ -389,7 +389,7 @@ package final class FrameAdmission {
                 fullDamage: isWhole || due?.isWhole == true || pending.fullRepair || owed),
             publicationNs: publication.elapsedNs,
             history: content.compositionHistory(outputID: outputID), cursor: facts.cursor,
-            drawsTextInPlace: facts.drawsTextInPlace)
+            drawnApart: facts.drawnApart)
         // Compiling the scene can have changed the images it draws since the
         // frame was due.
         ledger.offer(

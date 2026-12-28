@@ -53,6 +53,8 @@ package enum RenderImageResidency: Sendable, Equatable {
     /// Has the recording being made fill an image with a decoded one.
     var uploadOperation: UploadOperation
     private var records: [UInt64: Record] = [:]
+    /// The resident pictures with no `SampledImage.native`.
+    private(set) var withoutNative: Set<UInt64> = []
     private var deferredCompletions: [ImageDecodeCompletion] = []
     /// The decodes whose uploads no submitted recording carries yet, oldest
     /// first.
@@ -146,6 +148,7 @@ package enum RenderImageResidency: Sendable, Equatable {
     private func dropResident(_ handle: UInt64) {
         if let lease = records[handle]?.lease.take() { storage.release(lease) }
         records[handle]?.resident = nil
+        withoutNative.remove(handle)
     }
 
     @discardableResult
@@ -292,6 +295,7 @@ package enum RenderImageResidency: Sendable, Equatable {
                 case .made(let (resident, lease)):
                     dropResident(completion.handle)
                     records[completion.handle]?.resident = resident
+                    if resident.native == nil { withoutNative.insert(completion.handle) }
                     records[completion.handle]?.lease = lease
                     records[completion.handle]?.isExtendedRange =
                         decoded.image.isExtendedRange()

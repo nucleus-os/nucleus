@@ -200,4 +200,22 @@ package final class MetalOffscreenPresenter: PresentationBackend {
 
     package func resumeSession() { paused = false }
 }
+
+/// The red, green, blue and alpha of every pixel of `texture`, which an output
+/// showed. White is one.
+package func channels(of texture: any MTLTexture) -> [Float] {
+    func read<Channel: BitwiseCopyable>(_ zero: Channel) -> [Channel] {
+        var channels = [Channel](repeating: zero, count: 4 * texture.width * texture.height)
+        channels.withUnsafeMutableBytes {
+            unsafe texture.getBytes(
+                $0.baseAddress!, bytesPerRow: $0.count / texture.height,
+                from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+        }
+        return channels
+    }
+    if texture.pixelFormat == .rgba16Float { return read(Float16(0)).map(Float.init) }
+    var channels = read(UInt8(0)).map { Float($0) / 255 }
+    for pixel in stride(from: 0, to: channels.count, by: 4) { channels.swapAt(pixel, pixel + 2) }
+    return channels
+}
 #endif

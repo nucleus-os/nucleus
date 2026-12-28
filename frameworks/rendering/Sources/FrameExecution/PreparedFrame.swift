@@ -120,18 +120,18 @@ package struct FramePlanRequest: Sendable {
     package var history: CompositionHistory
     /// The pointer drawn over the composition.
     package var cursor: CursorComposition
-    /// Whether the renderer can draw a painting's text among the operations
-    /// around it. Otherwise one with text is drawn into a texture.
-    package var drawsTextInPlace: Bool
+    /// What the renderer cannot draw of a painting among the operations around
+    /// it.
+    package var drawnApart: DrawnApart
 
     package init(
         snapshot: RenderSnapshot, damage: [UInt64: DamageState]? = nil, target: RenderTarget,
         frame: FrameInfo, publicationNs: UInt64 = 0,
         roots: (contexts: [ContextID], layers: [UInt64])? = nil,
         history: CompositionHistory = CompositionHistory(),
-        cursor: CursorComposition = CursorComposition(), drawsTextInPlace: Bool = true
+        cursor: CursorComposition = CursorComposition(), drawnApart: DrawnApart = DrawnApart()
     ) {
-        self.drawsTextInPlace = drawsTextInPlace
+        self.drawnApart = drawnApart
         self.snapshot = snapshot
         self.damage = damage
         self.target = target
@@ -170,10 +170,10 @@ extension SwiftResourceHost: FrameContentSource {
 
 extension FrameContent {
     /// The content `summary` names, as far as `source` still has it, for a
-    /// renderer that draws text as `FramePlanRequest.drawsTextInPlace` says.
+    /// renderer that draws `apart` only into textures.
     package init(
         _ summary: FrameResourceSummary, from source: some FrameContentSource,
-        drawsTextInPlace: Bool = true
+        drawnApart apart: DrawnApart = DrawnApart()
     ) {
         self.init()
         for request in summary.paintRequests {
@@ -181,7 +181,7 @@ extension FrameContent {
             guard paints[handle] == nil, let content = source.paintContent(for: handle) else {
                 continue
             }
-            paints[handle] = drawsTextInPlace ? content : content.keepingTextInTexture
+            paints[handle] = content.keepingTexture(for: apart)
             for command in content.commands
             where command.effectHandle != 0 && effects[command.effectHandle] == nil {
                 effects[command.effectHandle] = source.runtimeEffect(for: command.effectHandle)
@@ -357,6 +357,8 @@ package struct FrameDraft: Sendable {
     let damageNs: UInt64
 
     package var target: RenderTarget { request.target }
+    /// What it draws into textures only.
+    package var drawnApart: DrawnApart { request.drawnApart }
 
     /// Walk `scene`, the request's own, for one output's frame, take the
     /// content it names from `source` and decide what to repair.
@@ -380,7 +382,7 @@ package struct FrameDraft: Sendable {
         self.init(
             request, plan: plan,
             content: FrameContent(
-                plan.resourceSummary, from: source, drawsTextInPlace: request.drawsTextInPlace),
+                plan.resourceSummary, from: source, drawnApart: request.drawnApart),
             planNs: elapsedNanoseconds(started, clock.now))
     }
 

@@ -59,8 +59,12 @@ import Tracy
     }
     /// What draws the frames with `frameDriver`'s content, if not Graphite.
     var composer: (any FrameComposer<GPU.FrameTarget>)?
-    /// Only Graphite draws text among what surrounds it.
-    var drawsTextInPlace: Bool { composer == nil }
+    /// What a composer leaves to Graphite, which draws it into textures.
+    /// Graphite alone draws everything where it is shown.
+    var drawnApart: DrawnApart {
+        guard composer != nil else { return DrawnApart() }
+        return DrawnApart(text: true, pictures: frameDriver?.picturesOnlyGraphiteDraws ?? [])
+    }
     /// Which frame each output takes, and what became of it.
     let admission = FrameAdmission()
     /// The serials work is submitted under, and which the device finished.

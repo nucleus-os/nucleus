@@ -1,5 +1,18 @@
 internal import NucleusGraphics
 
+/// What a renderer cannot draw where it is shown, among other operations. A
+/// drawing with any of it keeps a texture.
+package struct DrawnApart: Sendable, Equatable {
+    package var text: Bool
+    /// Pictures, by their handles.
+    package var pictures: Set<UInt64>
+
+    package init(text: Bool = false, pictures: Set<UInt64> = []) {
+        self.text = text
+        self.pictures = pictures
+    }
+}
+
 /// How a drawing behaves when its commands are drawn where it is shown,
 /// instead of into a texture of its own.
 ///

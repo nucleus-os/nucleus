@@ -211,7 +211,7 @@ final class HeldProducer {
             snapshot: snapshot, damage: snapshot.damage, target: target,
             frame: FrameInfo(outputId: 1, frameSerial: serial + 1, fullDamage: isWhole),
             history: renderer.stores.compositions.history(of: 1), cursor: cursor,
-            drawsTextInPlace: false)
+            drawnApart: DrawnApart(text: true))
     }
 
     func draft(isWhole: Bool = false, cursor: OutputCursor? = nil) -> FrameDraft {
@@ -313,7 +313,7 @@ final class HeldProducer {
             guard case .textureQuad(let quad) = op, quad.role == .paint,
                 let handle = quad.texture,
                 let content = inputs.paints[PaintContentHandle(raw: handle.raw)],
-                content.keepingTextInTexture.direct.map(quad.draws) != true
+                content.keepingTexture(for: DrawnApart(text: true)).direct.map(quad.draws) != true
             else { continue }
             let production = FramePaintRequest(
                 layerID: quad.layerId, reference: .init(role: .paint, handle: handle),

@@ -369,7 +369,7 @@ import SkiaGraphiteBridge
     private func lendPictures(
         to graph: FrameGraph, on output: UInt64, from source: any ComposerSource
     ) throws(ComposerFailure) {
-        for handle in graph.images {
+        for handle in graph.imagesInPlace {
             guard let picture = source.picture(handle, outputID: output) else { continue }
             guard let image = picture.native as? PaintImage else {
                 throw ComposerFailure(.unsupported("gain map"), isPainted: false)
