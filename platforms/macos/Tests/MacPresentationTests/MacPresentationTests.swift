@@ -4,6 +4,7 @@ import NucleusRendering
 import NucleusPresentation
 import MacPresentation
 import Layers
+import PaintingMetal
 import QuartzCore
 import Testing
 
@@ -16,7 +17,7 @@ import Testing
 
         nonisolated func hold(_ stage: MacTickGate.Stage) {
             precondition(!Thread.isMainThread)
-            if case .retirement(let serial, let revision) = stage {
+            if case .retirement(let serial, let revision, _) = stage {
                 markers.continuation.yield((serial, revision))
                 if serial != 1 { return }
             }
@@ -48,8 +49,14 @@ import Testing
         func signalRenderWork() {}
     }
 
-    @Test @MainActor func unattachedLayerRunsAndStopsOnRenderOwner() async throws {
-        let services = try #require(MacApplicationServices(wakeSink: Wake()))
+    /// Graphite's frames end with a marker, and the native renderer's own
+    /// commands take its place.
+    @Test(arguments: [false, true])
+    @MainActor func unattachedLayerRunsAndStopsOnRenderOwner(native: Bool) async throws {
+        let services = try #require(
+            MacApplicationServices(
+                wakeSink: Wake(),
+                composer: native ? WindowComposer { MetalFrameComposer($0, $1) } : nil))
         let context = try services.makeContext()
         var creation = Layers.LayerTransaction(context: context)
         let root = creation.createLayer(.init(frame: .init(x: 0, y: 0, width: 48, height: 48)))
@@ -129,7 +136,7 @@ import Testing
         output.detach()
         let next = try #require(
             services.makeOutput(id: 2, layer: CAMetalLayer()) { stage in
-                if case .retirement(let serial, let revision) = stage {
+                if case .retirement(let serial, let revision, _) = stage {
                     completion.yield((serial, revision))
                 }
             })

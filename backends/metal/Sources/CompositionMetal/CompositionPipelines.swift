@@ -8,7 +8,8 @@ package enum CompositionError: Error, Equatable {
     case incompatibleImage
     case missingConversion
     case incompleteDrawable
-    case busy
+    /// The caller declined the finished command buffer.
+    case refused
     case submissionFailed
 }
 

@@ -1872,9 +1872,16 @@ AppKit changes the backing layer on the main actor. Screen, scale,
 size, range and visibility changes revoke the previous attachment before
 the next configuration enters the render inbox. The delegate checks link
 identity and texture dimensions and format. It consumes only the update's
-drawable and reserves a serial on the current attachment before submission.
-Each window allows two outstanding markers across attachment changes.
-A completion returns only its serial. Closing a window never waits for it.
+drawable. The command buffer that presents the drawable reserves a serial
+on the current attachment immediately before it commits, so a window that
+was resized, hidden or closed during recording refuses the frame. Native
+composition presents with the frame's own commands. Graphite's frame is
+followed by a marker that presents it.
+
+Each window allows two outstanding frames across attachment changes. A
+completion returns its serial. The first failure of a row also asks the
+same attachment to draw its scene again. Closing a window never waits for
+a completion.
 
 The [tick gate](../../platforms/macos/Sources/MacPresentation/MacOutput.swift)
 keeps one unclaimed target and one scheduled delivery per window.

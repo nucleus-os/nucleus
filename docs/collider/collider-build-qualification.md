@@ -1605,13 +1605,15 @@ Wayland validation and Linux Vulkan while Android, Metal and the browser
 remain reusable.
 
 While [native Metal composition](../graphics/native-render-qualification.md#painted-frames-on-metal)
-is under test, a `CompositionMetal` edit reaches both `CompositionMetalTests`
-and `RendererMetalTests` on the Apple GPU. A `PaintingMetal` edit reaches
-only the latter. Both leave the production renderer, general GPU backend,
-Mac SDK slice, Linux renderer and Android host reusable. On the Mac Studio
+is under test, a `CompositionMetal` edit reaches `CompositionMetalTests`,
+`RendererMetalTests` and `MacPresentationTests` on the Apple GPU. A
+`PaintingMetal` edit reaches only the last two. Both leave the production
+renderer, `MacHostTests`, general GPU backend, Mac SDK slice, Linux
+renderer and Android host reusable, because the Mac host takes its composer
+from the tests that select one. On the Mac Studio
 the retained-layer test edit reused the frame stores and both Metal
 modules, rebuilt the renderer test and reran its lane. Change these
-independence cases when a host starts consuming the composer.
+independence cases when product assembly selects the composer.
 
 Repeat the [independence fixtures](#independence-fixtures) for these
 cases.

@@ -65,6 +65,25 @@ import Testing
         #expect(gate.usage.outstanding == 0)
     }
 
+    /// A GPU that fails every frame is not asked for another at each refresh.
+    @Test func onlyTheFirstFailureOfARowAsksForAnotherFrame() throws {
+        let gate = MacTickGate()
+        let generation = gate.revoke()
+        func retire(success: Bool) throws -> Bool {
+            gate.retire(try #require(gate.reserve(generation)), success: success)
+        }
+        #expect(try retire(success: false))
+        #expect(try !retire(success: false))
+        #expect(try !retire(success: false))
+        #expect(try !retire(success: true))
+        #expect(try retire(success: false))
+
+        let known = try #require(gate.reserve(generation))
+        gate.retire(known, success: true)
+        #expect(!gate.retire(known, success: false))
+        #expect(gate.usage.failed == 4)
+    }
+
     @Test func busyUIKeepsOneLatestTickAndRevocationCancelsDelivery() async {
         let gate = MacTickGate()
         let generation = gate.revoke()

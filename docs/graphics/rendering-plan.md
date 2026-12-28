@@ -316,13 +316,19 @@ share a serial. [Offscreen checks](native-render-qualification.md#painted-frames
 cover page edits, queued readers, producer and consumer refusal, external
 waits and last-use release.
 
-Next, drive a Mac window through this composer in tests. Bind the acquired
-drawable, presentation and completion to the native command buffer.
-Preserve the distinction between repairing a kept composition and filling
-a fresh drawable. Exercise rejection, resize, device loss and late
-completion against the host's acquired generation. Compare pixels and
-work with the production Graphite host, which stays unchanged throughout
-the comparison.
+Tests drive the [Mac host](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
+through this composer. The frame's own command buffer presents the drawable
+and reports completion, and the window admits it immediately before the
+commit. The composer repairs the composition it keeps and fills each fresh
+drawable from it. [Window checks](native-render-qualification.md#mac-windows-on-metal)
+cover pixels against Graphite, resize during recording, late completion,
+closing, a failed frame and extended range. Production windows still pass
+no composer.
+
+Next, compare the work of both renderers in a Mac window on the physical
+display, with the [scenes used on Vulkan](native-render-qualification.md#applications-on-the-rtx-4090).
+Follow the window through live resize and movement between displays there.
+Then resolve the remaining label cost on Vulkan.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
@@ -331,7 +337,7 @@ no repair, cover or content edge changes a corner. This ends Graphite's
 [Two known failures](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift)
 reproduce it for client images, one for a repair and one for a cover. The
 Vulkan renderer and the Metal encoder draw both cases without an
-exception. Repeat through the Metal host when it drives the encoder.
+exception. A Mac window repairs a corner under an opaque cover exactly.
 
 **Exit.** Ready content reaches a converted target in one composition
 submission and eligible direct presentation needs none. New paint

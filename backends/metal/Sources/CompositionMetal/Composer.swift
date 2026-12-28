@@ -1,16 +1,17 @@
 package import FrameExecution
 internal import FramePlanning
 package import Metal
-package import QuartzCore
 internal import RenderModel
 
 /// One serial owner, on the host's rendering thread. Commands retain their
-/// textures and pipeline states. Only the CPU-written records need a ring.
+/// textures and pipeline states. The CPU-written records stay with the
+/// submission that reads them.
 package final class Composer {
     package enum Target {
         case image(any MTLTexture)
-        /// A newly acquired drawable has no usable prior contents.
-        case drawable(any CAMetalDrawable)
+        /// The texture of a newly acquired drawable, which has no usable prior
+        /// contents.
+        case drawable(any MTLTexture)
     }
 
     private let queue: any MTLCommandQueue
@@ -18,21 +19,23 @@ package final class Composer {
     private let noise: any MTLTexture
     private let unused: any MTLTexture
 
-    private struct Slot {
-        var records: (any MTLBuffer)?
-        var command: (any MTLCommandBuffer)?
-        var serial: UInt64 = 0
+    private struct Submission {
+        let serial: UInt64
+        let command: any MTLCommandBuffer
+        let records: (any MTLBuffer)?
     }
 
-    private var slots = [Slot](repeating: Slot(), count: 3)
-    private var oldest = 0
-    private var pending = 0
+    /// Oldest first. Every window of a host shares this composer, so each
+    /// host bounds its own frames and none waits here for another's.
+    private var pending: [Submission] = []
+    /// Record storage that no submission reads.
+    private var idle: [any MTLBuffer] = []
     package private(set) var submitted: UInt64 = 0
     package private(set) var completed: UInt64 = 0
 
     /// A producer with this serial can finish before the composition that
     /// reads it. No device-wide completion report may cross that boundary.
-    package var firstPending: UInt64? { pending > 0 ? slots[oldest].serial : nil }
+    package var firstPending: UInt64? { pending.first?.serial }
 
     package init(queue: any MTLCommandQueue) throws {
         self.queue = queue
@@ -52,13 +55,12 @@ package final class Composer {
     /// Never infer success from a later command buffer. On failure the owner
     /// must invalidate the images and replace this generation.
     package func retire() throws {
-        while let command = slots[oldest].command {
-            switch command.status {
+        while let first = pending.first {
+            switch first.command.status {
             case .completed:
-                completed = slots[oldest].serial
-                slots[oldest].command = nil
-                oldest = (oldest + 1) % slots.count
-                pending -= 1
+                completed = first.serial
+                if let records = first.records { idle.append(records) }
+                pending.removeFirst()
             case .error: throw CompositionError.submissionFailed
             default: return
             }
@@ -67,40 +69,41 @@ package final class Composer {
 
     /// For teardown and explicit readback. Normal admission only polls.
     package func drain() throws {
-        while let command = slots[oldest].command {
-            command.waitUntilCompleted()
+        while let first = pending.first {
+            first.command.waitUntilCompleted()
             try retire()
         }
     }
 
     /// Resolve ready images on this queue. A source names the same tracked
     /// texture throughout the frame, with the extent used to lower the draws.
-    /// One command buffer orders the external waits, every
-    /// pass, presentation and the host's completion notification. An error
-    /// before commit consumes neither the serial nor the drawable.
+    /// One command buffer orders the external waits, every pass and whatever
+    /// `finish` adds, such as presentation and the host's completion
+    /// notification. `finish` runs last, once nothing else can fail, and
+    /// declines the frame by returning false. An error before commit consumes
+    /// neither the serial nor the drawable.
     package func submit(
         _ draws: FrameDraws, as serial: UInt64, into target: Target,
         conversion: OutputConversion? = nil,
         waits: [(event: any MTLSharedEvent, value: UInt64)] = [],
-        completion: (@Sendable (Bool) -> Void)? = nil,
+        finish: (any MTLCommandBuffer) -> Bool = { _ in true },
         image: (FrameDraws.Source) -> (any MTLTexture)?
     ) throws {
         precondition(serial > submitted)
         try retire()
-        guard pending < slots.count else { throw CompositionError.busy }
         let destination: any MTLTexture
         switch target {
         case .image(let texture): destination = texture
-        case .drawable(let drawable):
-            destination = drawable.texture
+        case .drawable(let texture):
+            destination = texture
             guard let run = draws.runs.first(where: { $0.image == .target }),
                 run.load != .keep, Self.whole(run.area, destination)
             else { throw CompositionError.incompleteDrawable }
         }
         guard let command = queue.makeCommandBuffer() else { throw CompositionError.allocation }
         for wait in waits { command.encodeWaitForEvent(wait.event, value: wait.value) }
-        let index = (oldest + pending) % slots.count
-        let records = try upload(draws, in: index)
+        let records = try upload(draws)
+        defer { if submitted != serial, let records { idle.append(records) } }
         for run in draws.runs {
             guard let texture = run.image == .target ? destination : image(.image(run.image))
             else { throw CompositionError.missingImage }
@@ -108,13 +111,8 @@ package final class Composer {
                 run, of: draws, into: texture, on: command, records: records,
                 conversion: conversion, image: image)
         }
-        if let completion {
-            command.addCompletedHandler { completion($0.status == .completed) }
-        }
-        if case .drawable(let drawable) = target { command.present(drawable) }
-        slots[index].command = command
-        slots[index].serial = serial
-        pending += 1
+        guard finish(command) else { throw CompositionError.refused }
+        pending.append(Submission(serial: serial, command: command, records: records))
         submitted = serial
         command.commit()
     }
@@ -124,16 +122,18 @@ package final class Composer {
     }
 
     /// The two arrays consist of 16-byte vectors only. Neither can overrun
-    /// the shared allocation and the slot's previous reader has retired.
-    private func upload(_ draws: FrameDraws, in slot: Int) throws -> (any MTLBuffer)? {
+    /// the shared allocation and the buffer's previous reader has retired. One
+    /// too small for this frame gives way to one that fits.
+    private func upload(_ draws: FrameDraws) throws -> (any MTLBuffer)? {
         let split = draws.quads.count * MemoryLayout<FrameDraws.Quad>.stride
         let size = split + draws.styled.count * MemoryLayout<FrameDraws.Styled>.stride
         guard size > 0 else { return nil }
-        if (slots[slot].records?.length ?? 0) < size {
-            slots[slot].records = queue.device.makeBuffer(
+        var kept = idle.popLast()
+        if (kept?.length ?? 0) < size {
+            kept = queue.device.makeBuffer(
                 length: max(4096, size), options: [.storageModeShared, .cpuCacheModeWriteCombined])
         }
-        guard let buffer = slots[slot].records else { throw CompositionError.allocation }
+        guard let buffer = kept else { throw CompositionError.allocation }
         draws.quads.withUnsafeBytes { bytes in
             if unsafe !bytes.isEmpty {
                 unsafe buffer.contents().copyMemory(from: bytes.baseAddress!, byteCount: split)

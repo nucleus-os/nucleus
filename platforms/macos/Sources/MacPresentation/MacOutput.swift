@@ -1,6 +1,6 @@
 #if os(macOS)
 import Metal
-import QuartzCore
+package import QuartzCore
 import NucleusSynchronization
 package import NucleusPresentation
 
@@ -19,9 +19,11 @@ struct MacAttachment: @unchecked Sendable {
 /// A queued delivery holds one replaceable target. Revocation cancels it
 /// immediately, even if the render thread is still inside recording.
 package final class MacTickGate: Sendable {
-    package enum Stage: Sendable {
+    /// The render thread and Metal's completion queue hand each stage to the
+    /// observer. Nothing draws into a drawable that is retired but still held.
+    package enum Stage: @unchecked Sendable {
         case recording
-        case retirement(serial: UInt64, revision: UInt64)
+        case retirement(serial: UInt64, revision: UInt64, drawable: any CAMetalDrawable)
     }
     let observe: (@Sendable (Stage) -> Void)?
     private struct State: Sendable {
@@ -32,6 +34,8 @@ package final class MacTickGate: Sendable {
         var outstanding: Set<UInt64> = []
         var completed: UInt64 = 0
         var failed: UInt64 = 0
+        /// Whether the frame retired last had failed.
+        var failing = false
     }
     private let state = Lock(State())
     package init(observe: (@Sendable (Stage) -> Void)? = nil) {
@@ -52,10 +56,16 @@ package final class MacTickGate: Sendable {
         }
     }
 
-    package func retire(_ serial: UInt64, success: Bool) {
+    /// Returns whether the window needs another frame in place of this one,
+    /// which failed. Only the first of a row asks for it: a GPU that fails
+    /// that one too waits for new content.
+    @discardableResult
+    package func retire(_ serial: UInt64, success: Bool) -> Bool {
         state.withLock {
-            guard $0.outstanding.remove(serial) != nil else { return }
+            guard $0.outstanding.remove(serial) != nil else { return false }
             if success { $0.completed += 1 } else { $0.failed += 1 }
+            defer { $0.failing = !success }
+            return !success && !$0.failing
         }
     }
 

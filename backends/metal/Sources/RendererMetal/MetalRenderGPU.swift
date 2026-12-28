@@ -7,10 +7,24 @@ import SkiaGraphiteBridge
 
 package struct MetalFrameTarget {
     package let texture: any MTLTexture
+    /// Shows a window's drawable, whose texture this is. Nil for an image that
+    /// no display takes.
+    package let presentation: (any MetalPresentation)?
 
-    package init(texture: any MTLTexture) {
+    package init(texture: any MTLTexture, presentation: (any MetalPresentation)? = nil) {
         self.texture = texture
+        self.presentation = presentation
     }
+}
+
+/// Presents one acquired drawable, and hears when the GPU is done with it. It
+/// goes with the last command buffer that draws into the drawable: the frame's
+/// own where the renderer encodes that, or one that follows it.
+package protocol MetalPresentation: AnyObject {
+    /// Add the presentation to `command`, which is complete but for this and
+    /// committed right after. False when the window no longer takes the
+    /// drawable. `command` then holds nothing of it and is not committed.
+    func add(to command: any MTLCommandBuffer) -> Bool
 }
 
 /// One producer frame a client surface displays: a texture rendered on the

@@ -43,7 +43,8 @@ package final class MacApplicationServices {
     private let textSystem: TextSystem
     private let externalImages: MacExternalImages
 
-    package init?(wakeSink: any AsyncRenderWakeSink) {
+    /// `composer` draws the frames of the windows; without one, Graphite does.
+    package init?(wakeSink: any AsyncRenderWakeSink, composer: WindowComposer? = nil) {
         let log = NucleusLogger(subsystem: "mac-host")
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsFamily(.apple7),
             device.supportsFamily(.metal3)
@@ -64,7 +65,8 @@ package final class MacApplicationServices {
         self.hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
         self.textSystem = textSystem
         self.externalImages = MacExternalImages(device: device, executor: executor)
-        executor.start(device: device, resources: resourceHost, wake: wakeSink)
+        executor.start(
+            device: device, resources: resourceHost, wake: wakeSink, composer: composer)
     }
 
     package func makeContext() throws(PlatformAppHostError) -> Context {

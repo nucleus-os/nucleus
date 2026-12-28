@@ -4,6 +4,7 @@ import FrameExecution
 import Metal
 import NucleusPresentation
 import NucleusGraphics
+import NucleusRendering
 import NucleusSynchronization
 import RenderModel
 import Renderer
@@ -11,10 +12,13 @@ import RendererMetal
 import QuartzCore
 
 /// One render-loop delegate per output. Link identity separates successive
-/// attachments. Submitted markers keep their own slot until GPU completion.
-final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLinkDelegate {
+/// attachments. Submitted frames keep their own slot until GPU completion.
+final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLinkDelegate,
+    MetalPresentation
+{
     let outputID: UInt64
     private let core: RenderCore<MetalRenderGPU>
+    private let executor: MacRenderExecutor
     private let owner = Thread.current
     private var attachment: MacAttachment?
     private var link: CAMetalDisplayLink?
@@ -26,13 +30,16 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     var publication: ScenePublication?
     private var offered: (any CAMetalDrawable)?
     private var acquired: (any CAMetalDrawable)?
+    /// Whether a command buffer presents the acquired drawable.
+    private var isPresented = false
     private var pendingInput: [UInt64] = []
     private var launchCheck: DesktopLaunchCheck?
     private let latency = Lock(InputLatencyLog())
 
-    init(core: RenderCore<MetalRenderGPU>, outputID: UInt64) {
+    init(core: RenderCore<MetalRenderGPU>, outputID: UInt64, executor: MacRenderExecutor) {
         self.core = core
         self.outputID = outputID
+        self.executor = executor
     }
 
     func invalidate() {
@@ -73,7 +80,14 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     }
 
     func retryLaunch(_ generation: UInt64) {
-        guard attachment?.generation == generation, core.needsLaunchCheck else { return }
+        guard core.needsLaunchCheck else { return }
+        redraw(generation)
+    }
+
+    /// Show the scene again, though the window was given it before. A later
+    /// attachment draws it anyway.
+    func redraw(_ generation: UInt64) {
+        guard attachment?.generation == generation else { return }
         dirty = true
         link?.isPaused = false
     }
@@ -121,16 +135,22 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             observe(.recording)
         }
         if launchCheck == nil { launchCheck = core.beginLaunchCheck(outputID: outputID) }
-        let submitted = core.renderReady(backend: self, adopted: scene)
-        if dirty && (submitted || core.everyOutputShows(revision)) {
+        var outcome = OutputRenderOutcome.blocked
+        core.renderReady(backend: self, adopted: scene) { outcome = $0.outcome }
+        // A frame drawn again shows a revision the core already counts as
+        // shown, so only its own outcome tells whether it is still due.
+        switch outcome {
+        case .submitted, .unchanged:
+            guard dirty else { return }
             dirty = false
-            if core.everyOutputShows(revision) {
-                Task { @MainActor in
-                    if output.gate.accepts(attachment.generation) {
-                        output.services.settle(revision)
-                    }
+            guard core.everyOutputShows(revision) else { return }
+            Task { @MainActor in
+                if output.gate.accepts(attachment.generation) {
+                    output.services.settle(revision)
                 }
             }
+        case .blocked, .rejected, .failed, .offered:
+            dirty = true
         }
     }
 
@@ -151,19 +171,46 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     func acquireTarget(_ outputID: UInt64) -> MetalFrameTarget? {
         guard isReadyToPresent(outputID), let drawable = offered else { return nil }
         acquired = drawable
-        return MetalFrameTarget(texture: drawable.texture)
+        isPresented = false
+        return MetalFrameTarget(texture: drawable.texture, presentation: self)
     }
 
+    /// Native composition has presented the drawable with its own commands.
+    /// Nothing can be added to Graphite's, so a marker follows them.
     func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
         precondition(Thread.current === owner)
-        guard frame.outputID == outputID, let drawable = acquired,
-            let marker = core.gpu.queue.makeCommandBuffer(), let attachment,
+        guard frame.outputID == outputID else { return false }
+        if isPresented { return true }
+        guard let marker = core.gpu.queue.makeCommandBuffer(), add(to: marker) else {
+            return false
+        }
+        marker.commit()
+        return true
+    }
+
+    /// The attachment admits the frame here and no sooner. A window resized,
+    /// hidden or closed while the frame was recorded refuses it, and the
+    /// drawable goes back to its layer.
+    func add(to command: any MTLCommandBuffer) -> Bool {
+        precondition(Thread.current === owner)
+        guard let drawable = acquired, !isPresented, let attachment,
             let serial = attachment.output.gate.reserve(attachment.generation)
         else { return false }
-        let revision = publication?.scene.revision
-        marker.addCompletedHandler { [gate = attachment.output.gate] buffer in
-            if let revision { gate.observe?(.retirement(serial: serial, revision: revision)) }
-            gate.retire(serial, success: buffer.status == .completed)
+        isPresented = true
+        let gate = attachment.output.gate
+        let retirement =
+            gate.observe == nil
+            ? nil
+            : publication.map {
+                MacTickGate.Stage.retirement(
+                    serial: serial, revision: $0.scene.revision, drawable: drawable)
+            }
+        command.addCompletedHandler {
+            [executor, outputID, generation = attachment.generation] buffer in
+            if let retirement { gate.observe?(retirement) }
+            if gate.retire(serial, success: buffer.status == .completed) {
+                executor.send(.redraw(outputID, generation))
+            }
         }
         let input = pendingInput
         pendingInput.removeAll()
@@ -192,8 +239,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                 }
             }
         }
-        marker.present(drawable)
-        marker.commit()
+        command.present(drawable)
         return true
     }
 

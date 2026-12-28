@@ -5901,8 +5901,8 @@ no Skia dependency. Check its work separately from host integration.
 | Rounded masks | Compare the fractional arc against distance from its center. Cut away part of a child crossing the opposite arc by repair and by opaque cover. The surviving corners must match exactly for fills and images |
 | Batches | Check order across a change of texture, minification, a bordered rectangle, a blended quad and nonzero instance offsets. A rounded stroke leaves its interior empty |
 | Conversion | Read back eight-bit output from a half-float composition. Compare all six encodings, including a cube with a separate ramp, to the scalar reference within two code values. Converted repairs preserve the dither origin and untouched pixels of both images |
-| Refusal and reuse | Refuse a conversion after encoding its producer. Neither image changes and the serial stays available. Hold the queue with a shared event. All three slots keep distinct records and a fourth submission must wait for admission without overwriting them |
-| Drawable | Reject a partial frame for a fresh drawable. Present a whole frame from the same command buffer that draws it. Release the host reference and resize the offscreen layer with the queue held. Require one successful completion after release and refuse the old extent on the new drawable |
+| Refusal and reuse | Refuse a conversion after encoding its producer. Neither image changes and the serial stays available. Hold the queue with a shared event and submit seven frames, more than one window has in flight. Each keeps its own records, and a later frame reuses the storage once they complete |
+| Drawable | Reject a partial frame for a fresh drawable. Decline a whole one after encoding it and require the serial and drawable to stay usable. Then present it from the same command buffer that draws it. Release the host reference and resize the offscreen layer with the queue held. Require one successful completion after release and refuse the old extent on the new drawable |
 
 All ten tests passed in release and debug on the Mac Studio. This establishes
 offscreen pixel and command-buffer behavior. A command buffer's completion
@@ -5935,9 +5935,41 @@ warmup outside the wait.
 The first shadow in the
 isolated retained-layer check compiled a Graphite blur pipeline on demand.
 Check cold shadow creation again when [coverage shadows](rendering-plan.md#phase-4--replace-window-sized-shadow-rasters)
-replace the raster. The presenter still commits a separate completion
-marker. Window presentation, device loss and a physical comparison with the
-production host remain open.
+replace the raster.
+
+### Mac windows on Metal
+
+Run `collider test apple-gpu.MacPresentationTests.macos-arm64` on Apple
+silicon. A test gives the [application services](../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift)
+a [window composer](../../platforms/macos/Sources/MacPresentation/WindowComposer.swift).
+Product assembly gives none, so production windows keep Graphite. The host,
+its display links and its [tick gate](../../platforms/macos/Sources/MacPresentation/MacOutput.swift)
+are the production ones, over layers that no window shows. The tests read the
+pixels back from each presented drawable.
+
+| Case | Required evidence |
+| --- | --- |
+| [Pixels](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) | Draw a stroked curve, a shadow and a rounded clip whose corners an opaque child covers. Change the curve and the child. The first frame and the repaired one match whole Graphite windows within two code values. The repaired one matches a whole native window exactly, corners included |
+| Presentation | Each native frame adds its presentation to exactly one command buffer, its own. Serials run without a gap |
+| Resize during recording | The gate refuses the frame. Nothing is committed and no serial is spent. The next attachment draws at its own size, under both renderers |
+| Late completion | Hold the queue, submit two frames and resize after each. A third waits until one completes. All three complete at the sizes they were drawn for |
+| Closing | Detach with a frame held on the queue. Detaching does not wait, and the application hears of the frame before it ends |
+| Failed frame | Report a frame as failed, then fail the renderer at the next submission. Without a new publication the window draws the same revision again through a replacement renderer, and the pixels match a whole window |
+| Extended range | A color beyond sRGB moves the window to half-float drawables. The value above one survives and matches Graphite |
+
+The failure is reported by a stand-in for the command buffer, which still
+runs. On the Mac Studio, Metal completed a command buffer that wrote to a
+purged buffer without an error, and a real fault can disturb other
+programs. A failure from the driver itself remains open.
+
+The case found a defect in the host. The presenter took a redraw as done when
+the core counted its revision as shown, which it did from the failed frame.
+The host now goes by the [outcome](../../frameworks/rendering/Sources/NucleusRendering/OutputRenderOutcome.swift)
+of the frame it asked for.
+
+An offscreen layer hands out three drawables and reports no presented time.
+Window movement between displays, live resize and a comparison with
+Graphite need a window on the physical display and remain open.
 
 ### Applications on the RTX 4090
 

@@ -204,17 +204,21 @@ Run `nucleus-peer collider test MacHostTests.macos-arm64 apple-gpu.MacPresentati
 from Linux.
 The [offscreen layer test](../../platforms/macos/Tests/MacPresentationTests/MacPresentationTests.swift)
 changed scale and rate preference, replaced geometry repeatedly, resumed
-after a reentrant pause and withheld the next UI response. At least three more Metal
-markers completed from one retained animation. Hold recording after
-selection and retirement in the first marker callback independently.
+after a reentrant pause and withheld the next UI response. At least three more
+frames completed from one retained animation. Hold recording after
+selection and retirement in the first completion callback independently.
 Require main-actor rearming inside each hold. A detached offscreen layer
 stopped returning drawables after three presentations, including after
-resize. Replace the layer and output, then require a completed marker
+resize. Replace the layer and output, then require a completed frame
 for the newer revision. Match every serial exactly once per output and
-require zero outstanding markers after shutdown.
+require zero outstanding frames after shutdown. The test runs under
+Graphite, whose frames end with a marker, and under
+[native composition](native-render-qualification.md#mac-windows-on-metal),
+whose own commands present.
 The [gate tests](../../platforms/macos/Tests/MacHostTests/MacDisplayLinkClockTests.swift)
 replaced a pending target across 1,000 offers and delivered failed,
-duplicate and out-of-order completions across revocation. The viewport
+duplicate and out-of-order completions across revocation. Only the first
+failure of a row asked for another frame. The viewport
 suite checked producer pixels and release ordering through the inbox. Inspect real
 window movement and live resize separately on a physical display.
 

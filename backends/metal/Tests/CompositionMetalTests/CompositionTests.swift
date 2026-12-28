@@ -267,16 +267,18 @@ import Testing
         #expect(read(target) == read(source))
     }
 
-    /// Put a real GPU wait before the three submissions. None may retire or
-    /// overwrite records, even if the CPU has finished recording everything.
-    @Test func busySlotsPreserveEverySubmittedFrame() throws {
+    /// Put a real GPU wait before the submissions, more of them than one
+    /// window has in flight. None may retire or overwrite records, even if the
+    /// CPU has finished recording everything.
+    @Test func queuedFramesKeepTheirOwnRecords() throws {
         let gate = try #require(device.makeSharedEvent())
         let hold = try #require(queue.makeCommandBuffer())
         hold.encodeWaitForEvent(gate, value: 1)
         hold.commit()
         defer { gate.signaledValue = 1 }
 
-        let outputs = try (0..<3).map { _ in try texture() }
+        let count = 7
+        let outputs = try (0..<count).map { _ in try texture() }
         for (i, target) in outputs.enumerated() {
             var plan = FramePlan()
             plan.appendFillQuad(
@@ -285,23 +287,23 @@ import Testing
                     color: (1, 1, 1, 1)))
             try composer.submit(frame(plan), as: UInt64(i + 1), into: .image(target)) { _ in nil }
         }
-        let next = try frame(FramePlan())
-        #expect(throws: CompositionError.busy) {
-            try composer.submit(next, as: 4, into: .image(outputs[0])) { _ in nil }
-        }
-        #expect(composer.submitted == 3 && composer.completed == 0)
+        try composer.retire()
+        #expect(composer.submitted == UInt64(count) && composer.completed == 0)
+        #expect(composer.firstPending == 1)
         gate.signaledValue = 1
         try composer.drain()
-        #expect(composer.completed == 3)
+        #expect(composer.completed == UInt64(count) && composer.firstPending == nil)
         for (i, target) in outputs.enumerated() {
             let pixels = read(target)
-            for j in 0..<3 {
+            for j in 0..<count {
                 #expect(pixels[10 * 64 + 4 + j * 5].z == (i == j ? 255 : 0))
             }
         }
-        try composer.submit(next, as: 4, into: .image(outputs[0])) { _ in nil }
+        try composer.submit(
+            frame(FramePlan()), as: UInt64(count + 1), into: .image(outputs[0])
+        ) { _ in nil }
         try composer.drain()
-        #expect(composer.completed == 4)
+        #expect(composer.completed == UInt64(count + 1))
     }
 
     /// The layer is offscreen. Discard the host's reference and change the
@@ -325,14 +327,26 @@ import Testing
             let part = Region(RegionRect(x: 2, y: 7, width: 5, height: 4))
             let partial = try frame(FramePlan(), repair: part)
             #expect(throws: CompositionError.incompleteDrawable) {
-                try composer.submit(partial, as: 1, into: .drawable(drawable)) { _ in nil }
+                try composer.submit(partial, as: 1, into: .drawable(drawable.texture)) { _ in nil }
             }
             #expect(composer.submitted == 0)
             let draws = try frame(FramePlan(), background: (0.2, 0.5, 0.1, 1))
+            // Its owner can still decline the drawable once all is encoded.
+            #expect(throws: CompositionError.refused) {
+                try composer.submit(
+                    draws, as: 1, into: .drawable(drawable.texture), finish: { _ in false }
+                ) { _ in nil }
+            }
+            #expect(composer.submitted == 0 && composer.firstPending == nil)
             try composer.submit(
-                draws, as: 1, into: .drawable(drawable),
-                completion: { success in
-                    notice.calls.wrappingAdd(success ? 1 : -1, ordering: .releasing)
+                draws, as: 1, into: .drawable(drawable.texture),
+                finish: { command in
+                    command.addCompletedHandler {
+                        notice.calls.wrappingAdd(
+                            $0.status == .completed ? 1 : -1, ordering: .releasing)
+                    }
+                    command.present(drawable)
+                    return true
                 }
             ) { _ in nil }
         }
@@ -348,7 +362,7 @@ import Testing
         #expect(replacement.texture.width == 128)
         let stale = try frame(FramePlan())
         #expect(throws: CompositionError.incompleteDrawable) {
-            try composer.submit(stale, as: 2, into: .drawable(replacement)) { _ in nil }
+            try composer.submit(stale, as: 2, into: .drawable(replacement.texture)) { _ in nil }
         }
     }
 

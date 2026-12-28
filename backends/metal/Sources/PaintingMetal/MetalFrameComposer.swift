@@ -126,8 +126,11 @@ import SkiaGraphiteBridge
         let snapped = ContinuousClock.now
         do {
             try composer.submit(
-                draws, as: serial, into: .image(target.texture), conversion: conversion,
-                waits: waits
+                draws, as: serial,
+                into: target.presentation == nil
+                    ? .image(target.texture) : .drawable(target.texture),
+                conversion: conversion, waits: waits,
+                finish: { target.presentation?.add(to: $0) ?? true }
             ) { input in
                 switch input {
                 case .image(.composition): drawing.composition
@@ -146,7 +149,7 @@ import SkiaGraphiteBridge
             case CompositionError.allocation:
                 stores.storage.deviceRefused()
                 reason = .exhausted
-            case CompositionError.busy: reason = .outdated
+            case CompositionError.refused: reason = .outdated
             default: reason = .device(String(describing: error))
             }
             throw ComposerFailure(
@@ -155,7 +158,7 @@ import SkiaGraphiteBridge
         }
         submitted = drawing
         // The host can drain the queue without polling the core. The
-        // encoder also retires old slots each time it takes another frame.
+        // encoder also retires what completed each time it takes a frame.
         painter.retire(through: composer.completed)
         let finished = ContinuousClock.now
         var timings = RenderFrameTimings()

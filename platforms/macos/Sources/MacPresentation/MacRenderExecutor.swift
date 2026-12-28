@@ -12,6 +12,8 @@ final class MacRenderExecutor: Sendable {
         case configure(MacAttachment)
         case arm(UInt64)
         case retryLaunch(UInt64, UInt64)
+        /// The GPU failed a frame of the attachment with this generation.
+        case redraw(UInt64, UInt64)
         case detach(UInt64)
         case publish(UInt64, ScenePublication, [UInt64], Float)
         case dropBaseline
@@ -97,13 +99,17 @@ final class MacRenderExecutor: Sendable {
         }
     }
 
-    func start(device: any MTLDevice, resources: SwiftResourceHost, wake: any AsyncRenderWakeSink) {
+    func start(
+        device: any MTLDevice, resources: SwiftResourceHost, wake: any AsyncRenderWakeSink,
+        composer: WindowComposer?
+    ) {
         Thread.detachNewThread { [self] in
             Thread.current.name = "Nucleus Metal"
             autoreleasepool {
                 guard let gpu = MetalRenderGPU(device: device),
                     let core = RenderCore(
-                        gpu: gpu, resourceHost: resources, asyncRenderWakeSink: wake)
+                        gpu: gpu, resourceHost: resources, asyncRenderWakeSink: wake,
+                        makeComposer: composer?.make)
                 else { fatalError("Cannot initialize the Metal render device") }
                 run(core)
             }
@@ -169,12 +175,15 @@ final class MacRenderExecutor: Sendable {
                 switch command {
                 case .configure(let attachment):
                     let id = attachment.output.id
-                    let output = outputs[id] ?? MetalLayerPresenter(core: core, outputID: id)
+                    let output =
+                        outputs[id]
+                        ?? MetalLayerPresenter(core: core, outputID: id, executor: executor)
                     outputs[id] = output
                     output.configure(attachment, publication: publication)
                 case .arm(let id): outputs[id]?.arm()
                 case .retryLaunch(let id, let generation):
                     outputs[id]?.retryLaunch(generation)
+                case .redraw(let id, let generation): outputs[id]?.redraw(generation)
                 case .detach(let id):
                     outputs.removeValue(forKey: id)?.invalidate()
                     core.detachOutputGeometry(outputID: id)
