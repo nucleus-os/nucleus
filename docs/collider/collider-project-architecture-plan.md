@@ -13,6 +13,11 @@ physical resources while retaining separate inputs, products, records
 and publication authority. Each works from a clean checkout without the
 other repository, its credentials or its CI.
 
+A developer can explicitly select a trusted platform worktree and build
+an independent consumer against its current public exports. The next
+consumer build picks up uncommitted platform edits without creating an
+SDK archive, publishing a release or changing tracked dependency pins.
+
 An SDK consumer can run a build beside a platform worktree measuring frame
 time on the same machine. Today's [account locks](../../collider/internal/hold/hold.go)
 coordinate participating commands. A separately invoked package build
@@ -38,6 +43,9 @@ Use a synthetic SwiftPM consumer of a released SDK with a resource,
 two independently selectable tests and a second checkout. Keep its
 sources and tests independent of the platform module graph. Establish
 direct package behavior and a platform control on each relevant role.
+Trace how [development SDKs](../distribution/swift-sdk-distribution.md#development-builds)
+select a fixed candidate. Identify which steps a live worktree needs to
+repeat after an edit and which outputs it can reuse.
 Record cold execution, a warm repeat, one edit, verified restoration,
 failure and cancellation separately. Preserve the
 [invalidation matrix](collider-build-qualification.md#invalidation-matrix).
@@ -78,6 +86,10 @@ projects. Keep paths, task names, arguments and log references within
 their project. Locks provide scheduling among cooperating processes
 under one account. They provide no access control.
 
+Resolve an upstream export before taking downstream execution locks.
+Never hold a checkout or machine lock while waiting for a nested build
+that needs it. Keep the exported inputs alive until the consumer exits.
+
 **Gate.** With two synthetic roots, exercise simultaneous builds, a queued
 exclusive request, contention in both directions, cancellation and a killed
 holder. Verify progress without starvation, release after interruption and
@@ -93,11 +105,39 @@ or ambiguous declarations before execution. Acquire pinned inputs before
 offline actions. Keep platform setup, submodules and deployment defaults
 out of the consumer. Start with local outputs in separate project roots.
 
+### Local SDK development
+
+Default to the consumer's published pins. Allow a one-command selection
+or an explicit preference scoped to one consumer worktree. Keep it
+outside tracked files. Show the selected platform root, revision, local
+changes, target and resolved export digest. Reset restores the pins.
+Never discover a sibling by name or silently fall back on a failed build,
+missing checkout or incompatible export.
+
+On each invocation ask the selected platform to resolve only the public
+products, tools and dependencies required for the requested targets.
+Use its normal input discovery and incremental keys, including staged
+and unstaged edits, new declared inputs, removals and generator inputs.
+The revision alone cannot identify the result. Pass only public product
+requests upstream. Keep the consumer's graph, paths and logs downstream.
+
+Expose one immutable set of outputs with the same package identity,
+interfaces, visibility, resources and plugins as an SDK packaged from
+the same inputs.
+Reuse the platform's built outputs directly through a local export.
+Keep internal modules and source targets inaccessible. If inputs change
+during resolution or execution, finish from a consistent snapshot or
+invalidate the affected work and retry. Never mix generations.
+
 **Gate.** Build the fixture from a clean source tree on Linux and macOS
 without a sibling checkout. Compare its results with direct SwiftPM.
 An unsupported role names what it lacks. Exercise moved checkouts,
 identical target names, a changed resource and a toolchain change.
 Show the expected rebuilds and the products left alone for each edit.
+Switch between two platform worktrees at the same commit. Exercise an
+uncommitted API addition, an edit during a build, a failed producer and
+reset. Compare the local export with a packaged control from the same
+inputs, including rejection of an internal import.
 
 ## Phase 5 — Isolate reuse and publication
 
@@ -109,6 +149,10 @@ the key, including project recipes and delegated tool inputs. Retain the
 No other project inherits its publisher, proof policy or remote endpoint.
 Allow local-only operation. Require explicit verified acquisition for
 dependencies distributed across projects.
+
+Key downstream work on the actual exports each task consumes. Record
+local provenance separately from content identity. Prevent publication
+of local exports and their dependent results, including on cache hits.
 
 **Gate.** Attempt reuse with matching task names and bytes under the wrong
 publisher, store and repository. Reject each unauthorized result. Verify
@@ -127,6 +171,8 @@ artifact audience and hardware evidence.
 **Gate.** Compare affected lanes against a full fixture run after source,
 resource, dependency, tool and test-only edits. Verify skipped and blocked
 work, failure attribution, interruption and diagnostics on each role.
+Select affected tests when only the selected platform's outputs change
+and the consumer's own working tree is clean.
 Run the platform checks against its own declarations alone. Use physical
 display evidence for GPU timing and headless checks for behavior.
 
@@ -136,6 +182,9 @@ Deliver the selected interface as a pinned, verifiable release. Document
 installation, compatibility, upgrade and recovery. Keep the platform's
 own development workflow able to exercise changes before publication.
 Use the synthetic project as the external consumer for release checks.
+Pin Collider independently of the SDK it builds. Verify that CI ignores
+local preferences and release jobs reject local inputs throughout the
+dependency graph.
 
 **Gate.** On a clean host with only the fixture and released inputs, plan,
 build, test, explain a miss, observe resource contention and recover from
