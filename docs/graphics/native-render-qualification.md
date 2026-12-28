@@ -121,7 +121,7 @@ by as much as it widens a color's distance from its lightness.
 
 | Check | Requirement |
 | --- | --- |
-| [Vulkan and Graphite](../../desktop/compositor/Tests/CompositorRendererLinuxTests/MaterialPixelTests.swift) in `gpu-headless.linux-x86_64` | Both lie within the bound for every case, and so does what each native step leaves behind. One flat color stays exactly that color. The grain belongs to the output's pixels. Rounded and fading materials differ by at most two between the renderers |
+| [Vulkan and Graphite](../../desktop/compositor/Tests/CompositorRendererLinuxTests/MaterialPixelTests.swift) in `gpu-headless.linux-x86_64` | Both lie within the bound for every case, and so does what each native step leaves behind. One flat color stays exactly that color. The grain belongs to the output's pixels. Rounded and fading materials differ by at most two between the renderers. A material that glides over still content by quarter pixels changes at its rim alone, and shows exactly the same on its way back |
 | [Metal](../../backends/metal/Tests/CompositionMetalTests/CompositionTests.swift) in `apple-gpu.CompositionMetalTests.macos-arm64` | The same cases, steps and bounds |
 | [Mac window](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) in `apple-gpu.MacPresentationTests.macos-arm64` | A window with glass over a painting and a shadow lies within two of Graphite, also after a repair |
 | [Native frames](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameRendererTests.swift) and [Graphite repairs](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift) | A repaired frame equals a whole redraw byte for byte, with nested and moving materials, also in extended color |

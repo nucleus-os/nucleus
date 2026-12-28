@@ -151,6 +151,47 @@ import Testing
         }
     }
 
+    /// What shows through a material hangs on what lies still beneath it, not on
+    /// where its edges are: as it glides over by parts of a pixel, only its rim
+    /// changes, and on the way back every place looks as it did.
+    @Test func gpuHeadless_aGlidingMaterialChangesAtItsRimAlone() throws {
+        let test = try requireValue(
+            MaterialReference.cases.first { $0.name == "tinted and fading" }, "no such case")
+        let there = (0...9).map { Float($0) * 0.25 }
+        try withComparison { comparison in
+            for encoder in EncoderComparison.Encoder.allCases {
+                func shown(at way: Float) throws -> [UInt8] {
+                    var material = test.materials[0]
+                    let (x, y) = (12 + way, 8 + way / 2)
+                    material.region = PlanRect(x: x, y: y, w: 64, h: 44)
+                    material.shape = .rrect(rect: (x, y, 64, 44), radii: (5, 5, 5, 5))
+                    material.noise = 0.02
+                    material.alpha = 1
+                    var plan = FramePlan(FrameInfo(width: 96, height: 64))
+                    for fill in test.ground { plan.appendFillQuad(fill) }
+                    plan.appendBackdropExecSpec(material)
+                    return try comparison.pixels(of: plan, by: encoder)
+                }
+                // Clear of the edges and corners at every place on the way.
+                func middle(_ pixels: [UInt8]) -> [UInt8] {
+                    (16..<46).flatMap { y in pixels[((y * 96 + 21) * 4)..<((y * 96 + 70) * 4)] }
+                }
+                let places = try there.map { try shown(at: $0) }
+                for (way, place) in zip(there, places) {
+                    #expect(
+                        middle(place) == middle(places[0]),
+                        "its middle changed at \(way) by \(encoder)")
+                }
+                #expect(places[0] != places[1], "its rim stood still by \(encoder)")
+                for (way, place) in zip(there, places).reversed() {
+                    #expect(
+                        try shown(at: way) == place,
+                        "it came back to \(way) looking different by \(encoder)")
+                }
+            }
+        }
+    }
+
     /// Both cut a material to its corners alike, and fade all of it, the tint
     /// too.
     @Test func gpuHeadless_bothEncodersCutAndFadeAlike() throws {
