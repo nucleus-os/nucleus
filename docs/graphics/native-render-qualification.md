@@ -5597,11 +5597,37 @@ material covered 2048×1152 pixels.
 
 With two levels the native renderer first took 630 µs on the Mac. Relaxed
 arithmetic in the steps of the blur, as for shadows, brought the last step of
-each material from about 93 to 66 µs. Graphite's takes 24 µs. Filling the same area with one
-constant color takes the native renderer 32 µs, so the rest is its shading.
-Fewer attachment tiles, no barrier, normalized coordinates and literal inputs
-did not shorten it. Why Graphite's is that short is open. Compare the pixels
-each shades, with the GPU's counters, before working on it further.
+each material from about 93 to 66 µs. Graphite's takes 24 µs. Filling the
+same area with one constant color takes the native renderer 32 µs, so the
+rest is its shading. Fewer attachment tiles, no barrier, normalized
+coordinates and literal inputs did not shorten it. Why Graphite's is that
+short is open. Compare the pixels each shades, with the GPU's counters,
+before working on it further.
+
+### Still glass
+
+The same three materials stand still, each with its corner over the one
+before. Use `--filter RendererComparisonTests/textChangesOverGlass`, where a
+line of text on each changes in every step, and `aCardMovesBeneathGlass`,
+where a card of 240×150 points passes under all three.
+
+On December 28, 2026, on the same displays, with three levels. "Before" is
+the scene while two panes that overlapped still filtered each other again,
+which came to as much as filtering all three:
+
+| Per step | Graphite, before | Graphite | Native, before | Native |
+| --- | ---: | ---: | ---: | ---: |
+| Text, RTX 4090, median estimated kcycles | 255.1 | 19.9 | 188.9 | 17.4 |
+| Text, RTX 4090, pixels repaired | 1,729,000 | 26,000 | 1,729,000 | 26,000 |
+| Text, M2 Ultra, mean GPU µs | 567 | 213 | 540 | 176 |
+| Text, M2 Ultra, encoders | 28 | 3 | 28 | 4 |
+| Card, RTX 4090, median estimated kcycles | 257.7 | 255.3 | 182.2 | 192.8 |
+| Card, M2 Ultra, mean GPU µs | | 567 | | 538 |
+
+Text over glass runs no step of a blur. What is left on the Mac is mostly the
+last pass, which fills the drawable. The card still repairs 1.74 million
+pixels. The blur carries it well past its own edges, and filtering that part
+again samples as far once more.
 
 ### Changing labels and charts on Vulkan
 
