@@ -41,7 +41,7 @@ final class VulkanRenderer: GPUViewTestRenderer {
             store: RetainedTreeStore(resourceHost: host), core: core, wake: IgnoredWake())
         presenter = try OffscreenPresenter(device: core.gpu.device)
         let timelines = LentTimelines()
-        service = Images(
+        service = unsafe Images(
             uuid: uuid,
             show: { surface, frame in
                 let image = unsafe VulkanClientImage(

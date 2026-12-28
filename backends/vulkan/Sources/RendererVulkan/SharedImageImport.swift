@@ -110,7 +110,7 @@ extension VulkanClientImage {
         timeline: UnsafeMutableRawPointer, drawn: UInt64, owner: any AnyObject & Sendable,
         timelines: LentTimelines, giveBack: @escaping () -> Void
     ) {
-        unsafe self.init(
+        self.init(
             width: width, height: height, format: VK_FORMAT_B8G8R8A8_UNORM,
             identity: UInt(bitPattern: memory),
             makeImage: { device in

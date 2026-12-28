@@ -202,9 +202,8 @@ import WindowsImages
             switch command {
             case .show(let surface, let frame, let origin):
                 // An image of a lost device goes back with the rest of it.
-                if origin != shared || unsafe !device.show(frame, on: surface) {
-                    unsafe frame.onRelease()
-                }
+                let isShown = unsafe origin == shared && device.show(frame, on: surface)
+                if !isShown { unsafe frame.onRelease() }
             case .release(let surface): core.releaseSurfaceTexture(clientSurfaceID: surface)
             }
         }

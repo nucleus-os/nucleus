@@ -5,9 +5,10 @@ struct Unavailable: Error {
     let what: String
 }
 
-/// The Windows host's image service without its render thread.
+/// The Windows host's image service without its render thread. It passes each
+/// frame on and keeps none.
 @MainActor
-final class Images: SharedImageService {
+@safe final class Images: SharedImageService {
     private let show: (UInt64, SharedImageFrame) -> Bool
     private let release: (UInt64) -> Void
     private var nextID: UInt64 = 1
@@ -19,7 +20,7 @@ final class Images: SharedImageService {
         release: @escaping (UInt64) -> Void
     ) {
         device = WindowsWindowDevice(uuid: uuid, generation: 1)
-        self.show = show
+        unsafe self.show = show
         self.release = release
     }
 
