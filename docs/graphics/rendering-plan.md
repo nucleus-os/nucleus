@@ -277,7 +277,12 @@ The composer's pipelines are made on the
 thread before the first frame, and kept for later runs. A frame that still
 waits for one reports it, as it does Graphite's. Those that convert follow
 from the display's colors, so they need preparing where an output is set up.
-No application converts. The catalog that Graphite compiles there still
+The [Linux window host](../../platforms/linux/window-client/Sources/WindowClientRender/NucleusWindowClientRenderEngine.swift)
+can encode a scanout candidate in the preferred display space. Every measured
+application frame during motion on the 4090 took that route. The
+[first converted frame](native-render-qualification.md#separating-queue-submission-from-recording)
+compiled one more pipeline in every native run. Prepare it before use and
+check changes of display preference. The catalog that Graphite compiles still
 serves its own composition, and lacks what paintings draw besides text.
 
 The composer [times](../../backends/vulkan/Sources/CompositionVulkan/SubmissionTimer.swift)
@@ -290,10 +295,11 @@ The [comparison](native-render-qualification.md#applications-on-the-rtx-4090)
 runs both renderers over five changing scenes. With one background fill
 and reusable page locations, median recording and GPU times fell below
 Graphite's for a moving card, whole-window motion, charts and the table
-of 1,920 labels. Eight changing labels still cost more on both processors.
-Before Metal, separate the cost of drawing a few layouts from the cost
-of submitting and sampling their pages. Reduce that overhead, then
-recheck small repairs across clock states and the slowest chart frames.
+of 1,920 labels. For eight changing labels, [tighter rows](native-render-qualification.md#changing-labels-and-charts-on-vulkan)
+removed a second painting pass. Recording and GPU time at matching clocks
+still cost more. Before Metal, isolate the slow label frames outside the
+queue call, reduce the remaining cost of sparse edits and recheck small
+repairs across clock states.
 Preserve the table's gains and the lifetime of pages read by earlier frames.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the

@@ -494,6 +494,20 @@ response. Using the last flip would have reported 107.145 ms.
   The report dates the renderer's observation. The display owns the
   presentation timestamp. Use the inspector from the recording revision
   for earlier traces.
+- `nucleus_stages` groups counters by their enclosing compositor output
+  request or Linux application's `window-client.renderer.frame`. Join
+  an application by `upid`, `context` and `serial`. Its desktop request
+  and submission fields stay null. `direct_target` says whether the
+  renderer drew straight into its target. `direct` belongs to the
+  desktop and says whether a client's buffer reached scanout directly.
+- In `nucleus_stages`, `compiled_pipelines` counts pipelines the frame
+  waited for, including both the painter and the composer. Check first
+  use separately from motion. For timed native Vulkan frames
+  `queue_call_ns` is the elapsed host time in the composer's
+  `vkQueueSubmit2` binding, inside `submit_ns`. Subtract it once to
+  examine command preparation and bookkeeping. The painter's submission
+  is in `frame_snap_ns`. In applications the same counters are under
+  `swift.renderer.frame`. An absent queue sample means unmeasured.
 - For `nucleus_gpu`, require one `renderer.presented` on the process,
   output, generation, submission and composition serial. The GPU time
   comes from the submission's own `renderer.frame.completed`, so a

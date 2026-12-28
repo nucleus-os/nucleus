@@ -176,7 +176,16 @@ struct PageShelves {
 
     mutating func place(width: Int32, height: Int32) -> RegionRect? {
         guard width > 0, height > 0, width <= side, height <= side else { return nil }
-        let tall = min((height + 7) & ~7, side)
+        // Group nearby heights so they can use the same shelf. Keep the
+        // padding below one eighth of a row, even for short lines of text.
+        let step: Int32 =
+            switch height {
+            case ...16: 1
+            case ...32: 2
+            case ...64: 4
+            default: 8
+            }
+        let tall = min((height + step - 1) & ~(step - 1), side)
         var spare: Int?
         for index in shelves.indices where shelves[index].height >= tall {
             if isEmpty(shelves[index]) {

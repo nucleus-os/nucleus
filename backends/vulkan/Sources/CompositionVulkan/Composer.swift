@@ -312,16 +312,17 @@ package import VulkanC
     /// `.image`. `conversion` is what a converting pass reads. `painted` are
     /// images that others filled on this queue, which it leaves as frames sample
     /// them, whether or not it does. With `timing`, the device notes how long it
-    /// takes.
+    /// takes, and the return value gives the CPU time in the queue call.
     ///
     /// When this throws, the device was given nothing: every image is as it
     /// was, and no semaphore was waited for or signaled.
+    @discardableResult
     package func submit(
         _ draws: FrameDraws, as serial: UInt64, conversion: OutputConversion? = nil,
         painted: [CompositionImage] = [], waits: [SemaphorePoint] = [],
         signals: [SemaphorePoint] = [], timing: Timing? = nil,
         image: (FrameDraws.Source) -> CompositionImage?
-    ) throws(CompositionError) {
+    ) throws(CompositionError) -> UInt64? {
         precondition(serial > submitted, "submissions follow their serials")
         guard !device.isLost else { throw .deviceLost }
         defer { forget() }
@@ -332,6 +333,7 @@ package import VulkanC
         let slot = try idleSlot()
         let placement = try place(draws, in: slot)
         let timer = timing == nil ? nil : slot.timer
+        let queueCallNs: UInt64?
         let before = counted
         do throws(CompositionError) {
             let recorded = slot.commands.record(with: commands.encoding) { recording in
@@ -345,7 +347,7 @@ package import VulkanC
                 timer?.end(in: recording.commandBuffer)
             }
             try device.check(recorded, .vkEndCommandBuffer)
-            try submit(slot, as: serial, waits, signals)
+            queueCallNs = try submit(slot, as: serial, waits, signals, isTimed: timing != nil)
         } catch {
             for (image, use) in journal.reversed() { image.use = use }
             counted = before
@@ -363,6 +365,7 @@ package import VulkanC
         if let conversion { slot.retained.append(conversion) }
         uploads.removeAll()
         counted.submissions += 1
+        return queueCallNs
     }
 
     private func forget() {
@@ -404,7 +407,9 @@ package import VulkanC
 
     /// One that nothing submitted still uses.
     private func idleSlot() throws(CompositionError) -> FrameSlot {
-        try retire()
+        // Frame preparation already polled this timeline. The painter
+        // submits on the same queue but never signals this semaphore.
+        if completed < submitted { try retire() }
         if let idle = slots.first(where: { $0.value <= completed }) { return idle }
         let slot = try FrameSlot(device)
         slots.append(slot)
@@ -445,8 +450,8 @@ package import VulkanC
 
     private func submit(
         _ slot: FrameSlot, as serial: UInt64, _ waits: [SemaphorePoint],
-        _ signals: [SemaphorePoint]
-    ) throws(CompositionError) {
+        _ signals: [SemaphorePoint], isTimed: Bool
+    ) throws(CompositionError) -> UInt64? {
         func info(_ point: SemaphorePoint) -> VkSemaphoreSubmitInfo {
             unsafe VkSemaphoreSubmitInfo(
                 semaphore: point.semaphore, value: point.value, stageMask: point.stages,
@@ -459,11 +464,13 @@ package import VulkanC
         let buffers = unsafe [
             VkCommandBufferSubmitInfo(commandBuffer: slot.commands.command, deviceMask: 0)
         ]
-        try device.check(
-            unsafe commands.encoding.queueSubmit2(
-                device.graphicsQueue, waitSemaphoreInfos: waits.span,
-                commandBufferInfos: buffers.span, signalSemaphoreInfos: signals.span, fence: nil),
-            .vkQueueSubmit2)
+        let start = isTimed ? ContinuousClock.now : nil
+        let result = unsafe commands.encoding.queueSubmit2(
+            device.graphicsQueue, waitSemaphoreInfos: waits.span,
+            commandBufferInfos: buffers.span, signalSemaphoreInfos: signals.span, fence: nil)
+        let elapsed = start.map { elapsedNanoseconds($0, .now) }
+        try device.check(result, .vkQueueSubmit2)
+        return elapsed
     }
 
     // MARK: - Recording

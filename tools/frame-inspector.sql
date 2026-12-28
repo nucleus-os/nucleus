@@ -24,7 +24,8 @@ FROM slice s JOIN thread_track tt ON tt.id = s.track_id
 JOIN thread th ON th.utid = tt.utid
 WHERE s.dur >= 0
   AND (s.name GLOB 'desktop.*' OR s.name GLOB 'renderer.*' OR s.name GLOB 'display.*'
-       OR s.name IN ('runtime.input_read','runtime.render_answers','runtime.completion_drain',
+       OR s.name IN ('window-client.renderer.frame',
+                     'runtime.input_read','runtime.render_answers','runtime.completion_drain',
                      'runtime.ioring_wait','runtime.render_turn'));
 
 CREATE PERFETTO TABLE nucleus_events AS
@@ -310,7 +311,8 @@ WHERE v.name='desktop.sample';
 -- that request, even when the next attempt is unchanged or fails.
 CREATE PERFETTO TABLE nucleus_request_points AS
 WITH stream AS (
-  SELECT ts, upid, utid, id, name, NULL AS value FROM nucleus_spans WHERE name='renderer.output_request'
+  SELECT ts, upid, utid, id, name, NULL AS value FROM nucleus_spans
+  WHERE name IN ('renderer.output_request','window-client.renderer.frame')
   UNION ALL SELECT ts, upid, utid, NULL, name, value FROM nucleus_points
 ), marked AS (
   SELECT *, max(id) OVER (PARTITION BY utid ORDER BY ts,id IS NULL) AS req FROM stream
@@ -473,7 +475,8 @@ WHERE p.name='renderer.composition';
 -- accepts it after that, so the request joins the three, never their times.
 -- A client buffer the display refuses has its request drawn again, and the
 -- last drawing is the one shown. A request without an accepted frame keeps
--- its attempt and has no submission.
+-- its attempt and has no submission. A window names its output at recording
+-- and has no desktop request. Follow its context and serial to Wayland.
 CREATE PERFETTO TABLE nucleus_stages AS
 WITH commits AS (
   SELECT upid, output, frame_request, max(dur) AS atomic_commit_ns
@@ -482,11 +485,13 @@ WITH commits AS (
 ), requests AS (
   SELECT request_id, upid, utid, ts, dur AS dispatch_ns,
        max(CASE WHEN name='frame.request_id' THEN value END) AS frame_request,
-       max(CASE WHEN name='swift.renderer.request.output_id' THEN value END) AS output,
+       coalesce(max(CASE WHEN name='swift.renderer.request.output_id' THEN value END),
+                max(CASE WHEN name='swift.renderer.record.output_id' THEN value END)) AS output,
        max(CASE WHEN name GLOB 'frame.reason.*' THEN substr(name,14) END) AS reason,
        max(CASE WHEN name GLOB 'frame.attempt.*' THEN substr(name,15) END) AS attempt,
        max(CASE WHEN name='swift.renderer.record.prepared_age_ns' THEN value END) AS prepared_age_ns,
        max(CASE WHEN name='swift.renderer.record.conversion' THEN value END) AS conversion,
+       max(CASE WHEN name='swift.renderer.record.direct' THEN value END) AS direct_target,
        max(CASE WHEN name='swift.renderer.record.copies' THEN value END) AS copies,
        max(CASE WHEN name='swift.renderer.frame.tree_snapshot_ns' THEN value END) AS tree_snapshot_ns,
        max(CASE WHEN name='swift.renderer.frame.plan_ns' THEN value END) AS plan_ns,
@@ -498,6 +503,9 @@ WITH commits AS (
        max(CASE WHEN name='swift.renderer.frame.blit_ns' THEN value END) AS blit_ns,
        max(CASE WHEN name='swift.renderer.frame.frame_snap_ns' THEN value END) AS frame_snap_ns,
        max(CASE WHEN name='swift.renderer.frame.submit_ns' THEN value END) AS submit_ns,
+       max(CASE WHEN name='swift.renderer.frame.queue_call_ns' THEN value END) AS queue_call_ns,
+       max(CASE WHEN name='swift.renderer.frame.compiled_pipelines' THEN value END) AS compiled_pipelines,
+       max(CASE WHEN name='swift.renderer.frame.record_total_ns' THEN value END) AS record_total_ns,
        max(CASE WHEN name='swift.renderer.frame.damage_rects' THEN value END) AS damage_rects,
        max(CASE WHEN name='swift.renderer.frame.damage_pixels' THEN value END) AS damage_pixels,
        max(CASE WHEN name='swift.renderer.record.context' THEN value END) AS context,
@@ -514,7 +522,8 @@ WITH commits AS (
        sum(CASE WHEN name='swift.producer.shadow.miss_ns' THEN value ELSE 0 END) AS shadow_miss_ns
   FROM nucleus_request_points GROUP BY request_id
 ), attempts AS (
-  SELECT *, request_id = max(request_id) OVER (PARTITION BY upid,output,frame_request) AS last_drawing
+  SELECT *, CASE WHEN frame_request IS NOT NULL THEN
+    request_id = max(request_id) OVER (PARTITION BY upid,output,frame_request) END AS last_drawing
   FROM requests
 )
 SELECT r.*,p.operations,p.drawn_operations,p.clear_pixels,p.draw_pixels,
@@ -702,7 +711,8 @@ WHERE s.name IN ('renderer.client_upload_batch','renderer.runtime_effect_compile
 -- Exclusive wall-time attribution on the dispatch thread. Require coverage
 -- before interpreting the totals. A sleep alone cannot identify a lock.
 CREATE PERFETTO VIEW nucleus_dispatch_windows AS
-SELECT ts,dur,utid,id AS request_id FROM nucleus_spans WHERE name='renderer.output_request';
+SELECT ts,dur,utid,id AS request_id FROM nucleus_spans
+WHERE name IN ('renderer.output_request','window-client.renderer.frame');
 CREATE VIRTUAL TABLE nucleus_schedule USING SPAN_JOIN(
   nucleus_dispatch_windows PARTITIONED utid, thread_state PARTITIONED utid);
 CREATE PERFETTO TABLE nucleus_dispatch_cost AS

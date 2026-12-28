@@ -5918,20 +5918,34 @@ only for nonzero work. Divide the sum over the interval by the repaint
 count for a mean cost per changed label in the table. A request for
 several tiles can repaint more than once.
 
-The RTX 4090 rendered and scanned out at 3840×2160, fixed 120 Hz, with
-driver 620.85.02, automatic clocks (225–2535 MHz graphics, 10501 MHz
-memory) and Chrome and the desktop open in the background. All five
-scenes passed the capture checks. The fixture counted 252–254
+The RTX 4090 rendered and scanned out at 3840×2160, 120 Hz with VRR.
+Driver 620.85.02 used automatic clocks (225–2535 MHz graphics, 10501 MHz
+memory). Chrome and the desktop stayed open in the background. All five
+scenes passed the capture checks. The fixture counted 252–253
 presentations per run. All 5,000 measured submissions matched a completion
-and clock sample. Medians pool the two runs of 250 steps per renderer.
+and clock sample. Both renderers converted to the display's colors on
+every measured frame, with no copy requests. Check the application's
+`swift.renderer.record.conversion`, `direct` and `copies` counters.
+Medians pool the two runs of 250 steps per renderer.
+
+Check the mode inside the fixture. In both five-scene traces around the
+packing change, every desktop flip during motion reported direct scanout
+and variable refresh. The nominal period was 8,333,333 ns. The application
+converted into its buffer, then the desktop scanned it out directly.
+Join the application's `nucleus_stages`, `nucleus_attempts` and
+`nucleus_surface_receipts` by process, context and serial. All 5,000 frames
+per trace received presented feedback. In the later trace, the interval
+between successive presentations of the table had a median of 21.21 ms
+on native and 22.84 ms on Graphite. The 95th percentiles were 36.85 and
+36.83 ms. Renderer savings alone do not ensure smooth presentation.
 
 | Scene | Estimated kcycles, Graphite | Native | GPU µs, Graphite | Native | CPU µs, Graphite | Native |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| One card moves | 20.8 | 14.5 | 50.0 | 39.0 | 301 | 191 |
-| Everything moves | 269.4 | 211.4 | 828.3 | 614.6 | 903 | 533 |
-| Eight labels change | 19.4 | 22.4 | 53.6 | 55.4 | 397 | 412 |
-| Charts change | 186.8 | 156.6 | 619.8 | 470.3 | 444 | 426 |
-| A table of 1,920 labels changes | 171.5 | 128.5 | 740.5 | 534.4 | 6,567 | 5,497 |
+| One card moves | 20.7 | 14.4 | 51.8 | 44.4 | 298 | 192 |
+| Everything moves | 274.2 | 212.8 | 749.9 | 646.8 | 900 | 542 |
+| Eight labels change | 18.7 | 20.5 | 58.3 | 55.8 | 396 | 405 |
+| Charts change | 190.1 | 159.4 | 457.2 | 412.8 | 446 | 430 |
+| A table of 1,920 labels changes | 170.7 | 128.2 | 743.7 | 536.2 | 6,552 | 5,581 |
 
 - **Background.** Recognizing an opaque background painting and clearing
   large plain areas removed a second fill of 6.6 million pixels. Graphite's
@@ -5940,34 +5954,117 @@ and clock sample. Medians pool the two runs of 250 steps per renderer.
 - **Table.** Keeping page locations and simplifying one-to-one sampling
   brought native recording down from 9.26 to 5.97 ms. Keeping the canvas
   across recordings and resolving same-size edits before looking for
-  tiles brought it to 5.50 ms. The 95th percentile was 6.79 ms against
-  Graphite's 8.51 ms. Each native run repainted 48,007 labels. A frame
+  tiles brought it to 5.50 ms. With tighter packing it took 5.58 ms.
+  The 95th percentile was 6.92 ms against Graphite's 8.39 ms.
+  Each native run repainted 48,007 labels. A frame
   requested 1,145 labels and repaired 5.39 million pixels on average.
-  Reusing paintings took 0.72 ms per frame. Each repaint averaged
-  9.1–9.2 µs, including 5.7–5.8 µs inside the painter.
-- **Small text edits.** The recording gap fell from 43 to 15 µs. All
-  eight requests per frame repainted, averaging 14.1 µs each including
-  9.3 µs inside the painter. Native resolution took a median 119 µs
+  Reusing paintings took 0.71 ms per frame. Each repaint averaged
+  9.1–9.2 µs, including 5.8 µs inside the painter.
+- **Small text edits.** The median recording gap narrowed from 43 to 15
+  and then 9.5 µs. All eight requests per frame repainted, averaging
+  14.0–14.5 µs each including 9.2–9.7 µs inside the painter.
+  Native resolution took a median 118 µs
   against Graphite's 9 µs. Graphite draws these labels in composition.
-  Native composition took 61 µs against 116 µs, but first it needed the
-  painted pages. At the 95th percentile recording took 535 µs against
-  446 µs and GPU time took 88 µs against 79 µs. At each of 300, 330,
-  360 and 390 MHz, median native GPU time was about 6 µs higher.
+  Native composition took 61 µs against 115 µs, but first it needed the
+  painted pages. At the 95th percentile recording took 578 µs against
+  443 µs and GPU time took 81 µs against 79 µs. The clock mix reverses
+  the GPU result. At 315, 345, 375 and 405 MHz median native GPU time
+  was 3.3–3.8 µs higher. See the [pass comparison](#changing-labels-and-charts-on-vulkan).
 - **Page size.** Starting with larger pages to fit the upcoming labels
   raised median native GPU time at 345 MHz to 73 µs from 64 µs with
   the same canvas reuse. Keep geometric growth unless fewer passes
   outweigh the extra work on larger targets.
-- **Charts.** Recording at the 95th percentile took 526 µs against
-  Graphite's 496 µs. Only one native run showed that gap. GPU time at
-  the same percentile was 653 µs against 785 µs.
+- **Charts.** Recording at the 95th percentile took 485 µs against
+  Graphite's 532 µs. The previous comparison had 526 µs against
+  496 µs. The reversal did not repeat in either native run.
 
 The clock mix affects the tails. Where three consecutive 20 ms samples
-read 2535 MHz, the moving card's two native runs had median GPU times
-of 26.6 and 26.5 µs (15 and 34 frames). Graphite took 32.7 and 13.0 µs
-(42 and 49 frames). That subset is inconclusive. Check it separately
+read 2535 MHz, only nine native card frames qualified. Recording the
+card at the 95th percentile took 364 µs against 353 µs across all clocks.
+High-clock performance remains inconclusive. Check it separately
 before claiming parity.
 This comparison leaves integrated GPUs, physical Android devices, power
 and presentation latency open.
+
+### Changing labels and charts on Vulkan
+
+Use the same application windows and serials as in the
+[aggregate comparison](#applications-on-the-rtx-4090). Measure the
+passes separately because the extra timestamps change the commands.
+
+```sh
+collider test session-seat.linux-x86_64 --interrupt-desktop --trace --trace-gpu-state --trace-passes --filter 'RendererComparisonTests/(labelsChange|chartsChange)'
+```
+
+Match `renderer.vulkan.pass` and `renderer.vulkan.handoff` to a submission
+by process, context and serial. A recording ID identifies a Graphite pass.
+On the native path the other passes compose the images and write the
+target. Check the pass count on every frame before comparing costs. The
+handoff interval measures taking over the images on the GPU. The CPU cost
+of submitting the painter and any gap between submissions lie outside it.
+
+On the same 4090, 186 of 500 native label frames needed a second Graphite
+pass for one 456×18 label. The page passes together took a median 10.26
+estimated kcycles in those frames against 5.74 in the other 314. The
+two native passes took about 14 in either case. The handoff took 0.064 µs
+at the 95th percentile. In the chart scene each renderer drew four charts
+at about 22 kcycles each. Native composition then took 44 kcycles against
+72 for Graphite, and both target passes took about 26.
+
+The [page allocator](../../frameworks/rendering/Sources/FrameExecution/PaintPages.swift)
+rounded every line up to a multiple of eight pixels. With padding bounded
+by line height, an 18-pixel line takes 18 pixels instead of 24. Repeating
+the label capture placed all eight edits in one pass on all 500 frames.
+The pass covered 456×522 pixels and took 5.80 kcycles. The 2048×2048
+initial clear seen during resize disappeared. A
+[device-free test](../../frameworks/rendering/Tests/FrameExecutionTests/PaintedImagesTests.swift)
+fits 56 labels of two neighboring heights in one 256×256 page and checks
+every pixel after submission.
+
+For CPU outliers inspect Skia's `Snap Recording`, `AddRecording` and
+`SubmitToGPU` slices separately. The native frame's `frame_snap_ns`
+includes all three. Graphite composition accounts for submission later.
+In the aggregate capture before tighter packing, each chart run had
+one 1.16–1.25 ms `SubmitToGPU` during motion. It occurred at step 150
+of the measured interval on native and 234 on Graphite in both pairs.
+These threads stayed on CPU. After tighter packing, the native chart
+spike at step 150 moved from the painter to the composer's submission
+stage. The same happened at step 232 for labels. One such event cannot
+explain a sustained 95th percentile difference.
+
+#### Separating queue submission from recording
+
+Run the label and chart comparison without `--trace-passes`. In
+[`nucleus_stages`](render-benchmarking.md#frame-attribution) subtract
+`queue_call_ns` from `submit_ns` per frame before taking percentiles.
+Two captures on the same display matched all 1,000 native queue calls
+in each to their application frames. The compositor scanned the buffers
+out directly with VRR. Automatic graphics clocks ranged from 210 to
+2535 MHz. Every timed application frame got presented feedback.
+
+- **Rare spikes.** In both captures the binding for `vkQueueSubmit2`
+  took 0.87–0.91 ms at label step 16, 1.18–1.24 ms at label step 232
+  and 1.23–1.26 ms at chart step 150. Neither renderer compiled any
+  pipeline during measured motion. A driver stack inside the call would
+  be needed to explain the spikes.
+- **Label tail.** In the first capture, 49 of 500 label submissions took
+  over 160 µs. Their median queue call took only 15.7 µs. The composer
+  now skips a second poll when frame preparation already observed its
+  last completion. The repeat had 23 such submissions. The 95th
+  percentile outside the queue call fell from 169 to 89 µs pooled, but
+  the two repeat runs differed at 59 and 165 µs. The extra poll was
+  redundant. The remaining variation needs separate attribution to
+  command recording, buffer access and retirement.
+- **Repeat.** Native label recording took a median 406 µs against 401 µs
+  and a 95th percentile of 520 µs against 448 µs. Estimated work was
+  20.3 against 19.0 kcycles. Chart recording took 423 µs against 441 µs,
+  with 161 against 191 kcycles. Keep the aggregate five-scene comparison
+  separate from this focused repeat.
+- **First use.** Each process compiled three pipelines on its first
+  frame. Each native process compiled one more at serial 6, when
+  conversion began. Recording the entire frame took 4.55–10.76 ms.
+  Check the conversion pipeline during display setup and on a preference
+  change. Recheck the first frame separately from animation.
 
 ## Adoption record
 

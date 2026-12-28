@@ -584,6 +584,21 @@ import Testing
         #expect(Set(tall.map(\.page.side)) == [512, 1024, 2048])
     }
 
+    /// A line can fall on either side of a pixel when the output scales it.
+    /// Both heights share the row, and fourteen rows fit without a second page.
+    @Test func shortLinesShareAPageAcrossPixelRounding() throws {
+        let bench = PageBench(budget: 256 * 256 * 4)
+        let labels = try (1...56).map { (layer: UInt64) in
+            try #require(
+                bench.paint(1, layer: layer, width: 64, height: layer <= 27 ? 17 : 18))
+        }
+        bench.settle()
+        #expect(Set(labels.map(\.number)) == [1])
+        for label in labels {
+            #expect(label.page.values(label.area) == [label.mark])
+        }
+    }
+
     /// A painting that no longer shares a page is drawn whole, however little of
     /// it changed: the page holds others too. After that, its changes alone are.
     @Test func whatLeavesAPageIsDrawnWhole() throws {
@@ -707,7 +722,7 @@ import Testing
     /// to an older one, and the page goes.
     @Test func whatIsLeftOnASparsePageMovesToAnOlderOne() throws {
         let bench = PageBench()
-        // The first page holds 40 of these, and the second the rest.
+        // The first page holds 48 of these, and the second the rest.
         let count: UInt64 = 60
         for layer in 1...count { _ = try #require(bench.paint(1, layer: layer)) }
         bench.settle()

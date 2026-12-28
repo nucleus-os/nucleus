@@ -10,6 +10,9 @@ package struct RenderFrameTimings: Sendable, Equatable {
     package var blitNs: UInt64 = 0
     package var frameSnapNs: UInt64 = 0
     package var submitNs: UInt64 = 0
+    /// Elapsed host time inside the composer's queue call, included in
+    /// `submitNs`. Nil unless the composer measured the call separately.
+    package var queueCallNs: UInt64?
     package var totalNs: UInt64 = 0
 
     package init() {}
