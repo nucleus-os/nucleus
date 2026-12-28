@@ -524,4 +524,32 @@ extension Result where Success == Void {
         #expect(diagnostics.applyDictionaryProbes <= 3)
         #expect(tree.get(2)?.parent == 3)
     }
+
+    /// A layer whose backdrop blurs more or less is drawn again, and one given
+    /// the backdrop it has is not.
+    @Test func aBackdropsBlurIsAChange() throws {
+        let context = ContextID(raw: 1)
+        func backdrop(_ sigma: Float?) -> BackdropAttachment {
+            BackdropAttachment(
+                materialRole: .default, clearBlurSigma: sigma, blendingMode: .withinWindow,
+                state: .active, appearance: .auto, emphasized: false, mask: .none,
+                shape: .rect((0, 0, 40, 30)))
+        }
+        for (after, isChange) in [(Float(4), false), (6, true), (nil, true)] {
+            var tree = LayerTree()
+            var setup = Transaction(contextId: context)
+            var layer = LayerCreated(nodeId: 1, kind: .container)
+            layer.backdropAttachment = backdrop(4)
+            setup.created.append(layer)
+            #expect(TransactionApplier.apply(setup, to: &tree).succeeded)
+            try #require(tree.get(1)?.damage.flags.property == false)
+
+            var update = LayerPropertyUpdate(nodeId: 1)
+            update.backdropAttachment = .some(backdrop(after))
+            var transaction = Transaction(contextId: context)
+            transaction.propertyUpdates = [update]
+            #expect(TransactionApplier.apply(transaction, to: &tree).succeeded)
+            #expect(tree.get(1)?.damage.flags.property == isChange)
+        }
+    }
 }

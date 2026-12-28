@@ -176,13 +176,6 @@ package struct BackdropAttachment: Equatable, Sendable {
         self.opacity = opacity
         self.groupId = groupId
     }
-
-    package static func == (lhs: BackdropAttachment, rhs: BackdropAttachment) -> Bool {
-        lhs.materialRole == rhs.materialRole && lhs.blendingMode == rhs.blendingMode
-            && lhs.state == rhs.state && lhs.appearance == rhs.appearance
-            && lhs.emphasized == rhs.emphasized && lhs.mask == rhs.mask && lhs.shape == rhs.shape
-            && lhs.tint == rhs.tint && lhs.opacity == rhs.opacity && lhs.groupId == rhs.groupId
-    }
 }
 
 // MARK: - Structural kind
@@ -210,12 +203,6 @@ package struct BackdropKindParams: Equatable, Sendable {
         self.emphasized = emphasized
         self.mask = mask
         self.shape = shape
-    }
-
-    package static func == (lhs: BackdropKindParams, rhs: BackdropKindParams) -> Bool {
-        lhs.materialRole == rhs.materialRole && lhs.appearance == rhs.appearance
-            && lhs.state == rhs.state && lhs.emphasized == rhs.emphasized && lhs.mask == rhs.mask
-            && lhs.shape == rhs.shape
     }
 }
 
