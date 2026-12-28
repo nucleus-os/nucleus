@@ -101,7 +101,11 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
 
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update)
     {
-        precondition(Thread.current === owner)
+        // A link whose layer has no free drawable puts its update off. When
+        // AppKit then ends a transaction, it runs every update put off for the
+        // display on the main thread, whichever thread the link belongs to.
+        // The link's next refresh comes on its own again.
+        guard Thread.current === owner else { return }
         guard link === self.link, let attachment, !changingRange,
             attachment.output.gate.accepts(attachment.generation)
         else { return }

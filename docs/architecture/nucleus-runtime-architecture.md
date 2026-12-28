@@ -1789,8 +1789,11 @@ either order. A launch without capture requires only presentation. The
 CLI converts the rows to PNG and owns the directory's lifetime.
 
 Linux delivers surface ticks directly to rendering. macOS runs a
-`CAMetalDisplayLink` per visible window on one [Metal thread](../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift). Android binds
-[Choreographer and the render wake descriptor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidRenderLoop.kt)
+`CAMetalDisplayLink` per visible window on one [Metal thread](../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift).
+A link whose layer has no free drawable puts its update off. The end of an
+AppKit transaction can then deliver that update on the main thread. The
+presenter skips it, because the next refresh returns to the Metal thread.
+Android binds [Choreographer and the render wake descriptor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidRenderLoop.kt)
 to each view's render looper. During continuous work the looper requests
 the next vsync before recording. It cancels that reservation at idle
 unless another request arrived during delivery. Its confined JNI arena owns the Vulkan
