@@ -342,10 +342,13 @@ closing, a failed frame and extended range. Production windows still pass
 no composer.
 
 On a [Mac's display](native-render-qualification.md#applications-on-a-macs-display)
-the native renderer takes 2.2 to 3.8 times Graphite's GPU time in the
-scenes used on Vulkan, nearly all of it in fragment work over large areas.
-Bring that down to Graphite's and measure it there again. Then follow the
-window through live resize and movement between displays.
+the native renderer takes as much GPU time as Graphite, or less, in four of
+the five scenes used on Vulkan. The table of 1,920 labels takes 15% more,
+because its labels are painted into pages first. Large quads are
+[divided](../../backends/metal/Sources/CompositionMetal/DrawDivision.swift)
+so that most of a window's pixels go through the cheapest shader that draws
+them exactly. What remains is to follow the window through live resize and
+movement between displays.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

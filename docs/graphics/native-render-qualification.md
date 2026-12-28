@@ -5338,11 +5338,13 @@ no Skia dependency. Check its work separately from host integration.
 | Partial repair | A partial clear replaces only its rectangle. Two disjoint repairs match the whole redraw inside and retain marker pixels everywhere else. Metal attachment loads and clears cover the whole texture, so load on partial repairs and draw any regional clear within the pass |
 | Rounded masks | Compare the fractional arc against distance from its center. Cut away part of a child crossing the opposite arc by repair and by opaque cover. The surviving corners must match exactly for fills and images |
 | Batches | Check order across a change of texture, minification, a bordered rectangle, a blended quad and nonzero instance offsets. A rounded stroke leaves its interior empty |
+| Large quads | Draw images and fills with rounded masks, fractional edges and translucency over much of a window. Repair the same window in small tiles. Every pixel must match exactly, although large quads are drawn alone, their middle apart from their rim, and small ones together |
+| Rounding | A color drawn by a repair, and an unscaled image, round and blend as a whole clear and the general shader do |
 | Conversion | Read back eight-bit output from a half-float composition. Compare all six encodings, including a cube with a separate ramp, to the scalar reference within two code values. Converted repairs preserve the dither origin and untouched pixels of both images |
 | Refusal and reuse | Refuse a conversion after encoding its producer. Neither image changes and the serial stays available. Hold the queue with a shared event and submit seven frames, more than one window has in flight. Each keeps its own records, and a later frame reuses the storage once they complete. The queue is idle, and its event reached, only after the last of them |
 | Drawable | Reject a partial frame for a fresh drawable. Decline a whole one after encoding it and require the serial and drawable to stay usable. Then present it right after the commands that draw it. Release the host reference and resize the offscreen layer with the queue held. Require one successful completion after release and refuse the old extent on the new drawable |
 
-All ten tests passed in release and debug on the Mac Studio. This establishes
+All 14 tests passed in release and debug on the Mac Studio. This establishes
 offscreen pixel and command-buffer behavior. A command buffer's completion
 alone says nothing about when a person saw the frame.
 
@@ -5435,45 +5437,41 @@ vertex, compute and fragment work before adding it up.
 An M2 Ultra on macOS 27.3 drew 5120×2880 at 120 Hz on an external display.
 The system chose the GPU's clocks. The trace reported its performance state
 for only part of each run, so the times are not normalized. The load
-average was about 2. All runs were traced. Each figure is the mean of two
+average was about 3. All runs were traced. Each figure is the mean of two
 runs, per step.
 
 | Scene | GPU µs, Graphite | Native | Rendering thread µs, Graphite | Native |
 | --- | ---: | ---: | ---: | ---: |
-| One card moves | 204 | 448 | 4,743 | 4,721 |
-| Everything moves | 292 | 1,118 | 4,728 | 4,880 |
-| Eight labels change | 207 | 488 | 4,720 | 4,638 |
-| Charts change | 245 | 704 | 4,465 | 3,667 |
-| A table of 1,920 labels changes | 99 | 337 | 16,817 | 18,140 |
+| One card moves | 206 | 201 | 4,746 | 4,511 |
+| Everything moves | 291 | 296 | 4,849 | 4,949 |
+| Eight labels change | 215 | 180 | 4,685 | 4,875 |
+| Charts change | 253 | 244 | 4,129 | 4,519 |
+| A table of 1,920 labels changes | 97 | 112 | 16,868 | 18,528 |
 
 - **Table.** Neither renderer drew a frame for every step. Graphite drew
-  115 and 118 frames, native 109 and 110. The median frame took the GPU
-  213 µs on Graphite and about 756 µs on native. Native also spent 8% more
-  time on the rendering thread.
-- **Passes.** The extra GPU time is fragment work over large areas. Copying
-  the kept composition into the drawable took a median 361–435 µs on native
-  and 83–150 µs on Graphite in every scene. Repairing the composition took
-  643–685 µs against 119–122 µs where everything moves, and 170–180 µs
-  against 43 µs for the charts. Vertex work was level.
-- **Fragment inputs.** Each pixel took its record as 28 flat inputs. The
-  trace's GPU counters put the fragment input interpolation limiter at
-  96–98% during the native passes over the window. Texture and arithmetic
-  limits stayed below 30%. Pipelines specialized for each set of features
-  left that limit in place. A pixel now takes the number of its record and
-  reads the record from the buffer.
+  117 and 114 frames, native 108 and 109. The median frame took the GPU
+  207–213 µs on Graphite and 258 µs on native, which paints the labels into
+  pages first. Native also spent 10% more time on the rendering thread.
+- **CPU.** The clocks moved a rendering thread's time threefold between
+  runs of one scene, so compare instructions. The native process ran 4%
+  fewer than Graphite's for the card and 7% more where everything moves,
+  10% more for the labels and the table, and 31% more for the charts.
 
-The two scenes retraced with record numbers, two runs per renderer:
+The first comparison put the native renderer at 2.2 to 3.8 times Graphite's
+GPU time. All of the excess was fragment work over large areas, and vertex
+work was level. Each step below is the median of its pass, and follows from
+the trace or its GPU counters.
 
-| Scene | GPU µs, Graphite | Native | Composition pass µs, native | Drawable pass µs, native |
-| --- | ---: | ---: | ---: | ---: |
-| Everything moves | 289 | 592 | 341–362 | 164–174 |
-| Eight labels change | 214 | 287 | 21–23 | 200–201 |
+| Change | Pass | Before, µs | After, µs |
+| --- | --- | ---: | ---: |
+| A pixel takes its record's number. It took the record as 28 flat inputs, whose interpolation was the limit | Everything moves, composition | 643–685 | 341–362 |
+| Unscaled images have a shader that only copies | Labels, drawable | 191 | 87 |
+| Only pixels near a mask's corners compute its arcs, large quads are drawn alone with their record bound as constants, and quads that blend return half precision | Everything moves, composition | 332 | 187 |
+| The middle of a large quad is drawn without its edges and mask, and a partial clear as a plain fill | Everything moves, composition | 187 | 128 |
 
-Graphite's passes took 120 and 117 µs where everything moves, and 28 and
-141 µs for the labels. The GPU spent more of the native runs of the first
-scene above its lowest performance state, so that comparison flatters the
-native renderer. The native renderer is not ready to replace Graphite in
-Mac windows at this cost.
+Graphite takes 118 µs for that composition pass. A quad that replaces what
+it covers keeps full precision. In half precision a repair rounded a color
+differently from a clear of the whole window.
 
 ### Applications on the RTX 4090
 
