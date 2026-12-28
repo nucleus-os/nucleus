@@ -18,12 +18,12 @@ hide its largest new cost.
 ## Where a texture can appear by accident
 
 [DirectPainting](../../frameworks/rendering/Sources/RenderModel/DirectPainting.swift)
-admits up to 32 commands including rectangles, rounded rectangles,
-images and eligible text layouts totaling up to 65,536 square points.
+admits up to 32 rectangles, rounded rectangles and images. Text and paths
+always keep a texture.
 [FrameComposition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
-checks the placement too. Text and overlapping commands need isolation
-when the group fades or a rounded mask cuts it. For an accepted `inPlace`
-piece it resolves the embedded images and skips the paint producer.
+checks the placement too. Overlapping commands need isolation when the
+group fades or a rounded mask cuts it. For an accepted `inPlace` piece it
+resolves the embedded images and skips the paint producer.
 [Painting draws](../../frameworks/rendering/Sources/FrameExecution/PaintingDraws.swift)
 turn the commands into draws of the pass around them. The quad's handle
 can therefore refer to commands alone. Shapes with jagged edges, a stroke
@@ -34,19 +34,16 @@ Keep simple eligible commands in the native draw stream. For example, a
 list of colored rules should need no paint targets. Keep the existing
 text shaping stack and let Graphite paint the glyphs using its
 [atlas](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/AtlasProvider.cpp).
-For adjacent labels, consider one bounded paint run if it preserves
-the original device positions, subpixel phase, color precision, clip,
-opacity and order. Splitting one moving label out can be cheaper than
-invalidating a whole scrolling document. A backdrop read between labels
-needs the earlier result first. Overlapping glyphs under a fade need
-the opacity applied once to the group.
+Each label gets a place of its own on a
+[page](../../frameworks/rendering/Sources/FrameExecution/PaintedImages.swift)
+that small paintings share, so one that changes or moves leaves its
+neighbors as they are, and overlapping glyphs under a fade take the
+opacity once.
 
-Declare any such producer and its reads, bounds, validity and last reader
-before [frame storage](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift)
-settles the work. Charge the extra image and submission even if every
-glyph hits its atlas. Replaying text into a transparent image can change
-edge coverage and rounding. Compare against the original drawing in
-place as well as a whole redraw through the new path.
+[Frame storage](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift)
+charges the image and the submission even if every glyph hits its atlas.
+Glyphs drawn into a transparent image can differ from the same glyphs over
+an opaque one in edge coverage and rounding.
 
 ## Which work the encoder inherits
 

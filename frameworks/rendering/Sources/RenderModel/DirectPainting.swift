@@ -1,18 +1,5 @@
 internal import NucleusGraphics
 
-/// What a renderer cannot draw where it is shown, among other operations. A
-/// drawing with any of it keeps a texture.
-package struct DrawnApart: Sendable, Equatable {
-    package var text: Bool
-    /// Pictures, by their handles.
-    package var pictures: Set<UInt64>
-
-    package init(text: Bool = false, pictures: Set<UInt64> = []) {
-        self.text = text
-        self.pictures = pictures
-    }
-}
-
 /// How a drawing behaves when its commands are drawn where it is shown,
 /// instead of into a texture of its own.
 ///
@@ -23,9 +10,6 @@ package struct DirectPainting: Sendable, Equatable {
     /// Commands beyond this many cost more to record again in every frame
     /// than a texture costs to keep.
     package static let maximumCommands = 32
-    /// The text, in square points, that a drawing may lay out: a few hundred
-    /// glyphs.
-    package static let maximumTextArea: Float = 65_536
 
     /// Whether every command stays inside the drawing's own bounds. Any other
     /// drawing is clipped to them, as a texture of that size would be.
@@ -34,18 +18,15 @@ package struct DirectPainting: Sendable, Equatable {
     /// at a time. Where one covers another, that would let the lower show
     /// through, and the drawing must be composed on its own first.
     package let fadesByCommand: Bool
-    /// Whether any command draws text, which not every renderer can do among
-    /// other operations.
-    package let hasText: Bool
 
-    /// Nil where the drawing keeps a texture: it has too many commands, state
-    /// between them, or one that reads its backdrop or costs more to draw than
-    /// to sample. So does one with a shape that is rarely asked for: with
-    /// jagged edges, the thinnest line there is, or corners cut off.
+    /// Nil where the drawing keeps a texture: it has text or a path, which
+    /// only a painter draws, too many commands, state between them, or one that
+    /// reads its backdrop or costs more to draw than to sample. So does one
+    /// with a shape that is rarely asked for: with jagged edges, the thinnest
+    /// line there is, or corners cut off.
     init?(_ commands: [PaintCommand], width: Float, height: Float) {
         guard width > 0, height > 0, commands.count <= Self.maximumCommands else { return nil }
         var areas: [RenderRect] = []
-        var textArea: Float = 0
         var staysInside = true
         var saved = 0
         for command in commands {
@@ -69,13 +50,7 @@ package struct DirectPainting: Sendable, Equatable {
                 guard command.strokeWidth > 0, !isSquare || command.strokeJoin != .bevel
                 else { return nil }
             case .image: guard command.antialias else { return nil }
-            case .textLayout:
-                // Letters that join, as in Arabic, cover one another. A
-                // translucent layout is composed on its own.
-                guard command.color.a >= 1 else { return nil }
-                textArea += command.w * command.h
-                staysInside = false
-            case .path, .clipPath, .save, .restore: return nil
+            case .textLayout, .path, .clipPath, .save, .restore: return nil
             }
             guard let area = Self.area(command) else { return nil }
             if area.x < 0 || area.y < 0 || area.x + area.w > width || area.y + area.h > height {
@@ -83,11 +58,9 @@ package struct DirectPainting: Sendable, Equatable {
             }
             areas.append(area)
         }
-        guard saved == 0, textArea <= Self.maximumTextArea else { return nil }
+        guard saved == 0 else { return nil }
         self.staysInside = staysInside
-        // Text fades as a whole, and its ink can leave its box.
-        hasText = commands.contains { $0.kind == .textLayout }
-        fadesByCommand = !hasText && !Self.overlap(areas)
+        fadesByCommand = !Self.overlap(areas)
     }
 
     /// The pixels `command` can touch, in the drawing's points; nil where it

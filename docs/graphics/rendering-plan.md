@@ -494,7 +494,7 @@ on Linux, Android and Windows compose with it too, and
 with the Metal composer. The shared renderer has no other frame path. It
 keeps Graphite as the paint producer, and tests keep a Graphite encoder of
 their own as a control. Next, stop handing Graphite what only frames show:
-clients' images, and the drawing of text in place.
+clients' images.
 
 Sweep the saving limit again with filtered content near its threshold. The
 repair still grows to filter again for glass that the stack holds finished

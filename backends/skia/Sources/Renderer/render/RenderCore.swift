@@ -59,10 +59,9 @@ import Tracy
     }
     /// What draws the frames with `frameDriver`'s content; nil whenever that is.
     var composer: (any FrameComposer<GPU.FrameTarget>)?
-    /// What the composer leaves to Graphite, which draws it into textures.
-    var drawnApart: DrawnApart {
-        DrawnApart(text: true, pictures: frameDriver?.picturesOnlyGraphiteDraws ?? [])
-    }
+    /// The pictures the composer leaves to Graphite, which draws them into
+    /// textures.
+    var drawnApart: Set<UInt64> { frameDriver?.picturesOnlyGraphiteDraws ?? [] }
     /// Which frame each output takes, and what became of it.
     let admission = FrameAdmission()
     /// The serials work is submitted under, and which the device finished.

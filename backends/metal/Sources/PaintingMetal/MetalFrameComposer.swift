@@ -45,7 +45,7 @@ import SkiaGraphiteBridge
         self.composer = composer
         gpu.isCompositionIdle = { queue.isIdle(within: $0) }
         painter = GraphitePainter(gpu, driver)
-        stores = FrameStores(storage: driver.storage, sharesPages: true)
+        stores = FrameStores(storage: driver.storage)
     }
 
     package var kept: any FrameKeeper { stores }

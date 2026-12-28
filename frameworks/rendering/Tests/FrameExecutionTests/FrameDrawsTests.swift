@@ -933,21 +933,15 @@ import Testing
         #expect(draws.batches.map(\.source) == [nil])
     }
 
-    /// A renderer that draws no text of its own is given it as an image, and
-    /// one that is asked to draw it anyway says so.
-    @Test func textIsDrawnFromATextureOrRefused() throws {
+    /// Text comes as an image that a painter filled.
+    @Test func textIsDrawnFromATexture() throws {
         let label = PaintCommand(kind: .textLayout, w: 40, h: 16, textLayoutHandle: 5)
         let content = PaintContentStore.Content(commands: [label], width: 100, height: 60)
         let plan = Self.plan(
             TextureQuad(
                 role: .paint, texture: .init(raw: 4), dst: PlanRect(x: 0, y: 0, w: 100, h: 60),
                 src: nil, alpha: 1))
-        #expect(throws: FrameDraws.Refusal.text) {
-            try Self.draws(plan, paints: [.init(raw: 4): content])
-        }
-        let draws = try Self.draws(
-            plan, paints: [.init(raw: 4): content.keepingTexture(for: DrawnApart(text: true))]
-        ).draws
+        let draws = try Self.draws(plan, paints: [.init(raw: 4): content]).draws
         #expect(
             draws.batches.map(\.source)
                 == [.content(.texture(.init(role: .paint, handle: .init(raw: 4))))])

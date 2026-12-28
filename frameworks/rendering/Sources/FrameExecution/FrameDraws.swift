@@ -70,8 +70,6 @@ package struct FrameDraws: Sendable {
 
     /// Why a frame cannot be drawn this way.
     package enum Refusal: Error, Equatable, Sendable {
-        /// A painting's text is to be drawn among the operations.
-        case text
         /// Something translucent replaces pixels it covers in part, which
         /// blending cannot express.
         case partialReplacement
@@ -411,7 +409,7 @@ package struct FrameDraws: Sendable {
                         guard case .textureQuad(let quad) = op, let handle = quad.texture,
                             let content = paints[PaintContentHandle(raw: handle.raw)]
                         else { preconditionFailure("no painting to draw in place") }
-                        try Self.append(
+                        Self.append(
                             content, shownBy: quad, scale: scale, shown: shown, to: &operation)
                     } else {
                         try Self.append(op, isFlat: piece.isFlat, shown: shown, to: &operation)

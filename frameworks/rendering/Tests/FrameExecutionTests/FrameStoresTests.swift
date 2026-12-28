@@ -90,8 +90,7 @@ import Testing
         /// as they can be.
         init(
             seed: UInt64, isDirect: Bool, side: UInt32 = 64, limits: ImageStorage.Limits,
-            sharesPages: Bool = false, keepsMaterial: Bool = false,
-            isMaterialInWindow: Bool = false, stillness: UInt64 = 4
+            keepsMaterial: Bool = false, isMaterialInWindow: Bool = false, stillness: UInt64 = 4
         ) throws {
             self.isDirect = isDirect
             self.stillness = stillness
@@ -100,8 +99,7 @@ import Testing
             showsMaterial = keepsMaterial
             random = Random(state: seed)
             reach = UInt64(side) * 4 / 5 - 15
-            bench = try FrameBench(
-                side: side, scale: 1.25, limits: limits, sharesPages: sharesPages)
+            bench = try FrameBench(side: side, scale: 1.25, limits: limits)
             let whole = Bounds(w: Float(side), h: Float(side))
             sizes[1] = whole
             device = SymbolicDevice(bench)
@@ -486,11 +484,11 @@ import Testing
     @Test(arguments: [false, true], 1...8 as ClosedRange<UInt64>)
     func aFrameShowsItsSceneWhateverItsImagesDo(isDirect: Bool, seed: UInt64) throws {
         // Half of the runs have room to keep the stationary stack. The others
-        // hold little more than one frame draws. Half of each draw paintings
-        // on a page, and have room for one as well.
+        // hold little more than one frame draws. Half of each have room for a
+        // page as well. In the others every painting has an image of its own.
         let isTight = seed.isMultiple(of: 2)
-        let sharesPages = seed > 4
-        let page: UInt64 = sharesPages ? 256 : 0
+        let hasPage = seed > 4
+        let page: UInt64 = hasPage ? 256 : 0
         // The windows of these show for long enough to say anything.
         let isMaterialInWindow = [1, 4, 5].contains(seed)
         let lane = try Lane(
@@ -498,7 +496,7 @@ import Testing
             limits: isTight
                 ? .init(budget: (page + 44) << 10, ceiling: (page + 50) << 10, stackSaving: 1)
                 : .init(budget: (page + 90) << 10, ceiling: (page + 120) << 10, stackSaving: 1),
-            sharesPages: sharesPages, isMaterialInWindow: isMaterialInWindow)
+            isMaterialInWindow: isMaterialInWindow)
         for _ in 0..<120 { try lane.step() }
         // The stores run short from the first denial on, and keep little.
         for _ in 0..<40 { try lane.step(denies: true) }
@@ -518,10 +516,10 @@ import Testing
         #expect(met.held > 0)
         #expect(met.locked > 0)
         #expect(met.stale.count > 2)
-        #expect((lane.device.paintedOnPages > 0) == sharesPages)
+        #expect((lane.device.paintedOnPages > 0) == hasPage)
         if isTight {
             // Where a page gives way, there is room for everything else.
-            #expect(sharesPages || met.refused > 0)
+            #expect(hasPage || met.refused > 0)
         } else {
             #expect(met.stacked > met.reused && met.reused > 0)
             #expect(isDirect || met.stackedBackdrops > 0)

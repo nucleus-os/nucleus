@@ -339,12 +339,12 @@ package final class FrameAdmission {
         /// Whether the display may show a client's buffer under the frame.
         package var scansOut: Bool
         /// See `FramePlanRequest.drawnApart`.
-        package var drawnApart: DrawnApart
+        package var drawnApart: Set<UInt64>
 
         package init(
             scene: CompiledView, resourceHost: SwiftResourceHost, nextContentGeneration: UInt64,
             copies: [UInt64], cursor: CursorComposition, scansOut: Bool,
-            drawnApart: DrawnApart = DrawnApart()
+            drawnApart: Set<UInt64> = []
         ) {
             self.drawnApart = drawnApart
             self.scene = scene

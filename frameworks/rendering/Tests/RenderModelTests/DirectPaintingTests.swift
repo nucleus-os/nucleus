@@ -22,30 +22,21 @@ import Testing
         #expect(apart.staysInside)
         #expect(apart.fadesByCommand)
 
-        // A label over its background shows it through when each is faded.
-        var label = Self.rect(4, 4, 30, 12, kind: .textLayout)
-        label.textLayoutHandle = 1
-        let labelled = try #require(Self.painting([Self.rect(0, 0, 40, 20), label]))
-        #expect(!labelled.fadesByCommand)
-        #expect(!labelled.staysInside)
-        #expect(labelled.hasText)
-        #expect(!apart.hasText)
+        // A mark over its background shows it through when each is faded.
+        let marked = try #require(
+            Self.painting([Self.rect(0, 0, 40, 20), Self.rect(4, 4, 30, 12)]))
+        #expect(marked.staysInside)
+        #expect(!marked.fadesByCommand)
     }
 
-    @Test func whatARendererDrawsApartKeepsATexture() {
+    @Test func aPictureTheRendererDrawsApartKeepsATexture() {
         var picture = Self.rect(0, 0, 10, 20, kind: .image)
         picture.imageHandle = 7
-        var label = Self.rect(20, 0, 20, 12, kind: .textLayout)
-        label.textLayoutHandle = 1
-        func isInPlace(_ commands: [PaintCommand], _ apart: DrawnApart) -> Bool {
-            PaintContentStore.Content(commands: commands, width: 40, height: 20)
-                .keepingTexture(for: apart).direct != nil
-        }
-        #expect(isInPlace([picture, label], DrawnApart()))
-        #expect(!isInPlace([picture, label], DrawnApart(text: true)))
-        #expect(isInPlace([picture], DrawnApart(text: true, pictures: [8])))
-        #expect(!isInPlace([picture], DrawnApart(text: true, pictures: [7, 8])))
-        #expect(isInPlace([label], DrawnApart(pictures: [7])))
+        let content = PaintContentStore.Content(
+            commands: [picture, Self.rect(20, 0, 20, 12)], width: 40, height: 20)
+        #expect(content.keepingTexture(for: []).direct != nil)
+        #expect(content.keepingTexture(for: [8]).direct != nil)
+        #expect(content.keepingTexture(for: [7, 8]).direct == nil)
     }
 
     @Test func rareShapesKeepATexture() {
@@ -111,17 +102,14 @@ import Testing
         blended.blend = .multiply
         var blurred = plain
         blurred.blurSigma = 2
-        var translucent = Self.rect(0, 0, 30, 10, kind: .textLayout)
-        translucent.color = Color(r: 1, g: 1, b: 1, a: 0.5)
-        var page = Self.rect(0, 0, 1000, 1000, kind: .textLayout)
-        page.textLayoutHandle = 1
+        var label = Self.rect(0, 0, 30, 10, kind: .textLayout)
+        label.textLayoutHandle = 1
         for command in [
-            blended, blurred, translucent, page, Self.rect(0, 0, 4, 4, kind: .path),
+            blended, blurred, label, Self.rect(0, 0, 4, 4, kind: .path),
             Self.rect(0, 0, 4, 4, kind: .clipPath), Self.rect(.nan, 0, 4, 4),
         ] {
             #expect(Self.painting([command]) == nil)
+            #expect(Self.painting([plain, command]) == nil)
         }
-        translucent.color = Color(r: 1, g: 1, b: 1, a: 1)
-        #expect(Self.painting([translucent]) != nil)
     }
 }

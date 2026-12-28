@@ -72,13 +72,17 @@ import Testing
         }
     }
 
+    /// Content with a path, which has an image of its own however small it is.
+    private static func content(side: Float) -> PaintContentStore.Content {
+        .init(commands: [PaintCommand(kind: .path)], width: side, height: side)
+    }
+
     private static func production(
         _ revision: UInt64, layer: UInt64 = 1, side: Float = 8, scale: Double = 1,
         changed rect: RenderRect? = nil, since paintings: [UInt64] = []
     ) -> PaintProduction {
         PaintProduction(
-            layerID: layer, revision: revision,
-            content: .init(commands: [], payload: [], width: side, height: side), scale: scale,
+            layerID: layer, revision: revision, content: content(side: side), scale: scale,
             localDamage: rect.map {
                 PaintDamage(rect: $0, paintings: paintings.map { PaintContentHandle(raw: $0) })
             })
@@ -125,7 +129,7 @@ import Testing
 
         init(budget: UInt64 = 1 << 30) {
             storage = ImageStorage(limits: .init(budget: budget, ceiling: budget))
-            images = PaintedImages(storage: storage, sharesPages: true)
+            images = PaintedImages(storage: storage)
         }
 
         func settle(submitted: Bool = true) {
@@ -268,7 +272,7 @@ import Testing
             bench.images.unchanged(request, scale: scale, outputID: output)?.parts.first?.image
         }
         #expect(found(asked) == nil)
-        let content = PaintContentStore.Content(commands: [], payload: [], width: 8, height: 8)
+        let content = Self.content(side: 8)
         let drawn = try #require(bench.paint(asked.production(content: content, scale: 1)))
         #expect(found(asked) == drawn.first)
 

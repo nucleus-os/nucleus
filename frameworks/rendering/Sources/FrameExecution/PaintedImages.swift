@@ -271,20 +271,15 @@ package final class PaintedImages<Image> {
 
     private let storage: ImageStorage
     private var layers: [UInt64: Layer] = [:]
-    /// The pages that small paintings share; nil where none do.
-    private var pages: PaintPages<Image>?
+    /// The pages that small paintings share.
+    private var pages = PaintPages<Image>()
     /// Two drawings in one recording may still need different revisions.
     private var recording: UInt64 = 1
     /// The layers with something that no submitted recording has drawn yet.
     private var undrawnLayers: [UInt64] = []
     private var work = PaintWork()
 
-    /// Small paintings share pages where `sharesPages`, which whoever draws them
-    /// then has to know about.
-    package init(storage: ImageStorage, sharesPages: Bool = false) {
-        self.storage = storage
-        pages = sharesPages ? PaintPages() : nil
-    }
+    package init(storage: ImageStorage) { self.storage = storage }
 
     /// How many paintings there are.
     package var count: Int { layers.values.reduce(0) { $0 + $1.count } }
@@ -337,7 +332,7 @@ package final class PaintedImages<Image> {
         // Pages always repaint a place whole. Resolve a replacement before
         // computing damage or looking for tiles, without holding a copy of
         // the layer's entries across the write.
-        if pages != nil, production.content.isPlain,
+        if production.content.isPlain,
             let (index, spot) = layers[painting.layerID]?.replacement(
                 for: painting, recording: recording)
         {
@@ -475,25 +470,25 @@ package final class PaintedImages<Image> {
 
     private func vacate(_ entry: Entry) {
         guard let spot = entry.spot else { return storage.release(entry.lease) }
-        pages?.vacate(spot.area, of: spot.page, in: storage)
+        pages.vacate(spot.area, of: spot.page, in: storage)
     }
 
     // MARK: - Pages
 
     /// The page of that number, which a painting the recording shows lies on.
-    package func page(_ number: UInt64) -> Image? { pages?.page(number)?.image }
+    package func page(_ number: UInt64) -> Image? { pages.page(number)?.image }
 
     /// Draw all of `key` on a page that has room, or on a new one. Nil when it
     /// takes an image of its own instead.
     private func drawOnPage(
         _ key: PaintKey, draw: (Drawing) -> MadeImage<Image>
     ) -> Outcome<Entry>? {
-        guard pages != nil else { return nil }
-        if let (page, area) = pages?.place(key) {
+        if let (page, area) = pages.place(key) {
             return drawOnPage(key, Spot(page, area, recording: recording), draw: draw)
         }
         // A page takes more room than there may be.
-        guard !storage.isShort, let new = pages?.newPage(for: key) else { return nil }
+        guard !storage.isShort else { return nil }
+        let new = pages.newPage(for: key)
         let bytes = imageBytes(new.shelves.side, new.shelves.side, key.range)
         let made = storage.make(
             .painting, bytes: bytes, need: .optional,
@@ -505,9 +500,8 @@ package final class PaintedImages<Image> {
                     place: PaintPlace(
                         page: nil, side: new.shelves.side, area: new.area, isClear: true)))
         }
-        guard case .made(let made) = made,
-            let page = pages?.add(made.image, new.shelves, range: key.range, lease: made.lease)
-        else { return nil }
+        guard case .made(let made) = made else { return nil }
+        let page = pages.add(made.image, new.shelves, range: key.range, lease: made.lease)
         let entry = Entry(
             key: key, image: made.image, lease: made.lease,
             spot: Spot(page, new.area, recording: recording))
@@ -518,7 +512,7 @@ package final class PaintedImages<Image> {
     /// The page of `lease` gave way with every painting on it.
     private func forget(page lease: ImageStorage.Lease) {
         for layer in Array(layers.keys) { forget(lease, ofLayer: layer, holding: nil) }
-        pages?.remove(lease)
+        pages.remove(lease)
     }
 
     private func drawOnPage(
@@ -556,7 +550,7 @@ package final class PaintedImages<Image> {
         _ entry: Entry, draw: (Drawing) -> MadeImage<Image>
     ) -> Entry? {
         guard let spot = entry.spot, spot.page.isSparse,
-            let (page, area) = pages?.place(entry.key, before: spot.page.number),
+            let (page, area) = pages.place(entry.key, before: spot.page.number),
             case .drawn(let moved) = drawOnPage(
                 entry.key, Spot(page, area, recording: recording), draw: draw)
         else { return nil }
@@ -630,7 +624,7 @@ package final class PaintedImages<Image> {
                 return true
             }
         }
-        pages?.settle()
+        pages.settle()
         undrawnLayers.removeAll(keepingCapacity: true)
     }
 
@@ -643,7 +637,7 @@ package final class PaintedImages<Image> {
             }
         }
         layers.removeAll()
-        pages?.removeAll()
+        pages.removeAll()
         undrawnLayers.removeAll()
     }
 }

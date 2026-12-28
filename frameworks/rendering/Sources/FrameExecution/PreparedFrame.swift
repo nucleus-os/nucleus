@@ -120,16 +120,16 @@ package struct FramePlanRequest: Sendable {
     package var history: CompositionHistory
     /// The pointer drawn over the composition.
     package var cursor: CursorComposition
-    /// What the renderer cannot draw of a painting among the operations around
-    /// it.
-    package var drawnApart: DrawnApart
+    /// The pictures, by handle, that the renderer cannot draw among the
+    /// operations around a painting.
+    package var drawnApart: Set<UInt64>
 
     package init(
         snapshot: RenderSnapshot, damage: [UInt64: DamageState]? = nil, target: RenderTarget,
         frame: FrameInfo, publicationNs: UInt64 = 0,
         roots: (contexts: [ContextID], layers: [UInt64])? = nil,
         history: CompositionHistory = CompositionHistory(),
-        cursor: CursorComposition = CursorComposition(), drawnApart: DrawnApart = DrawnApart()
+        cursor: CursorComposition = CursorComposition(), drawnApart: Set<UInt64> = []
     ) {
         self.drawnApart = drawnApart
         self.snapshot = snapshot
@@ -170,10 +170,10 @@ extension SwiftResourceHost: FrameContentSource {
 
 extension FrameContent {
     /// The content `summary` names, as far as `source` still has it, for a
-    /// renderer that draws `apart` only into textures.
+    /// renderer that draws the pictures of `apart` only into textures.
     package init(
         _ summary: FrameResourceSummary, from source: some FrameContentSource,
-        drawnApart apart: DrawnApart = DrawnApart()
+        drawnApart apart: Set<UInt64> = []
     ) {
         self.init()
         for request in summary.paintRequests {
@@ -357,8 +357,8 @@ package struct FrameDraft: Sendable {
     let damageNs: UInt64
 
     package var target: RenderTarget { request.target }
-    /// What it draws into textures only.
-    package var drawnApart: DrawnApart { request.drawnApart }
+    /// The pictures it draws into textures only.
+    package var drawnApart: Set<UInt64> { request.drawnApart }
 
     /// Walk `scene`, the request's own, for one output's frame, take the
     /// content it names from `source` and decide what to repair.

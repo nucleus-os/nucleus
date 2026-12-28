@@ -12,7 +12,7 @@ extension FrameDraws {
     static func append(
         _ content: PaintContentStore.Content, shownBy quad: TextureQuad, scale: Double,
         shown: (FrameComposition.Content) -> Shown?, to draws: inout [Draw]
-    ) throws(Refusal) {
+    ) {
         let placement = PaintPlacement(of: content, over: quad.mapping.destination, scale: scale)
         var clip: RegionRect?
         if quad.unclippedPaintDestination != nil || content.direct?.staysInside != true {
@@ -23,8 +23,8 @@ extension FrameDraws {
         for var command in content.commands {
             switch command.kind {
             case .save, .restore: continue
-            case .textLayout: throw .text
-            case .path, .clipPath: preconditionFailure("\(command.kind) is not drawn in place")
+            case .textLayout, .path, .clipPath:
+                preconditionFailure("\(command.kind) is not drawn in place")
             case .rect, .roundedRect, .image: break
             }
             placement.edges?.local(to: command.transform)?.align(&command)

@@ -169,7 +169,7 @@ package final class FrameRenderer {
         cachedPipelines: [UInt8] = []
     ) throws(CompositionError) {
         composer = try Composer(device, cachedPipelines: cachedPipelines)
-        stores = FrameStores(storage: storage, sharesPages: true)
+        stores = FrameStores(storage: storage)
         self.painter = painter
         surfaces = PaintSurfaces(in: stores.storage)
     }

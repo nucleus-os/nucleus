@@ -20,16 +20,14 @@ package final class FrameStores<Surface, Sampled> {
     package let compositions: CompositionStore<Surface>
     package let retainedGroup: RetainedGroup<Surface>
 
-    package convenience init(limits: ImageStorage.Limits, sharesPages: Bool = false) {
-        self.init(storage: ImageStorage(limits: limits), sharesPages: sharesPages)
+    package convenience init(limits: ImageStorage.Limits) {
+        self.init(storage: ImageStorage(limits: limits))
     }
 
-    /// `storage` can bound other images of the same device as well. Small
-    /// paintings share pages where `sharesPages`, which suits a device that
-    /// draws no text among other operations.
-    package init(storage: ImageStorage, sharesPages: Bool = false) {
+    /// `storage` can bound other images of the same device as well.
+    package init(storage: ImageStorage) {
         self.storage = storage
-        paintings = PaintedImages(storage: storage, sharesPages: sharesPages)
+        paintings = PaintedImages(storage: storage)
         compositions = CompositionStore(storage: storage)
         retainedGroup = RetainedGroup(storage: storage)
     }

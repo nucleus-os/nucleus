@@ -73,12 +73,10 @@ package final class PaintContentStore: Sendable {
         package let needsExtendedRange: Bool
         /// How the drawing is drawn without a texture; nil where it keeps one.
         package private(set) var direct: DirectPainting?
-        /// The same drawing for a renderer that draws `apart` only into
-        /// textures: with any of it, the drawing keeps one.
-        package func keepingTexture(for apart: DrawnApart) -> Content {
-            guard let direct,
-                apart.text && direct.hasText
-                    || !apart.pictures.isDisjoint(with: imageDependencies)
+        /// The same drawing for a renderer that draws `pictures` only into
+        /// textures: with any of them, the drawing keeps one.
+        package func keepingTexture(for pictures: Set<UInt64>) -> Content {
+            guard direct != nil, !pictures.isDisjoint(with: imageDependencies)
             else { return self }
             var content = self
             content.direct = nil
