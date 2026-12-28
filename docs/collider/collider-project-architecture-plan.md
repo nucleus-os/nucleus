@@ -18,6 +18,12 @@ an independent consumer against its current public exports. The next
 consumer build picks up uncommitted platform edits without creating an
 SDK archive, publishing a release or changing tracked dependency pins.
 
+Open the common parent directory directly in VS Code and edit any
+supported repository with completion, diagnostics, go-to-definition and
+find-references. After installing the editor tools once, the developer
+needs no per-repository configuration or saved workspace file. Opening
+a checkout alone gives the same results. The parent owns no build graph.
+
 An SDK consumer can run a build beside a platform worktree measuring frame
 time on the same machine. Today's [account locks](../../collider/internal/hold/hold.go)
 coordinate participating commands. A separately invoked package build
@@ -46,6 +52,15 @@ direct package behavior and a platform control on each relevant role.
 Trace how [development SDKs](../distribution/swift-sdk-distribution.md#development-builds)
 select a fixed candidate. Identify which steps a live worktree needs to
 repeat after an edit and which outputs it can reuse.
+
+Open the fixture and platform separately, then open their common parent
+as one folder. Trace how the editor discovers project roots, chooses
+toolchains and starts language servers. Compare [Collider BSP and
+SourceKit-LSP](collider-architecture.md#frameworks) with SwiftPM
+discovery and gopls for Collider's nested Go module. Record the compiler
+arguments, index location and navigation results for each root. Include
+a linked worktree and a mirror with identical sources.
+
 Inventory the writers and readers of local run records, benchmark results,
 traces and graphics captures. Distinguish evidence needed after a checkout
 is removed from disposable compiler state.
@@ -55,6 +70,8 @@ failure and cancellation separately. Preserve the
 
 **Gate.** Name the assumptions each consumer needs, the measured cost
 of current behavior and the operations the existing CLI cannot cover.
+Identify where parent-folder results diverge from standalone results
+and which gaps belong to the editor, language server or build provider.
 Compare a pinned executable consuming project declarations with a
 compiled project entry point using a released Go package. Choose the
 smallest boundary that preserves key coverage, independent installation
@@ -132,6 +149,24 @@ Keep internal modules and source targets inaccessible. If inputs change
 during resolution or execution, finish from a consistent snapshot or
 invalidate the affected work and retry. Never mix generations.
 
+### Editor discovery and navigation
+
+Discover supported projects inside the opened folder, including nested
+packages and linked worktrees. Exclude `mirrors/`, generated outputs and
+dependency caches. Respect editor trust before executing checkout tools.
+Route each document to its owning project and toolchain. Use Collider BSP
+for platform Swift and native targets, SwiftPM for Swift packages and
+gopls for Go modules. Preserve each project's native language support
+even when it has no Collider declaration.
+
+Use the same target settings and SDK selection as the owning build.
+Discovery grants no dependency access. Follow declared dependencies for
+definitions and references across roots where source is available.
+With published pins, resolve SDK symbols against the installed SDK.
+With a live export, navigate public APIs in the selected worktree only.
+Refresh diagnostics and navigation after edits, selection changes and
+reset without reopening the folder. Keep each worktree's index separate.
+
 **Gate.** Build the fixture from a clean source tree on Linux and macOS
 without a sibling checkout. Compare its results with direct SwiftPM.
 An unsupported role names what it lacks. Exercise moved checkouts,
@@ -141,6 +176,11 @@ Switch between two platform worktrees at the same commit. Exercise an
 uncommitted API addition, an edit during a build, a failed producer and
 reset. Compare the local export with a packaged control from the same
 inputs, including rejection of an internal import.
+Extend the [checkout navigation test](../../collider/internal/bsp/navigation_test.go)
+to exercise parent-folder discovery with duplicate module names. Check
+the returned file paths and diagnostics before and after switching
+worktrees and resetting to published pins. Confirm an unrelated broken
+project leaves the other servers usable.
 
 ## Phase 5 — Isolate reuse and publication
 
@@ -221,6 +261,16 @@ dependency graph.
 build, test, explain a miss, observe resource contention and recover from
 a failed upgrade. Compare repeated baseline measurements and account for
 any regression. Verify the platform and application CLI independently.
+
+On Linux and macOS, open a synthetic parent directory directly in VS Code
+with the documented tools and a fresh profile. Include the platform, an
+independent SDK consumer, a linked worktree and a mirror. Exercise
+completion, introduce and fix a diagnostic, jump to a definition and
+find references in each supported project and language. Verify a public
+API edit appears only for consumers selecting that worktree. Check that
+consumer navigation never enters the mirror or an unselected platform
+checkout. Repeat with each repository opened alone and compare results.
+
 Move lasting rules to [architecture](collider-architecture.md) and the
 matrix and measured results to [qualification](collider-build-qualification.md)
 when this plan closes.
