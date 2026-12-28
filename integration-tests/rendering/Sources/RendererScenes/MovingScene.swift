@@ -19,6 +19,9 @@ package final class MovingScene: View {
         /// The panels are opaque, like windows, and each casts a wide shadow.
         /// They grow and shrink, so that no shadow keeps its size.
         case shadows
+        /// The panels blur what lies beneath them, one through another, and
+        /// move by parts of a pixel. Nothing beneath them changes.
+        case glass
         /// One label in eight says something else.
         case labels
         /// Each chart shows another curve.
@@ -63,7 +66,12 @@ package final class MovingScene: View {
         pictures = (0..<(isTable ? 0 : 32)).map { _ in ImageView() }
         captions = pictures.map { _ in Label() }
         charts = (0..<(isTable ? 0 : 4)).map { Chart($0) }
-        panels = (0..<(isTable ? 0 : 3)).map { _ in View() }
+        panels = (0..<(isTable ? 0 : 3)).map { _ in
+            part == .glass
+                ? VisualEffectView(
+                    material: .popover, blendingMode: .withinWindow, state: .active)
+                : View()
+        }
         labels = (0..<(isTable ? 1920 : 64)).map { _ in Label() }
         super.init()
         backgroundColor = Color(0.09, 0.09, 0.10, 1)
@@ -90,8 +98,10 @@ package final class MovingScene: View {
         // They overlap, so that what is drawn alternates between plain color
         // and the pictures below.
         for (index, panel) in panels.enumerated() {
-            panel.backgroundColor = Color(
-                0.12 + Float(index) * 0.02, 0.13, 0.15, part == .shadows ? 1 : 0.4)
+            if part != .glass {
+                panel.backgroundColor = Color(
+                    0.12 + Float(index) * 0.02, 0.13, 0.15, part == .shadows ? 1 : 0.4)
+            }
             panel.cornerRadius = 20
             if part == .shadows {
                 panel.shadow = Shadow(offsetY: 18, blurRadius: 40, cornerRadius: 20, opacity: 0.5)
@@ -176,9 +186,11 @@ package final class MovingScene: View {
                     y: 6 * row + Double(index / 8) * row / 4 + 4, width: column - 24, height: 18)
         }
         let growth = part == .shadows ? travel(1) : 0
+        let shift = part == .glass ? travel(0.35) : 0
         for (index, panel) in panels.enumerated() {
             panel.frame = Rect(
-                x: width * (0.1 + Double(index) * 0.2), y: height * (0.1 + Double(index) * 0.1),
+                x: width * (0.1 + Double(index) * 0.2) + shift,
+                y: height * (0.1 + Double(index) * 0.1) + shift / 2,
                 width: width * 0.4 + growth, height: height * 0.4 + growth / 2)
         }
         let way = part == .card ? travel(1.25) : 0
@@ -197,7 +209,7 @@ package final class MovingScene: View {
         step += 1
         placeMark()
         switch part {
-        case .card, .all, .shadows: setNeedsLayout()
+        case .card, .all, .shadows, .glass: setNeedsLayout()
         case .labels:
             for index in stride(from: step % 8, to: labels.count, by: 8) {
                 labels[index].text = Self.reading(of: index, at: step)

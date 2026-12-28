@@ -12,7 +12,7 @@ extension SessionTests {
     @Suite
     struct RendererComparisonTests {
         /// What changes in a frame, as the fixture names it.
-        enum Part: String { case card, all, shadows, labels, charts, table }
+        enum Part: String { case card, all, shadows, glass, labels, charts, table }
 
         /// Each renderer goes first once and last once, so that whatever drifts
         /// meanwhile favors neither.
@@ -22,6 +22,7 @@ extension SessionTests {
         @Test func aCardMoves() async throws { try await compare(.card) }
         @Test func everythingMoves() async throws { try await compare(.all) }
         @Test func shadowsResize() async throws { try await compare(.shadows) }
+        @Test func glassMoves() async throws { try await compare(.glass) }
         @Test func labelsChange() async throws { try await compare(.labels) }
         @Test func chartsChange() async throws { try await compare(.charts) }
         @Test func aTableChanges() async throws { try await compare(.table) }
