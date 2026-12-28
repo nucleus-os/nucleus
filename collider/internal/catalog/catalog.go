@@ -537,7 +537,7 @@ var sanitized = []struct {
 }
 
 // appleGPUTests need an Apple GPU family, which hosted runners lack.
-var appleGPUTests = []string{"GPUMetalTests", "RendererMetalTests", "GPUViewportTests", "MacPresentationTests"}
+var appleGPUTests = []string{"CompositionMetalTests", "GPUMetalTests", "RendererMetalTests", "GPUViewportTests", "MacPresentationTests"}
 
 // metalTests render through whatever GPU the Mac has, a hosted runner's
 // software one included, so they run on the host beside its drivers.

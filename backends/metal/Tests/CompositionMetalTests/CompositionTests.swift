@@ -1,0 +1,464 @@
+@testable import FrameExecution
+@testable import FramePlanning
+import Metal
+import NucleusGraphics
+import QuartzCore
+import RenderModel
+import Synchronization
+import Testing
+
+@testable import CompositionMetal
+
+@MainActor
+@Suite(.serialized) struct CompositionTests {
+    private let device: any MTLDevice
+    private let queue: any MTLCommandQueue
+    private let composer: Composer
+    private let output = RegionRect(x: 0, y: 0, width: 64, height: 48)
+
+    init() throws {
+        let gpu = try #require(MTLCreateSystemDefaultDevice())
+        device = gpu
+        let commands = try #require(gpu.makeCommandQueue())
+        queue = commands
+        composer = try Composer(queue: commands)
+    }
+
+    private func texture(_ format: MTLPixelFormat = .bgra8Unorm) throws -> any MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: format, width: Int(output.width), height: Int(output.height),
+            mipmapped: false)
+        descriptor.storageMode = .shared
+        descriptor.usage = [.shaderRead, .renderTarget]
+        return try #require(device.makeTexture(descriptor: descriptor))
+    }
+
+    private typealias Pixel = SIMD4<UInt8>
+
+    private func write(_ pixels: [Pixel], to image: any MTLTexture) {
+        precondition(pixels.count == image.width * image.height && image.pixelFormat == .bgra8Unorm)
+        pixels.withUnsafeBytes {
+            unsafe image.replace(
+                region: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0,
+                withBytes: $0.baseAddress!, bytesPerRow: image.width * 4)
+        }
+    }
+
+    private func read(_ image: any MTLTexture) -> [Pixel] {
+        precondition(image.pixelFormat == .bgra8Unorm)
+        var result = [Pixel](repeating: .zero, count: image.width * image.height)
+        result.withUnsafeMutableBytes {
+            unsafe image.getBytes(
+                $0.baseAddress!, bytesPerRow: image.width * 4,
+                from: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0)
+        }
+        return result
+    }
+
+    private func frame(
+        _ plan: FramePlan, repair: Region? = nil, route: FrameGraph.Route = .direct,
+        background: Float4 = (0, 0, 0, 1),
+        paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+    ) throws -> FrameDraws {
+        let graph = FrameGraph(
+            .init(
+                .replayed(FrameComposition(plan, output: output, repair: repair, paints: paints)),
+                range: .standard, route: route, target: output),
+            of: plan)
+        try #require(graph.violation == nil)
+        var draws = FrameDraws()
+        try draws.draw(graph, of: plan, paints: paints, scale: 1, over: background) { _ in
+            FrameDraws.Shown(width: output.width, height: output.height)
+        }
+        return draws
+    }
+
+    private func scene(_ mask: RRectMask? = nil) -> FramePlan {
+        var plan = FramePlan()
+        plan.appendTextureQuad(
+            TextureQuad(
+                role: .content, texture: .init(raw: 1), dst: PlanRect(output), src: nil,
+                alpha: 1, maskRRect: mask))
+        return plan
+    }
+
+    @Test func roundedCornersSurviveCutsAndDisjointRepair() throws {
+        let source = try texture()
+        let full = try texture()
+        let partial = try texture()
+        let input = (0..<(64 * 48)).map { Pixel(UInt8($0 % 64), UInt8($0 / 64), 255, 255) }
+        write(input, to: source)
+        let marker = Pixel(74, 17, 1, 255)
+        write(Array(repeating: marker, count: input.count), to: partial)
+        let mask = RRectMask(
+            rect: PlanRect(x: 1.25, y: 0.75, w: 61, h: 46), radii: (18, 3, 10, 7))
+        let plan = scene(mask)
+        let repair = Region(rectangles: [
+            RegionRect(x: 4, y: 2, width: 13, height: 15),
+            RegionRect(x: 49, y: 35, width: 14, height: 12),
+        ])
+        try composer.submit(frame(plan), as: 1, into: .image(full)) { _ in source }
+        let pieces = try frame(plan, repair: repair)
+        try composer.submit(pieces, as: 2, into: .image(partial)) { _ in source }
+        try composer.drain()
+        let reference = read(full)
+        let repaired = read(partial)
+        #expect(reference[0] == Pixel(0, 0, 0, 255))
+        #expect(reference[20 * 64 + 32] == input[20 * 64 + 32])
+        var fractional = 0
+        for i in input.indices {
+            let x = Double(i % 64) + 0.5
+            let y = Double(i / 64) + 0.5
+            let inside = repair.contains(x: x, y: y)
+            let expected = inside ? reference[i] : marker
+            if repaired[i] != expected {
+                Issue.record("Repair at \(x), \(y) gave \(repaired[i]), expected \(expected)")
+                return
+            }
+            // Independent coverage of the top-left arc, including a cut edge.
+            if inside && x < 19.25 && y < 18.75 {
+                let dx = x - 19.25
+                let dy = y - 18.75
+                let amount = min(1, max(0, 18.5 - (dx * dx + dy * dy).squareRoot()))
+                if amount > 0 && amount < 1 { fractional += 1 }
+                #expect(abs(Double(repaired[i].z) - amount * 255) <= 1)
+            }
+        }
+        #expect(fractional > 0)
+    }
+
+    @Test func aClearOnlyReplacesTheRepairedRectangle() throws {
+        let target = try texture()
+        let region = Region(RegionRect(x: 3, y: 1, width: 20, height: 10))
+        let blue = try frame(FramePlan(), background: (0, 0, 1, 1))
+        let green = try frame(FramePlan(), repair: region, background: (0, 1, 0, 1))
+        #expect(green.runs.first?.load == .clear(SIMD4(0, 1, 0, 1)))
+        try composer.submit(blue, as: 1, into: .image(target)) { _ in nil }
+        try composer.submit(green, as: 2, into: .image(target)) { _ in nil }
+        try composer.drain()
+        let pixels = read(target)
+        for i in pixels.indices {
+            let inside = region.contains(x: Double(i % 64), y: Double(i / 64))
+            let expected = inside ? Pixel(0, 255, 0, 255) : Pixel(255, 0, 0, 255)
+            if pixels[i] != expected {
+                Issue.record("Clear changed the wrong pixel at \(i)")
+                return
+            }
+        }
+    }
+
+    /// The expected colors come from the scalar reference, including all
+    /// orderings of the fractional coordinates of a cube. Allow dithering,
+    /// quantization and the half precision of the table entries.
+    @Test func conversionMatchesTheReference() throws {
+        let source = try texture()
+        let composed = try texture(.rgba16Float)
+        let target = try texture()
+        var pixels: [Pixel] = []
+        for i in 0..<(64 * 48) {
+            pixels.append(
+                Pixel(UInt8(i % 256), UInt8(i * 17 % 256), UInt8(i * 53 % 256), 255))
+        }
+        write(pixels, to: source)
+        let draws = try frame(scene(), route: .composed(repair: nil, converts: true, copies: []))
+        #expect(draws.runs.map(\.image) == [.composition, .target])
+        var display = OutputColorState.sRGBDefault
+        display.primaries = .displayP3
+        var cases: [OutputColorPipeline] = []
+        let transfers: [OutputTransferFunction] = [
+            .sRGB, .gamma(2.2), .perceptualQuantizer, .hybridLogGamma,
+            .toneCurves(red: [0, 0.5, 1], green: [0, 0.25, 1], blue: [0, 0.75, 1]),
+        ]
+        for transfer in transfers {
+            display.transfer = transfer
+            cases.append(OutputColorPipeline(color: display, targetBits: 8))
+        }
+        let ramp = (0..<OutputGammaRamp.size).map { UInt16($0 * 64) }
+        let invert = Array(ramp.reversed())
+        display.lut = OutputColorLUT(
+            size: 2, values: (0..<24).map { Float(($0 * 31) % 17) / 16 })
+        cases.append(
+            OutputColorPipeline(
+                color: display, gammaRamp: OutputGammaRamp(red: invert, green: ramp, blue: invert),
+                targetBits: 8))
+        for pipeline in cases {
+            let p = FinalPassParameters(pipeline)
+            try composer.submit(
+                draws, as: composer.submitted + 1, into: .image(target),
+                conversion: composer.makeConversion(p)
+            ) { $0 == .image(.composition) ? composed : source }
+            try composer.drain()
+            let actual = read(target)
+            var largest = 0
+            for (input, result) in zip(pixels, actual) {
+                let rgb = SIMD3(Float(input.z), Float(input.y), Float(input.x)) / 255
+                let expected = p.evaluate(rgb)
+                for channel in 0..<3 {
+                    let byte = Int((expected[channel] * 255).rounded())
+                    largest = max(largest, abs(byte - Int(result[2 - channel])))
+                }
+                largest = max(largest, 255 - Int(result.w))
+            }
+            #expect(largest <= 2, "transfer \(p.program.encoding), worst error \(largest)")
+        }
+    }
+
+    @Test func aConvertedRepairKeepsTheDitherOriginAndTheRestOfBothImages() throws {
+        let source = try texture()
+        let target = try texture()
+        let composed = try texture()
+        let convert = try composer.makeConversion(
+            FinalPassParameters(
+                OutputColorPipeline(color: .sRGBDefault, nightLightKelvin: 3400, targetBits: 8)))
+        let repair = Region(RegionRect(x: 13, y: 9, width: 38, height: 20))
+        let original = Pixel(57, 186, 40, 255)
+        let marker = Pixel(117, 31, 246, 255)
+        func fill(_ pixel: Pixel, _ image: any MTLTexture) {
+            write(Array(repeating: pixel, count: 64 * 48), to: image)
+        }
+        fill(original, source)
+        func render(_ region: Region?) throws {
+            let draws = try frame(
+                scene(), repair: region,
+                route: .composed(repair: region, converts: true, copies: []))
+            try composer.submit(
+                draws, as: composer.submitted + 1, into: .image(target), conversion: convert
+            ) { $0 == .image(.composition) ? composed : source }
+            try composer.drain()
+        }
+        try render(nil)
+        let full = read(target)
+        #expect(Set(full).count > 1)
+        fill(marker, target)
+        fill(marker, composed)
+        try render(repair)
+        let intermediate = read(composed)
+        let final = read(target)
+        for i in final.indices {
+            let inside = repair.contains(x: Double(i % 64), y: Double(i / 64))
+            if intermediate[i] != (inside ? original : marker)
+                || final[i] != (inside ? full[i] : marker)
+            {
+                Issue.record("Converted repair disagrees at \(i)")
+                return
+            }
+        }
+    }
+
+    @Test func refusalDiscardsEvenThePassesAlreadyEncoded() throws {
+        let source = try texture()
+        let composed = try texture()
+        let target = try texture()
+        let before = Array(repeating: Pixel(97, 200, 45, 255), count: 64 * 48)
+        write(before, to: composed)
+        write(before, to: target)
+        write(Array(repeating: Pixel(0, 0, 0, 255), count: before.count), to: source)
+        let draws = try frame(scene(), route: .composed(repair: nil, converts: true, copies: []))
+        #expect(throws: CompositionError.missingConversion) {
+            try composer.submit(draws, as: 1, into: .image(target)) {
+                $0 == .image(.composition) ? composed : source
+            }
+        }
+        #expect(composer.submitted == 0)
+        try composer.submit(frame(scene()), as: 1, into: .image(target)) { _ in source }
+        try composer.drain()
+        #expect(composer.completed == 1)
+        #expect(read(composed) == before)
+        #expect(read(target) == read(source))
+    }
+
+    /// Put a real GPU wait before the three submissions. None may retire or
+    /// overwrite records, even if the CPU has finished recording everything.
+    @Test func busySlotsPreserveEverySubmittedFrame() throws {
+        let gate = try #require(device.makeSharedEvent())
+        let hold = try #require(queue.makeCommandBuffer())
+        hold.encodeWaitForEvent(gate, value: 1)
+        hold.commit()
+        defer { gate.signaledValue = 1 }
+
+        let outputs = try (0..<3).map { _ in try texture() }
+        for (i, target) in outputs.enumerated() {
+            var plan = FramePlan()
+            plan.appendFillQuad(
+                FillQuad(
+                    dst: PlanRect(x: 4 + Float(i * 5), y: 10, w: 3, h: 3),
+                    color: (1, 1, 1, 1)))
+            try composer.submit(frame(plan), as: UInt64(i + 1), into: .image(target)) { _ in nil }
+        }
+        let next = try frame(FramePlan())
+        #expect(throws: CompositionError.busy) {
+            try composer.submit(next, as: 4, into: .image(outputs[0])) { _ in nil }
+        }
+        #expect(composer.submitted == 3 && composer.completed == 0)
+        gate.signaledValue = 1
+        try composer.drain()
+        #expect(composer.completed == 3)
+        for (i, target) in outputs.enumerated() {
+            let pixels = read(target)
+            for j in 0..<3 {
+                #expect(pixels[10 * 64 + 4 + j * 5].z == (i == j ? 255 : 0))
+            }
+        }
+        try composer.submit(next, as: 4, into: .image(outputs[0])) { _ in nil }
+        try composer.drain()
+        #expect(composer.completed == 4)
+    }
+
+    /// The layer is offscreen. Discard the host's reference and change the
+    /// layer while its old drawable is still waiting on the queue.
+    @Test func aDrawableBelongsToItsSubmissionAcrossResize() throws {
+        final class Notice: Sendable {
+            let calls = Atomic<Int>(0)
+        }
+        let notice = Notice()
+        let layer = CAMetalLayer()
+        layer.device = device
+        layer.pixelFormat = .bgra8Unorm
+        layer.drawableSize = CGSize(width: 64, height: 48)
+        let gate = try #require(device.makeSharedEvent())
+        let hold = try #require(queue.makeCommandBuffer())
+        hold.encodeWaitForEvent(gate, value: 1)
+        hold.commit()
+        defer { gate.signaledValue = 1 }
+        try autoreleasepool {
+            let drawable = try #require(layer.nextDrawable())
+            let part = Region(RegionRect(x: 2, y: 7, width: 5, height: 4))
+            let partial = try frame(FramePlan(), repair: part)
+            #expect(throws: CompositionError.incompleteDrawable) {
+                try composer.submit(partial, as: 1, into: .drawable(drawable)) { _ in nil }
+            }
+            #expect(composer.submitted == 0)
+            let draws = try frame(FramePlan(), background: (0.2, 0.5, 0.1, 1))
+            try composer.submit(
+                draws, as: 1, into: .drawable(drawable),
+                completion: { success in
+                    notice.calls.wrappingAdd(success ? 1 : -1, ordering: .releasing)
+                }
+            ) { _ in nil }
+        }
+        layer.drawableSize = CGSize(width: 128, height: 96)
+        try composer.retire()
+        #expect(composer.completed == 0)
+        #expect(notice.calls.load(ordering: .acquiring) == 0)
+        gate.signaledValue = 1
+        try composer.drain()
+        #expect(composer.completed == 1)
+        #expect(notice.calls.load(ordering: .acquiring) == 1)
+        let replacement = try #require(layer.nextDrawable())
+        #expect(replacement.texture.width == 128)
+        let stale = try frame(FramePlan())
+        #expect(throws: CompositionError.incompleteDrawable) {
+            try composer.submit(stale, as: 2, into: .drawable(replacement)) { _ in nil }
+        }
+    }
+
+    /// The child's right edge crosses the parent's right arc. Hiding the
+    /// right side or repairing only the left must not change the left arc.
+    @Test(arguments: [true, false])
+    func aChildEndingInsideACornerKeepsTheOtherCorners(textured: Bool) throws {
+        let source = try texture()
+        write(Array(repeating: Pixel(40, 120, 200, 255), count: 64 * 48), to: source)
+        let mask = RRectMask(rect: PlanRect(x: 8, y: 4, w: 48, h: 40), radii: (12, 12, 12, 12))
+        let child = PlanRect(x: 8, y: 4, w: 42, h: 40)
+        var plan = FramePlan()
+        if textured {
+            plan.appendTextureQuad(
+                TextureQuad(
+                    role: .content, texture: .init(raw: 1), dst: child,
+                    src: PlanRect(w: 16, h: 16), alpha: 1, maskRRect: mask))
+        } else {
+            plan.appendFillQuad(
+                FillQuad(dst: child, color: (200 / 255, 120 / 255, 40 / 255, 1), maskRRect: mask))
+        }
+        let target = try texture()
+        func render(_ draws: FrameDraws) throws -> [Pixel] {
+            try composer.submit(draws, as: composer.submitted + 1, into: .image(target)) { _ in
+                source
+            }
+            try composer.drain()
+            return read(target)
+        }
+        let whole = try render(frame(plan))
+        let left = Region(RegionRect(x: 8, y: 4, width: 16, height: 40))
+        write(Array(repeating: .zero, count: whole.count), to: target)
+        let repaired = try render(frame(plan, repair: left))
+        plan.appendFillQuad(
+            FillQuad(dst: PlanRect(x: 24, w: 40, h: 48), color: (0, 0, 1, 1)))
+        let covered = try render(frame(plan))
+        #expect(covered[10 * 64 + 32] == Pixel(255, 0, 0, 255))
+        #expect(whole[20 * 64 + 16] == Pixel(40, 120, 200, 255))
+        for y in 4..<44 {
+            let pixels = (y * 64 + 8)..<(y * 64 + 24)
+            #expect(repaired[pixels] == whole[pixels])
+            #expect(covered[pixels] == whole[pixels])
+        }
+    }
+
+    /// Switch record types, source textures and blend modes within one pass.
+    /// The last quad starts at a nonzero instance, after the border.
+    @Test func mixedBatchesKeepTheirOrderAndMapping() throws {
+        let a = try texture()
+        let b = try texture()
+        let outputImage = try texture()
+        write(Array(repeating: Pixel(0, 0, 255, 255), count: 64 * 48), to: a)
+        var stripes: [Pixel] = []
+        for i in 0..<(64 * 48) {
+            stripes.append(Pixel(0, i.isMultiple(of: 2) ? 0 : 255, 0, 255))
+        }
+        write(stripes, to: b)
+        var plan = scene()
+        plan.appendTextureQuad(
+            TextureQuad(
+                role: .content, texture: .init(raw: 2), dst: PlanRect(w: 32, h: 24), src: nil,
+                alpha: 1))
+        let blue: Float4 = (0, 0, 1, 1)
+        plan.appendVisualStyle(
+            VisualStyleQuad(
+                dst: PlanRect(x: 10, y: 8, w: 32, h: 32), backgroundColor: (0, 0, 0, 1),
+                borderWidths: (2, 2, 2, 2), borderTopColor: blue, borderRightColor: blue,
+                borderBottomColor: blue, borderLeftColor: blue, cornerRadii: (6, 6, 6, 6), alpha: 1)
+        )
+        plan.appendTextureQuad(
+            TextureQuad(
+                role: .content, texture: .init(raw: 1), dst: PlanRect(x: 15, y: 15, w: 10, h: 10),
+                src: PlanRect(w: 10, h: 10), alpha: 0.5))
+        let draws = try frame(plan)
+        #expect(draws.batches.contains { $0.program == .shrunk })
+        #expect(draws.batches.contains { $0.program == .styled })
+        try composer.submit(draws, as: 1, into: .image(outputImage)) { source in
+            if source == .content(.texture(.init(role: .content, handle: .init(raw: 2)))) {
+                return b
+            }
+            return a
+        }
+        try composer.drain()
+        let pixels = read(outputImage)
+        #expect(pixels[47 * 64 + 63] == Pixel(0, 0, 255, 255))
+        #expect(abs(Int(pixels[4 * 64 + 5].y) - 128) <= 1)
+        #expect(pixels[8 * 64 + 22] == Pixel(255, 0, 0, 255))
+        #expect(pixels[25 * 64 + 32] == Pixel(0, 0, 0, 255))
+        #expect(abs(Int(pixels[20 * 64 + 20].z) - 128) <= 1)
+    }
+
+    @Test func aRoundedStrokeLeavesItsMiddleEmpty() throws {
+        let paint = PaintContentStore.Content(
+            commands: [
+                PaintCommand(
+                    kind: .roundedRect, x: 4, y: 4, w: 56, h: 40, radius: 8, strokeWidth: 3,
+                    color: Color(r: 1, g: 0, b: 0, a: 1), stroke: true)
+            ], width: 64, height: 48)
+        var plan = FramePlan()
+        plan.appendTextureQuad(
+            TextureQuad(
+                role: .paint, texture: .init(raw: 42), dst: PlanRect(output), src: nil, alpha: 1))
+        let frame = try frame(plan, paints: [.init(raw: 42): paint])
+        #expect(frame.batches.contains { $0.program == .shape })
+        let target = try texture()
+        try composer.submit(frame, as: 1, into: .image(target)) { _ in nil }
+        try composer.drain()
+        let pixels = read(target)
+        #expect(pixels[4 * 64 + 32].z == 255)
+        #expect(pixels[24 * 64 + 32].z == 0)
+        #expect(pixels[4 * 64 + 4].z == 0)
+    }
+}

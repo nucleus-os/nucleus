@@ -1603,6 +1603,15 @@ the packaged planner reusable. A text service edit leaves
 both the comparison and Android reusable. A DMA-BUF layout edit reaches
 Wayland validation and Linux Vulkan while Android, Metal and the browser
 remain reusable.
+
+While [native Metal composition](../graphics/native-render-qualification.md#ready-images-on-metal)
+is under test, a `CompositionMetal` edit reaches its Apple GPU suite alone.
+The production renderer, general GPU backend, Mac SDK slice, Linux
+renderer and Android host remain reusable. On the Mac Studio a test-only
+edit reused the planned `FrameExecution` and `CompositionMetal` modules and
+libraries, rebuilt the test program and reran the lane. Change the
+independence case when a host starts consuming the encoder.
+
 Repeat the [independence fixtures](#independence-fixtures) for these
 cases.
 
@@ -2955,7 +2964,8 @@ reach nothing beyond their own files. `RendererTests` and `UITests` keep
 image fixtures in the temporary directory, and `UITests` passes without
 the font service it asks for. `SkiaGraphiteTests` opens a Metal device and
 the window server and runs on the host, as do `GPUMetalTests`,
-`RendererMetalTests`, `MacPresentationTests` and `GPUViewportTests`, which need an Apple GPU family
+`CompositionMetalTests`, `RendererMetalTests`, `MacPresentationTests` and
+`GPUViewportTests`, which need an Apple GPU family
 and run on a developer's Mac alone.
 
 Programs inside a profile asked for these and were refused. None fails an

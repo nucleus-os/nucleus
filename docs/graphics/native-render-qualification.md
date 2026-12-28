@@ -5886,6 +5886,30 @@ Resolve regressions outside measured variation in either consumer. Record
 missing device evidence as open. The [adoption decision](#adoption-record)
 still requires a gain on the integrated path with effects.
 
+### Ready images on Metal
+
+Run `collider test apple-gpu.CompositionMetalTests.macos-arm64` on Apple
+silicon. The [suite](../../backends/metal/Tests/CompositionMetalTests/CompositionTests.swift)
+builds plans and graphs, lowers them to the shared draw records and reads
+back Metal textures. It supplies ready images and the command queue. The
+[encoder](../../backends/metal/Sources/CompositionMetal/Composer.swift) has
+no Skia dependency. Check its work separately from host integration.
+
+| Case | Required evidence |
+| --- | --- |
+| Partial repair | A partial clear replaces only its rectangle. Two disjoint repairs match the whole redraw inside and retain marker pixels everywhere else. Metal attachment loads and clears cover the whole texture, so load on partial repairs and draw any regional clear within the pass |
+| Rounded masks | Compare the fractional arc against distance from its center. Cut away part of a child crossing the opposite arc by repair and by opaque cover. The surviving corners must match exactly for fills and images |
+| Batches | Check order across a change of texture, minification, a bordered rectangle, a blended quad and nonzero instance offsets. A rounded stroke leaves its interior empty |
+| Conversion | Read back eight-bit output from a half-float composition. Compare all six encodings, including a cube with a separate ramp, to the scalar reference within two code values. Converted repairs preserve the dither origin and untouched pixels of both images |
+| Refusal and reuse | Refuse a conversion after encoding its producer. Neither image changes and the serial stays available. Hold the queue with a shared event. All three slots keep distinct records and a fourth submission must wait for admission without overwriting them |
+| Drawable | Reject a partial frame for a fresh drawable. Present a whole frame from the same command buffer that draws it. Release the host reference and resize the offscreen layer with the queue held. Require one successful completion after release and refuse the old extent on the new drawable |
+
+All ten tests passed in release and debug on the Mac Studio. This establishes offscreen pixel
+and command-buffer behavior. Presentation feedback on a physical display,
+Graphite handoff, device loss and comparison with the production host
+remain open. A command buffer's completion alone says nothing about when
+a person saw the frame.
+
 ### Applications on the RTX 4090
 
 The [comparison](../../integration-tests/session/Tests/SessionIntegrationTests/RendererComparisonTests.swift)

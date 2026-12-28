@@ -2,9 +2,9 @@
 
 Status: active. Phases 1 and 2 are complete.
 [Phase 3](#phase-3--own-submission-and-native-output) is in progress.
-Metal is next.
 The [Vulkan composer](native-render-qualification.md#composition-encoders)
-runs in tests alone. Production still composes through Graphite. The
+and [Metal composer](native-render-qualification.md#ready-images-on-metal)
+run in tests alone. Production still composes through Graphite. The
 [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
 is the display control. Neither establishes an end-to-end gain from a
 native renderer.
@@ -301,12 +301,20 @@ Before effects, isolate the slow label frames outside the Vulkan queue call
 and recheck sparse edits across clock states. Preserve the table's gains
 and the lifetime of pages read by earlier frames.
 
-Step 3 starts with a Metal frame from the same draw records and ready
-images. Verify conversion, partial repair, the rounded masks and drawable
-retirement first. Then order fresh paintings and composition on the
+Step 3 is under way. The [Metal composer](../../backends/metal/Sources/CompositionMetal/Composer.swift)
+draws ready images from the same records. On the Mac Studio,
+[pixel and lifetime checks](native-render-qualification.md#ready-images-on-metal)
+passed for partial repairs, rounded masks, conversion, queued frames and
+replacement of an offscreen drawable. Each frame uses one command buffer.
+
+Next, drive the Metal composer from the frame stores. Settle the damage
+of the kept composition separately from the whole image a fresh drawable
+needs. Order fresh paintings and composition on the
 [shared Metal queue](graphite-composition-audit.md#where-producer-ordering-can-fail)
-and check failure between the two submissions. Keep the production host
-on Graphite throughout the comparison.
+and check failure between the two submissions. Bind presentation and
+retirement to the host's acquired generation, including rejection, device
+loss and late completion. Verify external waits and last-use releases.
+Keep the production host on Graphite throughout the comparison.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
@@ -314,8 +322,8 @@ no repair, cover or content edge changes a corner. This ends Graphite's
 [choice between two](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 [Two known failures](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift)
 reproduce it for client images, one for a repair and one for a cover. The
-Vulkan renderer draws both cases without an exception. Graphite keeps its
-own until it stops composing.
+Vulkan renderer and the Metal encoder draw both cases without an
+exception. Repeat through the Metal host when it drives the encoder.
 
 **Exit.** Ready content reaches a converted target in one composition
 submission and eligible direct presentation needs none. New paint

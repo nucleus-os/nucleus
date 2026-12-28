@@ -192,6 +192,12 @@ package struct FrameDraws: Sendable {
         package let area: RegionRect
         package let load: Load
         package let batches: Range<Int>
+
+        /// For a device whose attachment clear cannot be confined to `area`.
+        package var clearQuad: Quad? {
+            guard case .clear(let color) = load else { return nil }
+            return Quad(area: FrameDraws.edges(area), color: color)
+        }
     }
 
     package private(set) var quads: [Quad] = []
