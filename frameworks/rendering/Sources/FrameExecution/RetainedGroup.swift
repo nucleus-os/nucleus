@@ -138,7 +138,7 @@ package final class RetainedGroup<Image> {
         self.held?.unneededFrames = 0
         let group = FrameComposition.Group(
             next.prefix, of: frame.plan, output: output, repair: frame.damage.repair,
-            valid: valid, paints: frame.content.paints)
+            valid: valid, usable: frame.damage.usable, paints: frame.content.paints)
         pending = group.valid
         return (group, image)
     }

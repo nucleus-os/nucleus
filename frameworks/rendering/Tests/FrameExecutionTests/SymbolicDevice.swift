@@ -146,7 +146,7 @@ import Testing
             case (.scene(let part), .composition):
                 draw(
                     part, of: frame.plan, into: try #require(drawing.composition), from: sources,
-                    over: drawing.retained)
+                    over: drawing.retained, filtered: drawing.filtered)
             case (.scene(let part), .target):
                 draw(part, of: frame.plan, into: target, from: sources)
             case (.copy, .target), (.convert, .target):
@@ -158,9 +158,17 @@ import Testing
                         target.symbols[index] = converts ? Self.converted(symbol) : symbol
                     }
                 }
-            // The material's last step stands for all of them: it takes in
+            // The step into the half size stands for all before it: it takes in
             // everything the first one reads, which nothing changes between.
             case (.blur, .level): continue
+            case (.blur(_, of: let pyramid), .filtered):
+                let composition = try #require(drawing.composition)
+                let filtered = try #require(drawing.filtered)
+                recording.append {
+                    for area in region.rectangles {
+                        Self.filter(area, by: pyramid.blur, from: composition, into: filtered)
+                    }
+                }
             default: Issue.record("no pass does \(pass.work) into \(pass.write.version.resource)")
             }
         }
@@ -321,7 +329,7 @@ import Testing
 
     private func draw(
         _ pass: FrameComposition.Pass, of plan: FramePlan, into image: Image,
-        from sources: Sources, over stack: Image? = nil
+        from sources: Sources, over stack: Image? = nil, filtered: Image? = nil
     ) {
         recording.append {
             switch pass {
@@ -341,9 +349,17 @@ import Testing
                         op, from: Self.source(of: op, inPlace: piece.inPlace, among: sources),
                         inside: piece.area, onto: image)
                 }
-            case .backdrop(let filter):
-                guard case .backdrop(let spec) = plan.ops[filter.operation] else { return }
-                Self.blur(spec, reads: filter.reads, writes: filter.writes, in: image)
+            case .backdrop(let backdrop):
+                guard case .backdrop(let spec) = plan.ops[backdrop.operation] else { return }
+                guard let blur = backdrop.filter.blur else {
+                    let filter = backdrop.filter
+                    Self.blur(spec, reads: filter.reads, writes: filter.writes, in: image)
+                    return
+                }
+                guard let filtered else { preconditionFailure("nothing filtered to show") }
+                for area in backdrop.draws.rectangles {
+                    Self.glass(spec, by: blur, inside: area, from: filtered, onto: image)
+                }
             }
         }
     }
@@ -387,6 +403,65 @@ import Testing
         let below = indices(of: reads, in: image).reduce(look) { mix($0, image.symbols[$1]) }
         for index in indices(of: writes, in: image) {
             image.symbols[index] = mix(image.symbols[index], UInt64(index), below)
+        }
+    }
+
+    /// Draw `area` of the half size: each of its pixels shows every pixel of
+    /// `source` that its filter takes in, and none beside those.
+    private static func filter(
+        _ area: RegionRect, by blur: DualKawase, from source: Image, into filtered: Image
+    ) {
+        let (width, height) = (source.format.width, source.format.height)
+        /// What a filtered pixel samples, whose columns follow from its own and
+        /// whose rows do too.
+        func reads(_ x: Int32, _ y: Int32) -> RegionRect {
+            blur.pyramid(
+                filtering: RegionRect(x: x, y: y, width: 1, height: 1), width: width,
+                height: height
+            ).reads
+        }
+        let columns = (0..<area.width).map { reads(area.x + $0, area.y) }
+        let rows = (0..<area.height).map { reads(area.x, area.y + $0) }
+        /// Each row of the source, taken together under each filtered column.
+        let across = columns.map { column in
+            (0..<height).map { y in
+                (column.x..<(column.x + column.width)).reduce(UInt64(0)) {
+                    mix($0, source.symbols[Int(y * width + $1)])
+                }
+            }
+        }
+        for (y, row) in rows.enumerated() {
+            for (x, sums) in across.enumerated() {
+                let index = (Int(area.y) + y) * Int(filtered.format.width) + Int(area.x) + x
+                filtered.symbols[index] = (row.y..<(row.y + row.height)).reduce(UInt64(0)) {
+                    mix($0, sums[Int($1)])
+                }
+            }
+        }
+    }
+
+    /// Draw the last step of a material, whose pixels each show the filtered
+    /// ones they sample, and nothing else where it replaces what is beneath.
+    private static func glass(
+        _ spec: ExecSpec, by blur: DualKawase, inside area: RegionRect, from filtered: Image,
+        onto image: Image
+    ) {
+        let look = look(of: .backdrop(spec))
+        let (width, height) = (image.format.width, image.format.height)
+        let replaced = spec.replacedArea.map { Region($0) } ?? Region()
+        for y in area.y..<(area.y + area.height) {
+            for x in area.x..<(area.x + area.width) {
+                let isReplaced = replaced.contains(x: Double(x), y: Double(y))
+                let samples = blur.filtered(
+                    under: RegionRect(x: x, y: y, width: 1, height: 1), width: width,
+                    height: height)
+                let below = indices(of: samples, in: filtered).reduce(look) {
+                    mix($0, filtered.symbols[$1])
+                }
+                let index = Int(y * width + x)
+                image.symbols[index] = mix(
+                    isReplaced ? 0 : image.symbols[index], UInt64(index), below)
+            }
         }
     }
 
@@ -614,7 +689,19 @@ import Testing
         for op in plan.ops {
             if case .backdrop(let spec) = op {
                 guard let filter = BackdropDependency(spec, at: 0, in: bounds) else { continue }
-                Self.blur(spec, reads: filter.reads, writes: filter.writes, in: image)
+                guard let blur = filter.blur else {
+                    Self.blur(spec, reads: filter.reads, writes: filter.writes, in: image)
+                    continue
+                }
+                let half = DualKawase.halfSize(of: bounds)
+                let filtered = filled(
+                    Image(
+                        CompositionFormat(
+                            width: half.width, height: half.height, range: .standard)))
+                Self.filter(
+                    blur.filtered(under: filter.writes, width: side, height: side), by: blur,
+                    from: image, into: filtered)
+                Self.glass(spec, by: blur, inside: filter.writes, from: filtered, onto: image)
                 continue
             }
             let (shown, source) = try self.source(of: op, on: target)

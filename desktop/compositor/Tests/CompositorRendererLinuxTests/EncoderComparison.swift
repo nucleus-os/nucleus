@@ -221,6 +221,10 @@ import VulkanC
                 width: bounds.width, height: bounds.height, format: composed.format)
             for resource in level.resources { levels[resource] = image }
         }
+        if let bounds = graph.storage[.filtered]?.bounds {
+            levels[.filtered] = try composer.makeImage(
+                width: bounds.width, height: bounds.height, format: composed.format)
+        }
         let draws = try draws(graph, of: plan, paints: paints)
         try composer.submit(draws, as: nextSerial(), conversion: conversion) {
             switch $0 {

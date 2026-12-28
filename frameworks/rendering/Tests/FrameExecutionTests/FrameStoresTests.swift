@@ -25,6 +25,11 @@ import Testing
         /// read pixels of it an earlier one drew.
         var stacked = 0
         var reused = 0
+        /// Materials drawn from what the output kept of them, all or a part of
+        /// it, and those filtered whole.
+        var resident = 0
+        var mended = 0
+        var filtered = 0
         var unchanged = 0
         var evicted: UInt64 = 0
         var refused = 0
@@ -162,8 +167,6 @@ import Testing
             try publish()
         }
 
-        /// The material takes in most of a small output, where nothing can be
-        /// repaired by itself while it shows.
         private func toggleMaterial() throws {
             showsMaterial.toggle()
             try publish { change in
@@ -308,9 +311,7 @@ import Testing
             let storage = bench.content.storage
             #expect(device.existingBytes() <= storage.takenBytes)
             #expect(storage.takenBytes <= storage.limits.ceiling)
-            // What a material reads takes in all of a small output, which is
-            // drawn whole for as long as one shows.
-            if !isDirect, !keepsMaterial, random.next(showsMaterial ? 2 : 32) == 0 {
+            if !isDirect, !keepsMaterial, random.next(12) == 0 {
                 try toggleMaterial()
             } else {
                 try edit()
@@ -386,6 +387,17 @@ import Testing
                         frame.prefix?.clients.isDisjoint(with: device.pendingAcquires) == true,
                         "content that waits for its producer was kept")
                 }
+                for case .backdrop(let backdrop) in drawing.scene.composition.passes {
+                    guard let blur = backdrop.filter.blur else { continue }
+                    let shown = blur.filtered(
+                        under: backdrop.filter.writes, width: backdrop.output.width,
+                        height: backdrop.output.height)
+                    switch backdrop.refiltered {
+                    case nil: met.resident += 1
+                    case shown: met.filtered += 1
+                    default: met.mended += 1
+                    }
+                }
                 if !frame.damage.full { met.repaired += 1 }
                 if !device.pendingAcquires.isEmpty { met.held += 1 }
                 if isLocked { met.locked += 1 }
@@ -446,6 +458,7 @@ import Testing
         // Every run meets what it is for.
         let met = lane.met
         #expect(met.repaired > 40)
+        if !isDirect { #expect(met.resident > 0 && met.mended > 0 && met.filtered > 0) }
         #expect(met.unchanged > 0)
         #expect(met.evicted > 0)
         #expect(met.lost > 0 && met.painted > 0)
@@ -472,6 +485,89 @@ import Testing
             keepsMaterial: true)
         for _ in 0..<48 { try lane.step() }
         #expect(lane.met.repaired > 4)
+        #expect(lane.met.resident > 0 && lane.met.mended > 0 && lane.met.filtered > 0)
+    }
+
+    /// A material is filtered again only where what lies beneath it changed.
+    /// Losing what was filtered costs another filter and shows nothing else.
+    @Test func aMaterialKeepsWhatItFiltered() throws {
+        let bench = try FrameBench(
+            side: 192, limits: .init(budget: 1 << 20, ceiling: 2 << 20, stackSaving: 1))
+        let device = SymbolicDevice(bench)
+        device.commit(FrameBench.client, [UInt64](1...256), width: 16)
+        let label: UInt64 = 5
+        try bench.publish { change in
+            var glass = FrameBench.layer(4, x: 20, y: 20, w: 120, h: 60)
+            glass.backdropAttachment = BackdropAttachment(
+                materialRole: .default, clearBlurSigma: nil, blendingMode: .behindWindow,
+                state: .active, appearance: .auto, emphasized: false, mask: .none,
+                shape: .rect((0, 0, 120, 60)))
+            var text = FrameBench.layer(label, x: 40, y: 30, w: 20, h: 10)
+            text.visualStyle = VisualStyle(backgroundColor: Color(1, 1, 1, 0.5))
+            change.created = [glass, text]
+            change.inserted = [4, label].map {
+                LayerInserted(nodeId: $0, parentId: 0, index: .max)
+            }
+        }
+        func edit(_ id: UInt64, _ edit: (inout LayerPropertyUpdate) -> Void) throws {
+            try bench.publish { change in
+                var update = LayerPropertyUpdate(nodeId: id)
+                edit(&update)
+                change.propertyUpdates = [update]
+            }
+        }
+        /// Show the scene. Returns the material's pass, and what of the half
+        /// size it filtered.
+        func show() throws -> (backdrop: FrameComposition.Backdrop?, filtered: UInt64) {
+            let frame = try bench.prepare()
+            let drawing = try #require(try device.record(frame, slot: 0))
+            device.show(frame, drawing)
+            device.finish()
+            #expect(
+                try device.targets[0].symbols
+                    == device.redraw(bench.publication.scene, converts: false))
+            let backdrops = drawing.scene.composition.passes.compactMap {
+                if case .backdrop(let backdrop) = $0 { backdrop } else { nil }
+            }
+            #expect(backdrops.count <= 1)
+            return (backdrops.first, backdrops.first?.refiltered?.pixelCount ?? 0)
+        }
+        let whole = try show().filtered
+        #expect(whole > 0)
+
+        // What lies over the material changes, and nothing beneath it.
+        try edit(label) { $0.position = Point2D(x: 60, y: 40) }
+        var shown = try show()
+        #expect(shown.backdrop != nil && shown.filtered == 0)
+
+        // A small layer beneath it moves.
+        try edit(3) { $0.position = Point2D(x: 100, y: 30) }
+        shown = try show()
+        #expect(shown.filtered > 0 && shown.filtered < whole)
+
+        // Memory runs short, and what was filtered goes. The next frame that
+        // draws any of the material filters all of it, for those that follow.
+        let evictions = bench.content.storage.evictions
+        bench.content.storage.relieve()
+        #expect(bench.content.storage.evictions > evictions)
+        try edit(label) { $0.position = Point2D(x: 62, y: 40) }
+        #expect(try show().filtered == whole)
+        try edit(label) { $0.position = Point2D(x: 60, y: 40) }
+        #expect(try show().filtered == 0)
+
+        // The output lets go of what no frame needed for a while.
+        try edit(4) { $0.opacity = 0 }
+        #expect(try show().backdrop == nil)
+        let taken = bench.content.storage.takenBytes
+        for step in 1..<CompositionRetention.heldFrames {
+            #expect(bench.content.storage.takenBytes == taken, "after \(step) frames")
+            try edit(label) { $0.position = Point2D(x: 60 + Float(step % 2), y: 40) }
+            #expect(try show().backdrop == nil)
+        }
+        let half = CompositionFormat(width: 96, height: 96, range: .standard)
+        #expect(bench.content.storage.takenBytes == taken - half.bytes)
+        try edit(4) { $0.opacity = 1 }
+        #expect(try show().filtered == whole)
     }
 
     /// A frame of what has moved on is not drawn, and the one after it shows

@@ -468,17 +468,22 @@ package struct BackdropDependency: Equatable, Sendable {
     package let reads: RegionRect
     /// The filter writes here, and samples a wider halo.
     package let writes: RegionRect
-    /// The steps of a material's blur, the last of which draws `writes`. Nil
-    /// for a clear blur.
-    package let pyramid: DualKawase.Pyramid?
+    /// How a material blurs where a pixel is one of the output's; nil for a
+    /// clear blur.
+    package let blur: DualKawase?
+    /// The pixels among those it writes that it replaces. Nothing beneath them
+    /// is drawn unless the filter samples it.
+    package let replaces: RegionRect?
 
     package init(
-        operation: Int, reads: RegionRect, writes: RegionRect, pyramid: DualKawase.Pyramid? = nil
+        operation: Int, reads: RegionRect, writes: RegionRect, blur: DualKawase? = nil,
+        replaces: RegionRect? = nil
     ) {
         self.operation = operation
         self.reads = reads
         self.writes = writes
-        self.pyramid = pyramid
+        self.blur = blur
+        self.replaces = replaces
     }
 
     /// What `spec` takes on `output`, whose first pixel is (0, 0) and past whose
@@ -489,10 +494,13 @@ package struct BackdropDependency: Equatable, Sendable {
         else { return nil }
         precondition(output.x == 0 && output.y == 0, "an output that begins elsewhere")
         guard let sigma = spec.clearBlurSigma else {
-            let pyramid = spec.blur.pyramid(
-                writing: writes, width: output.width, height: output.height)
+            let (width, height) = (output.width, output.height)
+            let filtered = spec.blur.filtered(under: writes, width: width, height: height)
             self.init(
-                operation: operation, reads: pyramid.reads, writes: writes, pyramid: pyramid)
+                operation: operation,
+                reads: spec.blur.pyramid(filtering: filtered, width: width, height: height).reads,
+                writes: writes, blur: spec.blur,
+                replaces: spec.replacedArea?.intersection(output))
             return
         }
         let padding = (3 * sigma).rounded(.up)
@@ -659,12 +667,12 @@ package struct FramePlan: Sendable {
             width: frame.width, height: frame.height, cursorDamage: cursorDamage)
     }
 
-    /// The backdrops that draw, in drawing order, and where each stands among
-    /// the layers. One of no layer lies above them all.
+    /// The backdrops that draw, in drawing order as `resourceSummary` has them,
+    /// and where each stands among the layers. One of no layer lies above them
+    /// all.
     package var placedBackdrops: [PlacedBackdrop] {
         var counts: [LayerAppearance: Int] = [:]
-        return resourceSummary.backdrops.compactMap { backdrop in
-            guard case .backdrop(let spec) = ops[backdrop.operation] else { return nil }
+        return resourceSummary.backdrops.map { backdrop in
             let owner = owners[backdrop.operation]
             let layer = owner.map { appearances[$0].id } ?? LayerAppearance(layer: 0)
             let index = counts[layer, default: 0]
@@ -673,9 +681,8 @@ package struct FramePlan: Sendable {
                 id: BackdropID(layer: layer, index: index), order: drawn[layer]?.order ?? .max,
                 coversOwnLayer: backdrop.operation > 0
                     && owners[backdrop.operation - 1] == owner,
-                filter: spec.clearBlurSigma == nil
-                    ? .material(spec.blur) : .clear(reads: backdrop.reads),
-                writes: backdrop.writes)
+                filter: backdrop.blur.map { .material($0) } ?? .clear(reads: backdrop.reads),
+                writes: backdrop.writes, replaces: backdrop.replaces)
         }
     }
 
@@ -893,6 +900,26 @@ extension PlanOp {
     package func reaches(_ region: Region) -> Bool {
         guard let footprint else { return false }
         return region.rectangles.contains { $0.intersection(footprint) != nil }
+    }
+}
+
+extension ExecSpec {
+    /// The whole pixels that a material replaces, which are those within its
+    /// shape. What lies beneath them shows only through the blur. Nil for a
+    /// clear blur, for one that fades, and for one too small to be worth it.
+    package var replacedArea: RegionRect? {
+        guard clearBlurSigma == nil, alpha >= 1 else { return nil }
+        let mask =
+            switch shape {
+            case .rect(let rect):
+                RRectMask(
+                    rect: PlanRect(x: rect.0, y: rect.1, w: rect.2, h: rect.3),
+                    radii: (0, 0, 0, 0))
+            case .rrect(let rect, let radii):
+                RRectMask(
+                    rect: PlanRect(x: rect.0, y: rect.1, w: rect.2, h: rect.3), radii: radii)
+            }
+        return region.opaqueArea(within: mask)
     }
 }
 

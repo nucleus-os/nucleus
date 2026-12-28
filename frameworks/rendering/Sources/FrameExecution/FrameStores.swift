@@ -48,6 +48,7 @@ package final class FrameStores<Surface, Sampled> {
         _ frame: PreparedFrame, into target: FinalPassHistory.Target?,
         hasPendingAcquire: (UInt64) -> Bool, make: (CompositionFormat) -> MadeImage<Surface>
     ) -> FrameDrawing<Surface>? {
+        guard compositions.prepareFiltered(for: frame, make: make) else { return nil }
         let composition: Surface?
         switch compositions.begin(frame, make: make) {
         case .kept(let surface): composition = surface
@@ -73,7 +74,10 @@ package final class FrameStores<Surface, Sampled> {
         let group = retainedGroup.prepare(
             frame, hasPendingAcquire: hasPendingAcquire, make: make)
         return FrameDrawing(
-            composition: composition, retained: group?.image,
+            composition: composition,
+            filtered: replay.drawsMaterials
+                ? compositions.filteredImage(of: frame.outputID) : nil,
+            retained: group?.image,
             scene: group.map { .retained($0.work) } ?? .replayed(replay), written: written,
             replay: replay, target: target, outputID: frame.outputID, layers: frame.plan.drawn)
     }
@@ -110,7 +114,8 @@ package final class FrameStores<Surface, Sampled> {
         storage.settle(submitted: serial ?? painted)
         if isSubmitted, let drawing {
             drawing.target?.submitted()
-            compositions.submitted(drawing.layers, to: drawing.outputID)
+            compositions.submitted(
+                drawing.layers, filtered: drawing.scene.composition.filtered, to: drawing.outputID)
         }
     }
 
@@ -185,6 +190,9 @@ extension FrameStores: FrameKeeper {
 package struct FrameDrawing<Surface> {
     /// Nil for a frame drawn into the display's image itself.
     package let composition: Surface?
+    /// What the output keeps filtered for its materials; nil for a frame that
+    /// draws none.
+    package let filtered: Surface?
     /// The image of the stationary stack; nil for a scene that uses none.
     package fileprivate(set) var retained: Surface?
     package fileprivate(set) var scene: FrameGraph.Scene

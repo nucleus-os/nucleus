@@ -268,13 +268,30 @@ contract.
   Fix the noise pattern to the output's pixels, so it neither moves with
   the material nor changes under unchanged content.
 
-Cache the filtered source separately from tint and foreground. Share
-levels only across compatible prefix versions, transforms, grids,
-filter parameters, color and access domains. Preserve still-needed levels
-when reusing scratch on ascent. A ticking label over unchanged glass
+Cache the filtered source separately from tint and foreground. Each output
+keeps one image at half its size, the size the blur's last step samples. It
+holds the filtered source of every material, each where it lies on the
+output, so neighbors share what they sample and the image never outgrows a
+quarter of the output's pixels. The planner knows for each material which of
+those pixels are still its own and current. A frame draws the material from
+the image and first refilters what is missing beneath the pixels it draws,
+not beneath the whole material. A ticking label over unchanged glass
 needs no blur work. Moving the glass can reveal missing samples. Moving
 content below it invalidates the affected filtered region even when that
 content is hidden by the material itself.
+
+Within its shape a material that does not fade replaces what lies beneath it.
+Only its antialiased rim and rounded corners blend. So a frame draws nothing
+beneath the middle of a material unless the filter samples it, and a label
+over glass costs neither the blur nor the scene below. Where two materials
+overlap, the image holds the samples of the upper one. The lower one needs
+its own there only while the upper one is filtered again, and otherwise stays
+undrawn.
+
+The smaller sizes are scratch. A material is done with them before the next
+one begins. Another strength, drawing order, color range or output size drops
+what was kept. The image gives way when memory is short and goes after 60
+frames without a material. Losing it costs a filter and changes no pixel.
 
 ## Host boundaries
 

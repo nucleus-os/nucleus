@@ -236,6 +236,7 @@ private:
             case FrameAttachment::target: return "target";
             case FrameAttachment::pointerBlend: return "pointer_blend";
             case FrameAttachment::retained: return "retained";
+            case FrameAttachment::filtered: return "filtered";
             default: return "unknown";
         }
     }

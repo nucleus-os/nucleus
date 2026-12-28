@@ -1,3 +1,4 @@
+package import FramePlanning
 package import RenderModel
 
 /// Premultiplied colors, row by row, that are sampled as a GPU samples an
@@ -102,6 +103,18 @@ package enum KawaseReference {
             images.append(next)
         }
         return images
+    }
+
+    /// Which of `images` a graph leaves in `resource` once a blur of `levels`
+    /// is done. The way back draws over what the way down left, except that its
+    /// half size is the one the output keeps. Nil for an image of no blur.
+    package static func index(of resource: FrameGraph.Resource, levels: Int) -> Int? {
+        switch resource {
+        case .filtered: 2 * levels - 1
+        case .level(1, beneath: _): 1
+        case .level(let level, beneath: _): 2 * levels - level
+        default: nil
+        }
     }
 
     /// The color at a point of an image whose sides are 1 long.

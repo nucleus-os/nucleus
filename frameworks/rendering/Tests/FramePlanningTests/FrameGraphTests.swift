@@ -150,11 +150,10 @@ import Testing
         #expect(direct.storage[.target]?.root == Self.inner)
     }
 
-    /// A material goes down through its sizes and back up through the same
-    /// images, and only its last step writes the composition.
-    @Test func aMaterialGoesThroughImagesOfItsOwn() throws {
-        var plan = Self.plan(glass: false)
-        for (layer, x) in [(UInt64(90), Float(40)), (91, 44)] {
+    /// Materials over the client and the painting, by default two that overlap.
+    private static func materials(at lefts: [Float] = [40, 44]) -> FramePlan {
+        var plan = plan(glass: false)
+        for (layer, x) in zip(UInt64(90)..., lefts) {
             plan.beginAppearance(of: UInt64(plan.ops.count) + 1)
             plan.appendBackdropExecSpec(
                 ExecSpec(
@@ -162,26 +161,40 @@ import Testing
                     shape: .rect((x, 20, 20, 20)), mask: .none,
                     blur: DualKawase(levels: 2, offset: 1)))
         }
+        plan.cullOccludedOps()
+        return plan
+    }
+
+    /// A material goes down through its sizes and back up through the same
+    /// images into the half size that all of them share, which its last step
+    /// samples. Only that one writes the composition.
+    @Test func aMaterialGoesThroughImagesOfItsOwn() throws {
+        let plan = Self.materials()
         for converts in [false, true] {
             let graph = Self.graph(plan, converts: converts, pointer: Self.pointer)
             #expect(graph.violation == nil)
-            func versions(beneath operation: Int) -> [Version] {
+            func versions(beneath operation: Int, filtered: Int) -> [Version] {
                 [
                     Version(.level(1, beneath: operation), 1),
-                    Version(.level(2, beneath: operation), 1),
-                    Version(.level(1, beneath: operation), 2),
+                    Version(.level(2, beneath: operation), 1), Version(.filtered, filtered),
                 ]
             }
             // The second material reads what the first left.
             #expect(
                 graph.passes.prefix(10).map(\.write.version)
                     == [Version(.composition, 1), Version(.composition, 2)]
-                    + versions(beneath: 2) + [Version(.composition, 3)]
-                    + versions(beneath: 3) + [Version(.composition, 4)])
+                    + versions(beneath: 2, filtered: 1) + [Version(.composition, 3)]
+                    + versions(beneath: 3, filtered: 2) + [Version(.composition, 4)])
             #expect(graph.passes[6].reads.map(\.version) == [Version(.composition, 3)])
             #expect(
                 graph.passes[5].reads.map(\.version)
-                    == [Version(.level(1, beneath: 2), 2), Version(.composition, 2)])
+                    == [Version(.filtered, 1), Version(.composition, 2)])
+            // The second overlaps the first, and leaves it only what it does
+            // not show itself.
+            let kept = try #require(graph.storage[.filtered])
+            #expect(!kept.isTransient && kept.held.isEmpty)
+            #expect(kept.bounds == RegionRect(x: 0, y: 0, width: 50, height: 40))
+            #expect(kept.root?.isEmpty == false)
             // Both go through the same images, one for each size.
             let levels = graph.levels
             #expect(
@@ -206,6 +219,65 @@ import Testing
             plan, repair: Region(RegionRect(x: 0, y: 70, width: 10, height: 10)))
         #expect(elsewhere.violation == nil)
         #expect(elsewhere.intermediateBytes == 0)
+        // A scene drawn only for copies keeps nothing of what it filters.
+        let scene = FrameGraph(
+            FrameComposition(plan, output: Self.output, repair: nil), of: plan, for: Self.copies)
+        #expect(scene.violation == nil)
+        #expect(scene.storage[.filtered]?.isTransient == true)
+        #expect(scene.storage[.filtered]?.root == nil)
+        #expect(scene.levels.map(\.resources).first == [.filtered])
+    }
+
+    /// Where the output still has all that a material shows, nothing is
+    /// filtered. Where it lacks a part, that alone is.
+    @Test func aMaterialFiltersOnlyWhatIsNotKept() throws {
+        /// The graph of a frame of `plan` that changes `area` in the layer at
+        /// `order`, after one that drew everything.
+        func graph(_ plan: FramePlan, changing area: RegionRect, at order: Int) -> FrameGraph {
+            let whole = FrameComposition(plan, output: Self.output, repair: nil)
+            let repair = BackdropRepair(
+                changes: [PlacedChange(area, order: order)], backdrops: plan.placedBackdrops,
+                kept: whole.filtered, output: Self.output)
+            let composition = FrameComposition(
+                plan, output: Self.output, repair: repair.repair, usable: repair.usable)
+            #expect(composition.violation(in: plan) == nil)
+            return FrameGraph(
+                .init(
+                    .replayed(composition), range: .standard,
+                    route: .composed(repair: repair.presented, converts: false, copies: []),
+                    target: Self.output),
+                of: plan)
+        }
+        /// What a graph writes of the half size, and what its materials draw.
+        func work(_ graph: FrameGraph) -> (filtered: UInt64, drawn: [Region]) {
+            graph.passes.reduce(into: (0, [])) { work, pass in
+                if pass.write.version.resource == .filtered {
+                    work.filtered += pass.write.region.pixelCount
+                }
+                if case .scene(.backdrop(let backdrop)) = pass.work {
+                    #expect(pass.write.region == backdrop.draws)
+                    work.drawn.append(backdrop.draws)
+                }
+            }
+        }
+
+        // Something moves over the second of two, which has all of its own.
+        let above = RegionRect(x: 62, y: 22, width: 2, height: 10)
+        let resident = graph(Self.materials(), changing: above, at: 9)
+        #expect(resident.violation == nil)
+        #expect(work(resident) == (0, [Region(above)]))
+        #expect(resident.storage[.filtered]?.root == resident.storage[.filtered]?.held)
+        #expect(resident.intermediateBytes == 0)
+
+        // Something moves beneath the corner of one, and shows in a part of it.
+        let one = Self.materials(at: [40])
+        let beneath = graph(
+            one, changing: RegionRect(x: 62, y: 42, width: 2, height: 2), at: 0)
+        #expect(beneath.violation == nil)
+        let partial = work(beneath)
+        let all = work(graph(one, changing: Self.output, at: 0))
+        #expect(partial.filtered > 0 && partial.filtered < all.filtered * 3 / 4)
+        #expect(partial.drawn.count == 1 && all.drawn.count == 1)
     }
 
     /// Each write makes the image's next version, a filter samples the one

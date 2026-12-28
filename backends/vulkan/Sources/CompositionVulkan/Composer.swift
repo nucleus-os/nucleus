@@ -780,6 +780,7 @@ extension FrameGraph.Resource {
         case .pointerBlend: "pointer_blend"
         case .target: "target"
         case .copy: "copy"
+        case .filtered: "filtered"
         case .level(let level, beneath: _): "glass_level_\(level)"
         }
     }

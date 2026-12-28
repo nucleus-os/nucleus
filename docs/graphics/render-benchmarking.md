@@ -542,7 +542,8 @@ response. Using the last flip would have reported 107.145 ms.
   `gpu_ns` and of no pass.
 - Read `nucleus_passes.attachment` for the Vulkan destination.
   `renderer.attachments` binds surface IDs to `composition`, `target`,
-  `pointer_blend` and `retained` for the submission. The inspector joins
+  `pointer_blend`, `retained` and `filtered`, the half size that an output
+  keeps for its materials, for the submission. The inspector joins
   `nucleus_attachments` by process, context, serial and resource. The
   native renderer numbers its images apart from Graphite's surfaces, so a
   painting's pass before a native frame takes no role. A

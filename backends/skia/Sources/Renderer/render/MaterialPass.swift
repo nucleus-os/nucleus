@@ -4,13 +4,17 @@ internal import NucleusGraphics
 import SkiaGraphiteBridge
 
 /// Draws the materials of frames: what lies beneath one goes down through
-/// halved sizes and back up, and the last step gives it its look.
-/// `FrameDraws` says what each step draws, for this and for the composers.
+/// halved sizes and back up to the half size, from which the last step gives it
+/// its look. `FrameDraws` says what each step draws, for this and for the
+/// composers.
 ///
-/// Owned by the frame driver, on its recorder. It keeps the images of the
-/// smaller sizes from frame to frame.
+/// Owned by the frame driver, on its recorder. It keeps the images that the
+/// steps pass through from frame to frame. The half size they end in is the
+/// output's, which finds in it what earlier frames filtered.
 @safe final class MaterialPass {
     private struct Size {
+        /// How often the scene was halved; 0 for the half size that they end in
+        /// where no output keeps one.
         let level: Int
         let range: ContentRange
         let width: Int32
@@ -50,7 +54,8 @@ import SkiaGraphiteBridge
     /// its materials cannot be drawn.
     func prepare(_ levels: [FrameGraph.Level]) -> Bool {
         levels.allSatisfy { level in
-            guard case .level(let index, beneath: _)? = level.resources.first else { return false }
+            let index =
+                if case .level(let index, beneath: _)? = level.resources.first { index } else { 0 }
             let bounds = level.storage.bounds
             return unsafe image(
                 .init(
@@ -59,43 +64,71 @@ import SkiaGraphiteBridge
         }
     }
 
-    /// Draw `spec` onto what `surface` holds, whose first pixel is the output's.
-    /// False when it could not be.
+    /// Draw `spec`, which takes `backdrop`, onto what `surface` holds, whose
+    /// first pixel is the output's. `kept` is the half size that the output
+    /// keeps; without one, `backdrop` filters all it shows. False when it could
+    /// not be drawn.
     func draw(
-        _ spec: ExecSpec, _ pyramid: DualKawase.Pyramid, onto surface: nucleus.skia.Surface
+        _ spec: ExecSpec, as backdrop: FrameComposition.Backdrop, through kept: CompositionSurface?,
+        onto surface: nucleus.skia.Surface
     ) -> Bool {
         let scene = unsafe surface.imageView()
         guard unsafe scene.isValid() else { return false }
         let range: ContentRange = unsafe scene.isExtendedRange() ? .extended : .standard
-        var images: [nucleus.skia.Surface] = unsafe []
-        for level in 1..<pyramid.grids.count {
-            let held = pyramid.held(at: level)
-            guard
-                let image = unsafe image(
-                    .init(level: level, range: range, width: held.width, height: held.height))
-            else { return false }
-            unsafe images.append(image)
+        guard let glassQuad = FrameDraws.glass(spec, as: backdrop, in: range) else { return false }
+        let half = DualKawase.halfSize(of: backdrop.output)
+        guard
+            let filtered = unsafe kept?.surface
+                ?? image(.init(level: 0, range: range, width: half.width, height: half.height))
+        else { return false }
+        if let pyramid = backdrop.refilter {
+            guard unsafe filter(scene, by: pyramid, into: filtered, range) else { return false }
         }
-        for step in pyramid.steps.dropLast() {
-            let target = unsafe images[step.to - 1]
-            let source = unsafe step.from == 0 ? scene : images[step.from - 1].imageView()
-            let quad = FrameDraws.blur(
-                taking: step, of: pyramid,
-                from: step.from == 0 ? pyramid.grids[0] : pyramid.held(at: step.from),
-                into: pyramid.held(at: step.to))
+        var children = nucleus.skia.RuntimeChildren()
+        unsafe children.addImage(filtered.imageView(), true, false)
+        unsafe children.addImage(noise.image, false, true)
+        noise.hold.read()
+        let shader = unsafe glass.makeShaderWithChildren(
+            (Self.uniforms(glassQuad) + Self.look(glassQuad)).span, children)
+        let replaced = backdrop.replaces
+        return replaced.rectangles.allSatisfy {
+            unsafe fill(FrameDraws.edges($0), with: shader, blend: .src, onto: surface)
+        }
+            && backdrop.draws.subtracting(replaced).rectangles.allSatisfy {
+                unsafe fill(FrameDraws.edges($0), with: shader, blend: .srcOver, onto: surface)
+            }
+    }
+
+    /// Take the steps of `pyramid` from `scene` into its part of the half size.
+    private func filter(
+        _ scene: nucleus.skia.Image, by pyramid: DualKawase.Pyramid,
+        into filtered: nucleus.skia.Surface, _ range: ContentRange
+    ) -> Bool {
+        /// The last image drawn into, and the pixels of its size it holds.
+        var source = unsafe scene
+        var held = pyramid.grids[0]
+        for (index, step) in pyramid.steps.enumerated() {
+            var target = unsafe filtered
+            var bounds = pyramid.grids[1]
+            if index < pyramid.steps.count - 1 {
+                guard let scratch = pyramid.scratch(at: step.to),
+                    let image = unsafe image(
+                        .init(
+                            level: step.to, range: range, width: scratch.width,
+                            height: scratch.height))
+                else { return false }
+                unsafe target = image
+                bounds = scratch
+            }
+            let quad = FrameDraws.blur(taking: step, of: pyramid, from: held, into: bounds)
             let shader = unsafe (step.isDescent ? descend : ascend).makeShaderWithImage(
                 Self.uniforms(quad).span, source)
             guard unsafe fill(quad.area, with: shader, blend: .src, onto: target)
             else { return false }
+            unsafe source = target.imageView()
+            held = bounds
         }
-        let quad = FrameDraws.glass(spec, of: pyramid, in: range)
-        var children = nucleus.skia.RuntimeChildren()
-        unsafe children.addImage(images[0].imageView(), true, false)
-        unsafe children.addImage(noise.image, false, true)
-        noise.hold.read()
-        let shader = unsafe glass.makeShaderWithChildren(
-            (Self.uniforms(quad) + Self.look(quad)).span, children)
-        return unsafe fill(quad.area, with: shader, blend: .srcOver, onto: surface)
+        return true
     }
 
     /// The recording being made was submitted.

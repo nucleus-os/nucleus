@@ -96,10 +96,13 @@ package struct FrameAttachments: Sendable, Equatable {
     package var target: UInt64
     package var pointerBlend: UInt64
     package var retained: UInt64
+    package var filtered: UInt64
 
     package init(
-        composition: UInt64 = 0, target: UInt64 = 0, pointerBlend: UInt64 = 0, retained: UInt64 = 0
+        composition: UInt64 = 0, target: UInt64 = 0, pointerBlend: UInt64 = 0,
+        retained: UInt64 = 0, filtered: UInt64 = 0
     ) {
+        self.filtered = filtered
         self.composition = composition
         self.target = target
         self.pointerBlend = pointerBlend

@@ -702,13 +702,15 @@ import Testing
         let target = try texture(covering: area)
         let composed = try texture(.rgba16Float, covering: area)
         var levels: [FrameGraph.Resource: any MTLTexture] = [:]
-        for level in graph.levels {
-            var bounds = level.storage.bounds
+        func makeImage(_ storage: FrameGraph.Storage, for resources: [FrameGraph.Resource]) throws {
+            var bounds = storage.bounds
             bounds.width += 13
             bounds.height += 7
             let image = try texture(format, covering: bounds)
-            for resource in level.resources { levels[resource] = image }
+            for resource in resources { levels[resource] = image }
         }
+        for level in graph.levels { try makeImage(level.storage, for: level.resources) }
+        if let filtered = graph.storage[.filtered] { try makeImage(filtered, for: [.filtered]) }
         var conversion: OutputConversion?
         if test.isExtended {
             let parameters = FinalPassParameters(.init(color: .sRGBDefault, targetBits: 8))
@@ -750,12 +752,12 @@ import Testing
         let images = KawaseReference.images(
             of: test.beneath, levels: material.blur.levels, offset: Double(material.blur.offset))
         for (resource, image) in levels {
-            guard case .level(let level, beneath: _) = resource else { continue }
-            // The smallest size is drawn once, the others last on the way back.
-            let steps = 2 * material.blur.levels - level
+            guard
+                let steps = KawaseReference.index(of: resource, levels: material.blur.levels)
+            else { continue }
             check(
                 image, images[steps].pixels.map { $0 * 255 }, width: images[steps].width,
-                within: Double(steps), "level \(level) of \(test.name)")
+                within: Double(steps), "\(resource) of \(test.name)")
         }
     }
 

@@ -9,12 +9,20 @@ import Testing
     private static let blur = DualKawase(levels: 2, offset: 2)
 
     /// A layer of a scene: a plain color, or glass that shows half of what it
-    /// blurs and half of what lies beneath.
+    /// blurs and half of what lies beneath. Glass that is solid does so along
+    /// its rim alone, and replaces what lies beneath the rest.
     private struct Layer: Equatable {
         let id: UInt64
         var area: RegionRect
         var color: Double
         var isGlass = false
+        var isSolid = false
+
+        var replaced: RegionRect? {
+            guard isGlass, isSolid, area.width > 2, area.height > 2 else { return nil }
+            return RegionRect(
+                x: area.x + 1, y: area.y + 1, width: area.width - 2, height: area.height - 2)
+        }
     }
 
     /// An output that draws scenes as the plan says, with the reference blur.
@@ -29,7 +37,7 @@ import Testing
             layers.enumerated().filter(\.element.isGlass).map { order, layer in
                 PlacedBackdrop(
                     id: BackdropID(layer: LayerAppearance(layer: layer.id)), order: order,
-                    filter: .material(blur), writes: layer.area)
+                    filter: .material(blur), writes: layer.area, replaces: layer.replaced)
             }
         }
 
@@ -69,10 +77,31 @@ import Testing
                     }
                 }
             }
-            each(plan.repair) { shown[$0, $1] = SIMD4(repeating: 0.1) }
+            // From the top down, what each layer has to draw: nothing where glass
+            // above replaces it, unless the glass filters that.
+            var needed = plan.repair
+            var drawn: [UInt64: Region] = [:]
+            for layer in next.reversed() {
+                let visible = needed.intersection(Region(layer.area))
+                drawn[layer.id] = visible
+                guard layer.isGlass, !visible.isEmpty else { continue }
+                if let replaced = layer.replaced { needed.subtract(replaced) }
+                let id = BackdropID(layer: LayerAppearance(layer: layer.id))
+                if let lacking = blur.lacking(
+                    plan.usable[id] ?? Region(), for: visible, in: output)
+                {
+                    needed.formUnion(
+                        blur.pyramid(
+                            filtering: lacking, width: output.width, height: output.height
+                        ).reads)
+                }
+            }
+            // No scene has this color, so whatever takes in a pixel that was
+            // left out shows it.
+            each(plan.repair) { shown[$0, $1] = SIMD4(repeating: 1000) }
             var held: [BackdropID: FilteredSources.Held] = [:]
             for layer in next {
-                let visible = plan.repair.intersection(Region(layer.area))
+                let visible = drawn[layer.id] ?? Region()
                 guard layer.isGlass else {
                     each(visible) { x, y in
                         shown[x, y] = SIMD4(repeating: layer.color + Double(x * 7 + y * 3) / 999)
@@ -86,7 +115,7 @@ import Testing
                     held[id] = .init(blur: blur, valid: valid)
                     continue
                 }
-                if let lacking = blur.lacking(usable, for: layer.area, in: output) {
+                if let lacking = blur.lacking(usable, for: visible, in: output) {
                     let pyramid = blur.pyramid(
                         filtering: lacking, width: output.width, height: output.height)
                     var images = pyramid.grids.map {
@@ -110,12 +139,16 @@ import Testing
                     for other in held.keys { held[other]?.valid.subtract(lacking) }
                 }
                 held[id] = .init(blur: blur, valid: valid)
-                var drawn = ReferenceImage(undrawn: 72, 56)
+                var blurred = ReferenceImage(undrawn: 72, 56)
                 for rect in visible.rectangles {
                     KawaseReference.ascend(
-                        half, into: &drawn, area: rect, offset: Double(blur.offset))
+                        half, into: &blurred, area: rect, offset: Double(blur.offset))
                 }
-                each(visible) { shown[$0, $1] = (shown[$0, $1] + drawn[$0, $1]) / 2 }
+                let replaced = layer.replaced.map { Region($0) } ?? Region()
+                each(visible.subtracting(replaced)) {
+                    shown[$0, $1] = (shown[$0, $1] + blurred[$0, $1]) / 2
+                }
+                each(visible.intersection(replaced)) { shown[$0, $1] = blurred[$0, $1] }
             }
             kept = FilteredSources(held)
             layers = next
@@ -150,6 +183,42 @@ import Testing
         let without = model.show([Self.wallpaper, Self.panel])
         #expect(without.filtered == 0 && without.repair.repair == Region(label.area))
         #expect(model.shown.pixels == Model.redraw([Self.wallpaper, Self.panel]).pixels)
+    }
+
+    /// Where two panes overlap, the half size holds what the upper one shows.
+    /// What changes over the rest of the lower one filters nothing for either.
+    @Test func aLabelBesideAnotherPaneFiltersNothing() {
+        var model = Model()
+        let lower = Layer(
+            id: 2, area: RegionRect(x: 4, y: 4, width: 36, height: 28), color: 0, isGlass: true)
+        let upper = Layer(
+            id: 3, area: RegionRect(x: 32, y: 20, width: 36, height: 30), color: 0, isGlass: true)
+        var label = Layer(id: 4, area: RegionRect(x: 6, y: 6, width: 8, height: 5), color: 0.7)
+        _ = model.show([Self.wallpaper, lower, upper, label])
+        label.color = 0.4
+        let scene = [Self.wallpaper, lower, upper, label]
+        let (plan, filtered) = model.show(scene)
+        #expect(filtered == 0 && plan.repair == Region(label.area))
+        #expect(model.shown.pixels == Model.redraw(scene).pixels)
+    }
+
+    /// So does what changes over the upper one, where the lower one lacks what
+    /// it would show: a menu over a window that is glass as well.
+    @Test func aLabelOnAPaneOverAnotherFiltersNothing() {
+        var model = Model()
+        let lower = Layer(
+            id: 2, area: RegionRect(x: 4, y: 4, width: 60, height: 48), color: 0, isGlass: true,
+            isSolid: true)
+        let upper = Layer(
+            id: 3, area: RegionRect(x: 16, y: 12, width: 40, height: 30), color: 0, isGlass: true,
+            isSolid: true)
+        var label = Layer(id: 4, area: RegionRect(x: 24, y: 20, width: 8, height: 5), color: 0.7)
+        _ = model.show([Self.wallpaper, lower, upper, label])
+        label.color = 0.4
+        let scene = [Self.wallpaper, lower, upper, label]
+        let (plan, filtered) = model.show(scene)
+        #expect(filtered == 0 && plan.repair == Region(label.area))
+        #expect(model.shown.pixels == Model.redraw(scene).pixels)
     }
 
     /// Glass over something that stands still keeps what it still shows.
@@ -201,7 +270,8 @@ import Testing
         func layer() -> Layer {
             id += 1
             return Layer(
-                id: id, area: area(), color: Double(next(1000)) / 1000, isGlass: next(5) < 2)
+                id: id, area: area(), color: Double(next(1000)) / 1000, isGlass: next(5) < 2,
+                isSolid: next(2) == 0)
         }
         var model = Model()
         var scene = [Self.wallpaper] + (0..<4).map { _ in layer() }

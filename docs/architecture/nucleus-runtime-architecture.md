@@ -1329,18 +1329,19 @@ scratch and resources retiring from earlier submissions.
 
 [Image storage](../../frameworks/rendering/Sources/FrameExecution/ImageStorage.swift)
 accounts for the images one renderer makes on its device: paintings,
-the group image, what each output shows, client snapshots,
-decoded pictures, the pointer, the final pass's tables, what a copy or a
-readback is drawn into, and the scratch of a layer copy or a pointer blend.
+the group image, what each output shows and what it filtered for its
+materials, client snapshots, decoded pictures, the pointer, the final
+pass's tables, what a copy or a readback is drawn into, and the scratch of
+a layer copy or a pointer blend.
 An image takes its bytes from admission until the device
 finishes the last submission that may read it, so an image and its
 replacement both count while they overlap. The budget is an eighth of the
 device's memory, between 256 MiB and 1 GiB, and the ceiling is half of it.
-Paintings and the group can be drawn again. They give way when an
-admission would exceed the budget, the cheapest to rebuild first and then
-the one read longest ago. An image that the recording or an unfinished
-submission reads never does. An optional image is refused beyond the
-budget and the frame is drawn without it. A required one may use the space
+Paintings, the group and the filtered image can be drawn again. They give
+way when an admission would exceed the budget, the cheapest to rebuild
+first and then the one read longest ago. An image that the recording or
+an unfinished submission reads never does. An optional image is refused
+beyond the budget and the frame is drawn without it. A required one may use the space
 up to the ceiling. The ledger counts logical pixels. It leaves out client
 and display buffers, the memory a readback arrives in, the tables a
 pipeline warm-up draws with, and what Graphite allocates for itself, such
@@ -1468,12 +1469,13 @@ the shader reads under the same rule. The image handle retains the surface
 but does not freeze its pixels. Capture copies the full output into an
 independent `SkSurfaces::AsImageCopy` image. A
 [material](../../backends/skia/Sources/Renderer/render/MaterialPass.swift)
-samples the backing in the first of its steps, which draws into an image of
-its own, and only the last step writes the composition again. Its reads
-include pixels outside the damage clip. The images of the
-[smaller sizes](../graphics/rendering-architecture.md#backdrop-materials)
-stay for later frames, and every material of a frame goes through the same
-ones in turn. Clear blur uses the canvas backdrop filter directly.
+samples the backing in the first of its steps, which end in the
+[half size the output keeps](../graphics/rendering-architecture.md#backdrop-materials),
+and only the last step writes the composition again. Its reads
+include pixels outside the damage clip. A frame runs the steps for what that
+image lacks, and none where it lacks nothing. The images of the smaller
+sizes stay for later frames, and every material of a frame goes through the
+same ones in turn. Clear blur uses the canvas backdrop filter directly.
 Keep legacy cached snapshots off these surfaces.
 
 An application window keeps no composition while its frames need none.

@@ -76,8 +76,8 @@ import Testing
         }
     }
 
-    /// The images on the way hold what the reference's do. The smallest is
-    /// drawn once, and the others last on the way back.
+    /// The images on the way hold what the reference's do, down to the half
+    /// size that the output keeps.
     @Test func gpuHeadless_everyStepIsWhatTheReferenceMakesOfIt() throws {
         try withComparison { comparison in
             for test in MaterialReference.blurred {
@@ -86,18 +86,18 @@ import Testing
                 let images = KawaseReference.images(
                     of: test.beneath, levels: blur.levels, offset: Double(blur.offset))
                 for (resource, image) in comparison.levels {
-                    guard case .level(let level, beneath: _) = resource else { continue }
                     // The steps that led there, each of which rounds once and
                     // filters once.
-                    let steps = 2 * blur.levels - level
+                    guard let steps = KawaseReference.index(of: resource, levels: blur.levels)
+                    else { continue }
                     let wanted = images[steps]
                     try requireTrue(
                         image.width == Int32(wanted.width) && image.height == Int32(wanted.height),
-                        "level \(level) has another size")
+                        "\(resource) has another size")
                     Self.check(
                         try comparison.pixels(of: image), wanted.pixels.map { $0 * 255 },
                         within: Double(steps), width: wanted.width,
-                        "level \(level) of \(test.name)")
+                        "\(resource) of \(test.name)")
                 }
             }
         }

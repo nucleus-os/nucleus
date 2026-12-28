@@ -113,11 +113,14 @@ import Testing
     nonisolated static func target(
         _ output: UInt64, side: UInt32 = 64, scale: Double = 1
     ) -> RenderTarget {
-        RenderTargetAssembly.make(
+        var target = RenderTargetAssembly.make(
             .init(
                 outputId: output,
                 logicalRect: .init(width: Double(side) / scale, height: Double(side) / scale),
                 pixelSize: .init(width: side, height: side), fractionalScale: scale))
+        // A material takes in a part of so small an output, and not all of it.
+        target.materialBlur = DualKawase(levels: 1, offset: 1)
+        return target
     }
 
     // MARK: - The scene

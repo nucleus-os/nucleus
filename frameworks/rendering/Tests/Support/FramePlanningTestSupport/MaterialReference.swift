@@ -101,7 +101,10 @@ package enum MaterialReference {
                     }
                     color.w = alpha
                     color = (tint + color * (1 - share)) * Double(material.alpha)
-                    image[x, y] = color + image[x, y] * (1 - color.w)
+                    // These cover whole pixels, so one that does not fade
+                    // leaves nothing of what was there.
+                    image[x, y] =
+                        material.alpha < 1 ? color + image[x, y] * (1 - color.w) : color
                 }
             }
         }

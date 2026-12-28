@@ -305,9 +305,11 @@ import Testing
             composition.passes == [
                 .clear(repair), .draw([Self.piece(0, 34, 34, 32, 32)]),
                 .backdrop(
-                    BackdropDependency(
-                        operation: 1, reads: RegionRect(x: 34, y: 34, width: 32, height: 32),
-                        writes: RegionRect(x: 40, y: 40, width: 20, height: 20))),
+                    .init(
+                        BackdropDependency(
+                            operation: 1, reads: RegionRect(x: 34, y: 34, width: 32, height: 32),
+                            writes: RegionRect(x: 40, y: 40, width: 20, height: 20)),
+                        draws: Self.region(40, 40, 20, 20), on: Self.output)),
                 .draw([Self.piece(2, 34, 34, 6, 32)]),
             ])
         #expect(composition.drawnOperationCount == 3)
@@ -361,15 +363,28 @@ import Testing
         let two = PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: 2))
         func violation(
             _ passes: [FrameComposition.Pass], imports: [PlanTextureReference]? = nil,
-            repair: Region? = nil
+            repair: Region? = nil, usable: [Int: Region] = [:]
         ) -> FrameComposition.Violation? {
             FrameComposition(
                 output: Self.output, repair: repair, imports: imports ?? [one], paintings: [],
-                passes: passes
+                passes: passes, usable: usable
             ).violation(in: plan)
         }
-        let backdrop = FrameComposition.Pass.backdrop(
-            try #require(BackdropDependency(glass, at: 1, in: Self.output)))
+        let filter = try #require(BackdropDependency(glass, at: 1, in: Self.output))
+        /// All of the half size that the material shows.
+        let filtered = glass.blur.filtered(under: sampled, width: 100, height: 100)
+        func material(
+            _ other: BackdropDependency? = nil, filtering area: RegionRect? = nil,
+            draws: Region = Region(sampled)
+        ) -> FrameComposition.Pass {
+            .backdrop(
+                .init(
+                    other ?? filter,
+                    refilter: area.map {
+                        glass.blur.pyramid(filtering: $0, width: 100, height: 100)
+                    }, draws: draws, on: Self.output))
+        }
+        let backdrop = material(filtering: filtered)
         let under = Self.piece(0, 0, 0, 100, 100)
         let over = Self.piece(2, 0, 0, 10, 10)
         let first = FrameComposition.Pass.draw([under])
@@ -399,11 +414,29 @@ import Testing
         #expect(violation([.restore(whole), inside], repair: part) == .misplacedClear)
         let held = RegionRect(x: 0, y: 0, width: 40, height: 40)
         for writes in [sampled, held] {
-            let filter = BackdropDependency(operation: 1, reads: held, writes: writes)
+            let other = BackdropDependency(
+                operation: 1, reads: held, writes: writes, blur: glass.blur)
             #expect(
-                violation([.clear(part), inside, .backdrop(filter)], repair: part)
+                violation([.clear(part), inside, material(other, draws: part)], repair: part)
                     == .misplacedFilter(1))
         }
+        // It draws none but its own pixels, and none outside the repair.
+        #expect(
+            violation([.clear(whole), first, material(filtering: filtered, draws: whole)])
+                == .misplacedFilter(1))
+        let kept = [1: Region(filtered)]
+        #expect(
+            violation([.clear(part), inside, material()], repair: part, usable: kept)
+                == .misplacedFilter(1))
+        // Where it has all it shows filtered, it samples nothing beneath.
+        #expect(
+            violation([.clear(part), inside, material(draws: part)], repair: part, usable: kept)
+                == nil)
+        #expect(violation([.clear(whole), first, material()]) == .staleFilter(1))
+        var half = filtered
+        half.width /= 2
+        #expect(
+            violation([.clear(whole), first, material(filtering: half)]) == .staleFilter(1))
         // Only a shadow's flat middle shows one color throughout.
         var flat = under
         flat.isFlat = true
@@ -460,7 +493,8 @@ import Testing
                 switch pass {
                 case .clear, .restore: []
                 case .draw(let pieces): pieces.map { ($0.operation, $0.area) }
-                case .backdrop(let filter): [(filter.operation, filter.writes)]
+                case .backdrop(let backdrop):
+                    backdrop.draws.rectangles.map { (backdrop.operation, $0) }
                 }
             }
             let all = plan.ops.indices.map { Drawn(operation: $0, area: nil) }
@@ -529,7 +563,9 @@ import Testing
                     SIMD2(left, top), SIMD2(right, top), SIMD2(left, bottom),
                     SIMD2(right, bottom),
                 ] {
-                    layers += look(plan, Array(operations[..<place]), at: corner)
+                    // The pieces of it drawn before this one are not beneath.
+                    layers += look(
+                        plan, operations[..<place].filter { $0.operation < index }, at: corner)
                     layers.append(-1)
                 }
             case .fillQuad, .visualStyle, .shadowQuad:

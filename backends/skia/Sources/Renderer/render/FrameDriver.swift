@@ -409,12 +409,12 @@ import Glibc
         return unsafe surface
     }
 
-    /// What draws the materials of `graph`; nil when it shows none. Returns
-    /// false when there is no room for their images.
+    /// Have `resources` draw the materials of `graph`, if it shows any. Returns
+    /// false when there is no room for the images they go through.
     private func prepareMaterials(of graph: FrameGraph, for resources: inout FrameResources) -> Bool
     {
+        guard graph.storage[.filtered] != nil else { return true }
         let levels = graph.levels
-        if levels.isEmpty { return true }
         if materials == nil {
             materials = unsafe MaterialPass(recorder: recorder, storage: stores.storage)
         }
@@ -619,7 +619,7 @@ import Glibc
             discardRecording()
             return nil
         }
-        inputs.materials = resources.materials
+        resources.filtered = drawing.filtered
 
         var work = unsafe GraphWork(
             frame: frame, drawing: drawing, target: scanout, resources: resources,
@@ -648,7 +648,8 @@ import Glibc
                 pointerBlend: work.pointerBlend.map {
                     unsafe recording.bindAttachment(.pointerBlend, $0)
                 } ?? 0,
-                retained: drawing.retained?.bind(.retained, to: recording) ?? 0)
+                retained: drawing.retained?.bind(.retained, to: recording) ?? 0,
+                filtered: drawing.filtered?.bind(.filtered, to: recording) ?? 0)
         }
         let finished = clock.now
         timings.frameSnapNs = elapsedNanoseconds(phaseStart, finished)
@@ -735,8 +736,8 @@ import Glibc
                 guard draw(part, into: resource, with: &work) else { return false }
                 continue
             }
-            // A material's last step, which is a part of the scene, takes the
-            // others with it.
+            // A material's last step, which is a part of the scene, takes those
+            // that filter for it along.
             if case .blur = pass.work { continue }
             if work.composedAt == nil { work.composedAt = ContinuousClock.now }
             let drawn: Bool

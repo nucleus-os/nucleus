@@ -201,7 +201,7 @@ extension FrameDriver {
             case .scene(.clear): "clear"
             case .scene(.restore): "restore"
             case .scene(.draw(let pieces)): "draw \(pieces.map(\.operation))"
-            case .scene(.backdrop(let filter)): "filter \(filter.operation)"
+            case .scene(.backdrop(let backdrop)): "backdrop \(backdrop.operation)"
             case .blur(let step, of: _): "blur \(step)"
             case .copy: "copy"
             case .scale: "scale"
@@ -374,7 +374,7 @@ extension FrameDriver {
                 Self.order(of: result.encoded.graph) == [
                     // A display that shows a point as two pixels takes three
                     // levels, which are six steps with the last.
-                    "clear", "blur 0", "blur 1", "blur 2", "blur 3", "blur 4", "filter 0",
+                    "clear", "blur 0", "blur 1", "blur 2", "blur 3", "blur 4", "backdrop 0",
                     "draw [1, 2]", "copy",
                 ])
 

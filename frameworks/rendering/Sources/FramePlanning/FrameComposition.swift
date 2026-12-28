@@ -89,7 +89,7 @@ package struct FrameComposition: Sendable {
 
         package init(
             _ prefix: Prefix, of plan: FramePlan, output: RegionRect,
-            repair: Region, valid: Region,
+            repair: Region, valid: Region, usable: [BackdropID: Region] = [:],
             paints: [PaintContentHandle: PaintContentStore.Content]
         ) {
             read = repair
@@ -102,9 +102,10 @@ package struct FrameComposition: Sendable {
             self.valid = combined.rectangleCount > FrameDamage.maximumRectangles ? repair : combined
             // No painting is part of a stationary prefix.
             materialize = FrameComposition(
-                plan, output: output, repair: write, paints: [:], operations: 0..<prefix.end)
+                plan, output: output, repair: write, usable: [:], paints: [:],
+                operations: 0..<prefix.end)
             foreground = FrameComposition(
-                plan, output: output, repair: read, paints: paints,
+                plan, output: output, repair: read, usable: usable, paints: paints,
                 operations: prefix.end..<plan.ops.count)
         }
     }
@@ -122,6 +123,63 @@ package struct FrameComposition: Sendable {
         return pixels
     }
 
+    /// What a backdrop takes in a frame.
+    package struct Backdrop: Sendable, Equatable {
+        package let filter: BackdropDependency
+        /// What first brings the filtered half size up to date for a material.
+        /// Nil where that holds all the material shows, and for a clear blur,
+        /// which samples the composition itself.
+        package let refilter: DualKawase.Pyramid?
+        /// The pixels it draws, inside what it writes.
+        package let draws: Region
+        /// All the pixels of the output, whose half size the filter ends in.
+        package let output: RegionRect
+
+        package init(
+            _ filter: BackdropDependency, refilter: DualKawase.Pyramid? = nil, draws: Region,
+            on output: RegionRect
+        ) {
+            self.output = output
+            self.filter = filter
+            self.refilter = refilter
+            self.draws = draws
+        }
+
+        /// One that draws all of `filter` and finds nothing filtered.
+        package init(whole filter: BackdropDependency, on output: RegionRect) {
+            let refilter = filter.blur.map { blur in
+                blur.pyramid(
+                    filtering: blur.filtered(
+                        under: filter.writes, width: output.width, height: output.height),
+                    width: output.width, height: output.height)
+            }
+            self.init(filter, refilter: refilter, draws: Region(filter.writes), on: output)
+        }
+
+        package var operation: Int { filter.operation }
+
+        /// The pixels of the composition that it samples.
+        package var reads: RegionRect? { filter.blur == nil ? filter.reads : refilter?.reads }
+
+        /// The pixels of the filtered half size that it brings up to date.
+        package var refiltered: RegionRect? { refilter?.steps.last?.writes }
+
+        /// The pixels it draws with nothing showing through.
+        package var replaces: Region {
+            filter.replaces.map { draws.intersection(Region($0)) } ?? Region()
+        }
+
+        /// The pixels of the filtered half size that it shows; none for a clear
+        /// blur.
+        package var shows: Region {
+            guard let blur = filter.blur else { return Region() }
+            return Region(
+                rectangles: draws.rectangles.map {
+                    blur.filtered(under: $0, width: output.width, height: output.height)
+                })
+        }
+    }
+
     package enum Pass: Sendable, Equatable {
         /// Start these pixels again from the background.
         case clear(Region)
@@ -129,8 +187,8 @@ package struct FrameComposition: Sendable {
         case restore(Region)
         /// Draw pieces of operations in order, all inside the repair.
         case draw([Piece])
-        /// Filter what the operations before this one drew in its reads.
-        case backdrop(BackdropDependency)
+        /// Filter what the operations before this one drew, and draw that.
+        case backdrop(Backdrop)
     }
 
     package let output: RegionRect
@@ -149,6 +207,12 @@ package struct FrameComposition: Sendable {
     /// earlier one left them.
     package let paintings: [FramePaintRequest]
     package let passes: [Pass]
+    /// The materials of the plan, by operation, and what each can use of the
+    /// filtered half size when its turn comes: what the frame finds of its own
+    /// there, less what the materials before it write.
+    package let usable: [Int: Region]
+    /// What the filtered half size holds once the frame is drawn.
+    package let filtered: FilteredSources
     /// The pixels no operation drew because an opaque one above covers them,
     /// counted once for each operation.
     private let coveredPixelCount: UInt64
@@ -157,8 +221,11 @@ package struct FrameComposition: Sendable {
         output: RegionRect, repair: Region?, imports: [PlanTextureReference],
         paintings: [FramePaintRequest], passes: [Pass], images: [UInt64] = [],
         imagesInPlace: [PaintContentHandle: [UInt64]] = [:], clientOperations: Set<Int> = [],
+        usable: [Int: Region] = [:], filtered: FilteredSources = FilteredSources(),
         coveredPixelCount: UInt64 = 0
     ) {
+        self.usable = usable
+        self.filtered = filtered
         self.output = output
         self.repair = repair
         self.imports = imports
@@ -189,18 +256,23 @@ package struct FrameComposition: Sendable {
     }
 
     /// What `plan` must draw to show `output`, where the composition already
-    /// shows it everywhere but in `repair`. `paints` are the paintings the plan
-    /// names; one not among them draws nothing.
+    /// shows it everywhere but in `repair`. `usable` is what each material finds
+    /// of its own in the filtered half size, and `repair` holds all that the
+    /// rest of it samples; see `BackdropRepair`. `paints` are the paintings the
+    /// plan names; one not among them draws nothing.
     package init(
         _ plan: FramePlan, output: RegionRect, repair: Region?,
+        usable: [BackdropID: Region] = [:],
         paints: [PaintContentHandle: PaintContentStore.Content] = [:]
     ) {
         self.init(
-            plan, output: output, repair: repair, paints: paints, operations: plan.ops.indices)
+            plan, output: output, repair: repair, usable: usable, paints: paints,
+            operations: plan.ops.indices)
     }
 
     /// The same frame over `repair`, which is all an image acquired since
-    /// lacks. It takes what the frame was prepared from and nothing newer.
+    /// lacks. It takes what the frame was prepared from and nothing newer. A
+    /// frame with backdrops is composed in an image of its output's instead.
     package func repairing(
         _ repair: Region?, of plan: FramePlan,
         paints: [PaintContentHandle: PaintContentStore.Content]
@@ -210,12 +282,24 @@ package struct FrameComposition: Sendable {
     }
 
     private init(
-        _ plan: FramePlan, output: RegionRect, repair: Region?,
+        _ plan: FramePlan, output: RegionRect, repair: Region?, usable: [BackdropID: Region],
         paints: [PaintContentHandle: PaintContentStore.Content], operations: Range<Int>
     ) {
         let whole = Region(output)
         let repair = repair.map { $0.intersection(whole) }
         let started = repair ?? whole
+        /// The materials, by operation, with what each still has.
+        var materials:
+            [Int: (id: BackdropID, blur: DualKawase, own: Region, replaces: RegionRect?)] = [:]
+        if !plan.resourceSummary.backdrops.isEmpty {
+            for (backdrop, placed) in zip(plan.resourceSummary.backdrops, plan.placedBackdrops) {
+                guard let blur = backdrop.blur else { continue }
+                materials[backdrop.operation] = (
+                    placed.id, blur, usable[placed.id] ?? Region(), backdrop.replaces
+                )
+            }
+        }
+        let found = materials.mapValues(\.own)
 
         // Walk back from the pixels to show. An operation nothing above needs
         // is left out, an opaque one ends the need for what lies under it, and
@@ -224,26 +308,42 @@ package struct FrameComposition: Sendable {
             let operation: Int
             var visible: Region
             var covered: UInt64 = 0
-            var filter: BackdropDependency?
+            var backdrop: (filter: BackdropDependency, refilter: DualKawase.Pyramid?)?
         }
         var needed = started
+        /// What no material above replaces, though something opaque may hide it.
+        var open = started
         var reached: [Reached] = []
         for index in operations.reversed() {
             if needed.isEmpty { break }
             let op = plan.ops[index]
-            guard op.reaches(needed) else { continue }
+            guard op.reaches(needed) else {
+                if let replaced = materials[index]?.replaces { open.subtract(replaced) }
+                continue
+            }
             var use = Reached(operation: index, visible: started)
+            var filter: BackdropDependency?
             if case .backdrop(let spec) = op {
-                guard let shown = BackdropDependency(spec, at: index, in: output)
-                else { continue }
-                use.filter = shown
-                needed.formUnion(shown.reads)
+                filter = BackdropDependency(spec, at: index, in: output)
+                if filter == nil { continue }
+            }
+            if let filter, filter.blur == nil {
+                // Skia's blur draws all of its shape.
+                use.visible = Region(filter.writes)
+                use.backdrop = (filter, nil)
+                needed.formUnion(filter.reads)
             } else {
+                // A material keeps what the frame draws again of it even where
+                // something opaque hides that, or what uncovers it would filter
+                // again. Where another material replaces it, the half size
+                // holds that one's, and it has nothing to show.
+                let kept = filter.map { needed.union(open).intersection(Region($0.writes)) }
+                if let kept { use.visible = kept }
                 // One hole takes at most four rectangles. Overlapping windows
                 // take more, and each has to save the pixels it costs a draw
                 // for. A stack so fragmented that they do not keeps the
                 // ordinary repair clip, never its bounding box.
-                if needed != started, let bounds = op.footprint {
+                if needed != started, let bounds = filter?.writes ?? op.footprint {
                     let original = started.intersection(Region(bounds))
                     let visible = original.intersection(needed)
                     let covered = original.pixelCount - visible.pixelCount
@@ -256,7 +356,19 @@ package struct FrameComposition: Sendable {
                         use.covered = covered
                     }
                 }
-                if let opaque = op.opaqueArea(showing: op.painting(of: paints)) {
+                if let filter, let blur = filter.blur, let kept {
+                    let refilter = blur.lacking(
+                        materials[index]?.own ?? Region(), for: kept, in: output
+                    ).map {
+                        blur.pyramid(filtering: $0, width: output.width, height: output.height)
+                    }
+                    use.backdrop = (filter, refilter)
+                    if let replaced = filter.replaces {
+                        needed.subtract(replaced)
+                        open.subtract(replaced)
+                    }
+                    if let refilter { needed.formUnion(refilter.reads) }
+                } else if let opaque = op.opaqueArea(showing: op.painting(of: paints)) {
                     needed.subtract(opaque)
                 }
             }
@@ -299,12 +411,20 @@ package struct FrameComposition: Sendable {
         }
         for use in reached.reversed() {
             let op = plan.ops[use.operation]
-            if let filter = use.filter {
+            covered += use.covered
+            if let (filter, refilter) = use.backdrop {
                 endRun()
-                passes.append(.backdrop(filter))
+                let pass = Backdrop(filter, refilter: refilter, draws: use.visible, on: output)
+                passes.append(.backdrop(pass))
+                // The image is one for all materials, so what this one writes
+                // is no other's any more.
+                guard let written = pass.refiltered else { continue }
+                for index in materials.keys {
+                    materials[index]?.own.subtract(written)
+                }
+                materials[use.operation]?.own.formUnion(written)
                 continue
             }
-            covered += use.covered
             var inPlace = false
             if case .textureQuad(let quad) = op, let painting = op.painting(of: paints)?.direct,
                 let handle = quad.texture.map({ PaintContentHandle(raw: $0.raw) }),
@@ -353,10 +473,27 @@ package struct FrameComposition: Sendable {
             }
         }
         endRun()
+        var filtered = FilteredSources()
+        for (id, blur, own, _) in materials.values {
+            // Where it is in many pieces, following them all costs more than
+            // filtering again what the largest leaves out.
+            let kept =
+                own.rectangleCount <= FrameDamage.maximumRectangles
+                ? own
+                : own.rectangles.max { $0.pixelCount < $1.pixelCount }.map { Region($0) }
+            filtered.held[id] = .init(blur: blur, valid: kept ?? Region())
+        }
         self.init(
             output: output, repair: repair, imports: imports, paintings: paintings, passes: passes,
             images: images, imagesInPlace: imagesInPlace, clientOperations: clientOperations,
-            coveredPixelCount: covered)
+            usable: found, filtered: filtered, coveredPixelCount: covered)
+    }
+
+    /// Whether any pass draws a material, which takes the filtered half size.
+    package var drawsMaterials: Bool {
+        passes.contains {
+            if case .backdrop(let backdrop) = $0 { backdrop.filter.blur != nil } else { false }
+        }
     }
 
     /// The client surfaces the frame samples, in the order it first draws them.
@@ -419,9 +556,12 @@ package struct FrameComposition: Sendable {
         /// A piece lies outside its operation or the repair, draws a pixel
         /// twice, or takes one color for pixels that show others.
         case misplacedPiece(Int)
-        /// A filter names other pixels than the plan's backdrop, or writes
-        /// outside the repair.
+        /// A filter names other pixels than the plan's backdrop, or draws
+        /// outside of those or of the repair.
         case misplacedFilter(Int)
+        /// A material shows filtered pixels that are not its own, or not of
+        /// this frame.
+        case staleFilter(Int)
         /// An operation samples content nothing makes or imports.
         case missingContent(Int, Content)
         /// Something is made from content nothing imports.
@@ -457,6 +597,8 @@ package struct FrameComposition: Sendable {
             unused.insert(painting.content)
         }
         let area = area
+        /// What each material has of the filtered half size.
+        var fresh = usable
         for pass in passes {
             switch pass {
             case .clear(let region), .restore(let region):
@@ -494,15 +636,33 @@ package struct FrameComposition: Sendable {
                         return .unclearedDraw(index)
                     }
                 }
-            case .backdrop(let filter):
-                guard filter.operation > last else { return .unorderedDraw(filter.operation) }
-                last = filter.operation
-                if !cleared.contains(filter.reads) { return .finishedRead(filter.operation) }
-                // An encoder clips the filter to its shape alone.
-                guard case .backdrop(let spec) = plan.ops[filter.operation],
-                    BackdropDependency(spec, at: filter.operation, in: output) == filter,
-                    area.contains(filter.writes)
-                else { return .misplacedFilter(filter.operation) }
+            case .backdrop(let backdrop):
+                let index = backdrop.operation
+                guard index > last else { return .unorderedDraw(index) }
+                last = index
+                if let reads = backdrop.reads, !cleared.contains(reads) {
+                    return .finishedRead(index)
+                }
+                let writes = Region(backdrop.filter.writes)
+                guard case .backdrop(let spec) = plan.ops[index], backdrop.output == output,
+                    BackdropDependency(spec, at: index, in: output) == backdrop.filter,
+                    backdrop.draws.subtracting(writes).isEmpty,
+                    backdrop.draws.subtracting(area).isEmpty,
+                    // An encoder clips a clear blur to its shape alone.
+                    backdrop.filter.blur != nil || backdrop.draws == writes
+                else { return .misplacedFilter(index) }
+                if let blur = backdrop.filter.blur, let written = backdrop.refiltered {
+                    guard
+                        backdrop.refilter
+                            == blur.pyramid(
+                                filtering: written, width: output.width, height: output.height)
+                    else { return .misplacedFilter(index) }
+                    for other in fresh.keys { fresh[other]?.subtract(written) }
+                    fresh[index, default: Region()].formUnion(written)
+                }
+                if !backdrop.shows.subtracting(fresh[index] ?? Region()).isEmpty {
+                    return .staleFilter(index)
+                }
             }
         }
         if !area.subtracting(cleared).isEmpty { return .unclearedRepair }

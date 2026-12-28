@@ -28,16 +28,19 @@ package struct PlacedBackdrop: Sendable, Equatable {
     package let filter: Filter
     /// The pixels it draws, inside the output.
     package let writes: RegionRect
+    /// Those that it replaces; see `BackdropDependency`.
+    package let replaces: RegionRect?
 
     package init(
         id: BackdropID, order: Int, coversOwnLayer: Bool = false, filter: Filter,
-        writes: RegionRect
+        writes: RegionRect, replaces: RegionRect? = nil
     ) {
         self.id = id
         self.order = order
         self.coversOwnLayer = coversOwnLayer
         self.filter = filter
         self.writes = writes
+        self.replaces = replaces
     }
 
     /// Whether `change` lies beneath it.
@@ -89,7 +92,9 @@ package struct FilteredSources: Sendable, Equatable {
 ///
 /// The composition holds the finished frame, so a filter can sample only what
 /// the frame first draws again beneath it. A material therefore filters just
-/// what it lacks, and is drawn over the rest from what the output kept.
+/// what it lacks of what is drawn again, and the rest comes from what the
+/// output kept. Two that overlap cannot both keep what they share. The upper
+/// one does, and the lower one is not drawn where that replaces it.
 package struct BackdropRepair: Sendable, Equatable {
     /// What the composition must draw again, with all that is filtered.
     package private(set) var repair: Region
@@ -140,46 +145,55 @@ package struct BackdropRepair: Sendable, Equatable {
         presented = presented.bounded(to: limit)
 
         // What a filter samples is drawn again up to it, which can reach other
-        // backdrops, so this repeats until none is. It only ever grows.
+        // backdrops, and what one filters is no other's any more. So this
+        // repeats until neither changes. Both only ever grow.
         repair = presented
+        /// What each material filters.
+        var refiltered = [RegionRect?](repeating: nil, count: backdrops.count)
         while true {
-            let current = repair
-            usable.removeAll(keepingCapacity: true)
+            let current = (repair: repair, refiltered: refiltered)
             var overwritten = Region()
-            for backdrop in backdrops {
-                let isReached = backdrop.isReached(by: current)
+            for (backdrop, refiltered) in zip(backdrops, refiltered) {
+                guard case .material = backdrop.filter else { continue }
+                usable[backdrop.id] = (valid[backdrop.id] ?? Region()).subtracting(overwritten)
+                if let refiltered { overwritten.formUnion(refiltered) }
+            }
+            // From the top down, as `FrameComposition` leaves out what a
+            // material replaces unless a filter samples it.
+            var needed = repair
+            for (index, backdrop) in backdrops.enumerated().reversed() {
+                let drawn = needed.intersection(Region(backdrop.writes))
+                if drawn.isEmpty { continue }
+                let reads: RegionRect
                 switch backdrop.filter {
-                case .clear(let reads): if isReached { repair.formUnion(reads) }
+                case .clear(let sampled): reads = sampled
                 case .material(let blur):
-                    let own = (valid[backdrop.id] ?? Region()).subtracting(overwritten)
-                    usable[backdrop.id] = own
-                    guard isReached,
-                        let lacking = blur.lacking(own, for: backdrop.writes, in: output)
-                    else { continue }
-                    overwritten.formUnion(lacking)
-                    repair.formUnion(
-                        blur.pyramid(filtering: lacking, width: width, height: height).reads)
+                    if let replaced = backdrop.replaces { needed.subtract(replaced) }
+                    let own = usable[backdrop.id] ?? Region()
+                    guard let lacking = blur.lacking(own, for: drawn, in: output) else { continue }
+                    let all = refiltered[index]?.union(lacking) ?? lacking
+                    refiltered[index] = all
+                    reads = blur.pyramid(filtering: all, width: width, height: height).reads
                 }
+                needed.formUnion(reads)
+                repair.formUnion(reads)
             }
             repair = repair.bounded(to: limit)
-            if repair == current { break }
+            if repair == current.repair, refiltered == current.refiltered { break }
         }
     }
 }
 
-extension PlacedBackdrop {
-    fileprivate func isReached(by region: Region) -> Bool {
-        region.rectangles.contains { $0.intersection(writes) != nil }
-    }
-}
-
 extension DualKawase {
-    /// What drawing `writes` samples of the filtered half size beyond `held`,
-    /// as one rectangle; nil when that has it all.
+    /// What drawing `area` samples of the filtered half size beyond `held`, as
+    /// one rectangle; nil when that has it all.
     package func lacking(
-        _ held: Region, for writes: RegionRect, in output: RegionRect
+        _ held: Region, for area: Region, in output: RegionRect
     ) -> RegionRect? {
-        Region(filtered(under: writes, width: output.width, height: output.height))
-            .subtracting(held).bounds
+        Region(
+            rectangles: area.rectangles.map {
+                filtered(under: $0, width: output.width, height: output.height)
+            }
+        ).subtracting(held).bounds
     }
 }

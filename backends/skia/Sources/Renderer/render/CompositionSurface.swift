@@ -8,7 +8,7 @@ import SkiaGraphiteBridge
 /// it finished, in queue order. Skia keeps the backing for submitted uses after
 /// its last owner lets go.
 @safe struct CompositionSurface {
-    private let surface: nucleus.skia.Surface
+    let surface: nucleus.skia.Surface
 
     private init(_ surface: nucleus.skia.Surface) { unsafe self.surface = surface }
 

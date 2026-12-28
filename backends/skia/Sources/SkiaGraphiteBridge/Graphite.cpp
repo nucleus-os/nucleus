@@ -1567,7 +1567,7 @@ uint64_t Recording::bindAttachment(FrameAttachment role, const Surface &surface)
     return 0;
 #else
     return interopOr(uint64_t{0}, [&]() -> uint64_t {
-        if (!isValid() || role == FrameAttachment::unknown || role > FrameAttachment::retained) return 0;
+        if (!isValid() || role == FrameAttachment::unknown || role > FrameAttachment::filtered) return 0;
         auto *source = GraphiteInternalAccess::get(surface);
         if (!source || !source->surface || !source->recorder ||
             source->recorder->context != impl_->recorder->context) return 0;

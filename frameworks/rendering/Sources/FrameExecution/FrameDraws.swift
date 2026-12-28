@@ -42,8 +42,7 @@ package struct FrameDraws: Sendable {
         package func draws(replacing: Bool) -> Bool {
             switch self {
             case .descend, .ascend, .convert: replacing
-            case .glass: !replacing
-            case .fill, .quad, .shrunk, .shape, .shadow, .styled: true
+            case .fill, .quad, .shrunk, .shape, .shadow, .styled, .glass: true
             }
         }
     }
@@ -396,14 +395,23 @@ package struct FrameDraws: Sendable {
                     append(draw, in: piece.area)
                 }
             }
-        case .backdrop(let filter):
-            guard let pyramid = filter.pyramid, let step = pyramid.steps.last,
-                case .backdrop(let spec) = plan.ops[filter.operation]
+        case .backdrop(let backdrop):
+            guard case .backdrop(let spec) = plan.ops[backdrop.operation],
+                var quad = Self.glass(spec, as: backdrop, in: bounds[.filtered]?.range ?? .standard)
             else { throw .clearBlur }
-            let source = FrameGraph.Resource.level(step.from, beneath: filter.operation)
-            append(
-                Self.glass(spec, of: pyramid, in: bounds[source]?.range ?? .standard), by: .glass,
-                replaces: false, source: .image(source))
+            // Its middle first, which needs nothing drawn beneath it.
+            let replaced = backdrop.replaces
+            for rect in replaced.rectangles {
+                quad.area = Self.edges(rect)
+                append(quad, by: .glass, replaces: true, source: .image(.filtered))
+            }
+            bare = bare.subtracting(replaced)
+            let rim = backdrop.draws.subtracting(replaced)
+            if !rim.isEmpty { fillBare(with: ground) }
+            for rect in rim.rectangles {
+                quad.area = Self.edges(rect)
+                append(quad, by: .glass, replaces: false, source: .image(.filtered))
+            }
         }
     }
 
@@ -430,15 +438,19 @@ package struct FrameDraws: Sendable {
         return quad
     }
 
-    /// The last step of `pyramid`, with the look of `spec`. It is drawn into an
-    /// image that begins where the output does, and samples one that holds just
-    /// what the pyramid has of that size.
+    /// The last step of `backdrop`'s blur, with the look of `spec`, over all
+    /// that it writes; any part of that looks the same drawn alone. It is drawn
+    /// into an image that begins where the output does, and samples one of the
+    /// output's half size. Nil for a clear blur.
     package static func glass(
-        _ spec: ExecSpec, of pyramid: DualKawase.Pyramid, in range: ContentRange
-    ) -> Quad {
-        let step = pyramid.steps[pyramid.steps.count - 1]
+        _ spec: ExecSpec, as backdrop: FrameComposition.Backdrop, in range: ContentRange
+    ) -> Quad? {
+        guard let kawase = backdrop.filter.blur else { return nil }
+        let pyramid = kawase.finish(
+            writing: backdrop.filter.writes, width: backdrop.output.width,
+            height: backdrop.output.height)
         var quad = blur(
-            taking: step, of: pyramid, from: pyramid.held(at: step.from), into: pyramid.grids[0])
+            taking: pyramid.steps[0], of: pyramid, from: pyramid.grids[1], into: pyramid.grids[0])
         if range == .standard { quad.features.insert(.limited) }
         switch spec.shape {
         case .rect(let rect):
@@ -813,7 +825,8 @@ package struct FrameDraws: Sendable {
         SIMD4(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h)
     }
 
-    private static func edges(_ rect: RegionRect) -> SIMD4<Float> { edges(PlanRect(rect)) }
+    /// `rect` as the area of a quad.
+    package static func edges(_ rect: RegionRect) -> SIMD4<Float> { edges(PlanRect(rect)) }
 
     /// The centers of the outermost pixels of `source` that an image of `size`
     /// has. A source narrower than a pixel has only its own center.

@@ -42,6 +42,8 @@ package protocol FrameResourceResolver: AnyObject {
     var prefix: nucleus.skia.Image?
     /// Present only when the frame shows a material.
     var materials: MaterialPass?
+    /// The filtered half size that the output keeps for its materials.
+    var filtered: CompositionSurface?
     /// The headroom images with a gain map draw at.
     var headroom: Float = 1
     /// The output's pixels per logical unit.

@@ -5595,9 +5595,9 @@ million, because that blur read nothing past a material's edges. The clocks
 ranged from 225 to 2535 MHz, so compare cycles there. On the M2 Ultra each
 material covered 2048×1152 pixels.
 
-With two levels the native renderer first took 630 µs on the Mac. Relaxed arithmetic in the
-steps of the blur, as for shadows, brought the last step of each material from
-about 93 to 66 µs. Graphite's takes 24 µs. Filling the same area with one
+With two levels the native renderer first took 630 µs on the Mac. Relaxed
+arithmetic in the steps of the blur, as for shadows, brought the last step of
+each material from about 93 to 66 µs. Graphite's takes 24 µs. Filling the same area with one
 constant color takes the native renderer 32 µs, so the rest is its shading.
 Fewer attachment tiles, no barrier, normalized coordinates and literal inputs
 did not shorten it. Why Graphite's is that short is open. Compare the pixels

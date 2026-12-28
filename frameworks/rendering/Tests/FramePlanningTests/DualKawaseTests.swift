@@ -20,18 +20,20 @@ import Testing
     }
 
     @Test func eachStepReadsWhatItsSamplesBlend() {
-        let pyramid = DualKawase(levels: 1, offset: 3).pyramid(
-            writing: RegionRect(x: 20, y: 0, width: 10, height: 7), width: 64, height: 7)
-        #expect(
-            pyramid.grids == [
-                RegionRect(x: 0, y: 0, width: 64, height: 7),
-                RegionRect(x: 0, y: 0, width: 32, height: 3),
-            ])
+        let blur = DualKawase(levels: 1, offset: 3)
+        let part = RegionRect(x: 20, y: 0, width: 10, height: 7)
+        let finish = blur.finish(writing: part, width: 64, height: 7)
+        let pyramid = blur.pyramid(filtering: finish.reads, width: 64, height: 7)
+        let grids = [
+            RegionRect(x: 0, y: 0, width: 64, height: 7),
+            RegionRect(x: 0, y: 0, width: 32, height: 3),
+        ]
+        #expect(pyramid.grids == grids && finish.grids == grids)
         // The first pixel's farthest sample lies at 20.5 / 2 - 3 = 7.25 of the
         // half size, between the centers of 6 and 7. The last one's lies at
         // 29.5 / 2 + 3 = 17.75, between those of 17 and 18.
         #expect(
-            pyramid.steps == [
+            pyramid.steps + finish.steps == [
                 .init(
                     from: 0, to: 1, reads: RegionRect(x: 9, y: 0, width: 32, height: 7),
                     writes: RegionRect(x: 6, y: 0, width: 13, height: 3)),
@@ -62,7 +64,9 @@ import Testing
             RegionRect(x: all.width - 3, y: all.height - 7, width: 3, height: 7),
         ].compactMap { $0.intersection(all) }
         for part in parts {
-            let pyramid = blur.pyramid(writing: part, width: all.width, height: all.height)
+            let finish = blur.finish(writing: part, width: all.width, height: all.height)
+            let pyramid = blur.pyramid(
+                filtering: finish.reads, width: all.width, height: all.height)
             var images = pyramid.grids.map {
                 ReferenceImage(undrawn: Int($0.width), Int($0.height))
             }
@@ -71,10 +75,11 @@ import Testing
                     images[0][Int(x), Int(y)] = source[Int(x), Int(y)]
                 }
             }
-            for step in pyramid.steps {
+            for step in pyramid.steps + finish.steps {
+                let isScratch = step != pyramid.steps.last && step != finish.steps.last
                 #expect(
-                    step.to == 0
-                        || pyramid.held(at: step.to).intersection(step.writes) == step.writes)
+                    !isScratch
+                        || pyramid.scratch(at: step.to)?.intersection(step.writes) == step.writes)
                 if step.isDescent {
                     KawaseReference.descend(
                         images[step.from], into: &images[step.to], area: step.writes,

@@ -20,6 +20,8 @@ package final class ImageStorage {
         case painting
         /// The stationary stack beneath what changes.
         case group
+        /// The filtered half size of what lies beneath an output's materials.
+        case filtered
         /// What an output shows.
         case composition
         /// A client's last content, which nothing can draw again.
@@ -46,7 +48,8 @@ package final class ImageStorage {
             switch self {
             case .spare: 0
             case .group: 1
-            case .painting: 4
+            // Four bytes of the composition are drawn again for each.
+            case .painting, .filtered: 4
             case .composition, .snapshot, .picture, .pointer, .table, .capture, .scratch: nil
             }
         }

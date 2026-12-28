@@ -31,6 +31,10 @@ package struct FrameGraph: Sendable {
         /// A smaller size of what lies beneath the backdrop at an operation,
         /// halved that often.
         case level(Int, beneath: Int)
+        /// The half size of the output with the filtered source of every
+        /// material, each where it lies: the one the output keeps, or one made
+        /// for this recording.
+        case filtered
     }
 
     /// What a resource holds between two writes. A write makes the next
@@ -82,7 +86,7 @@ package struct FrameGraph: Sendable {
         /// Draw a part of the scene, or filter what is drawn of it. For a
         /// material this is the last step of its blur, and its treatment.
         case scene(FrameComposition.Pass)
-        /// Take that step of a material's blur, which is not its last.
+        /// Take that step of filtering what lies beneath a material.
         case blur(step: Int, of: DualKawase.Pyramid)
         /// Copy pixels as they are.
         case copy
@@ -314,6 +318,7 @@ package struct FrameGraph: Sendable {
         let scene = request.scene.composition
         let target = Region(request.target)
         var builder = Builder()
+        builder.keepsFiltered = true
         /// Where an image shows the frame before anything is drawn, given
         /// what it lacks.
         func held(_ image: Region, lacking: Region?) -> Region {
@@ -402,6 +407,8 @@ package struct FrameGraph: Sendable {
     private struct Builder {
         var storage: [Resource: Storage] = [:]
         var passes: [Pass] = []
+        /// Whether the output keeps what is filtered for its materials.
+        var keepsFiltered = false
         private var written: [Resource: Int] = [:]
 
         /// Add a pass that writes `region` of `image`, unless that is empty.
@@ -487,33 +494,55 @@ package struct FrameGraph: Sendable {
                         .scene(pass), contents: scene.contents(of: pieces, in: plan),
                         reading: index == 0 ? [] : [(image, scene.area, .blend)], to: image,
                         scene.area)
-                case .backdrop(let filter):
-                    let writes = Region(filter.writes)
-                    var source = (image: image, reads: Region(filter.reads))
-                    if let pyramid = filter.pyramid, let last = pyramid.steps.last {
-                        /// The image that holds `level` of the pyramid.
-                        func resource(_ level: Int) -> Resource {
-                            level == 0 ? image : .level(level, beneath: filter.operation)
-                        }
-                        for level in 1..<pyramid.grids.count {
-                            storage[resource(level)] = Storage(
-                                bounds: pyramid.held(at: level), range: storage[image]?.range,
-                                isTransient: true)
-                        }
-                        for (index, step) in pyramid.steps.dropLast().enumerated() {
-                            add(
-                                .blur(step: index, of: pyramid),
-                                reading: [(resource(step.from), Region(step.reads), .sample)],
-                                to: resource(step.to), Region(step.writes))
-                        }
-                        source = (resource(last.from), Region(last.reads))
+                case .backdrop(let backdrop):
+                    var source = (image: image, reads: Region(backdrop.filter.reads))
+                    if backdrop.filter.blur != nil {
+                        prepareFiltered(for: scene, range: storage[image]?.range)
+                        refilter(backdrop, from: image)
+                        source = (.filtered, backdrop.shows)
                     }
                     add(
                         .scene(pass),
                         reading: [
-                            (source.image, source.reads, .sample), (image, writes, .blend),
-                        ], to: image, writes)
+                            (source.image, source.reads, .sample), (image, backdrop.draws, .blend),
+                        ], to: image, backdrop.draws)
                 }
+            }
+        }
+
+        /// The image that every material of `scene` is filtered into.
+        private mutating func prepareFiltered(
+            for scene: FrameComposition, range: ContentRange?
+        ) {
+            guard storage[.filtered] == nil else { return }
+            func pixels(_ regions: some Sequence<Region>) -> Region {
+                Region(rectangles: regions.flatMap(\.rectangles))
+            }
+            storage[.filtered] = Storage(
+                bounds: DualKawase.halfSize(of: scene.output), range: range,
+                isTransient: !keepsFiltered, held: pixels(scene.usable.values),
+                root: keepsFiltered ? pixels(scene.filtered.held.values.map(\.valid)) : nil)
+        }
+
+        /// Bring what `backdrop` lacks of its filtered source up to date with
+        /// what `image` shows beneath it.
+        private mutating func refilter(
+            _ backdrop: FrameComposition.Backdrop, from image: Resource
+        ) {
+            guard let pyramid = backdrop.refilter else { return }
+            func level(_ level: Int) -> Resource { .level(level, beneath: backdrop.operation) }
+            for size in 1..<pyramid.grids.count {
+                guard let bounds = pyramid.scratch(at: size) else { continue }
+                storage[level(size)] = Storage(
+                    bounds: bounds, range: storage[image]?.range, isTransient: true)
+            }
+            for (index, step) in pyramid.steps.enumerated() {
+                let isLast = index == pyramid.steps.count - 1
+                add(
+                    .blur(step: index, of: pyramid),
+                    reading: [
+                        (step.from == 0 ? image : level(step.from), Region(step.reads), .sample)
+                    ], to: isLast ? .filtered : level(step.to), Region(step.writes))
             }
         }
     }
@@ -531,15 +560,22 @@ package struct FrameGraph: Sendable {
         package fileprivate(set) var storage: Storage
     }
 
-    /// The images that the materials' blurs go through, the largest size first.
-    /// A material is done with them before the next one begins, so they share.
+    /// The images made for this recording that the materials' blurs go through,
+    /// the largest size first. A material is done with them before the next one
+    /// begins, so they share.
     package var levels: [Level] {
         var levels: [Int: Level] = [:]
         for pass in passes {
             let resource = pass.write.version.resource
-            guard case .level(let level, beneath: _) = resource, let image = storage[resource],
-                levels[level]?.resources.contains(resource) != true
-            else { continue }
+            guard let image = storage[resource], image.isTransient else { continue }
+            let level: Int
+            switch resource {
+            case .level(let size, beneath: _): level = size
+            // What the steps end in, where the output keeps none.
+            case .filtered: level = 0
+            default: continue
+            }
+            if levels[level]?.resources.contains(resource) == true { continue }
             var resources = levels[level]?.resources ?? []
             resources.append(resource)
             let other = levels[level]?.storage.bounds
@@ -560,15 +596,21 @@ package struct FrameGraph: Sendable {
         func bytes(_ pixels: UInt64, _ range: ContentRange?) -> UInt64 {
             pixels * (range ?? .standard).bytesPerPixel
         }
-        let own = storage.filter { if case .level = $0.key { false } else { true } }
+        let own = storage.filter {
+            switch $0.key {
+            case .level, .filtered: false
+            default: true
+            }
+        }
         let images = (own.values + levels.map(\.storage)).reduce(UInt64(0)) {
             $1.isTransient ? $0 + bytes($1.bounds.pixelCount, $1.range) : $0
         }
         return passes.reduce(images) {
-            guard case .scene(.backdrop(let filter)) = $1.work, filter.pyramid == nil
+            guard case .scene(.backdrop(let backdrop)) = $1.work, backdrop.filter.blur == nil
             else { return $0 }
             return $0
-                + bytes(filter.reads.pixelCount, storage[$1.write.version.resource]?.range)
+                + bytes(
+                    backdrop.filter.reads.pixelCount, storage[$1.write.version.resource]?.range)
         }
     }
 
@@ -700,8 +742,8 @@ package struct FrameGraph: Sendable {
                 return .outsideWrite(pass: index, made.resource)
             }
             switch (made.resource, pass.work) {
-            case (.composition, .scene), (.retained, .scene): break
-            case (.composition, _), (.retained, _):
+            case (.composition, .scene), (.retained, .scene), (.filtered, .blur): break
+            case (.composition, _), (.retained, _), (.filtered, _):
                 return .foreignWrite(pass: index, made.resource)
             default: break
             }

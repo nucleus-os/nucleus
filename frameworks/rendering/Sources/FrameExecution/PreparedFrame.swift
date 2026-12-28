@@ -90,6 +90,8 @@ package struct CompositionHistory: Sendable {
     package var isHeld = false
     /// The layers of the frame accepted last; nil before the first.
     package var layers: [LayerAppearance: DrawnAppearance]?
+    /// What that frame left filtered for its materials.
+    package var filtered = FilteredSources()
 
     package init(generation: UInt64 = 0) { self.generation = generation }
 
@@ -250,6 +252,12 @@ package struct PreparedFrame: Sendable {
             height: Int32(clamping: target.pixelSize.height), range: compositionRange)
     }
 
+    /// The image that would hold what is filtered for the frame's materials.
+    package var filteredFormat: CompositionFormat {
+        let size = DualKawase.halfSize(of: composition.output)
+        return CompositionFormat(width: size.width, height: size.height, range: compositionRange)
+    }
+
     /// The range an output composes `contentRange` in: half-float extended
     /// sRGB where its final pass converts it, which carries every color and
     /// the headroom its dither needs; otherwise the frame's own colors.
@@ -325,13 +333,14 @@ package struct FrameDraft: Sendable {
             let size = request.target.pixelSize
             damage = plan.damage(
                 since: request.history.layers, preservesContents: preservesContents,
-                cursorDamage: request.cursor.damage)
+                kept: request.history.filtered, cursorDamage: request.cursor.damage)
             composition = FrameComposition(
                 plan,
                 output: RegionRect(
                     x: 0, y: 0, width: Int32(clamping: size.width),
                     height: Int32(clamping: size.height)),
-                repair: damage.full ? nil : damage.repair, paints: content.paints)
+                repair: damage.full ? nil : damage.repair, usable: damage.usable,
+                paints: content.paints)
             prefix =
                 damage.full
                 ? nil : request.history.layers.flatMap { plan.stationaryPrefix(since: $0) }

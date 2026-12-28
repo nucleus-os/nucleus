@@ -620,7 +620,8 @@ WITH bindings AS (
 ), surfaces AS (
   SELECT upid,context,serial,substr(a.key,7) AS attachment,a.int_value AS resource
   FROM bindings b JOIN args a USING(arg_set_id)
-  WHERE a.key IN ('debug.composition','debug.target','debug.pointer_blend','debug.retained')
+  WHERE a.key IN ('debug.composition','debug.target','debug.pointer_blend','debug.retained',
+                  'debug.filtered')
     AND a.int_value>0
 )
 SELECT * FROM surfaces GROUP BY upid,context,serial,resource HAVING count(*)=1;

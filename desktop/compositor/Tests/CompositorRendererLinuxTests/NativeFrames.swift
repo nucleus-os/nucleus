@@ -104,7 +104,7 @@ final class HeldProducer {
     let gpu: VulkanDeviceLifetime
     let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
     let inputs = NativeInputs()
-    private(set) var target: RenderTarget
+    var target: RenderTarget
     private(set) var output: RegionRect
     private let scale: Double
     /// What the display's images take their colors through.
@@ -397,13 +397,18 @@ final class HeldProducer {
         guard spec.enabled, spec.alpha > 0 else { return }
         try requireTrue(spec.clearBlurSigma == nil, "a redraw has no clear blur")
         let pyramid = spec.blur.pyramid(
-            writing: output, width: output.width, height: output.height)
+            filtering: DualKawase.halfSize(of: output), width: output.width, height: output.height)
+        let backdrop = FrameComposition.Backdrop(
+            .init(operation: index, reads: output, writes: output, blur: spec.blur),
+            refilter: pyramid, draws: Region(output), on: output)
         var storage: [FrameGraph.Resource: FrameGraph.Storage] = [
             .composition: .init(bounds: output, held: Region(output))
         ]
         var images: [FrameGraph.Resource: CompositionImage] = [.composition: image]
-        func resource(_ level: Int) -> FrameGraph.Resource {
-            level == 0 ? .composition : .level(level, beneath: index)
+        /// The image that has `level`. The last step ends in the output's own.
+        func resource(_ level: Int, isLast: Bool = false) -> FrameGraph.Resource {
+            if isLast { return .filtered }
+            return level == 0 ? .composition : .level(level, beneath: index)
         }
         // Whether colors can go past the display's decides what a material
         // clamps, and follows from the image it is drawn into.
@@ -413,21 +418,27 @@ final class HeldProducer {
             images[resource(level)] = try composer.makeImage(
                 width: grid.width, height: grid.height, format: image.format, isScratch: true)
         }
+        let half = DualKawase.halfSize(of: output)
+        storage[.filtered] = .init(bounds: half, range: range, isTransient: true)
+        images[.filtered] = try composer.makeImage(
+            width: half.width, height: half.height, format: image.format, isScratch: true)
         var passes: [FrameGraph.Pass] = []
         for (step, pass) in pyramid.steps.enumerated() {
             let isLast = step == pyramid.steps.count - 1
             passes.append(
                 .init(
-                    isLast
-                        ? .scene(
-                            .backdrop(
-                                .init(
-                                    operation: index, reads: output, writes: output,
-                                    pyramid: pyramid)))
-                        : .blur(step: step, of: pyramid),
+                    .blur(step: step, of: pyramid),
                     reads: [.init(.init(resource(pass.from), step), Region(pass.reads), .sample)],
-                    write: .init(.init(resource(pass.to), step + 1), Region(pass.writes))))
+                    write: .init(
+                        .init(resource(pass.to, isLast: isLast), step + 1), Region(pass.writes))))
         }
+        passes.append(
+            .init(
+                .scene(.backdrop(backdrop)),
+                reads: [
+                    .init(.init(.filtered, pyramid.steps.count), backdrop.shows, .sample),
+                    .init(.init(.composition, 0), backdrop.draws, .blend),
+                ], write: .init(.init(.composition, pyramid.steps.count + 1), backdrop.draws)))
         var draws = FrameDraws()
         try draws.draw(
             FrameGraph(storage: storage, passes: passes), of: plan, paints: [:],

@@ -857,7 +857,7 @@ Surface makeRasterSurface(int32_t width, int32_t height) noexcept;
 
 /// Named frame destinations. A pass can also write a backend-owned image.
 enum class FrameAttachment : uint32_t {
-    unknown, composition, target, pointerBlend, retained
+    unknown, composition, target, pointerBlend, retained, filtered
 };
 
 /// An immutable recorded sequence of GPU work, produced by `Recorder::snap`.

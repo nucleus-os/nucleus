@@ -25,6 +25,9 @@ import Vulkan
     nonisolated static let side: UInt32 = 160
     private static let layers: ClosedRange<UInt64> = 1...14
     nonisolated static let client: UInt32 = 5
+    /// With one that samples most of so small an output, few frames would be
+    /// repaired in part or find what a material samples filtered.
+    static let blur = DualKawase(levels: 2, offset: 1.5)
 
     /// What a repaired frame has to get right at least now and then for a run
     /// to say anything of it.
@@ -36,6 +39,9 @@ import Vulkan
         case disjointRepair
         /// A backdrop samples what another drew.
         case nestedRead
+        /// A material is drawn from what earlier frames filtered, all of it or
+        /// all but a part.
+        case reusedFilter
     }
 
     private nonisolated static func situations(
@@ -47,11 +53,15 @@ import Vulkan
         for pass in composition.passes {
             switch pass {
             case .clear, .restore: break
-            case .backdrop(let filter):
-                if !filtered.intersection(Region(filter.reads)).isEmpty {
+            case .backdrop(let backdrop):
+                if let reads = backdrop.reads, !filtered.intersection(Region(reads)).isEmpty {
                     found.insert(.nestedRead)
                 }
-                filtered.formUnion(Region(filter.writes))
+                filtered.formUnion(backdrop.draws)
+                switch filter(of: backdrop) {
+                case .kept, .mended: found.insert(.reusedFilter)
+                case .whole, nil: break
+                }
             case .draw(let pieces):
                 for piece in pieces {
                     if case .textureQuad(let quad) = frame.plan.ops[piece.operation],
@@ -65,6 +75,19 @@ import Vulkan
         if composition.clientOperations.count > 1 { found.insert(.repeatedContent) }
         if frame.damage.repair.rectangleCount > 1 { found.insert(.disjointRepair) }
         return found
+    }
+
+    /// How much of what a material samples an earlier frame had filtered.
+    enum Filter { case kept, mended, whole }
+
+    /// Nil for a clear blur, which filters nothing ahead.
+    nonisolated static func filter(of backdrop: FrameComposition.Backdrop) -> Filter? {
+        guard let blur = backdrop.filter.blur else { return nil }
+        guard let refiltered = backdrop.refiltered else { return .kept }
+        let sampled = blur.filtered(
+            under: backdrop.filter.writes, width: backdrop.output.width,
+            height: backdrop.output.height)
+        return refiltered == sampled ? .whole : .mended
     }
 
     struct Random {
@@ -560,8 +583,8 @@ import Vulkan
     private func compareWithWholeFrames(seed: UInt64, steps: Int, isDirect: Bool) throws {
         /// What a step of a direct run needs a composition for.
         let copied = 20
-        let blurred = 100..<106
-        let converted = 104..<109
+        let blurred = 100..<122
+        let converted = 120..<125
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         try store.ingest(Self.scene()).get()
         if isDirect { try store.ingest(Self.show(false)).get() }
@@ -569,8 +592,7 @@ import Vulkan
             .init(
                 outputId: 1, logicalRect: .init(width: 128, height: 128),
                 pixelSize: .init(width: Self.side, height: Self.side), fractionalScale: 1.25))
-        // One that samples most of so small an output leaves few partial repairs.
-        target.materialBlur = DualKawase(levels: 2, offset: 3)
+        target.materialBlur = Self.blur
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "RepairPixelTests"
         ) { device, context, recorder in

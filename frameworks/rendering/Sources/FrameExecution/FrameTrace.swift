@@ -19,7 +19,8 @@ extension RenderFrameTelemetry {
                 track: "Composition", "renderer.attachments",
                 ("context", contextID), ("serial", frameSerial),
                 ("composition", attachments.composition), ("target", attachments.target),
-                ("pointer_blend", attachments.pointerBlend), ("retained", attachments.retained))
+                ("pointer_blend", attachments.pointerBlend), ("retained", attachments.retained),
+                ("filtered", attachments.filtered))
         }
         if groupReadPixels > 0 {
             Trace.report(

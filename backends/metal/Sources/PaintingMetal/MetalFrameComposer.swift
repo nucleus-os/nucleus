@@ -158,6 +158,7 @@ import SkiaGraphiteBridge
                 switch input {
                 case .image(.composition): drawing.composition
                 case .image(.retained): drawing.retained
+                case .image(.filtered): drawing.filtered
                 case .image(let resource): levels[resource]
                 case .page(let number): stores.paintings.page(number)?.texture
                 case .content(let content, let tile):

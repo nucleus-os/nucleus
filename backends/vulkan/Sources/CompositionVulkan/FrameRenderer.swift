@@ -223,6 +223,7 @@ package final class FrameRenderer {
 
         work.images[.composition] = drawing.composition
         work.images[.retained] = drawing.retained
+        work.images[.filtered] = drawing.filtered
         work.images[.target] = target.image
         if graph.storage[.pointer] != nil {
             guard let cursor = frame.cursor.image, let picture = picture(of: cursor)
@@ -253,7 +254,8 @@ package final class FrameRenderer {
             attachments: FrameAttachments(
                 composition: drawing.composition?.id ?? 0, target: target.image.id,
                 pointerBlend: work.images[.pointerBlend]?.id ?? 0,
-                retained: drawing.retained?.id ?? 0), timings: timings)
+                retained: drawing.retained?.id ?? 0, filtered: drawing.filtered?.id ?? 0),
+            timings: timings)
     }
 
     /// Draw `draft` over transparency and `copies` of that, and submit them as

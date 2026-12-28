@@ -427,18 +427,20 @@ nobody has judged the motion on a display.
 
 ## Phase 6 — Reuse filtered content and adopt native composition
 
-Under way. Each output is to keep one image at half its size with the
-filtered source of every material, each where it lies on the output. The
+Under way. In every renderer each output keeps one image at half its size
+with the [filtered source](rendering-architecture.md#backdrop-materials) of
+every material, each where it lies on the output. The
 [planner](../../frameworks/rendering/Sources/FramePlanning/BackdropRepair.swift)
 follows every change into it by drawing order. A label above glass leaves it
 alone, moving glass lacks what it reveals, and a change beneath spoils what
 it reaches. A frame draws again only what the lacking part samples. In a
 [model](../../frameworks/rendering/Tests/FramePlanningTests/BackdropRepairTests.swift)
-of random scenes with overlapping glass each repair equals a full redraw.
-Another strength or drawing order drops what was kept. No renderer keeps the
-image yet, so every material that is drawn is still filtered whole. A
-window's shadow lies beneath its own glass, so dragging the window changes
-what that glass samples. Resolve that before measuring drags.
+of random scenes with overlapping glass each repair equals a full redraw, and
+so it does in the [renderers](native-render-qualification.md#materials).
+A material replaces what lies beneath its middle, so nothing there is drawn
+unless a filter samples it, and panes that overlap do not filter each other
+again. A window's shadow lies beneath its own glass, so dragging the window
+changes what that glass samples. Resolve that before measuring drags.
 
 Extend group validity to filtered versions and compatible intermediate
 levels. The stack ends at the first backdrop, and every window with a

@@ -54,14 +54,14 @@ import VulkanC
     private func compareWithRedraws(seed: UInt64, steps: Int, isDirect: Bool) throws {
         let copied = 12
         let converted = 82..<88
-        // Whatever a material reads is drawn again with it, which is most of
-        // the output, so it shows in some of the steps.
-        let materials = isDirect ? 50..<60 : 14..<26
+        // They take the scene from the display's images while they show.
+        let materials = isDirect ? 40..<70 : 8..<38
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
             try frames.edit(RepairPixelTests.show(false))
             frames.isDirect = isDirect
+            frames.target.materialBlur = RepairPixelTests.blur
             let half = frames.output.width / 2
             // The images one display cycles through, and those of two copies:
             // one that takes only what changed, and a scaled one with a
@@ -85,7 +85,7 @@ import VulkanC
             var disjoint = 0
             var blended = 0
             var painted = 0
-            var filtered = 0
+            var filters: [RepairPixelTests.Filter: Int] = [:]
             for step in 0..<steps {
                 if isDirect {
                     frames.pipeline = converted.contains(step) ? FinalPassTests.sRGB8 : nil
@@ -137,7 +137,10 @@ import VulkanC
                 if rendered.written != nil { reused += 1 }
                 if frame.damage.repair.rectangleCount > 1 { disjoint += 1 }
                 if rendered.graph.storage[.pointerBlend] != nil { blended += 1 }
-                if !rendered.graph.levels.isEmpty { filtered += 1 }
+                for case .backdrop(let backdrop) in rendered.scene.composition.passes {
+                    guard let filter = RepairPixelTests.filter(of: backdrop) else { continue }
+                    filters[filter, default: 0] += 1
+                }
                 let paintsInPlace = rendered.scene.composition.passes.contains {
                     if case .draw(let pieces) = $0 {
                         pieces.contains(where: \.inPlace)
@@ -170,7 +173,7 @@ import VulkanC
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(disjoint > 5, "only \(disjoint) frames repaired separate areas")
             #expect(painted > 3, "only \(painted) frames drew a painting's commands")
-            #expect(filtered > 3, "only \(filtered) frames drew a material")
+            #expect(filters[.whole] != nil && filters[.mended] != nil, "materials were \(filters)")
             #expect(isDirect ? direct > 20 : direct == 0, "\(direct) frames were drawn directly")
             if frames.pipeline != nil || isDirect { #expect(blended > 0) }
         }
@@ -222,6 +225,65 @@ import VulkanC
                 default: #expect(group.write.isEmpty, "step \(step)")
                 }
             }
+        }
+    }
+
+    /// What moves over a material takes no step of its blur, and what moves
+    /// beneath takes those of the part it shows in. Losing what was filtered
+    /// costs a filter alone.
+    @Test(arguments: [false, true])
+    func gpuHeadless_aMaterialIsFilteredOnlyWhereItChanged(converts: Bool) throws {
+        func pane(_ id: UInt64, x: Float, y: Float, w: Float, h: Float) -> LayerCreated {
+            var pane = FrameDriverTests.layer(id, x: x, y: y, w: w, h: h)
+            pane.backdropAttachment = BackdropAttachment(
+                materialRole: .default, clearBlurSigma: nil, blendingMode: .behindWindow,
+                state: .active, appearance: .auto, emphasized: false, mask: .none,
+                shape: .rect((0, 0, w, h)))
+            return pane
+        }
+        var scene = Self.stack()
+        var label = FrameDriverTests.layer(5, x: 60, y: 60, w: 30, h: 10)
+        label.visualStyle = VisualStyle(backgroundColor: Color(0.9, 0.9, 0.9, 0.5))
+        // One lies partly behind the other, where neither can keep all it
+        // shows.
+        scene.created += [
+            pane(6, x: 8, y: 30, w: 70, h: 64), pane(4, x: 24, y: 40, w: 112, h: 80), label,
+        ]
+        scene.inserted += [6, 4, 5].map { LayerInserted(nodeId: $0, parentId: 0, index: .max) }
+        try withNativeFrames(scene, side: 160) { frames in
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            frames.target.materialBlur = RepairPixelTests.blur
+            frames.pipeline = converts ? FinalPassTests.sRGB8 : nil
+            let image = try frames.makeImage()
+            let history = FinalPassHistory()
+            /// Show the scene. Returns how much of the half size it filtered.
+            @MainActor func show(_ name: String) throws -> UInt64 {
+                let rendered = try frames.render(frames.prepare(), into: image, history: history)
+                frames.answer()
+                let shown = try frames.converted(frames.redraw())
+                #expect(try frames.compare(image, shown, name))
+                return rendered.graph.passes.reduce(0) { filtered, pass in
+                    pass.write.version.resource == .filtered
+                        ? filtered + pass.write.region.pixelCount : filtered
+                }
+            }
+            let whole = try show("whole")
+            #expect(whole > 0)
+            for step in 1...4 {
+                try frames.edit(Self.moving(5, to: Point2D(x: 60 + Float(step * 5), y: 60)))
+                #expect(try show("a label over it, \(step)") == 0)
+            }
+            for step in 1...4 {
+                try frames.edit(Self.moving(3, to: Point2D(x: 4 + Float(step * 24), y: 50)))
+                let filtered = try show("a window beneath it, \(step)")
+                #expect(filtered > 0 && filtered < whole)
+            }
+            try frames.finish()
+            let evictions = frames.renderer.stores.storage.evictions
+            frames.renderer.relieveMemory()
+            #expect(frames.renderer.stores.storage.evictions > evictions)
+            try frames.edit(Self.moving(5, to: Point2D(x: 62, y: 60)))
+            #expect(try show("a label over what is lost") > 0)
         }
     }
 

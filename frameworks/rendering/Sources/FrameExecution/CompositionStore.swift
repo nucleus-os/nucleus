@@ -38,7 +38,24 @@ package final class CompositionStore<Image> {
         case kept(Image)
     }
 
+    /// What is filtered for an output's materials.
+    private struct Filtered {
+        let image: Image
+        let lease: ImageStorage.Lease
+        let format: CompositionFormat
+        /// How many frames in a row had no material.
+        var unneededFrames = 0
+    }
+
+    /// What a frame leaves behind.
+    private struct Drawn {
+        var layers: [LayerAppearance: DrawnAppearance]
+        var filtered: FilteredSources
+    }
+
     private struct Output {
+        /// Nil while no frame showed a material lately, or once it gave way.
+        var filtered: Filtered?
         /// Nil while the display's images hold the composition.
         var image: Image?
         /// The storage of `image`.
@@ -50,10 +67,10 @@ package final class CompositionStore<Image> {
         var unneededFrames = 0
         /// Whether the recording being made draws into the composition.
         var isRecorded = false
-        /// The layers of the frame the display accepted last, and of the one
-        /// it still decides on.
-        var accepted: [LayerAppearance: DrawnAppearance]?
-        var submitted: [LayerAppearance: DrawnAppearance]?
+        /// The frame the display accepted last, and the one it still decides
+        /// on.
+        var accepted: Drawn?
+        var submitted: Drawn?
         /// What was last known to change, by a count no two changes share.
         var generation: UInt64 = 0
 
@@ -72,7 +89,8 @@ package final class CompositionStore<Image> {
     package func history(of output: UInt64) -> CompositionHistory {
         guard let known = outputs[output] else { return CompositionHistory() }
         var history = CompositionHistory(generation: known.generation)
-        history.layers = known.accepted
+        history.layers = known.accepted?.layers
+        history.filtered = known.accepted?.filtered ?? FilteredSources()
         history.isKept = known.image != nil
         history.isHeld = known.isHeld && !storage.isShort
         history.format = known.format
@@ -98,6 +116,37 @@ package final class CompositionStore<Image> {
     }
 
     // MARK: - Drawing a frame
+
+    /// Have the image that `frame`'s materials are filtered into, which `make`
+    /// makes where the output keeps none that fits. False when it cannot, when
+    /// no memory is left for one, or when the frame shows what no image holds
+    /// any more. Call it before `begin`, which changes what the output holds.
+    package func prepareFiltered(
+        for frame: PreparedFrame, make: (CompositionFormat) -> MadeImage<Image>
+    ) -> Bool {
+        let id = frame.outputID
+        let format = frame.filteredFormat
+        let known = outputs[id]?.filtered
+        let fits = known?.format == format
+        guard fits || frame.composition.usable.values.allSatisfy(\.isEmpty) else { return false }
+        guard frame.composition.drawsMaterials else { return true }
+        if fits, let known {
+            storage.read(known.lease)
+            return true
+        }
+        dropFiltered(of: id)
+        let made = storage.make(
+            .filtered, bytes: format.bytes, need: .required,
+            evict: { [weak self] _ in self?.lostFiltered(of: id) }
+        ) { make(format) }
+        guard case .made(let made) = made else { return false }
+        outputs[id, default: Output()].filtered = Filtered(
+            image: made.image, lease: made.lease, format: format)
+        return true
+    }
+
+    /// The image `prepareFiltered` had for `output`.
+    func filteredImage(of output: UInt64) -> Image? { outputs[output]?.filtered?.image }
 
     /// Settle where `frame` is drawn. `make` makes an image where the output
     /// keeps none that fits. Nil when it cannot, when no memory is left for
@@ -134,6 +183,8 @@ package final class CompositionStore<Image> {
                 new = made(format)
             }
             guard case .made(let new) = new else { return nil }
+            // What was filtered for the output can have given way to it.
+            output = outputs[frame.outputID] ?? Output()
             if let old = output.lease { storage.release(old) }
             output.image = new.image
             output.lease = new.lease
@@ -167,10 +218,31 @@ package final class CompositionStore<Image> {
     // MARK: - What became of a frame
 
     /// The device took a frame of `layers`, which the display has yet to
-    /// accept.
-    package func submitted(_ layers: [LayerAppearance: DrawnAppearance], to output: UInt64) {
-        outputs[output, default: Output()].submitted = layers
+    /// accept. `filtered` is what it leaves of its materials.
+    package func submitted(
+        _ layers: [LayerAppearance: DrawnAppearance], filtered: FilteredSources = .init(),
+        to output: UInt64
+    ) {
+        outputs[output, default: Output()].submitted = drawn(layers, filtered, of: output)
+        if filtered.held.isEmpty {
+            outputs[output]?.filtered?.unneededFrames += 1
+            if outputs[output]?.filtered?.unneededFrames == CompositionRetention.heldFrames {
+                dropFiltered(of: output)
+            }
+        } else {
+            outputs[output]?.filtered?.unneededFrames = 0
+        }
         noteChange(output)
+    }
+
+    /// What a frame leaves behind. An image can give way while the rest of a
+    /// frame that does not draw into it is recorded.
+    private func drawn(
+        _ layers: [LayerAppearance: DrawnAppearance], _ filtered: FilteredSources, of output: UInt64
+    ) -> Drawn {
+        Drawn(
+            layers: layers,
+            filtered: outputs[output]?.filtered == nil ? FilteredSources() : filtered)
     }
 
     /// The display accepted the frame submitted last. Only now does the next
@@ -191,13 +263,16 @@ package final class CompositionStore<Image> {
 
     /// `frame` draws nothing new, so the output shows it already.
     package func adoptUnchanged(_ frame: PreparedFrame) {
-        outputs[frame.outputID, default: Output()].accepted = frame.plan.drawn
+        outputs[frame.outputID, default: Output()].accepted = drawn(
+            frame.plan.drawn, frame.composition.filtered, of: frame.outputID)
         noteChange(frame.outputID)
     }
 
     /// Let go of all that is held for `output`, which is gone.
     package func forget(_ output: UInt64) {
-        if let lease = outputs.removeValue(forKey: output)?.lease { storage.release(lease) }
+        guard let known = outputs.removeValue(forKey: output) else { return }
+        if let lease = known.lease { storage.release(lease) }
+        if let lease = known.filtered?.lease { storage.release(lease) }
     }
 
     package func removeAll() {
@@ -210,6 +285,22 @@ package final class CompositionStore<Image> {
         outputs[output]?.image = nil
         outputs[output]?.format = nil
         invalidate(output)
+    }
+
+    /// Let go of what is filtered for `output`.
+    private func dropFiltered(of output: UInt64) {
+        guard let lease = outputs[output]?.filtered?.lease else { return }
+        storage.release(lease)
+        lostFiltered(of: output)
+    }
+
+    /// What was filtered for `output` is gone. Its next frame filters again
+    /// what it shows of that.
+    private func lostFiltered(of output: UInt64) {
+        outputs[output]?.filtered = nil
+        outputs[output]?.accepted?.filtered = FilteredSources()
+        outputs[output]?.submitted?.filtered = FilteredSources()
+        noteChange(output)
     }
 
     private func invalidate(_ output: UInt64) {

@@ -22,6 +22,11 @@ package final class MovingScene: View {
         /// The panels blur what lies beneath them, one through another, and
         /// move by parts of a pixel. Nothing beneath them changes.
         case glass
+        /// The panels blur as well, and nothing moves. A line of text on each
+        /// says something else.
+        case signs
+        /// The card moves beneath the panels, which blur it and stand still.
+        case beneath
         /// One label in eight says something else.
         case labels
         /// Each chart shows another curve.
@@ -29,6 +34,9 @@ package final class MovingScene: View {
         /// Nothing but a table of 1,920 numbers, some of which change in every
         /// frame, some in every fourth or sixteenth, and most never.
         case table
+
+        /// Whether the panels blur what lies beneath them.
+        fileprivate var hasGlass: Bool { [.glass, .signs, .beneath].contains(self) }
     }
 
     /// Where it rests on the way, the last step before those to be measured, and
@@ -46,6 +54,8 @@ package final class MovingScene: View {
     private let captions: [Label]
     private let panels: [View]
     private let labels: [Label]
+    /// One on each panel.
+    private let signs: [Label]
     private let charts: [Chart]
     private let card = View()
     private let name = Label()
@@ -67,12 +77,13 @@ package final class MovingScene: View {
         captions = pictures.map { _ in Label() }
         charts = (0..<(isTable ? 0 : 4)).map { Chart($0) }
         panels = (0..<(isTable ? 0 : 3)).map { _ in
-            part == .glass
+            part.hasGlass
                 ? VisualEffectView(
                     material: .popover, blendingMode: .withinWindow, state: .active)
                 : View()
         }
         labels = (0..<(isTable ? 1920 : 64)).map { _ in Label() }
+        signs = (part == .signs ? panels : []).map { _ in Label() }
         super.init()
         backgroundColor = Color(0.09, 0.09, 0.10, 1)
         addSubview(content)
@@ -91,14 +102,16 @@ package final class MovingScene: View {
             label.text = isTable ? Self.number(of: index, at: 0) : Self.reading(of: index, at: 0)
             content.addSubview(label)
         }
-        for label in captions + labels + [name] {
+        for (index, sign) in signs.enumerated() { sign.text = Self.reading(of: index, at: 0) }
+        for label in captions + labels + signs + [name] {
             label.fontSize = 13
             label.textColor = Color(0.42, 0.43, 0.46, 1)
         }
+        if part == .beneath { content.addSubview(card) }
         // They overlap, so that what is drawn alternates between plain color
         // and the pictures below.
         for (index, panel) in panels.enumerated() {
-            if part != .glass {
+            if !part.hasGlass {
                 panel.backgroundColor = Color(
                     0.12 + Float(index) * 0.02, 0.13, 0.15, part == .shadows ? 1 : 0.4)
             }
@@ -108,11 +121,12 @@ package final class MovingScene: View {
             }
             content.addSubview(panel)
         }
+        for sign in signs { content.addSubview(sign) }
         card.backgroundColor = Color(0.16, 0.18, 0.21, 0.9)
         card.cornerRadius = 14
         name.text = "Filed with the spring collection"
         card.addSubview(name)
-        if !isTable { addSubview(card) }
+        if !isTable, part != .beneath { addSubview(card) }
         mark.backgroundColor = Color(0.42, 0.43, 0.46, 1)
         addSubview(mark)
         signal(SIGUSR1, SIG_IGN)
@@ -193,7 +207,13 @@ package final class MovingScene: View {
                 y: height * (0.1 + Double(index) * 0.1) + shift / 2,
                 width: width * 0.4 + growth, height: height * 0.4 + growth / 2)
         }
-        let way = part == .card ? travel(1.25) : 0
+        // Each in the corner that no other panel covers.
+        for (sign, panel) in zip(signs, panels) {
+            sign.frame = Rect(
+                x: panel.frame.origin.x + 24, y: panel.frame.origin.y + 24, width: column,
+                height: 18)
+        }
+        let way = part == .card || part == .beneath ? travel(1.25) : 0
         card.frame = Rect(x: width * 0.3 + way, y: height * 0.3 + way / 3, width: 240, height: 150)
         name.frame = Rect(x: 14, y: 14, width: 212, height: 18)
     }
@@ -209,7 +229,11 @@ package final class MovingScene: View {
         step += 1
         placeMark()
         switch part {
-        case .card, .all, .shadows, .glass: setNeedsLayout()
+        case .card, .all, .shadows, .glass, .beneath: setNeedsLayout()
+        case .signs:
+            for (index, sign) in signs.enumerated() {
+                sign.text = Self.reading(of: index, at: step)
+            }
         case .labels:
             for index in stride(from: step % 8, to: labels.count, by: 8) {
                 labels[index].text = Self.reading(of: index, at: step)

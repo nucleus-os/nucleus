@@ -51,24 +51,27 @@ package struct DualKawase: Hashable, Sendable {
         package var isDescent: Bool { to > from }
     }
 
-    /// The steps that draw a part of the filtered source.
-    ///
-    /// The ascent draws into the images of the descent. A size is read for the
-    /// last time before the ascent comes back to it.
+    /// Steps that follow each other. The ascent draws into the images of the
+    /// descent: a size is read for the last time before the ascent comes back
+    /// to it.
     package struct Pyramid: Equatable, Sendable {
         package let blur: DualKawase
         /// All the pixels of each size, the source's own first.
         package let grids: [RegionRect]
-        /// In order. The first reads the source, and the last draws the result.
+        /// In order, the one that draws what is wanted last.
         package let steps: [Step]
 
-        /// The pixels of the source that show in the part.
+        /// The pixels that the first step samples.
         package var reads: RegionRect { steps[0].reads }
 
-        /// The pixels an image of the size `level` has to have.
-        package func held(at level: Int) -> RegionRect {
-            let writes = steps.filter { $0.to == level }.map(\.writes)
-            return writes.dropFirst().reduce(writes[0]) { $0.union($1) }
+        /// The pixels an image of the size `level` has to have for the steps
+        /// before the last, whose result goes elsewhere; nil where they need
+        /// none.
+        package func scratch(at level: Int) -> RegionRect? {
+            steps.dropLast().reduce(nil) { held, step in
+                guard step.to == level else { return held }
+                return held?.union(step.writes) ?? step.writes
+            }
         }
 
         /// How many pixels of the image it samples a pixel of `step` covers.
@@ -88,19 +91,42 @@ package struct DualKawase: Hashable, Sendable {
         }
     }
 
-    /// What drawing `writes` takes, a part of a source `width` by `height`.
-    package func pyramid(
-        writing writes: RegionRect, width: Int32, height: Int32
-    ) -> Pyramid {
-        pyramid(writing: writes, at: 0, of: grids(width: width, height: height))
-    }
-
-    /// What bringing `area` of the filtered half size up to date takes. It is
-    /// all the last step samples, whatever that step draws and wherever.
+    /// The steps that draw `area` of the filtered half size of a source `width`
+    /// by `height`. All that a frame shows of the source comes from that size,
+    /// through `finish`.
     package func pyramid(
         filtering area: RegionRect, width: Int32, height: Int32
     ) -> Pyramid {
-        pyramid(writing: area, at: 1, of: grids(width: width, height: height))
+        let grids = grids(width: width, height: height)
+        precondition(
+            !area.isEmpty && area.intersection(grids[1]) == area, "a part outside of the source")
+        // Back from what is drawn to what that takes.
+        var steps: [Step] = []
+        var wanted = area
+        func add(from: Int, to: Int) {
+            let reads = samples(for: wanted, of: grids[to], from: grids[from], isDescent: to > from)
+            steps.append(Step(from: from, to: to, reads: reads, writes: wanted))
+            wanted = reads
+        }
+        for level in 1..<levels { add(from: level + 1, to: level) }
+        for level in (0..<levels).reversed() { add(from: level, to: level + 1) }
+        return Pyramid(blur: self, grids: grids, steps: steps.reversed())
+    }
+
+    /// The last step, which draws `area` of the result from the filtered half
+    /// size.
+    package func finish(
+        writing area: RegionRect, width: Int32, height: Int32
+    ) -> Pyramid {
+        let step = Step(
+            from: 1, to: 0, reads: filtered(under: area, width: width, height: height),
+            writes: area)
+        return Pyramid(blur: self, grids: grids(width: width, height: height), steps: [step])
+    }
+
+    /// All the pixels of the half size of `output`, whatever the blur.
+    package static func halfSize(of output: RegionRect) -> RegionRect {
+        RegionRect(x: 0, y: 0, width: max(output.width / 2, 1), height: max(output.height / 2, 1))
     }
 
     /// The pixels of the filtered half size that `area` of the source shows in.
@@ -133,33 +159,8 @@ package struct DualKawase: Hashable, Sendable {
     /// The pixels of each size, the source's own first.
     private func grids(width: Int32, height: Int32) -> [RegionRect] {
         var grids = [RegionRect(x: 0, y: 0, width: width, height: height)]
-        for level in 0..<levels {
-            var half = grids[level]
-            half.width = max(half.width / 2, 1)
-            half.height = max(half.height / 2, 1)
-            grids.append(half)
-        }
+        for level in 0..<levels { grids.append(Self.halfSize(of: grids[level])) }
         return grids
-    }
-
-    /// The steps that end with drawing `writes` of the size `last`.
-    private func pyramid(
-        writing writes: RegionRect, at last: Int, of grids: [RegionRect]
-    ) -> Pyramid {
-        precondition(
-            !writes.isEmpty && writes.intersection(grids[last]) == writes,
-            "a part outside of the source")
-        // Back from what is drawn to what that takes.
-        var steps: [Step] = []
-        var wanted = writes
-        func add(from: Int, to: Int) {
-            let reads = samples(for: wanted, of: grids[to], from: grids[from], isDescent: to > from)
-            steps.append(Step(from: from, to: to, reads: reads, writes: wanted))
-            wanted = reads
-        }
-        for level in last..<levels { add(from: level + 1, to: level) }
-        for level in (0..<levels).reversed() { add(from: level, to: level + 1) }
-        return Pyramid(blur: self, grids: grids, steps: steps.reversed())
     }
 
     /// The pixels of `destination` that sample any of `area` of `source`. The

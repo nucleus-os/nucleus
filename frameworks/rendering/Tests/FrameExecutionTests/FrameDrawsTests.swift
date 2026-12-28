@@ -829,12 +829,13 @@ import Testing
             FillQuad(dst: PlanRect(x: 95, y: 45, w: 9, h: 9), color: (1, 0, 0, 0.5)))
         let draws = try Self.draws(plan).draws
         let filter = try #require(plan.resourceSummary.backdrops.first)
-        let pyramid = try #require(filter.pyramid)
+        let blur = try #require(filter.blur)
+        let finish = blur.finish(writing: filter.writes, width: 200, height: 120)
+        let pyramid = blur.pyramid(filtering: finish.reads, width: 200, height: 120)
 
         #expect(
             draws.runs.map(\.image) == [
-                .target, .level(1, beneath: 1), .level(2, beneath: 1), .level(1, beneath: 1),
-                .target,
+                .target, .level(1, beneath: 1), .level(2, beneath: 1), .filtered, .target,
             ])
         let steps = draws.batches.filter {
             [.descend, .ascend, .glass].contains($0.program)
@@ -844,13 +845,20 @@ import Testing
         #expect(
             steps.map(\.source) == [
                 .image(.target), .image(.level(1, beneath: 1)), .image(.level(2, beneath: 1)),
-                .image(.level(1, beneath: 1)),
+                .image(.filtered),
             ])
-        for (step, batch) in zip(pyramid.steps, steps) {
+        // The scene and the half size are whole. The others hold what the
+        // steps between them take.
+        let below = try [1, 2].map { try #require(pyramid.scratch(at: $0)) }
+        let images = [
+            (pyramid.grids[0], below[0]), (below[0], below[1]), (below[1], pyramid.grids[1]),
+            (pyramid.grids[1], pyramid.grids[0]),
+        ]
+        for ((step, batch), (source, target)) in zip(
+            zip(pyramid.steps + finish.steps, steps), images)
+        {
             #expect(batch.count == 1)
             let quad = draws.quads[batch.first]
-            let source = step.from == 0 ? pyramid.grids[0] : pyramid.held(at: step.from)
-            let target = step.to == 0 ? pyramid.grids[0] : pyramid.held(at: step.to)
             let from = SIMD2<Float>(Float(source.x), Float(source.y))
             let left = Float(step.writes.x - target.x)
             let top = Float(step.writes.y - target.y)
@@ -872,6 +880,48 @@ import Testing
         #expect(glass.mask == SIMD4(90.5, 40, 130.5, 70))
         #expect(glass.radii == SIMD4(4, 5, 6, 7))
         #expect(glass.features.contains(.limited))
+    }
+
+    /// A material that finds all it samples filtered is drawn with the rest of
+    /// the scene, beneath what follows. Its middle replaces what is there, and
+    /// its rounded rim blends over the background.
+    @Test func aKeptMaterialIsDrawnInItsPlace() throws {
+        var plan = FramePlan(FrameInfo(outputId: 1, width: 200, height: 120))
+        plan.appendBackdropExecSpec(
+            ExecSpec(
+                layerId: 9, groupId: 9, region: PlanRect(x: 20, y: 20, w: 100, h: 60),
+                shape: .rrect(rect: (20, 20, 100, 60), radii: (8, 8, 8, 8)), mask: .none,
+                blur: DualKawase(levels: 2, offset: 3)))
+        plan.appendTextureQuad(Self.window(1, 30, 30))
+        let islands = Region(rectangles: [
+            RegionRect(x: 40, y: 40, width: 10, height: 10),
+            RegionRect(x: 105, y: 60, width: 10, height: 10),
+        ])
+        let whole = FrameComposition(plan, output: Self.output, repair: nil, paints: [:])
+        let composition = FrameComposition(
+            plan, output: Self.output, repair: islands,
+            usable: whole.filtered.held.mapValues(\.valid), paints: [:])
+        let graph = FrameGraph(
+            .init(.replayed(composition), range: .standard, route: .direct, target: Self.output),
+            of: plan)
+        #expect(graph.violation == nil)
+        var draws = FrameDraws()
+        try draws.draw(graph, of: plan, paints: [:], scale: 1, over: Self.ground) { _ in
+            Self.image
+        }
+        #expect(draws.runs.map(\.image) == [.target])
+        #expect(draws.batches.map(\.program) == [.glass, .quad, .glass, .quad])
+        #expect(draws.batches.map(\.count) == [2, 1, 1, 1])
+        #expect(draws.batches.map(\.replaces) == [true, true, false, false])
+        #expect(
+            draws.batches.map(\.source) == [
+                .image(.filtered), nil, .image(.filtered), .content(Self.client(1)),
+            ])
+        #expect(
+            draws.quads.map(\.area) == [
+                SIMD4(40, 40, 50, 50), SIMD4(105, 60, 111, 70), SIMD4(111, 60, 115, 70),
+                SIMD4(111, 60, 115, 70), SIMD4(40, 40, 50, 50),
+            ])
     }
 
     // MARK: - What it refuses
