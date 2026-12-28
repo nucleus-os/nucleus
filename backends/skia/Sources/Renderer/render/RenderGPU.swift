@@ -1,3 +1,4 @@
+package import FrameExecution
 package import NucleusRendering
 import SkiaGraphiteBridge
 
@@ -18,8 +19,8 @@ package protocol RenderDevice: AnyObject {
     func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64]
 
     /// Release every per-client resource immediately: the core is shutting
-    /// down and has dropped every Graphite object that sampled them. Returns
-    /// the client surfaces whose retired imports were released.
+    /// down, and no frame samples them any more. Returns the client surfaces
+    /// whose retired imports were released.
     func releaseAllClientResources() -> [UInt64]
 
     /// Block until every submitted command on the queue has completed.
@@ -54,15 +55,13 @@ package protocol GraphiteDrawing: AnyObject {
     var isDeviceLost: Bool { get }
 
     /// Replace an abandoned Graphite context. The core has already dropped
-    /// every object of the old context, and the device drops its own images
-    /// of client content before the old context goes. The client content
-    /// itself stays on the device for the replacement to wrap. Returns false
-    /// when the device cannot produce a usable context; the old context stays
-    /// released.
+    /// every object of the old context. What clients show belongs to the
+    /// device and stays. Returns false when the device cannot produce a usable
+    /// context; the old context stays released.
     func recreateGraphiteContext() -> Bool
 }
 
-package protocol GraphiteImageExchange: AnyObject {
+package protocol ClientImageExchange: AnyObject {
     /// An externally produced image that a client surface displays. The backend
     /// imports it and owns the import until the core retires it.
     associatedtype ClientImage
@@ -71,16 +70,15 @@ package protocol GraphiteImageExchange: AnyObject {
     /// client's producer to finish writing it.
     func hasPendingAcquire(forClientSurface clientSurfaceID: UInt64) -> Bool
 
-    /// Import `image` as the content of `clientSurfaceID` and wrap it as a
-    /// sampleable Graphite image. On success the backend owns the import, the
+    /// Import `image` as the content of `clientSurfaceID` and return its size
+    /// and the colors it stores. On success the backend owns the import, the
     /// client's previous import retires at `previousRetirementSerial`, and the
     /// image's pending acquire replaces any earlier one.
     func importClientImage(
         _ image: ClientImage,
         forClientSurface clientSurfaceID: UInt64,
-        recorder: nucleus.skia.Recorder,
         retiringPreviousAt previousRetirementSerial: UInt64
-    ) -> nucleus.skia.Image?
+    ) -> CompositionFormat?
 
     /// The client surface no longer displays its import: retire it at
     /// `submissionSerial`, the last submission that may sample it.
@@ -91,28 +89,6 @@ package protocol GraphiteImageExchange: AnyObject {
     /// The client surface is gone: drop its unsubmitted acquire and retire its
     /// import at `submissionSerial`.
     func releaseClientSurface(_ clientSurfaceID: UInt64, at submissionSerial: UInt64)
-
-    /// Each client surface's current content wrapped for `recorder`, the
-    /// recorder of a context that replaced one on a healthy device. The
-    /// device kept its imports and textures, with their pixels and pending
-    /// acquires, so no client commits again. A surface whose wrap fails is
-    /// left out and shows nothing until its client commits again.
-    func wrapClientSurfaces(for recorder: nucleus.skia.Recorder) -> [ClientSurfaceWrap]
-}
-
-/// A client surface's current content, wrapped for one recorder.
-@safe package struct ClientSurfaceWrap {
-    package var clientSurfaceID: UInt64
-    package var image: nucleus.skia.Image
-    package var width: Int32
-    package var height: Int32
-
-    package init(clientSurfaceID: UInt64, image: nucleus.skia.Image, width: Int32, height: Int32) {
-        self.clientSurfaceID = clientSurfaceID
-        unsafe self.image = image
-        self.width = width
-        self.height = height
-    }
 }
 
 /// Only integrations accepting CPU-written client buffers need transfers.
@@ -122,18 +98,17 @@ package protocol ClientUploadQueue: AnyObject {
     func makeClientStaging(byteCount: Int) -> (any ClientStaging)?
 
     /// Add `upload` to the transfers the next `submitClientUploads` carries
-    /// and return the image of the client surface's texture, which holds the
-    /// upload once that submission is made. A texture the upload replaces
-    /// retires at `previousRetirementSerial`. Returns nil when the upload
-    /// carries rows alone and the surface has no texture holding their
-    /// image, or when the backend cannot make a texture; nothing is then
-    /// added.
+    /// and return the size of the client surface's texture and the colors it
+    /// stores. The texture holds the upload once that submission is made. One
+    /// the upload replaces retires at `previousRetirementSerial`. Returns nil
+    /// when the upload carries rows alone and the surface has no texture
+    /// holding their image, or when the backend cannot make a texture;
+    /// nothing is then added.
     func stageClientUpload(
         _ upload: ClientUpload,
         forClientSurface clientSurfaceID: UInt64,
-        recorder: nucleus.skia.Recorder,
         retiringPreviousAt previousRetirementSerial: UInt64
-    ) -> nucleus.skia.Image?
+    ) -> CompositionFormat?
 
     /// Submit the staged uploads as one submission on the queue, ahead of the
     /// frame that samples their textures. The backend keeps each upload's

@@ -493,8 +493,9 @@ on Linux, Android and Windows compose with it too, and
 [those on a Mac](native-render-qualification.md#metal-composition-of-applications)
 with the Metal composer. The shared renderer has no other frame path. It
 keeps Graphite as the paint producer, and tests keep a Graphite encoder of
-their own as a control. Next, stop handing Graphite what only frames show:
-clients' images.
+their own as a control. Graphite gets nothing that only frames show: clients'
+images reach the composers without it. The browser, which still composes with
+Graphite, comes next.
 
 Sweep the saving limit again with filtered content near its threshold. The
 repair still grows to filter again for glass that the stack holds finished

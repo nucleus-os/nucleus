@@ -72,9 +72,11 @@ import VulkanC
             let adopted = try adopt(image, home: .sampled, isSampled: true)
             try submit(plan, into: adopted)
             native[.texture(reference)] = adopted
-            let wrapped = unsafe recorder.wrapBackendImage(
-                ScanoutSurface.descriptor(
-                    image.params(layout: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)))
+            let wrapped = unsafe ScanoutSurface.wrap(
+                recorder: recorder,
+                params: image.params(layout: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
+                owner: image
+            ).imageView()
             try requireTrue(unsafe wrapped.isValid(), "Graphite rejected \(reference)")
             unsafe resources.textures[reference] = wrapped
         }

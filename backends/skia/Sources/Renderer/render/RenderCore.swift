@@ -99,6 +99,8 @@ import Tracy
     /// What waits for each output's display to answer its offered frame.
     var awaitingAnswer: [UInt64: AwaitingAnswer<GPU.FrameTarget>] = [:]
     let telemetryClock = ContinuousClock()
+    /// What the device holds of each client surface.
+    let clients: ClientImages
     /// The client's own name for the content each surface's texture holds.
     var clientContents: [UInt64: UInt64] = [:]
     /// Each client surface's declared color space, where it isn't sRGB.
@@ -115,12 +117,12 @@ import Tracy
     /// The newest upload of each client surface not yet transferred. A newer
     /// upload replaces a waiting one, whose rows its producer staged again.
     var pendingClientUploads: [UInt64: PendingClientUpload] = [:]
-    /// An upload the GPU owner staged, with the image of the texture that
+    /// An upload the GPU owner staged, with the format of the texture that
     /// holds it once the staged transfers are submitted.
-    @safe struct StagedClientUpload {
+    struct StagedClientUpload {
         var clientSurfaceID: UInt64
         var pending: PendingClientUpload
-        var image: nucleus.skia.Image
+        var stored: CompositionFormat
     }
     package internal(set) var snapshotTelemetry = RenderCoreSnapshotTelemetry()
     package internal(set) var outputAcquisitionCount: UInt64 = 0
@@ -197,11 +199,13 @@ import Tracy
         asyncRenderWakeSink: any AsyncRenderWakeSink,
         makeComposer: @escaping ComposerMaker
     ) {
+        let clients = ClientImages()
         guard
             let renderer = Self.makeRenderer(
-                on: gpu, resourceHost: resourceHost, wakeSink: asyncRenderWakeSink,
-                makeComposer: makeComposer)
+                on: gpu, showing: clients, resourceHost: resourceHost,
+                wakeSink: asyncRenderWakeSink, makeComposer: makeComposer)
         else { return nil }
+        self.clients = clients
         self.gpu = gpu
         self.asyncRenderWakeSink = asyncRenderWakeSink
         self.makeComposer = makeComposer

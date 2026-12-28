@@ -2,6 +2,7 @@
 // windows are drawn into, and those that show what clients made.
 
 #if os(Linux) || os(Android) || os(Windows)
+internal import FrameExecution
 package import Vulkan
 package import VulkanC
 
@@ -20,6 +21,13 @@ package import VulkanC
     /// What a composer knows the image as, made once. It keeps `owner`, and no
     /// reference to this.
     package var composed: AnyObject?
+
+    /// Its size, and the colors it can store.
+    var stored: CompositionFormat {
+        CompositionFormat(
+            width: width, height: height,
+            range: format == VK_FORMAT_R16G16B16A16_SFLOAT ? .extended : .standard)
+    }
 
     init(
         _ image: VkBorrowed<VK.Image>, of owner: AnyObject, width: UInt32, height: UInt32,

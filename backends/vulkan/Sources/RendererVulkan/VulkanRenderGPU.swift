@@ -7,6 +7,7 @@
 #if os(Linux) || os(Android) || os(Windows)
 import NucleusDiagnostics
 #if os(Linux)
+package import FrameExecution
 package import NucleusRendering
 #else
 internal import NucleusRendering
@@ -59,8 +60,6 @@ package struct ClientImportCounts: Equatable, Sendable {
     /// Allocations imported when created, to learn that they import. The
     /// import stays for the first attachment.
     package var probes: UInt64 = 0
-    /// Imports wrapped for the recorder, each once, by its first attachment.
-    package var wraps: UInt64 = 0
     /// Allocations imported as capture destinations.
     package var captureImports: UInt64 = 0
     /// Captures that took an idle import of their destination instead.
@@ -82,11 +81,11 @@ package struct ClientImportResidency: Equatable, Sendable {
 // Every integration draws on a device and shows images applications drew.
 // Only Linux stages uploads and hands an image to scanout.
 package typealias VulkanDeviceCapabilities =
-    RenderDevice & GraphiteDrawing & GraphiteImageExchange & ClientUploadQueue
+    RenderDevice & GraphiteDrawing & ClientImageExchange & ClientUploadQueue
     & ScanoutImageExchange
 #else
 package typealias VulkanDeviceCapabilities =
-    RenderDevice & GraphiteDrawing & GraphiteImageExchange
+    RenderDevice & GraphiteDrawing & ClientImageExchange
 #endif
 
 /// The Vulkan device every Linux and Android renderer records on.
@@ -142,15 +141,9 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         let client: UInt64
         /// The buffer's layout, which never changes.
         let layout: DmaBufFormatModifier
-        /// How `sampled` decodes a YCbCr buffer. Attachments that declare
-        /// another encoding while one holds this import have their own.
+        /// How a YCbCr buffer is decoded. Attachments that declare another
+        /// encoding while one holds this import have their own.
         var encoding = YCbCrEncoding.undeclared
-        /// The recorder's image of `shared`, wrapped for the first attachment
-        /// in a context and sampled by every later one. Graphite tracks the
-        /// image's layout and queue family in it, so attachments that share
-        /// the import share it too: two would each acquire the image from the
-        /// client in one submission. Each submission returns it to the client.
-        var sampled: nucleus.skia.Image?
 
         init(
             _ image: consuming VkOwned<VK.Image>, buffer: AnyObject?, client: UInt64,
@@ -235,10 +228,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         return residency
     }
 
-    /// One attachment, including the allocation borrowed by its Graphite
-    /// image. A direct frame can admit new copies after the client has
-    /// replaced the surface. Each such copy extends the retirement serial.
-    @safe private final class ImportedImage {
+    /// One attachment, including its allocation. A direct frame can admit new
+    /// copies after the client has replaced the surface. Each such copy extends
+    /// the retirement serial.
+    private final class ImportedImage {
         let storage: ClientStorage
         let owner: AnyObject?
         var acquire: ClientAcquireSemaphore?
@@ -370,11 +363,6 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     }
 
     package func recreateGraphiteContext() -> Bool {
-        #if os(Linux)
-        forgetClientWraps()
-        #else
-        lentImages.forgetWraps()
-        #endif
         unsafe graphiteContext = unsafe device.makeGraphiteContext(
             contract: vulkanContract, pipelineCachePath: pipelineCache?.path(for: deviceIdentity),
             pipelineCacheSource: pipelineCache?.source(for: deviceIdentity))
@@ -466,7 +454,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                 ?? idleImports.take(identity)
         {
             clientImports.reuses &+= 1
-            decode(kept, as: commit.encoding)
+            kept.encoding = commit.encoding
             return kept
         }
         let image = commit.allocation
@@ -475,16 +463,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             fd: image.fd, width: image.width, height: image.height, drmFormat: image.drmFormat,
             modifier: image.modifier, planes: image.planes, buffer: commit.identity,
             client: commit.client)
-        if let imported { decode(imported, as: commit.encoding) }
+        imported?.encoding = commit.encoding
         return imported
-    }
-
-    /// Have `storage` sample as `encoding` says. Nothing but attachments that
-    /// already do holds it.
-    private func decode(_ storage: ClientStorage, as encoding: YCbCrEncoding) {
-        guard !storage.shows(encoding) else { return }
-        storage.encoding = encoding
-        unsafe storage.sampled = nil
     }
 
     /// Import a client allocation for sampling. The caller keeps its fds.
@@ -544,22 +524,14 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package func importClientImage(
         _ commit: VulkanClientImage,
         forClientSurface clientSurfaceID: UInt64,
-        recorder: nucleus.skia.Recorder,
         retiringPreviousAt previousRetirementSerial: UInt64
-    ) -> nucleus.skia.Image? {
-        let image = commit.allocation
-        func logFailure(_ stage: String) {
-            NucleusLogger(subsystem: "surface-texture").error(
-                "failed stage=\(stage) id=\(clientSurfaceID) size=\(image.width)x\(image.height) "
-                    + "format=\(image.drmFormat) modifier=\(image.modifier) "
-                    + "planes=\(image.planes.count)")
-        }
+    ) -> CompositionFormat? {
         guard let storage = storage(for: commit) else {
-            logFailure("vulkan-import")
-            return nil
-        }
-        guard let wrapped = unsafe sampledImage(of: storage, recorder: recorder) else {
-            logFailure("graphite-wrap")
+            let image = commit.allocation
+            NucleusLogger(subsystem: "surface-texture").error(
+                "failed stage=vulkan-import id=\(clientSurfaceID) "
+                    + "size=\(image.width)x\(image.height) format=\(image.drmFormat) "
+                    + "modifier=\(image.modifier) planes=\(image.planes.count)")
             return nil
         }
 
@@ -567,47 +539,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         importedSurfaceImages[clientSurfaceID] = ImportedImage(storage, client: commit)
         // The surface displays its import now, not a texture uploads filled.
         clientTransfers?.release(clientSurface: clientSurfaceID, at: previousRetirementSerial)
-        return unsafe wrapped
-    }
-
-    /// The recorder's image of `storage`, wrapped once per context by the
-    /// first attachment that samples it: a buffer object's allocation never
-    /// changes. The client lends its pixels for each submission that samples
-    /// them: the recording acquires the image from the foreign queue family
-    /// and its submission returns it in GENERAL, the layout the client's
-    /// writer released it in, so the image keeps no layout of ours between
-    /// attachments or contexts. Nil when the wrap failed.
-    private func sampledImage(
-        of storage: ClientStorage, recorder: nucleus.skia.Recorder
-    ) -> nucleus.skia.Image? {
-        if let sampled = unsafe storage.sampled { return unsafe sampled }
-        let params = unsafe ScanoutImageParams(
-            image: storage.shared.image.handle.raw, memory: nil, allocSize: 0,
-            width: storage.shared.width, height: storage.shared.height,
-            format: storage.shared.format,
-            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_GENERAL,
-            usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: VK_QUEUE_FAMILY_FOREIGN_EXT,
-            hasAlpha: DrmFourcc.hasAlpha(storage.layout.format))
-        var sampling = unsafe ScanoutSurface.descriptor(params)
-        if let conversion = conversion(of: storage),
-            let features = ycbcrSampling[storage.layout]?.features
-        {
-            // The conversion yields an alpha of one.
-            unsafe sampling.ycbcrModel = VK.bits(conversion.model)
-            unsafe sampling.ycbcrRange = VK.bits(conversion.range)
-            unsafe sampling.xChromaOffset = VK.bits(conversion.chromaX)
-            unsafe sampling.yChromaOffset = VK.bits(conversion.chromaY)
-            unsafe sampling.chromaFilter = VK.bits(conversion.chromaFilter)
-            unsafe sampling.formatFeatures = features
-        } else {
-            unsafe sampling.alphaUndefined = storage.shared.ignoresAlpha
-        }
-        let wrapped = unsafe recorder.wrapBackendImage(sampling)
-        clientImports.wraps &+= 1
-        guard unsafe wrapped.isValid() else { return nil }
-        unsafe storage.sampled = unsafe wrapped
-        return unsafe wrapped
+        return storage.shared.stored
     }
 
     /// Probe the complete Vulkan external-memory path without registering client
@@ -781,13 +713,12 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package func stageClientUpload(
         _ upload: ClientUpload,
         forClientSurface clientSurfaceID: UInt64,
-        recorder: nucleus.skia.Recorder,
         retiringPreviousAt previousRetirementSerial: UInt64
-    ) -> nucleus.skia.Image? {
+    ) -> CompositionFormat? {
         if clientTransfers == nil { clientTransfers = ClientTransfers(device: device) }
-        return unsafe clientTransfers?.stage(
-            upload, forClientSurface: clientSurfaceID, recorder: recorder,
-            retiringPreviousAt: previousRetirementSerial)
+        return clientTransfers?.stage(
+            upload, forClientSurface: clientSurfaceID,
+            retiringPreviousAt: previousRetirementSerial)?.stored
     }
 
     package func submitClientUploads(measure: ((UInt64?) -> Void)?) -> Bool {
@@ -862,29 +793,6 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         }
         retiredSurfaceImages.removeAll()
         return releasedIDs
-    }
-
-    /// Let go of Graphite's images of client content, which belong to the
-    /// context being replaced. The imports and textures and their pixels stay
-    /// for the replacement's wraps.
-    private func forgetClientWraps() {
-        for shown in importedSurfaceImages.values { unsafe shown.storage.sampled = nil }
-        for retired in retiredSurfaceImages { unsafe retired.image.storage.sampled = nil }
-        for storage in idleImports.imports { unsafe storage.sampled = nil }
-        clientTransfers?.forgetWraps()
-    }
-
-    package func wrapClientSurfaces(for recorder: nucleus.skia.Recorder) -> [ClientSurfaceWrap] {
-        var wraps = unsafe clientTransfers?.wrapTextures(for: recorder) ?? []
-        for (id, shown) in importedSurfaceImages {
-            let storage = shown.storage
-            guard let image = unsafe sampledImage(of: storage, recorder: recorder) else { continue }
-            unsafe wraps.append(
-                ClientSurfaceWrap(
-                    clientSurfaceID: id, image: image, width: storage.shared.width,
-                    height: storage.shared.height))
-        }
-        return wraps
     }
 
     #endif

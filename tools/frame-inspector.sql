@@ -48,7 +48,6 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.imported' THEN m.value END) AS imported,
        max(CASE WHEN m.name='frame.created' THEN m.value END) AS created,
        max(CASE WHEN m.name='frame.reused' THEN m.value END) AS reused,
-       max(CASE WHEN m.name='frame.wrapped' THEN m.value END) AS wrapped,
        max(CASE WHEN m.name='frame.duplicates' THEN m.value END) AS duplicates,
        max(CASE WHEN m.name='frame.output' THEN m.value END) AS output,
        max(CASE WHEN m.name='frame.request_id' THEN m.value END) AS frame_request,
@@ -768,9 +767,9 @@ WHERE t.name IN ('swift.runtime.loop.main_actor_resume_ns','Wayland ready delay 
 -- One row per attachment import, even if the surface never appeared.
 -- A global owns these storage labels. Drop ambiguous probes on restart.
 -- created counts Vulkan images bound to imported memory, reused an import
--- the buffer object kept, idle or held by another attachment, wrapped the
--- recorder images made over a new import, and duplicates the descriptors
--- the creation took. A probe's import serves the buffer's first attachment.
+-- the buffer object kept, idle or held by another attachment, and duplicates
+-- the descriptors the creation took. A probe's import serves the buffer's
+-- first attachment.
 CREATE PERFETTO TABLE nucleus_imports AS
 WITH probes AS (
   SELECT upid,buffer_id,ts AS probe_ts,dur AS probe_ns,created AS probe_created
@@ -779,7 +778,7 @@ WITH probes AS (
   GROUP BY upid,buffer_id HAVING count(*)=1
 )
 SELECT i.upid,i.buffer_id,i.use,i.ts,i.dur AS import_ns,i.imported,p.probe_ns,
-       p.probe_created,i.created,i.reused,i.wrapped,i.duplicates,
+       p.probe_created,i.created,i.reused,i.duplicates,
        row_number() OVER (PARTITION BY i.upid,i.buffer_id ORDER BY i.ts) AS observed_use
 FROM nucleus_events i LEFT JOIN probes p
   ON p.upid=i.upid AND p.buffer_id=i.buffer_id AND p.probe_ts<i.ts

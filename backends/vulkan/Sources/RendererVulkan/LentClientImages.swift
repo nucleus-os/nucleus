@@ -3,9 +3,9 @@
 // Vulkan imports, with a semaphore for when drawing completed.
 
 #if os(Android) || os(Windows)
+package import FrameExecution
 import NucleusRendering
 package import Renderer
-import SkiaGraphiteBridge
 package import Vulkan
 package import VulkanC
 
@@ -54,21 +54,11 @@ package import VulkanC
 /// The frames one device shows, from their import until the last submission
 /// that sampled them completes. The render thread owns it.
 @safe final class LentClientImages {
-    static let usage: VK.ImageUsageFlags = [.sampledBit]
-    /// The owner of a lent image between the window's uses of it.
-    #if os(Android)
-    private static let lender = VK_QUEUE_FAMILY_FOREIGN_EXT
-    #else
-    private static let lender = VK_QUEUE_FAMILY_EXTERNAL
-    #endif
-
     /// An application's allocation as this device knows it. Importing one
     /// costs driver calls, and an application lends the same few in turn.
-    @safe private final class Import {
+    private final class Import {
         let identity: UInt
         let shared: SharedImage
-        /// Graphite's wrap, for the context that made it.
-        var sampled: nucleus.skia.Image?
 
         init(_ client: VulkanClientImage, _ image: VkOwnedImageBox) {
             identity = client.identity
@@ -106,16 +96,14 @@ package import VulkanC
     }
 
     func show(
-        _ client: VulkanClientImage, on clientSurfaceID: UInt64, recorder: nucleus.skia.Recorder,
-        retiringPreviousAt serial: UInt64
-    ) -> nucleus.skia.Image? {
+        _ client: VulkanClientImage, on clientSurfaceID: UInt64, retiringPreviousAt serial: UInt64
+    ) -> CompositionFormat? {
         guard let source = source(of: client, for: clientSurfaceID),
-            let sampled = unsafe sampledImage(of: source, recorder: recorder),
             let acquire = client.makeAcquire(device)
         else { return nil }
         retire(clientSurfaceID, at: serial)
         shown[clientSurfaceID] = Shown(source: source, acquire: acquire, giveBack: client.giveBack)
-        return unsafe sampled
+        return source.shared.stored
     }
 
     private func source(of client: VulkanClientImage, for clientSurfaceID: UInt64) -> Import? {
@@ -132,25 +120,6 @@ package import VulkanC
         // A frame still shown holds its own reference to a forgotten import.
         known.removeFirst(max(0, known.count - Self.importsPerSurface))
         return source
-    }
-
-    /// Each recording that samples the image acquires it from the
-    /// application's device, and its submission returns it in GENERAL.
-    private func sampledImage(
-        of source: Import, recorder: nucleus.skia.Recorder
-    ) -> nucleus.skia.Image? {
-        if let sampled = unsafe source.sampled { return unsafe sampled }
-        let wrapped = unsafe recorder.wrapBackendImage(
-            ScanoutSurface.descriptor(
-                ScanoutImageParams(
-                    image: source.shared.image.handle.raw, memory: nil, allocSize: 0,
-                    width: source.shared.width, height: source.shared.height,
-                    format: source.shared.format, tiling: VK_IMAGE_TILING_OPTIMAL,
-                    initialLayout: VK_IMAGE_LAYOUT_GENERAL, usageFlags: Self.usage,
-                    queueFamilyIndex: Self.lender, hasAlpha: true)))
-        guard unsafe wrapped.isValid() else { return nil }
-        unsafe source.sampled = unsafe wrapped
-        return unsafe wrapped
     }
 
     // MARK: Submission
@@ -199,25 +168,6 @@ package import VulkanC
         imports.removeAll()
         for (_, image) in all { image.giveBack() }
         return all.map(\.0)
-    }
-
-    // MARK: Context replacement
-
-    func forgetWraps() {
-        for source in imports.values.joined() { unsafe source.sampled = nil }
-        for image in shown.values { unsafe image.source.sampled = nil }
-        for entry in retired { unsafe entry.image.source.sampled = nil }
-    }
-
-    func wrap(for recorder: nucleus.skia.Recorder) -> [ClientSurfaceWrap] {
-        shown.compactMap { id, image in
-            guard let sampled = unsafe sampledImage(of: image.source, recorder: recorder) else {
-                return nil
-            }
-            return unsafe ClientSurfaceWrap(
-                clientSurfaceID: id, image: sampled, width: image.source.shared.width,
-                height: image.source.shared.height)
-        }
     }
 }
 
@@ -269,11 +219,9 @@ extension VulkanRenderGPU {
 
     package func importClientImage(
         _ image: VulkanClientImage, forClientSurface clientSurfaceID: UInt64,
-        recorder: nucleus.skia.Recorder, retiringPreviousAt previousRetirementSerial: UInt64
-    ) -> nucleus.skia.Image? {
-        unsafe lentImages.show(
-            image, on: clientSurfaceID, recorder: recorder,
-            retiringPreviousAt: previousRetirementSerial)
+        retiringPreviousAt previousRetirementSerial: UInt64
+    ) -> CompositionFormat? {
+        lentImages.show(image, on: clientSurfaceID, retiringPreviousAt: previousRetirementSerial)
     }
 
     package func retireClientImage(
@@ -284,10 +232,6 @@ extension VulkanRenderGPU {
 
     package func releaseClientSurface(_ clientSurfaceID: UInt64, at submissionSerial: UInt64) {
         lentImages.release(clientSurfaceID, at: submissionSerial)
-    }
-
-    package func wrapClientSurfaces(for recorder: nucleus.skia.Recorder) -> [ClientSurfaceWrap] {
-        unsafe lentImages.wrap(for: recorder)
     }
 
     /// Whether a replaced image still waits for the submission that sampled

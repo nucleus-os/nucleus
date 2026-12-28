@@ -122,8 +122,7 @@ import VulkanC
                 tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
                 initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
                 usageFlags: DmaBufImageUse.renderTarget.usage,
-                queueFamilyIndex: graphicsFamily,
-                hasAlpha: false)
+                queueFamilyIndex: graphicsFamily)
 
             let surface = unsafe ScanoutSurface.wrap(recorder: recorder, params: params)
             let surfaceIsValid = unsafe surface.isValid()

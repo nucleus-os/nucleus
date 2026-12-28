@@ -1,7 +1,6 @@
 // `ScanoutSurface` assembles a `nucleus.skia.VulkanImageDescriptor` from a borrowed
 // Vulkan image and wraps it as a Graphite `Surface`, which a painting is drawn
-// into. This is the render-target analog of `Recorder.wrapBackendImage` (which
-// produces a sampleable `Image`).
+// into.
 //
 // The marshaling (`descriptor`) is hardware-independent and the verifiable unit.
 // The wrap (`wrap`) couples to a live recorder.
@@ -33,8 +32,6 @@ package import VulkanC
     package var initialLayout: VkImageLayout
     package var usageFlags: VK.ImageUsageFlags
     package var queueFamilyIndex: UInt32
-    /// Premultiplied alpha vs opaque (false for an XRGB-style scanout BO).
-    package var hasAlpha: Bool
     package var sampleCount: UInt32
 
     package init(
@@ -48,7 +45,6 @@ package import VulkanC
         initialLayout: VkImageLayout,
         usageFlags: VK.ImageUsageFlags,
         queueFamilyIndex: UInt32,
-        hasAlpha: Bool,
         sampleCount: UInt32 = 1
     ) {
         unsafe self.image = image
@@ -61,7 +57,6 @@ package import VulkanC
         self.initialLayout = initialLayout
         self.usageFlags = usageFlags
         self.queueFamilyIndex = queueFamilyIndex
-        self.hasAlpha = hasAlpha
         self.sampleCount = sampleCount
     }
 }
@@ -99,7 +94,6 @@ package enum ScanoutSurface {
         unsafe desc.imageUsageFlags = params.usageFlags.rawValue
         unsafe desc.sampleCount = params.sampleCount
         unsafe desc.queueFamilyIndex = params.queueFamilyIndex
-        unsafe desc.hasAlpha = params.hasAlpha
         return unsafe desc
     }
 

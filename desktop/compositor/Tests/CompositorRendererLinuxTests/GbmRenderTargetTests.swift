@@ -65,7 +65,7 @@ import VulkanC
                     tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
                     initialLayout: target.initialLayout,
                     usageFlags: DmaBufImageUse.renderTarget.usage,
-                    queueFamilyIndex: target.queueFamily, hasAlpha: true)
+                    queueFamilyIndex: target.queueFamily)
                 let surface = unsafe ScanoutSurface.wrap(
                     recorder: recorder, params: params)
                 try requireTrue(unsafe surface.isValid(), "Graphite rejected the exported image")

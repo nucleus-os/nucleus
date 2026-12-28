@@ -2,6 +2,7 @@ internal import NucleusRendering
 
 #if canImport(Metal)
 internal import Dispatch
+package import FrameExecution
 package import Metal
 internal import Renderer
 import SkiaGraphiteBridge
@@ -98,7 +99,7 @@ package struct MetalClientImage: @unchecked Sendable {
 /// queue, so they outlive it.
 @safe
 package final class MetalRenderGPU:
-    RenderDevice, GraphiteDrawing, GraphiteImageExchange
+    RenderDevice, GraphiteDrawing, ClientImageExchange
 {
     package typealias FrameTarget = MetalFrameTarget
     package typealias ClientImage = MetalClientImage
@@ -116,8 +117,7 @@ package final class MetalRenderGPU:
     /// on, and tell whether it is idle.
     package var isCompositionIdle: ((Int) -> Bool)?
 
-    /// Client frames currently displayed, keyed by client surface id. The registry
-    /// samples their Graphite wraps; these references keep the textures alive.
+    /// Client frames currently displayed, keyed by client surface id.
     private var clientImages: [UInt64: MetalClientImage] = [:]
     /// Replaced client frames kept alive, and unreleased to their producers,
     /// until the submission that last sampled them completes.
@@ -166,7 +166,7 @@ package final class MetalRenderGPU:
     /// The façade descriptor for a borrowed texture. The façade never retains
     /// the texture; the caller keeps it alive while a wrap is in use.
     private static func describe(
-        _ texture: any MTLTexture, hasAlpha: Bool
+        _ texture: any MTLTexture
     ) -> nucleus.skia.MetalTextureDescriptor {
         var descriptor = unsafe nucleus.skia.MetalTextureDescriptor()
         unsafe descriptor.texture = UnsafeRawPointer(
@@ -174,7 +174,6 @@ package final class MetalRenderGPU:
         unsafe descriptor.width = Int32(clamping: texture.width)
         unsafe descriptor.height = Int32(clamping: texture.height)
         unsafe descriptor.pixelFormat = UInt64(texture.pixelFormat.rawValue)
-        unsafe descriptor.hasAlpha = hasAlpha
         return unsafe descriptor
     }
 
@@ -185,7 +184,7 @@ package final class MetalRenderGPU:
     package func makeSurface(
         for texture: any MTLTexture, recorder: nucleus.skia.Recorder
     ) -> nucleus.skia.Surface? {
-        let surface = unsafe recorder.wrapBackendSurface(Self.describe(texture, hasAlpha: true))
+        let surface = unsafe recorder.wrapBackendSurface(Self.describe(texture))
         return unsafe surface.isValid() ? surface : nil
     }
 
@@ -246,19 +245,18 @@ package final class MetalRenderGPU:
     package func importClientImage(
         _ image: MetalClientImage,
         forClientSurface clientSurfaceID: UInt64,
-        recorder: nucleus.skia.Recorder,
         retiringPreviousAt previousRetirementSerial: UInt64
-    ) -> nucleus.skia.Image? {
+    ) -> CompositionFormat? {
         // Metal may hand back a distinct object for the same device, so the
         // registry id is the identity. A shared event need not report its
         // device, so only the texture is checked here.
-        guard image.texture.device.registryID == device.registryID else { return nil }
-        let wrapped = unsafe recorder.wrapBackendImage(
-            Self.describe(image.texture, hasAlpha: true))
-        guard unsafe wrapped.isValid() else { return nil }
+        let texture = image.texture
+        guard texture.device.registryID == device.registryID else { return nil }
         retireClientImage(forClientSurface: clientSurfaceID, at: previousRetirementSerial)
         clientImages[clientSurfaceID] = image
-        return unsafe wrapped
+        return CompositionFormat(
+            width: Int32(clamping: texture.width), height: Int32(clamping: texture.height),
+            range: texture.pixelFormat == .rgba16Float ? .extended : .standard)
     }
 
     package func retireClientImage(
@@ -304,17 +302,6 @@ package final class MetalRenderGPU:
         clientImages.removeAll()
         retiredClientImages.removeAll()
         return releasedIDs
-    }
-
-    func wrapClientSurfaces(for recorder: nucleus.skia.Recorder) -> [ClientSurfaceWrap] {
-        clientImages.compactMap { id, image in
-            let wrapped = unsafe recorder.wrapBackendImage(
-                Self.describe(image.texture, hasAlpha: true))
-            guard unsafe wrapped.isValid() else { return nil }
-            return unsafe ClientSurfaceWrap(
-                clientSurfaceID: id, image: wrapped, width: Int32(image.texture.width),
-                height: Int32(image.texture.height))
-        }
     }
 
     /// Commit an empty command buffer and wait for it: the queue executes in

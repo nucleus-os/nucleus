@@ -34,6 +34,7 @@ extension RenderCore {
         for pending in pendingClientUploads.values { pending.upload.receipt.resolve(.refused) }
         pendingClientUploads.removeAll()
         clientUploadStats.pendingBytes = 0
+        clients.removeAll()
         clientContents.removeAll()
         outputAcquisitionCount = 0
         dropRenderer()

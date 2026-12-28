@@ -7,12 +7,13 @@ extension RenderCore {
     /// What draws on `gpu`: the driver over its Graphite context, and the
     /// composer that `makeComposer` makes. Nil when either cannot be made.
     static func makeRenderer(
-        on gpu: GPU, resourceHost: SwiftResourceHost, wakeSink: any AsyncRenderWakeSink,
-        makeComposer: ComposerMaker
+        on gpu: GPU, showing clients: ClientImages, resourceHost: SwiftResourceHost,
+        wakeSink: any AsyncRenderWakeSink, makeComposer: ComposerMaker
     ) -> (driver: FrameDriver, composer: any FrameComposer<GPU.FrameTarget>)? {
         guard
             let driver = unsafe FrameDriver(
-                context: gpu.graphiteContext, resourceHost: resourceHost, wakeSink: wakeSink,
+                context: gpu.graphiteContext, clients: clients, resourceHost: resourceHost,
+                wakeSink: wakeSink,
                 limits: .init(deviceBytes: gpu.memoryBytes, allocations: gpu.memoryAllocations))
         else { return nil }
         guard let composer = makeComposer(gpu, driver) else {
@@ -61,14 +62,13 @@ extension RenderCore {
 
         guard gpu.recreateGraphiteContext(),
             let (driver, composer) = Self.makeRenderer(
-                on: gpu, resourceHost: resourceHost, wakeSink: asyncRenderWakeSink,
-                makeComposer: makeComposer)
+                on: gpu, showing: clients, resourceHost: resourceHost,
+                wakeSink: asyncRenderWakeSink, makeComposer: makeComposer)
         else {
             return false
         }
         self.composer = composer
         frameDriver = driver
-        restoreClientSurfaces(into: driver)
         pipelineWarmup = unsafe PipelineWarmup(
             context: driver.context, after: composer.warmup())
         admission.oweEveryOutput()
@@ -83,19 +83,6 @@ extension RenderCore {
         admission.forgetShownClients()
     }
 
-    /// Show each client surface's content again through `driver`, which
-    /// replaced a renderer on a healthy device: the device kept the content,
-    /// so no client commits again.
-    private func restoreClientSurfaces(into driver: FrameDriver) {
-        guard let exchange = gpu as? any GraphiteImageExchange else { return }
-        for surface in unsafe exchange.wrapClientSurfaces(for: driver.recorder) {
-            let shown = unsafe shownImage(surface.image, clientSurfaceID: surface.clientSurfaceID)
-            unsafe driver.clients.show(
-                shown.image, on: surface.clientSurfaceID, revision: nextGeneration(),
-                isExtendedRange: shown.extendedRange)
-        }
-    }
-
     /// Carry the core over to `replacement`, a device brought up in place of
     /// the one it lost. What the lost device retired is released, and the
     /// rest goes with that device once its last user lets go. The content
@@ -106,8 +93,8 @@ extension RenderCore {
         precondition(isDeviceLost, "only a lost device is replaced")
         guard
             let (driver, composer) = Self.makeRenderer(
-                on: replacement, resourceHost: resourceHost, wakeSink: asyncRenderWakeSink,
-                makeComposer: makeComposer)
+                on: replacement, showing: clients, resourceHost: resourceHost,
+                wakeSink: asyncRenderWakeSink, makeComposer: makeComposer)
         else { return false }
         // The lost device's queue was waited on, so nothing it was given runs.
         for releaseID in gpu.releaseResources(completedThrough: .max) {
@@ -150,6 +137,7 @@ extension RenderCore {
         withdrawEveryFrame()
         failFrameCopies()
         dropRenderer()
+        clients.removeAll()
         snapshots.releaseAll()
         onDeviceLost?()
     }

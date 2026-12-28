@@ -9,8 +9,8 @@ import NucleusGraphics
 @testable import Renderer
 @testable import RendererVulkan
 
-/// Client images staged in exported memory reach the textures Graphite
-/// samples in the renderer's own submissions: complete images, row lists
+/// Client images staged in exported memory reach the textures that frames
+/// sample in the renderer's own submissions: complete images, row lists
 /// over an image the texture holds, and the lease each transfer keeps.
 @Suite struct ClientTransfersTests {
     private final class Lease: Sendable {}
@@ -66,49 +66,30 @@ import NucleusGraphics
             "could not describe the upload")
     }
 
-    /// `image` drawn over a transparent surface of its size, as RGBA.
-    private static func drawn(
-        _ image: nucleus.skia.Image, context: nucleus.skia.GraphiteContext,
-        recorder: nucleus.skia.Recorder, serial: inout UInt64
+    /// What `image` shows a frame that samples it, as RGBA.
+    private static func sampled(
+        _ image: SharedImage, by frames: EncoderComparison
     ) throws -> [UInt8] {
-        let width = unsafe image.width()
-        let height = unsafe image.height()
-        let surface = unsafe recorder.makeOffscreenSurface(width, height, .standard)
-        try requireTrue(unsafe surface.isValid(), "could not create the readback surface")
-        let canvas = unsafe surface.getCanvas()
-        var transparent = nucleus.skia.Color()
-        transparent.a = 0
-        unsafe canvas.clear(transparent)
-        var rect = nucleus.skia.RectF()
-        rect.width = Float(width)
-        rect.height = Float(height)
-        unsafe canvas.drawImage(image, rect, 1)
-        serial += 1
-        let completed = unsafe submitGraphiteAndWait(
-            context: context, recording: recorder.snapRecording(), serial: serial)
-        try requireTrue(completed, "the sampling frame did not complete")
-        return try requireValue(
-            unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-            "readback failed")
+        let sampled = try frames.composer.adopt(
+            image.image, of: image.owner, width: image.width, height: image.height,
+            format: image.format, use: .sampled, home: .sampled, isSampled: true,
+            ignoresAlpha: image.ignoresAlpha)
+        return try frames.pixels(of: sampled)
     }
 
     /// The first position at which `pixels`, RGBA rows of `width`, differ
-    /// from `expected` by more than the one code Graphite's color conversion
-    /// moves, or nil when none does.
+    /// from `expected`, or nil when none does.
     private static func mismatch(
         _ pixels: [UInt8], width: Int, height: Int, expected: (_ x: Int, _ y: Int) -> Pixel
     ) -> String? {
         guard pixels.count == width * height * 4 else { return "count \(pixels.count)" }
-        func near(_ a: UInt8, _ b: UInt8) -> Bool { abs(Int(a) - Int(b)) <= 1 }
         for y in 0..<height {
             for x in 0..<width {
-                let want = expected(x, y)
+                let value = expected(x, y)
+                let want = [value.r, value.g, value.b, value.a]
                 let at = (y * width + x) * 4
-                guard near(pixels[at], want.r), near(pixels[at + 1], want.g),
-                    near(pixels[at + 2], want.b), near(pixels[at + 3], want.a)
-                else {
-                    return "(\(x), \(y)) rgba \(pixels[at..<at + 4]) expected "
-                        + "\([want.r, want.g, want.b, want.a])"
+                guard pixels[at..<at + 4].elementsEqual(want) else {
+                    return "(\(x), \(y)) rgba \(pixels[at..<at + 4]) expected \(want)"
                 }
             }
         }
@@ -116,14 +97,15 @@ import NucleusGraphics
     }
 
     @MainActor
-    @Test func gpuDRM_stagedImagesAndRowsReachTheTextureGraphiteSamples() throws {
+    @Test func gpuDRM_stagedImagesAndRowsReachTheTextureFramesSample() throws {
         try unsafe withRequiredVulkanGraphite(
-            presentation: .dmaBuf, applicationName: "ClientTransfersTests"
+            presentation: .dmaBuf, applicationName: "ClientTransfersTests", labelPasses: true
         ) { device, context, recorder in
+            let report = try requireValue(device.instance.validation, "no Vulkan validation")
             let transfers = try requireValue(
                 ClientTransfers(device: device), "could not create the client transfers")
             defer { transfers.releaseAll() }
-            var serial: UInt64 = 0
+            let frames = try unsafe EncoderComparison(device, context, recorder)
             let width = 16
             let height = 12
             // Rows wider than the image: the padding never reaches the texture.
@@ -144,9 +126,8 @@ import NucleusGraphics
                 let rowsOnly = try Self.upload(
                     transfers: transfers, width: width, height: height, stride: stride,
                     format: .premultipliedBGRA, rows: changed, pixel: second)
-                let refused = unsafe transfers.stage(
-                    rowsOnly, forClientSurface: 1, recorder: recorder, retiringPreviousAt: 0)
-                #expect(unsafe refused == nil)
+                let refused = transfers.stage(rowsOnly, forClientSurface: 1, retiringPreviousAt: 0)
+                #expect(refused == nil)
                 #expect(transfers.submit(measure: nil))
             }
 
@@ -158,17 +139,14 @@ import NucleusGraphics
                 let complete = try Self.upload(
                     transfers: transfers, width: width, height: height, stride: stride,
                     format: .premultipliedBGRA, rows: nil, lease: lease, pixel: first)
-                let image = try unsafe requireValue(
-                    unsafe transfers.stage(
-                        complete, forClientSurface: 1, recorder: recorder,
-                        retiringPreviousAt: 0),
+                let image = try requireValue(
+                    transfers.stage(complete, forClientSurface: 1, retiringPreviousAt: 0),
                     "the complete image was not staged")
                 try requireTrue(
                     transfers.submit(measure: { timings.append($0) }),
                     "the transfer was not submitted")
                 #expect(timings.isEmpty)
-                let pixels = try unsafe Self.drawn(
-                    image, context: context, recorder: recorder, serial: &serial)
+                let pixels = try Self.sampled(image, by: frames)
                 #expect(
                     Self.mismatch(pixels, width: width, height: height, expected: first) == nil)
             }
@@ -184,13 +162,11 @@ import NucleusGraphics
                 let rows = try Self.upload(
                     transfers: transfers, width: width, height: height, stride: stride,
                     format: .premultipliedBGRA, rows: changed, pixel: second)
-                let image = try unsafe requireValue(
-                    unsafe transfers.stage(
-                        rows, forClientSurface: 1, recorder: recorder, retiringPreviousAt: 0),
+                let image = try requireValue(
+                    transfers.stage(rows, forClientSurface: 1, retiringPreviousAt: 0),
                     "the rows were not staged")
                 try requireTrue(transfers.submit(measure: nil), "the transfer was not submitted")
-                let pixels = try unsafe Self.drawn(
-                    image, context: context, recorder: recorder, serial: &serial)
+                let pixels = try Self.sampled(image, by: frames)
                 #expect(
                     Self.mismatch(pixels, width: width, height: height) { x, y in
                         changed.contains { $0.contains(y) } ? second(x, y) : first(x, y)
@@ -204,9 +180,10 @@ import NucleusGraphics
                 let mismatched = try Self.upload(
                     transfers: transfers, width: small, height: small, stride: small * 4,
                     format: .premultipliedBGRA, rows: [0..<1], pixel: second)
-                let refused = unsafe transfers.stage(
-                    mismatched, forClientSurface: 1, recorder: recorder, retiringPreviousAt: serial)
-                #expect(unsafe refused == nil)
+                let serial = frames.composer.submitted
+                let refused = transfers.stage(
+                    mismatched, forClientSurface: 1, retiringPreviousAt: serial)
+                #expect(refused == nil)
 
                 let undefinedAlpha: (Int, Int) -> Pixel = { x, y in
                     (UInt8(x * 30), UInt8(y * 30), 90, 0)
@@ -214,15 +191,12 @@ import NucleusGraphics
                 let resized = try Self.upload(
                     transfers: transfers, width: small, height: small, stride: small * 4,
                     format: .opaqueBGRX, rows: nil, pixel: undefinedAlpha)
-                let image = try unsafe requireValue(
-                    unsafe transfers.stage(
-                        resized, forClientSurface: 1, recorder: recorder,
-                        retiringPreviousAt: serial),
+                let image = try requireValue(
+                    transfers.stage(resized, forClientSurface: 1, retiringPreviousAt: serial),
                     "the resized image was not staged")
-                #expect(unsafe image.width() == Int32(small))
+                #expect(image.width == Int32(small))
                 try requireTrue(transfers.submit(measure: nil), "the transfer was not submitted")
-                let pixels = try unsafe Self.drawn(
-                    image, context: context, recorder: recorder, serial: &serial)
+                let pixels = try Self.sampled(image, by: frames)
                 #expect(
                     Self.mismatch(pixels, width: small, height: small) { x, y in
                         let value = undefinedAlpha(x, y)
@@ -232,6 +206,7 @@ import NucleusGraphics
                 // have completed.
                 transfers.release(completedThrough: serial)
             }
+            #expect(report.errorCount == 0)
         }
     }
 }

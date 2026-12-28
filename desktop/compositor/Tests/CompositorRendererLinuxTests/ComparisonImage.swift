@@ -64,6 +64,6 @@ import VulkanC
             image: image.handle.raw, memory: memory.handle.raw, allocSize: bytes,
             width: Int32(extent.width), height: Int32(extent.height), format: format,
             tiling: VK_IMAGE_TILING_OPTIMAL, initialLayout: layout, usageFlags: Self.usage,
-            queueFamilyIndex: image.device.graphicsQueueFamily, hasAlpha: true)
+            queueFamilyIndex: image.device.graphicsQueueFamily)
     }
 }

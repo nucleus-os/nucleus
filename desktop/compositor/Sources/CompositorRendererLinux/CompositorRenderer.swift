@@ -927,7 +927,6 @@ package struct RenderDeviceIdentity: Sendable {
         Trace.plot(
             "frame.reused",
             (after.reuses &- before.reuses) &+ (after.captureReuses &- before.captureReuses))
-        Trace.plot("frame.wrapped", after.wraps &- before.wraps)
         Trace.plot("frame.duplicates", after.duplicates &- before.duplicates)
     }
 

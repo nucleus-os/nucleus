@@ -937,11 +937,10 @@ proved the buffer at creation, and one capture import, and the DRM
 display one KMS framebuffer. Neither a descriptor number nor a surface
 or protocol ID identifies storage, and two buffer objects over one
 allocation each import it. Attachments of one buffer share its sampling
-import and the one Graphite image wrapped over it, because Graphite
-tracks the image's layout and queue family in that image. Each
-submission that samples a client image acquires it from the foreign
-queue family and returns it in `GENERAL`, so the client owns its pixels
-between submissions. Only imports past their last submission and copy,
+import and the one view the composer samples it through. Graphite never
+sees a client's image. Each submission that samples one acquires it from
+the foreign queue family and returns it in `GENERAL`, so the client owns
+its pixels between submissions. Only imports past their last submission and copy,
 with no source left to admit another copy and no attachment holding
 them, return to the idle set. A connection keeps at most sixteen idle
 imports of each kind and the device sixty-four; past either limit the
@@ -1171,11 +1170,11 @@ the context and its frame driver on the same device. The core discards
 the recording, waits for the queue, withdraws each undecided offer and
 fails the copies that frame carried. Whatever completed submissions
 retired is released then. The device keeps every client surface's
-import and uploaded texture, with its pixels and pending acquire, and
-drops only Graphite's images of them before the old context goes. The
-replacement wraps each again, so no window goes blank and no client
-commits again. Renderer textures are rasterized again from the retained
-tree, and every output repairs completely.
+import and uploaded texture, with its pixels and pending acquire, and the
+core what each surface shows, since neither belongs to the context. No
+window goes blank and no client commits again. Renderer textures are
+rasterized again from the retained tree, and every output repairs
+completely.
 
 Skia's device-lost report, a submission that fails on a lost context or
 a wait on the queue that finds it lost [stops the core](../../backends/skia/Sources/Renderer/render/RenderCoreBringup.swift)

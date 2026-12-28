@@ -11,8 +11,8 @@ import Glibc
 #endif
 
 /// Owns what frames sample on one Graphite context: the recorder that
-/// paintings are drawn with, decoded pictures, what clients show and the copies
-/// of that. A `FrameComposer` draws the frames, and what is no output's frame,
+/// paintings are drawn with, decoded pictures and the copies of what clients
+/// show. A `FrameComposer` draws the frames, and what is no output's frame,
 /// with it. It belongs to its core's owner, with the C++ RAII values it holds;
 /// `shutdown` lets go of them before the context goes.
 ///
@@ -36,7 +36,8 @@ import Glibc
     private var kept: (any FrameKeeper)?
     /// Whether the recording being made fills images of the composer's.
     package private(set) var fillsImages = false
-    let clients = ClientImages()
+    /// What clients show, which the device holds and outlasts this.
+    private let clients: ClientImages
     let snapshots: SnapshotImages
     /// The `snapshots` that nothing shows any more. They belong to this
     /// driver: one that retires after the context was replaced names nothing
@@ -51,6 +52,7 @@ import Glibc
     /// is taken for a small one.
     init?(
         context: nucleus.skia.GraphiteContext,
+        clients: ClientImages,
         resourceHost: SwiftResourceHost,
         wakeSink: any AsyncRenderWakeSink,
         limits: ImageStorage.Limits = .init(deviceBytes: 0)
@@ -59,6 +61,7 @@ import Glibc
         let recorder = unsafe context.makeRecorder()
         guard unsafe recorder.isValid() else { return nil }
         unsafe self.context = unsafe context
+        self.clients = clients
         self.resourceHost = resourceHost
         unsafe self.recorder = unsafe recorder
         let storage = ImageStorage(limits: limits)
@@ -94,7 +97,6 @@ import Glibc
     /// Drop GPU-backed images before the context tears down (lifetime invariant).
     func shutdown() {
         imageResources.shutdown()
-        clients.removeAll()
         snapshots.removeAll()
         compiledEffects.removeAll()
     }
@@ -266,7 +268,7 @@ extension FrameDriver: HeldContent {
             draft.plan.needsExtendedRange
             || draft.plan.resourceSummary.textureReferences.contains {
                 switch $0.role {
-                case .content: clients.isExtendedRange($0.handle.raw)
+                case .content: clients.format(of: $0.handle.raw)?.range == .extended
                 case .snapshot: snapshotRange($0.handle.raw) == .extended
                 case .paint, .remoteHost, .fill, .shell, .unknown: false
                 }

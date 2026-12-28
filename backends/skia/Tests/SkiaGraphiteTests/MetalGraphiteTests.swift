@@ -57,42 +57,14 @@ import Testing
         #expect(bytes == [0, 255, 0, 255])
     }
 
-    @Test func aWrappedMetalTextureSamplesIntoASurface() throws {
-        let texture = try makeTexture(usage: [.shaderRead])
-        let yellow: [UInt8] = [255, 255, 0, 255]
-        let fill = (0..<4 * 4).flatMap { _ in yellow }
-        fill.withUnsafeBytes {
-            unsafe texture.replace(
-                region: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0,
-                withBytes: $0.baseAddress!, bytesPerRow: 16)
-        }
-        let image = unsafe recorder.wrapBackendImage(describe(texture))
-        try #require(unsafe image.isValid())
-
-        let surface = unsafe recorder.makeOffscreenSurface(4, 4, .standard)
-        try #require(unsafe surface.isValid())
-        let canvas = unsafe surface.getCanvas()
-        unsafe canvas.clear(color(0, 0, 0, 1))
-        unsafe canvas.drawImage(image, rect(0, 0, 4, 4), 1)
-        try #require(submit(serial: 1))
-
-        let pixels = try #require(unsafe read(surface))
-        #expect(pixel(pixels, x: 2, y: 2, width: 4) == [255, 255, 0, 255])
-    }
-
-    /// Every format the bridge maps wraps for sampling and as a render
-    /// target: a mapped format Graphite refuses fails only when an app first
-    /// presents a frame in it.
-    @Test(arguments: [
-        MTLPixelFormat.rgba8Unorm, .rgba8Unorm_srgb, .bgra8Unorm, .bgra8Unorm_srgb,
-        .rgb10a2Unorm, .bgr10a2Unorm, .rgba16Float,
-    ])
+    /// A mapped format that Graphite refuses fails only when something is first
+    /// painted in it.
+    @Test(arguments: [MTLPixelFormat.rgba8Unorm, .bgra8Unorm, .rgba16Float])
     func everyMappedFormatWraps(_ format: MTLPixelFormat) throws {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: format, width: 4, height: 4, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]
         let texture = try #require(device.makeTexture(descriptor: descriptor))
-        #expect(unsafe recorder.wrapBackendImage(describe(texture)).isValid())
         #expect(unsafe recorder.wrapBackendSurface(describe(texture)).isValid())
     }
 
@@ -170,7 +142,6 @@ import Testing
         unsafe descriptor.width = Int32(texture.width)
         unsafe descriptor.height = Int32(texture.height)
         unsafe descriptor.pixelFormat = UInt64(texture.pixelFormat.rawValue)
-        unsafe descriptor.hasAlpha = true
         return unsafe descriptor
     }
 

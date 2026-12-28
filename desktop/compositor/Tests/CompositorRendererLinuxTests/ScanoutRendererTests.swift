@@ -644,7 +644,6 @@ import Testing
         #expect(counts.probes - start.probes == 1)
         #expect(counts.imports - start.imports == 1, "only the unprobed buffer imports")
         #expect(counts.reuses - start.reuses == 2)
-        #expect(counts.wraps - start.wraps == 2, "each import is wrapped once")
         #expect(counts.evictions == start.evictions)
         #expect(renderer.core.gpu.clientImportResidency.idle == 1)
         renderer.releaseClientImports(of: unprobed)
@@ -766,7 +765,6 @@ import Testing
         #expect(counts.evictions == start.evictions)
         #expect(counts.imports == warm.imports && counts.captureImports == warm.captureImports)
         #expect(counts.duplicates == warm.duplicates)
-        #expect(counts.wraps - start.wraps == 3)
         #expect(framebuffers.count == 3)
         #expect(outcomes.count == 12)
         #expect(outcomes.values.allSatisfy { $0 == [true] }, "\(outcomes)")
@@ -882,7 +880,6 @@ import Testing
         let counts = renderer.clientImports
         #expect(counts.imports == start.imports)
         #expect(counts.duplicates == start.duplicates)
-        #expect(counts.wraps == start.wraps)
         #expect(counts.reuses - start.reuses == 1)
         let residency = renderer.core.gpu.clientImportResidency
         #expect(residency.held == 1 && residency.idle == 0)

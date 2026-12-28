@@ -1583,7 +1583,7 @@ display, capture and client costs separate and report the session total.
 
 | Comparison | Record per path |
 | --- | --- |
-| Reattach three rotating DMA-BUFs versus fresh allocations | Creation probes, fd duplicates, Vulkan image creation, memory imports, wraps, framebuffer additions, cache hits, evictions, resident bytes and CPU time. Count cold and warm operations separately. |
+| Reattach three rotating DMA-BUFs versus fresh allocations | Creation probes, fd duplicates, Vulkan image creation, memory imports, framebuffer additions, cache hits, evictions, resident bytes and CPU time. Count cold and warm operations separately. |
 | Immediate, stable same-device and delayed allocation feedback | During a brief popup, lasting change and capability removal, count feedback updates, selected modifiers, pool replacements, peak retiring bytes, cold imports, time to promotion and missed targets. Repeat at different refresh rates. |
 | Sparse rectangles, hybrid spatial partitioning, bounds and full redraw | Client damage, destination repair, region count, CPU planning, resource resolutions, replayed operations, uploaded bytes, shaded and copied area per pass, KMS hints and GPU time. Rotate three images. Include rejection and a color change. |
 | Continuous pointer motion with VRR | Compare independent cursor commits with bounded coalescing while a game alternates steady, irregular and paused drawing. Record cursor input to flip, game intervals and misses, VRR transitions, maximum deferral and capture updates. |
@@ -1617,9 +1617,8 @@ The renderer counts the work behind each client DMA-BUF. Inside each
 `renderer.buffer_probe`, `renderer.buffer_import` and
 `renderer.capture_import` span it plots `frame.created` for Vulkan images bound to imported memory,
 `frame.reused` for an import the buffer object already had, idle or held
-by another attachment, `frame.wrapped` for Graphite images wrapped over
-a new import and `frame.duplicates` for descriptors duplicated for an
-import.
+by another attachment, and `frame.duplicates` for descriptors duplicated
+for an import.
 A `renderer.buffer_release` span marks each destroyed buffer's
 release, and a `display.client_framebuffer` span each KMS framebuffer added for a
 client buffer. `nucleus_imports` carries the counts per attachment and
@@ -1674,7 +1673,9 @@ outlived its buffer, and every session ended with none.
 Once attachments of a buffer shared one recorder image, a second virtual
 run counted 440 attachments of 40 buffers. Each buffer's first
 attachment wrapped its image and no later one did. Nothing created a
-Vulkan image, duplicated a descriptor or evicted an import.
+Vulkan image, duplicated a descriptor or evicted an import. Composition
+has since stopped sampling clients' images through Graphite, so nothing
+wraps them and the trace no longer counts it.
 
 Trace 20261220T224424 UTC timed one run on the RTX 4090 at PCI
 `01:00.0`, which rendered for and drove HDMI-A-1 at 3840 × 2160 and

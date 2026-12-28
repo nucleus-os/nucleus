@@ -64,9 +64,9 @@ package enum DmaBufImageUse: Sendable, CaseIterable {
     /// Client content the compositor samples.
     case sampled
     /// A buffer the renderer draws into and reads back: an output's scanout
-    /// slot or a capture target. Graphite wraps it as a render target, which
-    /// needs input-attachment usage for its blends and transfer-source usage
-    /// for readback.
+    /// slot or a capture target. Frames draw into it as a color attachment and
+    /// copy out of it. Graphite also needs an input attachment, and draws into
+    /// one only where a test has it play a client.
     case renderTarget
     /// A buffer another device scans out that the renderer copies each frame
     /// into, because it cannot render in the layout that device takes:

@@ -112,8 +112,8 @@ image needs an ordered handoff. A ready image needs no paint submission.
   device retirement timeline. Derive native waits from the actual first
   consumer, including vertex reads or compute where applicable. Carry layout,
   queue family and the obligation to return a borrowed image through its
-  **last** consumer. The bridge's `returnLentImages` currently runs before
-  Graphite submits. Do not return a loan there if native work still needs it.
+  **last** consumer. The composer takes clients' images and returns them in
+  the submission that samples them, and Graphite never has them.
 
   The [Graphite painter](../../backends/vulkan/Sources/PaintingVulkan/GraphitePainter.swift)
   shares the composer's queue, so submission order replaces the semaphore. The

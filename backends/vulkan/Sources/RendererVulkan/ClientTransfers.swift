@@ -1,17 +1,16 @@
 internal import NucleusRendering
-// Client images that reach their textures in the renderer's own submission.
+// Client images that reach their textures in a submission of their own.
 // Graphite copies an upload into a transfer buffer it chooses while it
 // records, on the renderer's thread, and takes complete images only. Here a
 // writer elsewhere fills exported system memory, and one submission a frame,
-// ahead of Graphite's, transfers the rows that changed into each surface's
-// texture. Graphite samples that texture and never writes it.
+// ahead of the frame's, transfers the rows that changed into each surface's
+// texture, which frames only sample.
 
 #if os(Linux)
 import Glibc
 import NucleusDiagnostics
 import NucleusSynchronization
 internal import Renderer
-import SkiaGraphiteBridge
 import Vulkan
 import VulkanC
 
@@ -259,11 +258,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 
 /// A client surface's texture: the complete image the transfers keep current
 /// and frames sample.
-@safe private final class ClientTexture {
-    /// Graphite's image of the texture in the current context, in the layout
-    /// the transfers leave: wrapped by the first upload into it, and again
-    /// after the context is replaced. Released before the texture it borrows.
-    var sampled: nucleus.skia.Image?
+private final class ClientTexture {
     /// The image, which frees its memory with it, as a composer finds it too.
     let shared: SharedImage
     var width: Int32 { shared.width }
@@ -387,9 +382,9 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     }
 
     /// Stage a transfer of `upload` into `clientSurfaceID`'s texture and
-    /// return Graphite's image of that texture, which holds the upload once
-    /// the staged transfers are submitted. An upload of another size takes a
-    /// new texture; the one it replaces retires at `previousRetirementSerial`.
+    /// return that texture, which holds the upload once the staged transfers
+    /// are submitted. An upload of another size takes a new texture; the one
+    /// it replaces retires at `previousRetirementSerial`.
     /// Returns nil when the upload carries rows alone and no texture holds
     /// their image, or when Vulkan refuses a texture; nothing is then staged.
     /// Staging another device allocated, which this device inherits from a
@@ -397,8 +392,8 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     /// is refused.
     func stage(
         _ upload: ClientUpload, forClientSurface clientSurfaceID: UInt64,
-        recorder: nucleus.skia.Recorder, retiringPreviousAt previousRetirementSerial: UInt64
-    ) -> nucleus.skia.Image? {
+        retiringPreviousAt previousRetirementSerial: UInt64
+    ) -> SharedImage? {
         guard !lost, let owned = upload.staging as? ClientStagingBuffer,
             let staging = buffer(over: owned)
         else { return nil }
@@ -417,8 +412,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         }
         guard
             let target = texture
-                ?? makeTexture(width: upload.width, height: upload.height, opaque: upload.opaque),
-            let sampled = unsafe sampledImage(of: target, recorder: recorder)
+                ?? makeTexture(width: upload.width, height: upload.height, opaque: upload.opaque)
         else { return nil }
         batch.append(
             Transfer(
@@ -426,53 +420,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
                 previousRetirementSerial: previousRetirementSerial, staging: staging,
                 lease: upload.lease, stride: upload.stride,
                 rows: upload.rows ?? [0..<Int(upload.height)]))
-        return unsafe sampled
-    }
-
-    /// Let go of Graphite's images of every texture: the context they belong
-    /// to is being replaced. The textures and their pixels stay.
-    func forgetWraps() {
-        for texture in textures.values { unsafe texture.sampled = nil }
-        for entry in retired { unsafe entry.texture.sampled = nil }
-        for transfer in batch { unsafe transfer.texture.sampled = nil }
-    }
-
-    /// Each surface's texture wrapped for `recorder`, a replacement
-    /// context's. A texture whose wrap fails is left out, and the next upload
-    /// into it wraps it again.
-    func wrapTextures(for recorder: nucleus.skia.Recorder) -> [ClientSurfaceWrap] {
-        textures.compactMap { id, texture in
-            guard let sampled = unsafe sampledImage(of: texture, recorder: recorder) else {
-                return nil
-            }
-            return unsafe ClientSurfaceWrap(
-                clientSurfaceID: id, image: sampled, width: texture.width, height: texture.height)
-        }
-    }
-
-    /// Graphite's image of `texture` for `recorder`, wrapped once per
-    /// context. A transfer leaves the texture in the layout Graphite samples,
-    /// and Graphite first samples it after the transfer that fills it, so the
-    /// wrap describes that layout. Nil when the wrap failed.
-    private func sampledImage(
-        of texture: ClientTexture, recorder: nucleus.skia.Recorder
-    ) -> nucleus.skia.Image? {
-        if let sampled = unsafe texture.sampled { return unsafe sampled }
-        var descriptor = unsafe nucleus.skia.VulkanImageDescriptor()
-        unsafe descriptor.image = UnsafeMutableRawPointer(texture.shared.image.handle.raw)
-        unsafe descriptor.format = texture.shared.format.rawValue
-        unsafe descriptor.width = texture.width
-        unsafe descriptor.height = texture.height
-        unsafe descriptor.imageTiling = VK_IMAGE_TILING_OPTIMAL.rawValue
-        unsafe descriptor.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL.rawValue
-        unsafe descriptor.imageUsageFlags = Self.textureUsage.rawValue
-        unsafe descriptor.queueFamilyIndex = device.graphicsQueueFamily
-        unsafe descriptor.hasAlpha = !texture.opaque
-        unsafe descriptor.alphaUndefined = texture.opaque
-        let sampled = unsafe recorder.wrapBackendImage(descriptor)
-        guard unsafe sampled.isValid() else { return nil }
-        unsafe texture.sampled = unsafe sampled
-        return unsafe sampled
+        return target.shared
     }
 
     /// Submit the staged transfers as one submission. Returns false when
@@ -530,7 +478,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     }
 
     /// Copy each transfer's rows into its texture and leave the texture as
-    /// Graphite samples it.
+    /// frames sample it.
     private func record(_ transfers: [Transfer], into recording: borrowing VulkanRecording) {
         let color = VK.ImageAspectFlags.colorBit.rawValue
         let layers = VkImageSubresourceLayers(
@@ -557,7 +505,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         var written: Set<ObjectIdentifier> = []
         for transfer in transfers {
             let texture = transfer.texture
-            // A texture a transfer wrote is in the layout Graphite samples;
+            // A texture a transfer wrote is in the layout frames sample;
             // the rows outside this transfer survive.
             let filled = texture.filled || !written.insert(ObjectIdentifier(texture)).inserted
             transition(
@@ -637,8 +585,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     }
 
     /// Wait for every submitted transfer, then drop every texture and take
-    /// back every buffer over staging. The caller has already dropped
-    /// Graphite's work that samples them.
+    /// back every buffer over staging. No frame samples them any more.
     func releaseAll() {
         waitForSubmissions()
         batch.removeAll()

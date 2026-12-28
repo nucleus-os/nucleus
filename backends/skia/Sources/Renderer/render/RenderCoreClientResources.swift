@@ -3,7 +3,6 @@ package import NucleusGraphics
 package import NucleusRendering
 import NucleusDiagnostics
 internal import RenderModel
-import SkiaGraphiteBridge
 import Tracy
 
 /// Keeps client content outside a `RenderCore` until something the core
@@ -37,7 +36,7 @@ extension RenderCore {
     package func registerClientSurfaceImage(
         clientSurfaceID: UInt64, image: GPU.ClientImage, width: UInt32, height: UInt32,
         contentGeneration: UInt64, content: UInt64? = nil
-    ) -> Bool where GPU: GraphiteImageExchange {
+    ) -> Bool where GPU: ClientImageExchange {
         let commitInstant = telemetryClock.now
         func fail(_ stage: String) -> Bool {
             NucleusLogger(subsystem: "surface-texture").error(
@@ -45,7 +44,7 @@ extension RenderCore {
             return false
         }
         guard clientSurfaceID != 0 else { return fail("invalid-id") }
-        guard let driver = frameDriver else { return fail("missing-frame-driver") }
+        guard frameDriver != nil else { return fail("missing-frame-driver") }
         // The core's owner serializes client commits, frame recording, and
         // submission. The old backing's last possible use is therefore the most
         // recent submission, not a hypothetical future frame. Retiring at
@@ -54,14 +53,13 @@ extension RenderCore {
         let retirement = ClientResourceRetirement.atMutation(
             lastSubmittedSerial: lastSubmittedSerial)
         guard
-            let wrapped = unsafe gpu.importClientImage(
-                image, forClientSurface: clientSurfaceID, recorder: driver.recorder,
+            let stored = gpu.importClientImage(
+                image, forClientSurface: clientSurfaceID,
                 retiringPreviousAt: retirement.submissionSerial)
         else { return fail("gpu-import") }
-        let shown = unsafe shownImage(wrapped, clientSurfaceID: clientSurfaceID)
-        unsafe driver.clients.show(
-            shown.image, on: clientSurfaceID, revision: contentGeneration,
-            isExtendedRange: shown.extendedRange)
+        clients.show(
+            stored, on: clientSurfaceID, revision: contentGeneration,
+            isConverted: !clientSurfaceColor(clientSurfaceID).space.isSRGB)
         dropPendingClientUpload(clientSurfaceID: clientSurfaceID)
         clientContents[clientSurfaceID] = content
         admission.noteCommit(clientSurfaceID, at: commitInstant)
@@ -96,7 +94,7 @@ extension RenderCore {
     @discardableResult
     package func registerClientUpload(
         clientSurfaceID: UInt64, upload: ClientUpload, content: UInt64? = nil
-    ) -> Bool where GPU: ClientUploadQueue & GraphiteImageExchange {
+    ) -> Bool where GPU: ClientUploadQueue & ClientImageExchange {
         let commitInstant = telemetryClock.now
         guard clientSurfaceID != 0, frameDriver != nil else {
             upload.receipt.resolve(.refused)
@@ -131,13 +129,13 @@ extension RenderCore {
     /// A submitted transfer stands whatever becomes of the frame after it, so
     /// the surfaces show their new content from here on.
     func submitPendingClientUploads(for clientSurfaceIDs: [UInt64]) -> Bool {
-        guard let driver = frameDriver,
+        guard frameDriver != nil,
             clientSurfaceIDs.contains(where: { pendingClientUploads[$0] != nil })
         else { return true }
         let stage = Trace.beginZone("renderer.client_upload_batch")
         defer { stage.end() }
         // Only registerClientUpload can populate this queue.
-        guard let transfers = gpu as? any ClientUploadQueue & GraphiteImageExchange else {
+        guard let transfers = gpu as? any ClientUploadQueue & ClientImageExchange else {
             preconditionFailure("Pending uploads require a transfer queue")
         }
         var uploads: [(id: UInt64, pending: PendingClientUpload)] = []
@@ -153,16 +151,16 @@ extension RenderCore {
         for (id, pending) in uploads {
             clientUploadStats.pendingBytes &-= pending.upload.transferBytes
             guard
-                let image = unsafe transfers.stageClientUpload(
-                    pending.upload, forClientSurface: id, recorder: driver.recorder,
+                let stored = transfers.stageClientUpload(
+                    pending.upload, forClientSurface: id,
                     retiringPreviousAt: retirement.submissionSerial)
             else {
                 pending.upload.receipt.resolve(.refused)
                 clientUploadStats.failed &+= 1
                 continue
             }
-            unsafe staged.append(
-                StagedClientUpload(clientSurfaceID: id, pending: pending, image: image))
+            staged.append(
+                StagedClientUpload(clientSurfaceID: id, pending: pending, stored: stored))
         }
         guard !staged.isEmpty else { return true }
         var measure: ((UInt64?) -> Void)?
@@ -199,10 +197,9 @@ extension RenderCore {
             // A surface switching from a GPU import stops displaying it with
             // this submission.
             transfers.retireClientImage(forClientSurface: id, at: retirement.submissionSerial)
-            let shown = unsafe shownImage(entry.image, clientSurfaceID: id)
-            unsafe driver.clients.show(
-                shown.image, on: id, revision: entry.pending.generation,
-                isExtendedRange: shown.extendedRange)
+            clients.show(
+                entry.stored, on: id, revision: entry.pending.generation,
+                isConverted: !clientSurfaceColor(id).space.isSRGB)
             clientContents[id] = entry.pending.content
             clientUploadStats.stagedBytes &+= upload.transferBytes
             clientUploadStats.uploaded &+= 1
@@ -222,7 +219,7 @@ extension RenderCore {
 
     /// Drop a client surface's imported texture (surface destroyed / content
     /// detached), and retire the GPU import.
-    package func releaseSurfaceTexture(clientSurfaceID: UInt64) where GPU: GraphiteImageExchange {
+    package func releaseSurfaceTexture(clientSurfaceID: UInt64) where GPU: ClientImageExchange {
         admission.noteCommit(clientSurfaceID, at: nil)
         clientColors[clientSurfaceID] = nil
         evictClientSurfaceContent(clientSurfaceID: clientSurfaceID)
@@ -233,9 +230,9 @@ extension RenderCore {
     /// Its texture and import retire at the last submission that may sample
     /// them, and a waiting upload is refused.
     package func evictClientSurfaceContent(clientSurfaceID: UInt64)
-    where GPU: GraphiteImageExchange {
+    where GPU: ClientImageExchange {
         clientContents[clientSurfaceID] = nil
-        frameDriver?.clients.release(clientSurfaceID)
+        clients.release(clientSurfaceID)
         dropPendingClientUpload(clientSurfaceID: clientSurfaceID)
         gpu.releaseClientSurface(
             clientSurfaceID,
@@ -265,48 +262,25 @@ extension RenderCore {
         guard let read else { return false }
         clientColors[clientSurfaceID] =
             wanted.space.isSRGB && wanted.alpha == .premultiplied ? nil : read
-        guard let clients = frameDriver?.clients,
-            let current = unsafe clients.image(of: clientSurfaceID)
-        else { return converted }
-        let image = unsafe read.reading(current)
-        guard unsafe image.isValid() else { return converted }
-        unsafe clients.show(
-            image, on: clientSurfaceID, revision: nextGeneration(),
-            isExtendedRange: !wanted.space.isSRGB)
+        clients.reread(
+            clientSurfaceID, revision: nextGeneration(), isConverted: !wanted.space.isSRGB)
         return converted
-    }
-
-    /// `image` as `clientSurfaceID`'s client declared its colors, and whether
-    /// sampling it yields colors beyond sRGB.
-    func shownImage(_ image: nucleus.skia.Image, clientSurfaceID: UInt64)
-        -> (image: nucleus.skia.Image, extendedRange: Bool)
-    {
-        guard let color = clientColors[clientSurfaceID] else {
-            return unsafe (image, image.isExtendedRange())
-        }
-        let read = unsafe color.reading(image)
-        guard unsafe read.isValid() else { return unsafe (image, image.isExtendedRange()) }
-        return unsafe (read, !color.color.space.isSRGB || image.isExtendedRange())
     }
 }
 
-/// A client surface's declared colors, the Skia space it samples in, and how a
-/// composer's shaders read it.
-@safe struct ClientSurfaceColor {
+/// A client surface's declared colors, and how a composer's shaders read them.
+struct ClientSurfaceColor {
     var color: SurfaceColor
-    let skia: nucleus.skia.ColorSpace
     let decoding: ColorDecoding
 
     /// Nil when the renderer cannot convert from its space.
     init?(_ color: SurfaceColor) {
         // An output's own description names its whole profile, and a client may
         // declare that one.
-        guard let skia = color.space.skiaColorSpace(),
-            let space = color.space.preparedForRendering(),
+        guard let space = color.space.preparedForRendering(),
             let decoding = ColorDecoding(SurfaceColor(space: space, alpha: color.alpha))
         else { return nil }
         self.color = color
-        self.skia = skia
         self.decoding = decoding
     }
 
@@ -314,16 +288,5 @@ extension RenderCore {
     /// if it `isOpaque`; nil where they are the working space's.
     func decoding(isOpaque: Bool) -> ColorDecoding? {
         ColorDecoding.isNeeded(for: color, isOpaque: isOpaque) ? decoding : nil
-    }
-
-    /// `image`'s pixels as these colors.
-    func reading(_ image: nucleus.skia.Image) -> nucleus.skia.Image {
-        let alpha: nucleus.skia.ImageAlpha =
-            switch color.alpha {
-            case .premultiplied: .premultiplied
-            case .premultipliedLight: .premultipliedLight
-            case .straight: .straight
-            }
-        return unsafe image.withColorSpace(skia).withAlpha(alpha)
     }
 }

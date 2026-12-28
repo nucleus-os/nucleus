@@ -61,20 +61,19 @@ extension RenderCore {
     ) -> PreparedFrame? {
         guard let driver = frameDriver, admission.holds(claim), draft.drawnApart == drawnApart
         else { return nil }
-        let clients = draft.plan.resourceSummary.clientSurfaceIDs
+        let drawn = draft.plan.resourceSummary.clientSurfaceIDs
         func content(_ client: UInt64) -> UInt64? {
-            pendingClientUploads[client]?.generation
-                ?? driver.clients.revision(of: client)
+            pendingClientUploads[client]?.generation ?? clients.revision(of: client)
         }
-        guard clients.allSatisfy({ (content($0) ?? 0) < claim.nextContentGeneration })
+        guard drawn.allSatisfy({ (content($0) ?? 0) < claim.nextContentGeneration })
         else { return nil }
         // The clients' content comes in only now that the frame named it, and
         // before anything is decided from its colors.
-        clientContentSource?.provideClientContent(clients, forOutput: claim.outputID)
+        clientContentSource?.provideClientContent(drawn, forOutput: claim.outputID)
         // A client that has none may have gone since.
         guard
             claim.request.snapshot.revision == admission.adoptedRevision
-                || clients.allSatisfy({ content($0) != nil })
+                || drawn.allSatisfy({ content($0) != nil })
         else { return nil }
         return admission.finish(
             draft, of: claim, holding: driver, displayConverts: displayConverts,

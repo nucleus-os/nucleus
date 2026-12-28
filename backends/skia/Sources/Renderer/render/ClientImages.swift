@@ -1,45 +1,43 @@
 internal import FrameExecution
 import NucleusGraphics
-import SkiaGraphiteBridge
 
-/// What each client surface shows, as an image to sample. The device owns the
-/// textures behind them, made from what clients lend or upload, and retires
-/// each at the last submission that may read it. The images go before the
-/// Graphite context that wrapped them.
-@safe final class ClientImages {
-    @safe private struct Entry {
-        let image: nucleus.skia.Image
-        let revision: UInt64
-        let isExtendedRange: Bool
+/// What each client surface shows, but for the pixels: the device keeps those,
+/// made from what clients lend or upload, and a composer samples them there.
+/// The record lasts as long as they do, whatever draws them.
+final class ClientImages {
+    private struct Entry {
+        var stored: CompositionFormat
+        var revision: UInt64
+        var isConverted: Bool
     }
 
     private var entries: [UInt64: Entry] = [:]
 
-    /// `surface` shows `image` from now on, as content no earlier `revision`
-    /// named. `isExtendedRange` says that sampling it yields colors beyond
-    /// sRGB, though its storage alone does not tell.
+    /// `surface` shows an image of the format `stored` from now on, as content
+    /// no earlier `revision` named. `isConverted` says that its client
+    /// declared a space other than sRGB for it, whose colors may lie beyond
+    /// sRGB whatever stores them.
     func show(
-        _ image: nucleus.skia.Image, on surface: UInt64, revision: UInt64,
-        isExtendedRange: Bool = false
+        _ stored: CompositionFormat, on surface: UInt64, revision: UInt64, isConverted: Bool
     ) {
-        entries[surface] = unsafe Entry(
-            image: image, revision: revision,
-            isExtendedRange: isExtendedRange || image.isExtendedRange())
+        entries[surface] = Entry(stored: stored, revision: revision, isConverted: isConverted)
     }
 
-    func image(of surface: UInt64) -> nucleus.skia.Image? { unsafe entries[surface]?.image }
+    /// The client of `surface` declared another space for what it shows.
+    func reread(_ surface: UInt64, revision: UInt64, isConverted: Bool) {
+        entries[surface]?.revision = revision
+        entries[surface]?.isConverted = isConverted
+    }
 
     /// The size of what `surface` shows, and the colors that sampling it yields.
     func format(of surface: UInt64) -> CompositionFormat? {
-        guard let entry = entries[surface], unsafe entry.image.isValid() else { return nil }
-        return unsafe CompositionFormat(
-            width: entry.image.width(), height: entry.image.height(),
-            range: entry.isExtendedRange ? .extended : .standard)
+        guard let entry = entries[surface] else { return nil }
+        var format = entry.stored
+        if entry.isConverted { format.range = .extended }
+        return format
     }
 
     func revision(of surface: UInt64) -> UInt64? { entries[surface]?.revision }
-
-    func isExtendedRange(_ surface: UInt64) -> Bool { entries[surface]?.isExtendedRange ?? false }
 
     func release(_ surface: UInt64) { entries[surface] = nil }
 

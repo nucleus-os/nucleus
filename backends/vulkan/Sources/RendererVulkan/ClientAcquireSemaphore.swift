@@ -1,9 +1,7 @@
 #if os(Linux)
-import SkiaGraphiteBridge
+import Glibc
 import Vulkan
 import VulkanC
-
-import Glibc
 
 /// Owns one imported client acquire semaphore. The sync fd is consumed on
 /// every initializer path and the Vulkan semaphore is destroyed exactly once.

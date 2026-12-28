@@ -568,7 +568,7 @@ import WindowClientRender
                     tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
                     initialLayout: VK_IMAGE_LAYOUT_GENERAL,
                     usageFlags: DmaBufImageUse.renderTarget.usage,
-                    queueFamilyIndex: VK_QUEUE_FAMILY_FOREIGN_EXT, hasAlpha: true))
+                    queueFamilyIndex: VK_QUEUE_FAMILY_FOREIGN_EXT))
             defer { core.waitForGpuIdle() }
             return try requireValue(
                 unsafe readGraphiteSurfaceRGBA(context: gpu.graphiteContext, surface: surface),

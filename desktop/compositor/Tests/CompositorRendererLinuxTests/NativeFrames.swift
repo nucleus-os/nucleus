@@ -144,7 +144,7 @@ final class HeldProducer {
         func makeDriver() throws -> FrameDriver {
             try requireValue(
                 unsafe FrameDriver(
-                    context: context, resourceHost: SwiftResourceHost(),
+                    context: context, clients: ClientImages(), resourceHost: SwiftResourceHost(),
                     wakeSink: RendererTestWakeSink(), limits: limits), "no frame driver")
         }
         drivers = [try makeDriver(), try makeDriver()]

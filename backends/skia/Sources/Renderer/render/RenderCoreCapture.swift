@@ -24,7 +24,7 @@ extension RenderCore {
         // No frame need have drawn the surface, as none draws a cursor's.
         clientContentSource?.provideClientContent([clientSurfaceID], forOutput: nil)
         guard submitPendingClientUploads(for: [clientSurfaceID]), let composer,
-            let format = frameDriver?.clients.format(of: clientSurfaceID)
+            let format = clients.format(of: clientSurfaceID)
         else { return false }
         let (width, height) = (format.width, format.height)
         guard width > 0, height > 0,

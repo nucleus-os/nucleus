@@ -388,22 +388,10 @@ struct EncodedImageMetadata {
     }
 };
 
-/// What a translucent image's color channels hold.
-enum class ImageAlpha : uint8_t {
-    /// The encoded color times alpha.
-    premultiplied,
-    /// The encoding of linear light times alpha.
-    premultipliedLight,
-    /// The color alone.
-    straight,
-    /// The color of an opaque picture, whatever the alpha channel holds.
-    ignored,
-};
-
 /// A canvas-sampleable image. Graphite render paths only receive this type;
 /// decoded CPU pixels use `RasterImage` until a recorder uploads them. This
-/// remains lifetime-unsafe in Swift because it may wrap a Vulkan image whose
-/// device and memory are owned outside this façade.
+/// remains lifetime-unsafe in Swift because it may view a surface over an
+/// image whose device and memory are owned outside this façade.
 class Image {
 public:
     struct Impl;
@@ -417,13 +405,6 @@ public:
     bool isExtendedRange() const noexcept;
     /// Whether the image carries a gain map.
     bool hasGainmap() const noexcept;
-    /// The same pixels read in `space`: no copy, a view whose draws convert
-    /// from `space`. Invalid when either is.
-    Image withColorSpace(const ColorSpace &space) const noexcept;
-    /// The same pixels with their colors read as `alpha` says: no copy, a
-    /// view whose draws multiply them as the rest of the picture is. An
-    /// opaque image reads the same in every mode.
-    Image withAlpha(ImageAlpha alpha) const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;
@@ -748,19 +729,17 @@ struct MetalEventPoint {
     uint64_t value = 0;
 };
 
-/// A borrowed `id<MTLTexture>` to wrap as a Graphite image or render target. The
-/// façade never retains it: the owner keeps the texture alive for as long as a
-/// wrapping `Image` or `Surface` is in use.
+/// A borrowed `id<MTLTexture>` to wrap as a render target. The façade never
+/// retains it: the owner keeps the texture alive for as long as a wrapping
+/// `Surface`, or an `Image` of one, is in use.
 struct MetalTextureDescriptor {
     const void *texture = nullptr;  // id<MTLTexture> (borrowed)
     int32_t width = 0;
     int32_t height = 0;
     uint64_t pixelFormat = 0;       // MTLPixelFormat
-    bool hasAlpha = true;           // premultiplied RGBA vs opaque
 };
 #else
-/// A borrowed Vulkan image to wrap as a Graphite-sampleable `Image` (an imported
-/// client DMA-BUF or a compositor render texture). The façade never owns the
+/// A borrowed Vulkan image to wrap as a render target. The façade never owns the
 /// image or its memory — the Swift `VkOwned` owner outlives the wrap. Mirrors
 /// the fields `BackendTextures::MakeVulkan` + `VulkanTextureInfo` require.
 struct VulkanImageDescriptor {
@@ -774,19 +753,7 @@ struct VulkanImageDescriptor {
     uint32_t imageLayout = 0;       // current VkImageLayout
     uint32_t imageUsageFlags = 0;   // VkImageUsageFlags
     uint32_t sampleCount = 1;       // VkSampleCountFlagBits (1 for scanout/imports)
-    // An image wrapped as VK_QUEUE_FAMILY_FOREIGN_EXT is lent: each
-    // submission that samples it acquires it and returns it in GENERAL.
-    uint32_t queueFamilyIndex = 0;
-    bool hasAlpha = true;           // premultiplied RGBA vs opaque
-    bool alphaUndefined = false;    // the alpha byte holds nothing (XRGB): sample RGB1
-    // How a sampled image of a YCbCr format decodes to R'G'B'. An RGB
-    // format's model is VK_SAMPLER_YCBCR_MODEL_CONVERSION_RGB_IDENTITY.
-    uint32_t ycbcrModel = 0;        // VkSamplerYcbcrModelConversion
-    uint32_t ycbcrRange = 0;        // VkSamplerYcbcrRange
-    uint32_t xChromaOffset = 0;     // VkChromaLocation
-    uint32_t yChromaOffset = 0;     // VkChromaLocation
-    uint32_t chromaFilter = 0;      // VkFilter
-    uint32_t formatFeatures = 0;    // the image's VkFormatFeatureFlags
+    uint32_t queueFamilyIndex = 0;  // what owns it until Graphite draws into it
 };
 
 /// What Graphite takes the layout of one borrowed Vulkan image for. Everything
@@ -937,19 +904,12 @@ public:
     /// Returned invalid when `image` is invalid or the texture cannot be made.
     Image makeTextureImage(const RasterImage &image) const noexcept;
 #if defined(__APPLE__)
-    /// Wrap a borrowed Metal texture as a sampleable `Image`. Invalid on an
-    /// unusable descriptor.
-    Image wrapBackendImage(const MetalTextureDescriptor &descriptor) const noexcept;
     /// Wrap a borrowed Metal texture as a render-target `Surface`. Invalid if
     /// the texture is not render-target usable or its format is unsupported.
     Surface wrapBackendSurface(const MetalTextureDescriptor &descriptor) const noexcept;
 #else
-    /// Wrap a borrowed Vulkan image as a sampleable `Image` (DMA-BUF import /
-    /// compositor render texture). Invalid on an unusable descriptor.
-    Image wrapBackendImage(const VulkanImageDescriptor &descriptor) const noexcept;
-    /// Wrap a borrowed Vulkan image as a render-target `Surface` — the GBM scanout
-    /// BO the compositor composites into and KMS flips. Invalid if the
-    /// descriptor lacks `VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT`.
+    /// Wrap a borrowed Vulkan image as a render-target `Surface`. Invalid if
+    /// the descriptor lacks `VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT`.
     ///
     /// `owner` is a retained reference to whoever keeps the image and its
     /// memory. This takes it on every path, and passes it to `releaseOwner`

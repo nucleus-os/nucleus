@@ -43,7 +43,7 @@ extension RenderCore {
         admission.present(offer, client: client, for: due, of: scene)
         awaitingAnswer[offer.outputID] = AwaitingAnswer(
             buffer: ScannedOutBuffer(
-                format: frameDriver?.clients.format(of: client), source: source,
+                format: clients.format(of: client), source: source,
                 color: clientColors[client]),
             directCopies: takeFrameCopies(offer.outputID, nil) {
                 $0.lockGeneration <= scene.lockGeneration

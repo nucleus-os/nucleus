@@ -77,20 +77,11 @@ struct Image::Impl {
     sk_sp<SkImage> image;
     sk_sp<SkImage> gainmap;
     SkGainmapInfo gainmapInfo;
-    // What the pixels hold. `image` is tagged premultiplied or not to match;
-    // light times alpha takes `lightAlphaFilter` as well.
-    ImageAlpha alpha = ImageAlpha::premultiplied;
-    // A borrowed image the foreign queue family lends for each submission
-    // that samples it; invalid for every other image.
-    skgpu::graphite::BackendTexture lentTexture;
-    /// The queue family it returns to.
-    uint32_t lender = 0;
 };
 
 struct GraphiteInternalAccess final {
     static RasterImage::Impl *get(const RasterImage &value) { return value.impl_.get(); }
     static Image::Impl *get(const Image &value) { return value.impl_.get(); }
-    static std::shared_ptr<Image::Impl> shared(const Image &value) { return value.impl_; }
     static ColorSpace::Impl *get(const ColorSpace &value) { return value.impl_.get(); }
     static Shader::Impl *get(const Shader &value) { return value.impl_.get(); }
     static Path::Impl *get(const Path &value) { return value.impl_.get(); }

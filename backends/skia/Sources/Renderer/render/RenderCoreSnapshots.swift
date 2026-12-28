@@ -36,7 +36,7 @@ extension RenderCore {
             clientContentSource?.provideClientContent([clientSurfaceID], forOutput: nil)
             guard submitPendingClientUploads(for: [clientSurfaceID]), clientSurfaceID != 0,
                 hasQueueRoom, let driver = frameDriver, let composer,
-                let format = driver.clients.format(of: clientSurfaceID),
+                let format = clients.format(of: clientSurfaceID),
                 // Submit as standalone ordered GPU work. A closing client can
                 // destroy its surface immediately after capture while serial
                 // retirement keeps the source backing alive until this copy

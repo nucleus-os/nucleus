@@ -28,8 +28,7 @@ import VulkanC
             tiling: VK_IMAGE_TILING_OPTIMAL,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: usage,
-            queueFamilyIndex: 3,
-            hasAlpha: false)
+            queueFamilyIndex: 3)
         let desc = unsafe ScanoutSurface.descriptor(params)
         let imageIsNonNull = unsafe desc.image != nil
         let memoryIsNull = unsafe desc.memory == nil
@@ -42,7 +41,6 @@ import VulkanC
         let imageUsageFlags = unsafe desc.imageUsageFlags
         let sampleCount = unsafe desc.sampleCount
         let queueFamilyIndex = unsafe desc.queueFamilyIndex
-        let hasAlpha = unsafe desc.hasAlpha
         #expect(imageIsNonNull, "desc-image-nonnull")
         #expect(memoryIsNull, "desc-memory-null")
         #expect(allocSize == 64 * 64 * 4, "desc-allocsize")
@@ -56,7 +54,6 @@ import VulkanC
             "desc-usage-color-attachment")
         #expect(sampleCount == 1, "desc-samplecount")
         #expect(queueFamilyIndex == 3, "desc-queuefamily")
-        #expect(hasAlpha == false, "desc-hasalpha")
 
         // A descriptor built from a nil image marshals a null void* (fail-closed
         // input).
@@ -64,7 +61,7 @@ import VulkanC
             image: nil, memory: nil, allocSize: 0, width: 64, height: 64,
             format: VK_FORMAT_B8G8R8A8_UNORM, tiling: VK_IMAGE_TILING_OPTIMAL,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: [.colorAttachmentBit], queueFamilyIndex: 0, hasAlpha: false)
+            usageFlags: [.colorAttachmentBit], queueFamilyIndex: 0)
         let nullImageIsNull =
             unsafe ScanoutSurface.descriptor(nullParams).image == nil
         #expect(nullImageIsNull, "desc-null-image")
@@ -87,7 +84,7 @@ import VulkanC
                     image: nil, memory: nil, allocSize: 0, width: 64, height: 64,
                     format: VK_FORMAT_B8G8R8A8_UNORM, tiling: VK_IMAGE_TILING_OPTIMAL,
                     initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                    usageFlags: [.colorAttachmentBit], queueFamilyIndex: 0, hasAlpha: false),
+                    usageFlags: [.colorAttachmentBit], queueFamilyIndex: 0),
                 owner: owner)
             owner = nil
             let nullSurfaceIsValid = unsafe nullSurface.isValid()
@@ -182,8 +179,7 @@ import VulkanC
             tiling: VK_IMAGE_TILING_OPTIMAL,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: renderUsage,
-            queueFamilyIndex: graphicsFamily,
-            hasAlpha: false)
+            queueFamilyIndex: graphicsFamily)
 
         // The Surface (and its readback) live inside this `do` so the Surface
         // value is destroyed at the block's end — strictly before `memoryOwned`

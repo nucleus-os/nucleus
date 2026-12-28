@@ -107,8 +107,8 @@ acquisition remains the existing host step.
   retained `CFTypeRef` values.
 - `makeGraphiteMetalContext` builds a Graphite context from an
   `MtlBackendContext`.
-- `MetalTextureDescriptor`, with `wrapBackendImage` and `wrapBackendSurface`,
-  wraps an `MTLTexture` as a sampleable image or a render target.
+- `MetalTextureDescriptor`, with `wrapBackendSurface`, wraps an `MTLTexture` as
+  a render target.
 
 The façade stays C++: Skia's Metal backend context holds Core Foundation
 references, so Swift passes opaque handles and no Objective-C++ translation

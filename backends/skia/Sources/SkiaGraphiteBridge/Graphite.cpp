@@ -72,8 +72,6 @@
 #include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
 #include "src/gpu/GpuTypesPriv.h"
-#include "src/gpu/graphite/Image_Graphite.h"
-#include "src/image/SkImage_Base.h"
 #if defined(__APPLE__)
 // The C++ half of Skia's Metal types: Metal objects cross as `CFTypeRef`, so
 // this translation unit stays C++ rather than Objective-C++.
@@ -385,10 +383,6 @@ struct GraphiteContext::Impl {
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
     uint32_t queueFamily = 0;
-    // Images the foreign queue family lends, each returned by every
-    // submission whose recording acquired it. Only the thread that records
-    // and submits reaches it.
-    std::vector<std::weak_ptr<Image::Impl>> lentImages;
 #endif
 };
 
@@ -402,24 +396,6 @@ struct Recording::Impl {
 };
 
 #if !defined(__APPLE__)
-namespace {
-
-/// Return every lent image to the foreign queue family in GENERAL layout,
-/// after the commands just inserted and before they are submitted. Graphite
-/// records a barrier only for an image the recording acquired.
-void returnLentImages(GraphiteContext::Impl &impl) {
-    std::erase_if(impl.lentImages, [&](const std::weak_ptr<Image::Impl> &lent) {
-        const auto image = lent.lock();
-        if (!image) return true;
-        impl.context->setMutableState(
-            image->lentTexture, skgpu::MutableTextureStates::MakeVulkan(
-                VK_IMAGE_LAYOUT_GENERAL, image->lender));
-        return false;
-    });
-}
-
-}  // namespace
-
 struct VulkanImageLayout::Impl {
     sk_sp<skgpu::MutableTextureState> state;
 };
@@ -609,47 +585,6 @@ bool RasterImage::readPixelsExtendedSRGB(
             return false;
         }
         return impl_->image->readPixels(nullptr, info, destination.data(), stride, 0, 0);
-    });
-}
-
-Image Image::withColorSpace(const ColorSpace &space) const noexcept {
-    return interopOr(Image(nullptr), [&] {
-        if (!isValid() || !space.isValid()) return Image(nullptr);
-        auto impl = std::make_shared<Impl>();
-        impl->owner = impl_->owner;
-        impl->image = impl_->image->reinterpretColorSpace(
-            GraphiteInternalAccess::get(space)->space);
-        if (!impl->image) return Image(nullptr);
-        impl->alpha = impl_->alpha;
-        return Image(std::move(impl));
-    });
-}
-
-Image Image::withAlpha(ImageAlpha alpha) const noexcept {
-    return interopOr(Image(nullptr), [&] {
-        if (!isValid()) return Image(nullptr);
-        if (alpha == impl_->alpha || impl_->image->isOpaque()
-            || as_IB(impl_->image)->type() != SkImage_Base::Type::kGraphite) {
-            return Image(impl_);
-        }
-        // Skia offers a view in another color space but none with another
-        // alpha type.
-        const auto *source =
-            static_cast<const skgpu::graphite::Image *>(impl_->image.get());
-        auto impl = std::make_shared<Impl>();
-        impl->owner = impl_->owner;
-        skgpu::graphite::TextureProxyView view = source->textureProxyView();
-        SkAlphaType type = kUnpremul_SkAlphaType;
-        if (alpha == ImageAlpha::premultiplied) type = kPremul_SkAlphaType;
-        if (alpha == ImageAlpha::ignored) {
-            // As Skia wraps a texture of unknown alpha.
-            type = kOpaque_SkAlphaType;
-            view = view.makeSwizzle(skgpu::Swizzle::RGB1());
-        }
-        impl->image = sk_make_sp<skgpu::graphite::Image>(
-            std::move(view), source->imageInfo().colorInfo().makeAlphaType(type));
-        impl->alpha = alpha;
-        return Image(std::move(impl));
     });
 }
 
@@ -1364,15 +1299,6 @@ static SkColorType skColorTypeForMetalPixelFormat(uint64_t pixelFormat) {
             return kRGBA_8888_SkColorType;
         case 80:  // MTLPixelFormatBGRA8Unorm
             return kBGRA_8888_SkColorType;
-        // Graphite reads both sRGB layouts as its one sRGB colour type, BGRA
-        // through a swizzle; pairing either with a linear type is refused.
-        case 71:  // MTLPixelFormatRGBA8Unorm_sRGB
-        case 81:  // MTLPixelFormatBGRA8Unorm_sRGB
-            return kSRGBA_8888_SkColorType;
-        case 90:  // MTLPixelFormatRGB10A2Unorm
-            return kRGBA_1010102_SkColorType;
-        case 94:  // MTLPixelFormatBGR10A2Unorm
-            return kBGRA_1010102_SkColorType;
         case 115:  // MTLPixelFormatRGBA16Float
             return kRGBA_F16_SkColorType;
         default:
@@ -1385,22 +1311,6 @@ static skgpu::graphite::BackendTexture metalBackendTexture(
     if (desc.texture == nullptr || desc.width <= 0 || desc.height <= 0) return {};
     return skgpu::graphite::BackendTextures::MakeMetal(
         SkISize::Make(desc.width, desc.height), static_cast<CFTypeRef>(desc.texture));
-}
-
-Image Recorder::wrapBackendImage(const MetalTextureDescriptor &desc) const noexcept {
-    return interopOr(Image(nullptr), [&] {
-        if (!isValid()) return Image(nullptr);
-        const skgpu::graphite::BackendTexture backend = metalBackendTexture(desc);
-        if (!backend.isValid()) return Image(nullptr);
-        const SkColorType colorType = skColorTypeForMetalPixelFormat(desc.pixelFormat);
-        if (colorType == kUnknown_SkColorType) return Image(nullptr);
-        const SkAlphaType alphaType =
-            desc.hasAlpha ? kPremul_SkAlphaType : kOpaque_SkAlphaType;
-        return wrapImage(
-            SkImages::WrapTexture(
-                impl_->recorder.get(), backend, colorType, alphaType, workingColorSpace()),
-            impl_);
-    });
 }
 
 Surface Recorder::wrapBackendSurface(const MetalTextureDescriptor &desc) const noexcept {
@@ -1431,67 +1341,6 @@ static VkImageTiling graphiteImageTiling(uint32_t tiling) {
     return vkTiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT
         ? VK_IMAGE_TILING_OPTIMAL
         : vkTiling;
-}
-
-static skgpu::VulkanYcbcrConversionInfo ycbcrConversion(const VulkanImageDescriptor &desc) {
-    const auto model = static_cast<VkSamplerYcbcrModelConversion>(desc.ycbcrModel);
-    if (model == VK_SAMPLER_YCBCR_MODEL_CONVERSION_RGB_IDENTITY) return {};
-    return skgpu::VulkanYcbcrConversionInfo(
-        static_cast<VkFormat>(desc.format), model,
-        static_cast<VkSamplerYcbcrRange>(desc.ycbcrRange),
-        static_cast<VkChromaLocation>(desc.xChromaOffset),
-        static_cast<VkChromaLocation>(desc.yChromaOffset),
-        static_cast<VkFilter>(desc.chromaFilter),
-        /*forceExplicitReconstruction=*/VK_FALSE,
-        /*components=*/{}, static_cast<VkFormatFeatureFlags>(desc.formatFeatures));
-}
-
-Image Recorder::wrapBackendImage(const VulkanImageDescriptor &desc) const noexcept {
-    return interopOr(Image(nullptr), [&] {
-    if (!isValid() || desc.image == nullptr || desc.width <= 0 || desc.height <= 0) {
-        return Image(nullptr);
-    }
-    const skgpu::graphite::VulkanTextureInfo info(
-        static_cast<VkSampleCountFlagBits>(desc.sampleCount == 0 ? 1u : desc.sampleCount),
-        skgpu::Mipmapped::kNo,
-        /*flags=*/0,
-        static_cast<VkFormat>(desc.format),
-        graphiteImageTiling(desc.imageTiling),
-        static_cast<VkImageUsageFlags>(desc.imageUsageFlags),
-        VK_SHARING_MODE_EXCLUSIVE,
-        VK_IMAGE_ASPECT_COLOR_BIT,
-        ycbcrConversion(desc));
-
-    skgpu::VulkanAlloc alloc;
-    alloc.fMemory = static_cast<VkDeviceMemory>(desc.memory);
-    alloc.fOffset = 0;
-    alloc.fSize = desc.allocSize;
-
-    skgpu::graphite::BackendTexture backend = skgpu::graphite::BackendTextures::MakeVulkan(
-        SkISize::Make(desc.width, desc.height), info,
-        static_cast<VkImageLayout>(desc.imageLayout), desc.queueFamilyIndex,
-        static_cast<VkImage>(desc.image), alloc);
-    if (!backend.isValid()) return Image(nullptr);
-
-    // Graphite forces RGB1 when alpha is unknown. kOpaque would assume the X
-    // byte already contains 255, which XRGB clients need not write.
-    const SkAlphaType alphaType = desc.alphaUndefined
-        ? kUnknown_SkAlphaType
-        : desc.hasAlpha ? kPremul_SkAlphaType : kOpaque_SkAlphaType;
-    Image wrapped = wrapImage(
-        SkImages::WrapTexture(impl_->recorder.get(), backend, alphaType, workingColorSpace()),
-        impl_);
-    // A recording that samples a lent image acquires it; the submission that
-    // carries the recording returns it. Both read the backend texture's
-    // state, which the wrapped image shares.
-    if (wrapped.isValid() && (desc.queueFamilyIndex == VK_QUEUE_FAMILY_FOREIGN_EXT ||
-                              desc.queueFamilyIndex == VK_QUEUE_FAMILY_EXTERNAL)) {
-        GraphiteInternalAccess::get(wrapped)->lender = desc.queueFamilyIndex;
-        GraphiteInternalAccess::get(wrapped)->lentTexture = backend;
-        impl_->context->lentImages.push_back(GraphiteInternalAccess::shared(wrapped));
-    }
-    return wrapped;
-    });
 }
 
 // The Skia color type a wrapped scanout image is composited/read as. Mirrors the
@@ -1700,9 +1549,6 @@ SubmissionResult GraphiteContext::submitAsync(
         info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
     auto result = insert(*impl_, info, *rec);
     if (!result.isOk()) return result;
-#if !defined(__APPLE__)
-    returnLentImages(*impl_);
-#endif
     return submitInserted(
         *impl_, std::move(result), "Graphite rejected the queued asynchronous submission");
     });
@@ -1819,7 +1665,6 @@ SubmissionResult GraphiteContext::submitWithSemaphores(
         info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
     auto result = insert(*impl_, info, *rec);
     if (!result.isOk()) return result;
-    returnLentImages(*impl_);
     return submitInserted(
         *impl_, std::move(result), "Graphite rejected the queued semaphore submission");
     });

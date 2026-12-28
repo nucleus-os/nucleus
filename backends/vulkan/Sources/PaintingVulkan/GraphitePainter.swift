@@ -192,7 +192,7 @@ import VulkanC
                 image: image.image.handle.raw, memory: nil, allocSize: 0, width: image.width,
                 height: image.height, format: image.format, tiling: VK_IMAGE_TILING_OPTIMAL,
                 initialLayout: image.use.layout, usageFlags: CompositionImage.paintedUsage,
-                queueFamilyIndex: device.graphicsQueueFamily, hasAlpha: true),
+                queueFamilyIndex: device.graphicsQueueFamily),
             owner: image.owner)
         guard unsafe surface.isValid() else { throw .painterFailed }
         return unsafe surface
