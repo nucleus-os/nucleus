@@ -1255,6 +1255,78 @@ overlapped another test. These selections differ and do not measure
 instrumentation overhead. Keep per-case durations unknown when only
 the function reports completion.
 
+#### Warm iteration budgets
+
+Measure invocation through exit, including the launcher and any separate
+comparison build. Use at least three matched trials after priming the
+dependencies. Report the median, range and maximum minus minimum. Compare
+the individual build and test traces with `collider report --trials`.
+A selection with no tasks can exit without a trace. Separate cold builds,
+remote restores and contention. Investigate changes in selection, reuse
+and the critical path before changing these targets. Never assert them
+in tests.
+
+Linux x86_64, Core i9-13900KF, December 27, 2026, ordinary shared load
+(one-minute average 0.77–1.87). Each row covers three warm debug runs
+in seconds.
+
+| Workflow | Target | Median | Range | Spread |
+| --- | ---: | ---: | ---: | ---: |
+| Clean checkout, no affected lanes | <1 | 0.358 | 0.358–0.455 | 0.097 |
+| Fully cached focused lane | <1 | 0.483 | 0.462–0.489 | 0.027 |
+| Fresh unit test, executable ready | <2 | 0.757 | 0.743–0.777 | 0.034 |
+| Rendering body edit through unit tests | <5 | 4.752 | 4.626–4.828 | 0.202 |
+| Integration test edit through execution | <10 | 5.445 | 5.442–5.482 | 0.040 |
+
+Reproduce the selections as follows.
+
+1. Run `collider test --changed --debug` with a clean checkout.
+2. Prime and repeat
+   `collider test FrameExecutionTests.linux-x86_64 --debug --skip FrameStoresTests/aFrameShowsItsSceneWhateverItsImagesDo`.
+   All 31 tasks hit. Resolution took 67–71 ms inside Collider after
+   removing remote queries for unpublished debug products.
+3. Run `collider test FrameExecutionTests.linux-x86_64 --debug --filter movingPaintingsMatchARedraw --seed 7001`.
+   Use a fresh seed per trial to change the result key while retaining
+   all 30 prerequisites. The regression uses a fixed internal sequence.
+4. Vary the equivalent row offset expression in PlaneColorConversion.swift
+   and run `collider test --changed --debug` after each edit. Keep the
+   interface unchanged. The comparison reused 13 tasks and executed one.
+   The test run reused 28 and executed three. Typing the conversion row
+   explicitly removed a 2.92-second expression type check. The affected
+   compile fell from about 4.5 to 1.6 seconds.
+5. Repeat with equivalent offset edits in LinuxHostIntegrationTests'
+   PresentedPath.swift. Require fresh compilation, link and execution.
+   Each trial reused 225 cached and four verified results. Count edits
+   that produce identical objects and reuse the test result separately.
+
+Restore the source after the trials. For first failure, inject a compiler
+diagnostic beside a slow sibling in Collider's execution tests. Require
+the diagnostic on receipt before the sibling finishes. Check that local
+iteration preserves the failure and releases resources. Explicit lanes
+must still collect independent failures.
+
+#### Comprehensive coverage
+
+Track explicit lanes separately. The original five-lane frame-graph
+command took 464.3 seconds. DRM occupied about 440 seconds on the
+critical path, including 358.4 in Linux host integration. Headless ran
+concurrently. The first failing suite reported within 27 seconds.
+These command records explain the wait. They cannot qualify display
+performance.
+
+The same five explicit debug lanes passed in 259.5 seconds with 257
+cached tasks, four verified hits and nine executions. The Linux host
+integration action still took 177 seconds. Cache state and concurrent
+work differed between runs. Use the focused trials above to judge the
+edit path. The full Linux run covered 148 frame execution functions
+(147 in the focused run), 104 frame planning and 111 render model.
+All four DRM executables passed. Headless retained two known rounded
+mask issues. The full frame execution lane also passed on macOS arm64.
+
+Check `movingPaintingsMatchARedraw` with `--repeat 2` in a fresh test
+run. Expect two argument sets, two repeats and zero unclosed functions
+in `collider report`. Swift reports each repeated argument separately.
+
 Keep the two-path redraw regression in the local selection. Run the
 full FrameExecutionTests lane to exercise all 16 combinations. For Linux
 host changes, check opaque and translucent motion, stray pixels beyond

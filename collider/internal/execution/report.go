@@ -516,11 +516,12 @@ func testEvent(line string) (string, string) {
 		if !found || name == "run" {
 			return "", ""
 		}
+		// Swift repeats each argument set separately for parameterized tests.
+		if strings.HasPrefix(suffix, " (repetition ") {
+			return name + suffix, "repeat"
+		}
 		if strings.HasPrefix(name, "case passing ") {
 			return name, "case"
-		}
-		if strings.Contains(suffix, "repetition ") {
-			return name + suffix, "repeat"
 		}
 		return name, "start"
 	}

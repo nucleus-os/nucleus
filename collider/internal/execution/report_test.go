@@ -85,6 +85,7 @@ func TestSwiftTestingReportsArgumentStartsAndOneFunctionEnd(t *testing.T) {
 		{"[nucleus][info][renderer] pipeline warm-up compiled 241 pipelines in 100 ms", "", "warmup"},
 		{"◇ Test draw(seed:) started.", "draw(seed:)", "start"},
 		{"◇ Test case passing 1 argument seed → 2 to draw(seed:) started.", "case passing 1 argument seed → 2 to draw(seed:)", "case"},
+		{"◇ Test case passing 1 argument seed → 2 to draw(seed:) started (repetition 2).", "case passing 1 argument seed → 2 to draw(seed:) (repetition 2).", "repeat"},
 		{"◇ Test draw(seed:) started (repetition 2).", "draw(seed:) (repetition 2).", "repeat"},
 		{"✔ Test draw(seed:) with 2 test cases passed after 1 second.", "draw(seed:)", "end"},
 		{"✘ Test draw() failed after 2 seconds with 1 issue.", "draw()", "end"},

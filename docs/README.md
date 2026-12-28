@@ -521,6 +521,7 @@ the [Linux environment](collider/collider-architecture.md#linux-environment),
 [qualified](collider/collider-build-qualification.md#linux-environment-replacement)
 on hosted runners, a clean host and a workstation.
 
+Maintain the [local iteration budgets](collider/collider-build-qualification.md#warm-iteration-budgets).
 Keep the [open checks](collider/collider-build-qualification.md#open)
 and the following work independent of each other.
 
@@ -538,9 +539,6 @@ and the following work independent of each other.
 5. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
-6. Follow [local build and test iteration](collider/local-build-and-test-iteration-plan.md)
-   to make one Collider command give useful feedback in seconds while
-   preserving comprehensive verification.
 
 ### Platform completion
 
