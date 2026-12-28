@@ -16,9 +16,41 @@ package enum CompositionError: Error, Equatable {
 /// Create the bounded pipeline set before drawing. A rectangular fill within
 /// a pass is an opaque quad on Metal. Whole attachments use a load action.
 struct CompositionPipelines {
+    /// The functions that draw a batch.
+    enum Shader: String, CaseIterable {
+        case quad, copy, shrunk, shape, styled, convert
+
+        /// `copy` draws a batch of quads that all show an image's pixels as
+        /// they are, whole pixels away. That covers most of a window, and the
+        /// other features cost even the pixels that ask for none.
+        init(_ batch: FrameDraws.Batch, of draws: FrameDraws) {
+            switch batch.program {
+            case .fill: self = .quad
+            case .quad:
+                let quads = draws.quads[batch.first..<(batch.first + batch.count)]
+                self = quads.allSatisfy(Self.isCopy) ? .copy : .quad
+            case .shrunk: self = .shrunk
+            case .shape: self = .shape
+            case .styled: self = .styled
+            case .convert: self = .convert
+            }
+        }
+
+        private static func isCopy(_ quad: FrameDraws.Quad) -> Bool {
+            guard quad.features == [.image, .exact], quad.color == SIMD4(repeating: 1),
+                quad.column.lowHalf == SIMD2(1, 0), quad.row.lowHalf == SIMD2(0, 1)
+            else { return false }
+            // The quad's own shader stays within these texels.
+            let (x, y) = (quad.column.z, quad.row.z)
+            let texels = quad.area + SIMD4(x, y, x, y) + SIMD4(0.5, 0.5, -0.5, -0.5)
+            return texels.x >= quad.texels.x && texels.y >= quad.texels.y
+                && texels.z <= quad.texels.z && texels.w <= quad.texels.w
+        }
+    }
+
     private struct Key: Hashable {
         let format: MTLPixelFormat
-        let program: FrameDraws.Program
+        let shader: Shader
         let replaces: Bool
     }
 
@@ -38,20 +70,11 @@ struct CompositionPipelines {
             function.name = name
             return function
         }
-        for program in FrameDraws.Program.allCases where program != .fill {
-            let name: String
-            switch program {
-            case .quad: name = "quad"
-            case .shape: name = "shape"
-            case .styled: name = "styled"
-            case .shrunk: name = "shrunk"
-            case .convert: name = "convert"
-            case .fill: continue
-            }
+        for shader in Shader.allCases {
             let descriptor = MTL4RenderPipelineDescriptor()
-            descriptor.vertexFunctionDescriptor = function(
-                program == .styled ? "styledVertex" : "quadVertex")
-            descriptor.fragmentFunctionDescriptor = function(name + "Fragment")
+            let input = shader == .copy || shader == .styled ? shader : .quad
+            descriptor.vertexFunctionDescriptor = function(input.rawValue + "Vertex")
+            descriptor.fragmentFunctionDescriptor = function(shader.rawValue + "Fragment")
             let color = descriptor.colorAttachments[0]!
             color.sourceRGBBlendFactor = .one
             color.sourceAlphaBlendFactor = .one
@@ -59,9 +82,9 @@ struct CompositionPipelines {
             color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             for format in [MTLPixelFormat.bgra8Unorm, .rgba16Float] {
                 color.pixelFormat = format
-                for replaces in [true, false] where replaces || program != .convert {
+                for replaces in [true, false] where replaces || shader != .convert {
                     color.blendingState = replaces ? .disabled : .enabled
-                    let key = Key(format: format, program: program, replaces: replaces)
+                    let key = Key(format: format, shader: shader, replaces: replaces)
                     states[key] = try compiler.makeRenderPipelineState(
                         descriptor: descriptor, compilerTaskOptions: nil)
                 }
@@ -70,10 +93,9 @@ struct CompositionPipelines {
     }
 
     func state(
-        _ program: FrameDraws.Program, replacing: Bool, into format: MTLPixelFormat
+        _ shader: Shader, replacing: Bool, into format: MTLPixelFormat
     ) throws -> any MTLRenderPipelineState {
-        let key = Key(
-            format: format, program: program == .fill ? .quad : program, replaces: replacing)
+        let key = Key(format: format, shader: shader, replaces: replacing)
         guard let state = states[key] else { throw CompositionError.unsupportedFormat }
         return state
     }

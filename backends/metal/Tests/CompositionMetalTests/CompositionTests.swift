@@ -147,6 +147,64 @@ import Testing
         }
     }
 
+    /// Each component lies halfway between two code values, so the slightest
+    /// loss on the way to the shader rounds it the other way.
+    @Test func aRepairRoundsAColorAsAWholeClearDoes() throws {
+        let color: Float4 = (0.1, 0.7, 0.3, 1)
+        let region = Region(RegionRect(x: 3, y: 1, width: 20, height: 10))
+        let whole = try texture()
+        let repaired = try texture()
+        write(Array(repeating: .zero, count: 64 * 48), to: repaired)
+        try composer.submit(frame(FramePlan(), background: color), as: 1, into: .image(whole)) {
+            _ in nil
+        }
+        try composer.submit(
+            frame(FramePlan(), repair: region, background: color), as: 2, into: .image(repaired)
+        ) { _ in nil }
+        try composer.drain()
+        #expect(read(repaired)[5 * 64 + 10] == read(whole)[5 * 64 + 10])
+        #expect(read(repaired)[0] == .zero)
+    }
+
+    /// Images that cover whole pixels take a shader of their own, wherever the
+    /// planner cuts them. One that does more shares the batch and turns it off.
+    @Test(arguments: [false, true])
+    func copiedPixelsKeepTheirPlaceAndBlend(fades: Bool) throws {
+        let source = try texture()
+        let target = try texture()
+        write(
+            (0..<(64 * 48)).map { Pixel(UInt8($0 % 64), UInt8($0 / 64), 90, 128) }, to: source)
+        var plan = FramePlan()
+        plan.appendFillQuad(FillQuad(dst: PlanRect(output), color: (0, 0, 1, 1)))
+        plan.appendTextureQuad(
+            TextureQuad(
+                role: .content, texture: .init(raw: 1), dst: PlanRect(x: 7, y: -5, w: 64, h: 48),
+                src: nil, alpha: 1))
+        plan.appendTextureQuad(
+            TextureQuad(
+                role: .content, texture: .init(raw: 1), dst: PlanRect(x: 2, y: 40, w: 4, h: 4),
+                src: PlanRect(x: 30, y: 20, w: 4, h: 4), alpha: fades ? 0.5 : 1))
+        let draws = try frame(plan)
+        let batch = try #require(draws.batches.last)
+        #expect(batch.program == .quad)
+        try composer.submit(draws, as: 1, into: .image(target)) { _ in source }
+        try composer.drain()
+        let pixels = read(target)
+        // Half of the blue shows through, and the image starts at (7, -5).
+        for (x, y) in [(7, 0), (63, 0), (7, 42), (63, 42), (30, 20)] {
+            let under = 255.0 * (1 - 128.0 / 255)
+            let expected = [Double(x - 7) + under, Double(y + 5), 90, 255]
+            for channel in 0..<4 {
+                #expect(abs(Double(pixels[y * 64 + x][channel]) - expected[channel]) <= 1)
+            }
+        }
+        #expect(pixels[43 * 64 + 30] == Pixel(255, 0, 0, 255))
+        let share = fades ? 0.5 : 1
+        let small = pixels[41 * 64 + 3]
+        #expect(abs(Double(small.y) - 21 * share) <= 1)
+        #expect(abs(Double(small.z) - 90 * share) <= 1)
+    }
+
     /// The expected colors come from the scalar reference, including all
     /// orderings of the fractional coordinates of a cube. Allow dithering,
     /// quantization and the half precision of the table entries.

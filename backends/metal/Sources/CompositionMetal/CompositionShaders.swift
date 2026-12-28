@@ -61,19 +61,37 @@ enum CompositionShaders {
             if (flags & mask) amount *= rounded(pixel, q.mask, q.radii);
             return amount;
         }
+        // A half cannot hold every color a clear can, and a repair that draws
+        // one has to round it as the clear did.
         fragment float4 quadFragment(Vertex v [[stage_in]],
                                      const device Quad* data [[buffer(1)]],
-                                     texture2d<float> src [[texture(0)]]) {
+                                     texture2d<half> src [[texture(0)]]) {
             const device Quad& q = data[v.record];
             uint flags = uint(q.column.w);
             float4 color = q.color;
             if (flags & image) {
                 float4 texels = q.texels;
                 float2 p = clamp(mapped(q, v.position.xy), texels.xy, texels.zw);
-                float4 sample = (flags & exact) ? src.read(uint2(p)) : src.sample(linearFilter, p);
-                color *= (flags & tint) ? sample.aaaa : sample;
+                half4 sample = (flags & exact) ? src.read(uint2(p)) : src.sample(linearFilter, p);
+                color *= float4((flags & tint) ? sample.aaaa : sample);
             }
-            return color * coverage(q, v.position.xy, flags);
+            if (flags & (edges | mask)) color *= coverage(q, v.position.xy, flags);
+            return color;
+        }
+
+        // Pixels of an image as they are, moved by whole ones.
+        struct Moved {
+            float4 position [[position]];
+            int2 by [[flat]];
+        };
+        vertex Moved copyVertex(uint id [[vertex_id]], uint i [[instance_id]],
+                                const device Quad* data [[buffer(0)]],
+                                constant float2& scale [[buffer(1)]]) {
+            const device Quad& q = data[i];
+            return { place(id, q.area, scale), int2(q.column.z, q.row.z) };
+        }
+        fragment half4 copyFragment(Moved v [[stage_in]], texture2d<half> src [[texture(0)]]) {
+            return src.read(uint2(int2(v.position.xy) + v.by));
         }
 
         // Pair adjacent tent weights into one bilinear lookup in each direction.

@@ -238,7 +238,9 @@ package final class Composer {
         var start: UInt64?
         var hasTables = false
         for batch in draws.batches[run.batches] {
-            let state = try pipelines.state(batch.program, replacing: batch.replaces, into: format)
+            let state = try pipelines.state(
+                CompositionPipelines.Shader(batch, of: draws), replacing: batch.replaces,
+                into: format)
             if state !== bound {
                 encoder.setRenderPipelineState(state)
                 bound = state
