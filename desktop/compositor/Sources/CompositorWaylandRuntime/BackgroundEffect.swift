@@ -1,7 +1,7 @@
 // ext_background_effect_manager_v1 on the router. The staging successor to KDE
 // blur: a client requests a background blur region for a surface, double-buffered
-// with the surface's content (latched on wl_surface.commit via the surface's
-// commit-observer seam). The manager advertises its capabilities on bind.
+// with the surface's content (the surface publishes it on wl_surface.commit).
+// The manager advertises its capabilities on bind.
 //
 // The router owns the request/latch mechanics and publishes the committed region
 // through SceneFeeder into the renderer's backdrop-effect plan.
@@ -42,15 +42,7 @@ extension ExtBackgroundEffectManager: ExtBackgroundEffectManagerV1Requests {
         }
         guard
             id.create(
-                owner: { handle in
-                    ExtBackgroundEffectSurface(
-                        resource: handle,
-                        manager: self,
-                        surface: surface)
-                },
-                installed: { object in
-                    surface.addCommitObserver(object)
-                }) != nil
+                owner: { _ in ExtBackgroundEffectSurface(manager: self, surface: surface) }) != nil
         else {
             surface.releaseAux(.backgroundEffect)
             return
@@ -59,44 +51,32 @@ extension ExtBackgroundEffectManager: ExtBackgroundEffectManagerV1Requests {
 }
 
 /// ext_background_effect_surface_v1 owner (Rule 9). Double-buffered blur region:
-/// set_blur_region writes pending, latched and published on the surface's commit.
+/// the surface's next commit publishes what set_blur_region last asked for, or
+/// that there is none once the object is gone.
 @MainActor
-final class ExtBackgroundEffectSurface: WlSurfaceCommitObserver {
-    private let resource: WaylandResourceHandle<ExtBackgroundEffectSurfaceV1Server>
+final class ExtBackgroundEffectSurface {
     private weak var manager: ExtBackgroundEffectManager?
     private weak var surface: WlSurface?
-    private var pendingRegion: RegionSnapshot?
-    private var pendingSet = false
+    /// Whether it ever asked for anything, which its destruction then takes back.
+    private var hasAsked = false
 
-    init(
-        resource: WaylandResourceHandle<ExtBackgroundEffectSurfaceV1Server>,
-        manager: ExtBackgroundEffectManager,
-        surface: WlSurface
-    ) {
-        self.resource = resource
+    init(manager: ExtBackgroundEffectManager, surface: WlSurface) {
         self.manager = manager
         self.surface = surface
     }
 
-    func captureSurfaceCommit(
-        _ surface: WlSurface,
-        bufferAttached: Bool,
-        attachedBufferIsNonNull: Bool,
-        attachedBufferSupportsExplicitSync: Bool,
-        aux: inout SurfaceAuxState,
-        effects: inout [() -> Void]
-    ) -> Bool {
-        guard pendingSet else { return true }
-        let region = pendingRegion
+    private func ask(for region: RegionSnapshot?, of surface: WlSurface) {
         let surfaceID = surface.objectId
-        pendingSet = false
-        effects.append { [weak manager] in
+        surface.setPendingEffect(.backgroundEffect) { [weak manager] in
             manager?.publish(surfaceID: surfaceID, region: region)
         }
-        return true
     }
 
-    isolated deinit { surface?.releaseAux(.backgroundEffect) }
+    isolated deinit {
+        guard let surface else { return }
+        if hasAsked { ask(for: nil, of: surface) }
+        surface.releaseAux(.backgroundEffect)
+    }
 }
 
 extension ExtBackgroundEffectSurface: ExtBackgroundEffectSurfaceV1Requests {
@@ -105,16 +85,12 @@ extension ExtBackgroundEffectSurface: ExtBackgroundEffectSurfaceV1Requests {
         _ request: WaylandRequest<ExtBackgroundEffectSurfaceV1Server>,
         region regionRes: WaylandBorrowedObject<WlRegionServer>?
     ) {
-        guard surface != nil else {
+        guard let surface else {
             // surface_destroyed
             request.postError(.surfaceDestroyed, message: "wl_surface was destroyed")
             return
         }
-        if let region = regionRes?.owner(as: WlRegion.self) {
-            pendingRegion = region.snapshot()
-        } else {
-            pendingRegion = nil
-        }
-        pendingSet = true
+        hasAsked = true
+        ask(for: regionRes?.owner(as: WlRegion.self)?.snapshot(), of: surface)
     }
 }

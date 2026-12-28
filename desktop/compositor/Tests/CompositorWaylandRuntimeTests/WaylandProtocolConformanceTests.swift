@@ -611,6 +611,18 @@ struct WaylandProtocolConformanceTests {
         client.pump()
         #expect(probe.cleared)
         #expect(probe.background?.rectangleCount == 1)
+
+        // The region goes with the object that set it, at the next commit.
+        var destruction = WireBuilder()
+        destruction.message(object: 9, opcode: 0) { _ in }
+        try #require(client.send(destruction))
+        client.pump()
+        #expect(probe.background?.rectangleCount == 1)
+        var last = WireBuilder()
+        last.message(object: 6, opcode: 6) { _ in }
+        try #require(client.send(last))
+        client.pump()
+        #expect(probe.background == nil)
     }
 
     @Test func parentCommitAppliesSynchronizedChildrenAndStacking() throws {

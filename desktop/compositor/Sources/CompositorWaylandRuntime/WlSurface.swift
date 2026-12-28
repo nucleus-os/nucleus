@@ -294,6 +294,9 @@ import WaylandServerDispatch
     /// Double-buffered protocol objects notified when this surface's content
     /// commit applies (held weakly; dead boxes are compacted on iteration).
     private var commitObservers: [WeakCommitObserver] = []
+    /// What the next content commit does as it applies, by the kind of object
+    /// that asked. It outlives the object, whose destruction can ask for one.
+    private var pendingEffects: [SurfaceAuxKind: () -> Void] = [:]
 
     // MARK: fractional scale (wp_fractional_scale_v1) — output-affinity advice
     //
@@ -548,6 +551,12 @@ import WaylandServerDispatch
     }
     func releaseAux(_ kind: SurfaceAuxKind) { claimedAux.remove(kind) }
 
+    /// Run `effect` as the next content commit applies, in place of what `kind`
+    /// had asked of it before.
+    func setPendingEffect(_ kind: SurfaceAuxKind, _ effect: @escaping () -> Void) {
+        pendingEffects[kind] = effect
+    }
+
     /// Register a double-buffered protocol object to latch on this surface's commit.
     func addCommitObserver(_ observer: any WlSurfaceCommitObserver) {
         commitObservers.append(WeakCommitObserver(observer))
@@ -720,7 +729,8 @@ import WaylandServerDispatch
                 : nil
         }
         var capturedAux = SurfaceAuxState()
-        var effects: [() -> Void] = []
+        var effects = Array(pendingEffects.values)
+        pendingEffects.removeAll()
         var observerStateValid = true
         let roleState = role?.captureCommitState(self) ?? .none
         let topology = subsurfaceTopology.captureCommit()
