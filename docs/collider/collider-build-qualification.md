@@ -1604,13 +1604,14 @@ both the comparison and Android reusable. A DMA-BUF layout edit reaches
 Wayland validation and Linux Vulkan while Android, Metal and the browser
 remain reusable.
 
-While [native Metal composition](../graphics/native-render-qualification.md#ready-images-on-metal)
-is under test, a `CompositionMetal` edit reaches its Apple GPU suite alone.
-The production renderer, general GPU backend, Mac SDK slice, Linux
-renderer and Android host remain reusable. On the Mac Studio a test-only
-edit reused the planned `FrameExecution` and `CompositionMetal` modules and
-libraries, rebuilt the test program and reran the lane. Change the
-independence case when a host starts consuming the encoder.
+While [native Metal composition](../graphics/native-render-qualification.md#painted-frames-on-metal)
+is under test, a `CompositionMetal` edit reaches both `CompositionMetalTests`
+and `RendererMetalTests` on the Apple GPU. A `PaintingMetal` edit reaches
+only the latter. Both leave the production renderer, general GPU backend,
+Mac SDK slice, Linux renderer and Android host reusable. On the Mac Studio
+the retained-layer test edit reused the frame stores and both Metal
+modules, rebuilt the renderer test and reran its lane. Change these
+independence cases when a host starts consuming the composer.
 
 Repeat the [independence fixtures](#independence-fixtures) for these
 cases.

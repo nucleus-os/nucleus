@@ -5904,11 +5904,40 @@ no Skia dependency. Check its work separately from host integration.
 | Refusal and reuse | Refuse a conversion after encoding its producer. Neither image changes and the serial stays available. Hold the queue with a shared event. All three slots keep distinct records and a fourth submission must wait for admission without overwriting them |
 | Drawable | Reject a partial frame for a fresh drawable. Present a whole frame from the same command buffer that draws it. Release the host reference and resize the offscreen layer with the queue held. Require one successful completion after release and refuse the old extent on the new drawable |
 
-All ten tests passed in release and debug on the Mac Studio. This establishes offscreen pixel
-and command-buffer behavior. Presentation feedback on a physical display,
-Graphite handoff, device loss and comparison with the production host
-remain open. A command buffer's completion alone says nothing about when
-a person saw the frame.
+All ten tests passed in release and debug on the Mac Studio. This establishes
+offscreen pixel and command-buffer behavior. A command buffer's completion
+alone says nothing about when a person saw the frame.
+
+### Painted frames on Metal
+
+Run `collider test apple-gpu.RendererMetalTests.macos-arm64` on Apple silicon.
+The fixture selects [PaintingMetal](../../backends/metal/Sources/PaintingMetal/MetalFrameComposer.swift)
+at render core creation. Its stores share the driver's image budget. Only
+fresh content needs a Graphite submission. The native reader follows it on
+the same queue without copying the painted textures or waiting on the CPU.
+An external producer's shared event gates the reader.
+
+| Case | Required evidence |
+| --- | --- |
+| [Painted layers](../../backends/metal/Tests/RendererMetalTests/MetalPaintingTests.swift) | Compare a four-tile painting and a moving illustration with whole Graphite redraws within two code values. Sample one decoded picture directly and inside a painting and require the original pixels in both |
+| Page reuse | Change one label under Display P3 conversion. Its neighbor must survive. Move the edited label without another Graphite submission and check both the exposed and covered pixels |
+| Retained layers | Move a translucent panel with a shadow over enough stationary layers to justify retaining them. On return require a read, no new writes to the stack, no repaint of the shadow and the original pixels within two code values |
+| Queued edits | Hold the queue and record three colors of one label into separate targets. Release the queue and check each target against its own color |
+| Refusal | Reject a Graphite recording and require repaint on retry. Refuse a target after Graphite submits and require the producer alone to retire. Keep the painting for retry and leave the composition invalid. Both retries must match Graphite |
+| [External image](../../backends/metal/Tests/RendererMetalTests/MetalExternalImageTests.swift) | Hold the producer of an imported texture, submit fresh paint and replace the import. Even a paint completion for that serial must leave the import held. Release the gate and check the painted sibling, the new pixels and the release value |
+
+The Mac Studio passed all 21 renderer tests offscreen in release and debug.
+Finish pipeline warmup before holding the queue. In one debug run that
+included warmup inside the wait, the producer advanced before the test
+opened the gate. The gated cases passed a separate debug repeat run with
+warmup outside the wait.
+
+The first shadow in the
+isolated retained-layer check compiled a Graphite blur pipeline on demand.
+Check cold shadow creation again when [coverage shadows](rendering-plan.md#phase-4--replace-window-sized-shadow-rasters)
+replace the raster. The presenter still commits a separate completion
+marker. Window presentation, device loss and a physical comparison with the
+production host remain open.
 
 ### Applications on the RTX 4090
 

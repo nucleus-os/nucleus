@@ -13,13 +13,15 @@ package final class OutputConversion {
     let values: Values
     let tables: [any MTLTexture]
 
-    init(_ parameters: FinalPassParameters, unused: any MTLTexture) throws {
+    init(
+        _ parameters: FinalPassParameters, tables images: FinalPassParameters.Tables,
+        unused: any MTLTexture
+    ) throws {
         let matrix = parameters.matrix
         func row(_ i: Int) -> SIMD4<Float> {
             SIMD4(matrix[i], matrix[i + 1], matrix[i + 2], 0)
         }
         let program = parameters.program
-        let images = parameters.makeTables()
         values = Values(
             red: row(0), green: row(3), blue: row(6), exponent: program.value,
             knee: parameters.knee, headroom: parameters.headroom, levels: parameters.levels,

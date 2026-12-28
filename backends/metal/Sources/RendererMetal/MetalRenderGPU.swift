@@ -196,6 +196,10 @@ package final class MetalRenderGPU:
 
     // MARK: - Client surfaces
 
+    /// The texture and its acquire point travel together. Retirement stays
+    /// here and follows the core's last submitted serial on this queue.
+    package func composerClient(_ id: UInt64) -> MetalClientImage? { clientImages[id] }
+
     /// Whether the surface's frame is not yet ready, so the composition that
     /// samples it must wait on the GPU. Event values only move forward, so a
     /// frame seen ready here stays ready and needs no wait.

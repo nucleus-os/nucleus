@@ -2,6 +2,7 @@
 import Metal
 import NucleusGraphics
 import NucleusRendering
+@testable import PaintingMetal
 import RenderModel
 @testable import Renderer
 import RendererMetal
@@ -93,12 +94,17 @@ private final class Producer {
     let surfaceID: UInt64
 
     init() throws {
+        try self.init(native: false)
+    }
+
+    private init(native: Bool) throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let gpu = try #require(MetalRenderGPU(device: device))
         let resourceHost = SwiftResourceHost()
         core = try #require(
             RenderCore(
-                gpu: gpu, resourceHost: resourceHost, asyncRenderWakeSink: IgnoredWakeSink()))
+                gpu: gpu, resourceHost: resourceHost, asyncRenderWakeSink: IgnoredWakeSink(),
+                makeComposer: native ? { MetalFrameComposer($0, $1) } : nil))
         scene = ScenePublisher(
             store: RetainedTreeStore(resourceHost: resourceHost), core: core,
             wake: IgnoredWakeSink())
@@ -120,7 +126,9 @@ private final class Producer {
 
     /// A blue background, the external surface at `frame`, and a red square
     /// above it at (40, 40, 16, 16), all in logical points.
-    private func commitTree(external frame: (x: Float, y: Float, w: Float, h: Float)) throws {
+    private func commitTree(
+        external frame: (x: Float, y: Float, w: Float, h: Float), painted: Bool = false
+    ) throws {
         var background = LayerCreated(
             nodeId: 1, kind: .container,
             position: Point2D(x: 0, y: 0), anchorPoint: Point2D(x: 0, y: 0),
@@ -135,7 +143,15 @@ private final class Producer {
             nodeId: 3, kind: .container,
             position: Point2D(x: 40, y: 40), anchorPoint: Point2D(x: 0, y: 0),
             bounds: Bounds(w: 16, h: 16))
-        above.visualStyle = VisualStyle(backgroundColor: Color(1, 0, 0, 1))
+        if painted {
+            let red = PaintCommand(kind: .rect, x: 0, y: 0, w: 16, h: 16, color: Color(1, 0, 0, 1))
+            above.initialContent = .paint(
+                core.resourceHost.paintContents.register(
+                    Array(repeating: red, count: DirectPainting.maximumCommands + 1),
+                    width: 16, height: 16))
+        } else {
+            above.visualStyle = VisualStyle(backgroundColor: Color(1, 0, 0, 1))
+        }
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [background, external, above]
         transaction.inserted = [
@@ -201,6 +217,9 @@ private final class Producer {
 
     @Test func compositionWaitsForTheReadyValue() throws {
         attachOutput(scale: 1)
+        // Keep cold pipeline compilation outside the GPU wait. The gate
+        // should cover only submission and the check of the ready value.
+        core.finishPipelineWarmup()
         let texture = try producer.makeTexture(width: 32, height: 32)
         try producer.clear(
             texture, to: MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1), signalling: 1)
@@ -227,6 +246,45 @@ private final class Producer {
 
         let output = try #require(presenter.presentedTexture)
         #expect(bgraPixel(output, x: 20, y: 20) == Self.green)
+    }
+
+    @Test static func paintCompletionCannotReleaseAnImageWhileCompositionWaits() throws {
+        try Self(native: true).checkReleaseAfterPainting()
+    }
+
+    private func checkReleaseAfterPainting() throws {
+        let composer = try #require(core.composer as? MetalFrameComposer)
+        attachOutput(scale: 1)
+        core.finishPipelineWarmup()
+        let first = try producer.makeTexture(width: 32, height: 32)
+        let second = try producer.makeTexture(width: 32, height: 32)
+        let gate = try #require(producer.device.makeSharedEvent())
+        defer { gate.signaledValue = 1 }
+        producer.upload(Array(repeating: 255, count: 32 * 32 * 4), to: first, signalling: 1)
+        try producer.clear(
+            first, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 2,
+            after: (gate, 1))
+        try #require(present(first, ready: 2, release: 10))
+        try commitTree(external: (16, 16, 32, 32), painted: true)
+        try #require(scene.renderReady(backend: presenter))
+        let serial = core.lastSubmittedSerial
+        #expect(serial > 0 && composer.painted == serial && composer.composed == serial)
+        try #require(present(second, ready: 11, release: 20))
+        // Even if Graphite already reports this serial, the native reader
+        // still has to wait for the producer and sample the first image.
+        #expect(composer.finished(through: serial) < serial)
+        core.releaseRetiredGpuResources()
+        #expect(producer.event.signaledValue == 1)
+        #expect(core.gpu.hasRetiredClientImages)
+        gate.signaledValue = 1
+        presenter.waitForPresentation()
+        let output = try #require(presenter.presentedTexture)
+        #expect(bgraPixel(output, x: 20, y: 20) == Self.green)
+        #expect(bgraPixel(output, x: 44, y: 44) == Self.red)
+        core.releaseRetiredGpuResources()
+        #expect(producer.event.signaledValue == 10)
+        #expect(!core.gpu.hasRetiredClientImages)
+        producer.event.signaledValue = 11
     }
 
     @Test func aReplacedFrameIsReleasedOnceItsCompositionCompletes() throws {

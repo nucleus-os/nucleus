@@ -185,7 +185,7 @@ import Testing
             let p = FinalPassParameters(pipeline)
             try composer.submit(
                 draws, as: composer.submitted + 1, into: .image(target),
-                conversion: composer.makeConversion(p)
+                conversion: composer.makeConversion(p, tables: p.makeTables())
             ) { $0 == .image(.composition) ? composed : source }
             try composer.drain()
             let actual = read(target)
@@ -207,9 +207,9 @@ import Testing
         let source = try texture()
         let target = try texture()
         let composed = try texture()
-        let convert = try composer.makeConversion(
-            FinalPassParameters(
-                OutputColorPipeline(color: .sRGBDefault, nightLightKelvin: 3400, targetBits: 8)))
+        let parameters = FinalPassParameters(
+            OutputColorPipeline(color: .sRGBDefault, nightLightKelvin: 3400, targetBits: 8))
+        let convert = try composer.makeConversion(parameters, tables: parameters.makeTables())
         let repair = Region(RegionRect(x: 13, y: 9, width: 38, height: 20))
         let original = Pixel(57, 186, 40, 255)
         let marker = Pixel(117, 31, 246, 255)

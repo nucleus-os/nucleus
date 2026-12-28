@@ -30,6 +30,10 @@ package final class Composer {
     package private(set) var submitted: UInt64 = 0
     package private(set) var completed: UInt64 = 0
 
+    /// A producer with this serial can finish before the composition that
+    /// reads it. No device-wide completion report may cross that boundary.
+    package var firstPending: UInt64? { pending > 0 ? slots[oldest].serial : nil }
+
     package init(queue: any MTLCommandQueue) throws {
         self.queue = queue
         pipelines = try CompositionPipelines(device: queue.device)
@@ -39,8 +43,10 @@ package final class Composer {
 
     /// Prepare once for a display preference. Only tables the transfer
     /// actually reads need backing of their own.
-    package func makeConversion(_ parameters: FinalPassParameters) throws -> OutputConversion {
-        try OutputConversion(parameters, unused: unused)
+    package func makeConversion(
+        _ parameters: FinalPassParameters, tables: FinalPassParameters.Tables
+    ) throws -> OutputConversion {
+        try OutputConversion(parameters, tables: tables, unused: unused)
     }
 
     /// Never infer success from a later command buffer. On failure the owner
@@ -69,12 +75,13 @@ package final class Composer {
 
     /// Resolve ready images on this queue. A source names the same tracked
     /// texture throughout the frame, with the extent used to lower the draws.
-    /// The host arranges any external waits first. One command buffer orders every
+    /// One command buffer orders the external waits, every
     /// pass, presentation and the host's completion notification. An error
     /// before commit consumes neither the serial nor the drawable.
     package func submit(
         _ draws: FrameDraws, as serial: UInt64, into target: Target,
         conversion: OutputConversion? = nil,
+        waits: [(event: any MTLSharedEvent, value: UInt64)] = [],
         completion: (@Sendable (Bool) -> Void)? = nil,
         image: (FrameDraws.Source) -> (any MTLTexture)?
     ) throws {
@@ -91,6 +98,7 @@ package final class Composer {
             else { throw CompositionError.incompleteDrawable }
         }
         guard let command = queue.makeCommandBuffer() else { throw CompositionError.allocation }
+        for wait in waits { command.encodeWaitForEvent(wait.event, value: wait.value) }
         let index = (oldest + pending) % slots.count
         let records = try upload(draws, in: index)
         for run in draws.runs {
@@ -146,7 +154,7 @@ package final class Composer {
         conversion: OutputConversion?, image: (FrameDraws.Source) -> (any MTLTexture)?
     ) throws {
         let area = run.area
-        guard texture.device === queue.device, texture.textureType == .type2D,
+        guard texture.device.registryID == queue.device.registryID, texture.textureType == .type2D,
             texture.storageMode != .memoryless, texture.hazardTrackingMode != .untracked,
             texture.usage.isEmpty || texture.usage.contains(.renderTarget),
             texture.pixelFormat == .bgra8Unorm || texture.pixelFormat == .rgba16Float,
@@ -222,7 +230,8 @@ package final class Composer {
             }
             if let source = batch.source {
                 guard let input = image(source) else { throw CompositionError.missingImage }
-                guard input.device === queue.device, input !== texture, !input.isFramebufferOnly,
+                guard input.device.registryID == queue.device.registryID,
+                    input !== texture, !input.isFramebufferOnly,
                     input.textureType == .type2D, input.hazardTrackingMode != .untracked,
                     input.pixelFormat == .bgra8Unorm || input.pixelFormat == .rgba8Unorm
                         || input.pixelFormat == .rgba16Float,

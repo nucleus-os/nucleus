@@ -215,8 +215,11 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		// Native composition is still in tests. Neither renderer pulls in
 		// the general GPU backend, and the GPU product needs neither.
 		{"backends/metal/Sources/CompositionMetal/Composer.swift",
-			[]string{"test.apple-gpu.CompositionMetalTests" + mac},
-			[]string{"test.apple-gpu.RendererMetalTests" + mac, "test.apple-gpu.GPUMetalTests" + mac, "sdk.slice.macos", "framework.Renderer.release" + linux, android}, false},
+			[]string{"test.apple-gpu.CompositionMetalTests" + mac, "test.apple-gpu.RendererMetalTests" + mac},
+			[]string{"test.apple-gpu.GPUMetalTests" + mac, "sdk.slice.macos", "framework.Renderer.release" + linux, android}, false},
+		{"backends/metal/Sources/PaintingMetal/MetalFrameComposer.swift",
+			[]string{"test.apple-gpu.RendererMetalTests" + mac},
+			[]string{"test.apple-gpu.CompositionMetalTests" + mac, "test.apple-gpu.GPUMetalTests" + mac, "sdk.slice.macos", "framework.Renderer.release" + linux, android}, false},
 		{"backends/metal/Sources/RendererMetal/MetalRenderGPU.swift",
 			[]string{"test.apple-gpu.RendererMetalTests" + mac, "sdk.slice.macos"},
 			[]string{"framework.NucleusGPU.release" + mac, "test.apple-gpu.GPUMetalTests" + mac, "sdk.surface" + mac, "framework.Renderer.release" + mac, "framework.Renderer.release" + linux, android}, false},

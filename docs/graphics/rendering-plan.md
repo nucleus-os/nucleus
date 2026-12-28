@@ -3,7 +3,7 @@
 Status: active. Phases 1 and 2 are complete.
 [Phase 3](#phase-3--own-submission-and-native-output) is in progress.
 The [Vulkan composer](native-render-qualification.md#composition-encoders)
-and [Metal composer](native-render-qualification.md#ready-images-on-metal)
+and [Metal composer](native-render-qualification.md#painted-frames-on-metal)
 run in tests alone. Production still composes through Graphite. The
 [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
 is the display control. Neither establishes an end-to-end gain from a
@@ -305,16 +305,24 @@ Step 3 is under way. The [Metal composer](../../backends/metal/Sources/Compositi
 draws ready images from the same records. On the Mac Studio,
 [pixel and lifetime checks](native-render-qualification.md#ready-images-on-metal)
 passed for partial repairs, rounded masks, conversion, queued frames and
-replacement of an offscreen drawable. Each frame uses one command buffer.
+replacement of an offscreen drawable. Ready images take one composition
+command buffer.
 
-Next, drive the Metal composer from the frame stores. Settle the damage
-of the kept composition separately from the whole image a fresh drawable
-needs. Order fresh paintings and composition on the
-[shared Metal queue](graphite-composition-audit.md#where-producer-ordering-can-fail)
-and check failure between the two submissions. Bind presentation and
-retirement to the host's acquired generation, including rejection, device
-loss and late completion. Verify external waits and last-use releases.
-Keep the production host on Graphite throughout the comparison.
+The [Metal frame composer](../../backends/metal/Sources/PaintingMetal/MetalFrameComposer.swift)
+now uses the shared frame stores. A frame that needs new paint submits
+Graphite first on the [same queue](graphite-composition-audit.md#where-producer-ordering-can-fail).
+The native reader samples those textures directly. The two submissions
+share a serial. [Offscreen checks](native-render-qualification.md#painted-frames-on-metal)
+cover page edits, queued readers, producer and consumer refusal, external
+waits and last-use release.
+
+Next, drive a Mac window through this composer in tests. Bind the acquired
+drawable, presentation and completion to the native command buffer.
+Preserve the distinction between repairing a kept composition and filling
+a fresh drawable. Exercise rejection, resize, device loss and late
+completion against the host's acquired generation. Compare pixels and
+work with the production Graphite host, which stays unchanged throughout
+the comparison.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
