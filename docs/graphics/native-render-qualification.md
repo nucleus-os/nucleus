@@ -5338,13 +5338,13 @@ no Skia dependency. Check its work separately from host integration.
 | Partial repair | A partial clear replaces only its rectangle. Two disjoint repairs match the whole redraw inside and retain marker pixels everywhere else. Metal attachment loads and clears cover the whole texture, so load on partial repairs and draw any regional clear within the pass |
 | Rounded masks | Compare the fractional arc against distance from its center. Cut away part of a child crossing the opposite arc by repair and by opaque cover. The surviving corners must match exactly for fills and images |
 | Batches | Check order across a change of texture, minification, a bordered rectangle, a blended quad and nonzero instance offsets. A rounded stroke leaves its interior empty |
-| Large quads | Draw images and fills with rounded masks, fractional edges and translucency over much of a window. Repair the same window in small tiles. Every pixel must match exactly, although large quads are drawn alone, their middle apart from their rim, and small ones together |
+| Large quads | Draw images and fills with rounded masks, fractional edges and translucency over much of a window. Repair the same window in small tiles. Every pixel must match exactly, although large quads are drawn alone, their middle apart from their rim, and small ones together. Require the same of 32 random arrangements. A middle six rows too tall failed the fixed one and seven of those |
 | Rounding | A color drawn by a repair, and an unscaled image, round and blend as a whole clear and the general shader do |
 | Conversion | Read back eight-bit output from a half-float composition. Compare all six encodings, including a cube with a separate ramp, to the scalar reference within two code values. Converted repairs preserve the dither origin and untouched pixels of both images |
 | Refusal and reuse | Refuse a conversion after encoding its producer. Neither image changes and the serial stays available. Hold the queue with a shared event and submit seven frames, more than one window has in flight. Each keeps its own records, and a later frame reuses the storage once they complete. The queue is idle, and its event reached, only after the last of them |
 | Drawable | Reject a partial frame for a fresh drawable. Decline a whole one after encoding it and require the serial and drawable to stay usable. Then present it right after the commands that draw it. Release the host reference and resize the offscreen layer with the queue held. Require one successful completion after release and refuse the old extent on the new drawable |
 
-All 14 tests passed in release and debug on the Mac Studio. The lane runs
+All 15 tests passed in release and debug on the Mac Studio. The lane runs
 under Metal's API and shader validation, as the other Apple GPU lanes do.
 Leaving one texture out of a frame's residency set ended the run at the draw
 that sampled it. This establishes
@@ -5455,6 +5455,10 @@ runs, per step.
   117 and 114 frames, native 108 and 109. The median frame took the GPU
   207–213 µs on Graphite and 258 µs on native, which paints the labels into
   pages first. Native also spent 10% more time on the rendering thread.
+- **Commands.** A native frame of ready content took one command buffer with
+  two passes, the composition's and the drawable's. One with fresh paint took
+  one more command buffer, Graphite's. Graphite's own frames took two, and
+  the second only presents the drawable.
 - **CPU.** The clocks moved a rendering thread's time threefold between
   runs of one scene, so compare instructions. The native process ran 4%
   fewer than Graphite's for the card and 7% more where everything moves,

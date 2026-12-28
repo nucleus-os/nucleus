@@ -568,16 +568,6 @@ import Testing
     /// A quad that covers much of a window is drawn alone, and the small pieces
     /// of a repair together. A pixel gets the same from either.
     @Test func smallPiecesOfLargeQuadsMatchThemWhole() throws {
-        let area = RegionRect(x: 0, y: 0, width: 512, height: 384)
-        let source = try texture(covering: area)
-        let whole = try texture(covering: area)
-        let pieced = try texture(covering: area)
-        var gradient: [Pixel] = []
-        for y in 0..<384 {
-            for x in 0..<512 { gradient.append(Pixel(UInt8(x / 2), UInt8(y / 2), 90, 200)) }
-        }
-        write(gradient, to: source)
-        write(Array(repeating: .zero, count: gradient.count), to: pieced)
         let picture = PlanRect(x: 20, y: 10, w: 440, h: 330)
         let panel = PlanRect(x: 100.5, y: 60.25, w: 380, h: 300)
         var plan = FramePlan()
@@ -597,6 +587,83 @@ import Testing
                 maskRRect: RRectMask(rect: panel, radii: (26, 26, 26, 26))))
         plan.appendFillQuad(
             FillQuad(dst: PlanRect(x: 200, y: 30.5, w: 300, h: 320), color: (0, 0.2, 0.9, 0.3)))
+        let pixels = try requireSameInPieces(plan)
+        // Along this row each of the four comes to lie over the ones before.
+        let row = pixels[(200 * 512)..<(201 * 512)]
+        let shown = [5, 30, 60, 150, 300].map { row[row.startIndex + $0] }
+        #expect(Set(shown).count == 5)
+    }
+
+    /// The same of any quads, however their edges and masks divide them.
+    @Test(arguments: UInt64(0)..<32)
+    func smallPiecesOfRandomQuadsMatchThemWhole(seed: UInt64) throws {
+        var random = Generator(state: seed)
+        func number(_ range: ClosedRange<Float>, whole: Bool) -> Float {
+            let value = Float.random(in: range, using: &random)
+            return whole ? value.rounded() : (value * 8).rounded() / 8
+        }
+        func rectangle() -> PlanRect {
+            let isWhole = Bool.random(using: &random)
+            return PlanRect(
+                x: number(-60...200, whole: isWhole), y: number(-60...120, whole: isWhole),
+                w: number(200...520, whole: isWhole), h: number(200...400, whole: isWhole))
+        }
+        func radius() -> Float { number(0...90, whole: Bool.random(using: &random)) }
+        var plan = FramePlan()
+        for _ in 0..<Int.random(in: 3...7, using: &random) {
+            let place = rectangle()
+            var mask: RRectMask?
+            if Int.random(in: 0..<4, using: &random) > 0 {
+                // The quad's own corners, or those of something around it.
+                let rounded = Bool.random(using: &random) ? place : rectangle()
+                mask = RRectMask(rect: rounded, radii: (radius(), radius(), radius(), radius()))
+            }
+            let alpha = Bool.random(using: &random) ? 1 : number(0.1...0.9, whole: false)
+            if Bool.random(using: &random) {
+                let green = number(0...1, whole: false)
+                plan.appendFillQuad(
+                    FillQuad(dst: place, color: (0.8, green, 0.2, alpha), maskRRect: mask))
+            } else {
+                var shown: PlanRect? = PlanRect(x: 8, y: 4, w: 300, h: 250)
+                var place = place
+                if Bool.random(using: &random) {
+                    shown = nil
+                    place = PlanRect(x: place.x.rounded(), y: place.y.rounded(), w: 512, h: 384)
+                }
+                plan.appendTextureQuad(
+                    TextureQuad(
+                        role: .content, texture: .init(raw: 1), dst: place, src: shown,
+                        alpha: alpha, maskRRect: mask))
+            }
+        }
+        _ = try requireSameInPieces(plan)
+    }
+
+    private struct Generator: RandomNumberGenerator {
+        var state: UInt64
+
+        mutating func next() -> UInt64 {
+            state &+= 0x9e37_79b9_7f4a_7c15
+            var value = state
+            value = (value ^ (value >> 30)) &* 0xbf58_476d_1ce4_e5b9
+            value = (value ^ (value >> 27)) &* 0x94d0_49bb_1331_11eb
+            return value ^ (value >> 31)
+        }
+    }
+
+    /// Draw `plan` over a window whole, then as the small pieces of two repairs,
+    /// and require the same of both. Returns the pixels.
+    private func requireSameInPieces(_ plan: FramePlan) throws -> [Pixel] {
+        let area = RegionRect(x: 0, y: 0, width: 512, height: 384)
+        let source = try texture(covering: area)
+        let whole = try texture(covering: area)
+        let pieced = try texture(covering: area)
+        var gradient: [Pixel] = []
+        for y in 0..<384 {
+            for x in 0..<512 { gradient.append(Pixel(UInt8(x / 2), UInt8(y / 2), 90, 200)) }
+        }
+        write(gradient, to: source)
+        write(Array(repeating: .zero, count: gradient.count), to: pieced)
         func largest(_ draws: FrameDraws) -> Float {
             draws.quads.map {
                 let size = $0.area.highHalf - $0.area.lowHalf
@@ -604,8 +671,8 @@ import Testing
             }.max() ?? 0
         }
         let draws = try frame(plan, covering: area)
-        #expect(largest(draws) > 100_000)
-        try composer.submit(draws, as: 1, into: .image(whole)) { _ in source }
+        #expect(largest(draws) > 65_536)
+        try composer.submit(draws, as: composer.submitted + 1, into: .image(whole)) { _ in source }
         // Two halves of a checkerboard, so that no piece grows into its neighbor.
         for half in 0..<2 {
             let tiles = (0..<48).filter { ($0 % 8 + $0 / 8) % 2 == half }.map {
@@ -613,16 +680,15 @@ import Testing
             }
             let pieces = try frame(plan, covering: area, repair: Region(rectangles: tiles))
             #expect(largest(pieces) <= 4096)
-            try composer.submit(pieces, as: UInt64(half + 2), into: .image(pieced)) { _ in source }
+            try composer.submit(pieces, as: composer.submitted + 1, into: .image(pieced)) { _ in
+                source
+            }
         }
         try composer.drain()
         let (expected, found) = (read(whole), read(pieced))
         let wrong = expected.indices.filter { expected[$0] != found[$0] }
         #expect(wrong.isEmpty, "\(wrong.count) pixels, first \(wrong.prefix(4))")
-        // Along this row each of the four comes to lie over the ones before.
-        let row = expected[(200 * 512)..<(201 * 512)]
-        let shown = [5, 30, 60, 150, 300].map { row[row.startIndex + $0] }
-        #expect(Set(shown).count == 5)
+        return expected
     }
 
     @Test func aRoundedStrokeLeavesItsMiddleEmpty() throws {

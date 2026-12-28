@@ -347,8 +347,10 @@ the five scenes used on Vulkan. The table of 1,920 labels takes 15% more,
 because its labels are painted into pages first. Large quads are
 [divided](../../backends/metal/Sources/CompositionMetal/DrawDivision.swift)
 so that most of a window's pixels go through the cheapest shader that draws
-them exactly. What remains is to follow the window through live resize and
-movement between displays.
+them exactly. A frame of ready content takes one command buffer there. The
+Apple GPU lanes run under Metal's validation, which no renderer trips. What
+remains is to follow the window through live resize and movement between
+displays.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
