@@ -83,12 +83,13 @@ package struct PlaneColorConversion: Sendable, Hashable {
             ColorMath.toXYZ(.sRGB).inverse
             * ColorMath.bradford(from: primaries.white, to: Chromaticity.d65)
             * ColorMath.toXYZ(primaries)
-        let display = Matrix3(
-            rows: (0..<3).map { row in
-                SIMD3(
-                    Double(finalPass.matrix[row * 3]), Double(finalPass.matrix[row * 3 + 1]),
-                    Double(finalPass.matrix[row * 3 + 2]))
-            })
+        let displayRows = (0..<3).map { row -> SIMD3<Double> in
+            let offset = row * 3
+            return SIMD3(
+                Double(finalPass.matrix[offset]), Double(finalPass.matrix[offset + 1]),
+                Double(finalPass.matrix[offset + 2]))
+        }
+        let display = Matrix3(rows: displayRows)
         // The lowest value a row gives is the sum of its negative entries, and
         // the highest that of its positive ones.
         let rows = (display * toWorkingSpace).rows
