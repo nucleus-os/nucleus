@@ -46,6 +46,9 @@ direct package behavior and a platform control on each relevant role.
 Trace how [development SDKs](../distribution/swift-sdk-distribution.md#development-builds)
 select a fixed candidate. Identify which steps a live worktree needs to
 repeat after an edit and which outputs it can reuse.
+Inventory the writers and readers of local run records, benchmark results,
+traces and graphics captures. Distinguish evidence needed after a checkout
+is removed from disposable compiler state.
 Record cold execution, a warm repeat, one edit, verified restoration,
 failure and cancellation separately. Preserve the
 [invalidation matrix](collider-build-qualification.md#invalidation-matrix).
@@ -154,11 +157,39 @@ Key downstream work on the actual exports each task consumes. Record
 local provenance separately from content identity. Prevent publication
 of local exports and their dependent results, including on cache hits.
 
+### Persistent local evidence
+
+Let a developer select a persistent artifact directory per project outside
+every checkout. Keep checkout-local storage as the default. Never infer a
+destination from a parent directory or grant one project access to another
+project's records. Keep compiler scratch, extracted products, active task
+outputs, editor state and incremental identities in their owning checkout.
+
+Allocate a unique run directory in the selected store before recording
+evidence. Write run records, benchmark exports, Tracy and Perfetto traces,
+RenderDoc and Nsight captures and diagnostic bundles there as they are
+produced. Record project, checkout, revision, effective input identities,
+host, target, instrumentation and outcome. Treat a worktree name as a
+label. Preserve interrupted runs and keep active writes safe from cleanup.
+Report an unavailable selected store explicitly. Never silently redirect
+the only copy into a disposable checkout.
+
+Resolve run IDs, logs and capture references from another checkout of the
+same project without the original source path. Make retention and removal
+explicit. Keep evidence out of build keys, product caches, source mirrors
+and automatic publication. Preserve the existing CI diagnostic contract.
+
 **Gate.** Attempt reuse with matching task names and bytes under the wrong
 publisher, store and repository. Reject each unauthorized result. Verify
 restoration with the right proof, offline local reuse, missing credentials
 and cleanup during a concurrent read. Check that no request, diagnostic
 or deletion crosses the configured boundary.
+Record concurrently from two worktrees with identical task names. Interrupt
+one capture, remove both worktrees, then reuse a worktree name. Recover the
+completed evidence and identify the partial run from a fresh checkout.
+Verify cleanup respects active writers, a second project's store and
+previously retained evidence. Demonstrate unchanged build keys and hosted
+diagnostics before retiring any manual archive workflow.
 
 ## Phase 6 — Select tests and explain work per project
 
