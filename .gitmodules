@@ -1,6 +1,7 @@
 [submodule "third-party/skia"]
 	path = third-party/skia
-	url = https://skia.googlesource.com/skia.git
+	url = https://github.com/nucleus-os/skia.git
+	branch = nucleus
 [submodule "third-party/swift-java"]
 	path = third-party/swift-java
 	url = https://github.com/nucleus-os/swift-java.git

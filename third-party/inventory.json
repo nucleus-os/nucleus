@@ -5,7 +5,7 @@
       "notice": "ninja"
     },
     "third-party/skia": {
-      "revision": "8545bf8ac90e133321053bad6cce3f8c33788984",
+      "revision": "b91e0874186d8b054ec8421253908d9f8cdfc092",
       "notice": "skia"
     },
     "third-party/swift-java": {
@@ -24,7 +24,7 @@
   "skia": {
     "skia": {
       "license": "BSD-3-Clause",
-      "revision": "8545bf8ac90e133321053bad6cce3f8c33788984",
+      "revision": "b91e0874186d8b054ec8421253908d9f8cdfc092",
       "archives": [
         "libskia.a",
         "skia.lib",
@@ -44,7 +44,7 @@
     },
     "skcms": {
       "license": "BSD-3-Clause",
-      "revision": "8545bf8ac90e133321053bad6cce3f8c33788984",
+      "revision": "b91e0874186d8b054ec8421253908d9f8cdfc092",
       "archives": [
         "libskcms.a",
         "skcms.lib"

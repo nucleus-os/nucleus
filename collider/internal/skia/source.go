@@ -13,8 +13,9 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 )
 
-// Remote is the upstream of the gitlink.
-const Remote = "https://skia.googlesource.com/skia.git"
+// Remote is the fork the gitlink pins a commit of. Its nucleus branch holds an
+// upstream revision and our fixes to it.
+const Remote = "https://github.com/nucleus-os/skia.git"
 
 // Gitlink is the checkout path that pins the Skia commit.
 const Gitlink = "third-party/skia"

@@ -193,19 +193,19 @@ package final class MetalRenderGPU:
         onClientSurfaces clientSurfaceIDs: [UInt64],
         submissionSerial: UInt64
     ) -> nucleus.skia.SubmissionResult {
-        var waits: [nucleus.skia.MetalEventWait] = unsafe []
+        var waits: [nucleus.skia.MetalEventPoint] = unsafe []
         unsafe waits.reserveCapacity(clientSurfaceIDs.count)
         for id in clientSurfaceIDs {
             guard let image = clientImages[id] else { continue }
-            var wait = unsafe nucleus.skia.MetalEventWait()
+            var wait = unsafe nucleus.skia.MetalEventPoint()
             unsafe wait.event = UnsafeRawPointer(
                 Unmanaged.passUnretained(image.event as AnyObject).toOpaque())
             unsafe wait.value = image.readyValue
             unsafe waits.append(wait)
         }
         // The borrowed events stay alive in `clientImages` across the call.
-        return unsafe graphiteContext.submitWaitingOnEvents(
-            recording, waits.span, submissionSerial)
+        return unsafe graphiteContext.submitWithEvents(
+            recording, waits.span, nucleus.skia.MetalEventPoint(), submissionSerial)
     }
 
     // MARK: - Client surfaces

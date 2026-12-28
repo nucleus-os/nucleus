@@ -1794,10 +1794,10 @@ void GraphiteContext::loseDevice() const noexcept {
 }
 
 #if defined(__APPLE__)
-SubmissionResult GraphiteContext::submitWaitingOnEvents(
+SubmissionResult GraphiteContext::submitWithEvents(
     const Recording &recording,
-    std::span<const MetalEventWait> waits [[clang::noescape]],
-    uint64_t submissionSerial) const noexcept {
+    std::span<const MetalEventPoint> waits [[clang::noescape]],
+    MetalEventPoint signal, uint64_t submissionSerial) const noexcept {
     return interopOr(SubmissionResult{
         .status = Status::submitFailed,
         .contextUsable = false,
@@ -1816,7 +1816,7 @@ SubmissionResult GraphiteContext::submitWaitingOnEvents(
 
     std::vector<skgpu::graphite::BackendSemaphore> semaphores;
     semaphores.reserve(waits.size());
-    for (const MetalEventWait &wait : waits) {
+    for (const MetalEventPoint &wait : waits) {
         if (wait.event == nullptr) continue;
         semaphores.push_back(skgpu::graphite::BackendSemaphores::MakeMetal(
             static_cast<CFTypeRef>(wait.event), wait.value));
@@ -1825,6 +1825,13 @@ SubmissionResult GraphiteContext::submitWaitingOnEvents(
     info.fRecording = rec->recording.get();
     info.fNumWaitSemaphores = semaphores.size();
     info.fWaitSemaphores = semaphores.data();
+    skgpu::graphite::BackendSemaphore signalled;
+    if (signal.event != nullptr) {
+        signalled = skgpu::graphite::BackendSemaphores::MakeMetal(
+            static_cast<CFTypeRef>(signal.event), signal.value);
+        info.fNumSignalSemaphores = 1;
+        info.fSignalSemaphores = &signalled;
+    }
     attachSubmissionCompletion(
         info, impl_->submissionCompletion, submissionSerial, false);
     auto result = insert(*impl_, info, *rec);

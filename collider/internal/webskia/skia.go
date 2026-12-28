@@ -18,7 +18,7 @@ import (
 )
 
 const Name = "web.skia"
-const revision = "8545bf8ac90e133321053bad6cce3f8c33788984"
+const revision = "b91e0874186d8b054ec8421253908d9f8cdfc092"
 const patch = "platforms/web/patches/emdawn.patch"
 
 func Task() task.Task {

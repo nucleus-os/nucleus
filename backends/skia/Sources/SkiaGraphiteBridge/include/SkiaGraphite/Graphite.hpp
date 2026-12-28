@@ -729,16 +729,18 @@ RasterDecodeResult decodeEncodedImageMemory(
     int32_t maxWidth, int32_t maxHeight) noexcept;
 
 #if defined(__APPLE__)
-/// A borrowed `id<MTLTexture>` to wrap as a Graphite image or render target. The
-/// façade never retains it: the owner keeps the texture alive for as long as a
-/// wrapping `Image` or `Surface` is in use.
-/// One wait on a borrowed `id<MTLSharedEvent>`: the submission's GPU work
-/// starts only once the event reaches `value`.
-struct MetalEventWait {
-    const void *event = nullptr;  // id<MTLSharedEvent> (borrowed)
+/// A value of a borrowed `id<MTLEvent>`, which orders a submission against
+/// other queues of its device. A wait holds the submission's GPU work back
+/// until the event reaches `value`. A signal moves the event there once that
+/// work is done.
+struct MetalEventPoint {
+    const void *event = nullptr;  // id<MTLEvent> (borrowed), or null for none
     uint64_t value = 0;
 };
 
+/// A borrowed `id<MTLTexture>` to wrap as a Graphite image or render target. The
+/// façade never retains it: the owner keeps the texture alive for as long as a
+/// wrapping `Image` or `Surface` is in use.
 struct MetalTextureDescriptor {
     const void *texture = nullptr;  // id<MTLTexture> (borrowed)
     int32_t width = 0;
@@ -1160,12 +1162,13 @@ public:
 #endif
 #if defined(__APPLE__)
     /// Insert exactly one recording whose GPU work first waits on every event in
-    /// `waits`, and submit without waiting on the CPU. The events are borrowed
-    /// for the call; Graphite retains what its command buffer still needs.
-    SubmissionResult submitWaitingOnEvents(
+    /// `waits` and then signals `signal`, and submit without waiting on the CPU.
+    /// The events are borrowed for the call; Graphite retains what its command
+    /// buffer still needs.
+    SubmissionResult submitWithEvents(
         const Recording &recording,
-        std::span<const MetalEventWait> waits [[clang::noescape]],
-        uint64_t submissionSerial) const noexcept;
+        std::span<const MetalEventPoint> waits [[clang::noescape]],
+        MetalEventPoint signal, uint64_t submissionSerial) const noexcept;
 #endif
     /// Submit ordinary Graphite work without a CPU wait. Completion advances the
     /// same monotonically increasing serial observed by
