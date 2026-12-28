@@ -112,15 +112,20 @@ struct WindowMotionTests {
     /// content so a capture tells the two apart.
     private static let answerColor: [UInt8] = [0xE0, 0x30, 0x50, 0xFF]
 
-    /// Present a buffer at the size of the latest configure.
+    /// Present a buffer at the size of the latest configure. One that arrives
+    /// before the buffer has left asks for another.
     private func answer(
         _ scene: Scene, color: [UInt8] = Self.color, format: WlShmFormat = .xrgb8888
     ) throws {
-        let size = try #require(scene.configured())
-        try scene.client.present(
-            width: size.width, height: size.height, logicalWidth: size.width,
-            logicalHeight: size.height, color: color, format: format)
-        scene.client.pump(scene.fixture)
+        for _ in 0..<4 {
+            let size = try #require(scene.configured())
+            try scene.client.present(
+                width: size.width, height: size.height, logicalWidth: size.width,
+                logicalHeight: size.height, color: color, format: format)
+            scene.client.pump(scene.fixture)
+            if scene.client.outcome != .superseded { break }
+        }
+        #expect(scene.client.outcome == .committed)
     }
 
     private var author: (Scene) -> WindowSceneAuthor { { $0.fixture.desktop.sceneAuthor } }

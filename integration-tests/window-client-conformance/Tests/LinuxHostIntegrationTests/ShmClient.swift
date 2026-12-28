@@ -37,6 +37,10 @@ enum ShmClientFailure: Error { case mapping }
     /// Each surface's last pool and buffer, kept alive while it shows them.
     private var buffers:
         [ObjectIdentifier: (WaylandProxy<WlShmPoolClient>, WaylandProxy<WlBufferClient>)] = [:]
+    /// What became of the last commit; nil until that is known. A configure
+    /// that arrives before the commit has left supersedes it, and the client
+    /// has to draw again.
+    private(set) var outcome: WaylandCommitOutcome?
 
     init(fixture: WaylandRouterTestFixture, title: String = "shm-fractional") throws {
         var sockets: [Int32] = [-1, -1]
@@ -121,18 +125,22 @@ enum ShmClientFailure: Error { case mapping }
             try surface.attach(buffer: buffer, x: 0, y: 0)
             try surface.damageBuffer(x: 0, y: 0, width: width, height: height)
         }
+        outcome = nil
+        let completion: @MainActor (WaylandCommitOutcome) -> Void = { [weak self] in
+            self?.outcome = $0
+        }
         if let clock, let endpoint, surface === window.surface {
             let use = NucleusSurfaceUse(bufferID: buffer.identity, releasePoint: 0)
             let image = endpoint.borrow(WaylandRenderReference(buffer))
             try clock.commit(
                 try #require(surface.renderState), use: use, target: FrameTarget.immediate(0),
-                completion: { _ in }
+                completion: completion
             ) { () throws(WaylandProxyError) in
                 try clock.surface.attach(buffer: image, x: 0, y: 0)
                 try clock.surface.damageBuffer(x: 0, y: 0, width: width, height: height)
             }
         } else {
-            try surface.submit(permit, completion: { _ in }, encode)
+            try surface.submit(permit, completion: completion, encode)
         }
     }
 
