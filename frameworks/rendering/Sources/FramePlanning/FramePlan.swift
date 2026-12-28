@@ -299,9 +299,12 @@ package struct ExecSpec: Sendable {
     package var solidFallbackRgba: Float4 = (0, 0, 0, 0)
     package var foregroundVariant: ForegroundVibrancyVariant = .light
 
-    /// How a material blurs where a pixel shows a point. `scaled(by:)` has it
-    /// blur equally at every scale.
-    package static let materialBlur = DualKawase(levels: 2, offset: 3)
+    /// How a material blurs where a pixel shows a point, unless its target says
+    /// otherwise: the one place that sets the strength. A level about doubles
+    /// how far it blurs, and the offset tunes that in between. `scaled(by:)`
+    /// has it blur equally at every scale, and every renderer takes the result
+    /// as data.
+    package static let materialBlur = DualKawase(levels: 3, offset: 3)
 
     package init(
         clearBlurSigma: Float? = nil,

@@ -140,10 +140,16 @@ by the native renderers. It stays an exact Gaussian in Graphite.
 - The grain of 2% shows. It was planned before and never drawn.
 - Colors brighter than white keep their brightness in extended color.
 
-Two levels at an offset of three have a standard deviation of 9.4 points,
-close to the nine-point Gaussian they replace. The three levels that the
-architecture [starts from](rendering-architecture.md#backdrop-materials)
-have one of 19.2. Which of them ships is judged on a display.
+- A material blurs about twice as far. Three levels at an offset of three have
+  a standard deviation of 19.2 points, where the Gaussian had nine. Two levels
+  have one of 9.4.
+
+One [constant](../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift),
+`ExecSpec.materialBlur`, sets that strength, and a `RenderTarget` can take
+another from one frame to the next. The planner and shaders take levels and
+offset as data, and a test that needs a certain strength names it, so
+changing the constant changes nothing else. Measure the cost of
+[moving glass](#moving-glass) again with it.
 
 ## Shadows
 
@@ -5351,8 +5357,9 @@ The host now goes by the [outcome](../../frameworks/rendering/Sources/NucleusRen
 of the frame it asked for.
 
 An offscreen layer hands out three drawables and reports no presented time.
-Window movement between displays and live resize need a window on the
-physical display and remain open.
+Window movement between displays and live resize need someone to watch a
+window on a Mac's display. That is deferred and holds nothing up: both are
+taken to work, and neither has been observed.
 
 ### Applications on a Mac's display
 

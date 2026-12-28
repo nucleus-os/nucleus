@@ -20,6 +20,9 @@ package struct RenderTarget: Sendable, Equatable {
     /// The display headroom images with a gain map render to: one on an SDR
     /// display, its peak over reference white on an HDR one.
     package var headroom: Float = 1
+    /// How its materials blur where a pixel shows a point. Another strength
+    /// takes effect with the next frame, which draws every material again.
+    package var materialBlur = ExecSpec.materialBlur
 }
 
 /// Accumulated rounded clip: the intersection rect plus the per-corner radii of

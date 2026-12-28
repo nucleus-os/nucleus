@@ -305,7 +305,8 @@ extension FrameDriver {
             outputId: 1,
             logicalRect: LogicalRect(x: 0, y: 0, width: 200, height: 200),
             pixelSize: PixelSize(width: 400, height: 400),
-            scale: 1, fractionalScale: 2, overlayUsableArea: UsableArea())
+            scale: 1, fractionalScale: 2, overlayUsableArea: UsableArea(),
+            materialBlur: DualKawase(levels: 2, offset: 3))
 
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,

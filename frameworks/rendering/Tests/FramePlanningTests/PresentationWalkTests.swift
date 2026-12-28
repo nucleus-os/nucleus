@@ -180,6 +180,47 @@ import Testing
         #expect(quad(side: 100, scale: 1).flatMiddle == nil)
     }
 
+    /// A display can blur its materials otherwise from one frame to the next.
+    /// That draws each of them again, and nothing beside them.
+    @Test @MainActor func anotherStrengthDrawsTheMaterialsAgain() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var glass = Self.layer(1, x: 20, y: 30, w: 40, h: 20)
+        glass.backdropAttachment = BackdropAttachment(
+            materialRole: .default, blendingMode: .behindWindow, state: .active,
+            appearance: .auto, emphasized: false, mask: .none, shape: .rect((0, 0, 40, 20)))
+        var label = Self.layer(2, x: 300, y: 300, w: 50, h: 10)
+        label.initialContent = .paint(PaintContentHandle(raw: 1))
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [glass, label]
+        create.inserted = [
+            LayerInserted(nodeId: 1, parentId: 0, index: 0),
+            LayerInserted(nodeId: 2, parentId: 0, index: 1),
+        ]
+        try store.ingest(create).get()
+        // Once shown, neither layer has changed.
+        _ = store.publish()
+        store.markPresented()
+        let scene = try #require(store.publish())
+        func plan(_ blur: DualKawase) -> FramePlan {
+            PresentationWalk.buildFramePlan(
+                tree: scene.tree,
+                target: RenderTarget(
+                    outputId: 1, logicalRect: LogicalRect(x: 0, y: 0, width: 400, height: 400),
+                    pixelSize: PixelSize(width: 800, height: 800), scale: 2, fractionalScale: 2,
+                    overlayUsableArea: UsableArea(), materialBlur: blur),
+                frame: FrameInfo(outputId: 1, width: 800, height: 800))
+        }
+        let before = plan(DualKawase(levels: 1, offset: 2))
+        let stronger = DualKawase(levels: 2, offset: 1.5)
+        let after = plan(stronger)
+        #expect(after.placedBackdrops.map(\.filter) == [.material(stronger.scaled(by: 2))])
+        let damage = after.damage(since: before.drawn, preservesContents: true)
+        #expect(!damage.full)
+        #expect(damage.presented == Region(RegionRect(x: 40, y: 60, width: 80, height: 40)))
+        let same = plan(stronger).damage(since: after.drawn, preservesContents: true)
+        #expect(same.repair.isEmpty && same.presented.isEmpty)
+    }
+
     @Test func walkLayerTreeIntoFramePlan() {
         var tree = LayerTree()
         var transaction = Transaction(contextId: compositorContextId)
@@ -294,7 +335,7 @@ import Testing
             return nil
         }.first
         #expect(backdrop?.groupId == 1, "walk-backdrop-group")
-        #expect(backdrop?.blur == ExecSpec.materialBlur.scaled(by: 2), "walk-backdrop-blur")
+        #expect(backdrop?.blur == target.materialBlur.scaled(by: 2), "walk-backdrop-blur")
 
         // Content: four textured quads (external + paint + hosted external +
         // nested hosted paint); the pure container emits nothing and the shadow

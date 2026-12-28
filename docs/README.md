@@ -148,13 +148,14 @@ verification below.
     - **Phase 1** is complete: applications and the desktop share preparation
       and [frame identity](graphics/render-benchmarking.md#frame-attribution).
     - **Phase 2** is complete: execution and retirement are separate from Skia.
-    - **Phase 3** gives Vulkan and Metal ownership of composition and
-      output conversion in tests. Check [what Graphite saves](graphics/graphite-composition-audit.md)
-      with ready images and changing application paint before adding effects.
+    - **Phase 3** is complete: Vulkan and Metal own composition and output
+      conversion in tests. Preserve [what Graphite saves](graphics/graphite-composition-audit.md)
+      with ready images and changing application paint.
     - **Phase 4** is complete: every renderer draws a [shadow](graphics/rendering-architecture.md#shadows)
       from its coverage, with no image.
-    - **Phases 5–6** implement [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials)
-      and reuse. Qualify the complete path before adoption.
+    - **Phase 5** is complete: every renderer draws [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials).
+    - **Phase 6** is under way: it reuses their filtered content and adopts
+      native composition. Qualify the complete path before adoption.
     - **Phases 7–8** qualify driver observations and recovery, then
       use [one display timeline](graphics/rendering-architecture.md#one-display-timeline)
       for scheduling and feedback. Physical NVIDIA scanout requires

@@ -398,7 +398,7 @@ package enum PresentationWalk {
                 tintRgba: tintComponents(attachment.tint, &plan),
                 tintBlend: attachment.tint.a,
                 alpha: input.layer.effectiveMaterialOpacity() * input.combinedOpacity,
-                blur: ExecSpec.materialBlur.scaled(by: target.fractionalScale),
+                blur: target.materialBlur.scaled(by: target.fractionalScale),
                 foregroundVariant: attachment.appearance == .dark ? .dark : .light))
     }
 
@@ -439,7 +439,7 @@ package enum PresentationWalk {
                     shape: .rect((physical.x, physical.y, physical.w, physical.h)),
                     mask: .none,
                     alpha: input.combinedOpacity,
-                    blur: ExecSpec.materialBlur.scaled(by: scale)))
+                    blur: target.materialBlur.scaled(by: scale)))
         }
     }
 

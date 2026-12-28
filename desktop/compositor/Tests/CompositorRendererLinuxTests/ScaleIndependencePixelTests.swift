@@ -108,12 +108,15 @@ import Testing
                 let shown = try requireValue(
                     unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
                     "no readback")
-                let start = pixels.height / 2 * pixels.width
-                // Inside the material, clear of its ends.
+                // Inside the material, clear of its ends. Its rows show the same
+                // but for its grain, which their mean leaves out.
                 let columns = Int(40 * scale)..<Int(200 * scale)
-                rises.append(
-                    try Self.rise(
-                        of: columns.map { Double(shown[(start + $0) * 4]) }, scale: scale))
+                let rows = Int(30 * scale)..<Int(90 * scale)
+                let mean = columns.map { x in
+                    rows.reduce(0.0) { $0 + Double(shown[($1 * pixels.width + x) * 4]) }
+                        / Double(rows.count)
+                }
+                rises.append(try Self.rise(of: mean, scale: scale))
             }
             #expect(rises[0] > 5, "the edge is not blurred: \(rises)")
             for rise in rises {

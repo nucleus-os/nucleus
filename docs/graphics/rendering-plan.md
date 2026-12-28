@@ -1,9 +1,10 @@
 # Shared rendering and presentation
 
-Status: active. Phases 1, 2 and 4 are complete.
-[Phase 3](#phase-3--own-submission-and-native-output) lacks only checks that
-need a window on a Mac's display. [Phase 5](#phase-5--implement-material-filtering)
-is implemented and lacks its judgment on a display.
+Status: active. Phases 1 to 5 are complete, and
+[Phase 6](#phase-6--reuse-filtered-content-and-adopt-native-composition) is
+under way. Nobody has watched a native window resize, change displays or
+move glass on a Mac's display. That is deferred and holds nothing up: all
+three are [taken to work](native-render-qualification.md#mac-windows-on-metal).
 The [Vulkan composer](native-render-qualification.md#composition-encoders)
 and [Metal composer](native-render-qualification.md#painted-frames-on-metal)
 run in tests alone. Production still composes through Graphite. The
@@ -306,7 +307,7 @@ its labels are painted into pages first. Keep small repairs in the
 comparison on both devices. Preserve the table's gains and the lifetime
 of pages read by earlier frames.
 
-Step 3 is under way. The [Metal composer](../../backends/metal/Sources/CompositionMetal/Composer.swift)
+Step 3 is complete. The [Metal composer](../../backends/metal/Sources/CompositionMetal/Composer.swift)
 draws ready images from the same records. On the Mac Studio,
 [pixel and lifetime checks](native-render-qualification.md#ready-images-on-metal)
 passed for partial repairs, rounded masks, conversion, queued frames and
@@ -350,9 +351,8 @@ because its labels are painted into pages first. Large quads are
 [divided](../../backends/metal/Sources/CompositionMetal/DrawDivision.swift)
 so that most of a window's pixels go through the cheapest shader that draws
 them exactly. A frame of ready content takes one command buffer there. The
-Apple GPU lanes run under Metal's validation, which no renderer trips. What
-remains is to follow the window through live resize and movement between
-displays.
+Apple GPU lanes run under Metal's validation, which no renderer trips. Live
+resize and movement between displays have not been watched there.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
@@ -399,7 +399,7 @@ than Graphite on an RTX 4090 and 2% more GPU time on an M2 Ultra.
 
 ## Phase 5 — Implement material filtering
 
-Vulkan, Metal and Graphite each encode [Dual Kawase](rendering-architecture.md#backdrop-materials)
+Complete. Vulkan, Metal and Graphite each encode [Dual Kawase](rendering-architecture.md#backdrop-materials)
 from [one sequence](../../frameworks/rendering/Sources/FramePlanning/DualKawase.swift)
 of levels and footprints, and draw the last step with the material's look
 and clip straight into the composition. Production draws through Graphite
@@ -419,10 +419,26 @@ an RTX 4090, the new blur takes Graphite 13% less GPU work than the Gaussian
 it replaced, and the native renderer 16% less. On an M2 Ultra it takes
 Graphite 4% more GPU time and the native renderer 14% more.
 
-**Exit.** Choose the strength, and check temporal stability and
-accessibility, on a physical display.
+Materials blur through three levels at an offset of three, about twice as
+far as the Gaussian did. [One constant](native-render-qualification.md#materials)
+sets that. Glass that glides over still content changes at its rim alone, and
+Reduce Transparency replaces it with a solid color. Tests hold both, and
+nobody has judged the motion on a display.
 
 ## Phase 6 — Reuse filtered content and adopt native composition
+
+Under way. Each output is to keep one image at half its size with the
+filtered source of every material, each where it lies on the output. The
+[planner](../../frameworks/rendering/Sources/FramePlanning/BackdropRepair.swift)
+follows every change into it by drawing order. A label above glass leaves it
+alone, moving glass lacks what it reveals, and a change beneath spoils what
+it reaches. A frame draws again only what the lacking part samples. In a
+[model](../../frameworks/rendering/Tests/FramePlanningTests/BackdropRepairTests.swift)
+of random scenes with overlapping glass each repair equals a full redraw.
+Another strength or drawing order drops what was kept. No renderer keeps the
+image yet, so every material that is drawn is still filtered whole. A
+window's shadow lies beneath its own glass, so dragging the window changes
+what that glass samples. Resolve that before measuring drags.
 
 Extend group validity to filtered versions and compatible intermediate
 levels. The stack ends at the first backdrop, and every window with a

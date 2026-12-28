@@ -565,10 +565,12 @@ import Vulkan
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         try store.ingest(Self.scene()).get()
         if isDirect { try store.ingest(Self.show(false)).get() }
-        let target = RenderTargetAssembly.make(
+        var target = RenderTargetAssembly.make(
             .init(
                 outputId: 1, logicalRect: .init(width: 128, height: 128),
                 pixelSize: .init(width: Self.side, height: Self.side), fractionalScale: 1.25))
+        // One that samples most of so small an output leaves few partial repairs.
+        target.materialBlur = DualKawase(levels: 2, offset: 3)
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "RepairPixelTests"
         ) { device, context, recorder in
