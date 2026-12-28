@@ -748,6 +748,40 @@ import Testing
         }
     }
 
+    /// A large border is drawn along its sides alone. What it surrounds is the
+    /// color of the background, which hides what lies beneath where it is
+    /// opaque, or nothing.
+    @Test(arguments: [Float(0), 0.5, 1])
+    func aBordersMiddleIsItsBackground(alpha: Float) throws {
+        var plan = FramePlan()
+        plan.appendVisualStyle(
+            VisualStyleQuad(
+                dst: PlanRect(x: 10, y: 10, w: 160, h: 100), backgroundColor: (1, 0.5, 0, alpha),
+                borderWidths: (1, 2, 3, 4), borderTopColor: (1, 1, 1, 1),
+                borderRightColor: (1, 1, 1, 1), borderBottomColor: (1, 1, 1, 1),
+                borderLeftColor: (1, 1, 1, 1), cornerRadii: (8, 6, 5, 7), alpha: 1))
+        let draws = try Self.draws(plan).draws
+        // A pixel within the border, and beyond the corners along the top.
+        let middle = SIMD4<Float>(23, 12, 161, 106)
+        let plain = draws.batches.filter { $0.program == .quad || $0.program == .fill }
+            .flatMap { draws.quads[$0.first..<$0.first + $0.count] }
+            .filter { $0.color == SIMD4(alpha, 0.5 * alpha, 0, alpha) }
+        #expect(plain.map(\.area) == (alpha > 0 ? [middle] : []))
+        #expect(draws.batches.contains { $0.program == .fill } == (alpha == 1))
+        var covered = Region()
+        for style in draws.styled {
+            let area = RegionRect(
+                x: Int32(style.area.x), y: Int32(style.area.y),
+                width: Int32(style.area.z - style.area.x),
+                height: Int32(style.area.w - style.area.y))
+            #expect(covered.intersection(Region(area)).isEmpty)
+            covered.formUnion(area)
+        }
+        let whole = Region(RegionRect(x: 10, y: 10, width: 160, height: 100))
+        let hole = Region(RegionRect(x: 23, y: 12, width: 138, height: 94))
+        #expect(covered == whole.subtracting(hole))
+    }
+
     /// CSS shrinks all the corners together until none overlap.
     @Test func cornersThatOverlapShrinkTogether() throws {
         let mask = RRectMask(rect: PlanRect(x: 0, y: 0, w: 60, h: 40), radii: (60, 20, 0, 20))

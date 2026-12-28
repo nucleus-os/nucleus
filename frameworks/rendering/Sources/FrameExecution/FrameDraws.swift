@@ -611,31 +611,47 @@ package struct FrameDraws: Sendable {
             }
         }
 
-        /// The middle of `area`, which its mask takes nothing from, and how to
-        /// draw that without one. Nil where it has no mask, or takes nothing
-        /// from too few pixels to draw them apart.
-        func unmasked(in area: RegionRect) -> (draw: Draw, middle: RegionRect)? {
-            func middle(of quad: inout Quad) -> RegionRect? {
-                guard quad.features.contains(.mask) else { return nil }
-                quad.features.remove(.mask)
-                let (mask, radii) = (quad.mask, quad.radii)
-                (quad.mask, quad.radii) = (SIMD4(), SIMD4())
+        /// The middle of `area`, which neither a mask nor a border reaches, and
+        /// how to draw that without them: not at all where a border surrounds
+        /// nothing. Nil where there is neither, or too few pixels are left to
+        /// draw them apart.
+        func middle(of area: RegionRect) -> (area: RegionRect, draw: Draw?)? {
+            func middle(inside edges: SIMD4<Float>, _ radii: SIMD4<Float>) -> RegionRect? {
                 let rect = PlanRect(
-                    x: mask.x, y: mask.y, w: mask.z - mask.x, h: mask.w - mask.y)
+                    x: edges.x, y: edges.y, w: edges.z - edges.x, h: edges.w - edges.y)
                 let middle = RRectMask(rect: rect, radii: (radii.x, radii.y, radii.z, radii.w))
                     .middle(of: PlanRect(area))?.inwardRect
                 return middle.flatMap { $0.isWorthHiding ? $0 : nil }
             }
+            func unmasked(_ quad: Quad) -> (area: RegionRect, quad: Quad)? {
+                guard quad.features.contains(.mask),
+                    let area = middle(inside: quad.mask, quad.radii)
+                else { return nil }
+                var quad = quad
+                quad.features.remove(.mask)
+                (quad.mask, quad.radii) = (SIMD4(), SIMD4())
+                return (area, quad)
+            }
             switch self {
-            case .quad(var quad, let program, let source, let clip, let opaque):
-                return middle(of: &quad).map {
-                    (.quad(quad, program, source, clip: clip, opaque: opaque), $0)
+            case .quad(let quad, let program, let source, let clip, let opaque):
+                return unmasked(quad).map {
+                    ($0.area, .quad($0.quad, program, source, clip: clip, opaque: opaque))
                 }
             case .decoded(var record, let source, let clip, let opaque):
-                return middle(of: &record.quad).map {
-                    (.decoded(record, source, clip: clip, opaque: opaque), $0)
+                return unmasked(record.quad).map {
+                    record.quad = $0.quad
+                    return ($0.area, .decoded(record, source, clip: clip, opaque: opaque))
                 }
-            case .styled: return nil
+            case .styled(let style, let opaque):
+                // Within the border the corners are rounded less.
+                let widths = style.widths
+                let inside = style.rect + SIMD4(widths.w, widths.x, -widths.y, -widths.z)
+                guard let area = middle(inside: inside, style.radii) else { return nil }
+                guard style.background.w > 0 else { return (area, nil) }
+                return (
+                    area,
+                    .quad(Quad(color: style.background), .quad, nil, clip: nil, opaque: opaque)
+                )
             }
         }
     }
@@ -870,15 +886,16 @@ package struct FrameDraws: Sendable {
             replaces: true, source: nil)
     }
 
-    /// Append the part of `draw` in `area`. Each pixel pays for a mask it is
-    /// tested against, and blends where any of its record does, so the middle
-    /// of a large rounded rectangle is drawn as the plain one it is.
+    /// Append the part of `draw` in `area`. Each pixel pays for the mask or the
+    /// border it is tested against, and blends where any of its record does. So
+    /// the middle of a large rounded or bordered rectangle is drawn as the plain
+    /// one it is.
     private mutating func append(_ draw: Draw, in area: RegionRect) {
         guard let area = draw.clipped(to: area) else { return }
-        guard let (unmasked, middle) = draw.unmasked(in: area) else {
+        guard let (middle, plain) = draw.middle(of: area) else {
             return append(draw, over: area)
         }
-        append(unmasked, over: middle)
+        if let plain { append(plain, over: middle) }
         for rect in Region(area).subtracting(Region(middle)).rectangles {
             append(draw, over: rect)
         }
