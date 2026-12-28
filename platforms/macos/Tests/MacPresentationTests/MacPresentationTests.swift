@@ -80,9 +80,11 @@ let patience = Duration.seconds(180)
         let output = try #require(services.makeOutput(id: 1, layer: layer, observe: probe.hold))
         probe.output = output
         let (ticks, sink) = AsyncStream<FrameTarget>.makeStream()
+        let (published, publication) = AsyncStream<Void>.makeStream()
         let watchdog = Task {
             try await Task.sleep(for: patience)
             sink.finish()
+            publication.finish()
             probe.markers.continuation.finish()
             completion.finish()
         }
@@ -135,34 +137,39 @@ let patience = Duration.seconds(180)
         var markers = probe.markers.stream.makeAsyncIterator()
         let (firstSerial, firstRevision) = try #require(await markers.next())
         var retired = [firstSerial: firstRevision]
-        // Use a fresh pool for the replacement. An unattached layer can
-        // exhaust its drawables before another UI tick arrives.
         output.detach()
         output.detach()
-        let next = try #require(
-            services.makeOutput(id: 2, layer: CAMetalLayer()) { stage in
-                if case .retirement(let serial, let revision, _) = stage {
-                    completion.yield((serial, revision))
-                }
-            })
         var replacement = Layers.LayerTransaction(context: context)
         try replacement.removeAnimation(for: .opacity, from: root)
         try replacement.setProperties(.init(opacity: 1), for: root)
         try replacement.commit()
-        next.onTick = { target in
-            next.onTick = nil
-            next.publish(
+        // One window publishes the replacement and another shows it. Until the
+        // UI answers its first tick, a window draws the animation published
+        // above. An unattached layer takes none of its three drawables back, so
+        // a late answer finds none left for the replacement.
+        let publisher = try #require(services.makeOutput(id: 2, layer: CAMetalLayer()))
+        publisher.onTick = { target in
+            publisher.onTick = nil
+            publisher.publish(
                 target: target, contextID: context.id.rawValue,
                 root: root.id.rawValue, input: [])
+            publication.finish()
         }
+        publisher.resize(width: 96, height: 48, scale: 2, maximumFPS: 120)
+        publisher.setVisible(true)
+        for await _ in published {}
+        publisher.detach()
+        let next = try #require(
+            services.makeOutput(id: 3, layer: CAMetalLayer()) { stage in
+                if case .retirement(let serial, let revision, _) = stage {
+                    completion.yield((serial, revision))
+                }
+            })
         next.resize(width: 96, height: 48, scale: 2, maximumFPS: 120)
         next.setVisible(true)
         var completions = recovered.makeAsyncIterator()
-        var replacementMarkers: [UInt64: UInt64] = [:]
-        while let (serial, revision) = await completions.next() {
-            #expect(replacementMarkers.updateValue(revision, forKey: serial) == nil)
-            if revision > firstRevision { break }
-        }
+        let (shownSerial, shownRevision) = try #require(await completions.next())
+        var replacementMarkers = [shownSerial: shownRevision]
         next.detach()
         services.invalidate()
         await withCheckedContinuation { continuation in
@@ -179,7 +186,8 @@ let patience = Duration.seconds(180)
             #expect(replacementMarkers.updateValue(revision, forKey: serial) == nil)
         }
         #expect(retired.values.allSatisfy { $0 == firstRevision })
-        #expect(replacementMarkers.values.contains { $0 > firstRevision })
+        #expect(replacementMarkers.values.allSatisfy { $0 > firstRevision })
+        #expect(publisher.gate.usage.outstanding == 0)
         let final = next.gate.usage
         #expect(Set(replacementMarkers.keys) == Set(1..<(final.submitted + 1)))
         #expect(final.completed == final.submitted)
