@@ -45,7 +45,7 @@ var Composition = Set{
 	Output:  "backends/vulkan/Sources/CompositionVulkan/CompositionShaders.swift",
 	Type:    "CompositionShaders",
 	Source:  "backends/vulkan/Shaders/composition.slang",
-	Entries: []string{"quadVertex", "quadFragment", "shrunkFragment", "decodedVertex", "decodedFragment", "shapeFragment", "shadowFragment", "descendFragment", "ascendFragment", "glassFragment", "halveFragment", "gaussianFragment", "enlargeFragment", "styledVertex", "styledFragment", "convertFragment"},
+	Entries: []string{"quadVertex", "quadFragment", "shrunkFragment", "decodedVertex", "decodedFragment", "videoFragment", "shapeFragment", "shadowFragment", "descendFragment", "ascendFragment", "glassFragment", "halveFragment", "gaussianFragment", "enlargeFragment", "styledVertex", "styledFragment", "convertFragment"},
 }
 
 // GPUView are the shaders of the GPU view's tests. They include the header

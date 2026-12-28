@@ -21,12 +21,13 @@ package protocol FrameInputs: AnyObject {
 /// An image that a frame samples, whose maker chose how it holds colors.
 package struct LentImage {
     package let image: CompositionImage
-    /// How to read its colors; nil where they are the working space's.
+    /// How to read its colors; nil where they are the working space's and the
+    /// image holds them as RGB.
     package let decoding: ColorDecoding?
 
     package init(_ image: CompositionImage, decoding: ColorDecoding? = nil) {
         self.image = image
-        self.decoding = decoding
+        self.decoding = decoding ?? (image.video == nil ? nil : .asHeld)
     }
 }
 

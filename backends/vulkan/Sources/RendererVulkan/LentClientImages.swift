@@ -253,7 +253,7 @@ extension VulkanRenderGPU {
     /// What `clientSurfaceID` shows, for a composer to sample; nil when it
     /// shows nothing.
     package func composerClient(_ clientSurfaceID: UInt64) -> ComposerClient? {
-        lentImages.image(on: clientSurfaceID).map { .lent($0) }
+        lentImages.image(on: clientSurfaceID).map { .lent($0, nil) }
     }
 
     /// The semaphore that the next submission to sample `clientSurfaceID` waits

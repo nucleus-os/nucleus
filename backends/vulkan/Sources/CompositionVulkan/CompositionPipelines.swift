@@ -35,21 +35,28 @@ final class CompositionPipelines {
 
     init(_ maker: PipelineMaker) { self.maker = maker }
 
-    /// `steps` are those of a conversion.
+    /// `steps` are those of a conversion. `video` is what the pipeline reads an
+    /// image of luma and chroma through.
     func pipeline(
         _ program: FrameDraws.Program, replaces: Bool, into format: VkFormat,
-        steps: OutputConversion.Steps? = nil
+        steps: OutputConversion.Steps? = nil, reading video: VideoSampling? = nil
     ) throws(CompositionError) -> VK.Pipeline {
         precondition((program == .convert) == (steps != nil), "only a conversion has steps")
+        precondition(video == nil || program == .decoded, "\(program) reads no video")
         let key = PipelineMaker.Key(
-            program: program, replaces: replaces, format: VK.bits(format), steps: steps)
+            program: program, replaces: replaces, format: VK.bits(format), steps: steps,
+            video: video?.conversion)
         if let made = pipelines[key] { return made.handle.handle }
         let pipeline: PipelineMaker.Pipeline
         if let prepared = maker.takePrepared(key) {
             pipeline = prepared
         } else {
-            pipeline = try maker.make(key)
-            late.append("composition \(program)\(replaces ? "" : ", blended") into \(key.format)")
+            pipeline = try maker.make(key, layout: video?.layout.handle)
+            late.append(
+                """
+                composition \(program)\(video == nil ? "" : " video")\
+                \(replaces ? "" : ", blended") into \(key.format)
+                """)
         }
         pipelines[key] = pipeline
         return pipeline.handle.handle
@@ -101,7 +108,9 @@ package struct PipelinePreparation: Sendable {
         let replaces: Bool
         let format: UInt32
         /// Of `Program.convert` alone.
-        let steps: OutputConversion.Steps?
+        var steps: OutputConversion.Steps?
+        /// How the image it reads is, if of luma and chroma.
+        var video: VulkanYCbCrConversion?
     }
 
     /// Nothing but its last owner uses the handle to destroy it.
@@ -146,6 +155,12 @@ package struct PipelinePreparation: Sendable {
             modules[name] = try ShaderModule(device, words)
         }
         self.modules = modules
+        layout = try Self.makeLayout(device, images: images, tables: tables)
+    }
+
+    static func makeLayout(
+        _ device: VulkanDeviceLifetime, images: ImageBindings, tables: ImageBindings
+    ) throws(CompositionError) -> VkOwned<VK.PipelineLayout> {
         let nested = VulkanParameters()
         defer { withExtendedLifetime(nested) {} }
         let sets = unsafe [Optional(images.layout.handle.raw), tables.layout.handle.raw]
@@ -160,18 +175,18 @@ package struct PipelinePreparation: Sendable {
         guard let layout = unsafe device.createPipelineLayout(info: info) else {
             throw .outOfMemory
         }
-        self.layout = layout
+        return layout
     }
 
     /// Make every pipeline that draws into an image of `format`, but those that
-    /// convert, whose steps follow from a display. Returns how many are made.
+    /// convert, whose steps follow from a display, or read video, whose layout
+    /// follows from its encoding. Returns how many are made.
     func prepare(_ format: VkFormat) -> Int {
         var count = 0
         for program in FrameDraws.Program.allCases
         where program != .convert && Self.stages(of: program) != nil {
             for replaces in [true, false] where program.draws(replacing: replaces) {
-                let key = Key(
-                    program: program, replaces: replaces, format: VK.bits(format), steps: nil)
+                let key = Key(program: program, replaces: replaces, format: VK.bits(format))
                 if prepare(key) { count += 1 }
             }
         }
@@ -271,9 +286,13 @@ package struct PipelinePreparation: Sendable {
         }
     }
 
-    func make(_ key: Key) throws(CompositionError) -> Pipeline {
+    /// `videoLayout` is that of `key.video`, if it has one.
+    func make(
+        _ key: Key, layout videoLayout: VK.PipelineLayout? = nil
+    ) throws(CompositionError) -> Pipeline {
+        precondition((key.video == nil) == (videoLayout == nil), "video has a layout of its own")
         guard let names = Self.stages(of: key.program), let vertex = modules[names.vertex],
-            let fragment = modules[names.fragment]
+            let fragment = modules[key.video == nil ? names.fragment : "videoFragment"]
         else { preconditionFailure("no shaders draw \(key.program)") }
         // A record is an array of four-component vectors, one attribute each.
         let stride = UInt32(key.program.recordStride)
@@ -375,7 +394,7 @@ package struct PipelinePreparation: Sendable {
         unsafe info.pMultisampleState = nested.copy(samples)
         unsafe info.pColorBlendState = nested.copy(blend)
         unsafe info.pDynamicState = nested.copy(dynamic)
-        unsafe info.layout = layout.handle.raw
+        unsafe info.layout = (videoLayout ?? layout.handle).raw
         var made: VkPipeline?
         let result = unsafe VK.withInput(&info, &target) {
             unsafe create(device.handle, cache.handle.raw, 1, $0.pointer, nil, &made)

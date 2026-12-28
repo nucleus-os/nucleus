@@ -160,18 +160,22 @@ import VulkanC
 
     /// `shared` as frames draw into it, or sample it if `isSampled`. `use` was
     /// its last use until now, and every frame leaves it for `home`.
+    /// `conversion` is how one of luma and chroma is read, which its client can
+    /// declare anew.
     private func adopt(
-        _ shared: SharedImage, use: ImageUse, home: ImageUse, isSampled: Bool
+        _ shared: SharedImage, use: ImageUse, home: ImageUse, isSampled: Bool,
+        conversion: VulkanYCbCrConversion? = nil
     ) throws(CompositionError) -> CompositionImage {
         let composer = renderer.composer
-        if let known = shared.composed as? Adopted, known.composer === composer, known.home == home
+        if let known = shared.composed as? Adopted, known.composer === composer,
+            known.home == home, known.image.conversion == conversion
         {
             return known.image
         }
         let image = try composer.adopt(
             shared.image, of: shared.owner, width: shared.width, height: shared.height,
             format: shared.format, use: use, home: home, isSampled: isSampled,
-            ignoresAlpha: shared.ignoresAlpha)
+            ignoresAlpha: shared.ignoresAlpha, conversion: conversion)
         shared.composed = Adopted(image, home: home, by: composer)
         return image
     }
@@ -241,15 +245,17 @@ import VulkanC
         private func client(_ id: UInt64) throws(UnsupportedContent) -> LentImage? {
             let shared: SharedImage
             let home: ImageUse
+            var conversion: VulkanYCbCrConversion?
             switch composer.gpu.composerClient(id) {
             case nil: return nil
-            case .graphite(let what): throw UnsupportedContent(what)
-            case .lent(let image): (shared, home) = (image, .lent(until: .fragmentShaderBit))
+            case .lent(let image, let video):
+                (shared, home, conversion) = (image, .lent(until: .fragmentShaderBit), video)
             case .filled(let image): (shared, home) = (image, .sampled)
             }
             let decoding = source.decoding(ofClientSurface: id, isOpaque: shared.ignoresAlpha)
             do throws(CompositionError) {
-                let image = try composer.adopt(shared, use: home, home: home, isSampled: true)
+                let image = try composer.adopt(
+                    shared, use: home, home: home, isSampled: true, conversion: conversion)
                 return LentImage(image, decoding: decoding)
             } catch { throw UnsupportedContent("a client's buffer: \(error)") }
         }

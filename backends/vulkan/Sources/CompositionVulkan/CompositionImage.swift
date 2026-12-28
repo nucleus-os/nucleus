@@ -115,19 +115,30 @@ package struct ImageUse: Equatable, Sendable {
         let ignoresAlpha: Bool
         let isScratch: Bool
         let home: ImageUse?
+        let video: VideoSampling?
         var use: ImageUse
 
+        /// `bindings` are those that frames sample it through, which `video`
+        /// has of its own for an image of luma and chroma.
         init(
             _ image: VkBorrowed<VK.Image>, of owner: AnyObject, on device: VulkanDeviceLifetime,
             width: Int32, height: Int32, format: VkFormat, use: ImageUse, home: ImageUse?,
-            ignoresAlpha: Bool, isScratch: Bool, bindings: ImageBindings?
+            ignoresAlpha: Bool, isScratch: Bool, bindings: ImageBindings?,
+            video: VideoSampling? = nil
         ) throws(CompositionError) {
             precondition(image.belongs(to: device), "an image of another device")
+            let nested = VulkanParameters()
+            defer { withExtendedLifetime(nested) {} }
             var info = unsafe VkImageViewCreateInfo()
             unsafe info.image = image.handle.raw
             unsafe info.viewType = VK_IMAGE_VIEW_TYPE_2D
             unsafe info.format = format
-            if ignoresAlpha { unsafe info.components.a = VK_COMPONENT_SWIZZLE_ONE }
+            if let video {
+                // It has no alpha to replace, and may not be given one.
+                unsafe info.pNext = nested.conversion(video.handle.handle)
+            } else if ignoresAlpha {
+                unsafe info.components.a = VK_COMPONENT_SWIZZLE_ONE
+            }
             unsafe info.subresourceRange = CompositionImage.range
             guard let view = unsafe device.createImageView(info: info) else { throw .outOfMemory }
             binding = try bindings?.bind([view.handle])
@@ -139,6 +150,7 @@ package struct ImageUse: Equatable, Sendable {
             self.ignoresAlpha = ignoresAlpha
             self.isScratch = isScratch
             self.home = home
+            self.video = video
             self.use = use
             self.owner = owner
         }
@@ -162,6 +174,10 @@ package struct ImageUse: Equatable, Sendable {
     /// can leave anything in the unused bits of its format. Such an image is
     /// only ever sampled.
     package var ignoresAlpha: Bool { backing.ignoresAlpha }
+    /// What it is read through, if it holds luma and chroma. Only
+    /// `FrameDraws.Program.decoded` shows such an image.
+    var video: VideoSampling? { backing.video }
+    package var conversion: VulkanYCbCrConversion? { backing.video?.conversion }
     /// Whether nothing it holds outlasts the submission that draws it.
     package var isScratch: Bool { backing.isScratch }
     /// What every submission that uses it leaves it for; nil where it stays as

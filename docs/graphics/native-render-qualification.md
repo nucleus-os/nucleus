@@ -5407,6 +5407,20 @@ orders. Both now decode each sample before they average, so the hidden color
 of a transparent pixel takes no part in it. Graphite had divided light by
 its alpha after the average.
 
+### Clients' video
+
+`gpuDRM_aClientsVideoLooksTheSameFromEitherRenderer` lends each renderer one
+linear buffer of 64×16 pixels, in NV12 and then in P010, whose chroma changes
+along both axes. It declares every matrix and range, then every chroma
+location with the video enlarged, shrunk and on as many pixels as it has,
+and last PQ and HLG over BT.2020. No channel may differ by more than two
+steps of 255, and the validation layers may report nothing. Three further
+frames of one encoding must make no pipeline and write no descriptor.
+
+On December 28, 2026, both formats passed on the RTX 4090. A device whose
+modifiers offer other chroma filters or locations, and planes in separate
+memory, remain untested in the native renderer.
+
 ### Applications on a Mac's display
 
 The [comparison](../../integration-tests/mac-host/Tests/MacHostIntegrationTests/RendererComparisonTests.swift)

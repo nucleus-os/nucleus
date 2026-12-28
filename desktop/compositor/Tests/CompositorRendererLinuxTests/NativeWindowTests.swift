@@ -104,9 +104,12 @@ import WindowClientRender
         func didPresentFrame() {}
     }
 
-    /// Draws as the composer it holds does, but makes nothing ahead of frames.
+    /// Draws as the composer it holds does, but makes nothing ahead of frames,
+    /// and refuses them when it is told to.
     private final class UnpreparedComposer: FrameComposer {
         let composer: VulkanFrameComposer
+        /// What frames hold that it has no way to draw.
+        var unsupported: String?
         init(_ composer: VulkanFrameComposer) { self.composer = composer }
 
         func warmup() -> @Sendable () -> Int { { 0 } }
@@ -119,7 +122,10 @@ import WindowClientRender
             _ frame: PreparedFrame, as serial: UInt64, into target: VulkanFrameTarget,
             history: FinalPassHistory.Target?, showing source: any ComposerSource
         ) throws(ComposerFailure) -> DrawnFrame {
-            try composer.render(
+            if let unsupported {
+                throw ComposerFailure(.unsupported(unsupported), isPainted: false)
+            }
+            return try composer.render(
                 frame, as: serial, into: target, history: history, showing: source)
         }
         func finished(through graphite: UInt64) -> UInt64 { composer.finished(through: graphite) }
@@ -273,11 +279,28 @@ import WindowClientRender
             try damageView()
         }
 
-        func damageView() throws {
+        func damageView(w: Float = 32, h: Float = 32) throws {
             var update = LayerPropertyUpdate(nodeId: 3)
             update.content = .external(ClientSurfaceID(raw: UInt32(surface)))
-            update.contentDamage = [RenderRect(x: 0, y: 0, w: 32, h: 32)]
+            update.contentDamage = [RenderRect(x: 0, y: 0, w: w, h: h)]
             try edit(update)
+        }
+
+        /// Have the view show `video`, which holds `format` as `encoding` says.
+        func show(
+            _ video: VulkanDmaBuf, _ format: UInt32, as encoding: YCbCrEncoding
+        ) throws {
+            let (width, height) = (YCbCrImageTests.width, YCbCrImageTests.height)
+            try requireTrue(
+                core.registerSurfaceTexture(
+                    clientSurfaceID: surface, fd: video.fileDescriptor, width: UInt32(width),
+                    height: UInt32(height), drmFormat: format, modifier: video.modifier,
+                    planes: video.planes.map {
+                        DmaBufPlane(offset: $0.offset, rowPitch: $0.rowPitch)
+                    },
+                    contentGeneration: core.freshContentGeneration(), bufferIdentity: video,
+                    client: 1, encoding: encoding), "the video did not import as \(encoding)")
+            try damageView(w: Float(width), h: Float(height))
         }
 
         /// What the view's client holds in memory.
@@ -723,34 +746,110 @@ import WindowClientRender
         for window in windows { try window.expectNoValidationErrors() }
     }
 
-    /// The native renderer cannot sample a client's YCbCr buffers yet. A frame
-    /// that shows such a client is not drawn without it: the window keeps
-    /// the frame before, and the next one it can draw is whole.
-    @Test func gpuDRM_aWindowIsNotDrawnWithoutWhatItsComposerCannotSample() throws {
-        let window = try Window(isNative: true)
+    /// A client's video looks the same from either renderer, in every encoding
+    /// it can declare and the colors it declares besides: at its own size,
+    /// enlarged, shrunk, and after it declares one buffer anew.
+    @Test(arguments: [DrmFourcc.nv12, DrmFourcc.p010])
+    func gpuDRM_aClientsVideoLooksTheSameFromEitherRenderer(_ format: UInt32) throws {
+        let windows = try [Window(isNative: false), Window(isNative: true)]
+        defer { for window in windows { window.close() } }
+        let native = try requireValue(
+            windows[1].core.composer as? VulkanFrameComposer, "no native renderer")
+        // Chroma changes along both axes, and luma from pixel to pixel.
+        let patches = YCbCrImageTests.patches
+        let videos = try windows.map { window in
+            try YCbCrImageTests.buffer(format, device: window.core.gpu.device) { x, y in
+                var sample = patches[(x / 8 + y / 4) % patches.count]
+                sample.y += UInt8((x * 5 + y * 3) % 60)
+                return sample
+            }
+        }
+        for window in windows { try window.settle() }
+        @discardableResult func compare(_ step: String) throws -> [UInt8] {
+            let shown = try windows.map { window in
+                #expect(try window.show() == .submitted, "\(step)")
+                return try window.pixels()
+            }
+            let difference = Self.difference(shown[0], shown[1], beyond: 2)
+            #expect(
+                difference.count == 0,
+                "\(step): \(difference.count) pixels differ, by \(difference.largest) at most: \(difference.first)"
+            )
+            return shown[1]
+        }
+        func resize(_ w: Float, _ h: Float) throws {
+            var update = LayerPropertyUpdate(nodeId: 3)
+            update.bounds = Bounds(w: w, h: h)
+            for window in windows { try window.edit(update) }
+        }
+        func show(as encoding: YCbCrEncoding) throws {
+            for (window, video) in zip(windows, videos) {
+                try window.show(video, format, as: encoding)
+            }
+        }
+
+        var seen: Set<[UInt8]> = []
+        for matrix in YCbCrEncoding.Matrix.allCases {
+            for range in YCbCrEncoding.Range.allCases {
+                try show(as: YCbCrEncoding(matrix: matrix, range: range))
+                #expect(seen.insert(try compare("\(matrix) \(range)")).inserted)
+            }
+        }
+        // As many of its pixels as the window has there, then more and fewer.
+        for (w, h) in [(128 / 3, 32 / 3), (46, 40), (12, 9)] as [(Float, Float)] {
+            try resize(w, h)
+            for x in YCbCrEncoding.ChromaPosition.allCases {
+                for y in YCbCrEncoding.ChromaPosition.allCases {
+                    try show(as: YCbCrEncoding(chromaX: x, chromaY: y))
+                    #expect(seen.insert(try compare("\(w) by \(h), \(x) \(y)")).inserted)
+                }
+            }
+        }
+
+        // What it does not decode to sRGB is converted after.
+        try show(as: YCbCrEncoding(matrix: .bt2020))
+        for transfer in [
+            SurfaceTransfer.perceptualQuantizer(referenceWhite: 203),
+            .hybridLogGamma(referenceWhite: 203, peak: 1000, systemGamma: 1.2),
+        ] {
+            let color = SurfaceColor(space: .parametric(primaries: .bt2020, transfer: transfer))
+            for window in windows { try window.declare(color) }
+            #expect(seen.insert(try compare("\(transfer)")).inserted)
+        }
+
+        // Frames of one encoding make nothing after its first.
+        let (waited, work) = (windows[1].compiled, native.work)
+        for step in 0..<3 {
+            try show(as: YCbCrEncoding(matrix: .bt2020))
+            try compare("frame \(step)")
+        }
+        #expect(windows[1].compiled == waited)
+        #expect(native.work.pipelines == work.pipelines)
+        #expect(native.work.descriptorWrites == work.descriptorWrites)
+        #expect(native.work.submissions == work.submissions + 3)
+        for window in windows { try window.expectNoValidationErrors() }
+    }
+
+    /// A frame that holds something the composer cannot draw is not drawn
+    /// without it: the window keeps the frame before, and the next one it can
+    /// draw is whole.
+    @Test func gpuDRM_aWindowIsNotDrawnWithoutWhatItsComposerCannotDraw() throws {
+        let window = try Window(isNative: true, isPrepared: false)
         defer { window.close() }
+        let composer = try requireValue(
+            window.core.composer as? UnpreparedComposer, "no native renderer")
         try window.lend(Self.color(0.2, 0.8, 0.2), named: "first")
         try window.settle()
         let before = try window.pixels()
         #expect(Self.pixel(before, 50, 12) == [51, 204, 51, 255])
 
-        let video = try YCbCrImageTests.buffer(DrmFourcc.nv12, device: window.core.gpu.device) {
-            _, _ in (81, 90, 180)
-        }
-        try requireTrue(
-            window.core.registerSurfaceTexture(
-                clientSurfaceID: window.surface, fd: video.fileDescriptor,
-                width: UInt32(YCbCrImageTests.width), height: UInt32(YCbCrImageTests.height),
-                drmFormat: DrmFourcc.nv12, modifier: video.modifier,
-                planes: video.planes.map { DmaBufPlane(offset: $0.offset, rowPitch: $0.rowPitch) },
-                contentGeneration: window.core.freshContentGeneration(), bufferIdentity: video,
-                client: 1, encoding: .undeclared),
-            "the video did not import")
+        composer.unsupported = "a picture"
         try window.damageView()
         #expect(try window.show() == .failed(.recording))
         #expect(try window.pixels() == before)
         try window.repaint(2)
         #expect(try window.show() == .failed(.recording))
+        composer.unsupported = nil
 
         try window.lend(Self.color(0.2, 0.2, 0.8), named: "second")
         #expect(window.core.gpu.hasPendingAcquire(forClientSurface: window.surface))

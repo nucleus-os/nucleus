@@ -59,12 +59,10 @@ package final class FrameTargetBacking {
 
 /// What a client surface shows, as a composer finds it.
 package enum ComposerClient {
-    /// Its client's buffer.
-    case lent(SharedImage)
+    /// Its client's buffer, and how one of luma and chroma is read.
+    case lent(SharedImage, VulkanYCbCrConversion?)
     /// An image that this queue's transfers fill from the client's memory, and
     /// leave as fragment shaders sample it. Frames leave it so too.
     case filled(SharedImage)
-    /// Content that only Graphite samples, by what it is.
-    case graphite(String)
 }
 #endif

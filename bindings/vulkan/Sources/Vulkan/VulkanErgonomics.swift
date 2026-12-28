@@ -131,6 +131,7 @@ extension VK.CommandPool: VulkanDeviceChild {}
 extension VK.DeviceMemory: VulkanDeviceChild {}
 extension VK.ImageView: VulkanDeviceChild {}
 extension VK.Sampler: VulkanDeviceChild {}
+extension VK.SamplerYcbcrConversion: VulkanDeviceChild {}
 extension VK.ShaderModule: VulkanDeviceChild {}
 extension VK.PipelineCache: VulkanDeviceChild {}
 extension VK.Pipeline: VulkanDeviceChild {}

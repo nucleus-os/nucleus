@@ -154,9 +154,10 @@ package enum VkRequirements {
             .vkCmdBindPipeline, .vkCmdBindVertexBuffers, .vkCmdClearAttachments, .vkCmdDraw,
             .vkCmdEndRendering, .vkCmdPushConstants, .vkCmdSetScissor, .vkCmdSetViewport,
             .vkCreateDescriptorSetLayout, .vkCreateGraphicsPipelines, .vkCreatePipelineCache,
-            .vkCreateSampler, .vkCreateShaderModule, .vkDestroyDescriptorSetLayout,
-            .vkDestroyPipeline, .vkDestroyPipelineCache, .vkDestroySampler,
-            .vkDestroyShaderModule, .vkGetPipelineCacheData, .vkGetSemaphoreCounterValue,
+            .vkCreateSampler, .vkCreateSamplerYcbcrConversion, .vkCreateShaderModule,
+            .vkDestroyDescriptorSetLayout, .vkDestroyPipeline, .vkDestroyPipelineCache,
+            .vkDestroySampler, .vkDestroySamplerYcbcrConversion, .vkDestroyShaderModule,
+            .vkGetPipelineCacheData, .vkGetSemaphoreCounterValue,
             .vkMapMemory, .vkUpdateDescriptorSets, .vkWaitSemaphores,
         ]
         var commonInstanceEntryPoints: [VK.InstanceDispatch.Command] = [

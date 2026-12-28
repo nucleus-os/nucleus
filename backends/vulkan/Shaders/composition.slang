@@ -305,6 +305,8 @@ struct Decoded {
     nointerpolation float4 red : RED;
     nointerpolation float4 green : GREEN;
     nointerpolation float4 blue : BLUE;
+
+    Decoding colors() { return { curve, rest, red, green, blue }; }
 };
 
 [shader("vertex")]
@@ -325,7 +327,7 @@ Decoded decodedVertex(
 [shader("fragment")]
 float4 decodedFragment(Decoded input) : SV_Target {
     Quad quad = input.quad;
-    Decoding colors = { input.curve, input.rest, input.red, input.green, input.blue };
+    Decoding colors = input.colors();
     float2 p = quad.position.xy;
     uint features = uint(quad.column.w);
     float4 shown;
@@ -336,6 +338,16 @@ float4 decodedFragment(Decoded input) : SV_Target {
         shown = averaged(quad, colors, p);
     }
     return shown * quad.color * quad.coverage(p, features);
+}
+
+// The same for an image of luma and chroma, whose sampler makes RGB of them.
+// Nothing but sampling may read one, so an exact quad samples its pixels too.
+[shader("fragment")]
+float4 videoFragment(Decoded input) : SV_Target {
+    Quad quad = input.quad;
+    float2 p = quad.position.xy;
+    return averaged(quad, input.colors(), p) * quad.color
+        * quad.coverage(p, uint(quad.column.w));
 }
 
 // MARK: - Shadows

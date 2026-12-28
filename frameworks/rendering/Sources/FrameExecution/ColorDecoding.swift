@@ -38,6 +38,11 @@ package import NucleusGraphics
 
     package var steps: Steps { Steps(rawValue: UInt32(rest.w)) }
 
+    /// Takes colors as they are, for an image whose own reading differs.
+    package static let asHeld = ColorDecoding()
+
+    private init() {}
+
     /// Whether an image that holds `color` is not the working space's already.
     package static func isNeeded(for color: SurfaceColor, isOpaque: Bool) -> Bool {
         !color.space.isSRGB || !(isOpaque || color.alpha == .premultiplied)

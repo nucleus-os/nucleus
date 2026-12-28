@@ -271,7 +271,6 @@ Assembly chooses the composer, and today only test fixtures do. Until these
 are native too, a window that needs one is not drawn, or its copy is refused
 by name:
 
-- YCbCr buffers;
 - pictures with a gain map, and snapshots;
 - copies of a window, which the application launch check takes.
 
@@ -280,6 +279,11 @@ were left in memory. One whose colors are not the working space's is
 [decoded](../../frameworks/rendering/Sources/FrameExecution/ColorDecoding.swift)
 where it is drawn, in every space and alpha mode a client can declare, on
 Vulkan and Metal [alike](native-render-qualification.md#clients-colors).
+Vulkan fixes how luma and chroma become RGB into a pipeline's layout, so
+each [encoding](../../backends/vulkan/Sources/CompositionVulkan/VideoSampling.swift)
+of a [client's video](native-render-qualification.md#clients-video) has
+pipelines of its own. They are made when the first frame shows it, and that
+frame reports the wait.
 
 The composer's pipelines are made on the
 [warm-up's](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)

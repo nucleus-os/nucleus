@@ -20,10 +20,15 @@ internal import VulkanC
     private let free = Lock<[VK.DescriptorSet]>([])
     /// Sets written since the start.
     private(set) var written = 0
+    private let descriptorsPerImage: UInt32
 
     private static let setsPerPool: UInt32 = 32
 
-    init(_ device: VulkanDeviceLifetime, sampler: Sampler, count: Int) throws(CompositionError) {
+    /// `descriptorsPerImage` is how many of a pool's one image may take.
+    init(
+        _ device: VulkanDeviceLifetime, sampler: Sampler, count: Int,
+        descriptorsPerImage: UInt32 = 1
+    ) throws(CompositionError) {
         guard let create = unsafe device.dispatch.vkCreateDescriptorSetLayout,
             let destroy = unsafe device.dispatch.vkDestroyDescriptorSetLayout,
             let allocate = unsafe device.dispatch.vkAllocateDescriptorSets,
@@ -32,6 +37,7 @@ internal import VulkanC
         self.device = device
         self.sampler = sampler
         self.count = count
+        self.descriptorsPerImage = descriptorsPerImage
         unsafe self.allocate = allocate
         unsafe self.update = update
         let nested = VulkanParameters()
@@ -90,7 +96,8 @@ internal import VulkanC
 
     private func makeSet() throws(CompositionError) -> VK.DescriptorSet {
         if let pool = pools.last, let set = try allocate(from: pool) { return set }
-        let pool = try Pool(device, sets: Self.setsPerPool, images: UInt32(count))
+        let pool = try Pool(
+            device, sets: Self.setsPerPool, descriptorsPerSet: UInt32(count) * descriptorsPerImage)
         pools.append(pool)
         guard let set = try allocate(from: pool) else { throw .outOfMemory }
         return set
@@ -117,7 +124,7 @@ internal import VulkanC
         let handle: VkOwned<VK.DescriptorPool>
         var left: UInt32
 
-        init(_ device: VulkanDeviceLifetime, sets: UInt32, images: UInt32)
+        init(_ device: VulkanDeviceLifetime, sets: UInt32, descriptorsPerSet: UInt32)
             throws(CompositionError)
         {
             left = sets
@@ -129,7 +136,7 @@ internal import VulkanC
             unsafe info.pPoolSizes = nested.copy(
                 VkDescriptorPoolSize(
                     type: VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                    descriptorCount: sets * images))
+                    descriptorCount: sets * descriptorsPerSet))
             guard let made = unsafe device.createDescriptorPool(info: info) else {
                 throw .outOfMemory
             }
@@ -152,18 +159,25 @@ internal import VulkanC
     deinit { source.recycle(set) }
 }
 
-/// Linear filtering that stops at an image's edges.
+/// Filtering that stops at an image's edges.
 @safe final class Sampler {
     let handle: VkOwned<VK.Sampler>
 
-    init(_ device: VulkanDeviceLifetime) throws(CompositionError) {
+    /// `conversion` makes RGB of what the sampler reads.
+    init(
+        _ device: VulkanDeviceLifetime, filter: VkFilter = VK_FILTER_LINEAR,
+        conversion: VK.SamplerYcbcrConversion? = nil
+    ) throws(CompositionError) {
         guard let create = unsafe device.dispatch.vkCreateSampler,
             let destroy = unsafe device.dispatch.vkDestroySampler
         else { throw .missingCommands }
+        let nested = VulkanParameters()
+        defer { withExtendedLifetime(nested) {} }
         var info = unsafe VkSamplerCreateInfo()
         unsafe info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO
-        unsafe info.magFilter = VK_FILTER_LINEAR
-        unsafe info.minFilter = VK_FILTER_LINEAR
+        if let conversion { unsafe info.pNext = nested.conversion(conversion) }
+        unsafe info.magFilter = filter
+        unsafe info.minFilter = filter
         unsafe info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST
         unsafe info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
         unsafe info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
@@ -173,6 +187,16 @@ internal import VulkanC
         handle = unsafe VkOwned(adopting: VK.Sampler(made!), device: device) {
             unsafe destroy($0, $1.raw, nil)
         }
+    }
+}
+
+extension VulkanParameters {
+    /// What names `conversion` to a sampler and to the views it reads.
+    @unsafe func conversion(_ conversion: VK.SamplerYcbcrConversion) -> UnsafeRawPointer {
+        var info = unsafe VkSamplerYcbcrConversionInfo()
+        unsafe info.sType = VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO
+        unsafe info.conversion = conversion.raw
+        return unsafe UnsafeRawPointer(copy(info))
     }
 }
 #endif

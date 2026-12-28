@@ -143,13 +143,25 @@ struct YCbCrSampling: Equatable {
     /// Whether planes in memory of their own bind to one image.
     var bindsPlanesSeparately: Bool { offers(VK_FORMAT_FEATURE_DISJOINT_BIT) }
 
-    var chromaFilter: VkFilter {
+    private var chromaFilter: VkFilter {
         offers(VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT)
             ? VK_FILTER_LINEAR : VK_FILTER_NEAREST
     }
 
+    /// How an image of `format` that holds `encoding` is read.
+    func conversion(
+        of format: VkFormat, holding encoding: YCbCrEncoding
+    ) -> VulkanYCbCrConversion {
+        let filtersApart = offers(
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT)
+        return VulkanYCbCrConversion(
+            format: format, model: encoding.matrix.model, range: encoding.range.samplerRange,
+            chromaX: location(encoding.chromaX), chromaY: location(encoding.chromaY),
+            chromaFilter: chromaFilter, filter: filtersApart ? VK_FILTER_LINEAR : chromaFilter)
+    }
+
     /// `position`, or the other where the device places samples there alone.
-    func location(_ position: YCbCrEncoding.ChromaPosition) -> VkChromaLocation {
+    private func location(_ position: YCbCrEncoding.ChromaPosition) -> VkChromaLocation {
         let cosited = offers(VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT)
         let midpoint = offers(VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT)
         return switch position {

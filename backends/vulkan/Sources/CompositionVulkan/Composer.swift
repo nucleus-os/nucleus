@@ -63,6 +63,7 @@ package import VulkanC
     private let commands: CompositionCommands
     private let images: ImageBindings
     private let tables: ImageBindings
+    private var videos: [VulkanYCbCrConversion: VideoSampling] = [:]
     private let pipelines: CompositionPipelines
     /// Counts the submissions that completed.
     private let timeline: VkOwned<VK.Semaphore>
@@ -107,6 +108,7 @@ package import VulkanC
     private struct ResolvedBatch {
         /// Nil for one that no shader draws.
         let pipeline: VK.Pipeline?
+        let layout: VK.PipelineLayout
         /// Nil for one that reads no image.
         let image: CompositionImage?
     }
@@ -114,7 +116,9 @@ package import VulkanC
     package var work: Work {
         var work = counted
         work.pipelines = pipelines.maker.made
-        work.descriptorWrites = images.written + tables.written
+        work.descriptorWrites = videos.values.reduce(images.written + tables.written) {
+            $0 + $1.images.written
+        }
         return work
     }
 
@@ -222,17 +226,30 @@ package import VulkanC
     /// one, so that whoever has it in between finds it that way. `isSampled`
     /// says whether it may be sampled, and `ignoresAlpha` whether all of it
     /// counts as opaque, whatever its format's alpha holds; nothing is drawn
-    /// into it then.
+    /// into it then. `conversion` makes RGB of one that holds luma and chroma,
+    /// which is only sampled.
     package func adopt(
         _ image: VkBorrowed<VK.Image>, of owner: AnyObject, width: Int32, height: Int32,
         format: VkFormat, use: ImageUse, home: ImageUse? = nil, isSampled: Bool,
-        ignoresAlpha: Bool = false
+        ignoresAlpha: Bool = false, conversion: VulkanYCbCrConversion? = nil
     ) throws(CompositionError) -> CompositionImage {
-        CompositionImage(
+        precondition(conversion == nil || isSampled && ignoresAlpha, "video is opaque and sampled")
+        var video: VideoSampling?
+        if let conversion { video = try sampling(conversion) }
+        return CompositionImage(
             try CompositionImage.Backing(
                 image, of: owner, on: device, width: width, height: height, format: format,
                 use: use, home: home, ignoresAlpha: ignoresAlpha, isScratch: false,
-                bindings: isSampled ? images : nil))
+                bindings: isSampled ? video?.images ?? images : nil, video: video))
+    }
+
+    private func sampling(
+        _ conversion: VulkanYCbCrConversion
+    ) throws(CompositionError) -> VideoSampling {
+        if let made = videos[conversion] { return made }
+        let made = try VideoSampling(device, conversion, tables: tables)
+        videos[conversion] = made
+        return made
     }
 
     /// What `parameters`, whose tables are `tables`, convert an output's
@@ -417,8 +434,13 @@ package import VulkanC
                     batch.program == .fill
                     ? nil
                     : try pipelines.pipeline(
-                        batch.program, replaces: batch.replaces, into: target.format, steps: steps)
-                batches.append(ResolvedBatch(pipeline: pipeline, image: source))
+                        batch.program, replaces: batch.replaces, into: target.format,
+                        steps: steps, reading: source?.video)
+                batches.append(
+                    ResolvedBatch(
+                        pipeline: pipeline,
+                        layout: source?.video?.layout.handle ?? pipelines.maker.layout.handle,
+                        image: source))
             }
         }
     }
@@ -517,6 +539,9 @@ package import VulkanC
     /// What a command buffer has bound, so that nothing is bound twice.
     private struct Bound {
         var pipeline: VK.Pipeline?
+        /// What the sets were bound for. They have to be bound anew for another,
+        /// unlike the constants, which every layout has alike.
+        var layout: VK.PipelineLayout?
         var images: VK.DescriptorSet?
         var tables: VK.DescriptorSet?
         /// Where the records drawn begin.
@@ -553,7 +578,7 @@ package import VulkanC
             for batch in resolved {
                 guard let image = batch.image else { continue }
                 move(image, to: .sampled)
-                fallback = image
+                if image.video == nil { fallback = image }
             }
             if fallback === unused { move(unused, to: .sampled) }
             let converts = draws.batches[run.batches].contains { $0.program == .convert }
@@ -593,8 +618,8 @@ package import VulkanC
                     default: nil
                     }
                 draw(
-                    recording, batch, pipeline, resolved.image ?? fallback, tables, constants,
-                    slot, placement, &bound)
+                    recording, batch, pipeline, resolved.layout, resolved.image ?? fallback,
+                    tables, constants, slot, placement, &bound)
             }
             unsafe commands.vkCmdEndRendering(recording.commandBuffer.raw)
             timer?.endPass(index, in: recording.commandBuffer)
@@ -695,9 +720,9 @@ package import VulkanC
 
     private func draw(
         _ recording: borrowing VulkanRecording, _ batch: FrameDraws.Batch,
-        _ pipeline: VK.Pipeline, _ image: CompositionImage, _ tables: ImageBinding?,
-        _ constants: CompositionPipelines.Constants, _ slot: FrameSlot, _ placement: Placement,
-        _ bound: inout Bound
+        _ pipeline: VK.Pipeline, _ layout: VK.PipelineLayout, _ image: CompositionImage,
+        _ tables: ImageBinding?, _ constants: CompositionPipelines.Constants, _ slot: FrameSlot,
+        _ placement: Placement, _ bound: inout Bound
     ) {
         guard let memory = slot.memory else { preconditionFailure("a batch without records") }
         let buffer = recording.commandBuffer
@@ -707,21 +732,23 @@ package import VulkanC
             bound.pipeline = pipeline
             counted.pipelineBinds += 1
         }
+        if bound.layout != layout {
+            (bound.layout, bound.images, bound.tables) = (layout, nil, nil)
+        }
         if bound.constants != constants {
             withUnsafeBytes(of: constants) { bytes in
                 unsafe commands.vkCmdPushConstants(
-                    buffer.raw, pipelines.maker.layout.handle.raw,
-                    CompositionPipelines.Constants.stages.rawValue, 0,
+                    buffer.raw, layout.raw, CompositionPipelines.Constants.stages.rawValue, 0,
                     UInt32(MemoryLayout<CompositionPipelines.Constants>.size), bytes.baseAddress)
             }
             bound.constants = constants
         }
         if batch.program != .styled, let binding = image.binding, bound.images != binding.set {
-            bind(buffer, binding.set, at: 0)
+            bind(buffer, binding.set, at: 0, of: layout)
             bound.images = binding.set
         }
         if let tables, bound.tables != tables.set {
-            bind(buffer, tables.set, at: 1)
+            bind(buffer, tables.set, at: 1, of: layout)
             bound.tables = tables.set
         }
         let records = placement.records(of: batch.program)
@@ -735,11 +762,13 @@ package import VulkanC
         counted.draws += 1
     }
 
-    private func bind(_ buffer: VK.CommandBuffer, _ set: VK.DescriptorSet, at index: UInt32) {
+    private func bind(
+        _ buffer: VK.CommandBuffer, _ set: VK.DescriptorSet, at index: UInt32,
+        of layout: VK.PipelineLayout
+    ) {
         var set = unsafe Optional(set.raw)
         unsafe commands.vkCmdBindDescriptorSets(
-            buffer.raw, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.maker.layout.handle.raw, index,
-            1, &set, 0, nil)
+            buffer.raw, VK_PIPELINE_BIND_POINT_GRAPHICS, layout.raw, index, 1, &set, 0, nil)
         counted.descriptorBinds += 1
     }
 

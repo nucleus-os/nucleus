@@ -566,8 +566,13 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         guard let storage = importedSurfaceImages[clientSurfaceID]?.storage else {
             return clientTransfers?.image(of: clientSurfaceID).map { .filled($0) }
         }
-        return DrmFourcc.isYCbCr(storage.layout.format)
-            ? .graphite("YCbCr content") : .lent(storage.shared)
+        return .lent(storage.shared, conversion(of: storage))
+    }
+
+    /// How `storage` makes RGB of luma and chroma; nil when it holds RGB.
+    private func conversion(of storage: ClientStorage) -> VulkanYCbCrConversion? {
+        ycbcrSampling[storage.layout]?.conversion(
+            of: storage.shared.format, holding: storage.encoding)
     }
 
     /// The semaphore that the next submission to sample `clientSurfaceID` waits
@@ -728,15 +733,16 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: VK_QUEUE_FAMILY_FOREIGN_EXT,
             hasAlpha: DrmFourcc.hasAlpha(storage.layout.format))
         var sampling = unsafe ScanoutSurface.descriptor(params)
-        if let ycbcr = ycbcrSampling[storage.layout] {
+        if let conversion = conversion(of: storage),
+            let features = ycbcrSampling[storage.layout]?.features
+        {
             // The conversion yields an alpha of one.
-            let encoding = storage.encoding
-            unsafe sampling.ycbcrModel = VK.bits(encoding.matrix.model)
-            unsafe sampling.ycbcrRange = VK.bits(encoding.range.samplerRange)
-            unsafe sampling.xChromaOffset = VK.bits(ycbcr.location(encoding.chromaX))
-            unsafe sampling.yChromaOffset = VK.bits(ycbcr.location(encoding.chromaY))
-            unsafe sampling.chromaFilter = VK.bits(ycbcr.chromaFilter)
-            unsafe sampling.formatFeatures = ycbcr.features
+            unsafe sampling.ycbcrModel = VK.bits(conversion.model)
+            unsafe sampling.ycbcrRange = VK.bits(conversion.range)
+            unsafe sampling.xChromaOffset = VK.bits(conversion.chromaX)
+            unsafe sampling.yChromaOffset = VK.bits(conversion.chromaY)
+            unsafe sampling.chromaFilter = VK.bits(conversion.chromaFilter)
+            unsafe sampling.formatFeatures = features
         } else {
             unsafe sampling.alphaUndefined = storage.shared.ignoresAlpha
         }
