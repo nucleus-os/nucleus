@@ -1,13 +1,16 @@
 #if os(macOS)
 package import NucleusApp
-internal import MacPresentation
+package import MacPresentation
 
 /// Product assembly owns the device and the matching text and image integrations.
 @MainActor
 package enum MacApplicationAssembly {
-    package static func makeHost() -> (any PlatformAppHost)? {
+    /// `composer` draws the frames of its windows; without one, Graphite does.
+    package static func makeHost(composer: WindowComposer? = nil) -> (any PlatformAppHost)? {
         let wakeSink = MacRenderWakeSink()
-        guard let services = MacApplicationServices(wakeSink: wakeSink) else { return nil }
+        guard let services = MacApplicationServices(wakeSink: wakeSink, composer: composer) else {
+            return nil
+        }
         let host = NucleusMacHost(services: services)
         wakeSink.attach(host)
         return host

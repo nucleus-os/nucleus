@@ -21,6 +21,7 @@
 
 import Foundation
 import Nucleus
+import RendererScenes
 
 struct LinuxHostFixtureApp: App {
     var body: some Scene {

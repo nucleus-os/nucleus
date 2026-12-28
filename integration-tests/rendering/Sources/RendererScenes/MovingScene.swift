@@ -1,5 +1,5 @@
 import Foundation
-import Nucleus
+package import Nucleus
 
 /// Pictures, text, charts and translucent panels that fill the display, one
 /// part of which changes each frame. It shows what a renderer spends on one
@@ -10,8 +10,8 @@ import Nucleus
 /// be measured begin. All of it is dark, and changes little from one frame to
 /// the next.
 @MainActor
-final class MovingScene: View {
-    enum Part: String {
+package final class MovingScene: View {
+    package enum Part: String, Sendable {
         /// A small card with round corners moves over the rest.
         case card
         /// Everything moves, and nothing is painted again.
@@ -53,7 +53,7 @@ final class MovingScene: View {
     private var settled = 0
     private var size = Size.zero
 
-    init(part: Part) {
+    package init(part: Part) {
         self.part = part
         let files = RowImage.write(count: 8)
         let isTable = part == .table
@@ -141,7 +141,7 @@ final class MovingScene: View {
         return Double(min(phase, 120 - phase)) * distance
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         let (width, height) = (bounds.size.width, bounds.size.height)
         placeMark()

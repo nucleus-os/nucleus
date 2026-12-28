@@ -36,7 +36,7 @@ extension App {
     @MainActor
     public static func main() {
         #if os(macOS)
-        NucleusAppRuntime.launch(Self.self, defaultHost: MacApplicationAssembly.makeHost)
+        NucleusAppRuntime.launch(Self.self) { MacApplicationAssembly.makeHost() }
         #elseif os(Linux)
         NucleusAppRuntime.launch(Self.self) {
             LinuxApplicationAssembly.run(Self.self)
