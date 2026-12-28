@@ -107,7 +107,7 @@ func packageTask(graph framework.Graph, name, prebuilt, bindings string, roots [
 			if err := pkg.stage(bindingTree, staged); err != nil {
 				return nil, err
 			}
-			if err := os.MkdirAll(scratch, 0755); err != nil {
+			if err := swiftpmstage.OpenScratch(scratch); err != nil {
 				return nil, err
 			}
 			// The commands write the package's build and the task's own

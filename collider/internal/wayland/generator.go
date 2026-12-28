@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/packageinput"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -41,6 +42,9 @@ func stageGenerator(ctx context.Context, env *task.Env) (generatorPackage, error
 	staged := generatorPackage{root: root, manifest: filepath.Join(root, "generator")}
 	sources, err := identity.GitSources(ctx, env.Workspace, []string{Generator})
 	if err != nil {
+		return staged, err
+	}
+	if err := swiftpmstage.OpenScratch(root); err != nil {
 		return staged, err
 	}
 	kept := map[string]bool{}
