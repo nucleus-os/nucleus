@@ -135,11 +135,15 @@ final class MacRenderExecutor: Sendable {
                 session.drain()
                 core.pollWork()
                 if core.gpu.hasRetiredClientImages { core.releaseRetiredGpuResources() }
+                // Graphite tells of a painting the GPU stopped only when it is
+                // asked, and the frame that reads the painting waits till then.
+                if core.gpu.unfinishedPaintings != nil { _ = core.pollCompletedSubmissionSerial() }
                 if !session.stopping {
+                    var delay = core.workPollDelay.map { Double($0) / 1e9 } ?? 86400
                     // Retirement can outlive the last visible window.
-                    let retirement = core.gpu.hasRetiredClientImages ? 0.01 : 86400
-                    let work = core.workPollDelay.map { Double($0) / 1e9 }
-                    CFRunLoopRunInMode(.defaultMode, min(retirement, work ?? retirement), true)
+                    if core.gpu.hasRetiredClientImages { delay = min(delay, 0.01) }
+                    if core.gpu.unfinishedPaintings != nil { delay = min(delay, 0.25) }
+                    CFRunLoopRunInMode(.defaultMode, delay, true)
                 }
             }
         }

@@ -1,3 +1,4 @@
+internal import CompositionMetal
 internal import FrameExecution
 internal import FramePlanning
 internal import Metal
@@ -27,6 +28,8 @@ import SkiaGraphiteBridge
     var sources = PaintSources()
     private var recording: UInt64 = 1
     private var recorded: [PaintImage] = []
+    /// Whether the recording paints on a page that a frame can still read.
+    private var editsPages = false
     private var pending: [(serial: UInt64, images: [PaintImage])] = []
     private(set) var submitted: UInt64 = 0
 
@@ -80,6 +83,7 @@ import SkiaGraphiteBridge
             let canvas: nucleus.skia.Canvas
             if let page = place.page {
                 guard let existing = unsafe page.canvas else { return .unsupported }
+                if page.recording != recording { editsPages = true }
                 record(page)
                 image = page
                 unsafe canvas = existing
@@ -144,12 +148,19 @@ import SkiaGraphiteBridge
         return .made(unsafe SampledImage(view, native: image))
     }
 
-    func submit(as serial: UInt64) throws(ComposerFailure) {
+    /// `composed` is reached once the frames submitted so far have read what
+    /// they show.
+    func submit(
+        as serial: UInt64, after composed: CompositionQueue.Point
+    ) throws(ComposerFailure) {
         defer { endRecording() }
         // A different recording on this driver can take pending uploads.
         guard driver.fillsImages else { return }
-        guard let result = driver.submitContent(as: serial, isTimed: false),
-            result.isOk() || !result.contextUsable
+        let read = editsPages ? composed : nil
+        guard
+            let result = unsafe driver.submitContent({
+                unsafe gpu.submitPainting($1, as: serial, after: read)
+            }), result.isOk() || !result.contextUsable
         else { throw ComposerFailure(.exhausted, isPainted: false) }
         submitted = serial
         pending.append((serial, recorded))
@@ -165,6 +176,7 @@ import SkiaGraphiteBridge
     }
 
     private func endRecording() {
+        editsPages = false
         guard !recorded.isEmpty else { return }
         recording += 1
         recorded.removeAll()

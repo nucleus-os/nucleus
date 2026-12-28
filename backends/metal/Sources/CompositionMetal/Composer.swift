@@ -3,33 +3,39 @@ internal import FramePlanning
 package import Metal
 internal import RenderModel
 
-/// One serial owner, on the host's rendering thread. Commands retain their
-/// textures and pipeline states. The CPU-written records stay with the
-/// submission that reads them.
+/// One serial owner, on the host's rendering thread. Each submission has a slot
+/// of its own, which holds the records and textures its commands use.
 package final class Composer {
     package enum Target {
         case image(any MTLTexture)
         /// The texture of a newly acquired drawable, which has no usable prior
-        /// contents.
-        case drawable(any MTLTexture)
+        /// contents, and the set that keeps its layer's drawables in memory.
+        /// `admit` runs last, once nothing else can fail, and declines the frame
+        /// by returning nil.
+        case drawable(
+            any MTLTexture, residency: any MTLResidencySet, admit: () -> PresentedFrame?)
     }
 
-    private let queue: any MTLCommandQueue
+    private let queue: CompositionQueue
     private let pipelines: CompositionPipelines
     private let noise: any MTLTexture
     private let unused: any MTLTexture
 
     private struct Submission {
         let serial: UInt64
-        let command: any MTLCommandBuffer
-        let records: (any MTLBuffer)?
+        let slot: CompositionSlot
+        let outcome: CompositionOutcome
     }
 
     /// Oldest first. Every window of a host shares this composer, so each
     /// host bounds its own frames and none waits here for another's.
     private var pending: [Submission] = []
-    /// Record storage that no submission reads.
-    private var idle: [any MTLBuffer] = []
+    /// Slots that no submission has.
+    private var idle: [CompositionSlot] = []
+    /// The textures of the frame being encoded, each once.
+    private var used: [any MTLTexture] = []
+    /// Those of the last one submitted. An idle slot keeps no others.
+    private var latest: [any MTLTexture] = []
     package private(set) var submitted: UInt64 = 0
     package private(set) var completed: UInt64 = 0
 
@@ -37,7 +43,7 @@ package final class Composer {
     /// reads it. No device-wide completion report may cross that boundary.
     package var firstPending: UInt64? { pending.first?.serial }
 
-    package init(queue: any MTLCommandQueue) throws {
+    package init(queue: CompositionQueue) throws {
         self.queue = queue
         pipelines = try CompositionPipelines(device: queue.device)
         noise = try OutputConversion.upload(.noise, on: queue.device)
@@ -52,117 +58,139 @@ package final class Composer {
         try OutputConversion(parameters, tables: tables, unused: unused)
     }
 
-    /// Never infer success from a later command buffer. On failure the owner
+    /// Never infer success from a later submission. On failure the owner
     /// must invalidate the images and replace this generation.
     package func retire() throws {
-        while let first = pending.first {
-            switch first.command.status {
-            case .completed:
-                completed = first.serial
-                if let records = first.records { idle.append(records) }
-                pending.removeFirst()
-            case .error: throw CompositionError.submissionFailed
-            default: return
-            }
+        while let first = pending.first, let isCompleted = first.outcome.isCompleted {
+            guard isCompleted else { throw CompositionError.submissionFailed }
+            completed = first.serial
+            if !first.slot.holds(latest) { first.slot.empty() }
+            idle.append(first.slot)
+            pending.removeFirst()
         }
     }
 
     /// For teardown and explicit readback. Normal admission only polls.
     package func drain() throws {
         while let first = pending.first {
-            first.command.waitUntilCompleted()
+            first.outcome.wait()
             try retire()
         }
     }
 
-    /// Resolve ready images on this queue. A source names the same tracked
-    /// texture throughout the frame, with the extent used to lower the draws.
-    /// One command buffer orders the external waits, every pass and whatever
-    /// `finish` adds, such as presentation and the host's completion
-    /// notification. `finish` runs last, once nothing else can fail, and
-    /// declines the frame by returning false. An error before commit consumes
-    /// neither the serial nor the drawable.
+    /// Keep no texture past the submissions that use it now.
+    package func trim() {
+        latest.removeAll()
+        for slot in idle { slot.empty() }
+    }
+
+    /// Compose ready images. A source names the same texture throughout the
+    /// frame, with the extent used to lower the draws. `waits` are the points
+    /// at which work on other queues has finished what this reads. An error
+    /// consumes neither the serial nor the drawable.
     package func submit(
         _ draws: FrameDraws, as serial: UInt64, into target: Target,
-        conversion: OutputConversion? = nil,
-        waits: [(event: any MTLSharedEvent, value: UInt64)] = [],
-        finish: (any MTLCommandBuffer) -> Bool = { _ in true },
+        conversion: OutputConversion? = nil, waits: [CompositionQueue.Point] = [],
         image: (FrameDraws.Source) -> (any MTLTexture)?
     ) throws {
         precondition(serial > submitted)
         try retire()
+        guard !queue.hasFailed else { throw CompositionError.submissionFailed }
         let destination: any MTLTexture
+        var drawables: (any MTLResidencySet)?
         switch target {
         case .image(let texture): destination = texture
-        case .drawable(let texture):
+        case .drawable(let texture, let residency, _):
             destination = texture
+            drawables = residency
             guard let run = draws.runs.first(where: { $0.image == .target }),
                 run.load != .keep, Self.whole(run.area, destination)
             else { throw CompositionError.incompleteDrawable }
         }
-        guard let command = queue.makeCommandBuffer() else { throw CompositionError.allocation }
-        for wait in waits { command.encodeWaitForEvent(wait.event, value: wait.value) }
-        let records = try upload(draws)
-        defer { if submitted != serial, let records { idle.append(records) } }
-        for run in draws.runs {
-            guard let texture = run.image == .target ? destination : image(.image(run.image))
-            else { throw CompositionError.missingImage }
-            try encode(
-                run, of: draws, into: texture, on: command, records: records,
-                conversion: conversion, image: image)
+
+        let slot =
+            try idle.popLast() ?? CompositionSlot(device: queue.device, pipelines: pipelines)
+        var isSubmitted = false
+        defer {
+            used.removeAll(keepingCapacity: true)
+            if !isSubmitted { idle.append(slot) }
         }
-        guard finish(command) else { throw CompositionError.refused }
-        pending.append(Submission(serial: serial, command: command, records: records))
+        try slot.reserve(Self.size(of: draws), on: queue.device)
+        let records = Records(
+            quads: slot.write(draws.quads), styled: slot.write(draws.styled),
+            conversion: conversion.map { slot.write([$0.values]) })
+        slot.begin(using: drawables)
+        do {
+            defer { slot.command.endCommandBuffer() }
+            for run in draws.runs {
+                guard let texture = run.image == .target ? destination : image(.image(run.image))
+                else { throw CompositionError.missingImage }
+                // The layer's own set holds a drawable.
+                if run.image != .target || drawables == nil { use(texture) }
+                try encode(
+                    run, of: draws, into: texture, in: slot, records: records,
+                    conversion: conversion, image: image)
+            }
+        }
+        var frame: PresentedFrame?
+        if case .drawable(_, _, let admit) = target {
+            frame = admit()
+            guard frame != nil else { throw CompositionError.refused }
+        }
+
+        slot.hold(used)
+        swap(&latest, &used)
+        let outcome = CompositionOutcome()
+        pending.append(Submission(serial: serial, slot: slot, outcome: outcome))
         submitted = serial
-        command.commit()
+        isSubmitted = true
+        queue.commit(slot.command, after: waits, showing: frame) {
+            [slot, completed = frame?.completed] isCompleted in
+            withExtendedLifetime(slot) { outcome.settle(isCompleted, telling: completed) }
+        }
     }
 
     private static func whole(_ area: RegionRect, _ texture: any MTLTexture) -> Bool {
         area.x == 0 && area.y == 0 && area.width == texture.width && area.height == texture.height
     }
 
-    /// The two arrays consist of 16-byte vectors only. Neither can overrun
-    /// the shared allocation and the buffer's previous reader has retired. One
-    /// too small for this frame gives way to one that fits.
-    private func upload(_ draws: FrameDraws) throws -> (any MTLBuffer)? {
-        let split = draws.quads.count * MemoryLayout<FrameDraws.Quad>.stride
-        let size = split + draws.styled.count * MemoryLayout<FrameDraws.Styled>.stride
-        guard size > 0 else { return nil }
-        var kept = idle.popLast()
-        if (kept?.length ?? 0) < size {
-            kept = queue.device.makeBuffer(
-                length: max(4096, size), options: [.storageModeShared, .cpuCacheModeWriteCombined])
-        }
-        guard let buffer = kept else { throw CompositionError.allocation }
-        draws.quads.withUnsafeBytes { bytes in
-            if unsafe !bytes.isEmpty {
-                unsafe buffer.contents().copyMemory(from: bytes.baseAddress!, byteCount: split)
-            }
-        }
-        draws.styled.withUnsafeBytes { bytes in
-            if unsafe !bytes.isEmpty {
-                unsafe buffer.contents().advanced(by: split).copyMemory(
-                    from: bytes.baseAddress!, byteCount: bytes.count)
-            }
-        }
-        return buffer
+    private func use(_ texture: any MTLTexture) {
+        guard !used.contains(where: { $0 === texture }) else { return }
+        used.append(texture)
+    }
+
+    /// Where the GPU finds what every pass of a frame reads.
+    private struct Records {
+        let quads: UInt64
+        let styled: UInt64
+        let conversion: UInt64?
+    }
+
+    /// Room for the frame's records, a conversion, and a scale and a clear for
+    /// each pass.
+    private static func size(of draws: FrameDraws) -> Int {
+        let quad = MemoryLayout<FrameDraws.Quad>.stride
+        return draws.quads.count * quad
+            + draws.styled.count * MemoryLayout<FrameDraws.Styled>.stride
+            + draws.runs.count * (MemoryLayout<SIMD4<Float>>.stride + quad)
+            + MemoryLayout<OutputConversion.Values>.stride
     }
 
     private func encode(
         _ run: FrameDraws.Run, of draws: FrameDraws, into texture: any MTLTexture,
-        on command: any MTLCommandBuffer, records: (any MTLBuffer)?,
+        in slot: CompositionSlot, records: Records,
         conversion: OutputConversion?, image: (FrameDraws.Source) -> (any MTLTexture)?
     ) throws {
         let area = run.area
         guard texture.device.registryID == queue.device.registryID, texture.textureType == .type2D,
-            texture.storageMode != .memoryless, texture.hazardTrackingMode != .untracked,
+            texture.storageMode != .memoryless,
             texture.usage.isEmpty || texture.usage.contains(.renderTarget),
             texture.pixelFormat == .bgra8Unorm || texture.pixelFormat == .rgba16Float,
             area.x >= 0, area.y >= 0, Int(area.x) + Int(area.width) <= texture.width,
             Int(area.y) + Int(area.height) <= texture.height
         else { throw CompositionError.incompatibleImage }
 
-        let pass = MTLRenderPassDescriptor()
+        let pass = MTL4RenderPassDescriptor()
         let color = pass.colorAttachments[0]!
         color.texture = texture
         color.storeAction = .store
@@ -181,26 +209,33 @@ package final class Composer {
         } else {
             color.loadAction = .load
         }
-        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else {
+        guard let encoder = slot.command.makeRenderCommandEncoder(descriptor: pass) else {
             throw CompositionError.allocation
         }
         defer { encoder.endEncoding() }
-        var scale = SIMD2(2 / Float(texture.width), -2 / Float(texture.height))
-        unsafe encoder.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+        // Images pass between passes and frames as attachments and samples
+        // alone. Vertices read only records, so they need not wait.
+        encoder.barrier(
+            afterQueueStages: .fragment, beforeStages: .fragment, visibilityOptions: .device)
+        let (vertex, fragment) = (slot.vertex, slot.fragment)
+        encoder.setArgumentTable(vertex, stages: .vertex)
+        encoder.setArgumentTable(fragment, stages: .fragment)
+        let scale = SIMD4(2 / Float(texture.width), -2 / Float(texture.height), 0, 0)
+        vertex.setAddress(slot.write([scale]), index: 1)
         let format = texture.pixelFormat
-        if !whole, var clear = run.clearQuad {
+        if !whole, let clear = run.clearQuad {
             encoder.setRenderPipelineState(
                 try pipelines.state(.quad, replacing: true, into: format))
-            encoder.setFragmentTexture(unused, index: 0)
-            let size = MemoryLayout<FrameDraws.Quad>.stride
-            unsafe encoder.setVertexBytes(&clear, length: size, index: 0)
-            unsafe encoder.setFragmentBytes(&clear, length: size, index: 1)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            let address = slot.write([clear])
+            vertex.setAddress(address, index: 0)
+            fragment.setAddress(address, index: 1)
+            bind(unused, to: fragment, at: 0)
+            encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
 
         var bound: (any MTLRenderPipelineState)?
         var sampled: (any MTLTexture)?
-        var offset: Int?
+        var start: UInt64?
         var hasTables = false
         for batch in draws.batches[run.batches] {
             let state = try pipelines.state(batch.program, replacing: batch.replaces, into: format)
@@ -208,48 +243,50 @@ package final class Composer {
                 encoder.setRenderPipelineState(state)
                 bound = state
             }
-            let start =
-                batch.program == .styled
-                ? draws.quads.count * MemoryLayout<FrameDraws.Quad>.stride : 0
-            if start != offset {
-                encoder.setVertexBuffer(records, offset: start, index: 0)
-                encoder.setFragmentBuffer(records, offset: start, index: 1)
-                offset = start
+            let address = batch.program == .styled ? records.styled : records.quads
+            if address != start {
+                vertex.setAddress(address, index: 0)
+                fragment.setAddress(address, index: 1)
+                start = address
             }
             if batch.program == .convert && !hasTables {
-                guard let conversion else { throw CompositionError.missingConversion }
+                guard let conversion, let values = records.conversion else {
+                    throw CompositionError.missingConversion
+                }
                 guard conversion.tables.first?.device === queue.device else {
                     throw CompositionError.incompatibleImage
                 }
-                var values = conversion.values
-                unsafe encoder.setFragmentBytes(
-                    &values, length: MemoryLayout<OutputConversion.Values>.stride, index: 0)
+                fragment.setAddress(values, index: 0)
                 for (index, table) in conversion.tables.enumerated() {
-                    encoder.setFragmentTexture(table, index: index + 1)
+                    bind(table, to: fragment, at: index + 1)
                 }
-                encoder.setFragmentTexture(noise, index: 4)
+                bind(noise, to: fragment, at: 4)
                 hasTables = true
             }
             if let source = batch.source {
                 guard let input = image(source) else { throw CompositionError.missingImage }
                 guard input.device.registryID == queue.device.registryID,
-                    input !== texture, !input.isFramebufferOnly,
-                    input.textureType == .type2D, input.hazardTrackingMode != .untracked,
+                    input !== texture, !input.isFramebufferOnly, input.textureType == .type2D,
                     input.pixelFormat == .bgra8Unorm || input.pixelFormat == .rgba8Unorm
                         || input.pixelFormat == .rgba16Float,
                     input.usage.isEmpty || input.usage.contains(.shaderRead)
                 else { throw CompositionError.incompatibleImage }
                 if input !== sampled {
-                    encoder.setFragmentTexture(input, index: 0)
+                    bind(input, to: fragment, at: 0)
                     sampled = input
                 }
             } else if sampled == nil {
-                encoder.setFragmentTexture(unused, index: 0)
+                bind(unused, to: fragment, at: 0)
                 sampled = unused
             }
             encoder.drawPrimitives(
-                type: .triangleStrip, vertexStart: 0, vertexCount: 4,
+                primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4,
                 instanceCount: batch.count, baseInstance: batch.first)
         }
+    }
+
+    private func bind(_ texture: any MTLTexture, to table: any MTL4ArgumentTable, at index: Int) {
+        use(texture)
+        table.setTexture(texture.gpuResourceID, index: index)
     }
 }

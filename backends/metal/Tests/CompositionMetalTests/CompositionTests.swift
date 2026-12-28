@@ -12,14 +12,14 @@ import Testing
 @MainActor
 @Suite(.serialized) struct CompositionTests {
     private let device: any MTLDevice
-    private let queue: any MTLCommandQueue
+    private let queue: CompositionQueue
     private let composer: Composer
     private let output = RegionRect(x: 0, y: 0, width: 64, height: 48)
 
     init() throws {
         let gpu = try #require(MTLCreateSystemDefaultDevice())
         device = gpu
-        let commands = try #require(gpu.makeCommandQueue())
+        let commands = try #require(CompositionQueue(device: gpu))
         queue = commands
         composer = try Composer(queue: commands)
     }
@@ -272,9 +272,7 @@ import Testing
     /// CPU has finished recording everything.
     @Test func queuedFramesKeepTheirOwnRecords() throws {
         let gate = try #require(device.makeSharedEvent())
-        let hold = try #require(queue.makeCommandBuffer())
-        hold.encodeWaitForEvent(gate, value: 1)
-        hold.commit()
+        queue.commands.waitForEvent(gate, value: 1)
         defer { gate.signaledValue = 1 }
 
         let count = 7
@@ -290,7 +288,11 @@ import Testing
         try composer.retire()
         #expect(composer.submitted == UInt64(count) && composer.completed == 0)
         #expect(composer.firstPending == 1)
+        let end = queue.end
+        #expect(end.event.signaledValue < end.value && !queue.isIdle(within: 0))
         gate.signaledValue = 1
+        #expect(queue.isIdle(within: 10_000))
+        #expect(end.event.signaledValue == end.value)
         try composer.drain()
         #expect(composer.completed == UInt64(count) && composer.firstPending == nil)
         for (i, target) in outputs.enumerated() {
@@ -318,37 +320,29 @@ import Testing
         layer.pixelFormat = .bgra8Unorm
         layer.drawableSize = CGSize(width: 64, height: 48)
         let gate = try #require(device.makeSharedEvent())
-        let hold = try #require(queue.makeCommandBuffer())
-        hold.encodeWaitForEvent(gate, value: 1)
-        hold.commit()
+        queue.commands.waitForEvent(gate, value: 1)
         defer { gate.signaledValue = 1 }
         try autoreleasepool {
             let drawable = try #require(layer.nextDrawable())
+            func target(_ admit: @escaping () -> PresentedFrame?) -> Composer.Target {
+                .drawable(drawable.texture, residency: layer.residencySet, admit: admit)
+            }
             let part = Region(RegionRect(x: 2, y: 7, width: 5, height: 4))
             let partial = try frame(FramePlan(), repair: part)
             #expect(throws: CompositionError.incompleteDrawable) {
-                try composer.submit(partial, as: 1, into: .drawable(drawable.texture)) { _ in nil }
+                try composer.submit(partial, as: 1, into: target { nil }) { _ in nil }
             }
             #expect(composer.submitted == 0)
             let draws = try frame(FramePlan(), background: (0.2, 0.5, 0.1, 1))
             // Its owner can still decline the drawable once all is encoded.
             #expect(throws: CompositionError.refused) {
-                try composer.submit(
-                    draws, as: 1, into: .drawable(drawable.texture), finish: { _ in false }
-                ) { _ in nil }
+                try composer.submit(draws, as: 1, into: target { nil }) { _ in nil }
             }
             #expect(composer.submitted == 0 && composer.firstPending == nil)
-            try composer.submit(
-                draws, as: 1, into: .drawable(drawable.texture),
-                finish: { command in
-                    command.addCompletedHandler {
-                        notice.calls.wrappingAdd(
-                            $0.status == .completed ? 1 : -1, ordering: .releasing)
-                    }
-                    command.present(drawable)
-                    return true
-                }
-            ) { _ in nil }
+            let shown = target {
+                (drawable, { notice.calls.wrappingAdd($0 ? 1 : -1, ordering: .releasing) })
+            }
+            try composer.submit(draws, as: 1, into: shown) { _ in nil }
         }
         layer.drawableSize = CGSize(width: 128, height: 96)
         try composer.retire()
@@ -362,7 +356,11 @@ import Testing
         #expect(replacement.texture.width == 128)
         let stale = try frame(FramePlan())
         #expect(throws: CompositionError.incompleteDrawable) {
-            try composer.submit(stale, as: 2, into: .drawable(replacement.texture)) { _ in nil }
+            try composer.submit(
+                stale, as: 2,
+                into: .drawable(
+                    replacement.texture, residency: layer.residencySet, admit: { nil })
+            ) { _ in nil }
         }
     }
 

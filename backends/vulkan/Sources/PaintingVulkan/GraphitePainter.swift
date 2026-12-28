@@ -243,7 +243,10 @@ import VulkanC
         precondition(serial > submitted, "submissions follow their serials")
         defer { endRecording() }
         // Graphite makes buffers here, and says no more than that it could not.
-        guard let result = driver.submitContent(as: serial, isTimed: isTimed)
+        guard
+            let result = unsafe driver.submitContent({
+                unsafe $0.submitAsync($1, serial, isTimed)
+            })
         else { throw .outOfMemory }
         // A context that can go on refused all of it: the queue has nothing, and
         // no completion will ever say otherwise. After any other failure the

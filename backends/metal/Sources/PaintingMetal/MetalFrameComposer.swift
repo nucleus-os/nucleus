@@ -8,14 +8,16 @@ package import Renderer
 package import RendererMetal
 import SkiaGraphiteBridge
 
-/// Graphite paints into tracked textures on the same queue as the native
-/// reader. Only the reader waits on external textures. Both submissions
-/// belong to the serial allocated by RenderCore.
+/// Graphite paints on its own queue and the frames run on a Metal 4 queue,
+/// which events order: a frame reads finished paintings, and a page is painted
+/// on once the frames that show it are done. Only frames wait on external
+/// textures. Both submissions belong to the serial allocated by RenderCore.
 @safe package final class MetalFrameComposer: FrameComposer {
     package typealias Target = MetalFrameTarget
     private typealias Contents = PaintedImages<PaintImage>
     private typealias Drawing = FrameDrawing<any MTLTexture>
     private let painter: GraphitePainter
+    let queue: CompositionQueue
     private let composer: Composer
     let stores: FrameStores<any MTLTexture, PaintImage>
     private var contents: [FrameComposition.Content: Contents.Shown] = [:]
@@ -28,8 +30,12 @@ import SkiaGraphiteBridge
     private var conversions: [UInt64: Conversion] = [:]
 
     package init?(_ gpu: MetalRenderGPU, _ driver: FrameDriver) {
-        guard let composer = try? Composer(queue: gpu.queue) else { return nil }
+        guard let queue = CompositionQueue(device: gpu.device),
+            let composer = try? Composer(queue: queue)
+        else { return nil }
+        self.queue = queue
         self.composer = composer
+        gpu.isCompositionIdle = { queue.isIdle(within: $0) }
         painter = GraphitePainter(gpu, driver)
         stores = FrameStores(storage: driver.storage, sharesPages: true)
     }
@@ -122,15 +128,16 @@ import SkiaGraphiteBridge
         }
         let encoded = ContinuousClock.now
         stores.drew(drawing)
-        try painter.submit(as: serial)
+        try painter.submit(as: serial, after: queue.end)
+        if let paintings = painter.gpu.unfinishedPaintings { waits.append(paintings) }
         let snapped = ContinuousClock.now
         do {
             try composer.submit(
                 draws, as: serial,
-                into: target.presentation == nil
-                    ? .image(target.texture) : .drawable(target.texture),
-                conversion: conversion, waits: waits,
-                finish: { target.presentation?.add(to: $0) ?? true }
+                into: target.presentation.map {
+                    .drawable(target.texture, residency: $0.residency, admit: $0.admit)
+                } ?? .image(target.texture),
+                conversion: conversion, waits: waits
             ) { input in
                 switch input {
                 case .image(.composition): drawing.composition
@@ -239,6 +246,7 @@ import SkiaGraphiteBridge
     }
 
     package func finished(through graphite: UInt64) -> UInt64 {
+        painter.gpu.settlePaintings(through: graphite)
         // A failed command stays pending. The next submit reports it so the
         // core can replace the context without endorsing the failed writes.
         try? composer.retire()
@@ -256,14 +264,19 @@ import SkiaGraphiteBridge
     package func forget(output: UInt64) {
         conversions[output] = nil
         stores.forget(output)
+        composer.trim()
     }
 
-    package func relieveMemory() { conversions.removeAll() }
+    package func relieveMemory() {
+        conversions.removeAll()
+        composer.trim()
+    }
 
     package func shutdown() {
         painter.discard()
         painter.retire(through: .max)
         conversions.removeAll()
         stores.removeAll()
+        composer.trim()
     }
 }

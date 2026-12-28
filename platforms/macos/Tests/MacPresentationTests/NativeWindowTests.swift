@@ -28,7 +28,7 @@ import Testing
     /// a test does on their way. Frames count from one, on the render thread.
     private final class Script: Sendable {
         enum Outcome: Equatable, Sendable {
-            /// The renderer added the presentation to this many command buffers.
+            /// The renderer had the window admit the frame this many times.
             case drawn(presentations: Int)
             case refused(ComposerFailure.Reason)
         }
@@ -39,19 +39,20 @@ import Testing
         }
         private let log = Lock(Log())
         private let beforeDrawing: @Sendable (Int, MetalRenderGPU) throws(ComposerFailure) -> Void
-        /// The command buffer the window hears of for the one that drew a frame.
-        private let presenting: @Sendable (Int, any MTLCommandBuffer) -> any MTLCommandBuffer
+        /// The frame that the window hears the GPU failed, though it did not.
+        /// Metal offers no harmless way to fail one, and a real fault can take
+        /// other programs' work with it.
+        private let failing: Int?
 
         init(
             beforeDrawing:
                 @escaping @Sendable (Int, MetalRenderGPU) throws(ComposerFailure) -> Void = {
                     _, _ in
                 },
-            presenting:
-                @escaping @Sendable (Int, any MTLCommandBuffer) -> any MTLCommandBuffer = { $1 }
+            failing: Int? = nil
         ) {
             self.beforeDrawing = beforeDrawing
-            self.presenting = presenting
+            self.failing = failing
         }
 
         /// How many renderers the window has had.
@@ -77,34 +78,9 @@ import Testing
             try beforeDrawing(frame, gpu)
         }
 
-        func reported(_ frame: Int, _ command: any MTLCommandBuffer) -> any MTLCommandBuffer {
-            presenting(frame, command)
-        }
+        func fails(_ frame: Int) -> Bool { frame == failing }
 
         func end(_ outcome: Outcome) { log.withLock { $0.outcomes.append(outcome) } }
-    }
-
-    /// A command buffer that runs and presents as any other, and tells whoever
-    /// waits for it that the GPU failed it. Metal offers no harmless way to
-    /// fail one, and a real fault can take other programs' work with it.
-    private final class FailedCommand: NSObject, @unchecked Sendable {
-        private let command: any MTLCommandBuffer
-
-        /// Metal's objects take messages alone, so this can stand for one.
-        static func reporting(_ command: any MTLCommandBuffer) -> any MTLCommandBuffer {
-            unsafe unsafeBitCast(FailedCommand(command), to: (any MTLCommandBuffer).self)
-        }
-
-        private init(_ command: any MTLCommandBuffer) { self.command = command }
-
-        @objc var status: MTLCommandBufferStatus { .error }
-
-        @objc(addCompletedHandler:)
-        func addCompletedHandler(_ handler: @escaping @Sendable (any MTLCommandBuffer) -> Void) {
-            command.addCompletedHandler { handler(Self.reporting($0)) }
-        }
-
-        override func forwardingTarget(for selector: Selector!) -> Any? { command }
     }
 
     private final class WatchedPresentation: MetalPresentation {
@@ -119,10 +95,13 @@ import Testing
             self.script = script
         }
 
-        func add(to command: any MTLCommandBuffer) -> Bool {
-            guard presentation.add(to: script.reported(frame, command)) else { return false }
+        var residency: any MTLResidencySet { presentation.residency }
+
+        func admit() -> Admission? {
+            guard let (drawable, completed) = presentation.admit() else { return nil }
             count += 1
-            return true
+            let fails = script.fails(frame)
+            return (drawable, { completed($0 && !fails) })
         }
     }
 
@@ -461,7 +440,8 @@ import Testing
         #expect(frame.pixels == expected)
     }
 
-    /// Holds a queue until it is opened.
+    /// Holds what Graphite paints, and so the frames that show it, until it is
+    /// opened.
     private struct Gate: @unchecked Sendable {
         let event: any MTLSharedEvent
 
@@ -469,8 +449,8 @@ import Testing
             event = try #require(MTLCreateSystemDefaultDevice()?.makeSharedEvent())
         }
 
-        func hold(_ queue: any MTLCommandQueue) {
-            guard let command = queue.makeCommandBuffer() else { return }
+        func hold(_ gpu: MetalRenderGPU) {
+            guard let command = gpu.graphiteQueue.makeCommandBuffer() else { return }
             command.encodeWaitForEvent(event, value: 1)
             command.commit()
         }
@@ -483,7 +463,7 @@ import Testing
     @Test func framesOfEarlierSizesCompleteLate() async throws {
         let gate = try Gate()
         defer { gate.open() }
-        let script = Script(beforeDrawing: { if $0 == 1 { gate.hold($1.queue) } })
+        let script = Script(beforeDrawing: { if $0 == 1 { gate.hold($1) } })
         let window = try TestWindow(script)
         window.open()
         try await window.wait { window.usage.outstanding == 1 }
@@ -515,7 +495,7 @@ import Testing
         let gate = try Gate()
         defer { gate.open() }
         let window = try TestWindow(
-            Script(beforeDrawing: { if $0 == 1 { gate.hold($1.queue) } }))
+            Script(beforeDrawing: { if $0 == 1 { gate.hold($1) } }))
         window.open()
         try await window.wait { window.usage.outstanding == 1 }
         window.output.detach()
@@ -535,7 +515,7 @@ import Testing
                 throw ComposerFailure(
                     .device("submissionFailed"), isPainted: false, isContextUsable: false)
             },
-            presenting: { $0 == 1 ? FailedCommand.reporting($1) : $1 })
+            failing: 1)
         let window = try TestWindow(script)
         window.open()
         let failed = try await window.nextFrame()

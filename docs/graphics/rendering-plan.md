@@ -311,18 +311,31 @@ passed for partial repairs, rounded masks, conversion, queued frames and
 replacement of an offscreen drawable. Ready images take one composition
 command buffer.
 
+Composition is Metal 4 throughout. Its [queue](../../backends/metal/Sources/CompositionMetal/CompositionQueue.swift)
+retains nothing and tracks no hazards, so each submission has a
+[slot](../../backends/metal/Sources/CompositionMetal/CompositionSlot.swift)
+that keeps its records and textures in memory until Metal reports on it,
+and a barrier orders each pass after what it reads. A failed commit ends the
+queue. Everything pending on it is then reported as failed, and the core
+replaces the renderer.
+
+Graphite has no Metal 4 backend and paints on a classic queue of its own.
 The [Metal frame composer](../../backends/metal/Sources/PaintingMetal/MetalFrameComposer.swift)
-now uses the shared frame stores. A frame that needs new paint submits
-Graphite first on the [same queue](graphite-composition-audit.md#where-producer-ordering-can-fail).
-The native reader samples those textures directly. The two submissions
-share a serial. [Offscreen checks](native-render-qualification.md#painted-frames-on-metal)
+uses the shared frame stores and orders the two queues with
+[shared events](graphite-composition-audit.md#where-producer-ordering-can-fail),
+without a copy or a wait on the CPU. Graphite signals the serial of each
+painting with the commands that paint it, and the frame waits for it. A
+painting waits for earlier frames only when it edits a page they can still
+read. Graphite tells of a painting that the GPU stopped only when it is
+asked, so the host asks while one is unfinished. The two submissions share a
+serial. [Offscreen checks](native-render-qualification.md#painted-frames-on-metal)
 cover page edits, queued readers, producer and consumer refusal, external
 waits and last-use release.
 
 Tests drive the [Mac host](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
-through this composer. The frame's own command buffer presents the drawable
-and reports completion, and the window admits it immediately before the
-commit. The composer repairs the composition it keeps and fills each fresh
+through this composer. The composition queue presents the drawable right
+after the frame's commands and reports what became of them, and the window
+admits the frame immediately before the commit. The composer repairs the composition it keeps and fills each fresh
 drawable from it. [Window checks](native-render-qualification.md#mac-windows-on-metal)
 cover pixels against Graphite, resize during recording, late completion,
 closing, a failed frame and extended range. Production windows still pass

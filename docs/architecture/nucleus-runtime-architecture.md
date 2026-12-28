@@ -1869,11 +1869,12 @@ AppKit changes the backing layer on the main actor. Screen, scale,
 size, range and visibility changes revoke the previous attachment before
 the next configuration enters the render inbox. The delegate checks link
 identity and texture dimensions and format. It consumes only the update's
-drawable. The command buffer that presents the drawable reserves a serial
-on the current attachment immediately before it commits, so a window that
-was resized, hidden or closed during recording refuses the frame. Native
-composition presents with the frame's own commands. Graphite's frame is
-followed by a marker that presents it.
+drawable. The frame reserves a serial on the current attachment immediately
+before the commands that present it are committed, so a window that was
+resized, hidden or closed during recording refuses the frame. Native
+composition presents on its Metal 4 queue, right after the frame's own
+commands. Graphite's frame is followed on Graphite's queue by a marker that
+presents it.
 
 Each window allows two outstanding frames across attachment changes. A
 completion returns its serial. The first failure of a row also asks the

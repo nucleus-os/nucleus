@@ -5339,8 +5339,8 @@ no Skia dependency. Check its work separately from host integration.
 | Rounded masks | Compare the fractional arc against distance from its center. Cut away part of a child crossing the opposite arc by repair and by opaque cover. The surviving corners must match exactly for fills and images |
 | Batches | Check order across a change of texture, minification, a bordered rectangle, a blended quad and nonzero instance offsets. A rounded stroke leaves its interior empty |
 | Conversion | Read back eight-bit output from a half-float composition. Compare all six encodings, including a cube with a separate ramp, to the scalar reference within two code values. Converted repairs preserve the dither origin and untouched pixels of both images |
-| Refusal and reuse | Refuse a conversion after encoding its producer. Neither image changes and the serial stays available. Hold the queue with a shared event and submit seven frames, more than one window has in flight. Each keeps its own records, and a later frame reuses the storage once they complete |
-| Drawable | Reject a partial frame for a fresh drawable. Decline a whole one after encoding it and require the serial and drawable to stay usable. Then present it from the same command buffer that draws it. Release the host reference and resize the offscreen layer with the queue held. Require one successful completion after release and refuse the old extent on the new drawable |
+| Refusal and reuse | Refuse a conversion after encoding its producer. Neither image changes and the serial stays available. Hold the queue with a shared event and submit seven frames, more than one window has in flight. Each keeps its own records, and a later frame reuses the storage once they complete. The queue is idle, and its event reached, only after the last of them |
+| Drawable | Reject a partial frame for a fresh drawable. Decline a whole one after encoding it and require the serial and drawable to stay usable. Then present it right after the commands that draw it. Release the host reference and resize the offscreen layer with the queue held. Require one successful completion after release and refuse the old extent on the new drawable |
 
 All ten tests passed in release and debug on the Mac Studio. This establishes
 offscreen pixel and command-buffer behavior. A command buffer's completion
@@ -5351,16 +5351,17 @@ alone says nothing about when a person saw the frame.
 Run `collider test apple-gpu.RendererMetalTests.macos-arm64` on Apple silicon.
 The fixture selects [PaintingMetal](../../backends/metal/Sources/PaintingMetal/MetalFrameComposer.swift)
 at render core creation. Its stores share the driver's image budget. Only
-fresh content needs a Graphite submission. The native reader follows it on
-the same queue without copying the painted textures or waiting on the CPU.
-An external producer's shared event gates the reader.
+fresh content needs a Graphite submission. The native reader waits for it
+on the GPU, from a Metal 4 queue of its own, without copying the painted
+textures or waiting on the CPU. An external producer's shared event gates
+the reader.
 
 | Case | Required evidence |
 | --- | --- |
 | [Painted layers](../../backends/metal/Tests/RendererMetalTests/MetalPaintingTests.swift) | Compare a four-tile painting and a moving illustration with whole Graphite redraws within two code values. Sample one decoded picture directly and inside a painting and require the original pixels in both |
 | Page reuse | Change one label under Display P3 conversion. Its neighbor must survive. Move the edited label without another Graphite submission and check both the exposed and covered pixels |
 | Retained layers | Move a translucent panel with a shadow over enough stationary layers to justify retaining them. On return require a read, no new writes to the stack, no repaint of the shadow and the original pixels within two code values |
-| Queued edits | Hold the queue and record three colors of one label into separate targets. Release the queue and check each target against its own color |
+| Queued edits | Hold Graphite's queue and record three colors of one label into separate targets. Release the queue and check each target against its own color. Repeat with the composition queue held instead, where an edit that did not wait would paint over what an earlier frame has yet to read |
 | Refusal | Reject a Graphite recording and require repaint on retry. Refuse a target after Graphite submits and require the producer alone to retire. Keep the painting for retry and leave the composition invalid. Both retries must match Graphite |
 | [External image](../../backends/metal/Tests/RendererMetalTests/MetalExternalImageTests.swift) | Hold the producer of an imported texture, submit fresh paint and replace the import. Even a paint completion for that serial must leave the import held. Release the gate and check the painted sibling, the new pixels and the release value |
 
@@ -5388,17 +5389,18 @@ pixels back from each presented drawable.
 | Case | Required evidence |
 | --- | --- |
 | [Pixels](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) | Draw a stroked curve, a shadow and a rounded clip whose corners an opaque child covers. Change the curve and the child. The first frame and the repaired one match whole Graphite windows within two code values. The repaired one matches a whole native window exactly, corners included |
-| Presentation | Each native frame adds its presentation to exactly one command buffer, its own. Serials run without a gap |
+| Presentation | The window admits each native frame exactly once, and its commands present the drawable. Serials run without a gap |
 | Resize during recording | The gate refuses the frame. Nothing is committed and no serial is spent. The next attachment draws at its own size, under both renderers |
-| Late completion | Hold the queue, submit two frames and resize after each. A third waits until one completes. All three complete at the sizes they were drawn for |
+| Late completion | Hold Graphite's queue, and with it the frame that shows its painting. Submit two frames and resize after each. A third waits until one completes. All three complete at the sizes they were drawn for |
 | Closing | Detach with a frame held on the queue. Detaching does not wait, and the application hears of the frame before it ends |
 | Failed frame | Report a frame as failed, then fail the renderer at the next submission. Without a new publication the window draws the same revision again through a replacement renderer, and the pixels match a whole window |
 | Extended range | A color beyond sRGB moves the window to half-float drawables. The value above one survives and matches Graphite |
 
-The failure is reported by a stand-in for the command buffer, which still
-runs. On the Mac Studio, Metal completed a command buffer that wrote to a
+The test tells the window that a frame failed although the GPU completed it.
+On the Mac Studio, Metal completed a command buffer that wrote to a
 purged buffer without an error, and a real fault can disturb other
-programs. A failure from the driver itself remains open.
+programs. A failure from the driver itself remains open, and so does a
+painting that the GPU stops while a frame waits for it.
 
 The case found a defect in the host. The presenter took a redraw as done when
 the core counted its revision as shown, which it did from the failed frame.

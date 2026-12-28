@@ -217,20 +217,27 @@ private let side = 256
         #expect(stage.core.pollCompletedSubmissionSerial() == composer.composed)
     }
 
-    @Test func queuedPageEditsPreserveTheLabelInEachFrame() throws {
-        try withLabel(checkQueuedEdits)
+    /// Every painting waits on the GPU, or every frame does. A frame shows what
+    /// was painted for it, and none paints over what an earlier one still reads.
+    @Test(arguments: [true, false])
+    func queuedPageEditsPreserveTheLabelInEachFrame(holdsPainting: Bool) throws {
+        try withLabel { try checkQueuedEdits($0, holdsPainting: holdsPainting) }
     }
 
-    private func checkQueuedEdits(_ label: PaintCommand) throws {
+    private func checkQueuedEdits(_ label: PaintCommand, holdsPainting: Bool) throws {
         let stage = try Stage(native: true)
         let core = stage.core
         let composer = try #require(core.composer as? MetalFrameComposer)
         core.finishPipelineWarmup()
         let gate = try #require(core.gpu.device.makeSharedEvent())
-        let barrier = try #require(core.gpu.queue.makeCommandBuffer())
         defer { gate.signaledValue = 1 }
-        barrier.encodeWaitForEvent(gate, value: 1)
-        barrier.commit()
+        if holdsPainting {
+            let barrier = try #require(core.gpu.graphiteQueue.makeCommandBuffer())
+            barrier.encodeWaitForEvent(gate, value: 1)
+            barrier.commit()
+        } else {
+            composer.queue.commands.waitForEvent(gate, value: 1)
+        }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm, width: side, height: side, mipmapped: false)
         descriptor.usage = .renderTarget

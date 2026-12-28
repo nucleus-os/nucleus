@@ -2,9 +2,9 @@ import NucleusGraphics
 // A Metal presentation backend over offscreen textures: one output backed by a
 // small ring of shared-storage render targets. It follows the same
 // acquire → submit → complete lifecycle as the swapchain and DRM backends.
-// Completion is a marker command buffer committed on the GPU's queue after the
+// Completion is a marker command buffer committed on Graphite's queue after the
 // frame's submission; the queue executes in order, so the marker completing
-// means the frame completed.
+// means the frame completed. A composer's frames complete once its queue idles.
 
 #if canImport(Metal)
 import FrameExecution
@@ -15,16 +15,29 @@ package final class MetalOffscreenPresenter: PresentationBackend {
 
     private final class Slot {
         let texture: any MTLTexture
-        /// The completion marker of the last frame recorded into this slot.
+        private let gpu: MetalRenderGPU
+        /// The completion marker of the last frame recorded into this slot, until
+        /// that frame is known to have completed.
         var completion: (any MTLCommandBuffer)?
 
-        init(texture: any MTLTexture) {
+        init(texture: any MTLTexture, gpu: MetalRenderGPU) {
             self.texture = texture
+            self.gpu = gpu
         }
 
         var isComplete: Bool {
             guard let completion else { return true }
-            return completion.status == .completed || completion.status == .error
+            guard completion.status == .completed || completion.status == .error,
+                gpu.isCompositionIdle?(0) ?? true
+            else { return false }
+            self.completion = nil
+            return true
+        }
+
+        func wait() {
+            guard completion != nil else { return }
+            gpu.waitForIdle()
+            completion = nil
         }
     }
 
@@ -77,7 +90,7 @@ package final class MetalOffscreenPresenter: PresentationBackend {
             guard let texture = gpu.device.makeTexture(descriptor: descriptor) else {
                 return nil
             }
-            slots.append(Slot(texture: texture))
+            slots.append(Slot(texture: texture, gpu: gpu))
         }
         return slots
     }
@@ -99,7 +112,7 @@ package final class MetalOffscreenPresenter: PresentationBackend {
     /// Block until the most recently presented frame has completed on the GPU.
     package func waitForPresentation() {
         guard let frontSlot else { return }
-        slots[frontSlot].completion?.waitUntilCompleted()
+        slots[frontSlot].wait()
         collectReplacedSlot()
     }
 
@@ -144,7 +157,7 @@ package final class MetalOffscreenPresenter: PresentationBackend {
             let replacement = Self.makeSlots(
                 gpu: gpu, count: slots.count, width: width, height: height, range: contentRange)
         else { return }
-        for slot in slots { slot.completion?.waitUntilCompleted() }
+        for slot in slots { slot.wait() }
         self.contentRange = contentRange
         slots = replacement
         frontSlot = nil
@@ -161,7 +174,7 @@ package final class MetalOffscreenPresenter: PresentationBackend {
 
     package func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
         guard frame.outputID == outputID, let acquiredSlot,
-            let marker = gpu.queue.makeCommandBuffer()
+            let marker = gpu.graphiteQueue.makeCommandBuffer()
         else { return false }
         marker.commit()
         slots[acquiredSlot].completion = marker

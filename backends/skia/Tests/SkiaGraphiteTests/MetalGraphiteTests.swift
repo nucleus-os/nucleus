@@ -105,7 +105,55 @@ import Testing
         #expect(unsafe !surface.isValid())
     }
 
+    /// The recording waits for one event and signals another, both on the GPU.
+    /// Nothing here asks Graphite about its work, which could signal in place
+    /// of the commands.
+    @Test func anotherQueueReadsWhatARecordingPaintedOnceItSignals() throws {
+        let texture = try makeTexture(usage: [.renderTarget, .shaderRead])
+        let gate = try #require(device.makeSharedEvent())
+        let painted = try #require(device.makeSharedEvent())
+        defer { gate.signaledValue = 1 }
+        let surface = unsafe recorder.wrapBackendSurface(describe(texture))
+        try #require(unsafe surface.isValid())
+        unsafe surface.getCanvas().clear(color(0, 1, 0, 1))
+        let recording = unsafe recorder.snapRecording()
+        try #require(unsafe recording.isValid())
+        let waits = unsafe [point(gate, 1)]
+        let result = unsafe context.submitWithEvents(recording, waits.span, point(painted, 7), 1)
+        try #require(result.isOk())
+
+        let bytes = try #require(device.makeBuffer(length: 4 * 4 * 4, options: .storageModeShared))
+        let reader = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+        reader.encodeWaitForEvent(painted, value: 7)
+        let copy = try #require(reader.makeBlitCommandEncoder())
+        copy.copy(
+            from: texture, sourceSlice: 0, sourceLevel: 0,
+            sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+            sourceSize: MTLSize(width: 4, height: 4, depth: 1), to: bytes,
+            destinationOffset: 0, destinationBytesPerRow: 16, destinationBytesPerImage: 64)
+        copy.endEncoding()
+        reader.commit()
+        #expect(painted.signaledValue == 0)
+
+        gate.signaledValue = 1
+        try #require(painted.wait(untilSignaledValue: 7, timeoutMS: 10_000))
+        #expect(painted.signaledValue == 7)
+        reader.waitUntilCompleted()
+        let pixels = unsafe Array(UnsafeRawBufferPointer(start: bytes.contents(), count: 64))
+        #expect(pixels == (0..<16).flatMap { _ in [0, 255, 0, 255] as [UInt8] })
+    }
+
     // MARK: - Support
+
+    private func point(
+        _ event: any MTLSharedEvent, _ value: UInt64
+    ) -> nucleus.skia.MetalEventPoint {
+        var point = unsafe nucleus.skia.MetalEventPoint()
+        unsafe point.event = UnsafeRawPointer(
+            Unmanaged.passUnretained(event as AnyObject).toOpaque())
+        unsafe point.value = value
+        return unsafe point
+    }
 
     private func makeTexture(usage: MTLTextureUsage) throws -> any MTLTexture {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(

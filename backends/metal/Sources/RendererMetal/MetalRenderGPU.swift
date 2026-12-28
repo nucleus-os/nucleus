@@ -1,6 +1,7 @@
 internal import NucleusRendering
 
 #if canImport(Metal)
+internal import Dispatch
 package import Metal
 internal import Renderer
 import SkiaGraphiteBridge
@@ -17,14 +18,21 @@ package struct MetalFrameTarget {
     }
 }
 
-/// Presents one acquired drawable, and hears when the GPU is done with it. It
-/// goes with the last command buffer that draws into the drawable: the frame's
-/// own where the renderer encodes that, or one that follows it.
+/// What a window gives a frame that draws into its drawable. Whoever draws the
+/// frame presents it, with the last commands that touch the drawable.
 package protocol MetalPresentation: AnyObject {
-    /// Add the presentation to `command`, which is complete but for this and
-    /// committed right after. False when the window no longer takes the
-    /// drawable. `command` then holds nothing of it and is not committed.
-    func add(to command: any MTLCommandBuffer) -> Bool
+    /// Call `completed` once with whether the GPU completed the frame, from any
+    /// thread.
+    typealias Admission = (drawable: any MTLDrawable, completed: @Sendable (Bool) -> Void)
+
+    /// Keeps every drawable of the window in memory for the commands that use
+    /// it. Graphite's queue does so itself.
+    var residency: any MTLResidencySet { get }
+
+    /// Take the frame, whose commands are complete and committed right after.
+    /// Nil when the window no longer takes the drawable, and then nothing is
+    /// committed.
+    func admit() -> Admission?
 }
 
 /// One producer frame a client surface displays: a texture rendered on the
@@ -81,10 +89,18 @@ package final class MetalRenderGPU:
     package typealias ClientImage = MetalClientImage
 
     package let device: any MTLDevice
-    /// The queue Graphite submits on; drawable presentation and completion
-    /// markers commit here so they order behind Graphite's work.
-    package let queue: any MTLCommandQueue
+    /// The queue Graphite submits on. What follows Graphite's own frames, such
+    /// as presenting them, commits here to order behind them.
+    package let graphiteQueue: any MTLCommandQueue
     package private(set) var graphiteContext: nucleus.skia.GraphiteContext
+
+    /// Reaches the serial of each painting that a composer reads on a queue of
+    /// its own.
+    private let paintings: any MTLSharedEvent
+    private var lastPainting: UInt64 = 0
+    /// Wait up to some milliseconds for the queue a composer runs its frames
+    /// on, and tell whether it is idle.
+    package var isCompositionIdle: ((Int) -> Bool)?
 
     /// Client frames currently displayed, keyed by client surface id. The registry
     /// samples their Graphite wraps; these references keep the textures alive.
@@ -95,15 +111,16 @@ package final class MetalRenderGPU:
         [(serial: UInt64, releaseID: UInt64, image: MetalClientImage)] = []
 
     /// Bring up Graphite on `device`. Nucleus requires an Apple7-family GPU
-    /// with Metal 3; bring-up fails on anything older.
+    /// with Metal 4; bring-up fails on anything older.
     package init?(device: any MTLDevice) {
-        guard device.supportsFamily(.apple7), device.supportsFamily(.metal3),
-            let queue = device.makeCommandQueue()
+        guard device.supportsFamily(.apple7), device.supportsFamily(.metal4),
+            let queue = device.makeCommandQueue(), let paintings = device.makeSharedEvent()
         else { return nil }
         let context = unsafe Self.makeGraphiteContext(device: device, queue: queue)
         guard unsafe context.isValid() else { return nil }
         self.device = device
-        self.queue = queue
+        graphiteQueue = queue
+        self.paintings = paintings
         unsafe graphiteContext = context
     }
 
@@ -119,7 +136,8 @@ package final class MetalRenderGPU:
     }
 
     package func recreateGraphiteContext() -> Bool {
-        unsafe graphiteContext = unsafe Self.makeGraphiteContext(device: device, queue: queue)
+        unsafe graphiteContext = unsafe Self.makeGraphiteContext(
+            device: device, queue: graphiteQueue)
         return unsafe graphiteContext.isValid()
     }
 
@@ -197,15 +215,53 @@ package final class MetalRenderGPU:
         unsafe waits.reserveCapacity(clientSurfaceIDs.count)
         for id in clientSurfaceIDs {
             guard let image = clientImages[id] else { continue }
-            var wait = unsafe nucleus.skia.MetalEventPoint()
-            unsafe wait.event = UnsafeRawPointer(
-                Unmanaged.passUnretained(image.event as AnyObject).toOpaque())
-            unsafe wait.value = image.readyValue
-            unsafe waits.append(wait)
+            unsafe waits.append(Self.describe(image.event, image.readyValue))
         }
         // The borrowed events stay alive in `clientImages` across the call.
         return unsafe graphiteContext.submitWithEvents(
             recording, waits.span, nucleus.skia.MetalEventPoint(), submissionSerial)
+    }
+
+    // MARK: - Paintings for a composer
+
+    private static func describe(
+        _ event: any MTLSharedEvent, _ value: UInt64
+    ) -> nucleus.skia.MetalEventPoint {
+        var point = unsafe nucleus.skia.MetalEventPoint()
+        unsafe point.event = UnsafeRawPointer(
+            Unmanaged.passUnretained(event as AnyObject).toOpaque())
+        unsafe point.value = value
+        return unsafe point
+    }
+
+    /// Submit what Graphite painted for a composer to read. It starts after
+    /// `composition`, whose frames can still read what this paints over.
+    package func submitPainting(
+        _ recording: nucleus.skia.Recording, as serial: UInt64,
+        after composition: (event: any MTLSharedEvent, value: UInt64)?
+    ) -> nucleus.skia.SubmissionResult {
+        var waits: [nucleus.skia.MetalEventPoint] = unsafe []
+        if let composition, composition.event.signaledValue < composition.value {
+            unsafe waits.append(Self.describe(composition.event, composition.value))
+        }
+        // `composition` and `paintings` hold the borrowed events meanwhile.
+        let result = unsafe graphiteContext.submitWithEvents(
+            recording, waits.span, Self.describe(paintings, serial), serial)
+        if result.isOk() { lastPainting = serial }
+        return result
+    }
+
+    /// What a composer that reads the paintings submitted so far has to wait
+    /// for. Nil once Graphite has finished them all.
+    package var unfinishedPaintings: (event: any MTLSharedEvent, value: UInt64)? {
+        paintings.signaledValue < lastPainting ? (paintings, lastPainting) : nil
+    }
+
+    /// Graphite is done with every submission up to `serial`. One the GPU
+    /// stopped never signals, and a composer would wait for it forever.
+    package func settlePaintings(through serial: UInt64) {
+        let value = min(serial, lastPainting)
+        if paintings.signaledValue < value { paintings.signaledValue = value }
     }
 
     // MARK: - Client surfaces
@@ -297,14 +353,22 @@ package final class MetalRenderGPU:
     }
 
     /// Commit an empty command buffer and wait for it: the queue executes in
-    /// order, so its completion means every earlier submission completed.
+    /// order, so its completion means every earlier submission completed. Then
+    /// wait for the composer, which reads what they painted.
     package func waitForIdle() {
-        guard let marker = queue.makeCommandBuffer() else { return }
+        guard let marker = graphiteQueue.makeCommandBuffer() else { return }
+        let finished = DispatchSemaphore(value: 0)
+        marker.addCompletedHandler { _ in finished.signal() }
         marker.commit()
-        marker.waitUntilCompleted()
+        // A painting can be waiting for a frame that waits for a failed one.
+        while finished.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
+            settlePaintings(through: unsafe graphiteContext.pollCompletedSubmissionSerial())
+        }
+        settlePaintings(through: lastPainting)
+        while let isCompositionIdle, !isCompositionIdle(50) {}
     }
 
-    /// Waits for the queue, then hands every client frame back to its
+    /// Waits for the GPU, then hands every client frame back to its
     /// producer: no composition can still sample them. The context releases
     /// after them.
     deinit {

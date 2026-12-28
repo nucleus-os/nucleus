@@ -69,7 +69,7 @@ var grants = map[string]string{
 	"drawing":              "foundation model execution mechanism instrumentation skia",
 	"skia":                 "instrumentation vulkan-binding",
 	"vulkan":               "foundation model execution drawing skia vulkan-binding gbm",
-	"metal":                "model execution drawing skia",
+	"metal":                "foundation model execution drawing skia",
 	"text":                 "foundation model instrumentation skia",
 	"gpu":                  "foundation instrumentation vulkan-binding",
 	"surface":              "ui",

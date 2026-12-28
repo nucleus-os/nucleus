@@ -182,18 +182,20 @@ import Glibc
     /// The recording being made fills an image of a composer's.
     package func didFillImage() { fillsImages = true }
 
-    /// Submit, as `serial`, everything recorded since the last recording for a
-    /// composer to sample. Nil when Graphite could not make a recording of it.
-    /// Settling `storage` is left to the composer.
+    /// Give everything recorded since the last recording to `submit`, which
+    /// submits it to the context for a composer to sample. Nil when Graphite
+    /// could not make a recording of it. Settling `storage` is left to the
+    /// composer.
     package func submitContent(
-        as serial: UInt64, isTimed: Bool
+        _ submit: (nucleus.skia.GraphiteContext, nucleus.skia.Recording) ->
+            nucleus.skia.SubmissionResult
     ) -> nucleus.skia.SubmissionResult? {
         let recording = unsafe recorder.snapRecording()
         guard unsafe recording.isValid() else {
             settleContent(isSubmitted: false)
             return nil
         }
-        let result = unsafe context.submitAsync(recording, serial, isTimed)
+        let result = unsafe submit(context, recording)
         settleContent(isSubmitted: result.isOk())
         return result
     }

@@ -8,7 +8,7 @@ package enum CompositionError: Error, Equatable {
     case incompatibleImage
     case missingConversion
     case incompleteDrawable
-    /// The caller declined the finished command buffer.
+    /// The window declined the finished frame.
     case refused
     case submissionFailed
 }
@@ -25,9 +25,19 @@ struct CompositionPipelines {
     private var states: [Key: any MTLRenderPipelineState] = [:]
 
     init(device: any MTLDevice) throws {
+        let compiler = try device.makeCompiler(descriptor: MTL4CompilerDescriptor())
+        let source = MTL4LibraryDescriptor()
+        source.source = CompositionShaders.source
         let options = MTLCompileOptions()
         options.mathMode = .safe
-        let library = try device.makeLibrary(source: CompositionShaders.source, options: options)
+        source.options = options
+        let library = try compiler.makeLibrary(descriptor: source)
+        func function(_ name: String) -> MTL4LibraryFunctionDescriptor {
+            let function = MTL4LibraryFunctionDescriptor()
+            function.library = library
+            function.name = name
+            return function
+        }
         for program in FrameDraws.Program.allCases where program != .fill {
             let name: String
             switch program {
@@ -38,10 +48,10 @@ struct CompositionPipelines {
             case .convert: name = "convert"
             case .fill: continue
             }
-            let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.vertexFunction = library.makeFunction(
-                name: program == .styled ? "styledVertex" : "quadVertex")
-            descriptor.fragmentFunction = library.makeFunction(name: name + "Fragment")
+            let descriptor = MTL4RenderPipelineDescriptor()
+            descriptor.vertexFunctionDescriptor = function(
+                program == .styled ? "styledVertex" : "quadVertex")
+            descriptor.fragmentFunctionDescriptor = function(name + "Fragment")
             let color = descriptor.colorAttachments[0]!
             color.sourceRGBBlendFactor = .one
             color.sourceAlphaBlendFactor = .one
@@ -50,9 +60,10 @@ struct CompositionPipelines {
             for format in [MTLPixelFormat.bgra8Unorm, .rgba16Float] {
                 color.pixelFormat = format
                 for replaces in [true, false] where replaces || program != .convert {
-                    color.isBlendingEnabled = !replaces
+                    color.blendingState = replaces ? .disabled : .enabled
                     let key = Key(format: format, program: program, replaces: replaces)
-                    states[key] = try device.makeRenderPipelineState(descriptor: descriptor)
+                    states[key] = try compiler.makeRenderPipelineState(
+                        descriptor: descriptor, compilerTaskOptions: nil)
                 }
             }
         }

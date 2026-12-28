@@ -126,17 +126,23 @@ image needs an ordered handoff. A ready image needs no paint submission.
   keeps a wrapped image's owner until no command buffer has it. A context
   that fails still ends the command buffer it never submitted, so tie the
   image to that rather than to the last submission known to complete.
-- **Metal.** [MetalRenderGPU](../../backends/metal/Sources/RendererMetal/MetalRenderGPU.swift)
-  shares Graphite's queue and supplies event waits. Prefer ordered
-  command buffers on that queue with the required resource dependencies.
-  In the pinned [signal branch](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/mtl/MtlCommandBuffer.mm#149)
+- **Metal.** Graphite takes a classic `MTLCommandQueue` alone, and native
+  composition runs on a Metal 4 queue. Neither orders or tracks the other's
+  work. [MetalRenderGPU](../../backends/metal/Sources/RendererMetal/MetalRenderGPU.swift)
+  signals a shared event with each painting's own commands and waits, where
+  a painting edits what a frame still reads, for the composition queue's
+  event. Graphite counts a command buffer that the GPU stopped as finished,
+  and notices only when polled. Raise the event from the CPU then, because
+  the stopped commands never signal it.
+
+  The signal needs the fix that Nucleus's
+  [Skia fork](https://github.com/nucleus-os/skia) carries.
+  In the upstream [signal branch](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/mtl/MtlCommandBuffer.mm#149)
   the bridge cast takes `GetMtlEvent` itself. The wait branch calls
   [the accessor](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/mtl/MtlBackendSemaphore.mm)
-  with the semaphore. Nucleus's Apple `submitWaitingOnEvents` supplies
-  only waits. This apparent upstream defect is outside that path.
-  Before depending on a Graphite Metal signal, verify the built revision
-  and prove that a distinct queue observes the requested event value
-  and pixels. Resolve the accessor issue first if present.
+  with the semaphore. A [test](../../backends/skia/Tests/SkiaGraphiteTests/MetalGraphiteTests.swift)
+  holds the fork to the fix: another queue waits for the event and reads
+  the pixels painted before it.
 
 ## What would change the decision
 

@@ -1,8 +1,8 @@
 internal import FrameExecution
 internal import Metal
 
-/// Immutable for the lifetime of an output preference. The command buffer
-/// retains the tables across replacement. Each row is a Swift/MSL float4.
+/// Immutable for the lifetime of an output preference. A submission holds the
+/// tables across replacement. Each row is a Swift/MSL float4.
 package final class OutputConversion {
     struct Values: BitwiseCopyable {
         let red, green, blue: SIMD4<Float>

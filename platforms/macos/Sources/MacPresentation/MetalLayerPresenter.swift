@@ -30,7 +30,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     var publication: ScenePublication?
     private var offered: (any CAMetalDrawable)?
     private var acquired: (any CAMetalDrawable)?
-    /// Whether a command buffer presents the acquired drawable.
+    /// Whether submitted commands present the acquired drawable.
     private var isPresented = false
     private var pendingInput: [UInt64] = []
     private var launchCheck: DesktopLaunchCheck?
@@ -181,21 +181,29 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         precondition(Thread.current === owner)
         guard frame.outputID == outputID else { return false }
         if isPresented { return true }
-        guard let marker = core.gpu.queue.makeCommandBuffer(), add(to: marker) else {
-            return false
-        }
+        guard let marker = core.gpu.graphiteQueue.makeCommandBuffer(),
+            let (drawable, completed) = admit()
+        else { return false }
+        marker.addCompletedHandler { completed($0.status == .completed) }
+        marker.present(drawable)
         marker.commit()
         return true
+    }
+
+    /// Only a frame that acquired a drawable of the attachment asks.
+    var residency: any MTLResidencySet {
+        guard let attachment else { preconditionFailure("a frame of no attachment") }
+        return attachment.layer.residencySet
     }
 
     /// The attachment admits the frame here and no sooner. A window resized,
     /// hidden or closed while the frame was recorded refuses it, and the
     /// drawable goes back to its layer.
-    func add(to command: any MTLCommandBuffer) -> Bool {
+    func admit() -> Admission? {
         precondition(Thread.current === owner)
         guard let drawable = acquired, !isPresented, let attachment,
             let serial = attachment.output.gate.reserve(attachment.generation)
-        else { return false }
+        else { return nil }
         isPresented = true
         let gate = attachment.output.gate
         let retirement =
@@ -205,10 +213,10 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                 MacTickGate.Stage.retirement(
                     serial: serial, revision: $0.scene.revision, drawable: drawable)
             }
-        command.addCompletedHandler {
-            [executor, outputID, generation = attachment.generation] buffer in
+        let completed = {
+            @Sendable [executor, outputID, generation = attachment.generation] (success: Bool) in
             if let retirement { gate.observe?(retirement) }
-            if gate.retire(serial, success: buffer.status == .completed) {
+            if gate.retire(serial, success: success) {
                 executor.send(.redraw(outputID, generation))
             }
         }
@@ -239,8 +247,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                 }
             }
         }
-        command.present(drawable)
-        return true
+        return (drawable, completed)
     }
 
     func present(_ frame: RecordedFrame) -> PresentationAnswer {

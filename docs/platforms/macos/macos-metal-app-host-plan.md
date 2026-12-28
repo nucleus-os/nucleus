@@ -42,7 +42,9 @@ SDK.
   discovery, fallback, the system font, and glyph rasterization. Text golden
   images are per platform; geometry golden images are shared.
 - **Hard requirements.** The Metal device must support `MTLGPUFamily.apple7`
-  and `metal3`. Device bring-up fails on anything older.
+  and `metal4`. Device bring-up fails on anything older. Native composition
+  and `NucleusGPU` use Metal 4 alone. Graphite keeps a classic queue, which
+  shared events order against them.
 - **No JIT.** Hermes runs precompiled bytecode. The hardened runtime carries no
   JIT entitlement.
 
@@ -257,7 +259,7 @@ Achieved on macOS:
   `pixelSize`.
 - `MetalRenderGPU` imports a frame as a `MetalClientImage`. A frame whose event
   has not reached its ready value is a pending acquire, and Graphite waits on
-  it through a Metal wait semaphore (`GraphiteContext::submitWaitingOnEvents`).
+  it through a Metal wait semaphore (`GraphiteContext::submitWithEvents`).
   The release value is signalled from the CPU when the completion poll shows
   the last composition that sampled the frame has finished; the Mac host keeps
   its render loop polling while any replaced frame awaits release.
