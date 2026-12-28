@@ -62,11 +62,9 @@ import Glibc
     )
         -> VulkanFrameTarget
     {
-        var target = VulkanFrameTarget(
-            image: shared.image,
-            width: shared.width,
-            height: shared.height,
-            format: shared.format,
+        VulkanFrameTarget(
+            shared,
+            keeping: [self, completion],
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: holdingFrame ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
@@ -75,8 +73,6 @@ import Glibc
             kind: .clientBackingStore,
             measureGPU: measureGPU,
             signalSemaphore: completion.semaphore)
-        target.backing = FrameTargetBacking(shared, keeping: [self, completion])
-        return target
     }
 
     /// The image as one frame's target that a copy then reads into memory
@@ -89,11 +85,9 @@ import Glibc
     )
         -> VulkanFrameTarget
     {
-        var target = VulkanFrameTarget(
-            image: shared.image,
-            width: shared.width,
-            height: shared.height,
-            format: shared.format,
+        VulkanFrameTarget(
+            shared,
+            keeping: [self, rendered],
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: holdingFrame
                 ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
@@ -103,8 +97,6 @@ import Glibc
             kind: .copySource,
             measureGPU: measureGPU,
             signalSemaphore: rendered.semaphore)
-        target.backing = FrameTargetBacking(shared, keeping: [self, rendered])
-        return target
     }
 }
 #endif

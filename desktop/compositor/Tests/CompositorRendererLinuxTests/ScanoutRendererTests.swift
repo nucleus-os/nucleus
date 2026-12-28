@@ -142,13 +142,14 @@ import Testing
     /// buffers in every layout the renderer draws into. The client's surface
     /// covers it, and a frame has drawn the surface before anything was
     /// attached to it.
-    private func makeLane(hasOverlay: Bool = false) throws -> Lane {
+    private func makeLane(_ composing: Composing, hasOverlay: Bool = false) throws -> Lane {
         let resourceHost = SwiftResourceHost()
         let renderNode = try requireProvisionedDrmRenderNode()
         let renderer = try requireValue(
             CompositorRenderer.create(
                 renderNode: renderNode, enableValidation: true,
-                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
+                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink(),
+                makeComposer: composing.maker),
             "no renderer")
         let gbm = try requireValue(GbmDeviceLifetime(drm: renderer.device), "no GBM device")
         let sampled = renderer.identity.sampledFormats.filter { $0.format == DrmFourcc.argb8888 }
@@ -334,9 +335,11 @@ import Testing
     /// renderer. The frame shows the commit it was asked for, whole, and the
     /// next one the later. Where something else read the later commit
     /// meanwhile, the frame is drawn again and shows that.
-    @Test(arguments: [false, true])
-    func gpuDRM_aFrameShowsTheCommitItWasAskedFor(isReadMeanwhile: Bool) throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases, [false, true])
+    func gpuDRM_aFrameShowsTheCommitItWasAskedFor(
+        _ composing: Composing, isReadMeanwhile: Bool
+    ) throws {
+        let lane = try makeLane(composing)
         let green = nucleus.skia.Color(r: 0, g: 1, b: 0, a: 1)
         let blue = nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1)
         let buffers = try (0..<2).map { _ in try lane.makeBuffer() }
@@ -405,8 +408,8 @@ import Testing
     private static let fast: UInt64 = 2
 
     /// A lane whose two outputs show the client's green buffer.
-    private func makeTwoOutputs() throws -> Lane {
-        let lane = try makeLane()
+    private func makeTwoOutputs(_ composing: Composing) throws -> Lane {
+        let lane = try makeLane(composing)
         try attachOutput(Self.fast, to: lane)
         try attach(try lane.makeBuffer(), in: lane, content: 5)
         try lane.commit()
@@ -453,8 +456,9 @@ import Testing
     /// While one output's frame is prepared, another output that shows the
     /// same window goes on showing its client's commits, each with a buffer
     /// of its own.
-    @Test func gpuDRM_aSlowOutputHoldsUpNoOther() throws {
-        let lane = try makeTwoOutputs()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aSlowOutputHoldsUpNoOther(_ composing: Composing) throws {
+        let lane = try makeTwoOutputs(composing)
         try attach(try lane.makeBuffer(), in: lane, content: 6)
         try lane.commit()
         let waiting = try start(Self.slow, in: lane)
@@ -473,8 +477,9 @@ import Testing
 
     /// One output's display refuses its frame while the other's is prepared.
     /// Only the refused output still lacks what the frame showed.
-    @Test func gpuDRM_aRefusedFrameLeavesTheOtherOutputsAlone() throws {
-        let lane = try makeTwoOutputs()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aRefusedFrameLeavesTheOtherOutputsAlone(_ composing: Composing) throws {
+        let lane = try makeTwoOutputs(composing)
         try attach(try lane.makeBuffer(), in: lane, content: 6)
         try lane.commit()
         let refused = try start(Self.fast, in: lane)
@@ -490,8 +495,9 @@ import Testing
 
     /// An output that goes while its frame is prepared takes the frame with
     /// it, and what its client did meanwhile reaches the output that stays.
-    @Test func gpuDRM_anOutputLeavesWhileItsFrameIsPrepared() throws {
-        let lane = try makeTwoOutputs()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_anOutputLeavesWhileItsFrameIsPrepared(_ composing: Composing) throws {
+        let lane = try makeTwoOutputs(composing)
         try lane.commit()
         let gone = try start(Self.slow, in: lane)
         try attach(try lane.makeBuffer(), in: lane, content: 6)
@@ -504,8 +510,9 @@ import Testing
 
     /// The session locks while a frame is prepared. The frame shows nothing of
     /// the client, whose window it was prepared with.
-    @Test func gpuDRM_aFramePreparedBeforeALockShowsNoWindow() throws {
-        let lane = try makeTwoOutputs()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aFramePreparedBeforeALockShowsNoWindow(_ composing: Composing) throws {
+        let lane = try makeTwoOutputs(composing)
         try lane.commit()
         let prepared = try start(Self.slow, in: lane)
         lane.frames.adopt(
@@ -520,9 +527,11 @@ import Testing
     /// The session locks while an unlocked frame is on its way, and a copy is
     /// asked for after that. The frame then starts again, still from the
     /// unlocked scene. The copy waits for a frame of the locked one.
-    @Test(arguments: Restart.allCases)
-    func gpuDRM_aCopyAskedForUnderALockNeverHoldsAnEarlierScene(_ restart: Restart) throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases, Restart.allCases)
+    func gpuDRM_aCopyAskedForUnderALockNeverHoldsAnEarlierScene(
+        _ composing: Composing, _ restart: Restart
+    ) throws {
+        let lane = try makeLane(composing)
         let buffer = try lane.makeBuffer()
         try attach(buffer, in: lane)
         try lane.commit()
@@ -587,8 +596,9 @@ import Testing
     /// The device is lost while both outputs' frames are prepared. Neither is
     /// drawn from what the lost device held, and both show the window on the
     /// device that replaces it.
-    @Test func gpuDRM_bothOutputsRecoverFromALossDuringPreparation() throws {
-        let lane = try makeTwoOutputs()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_bothOutputsRecoverFromALossDuringPreparation(_ composing: Composing) throws {
+        let lane = try makeTwoOutputs(composing)
         try lane.commit()
         // The frames go before the next scene, whose room they hold.
         do {
@@ -612,8 +622,9 @@ import Testing
     /// serves its first attachment, a later attachment takes the import back
     /// once the earlier one retires, every attachment shares one framebuffer
     /// and one recorder image, and the client's release closes them.
-    @Test func gpuDRM_aBufferImportsOnceWhileItLives() throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aBufferImportsOnceWhileItLives(_ composing: Composing) throws {
+        let lane = try makeLane(composing)
         let renderer = lane.renderer
         let probed = try lane.makeBuffer()
         let unprobed = try lane.makeBuffer()
@@ -664,8 +675,9 @@ import Testing
     /// every path. Once each use has happened once, nothing is imported or
     /// duplicated and no buffer gains a framebuffer; every frame holds the
     /// colors just painted, and every attachment and copy ends once.
-    @Test func gpuDRM_rotatedBuffersKeepTheirImportsOnEveryPath() throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_rotatedBuffersKeepTheirImportsOnEveryPath(_ composing: Composing) throws {
+        let lane = try makeLane(composing)
         let renderer = lane.renderer
         let validation = try #require(renderer.core.gpu.device.instance.validation)
         let buffers = try (0..<3).map { _ in try lane.makeBuffer() }
@@ -790,8 +802,9 @@ import Testing
     /// A client keeps at most sixteen idle imports. Its seventeenth retired
     /// attachment closes the oldest buffer's import, and that buffer's next
     /// attachment imports it again and shows what the client painted.
-    @Test func gpuDRM_anEvictedBufferIsImportedAgain() throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_anEvictedBufferIsImportedAgain(_ composing: Composing) throws {
+        let lane = try makeLane(composing)
         let renderer = lane.renderer
         let validation = try #require(renderer.core.gpu.device.instance.validation)
         let buffers = try (0..<18).map { _ in try lane.makeBuffer() }
@@ -822,8 +835,9 @@ import Testing
     /// and destroying one leaves the other's import and framebuffer. A
     /// surface's name, once it is gone, shows what is attached to it next,
     /// and a buffer moved to another surface takes its import along.
-    @Test func gpuDRM_importsFollowBufferObjects() throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_importsFollowBufferObjects(_ composing: Composing) throws {
+        let lane = try makeLane(composing)
         let renderer = lane.renderer
         let validation = try #require(renderer.core.gpu.device.instance.validation)
         let storage = try lane.makeBuffer()
@@ -863,8 +877,9 @@ import Testing
     /// into a single buffer does, and the surface's color space changes in
     /// between. Both attachments read through one import and one recorder
     /// image, and the frame reads the buffer in the new space.
-    @Test func gpuDRM_aBufferAttachedWhileShownSharesItsImport() throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aBufferAttachedWhileShownSharesItsImport(_ composing: Composing) throws {
+        let lane = try makeLane(composing)
         let renderer = lane.renderer
         let validation = try #require(renderer.core.gpu.device.instance.validation)
         let buffer = try lane.makeBuffer()
@@ -896,8 +911,9 @@ import Testing
     /// A buffer its client synchronizes implicitly gives a display no fence
     /// to wait for, so the renderer composes it, reading it after the GPU
     /// work its client queued.
-    @Test func gpuDRM_anImplicitlySynchronizedBufferIsComposed() throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_anImplicitlySynchronizedBufferIsComposed(_ composing: Composing) throws {
+        let lane = try makeLane(composing)
         let candidate = try showClient(in: lane, fenced: false, retired: {})
         let drawing = try lane.draw(candidate)
         #expect(drawing.scanoutReason == "framebuffer-unavailable")
@@ -909,8 +925,9 @@ import Testing
 
     /// A display that refuses a client's buffer gets the same frame composed,
     /// and one that takes it keeps the buffer until it lets go.
-    @Test func gpuDRM_aRefusedClientBufferIsComposedInstead() throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aRefusedClientBufferIsComposedInstead(_ composing: Composing) throws {
+        let lane = try makeLane(composing)
         let frames = lane.frames
         let log = ReleaseLog()
         let candidate = try showClient(in: lane, retired: log.handler("client"))
@@ -963,8 +980,9 @@ import Testing
 
     /// A copy waits through a client's buffer that the display refuses and is
     /// taken by the frame composed instead, or by the buffer it accepts.
-    @Test func gpuDRM_aCopyHoldsTheFrameItsDisplayTook() throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aCopyHoldsTheFrameItsDisplayTook(_ composing: Composing) throws {
+        let lane = try makeLane(composing)
         let candidate = try showClient(in: lane) {}
         var finished: [UInt64] = []
         func copy(_ id: UInt64) throws {
@@ -1014,8 +1032,9 @@ import Testing
 
     /// A pointer no plane shows must be in the frame, so the client's buffer
     /// cannot go to the screen by itself.
-    @Test func gpuDRM_aComposedCursorKeepsTheClientOffThePlane() throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aComposedCursorKeepsTheClientOffThePlane(_ composing: Composing) throws {
+        let lane = try makeLane(composing)
         let candidate = try showClient(in: lane) {}
         let cursor = OutputCursor(
             pixels: Array(repeating: 255, count: 8 * 8 * 4), width: 8, height: 8, x: 4, y: 4,
@@ -1081,8 +1100,9 @@ import Testing
 
     /// The display shows the client's buffer and, over it, the finished
     /// picture of what covers it, as a composed frame has it there.
-    @Test func gpuDRM_aCoverHoldsWhatAComposedFrameShowsThere() throws {
-        let lane = try makeLane(hasOverlay: true)
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aCoverHoldsWhatAComposedFrameShowsThere(_ composing: Composing) throws {
+        let lane = try makeLane(composing, hasOverlay: true)
         try attach(try lane.makeBuffer(), in: lane)
         try lane.commit(isOpaque: true)
         try addCover(to: lane)
@@ -1125,7 +1145,7 @@ import Testing
     /// A frame composed because of what covers its client says why.
     @Test func gpuDRM_aRefusedCoverIsTheReasonForComposing() throws {
         for (hasOverlay, reason) in [(true, "cover:size"), (false, "cover:no overlay plane")] {
-            let lane = try makeLane(hasOverlay: hasOverlay)
+            let lane = try makeLane(.graphite, hasOverlay: hasOverlay)
             try attach(try lane.makeBuffer(), in: lane)
             try lane.commit(isOpaque: true)
             try addCover(to: lane, at: 2, side: 60)
@@ -1137,8 +1157,9 @@ import Testing
 
     /// The cover stays on its plane while nothing in it changes, whatever its
     /// client draws elsewhere.
-    @Test func gpuDRM_aCoverIsDrawnAgainOnlyWhereItChanged() throws {
-        let lane = try makeLane(hasOverlay: true)
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aCoverIsDrawnAgainOnlyWhereItChanged(_ composing: Composing) throws {
+        let lane = try makeLane(composing, hasOverlay: true)
         try attach(try lane.makeBuffer(), in: lane)
         try lane.commit(isOpaque: true)
         try addCover(to: lane)
@@ -1178,8 +1199,9 @@ import Testing
     }
 
     /// A display that refuses the two images gets one frame of both.
-    @Test func gpuDRM_aRefusedCoverIsComposedWithItsClient() throws {
-        let lane = try makeLane(hasOverlay: true)
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aRefusedCoverIsComposedWithItsClient(_ composing: Composing) throws {
+        let lane = try makeLane(composing, hasOverlay: true)
         try attach(try lane.makeBuffer(), in: lane)
         try lane.commit(isOpaque: true)
         try addCover(to: lane)
@@ -1198,14 +1220,14 @@ import Testing
     }
 
     @Test func gpuDRM_whatNoOverlayShowsIsComposed() throws {
-        let without = try makeLane()
+        let without = try makeLane(.graphite)
         try attach(try without.makeBuffer(), in: without)
         try without.commit(isOpaque: true)
         try addCover(to: without)
         #expect(try without.draw(nil).offer?.isClientBuffer == false)
 
         // Too large to be worth a second plane.
-        let lane = try makeLane(hasOverlay: true)
+        let lane = try makeLane(.graphite, hasOverlay: true)
         try attach(try lane.makeBuffer(), in: lane)
         try lane.commit(isOpaque: true)
         try addCover(to: lane, at: 2, side: 60)
@@ -1213,8 +1235,9 @@ import Testing
     }
 
     /// The pointer no plane shows is drawn over everything, in one image.
-    @Test func gpuDRM_aComposedCursorKeepsACoveredClientOffThePlane() throws {
-        let lane = try makeLane(hasOverlay: true)
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aComposedCursorKeepsACoveredClientOffThePlane(_ composing: Composing) throws {
+        let lane = try makeLane(composing, hasOverlay: true)
         try attach(try lane.makeBuffer(), in: lane)
         try lane.commit(isOpaque: true)
         try addCover(to: lane)

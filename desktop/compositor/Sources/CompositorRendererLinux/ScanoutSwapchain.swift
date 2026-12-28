@@ -70,7 +70,6 @@ final class SyncFile: Sendable {
         self.destination = destination
     }
 
-    var imageHandle: VkBorrowed<VK.Image> { buffer.imageHandle }
     var fbId: UInt32 { framebuffer?.id ?? 0 }
     /// The layout the plane scans out.
     var modifier: UInt64 { destination?.modifier ?? buffer.modifier }
@@ -80,6 +79,8 @@ final class SyncFile: Sendable {
 /// there. It stays with the renderer.
 final class SlotDrawing {
     let slot: ScanoutSlot
+    /// The slot's buffer as the render device draws into it.
+    private(set) var image: SharedImage
     /// Carries each frame into the slot's `destination`; nil without one.
     private(set) var copy: DmaBufImageCopy?
     /// The slot's `destination` as the render device writes it.
@@ -100,6 +101,7 @@ final class SlotDrawing {
             (slot.destination == nil) == (copy == nil) && (copy == nil) == (destination == nil),
             "a destination needs its copy and the render device's image of it")
         self.slot = slot
+        image = slot.buffer.makeSharedImage()
         self.copy = copy
         copyDestination = destination
     }
@@ -112,6 +114,7 @@ final class SlotDrawing {
         hasSubmitted = false
         copyWait = nil
         guard slot.buffer.reimport(on: device) else { return false }
+        image = slot.buffer.makeSharedImage()
         guard let destination = slot.destination else { return true }
         guard let image = destination.imported(into: device),
             let replacement = DmaBufImageCopy(device: device)

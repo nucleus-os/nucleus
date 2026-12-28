@@ -5459,6 +5459,21 @@ and that a frame showing any HDR snapshot was composed in standard range. An
 HDR window therefore lost its highlights as soon as a snapshot replaced it.
 Both renderers now keep them.
 
+### The compositor's outputs
+
+`ScanoutRendererTests` and `RendererRecoveryTests` in `gpu-drm.linux-x86_64`
+play the display for the compositor's renderer, and run with either composer.
+They cover two outputs of which one is slow, refuses its frame or leaves, a
+client's buffer on a plane with and without a cover over it, a session that
+locks during preparation, buffers that rotate, move and are evicted, and a
+Graphite context or a device lost three times over. A display on another GPU
+must read every frame from the linear buffers it read before the loss. The
+validation layers may report nothing. What decides only where a frame goes,
+and copies that Graphite submits apart from their frame, run with Graphite.
+
+On December 28, 2026, all passed on the RTX 4090. No session has run on the
+native renderer yet, and no display has shown its frames for the compositor.
+
 ### Applications on a Mac's display
 
 The [comparison](../../integration-tests/mac-host/Tests/MacHostIntegrationTests/RendererComparisonTests.swift)

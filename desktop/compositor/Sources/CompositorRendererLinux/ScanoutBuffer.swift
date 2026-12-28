@@ -40,7 +40,6 @@ package struct GbmPlaneLayout: Equatable, Sendable {
     /// thread draws into it, and replaces it between frames.
     private let imported: Lock<VkOwnedImageBox>
     var image: VkOwnedImageBox { imported.withLock { $0 } }
-    var imageHandle: VkBorrowed<VK.Image> { image.borrowed }
     let width: UInt32
     let height: UInt32
     let drmFormat: UInt32
@@ -66,6 +65,13 @@ package struct GbmPlaneLayout: Equatable, Sendable {
 
     deinit {
         if keptDmaBufFd >= 0 { close(keptDmaBufFd) }
+    }
+
+    /// The current import as what frames are drawn into. Whoever draws them
+    /// keeps the one it made until the buffer is imported anew.
+    func makeSharedImage() -> SharedImage {
+        SharedImage(
+            image, width: width, height: height, format: vulkanFormatForDrm(drmFormat))
     }
 
     /// Import the buffer into `device`, which replaced the lost device that

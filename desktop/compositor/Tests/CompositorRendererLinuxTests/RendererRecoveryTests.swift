@@ -33,6 +33,8 @@ import Testing
     private static let heldDmabuf: UInt64 = 12
     private static let animated: UInt64 = 13
     private static let surfaces = [idleSHM, heldDmabuf, animated]
+    /// The layer of `paintCurve`.
+    private static let curve: UInt64 = 9
 
     private static let red: [UInt8] = [0, 0, 255, 255]
     private static let blue = nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1)
@@ -125,13 +127,14 @@ import Testing
     /// One output whose display takes every frame it is offered. A `copied`
     /// output belongs to a display on another device, as a virtual display
     /// does: each frame is copied into linear memory that display reads.
-    private func makeLane(copied: Bool = false) throws -> Lane {
+    private func makeLane(_ composing: Composing, copied: Bool = false) throws -> Lane {
         let resourceHost = SwiftResourceHost()
         let renderNode = try requireProvisionedDrmRenderNode()
         let renderer = try requireValue(
             CompositorRenderer.create(
                 renderNode: renderNode, enableValidation: true,
-                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
+                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink(),
+                makeComposer: composing.maker),
             "no renderer")
         let gbm = try requireValue(GbmDeviceLifetime(drm: renderer.device), "no GBM device")
         let sampled = renderer.identity.sampledFormats.filter { $0.format == DrmFourcc.argb8888 }
@@ -197,8 +200,37 @@ import Testing
             placed.created.append(layer)
             placed.inserted.append(LayerInserted(nodeId: node, parentId: 0, index: UInt32(index)))
         }
+        placed.created.append(
+            LayerCreated(
+                nodeId: Self.curve, kind: .container, position: Point2D(x: 0, y: 0),
+                anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 8, h: 8)))
+        placed.inserted.append(
+            LayerInserted(
+                nodeId: Self.curve, parentId: 0, index: UInt32(Self.surfaces.count)))
         try lane.scene.store.ingest(placed).get()
         return lane
+    }
+
+    /// Show another curve in the first window's corner. Graphite paints it for
+    /// the next frame, whatever composes that.
+    private func paintCurve(_ step: Int, in lane: Lane) throws {
+        var payload: [UInt8] = []
+        let curve = try requireValue(
+            PaintPayload.append(
+                to: &payload, verbs: [.move, .cubic], points: [0, 7, 2, 0, 5, 8, 7, Float(step)]),
+            "no curve")
+        var update = LayerPropertyUpdate(nodeId: Self.curve)
+        update.content = .paint(
+            lane.scene.store.resourceHost.paintContents.register(
+                [
+                    PaintCommand(
+                        kind: .path, x: 0, y: 0, w: 8, h: 8, strokeWidth: 1,
+                        color: Color(1, 1, 1, 1), payloadOffset: curve.offset,
+                        payloadLength: curve.length, stroke: true)
+                ], payload: payload, width: 8, height: 8))
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.propertyUpdates = [update]
+        try lane.scene.store.ingest(transaction).get()
     }
 
     /// Mark `surface`'s whole window changed, as its client's commit does.
@@ -359,8 +391,9 @@ import Testing
     /// animated window's newest image. The device's client imports stay the
     /// same from one replacement to the next, and each copy and attachment
     /// ends once.
-    @Test func gpuDRM_windowsKeepTheirContentWhenTheContextIsReplaced() throws {
-        let lane = try makeLane()
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_windowsKeepTheirContentWhenTheContextIsReplaced(_ composing: Composing) throws {
+        let lane = try makeLane(composing)
         let copies = Copies()
         let retirements = Lock(0)
         let held = try lane.makeBuffer(width: Self.side, height: Self.side)
@@ -386,6 +419,7 @@ import Testing
                 try upload(Self.green(image), to: Self.animated, content: id, in: lane)
                 try copy(id, in: lane, into: copies)
                 if round == 0 {
+                    try paintCurve(cycle, in: lane)
                     unsafe lane.core.gpu.graphiteContext.failNextInsertion(.addCommandsFailed)
                 }
                 let drawn = try frame(in: lane)
@@ -440,7 +474,8 @@ import Testing
     /// frame shows and copies every window whatever was replaced.
     @Test(arguments: HandOverFailure.allCases)
     func gpuDRM_aCopyItsClientIsNotGivenFails(failure: HandOverFailure) throws {
-        let lane = try makeLane()
+        // A composer gives every copy in the frame's own submission.
+        let lane = try makeLane(.graphite)
         let copies = Copies()
         let held = try lane.makeBuffer(width: Self.side, height: Self.side)
         try attachHeld(held, in: lane) {}
@@ -503,7 +538,7 @@ import Testing
     /// as one that could not be drawn is: nobody hears of it again.
     @Test(arguments: [false, true])
     func gpuDRM_aWindowCopyItsClientIsNotGivenIsRefused(replaces: Bool) throws {
-        let lane = try makeLane()
+        let lane = try makeLane(.graphite)
         let copies = Copies()
         try upload(Self.red, to: Self.idleSHM, content: 1, in: lane)
         #expect(try frame(in: lane).offer != nil)
@@ -545,13 +580,15 @@ import Testing
     /// those frames from the same buffers it read before the loss. No lost
     /// device outlives its replacement's frames, but the one that painted
     /// the fixture's held buffer.
-    @Test(arguments: [false, true])
-    func gpuDRM_windowsKeepTheirContentWhenTheDeviceIsReplaced(copied: Bool) throws {
+    @Test(arguments: Composing.allCases, [false, true])
+    func gpuDRM_windowsKeepTheirContentWhenTheDeviceIsReplaced(
+        _ composing: Composing, copied: Bool
+    ) throws {
         let retirements = Lock(0)
         let held: ScanoutBuffer
         var validationErrors: [() -> Int] = []
         do {
-            let lane = try makeLane(copied: copied)
+            let lane = try makeLane(composing, copied: copied)
             /// Whether a slot the display device reads shows `windows`.
             func displayed(_ windows: [[UInt8]]) throws -> Bool {
                 try !copied || lane.shown().contains(windows)
@@ -663,11 +700,12 @@ import Testing
     /// renderer reports the loss once and admits nothing afterward. The held
     /// buffer stays with the lost device until the renderer is torn down,
     /// and its attachment then ends once.
-    @Test func gpuDRM_aDeviceLostTooOftenStopsTheRenderer() throws {
+    @Test(arguments: Composing.allCases)
+    func gpuDRM_aDeviceLostTooOftenStopsTheRenderer(_ composing: Composing) throws {
         let retirements = Lock(0)
         let held: ScanoutBuffer
         do {
-            let lane = try makeLane()
+            let lane = try makeLane(composing)
             let copies = Copies()
             var stops = 0
             lane.renderer.onDeviceLost = { stops += 1 }

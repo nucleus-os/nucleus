@@ -914,18 +914,14 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         }
         // A capture that overwrites the whole image starts from UNDEFINED and
         // needs nothing back from the client's last read.
-        var target = VulkanFrameTarget(
-            image: storage.shared.image,
-            width: Int32(width),
-            height: Int32(height),
-            format: storage.shared.format,
+        let target = VulkanFrameTarget(
+            storage.shared,
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: holdingFrame ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: holdingFrame ? VK_QUEUE_FAMILY_FOREIGN_EXT : device.graphicsQueueFamily,
             hasAlpha: false,
             kind: .clientBackingStore)
-        target.backing = FrameTargetBacking(storage.shared, keeping: [])
         return (target, CaptureLease(storage, gpu: self))
     }
 

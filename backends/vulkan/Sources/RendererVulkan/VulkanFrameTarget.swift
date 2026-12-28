@@ -62,9 +62,10 @@ package enum FrameTargetKind {
     /// signal semaphore whose sync file the presenter exports.
     package let waitSemaphore: VkBorrowed<VK.Semaphore>?
     package let signalSemaphore: VkBorrowed<VK.Semaphore>?
-    /// A window's image and the owners of the semaphores. The presenter can
-    /// retire a Wayland pool before the submission is known to be complete.
-    package internal(set) var backing: FrameTargetBacking?
+    /// The image as a composer knows it, and the owners of the semaphores. The
+    /// presenter can let go of either before the submission is known to be
+    /// complete. Only Graphite draws into a target without one.
+    package private(set) var backing: FrameTargetBacking?
 
     package func belongs(to device: VulkanDeviceLifetime) -> Bool {
         image.belongs(to: device) && waitSemaphore?.belongs(to: device) != false
@@ -99,6 +100,30 @@ package enum FrameTargetKind {
         self.measureGPU = measureGPU
         self.waitSemaphore = waitSemaphore
         self.signalSemaphore = signalSemaphore
+    }
+
+    /// All of `shared` for one frame. `owners` are whatever else must live
+    /// until the device is done with it, which includes the semaphores.
+    package init(
+        _ shared: SharedImage,
+        keeping owners: [AnyObject] = [],
+        tiling: VkImageTiling,
+        initialLayout: VkImageLayout,
+        usageFlags: VK.ImageUsageFlags,
+        queueFamily: UInt32,
+        hasAlpha: Bool,
+        kind: FrameTargetKind,
+        measureGPU: Bool = false,
+        waitSemaphore: VkBorrowed<VK.Semaphore>? = nil,
+        signalSemaphore: VkBorrowed<VK.Semaphore>? = nil
+    ) {
+        self.init(
+            image: shared.image, width: shared.width, height: shared.height,
+            format: shared.format, tiling: tiling, initialLayout: initialLayout,
+            usageFlags: usageFlags, queueFamily: queueFamily, hasAlpha: hasAlpha, kind: kind,
+            measureGPU: measureGPU, waitSemaphore: waitSemaphore,
+            signalSemaphore: signalSemaphore)
+        backing = FrameTargetBacking(shared, keeping: owners)
     }
 }
 #endif

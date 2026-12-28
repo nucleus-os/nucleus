@@ -267,10 +267,13 @@ its swapchain, so a frame still on the GPU outlives a resized or replaced
 surface. [Emulator launches](native-render-qualification.md#native-android-applications)
 check both renderers through the same lifecycle.
 
-Assembly chooses the composer, and today only test fixtures do. It cannot
-choose it for the compositor's own outputs yet, whose
-[targets](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
-give the composer no image it can hold.
+The compositor's [outputs](native-render-qualification.md#the-compositors-outputs)
+give it their images the same way: a buffer that a display scans out, one
+that is copied for a display on another GPU, and a virtual output's. Each
+[slot](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutSwapchain.swift)
+keeps the image it was adopted as until another device imports its buffer.
+
+Assembly chooses the composer, and today only test fixtures do.
 
 Text and pictures with a [gain map](native-render-qualification.md#pictures-with-a-gain-map)
 stay with Graphite. A painting with

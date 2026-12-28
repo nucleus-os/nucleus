@@ -762,20 +762,18 @@ internal import VulkanC
             slot.destination == nil
             ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
         // A copied frame signals its copy, which signals the fence KMS waits on.
+        let completion = frame.copyWait ?? frame.sync.completion
         return VulkanFrameTarget(
-            image: slot.imageHandle,
-            width: swapchain.width,
-            height: swapchain.height,
-            format: swapchain.format,
-            tiling:
-                VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+            frame.drawing.image,
+            keeping: [completion],
+            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: frame.drawing.hasSubmitted ? held : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: swapchain.queueFamily,
             hasAlpha: false,
             kind: slot.destination == nil ? .drmScanout : .copySource,
             measureGPU: Trace.enabled,
-            signalSemaphore: frame.copyWait?.semaphore ?? frame.sync.semaphore)
+            signalSemaphore: completion.semaphore)
     }
 
     func didSubmitTarget(_ recorded: RecordedFrame) -> Bool {

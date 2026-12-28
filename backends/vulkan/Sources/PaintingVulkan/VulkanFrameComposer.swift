@@ -267,8 +267,10 @@ import VulkanC
                     access: .transferReadBit)
             case .clientBackingStore, .drmScanout, .offscreen: .lent(until: drawing)
             }
+        // Graphite can have drawn into it first, and keeps it on this queue.
         var last = home
         last.layout = target.initialLayout
+        last.holder = target.queueFamily == VK_QUEUE_FAMILY_FOREIGN_EXT ? .foreign : .device
         do throws(CompositionError) {
             let image = try adopt(backing.image, use: last, home: home, isSampled: false)
             return FrameRenderer.Target(

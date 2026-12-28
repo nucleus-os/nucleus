@@ -28,7 +28,7 @@ internal import VulkanC
     package let renderer: CompositorRenderer
     var core: RenderCore<VulkanRenderGPU> { renderer.core }
     private let gbm: GbmDeviceLifetime
-    private var targets: [UInt64: ScanoutBuffer] = [:]
+    private var targets: [UInt64: SlotDrawing] = [:]
     private var forced: Set<UInt64> = []
     /// The cursor the frame being made draws.
     private var requestedCursor: OutputCursor?
@@ -101,7 +101,7 @@ internal import VulkanC
         }
         return { [self] in
             detach(outputID)
-            targets[outputID] = buffer
+            targets[outputID] = SlotDrawing(ScanoutSlot(buffer: buffer, framebuffer: nil))
             core.attachOutputGeometry(
                 outputID: outputID,
                 logicalX: logicalX, logicalY: logicalY,
@@ -122,7 +122,7 @@ internal import VulkanC
         guard let target = targets[outputID] else { return false }
         core.setOutputColor(
             outputID: outputID, color: color,
-            targetBits: drmBitsPerComponent(target.drmFormat))
+            targetBits: drmBitsPerComponent(target.slot.buffer.drmFormat))
         core.updateOutputGeometry(
             outputID: outputID,
             logicalX: logicalX, logicalY: logicalY,
@@ -192,10 +192,7 @@ internal import VulkanC
     package func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         guard let target = targets[outputID] else { return nil }
         return VulkanFrameTarget(
-            image: target.imageHandle,
-            width: Int32(target.width),
-            height: Int32(target.height),
-            format: vulkanFormatForDrm(target.drmFormat),
+            target.image,
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,

@@ -257,16 +257,19 @@ package struct RenderDeviceIdentity: Sendable {
     }
 
     /// Bring up the render device of the DRM render node at `path`, which the
-    /// renderer opens and closes.
+    /// renderer opens and closes. What `makeComposer` makes draws its frames;
+    /// see `RenderCore.create`.
     package static func create(
         renderNode path: String,
         enableValidation: Bool,
         resourceHost: SwiftResourceHost,
-        asyncRenderWakeSink: any AsyncRenderWakeSink
+        asyncRenderWakeSink: any AsyncRenderWakeSink,
+        makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = nil
     ) -> CompositorRenderer? {
         create(
             renderNode: path, enableValidation: enableValidation, samplesLinearOnly: false,
-            resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink)
+            resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink,
+            makeComposer: makeComposer)
     }
 
     /// Bring up the render device of the DRM render node at `path`, sampling
@@ -276,13 +279,15 @@ package struct RenderDeviceIdentity: Sendable {
         enableValidation: Bool,
         samplesLinearOnly: Bool,
         resourceHost: SwiftResourceHost,
-        asyncRenderWakeSink: any AsyncRenderWakeSink
+        asyncRenderWakeSink: any AsyncRenderWakeSink,
+        makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = nil
     ) -> CompositorRenderer? {
         guard let device = DrmDeviceLifetime(openingNode: path) else { return nil }
         return create(
             device: device, enableValidation: enableValidation,
             samplesLinearOnly: samplesLinearOnly,
-            resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink)
+            resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink,
+            makeComposer: makeComposer)
     }
 
     private static func create(
@@ -290,7 +295,8 @@ package struct RenderDeviceIdentity: Sendable {
         enableValidation: Bool,
         samplesLinearOnly: Bool,
         resourceHost: SwiftResourceHost,
-        asyncRenderWakeSink: any AsyncRenderWakeSink
+        asyncRenderWakeSink: any AsyncRenderWakeSink,
+        makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker?
     ) -> CompositorRenderer? {
         var deviceStat = stat()
         guard unsafe fstat(device.fileDescriptor, &deviceStat) == 0
@@ -304,7 +310,8 @@ package struct RenderDeviceIdentity: Sendable {
         guard
             let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap, qualification: qualification(matching: deviceID),
-                resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink)
+                resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink,
+                makeComposer: makeComposer)
         else {
             rendererDrmLog.error("no Vulkan device matched the selected DRM node")
             return nil

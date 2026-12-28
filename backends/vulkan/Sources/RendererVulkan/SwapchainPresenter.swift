@@ -633,16 +633,13 @@ package final class SwapchainAudit {
         nextFrameSlot = (slotIndex + 1) % frameSlots.count
 
         let image = generation.images[Int(imageIndex)]
-        var target = VulkanFrameTarget(
-            image: image.shared.image, width: image.shared.width, height: image.shared.height,
-            format: image.shared.format, tiling: VK_IMAGE_TILING_OPTIMAL,
+        return VulkanFrameTarget(
+            image.shared, keeping: [slot.acquire, image], tiling: VK_IMAGE_TILING_OPTIMAL,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: Self.requiredImageUsage,
             queueFamily: device.graphicsQueueFamily,
             hasAlpha: hasAlpha, kind: .swapchainColor, measureGPU: true,
             waitSemaphore: slot.acquire.semaphore, signalSemaphore: image.ready.borrowed)
-        target.backing = FrameTargetBacking(image.shared, keeping: [slot.acquire, image])
-        return target
     }
 
     package func didSubmitTarget(_ frame: RecordedFrame) -> Bool {

@@ -33,7 +33,7 @@ package import VulkanC
         self.ignoresAlpha = ignoresAlpha
     }
 
-    convenience init(
+    package convenience init(
         _ image: VkOwnedImageBox, width: UInt32, height: UInt32, format: VkFormat,
         ignoresAlpha: Bool = false
     ) {
