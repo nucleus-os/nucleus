@@ -5,14 +5,13 @@ Status: active. Phases 1 through 5 land in
 Swift layout migration. Phase 5 verifies the runtime integration.
 Phase 6 waits with the
 [Windows Vulkan app host plan](../../platforms/windows/windows-vulkan-app-host-plan.md).
-The [Wasm target](#webassembly-target) is deferred to
-[optional Web delivery](nitro-ui-sdk-plan.md#optional-web-delivery).
 
 ## Invariant
 
-Use Hermes `static_h` for NitroUI application JavaScript on native and
-Web targets. Collider builds the runtime and matching compilers from
-one pinned source. The browser still executes its loader and host bindings.
+Use Hermes `static_h` for NitroUI application JavaScript on installed
+hosts. Collider builds the runtime and matching compilers from one
+pinned source. The [Web host](nitro-ui-platform-plan.md#web-host) uses
+the browser's JavaScript engine and has no Hermes target.
 
 - **One source.** `third-party/hermes` is a gitlink to the `nucleus-os/hermes`
   fork, based on the revision NitroUI's `nitro-hermes` submodule pins. The
@@ -30,10 +29,10 @@ one pinned source. The browser still executes its loader and host bindings.
   flavor carries Hermes's debugger and its Chrome DevTools Protocol agent,
   which the NitroUI platform's inspector serves. Every other option is the
   same in both.
-- **Same JavaScript on every platform.** The same program sees the same
-  built-ins, `Intl` included, with the same conformance, on every platform
-  Nucleus builds for. Use the native system's locale and time-zone data
-  on installed hosts and the browser's locale services on the Web.
+- **Consistent built-ins.** Qualify the same built-ins, including `Intl`,
+  across installed hosts. Use the operating system's locale and time-zone
+  data. Replay the portable cases against the browser's own implementation
+  during [Web delivery](nitro-ui-sdk-plan.md#optional-web-delivery).
 
 ## Current state
 
@@ -92,24 +91,6 @@ unit for a shipping runtime again with that runtime's own compiler.
 - **Static archives.** Each role's runtime is one merged static archive with
   its public headers, as Skia is: an XCFramework on macOS and a static-library
   artifact bundle on Linux.
-
-## WebAssembly target
-
-Build Hermes and JSI for the [Web SDK](../../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
-from the same revision as the build host's `hermesc` and `shermes`.
-Key the target on those tools, generated headers, runtime options, Wasm
-ABI and toolchain. Compile the Static Hermes framework for that target.
-Verify the final link with Swift, including memory ownership, C++ exception
-handling and the loader's audited imports. Keep build tools off the client.
-
-Run a Wasm build of the Phase 1 consumer in Chromium. Have application
-bytecode call a JSI host function through a compiled framework unit.
-Reject incompatible artifacts before evaluation. Check built-ins and
-`Intl` against native cases, including locale and time-zone changes. Exercise the
-development inspector and verify its absence from release. Repeatedly
-create a runtime, grow its heap and dispose of it. Record live memory
-and linear memory capacity separately. A standalone VM run leaves the
-Swift integration unproved.
 
 ## Phase 1 — Build Hermes on macOS
 

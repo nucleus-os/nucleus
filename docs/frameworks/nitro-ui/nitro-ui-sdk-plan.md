@@ -60,10 +60,10 @@ Swift package is its `nucleus/` project.
   installed before the build, and the plugin fails clearly when they are
   absent. Bundling runs on Bun, as NitroUI's CLI does; Bun is a consumer
   prerequisite beside Swift.
-- **One bundling contract.** TypeScript becomes a release build one way:
-  NitroUI's bundler for the `nucleus` platform, then the SDK's `hermesc` for
-  the application's code and `shermes` for the framework. Downstream projects bundle
-  through the same command.
+- **Host-specific output.** Use NitroUI's bundler for the same TypeScript
+  and pinned dependencies. Installed releases use the SDK's `hermesc` for
+  the application and `shermes` for the framework. [Web builds](#optional-web-delivery)
+  emit browser JavaScript and generated bindings to Swift/Wasm.
 - **Versions match exactly.** The SDK's packages declare `react`, the NitroUI
   packages, Nitro, and Worklets as exact peer dependencies, the versions the
   native build compiles. Ranges would admit combinations the SDK never built.
@@ -285,19 +285,26 @@ back after the application restarts.
 
 Let an application select NitroUI for a Web build through its SDK
 dependencies. Keep the ordinary Swift Web product usable on its own.
-The native sample establishes the bundling and binding contract. Web
+The native sample establishes the portable application contract. Web
 Phase 6 supplies the loader, browser host and versioned SDK inputs.
 
-1. Build the [Wasm runtime](hermes-runtime-plan.md#webassembly-target)
-   and run its consumer. Reuse the SDK's compiler and package checks.
-   Compile the release framework with Static Hermes to Wasm and package
-   the application's Hermes bytecode separately. Verify the runtime,
-   framework, bindings and application belong together before startup.
+1. Bundle the framework and application as JavaScript for the browser
+   engine. Generate the Web adapters from the same Nitro specs and layout
+   declarations as the native build. Key generation on those inputs and
+   the generator revision. Check the SDK, package versions, generated
+   bindings, Wasm exports and JS assets together before startup. Verify
+   the Web build and download have no dependency on the Hermes runtime,
+   its compilers, JSI or application bytecode.
 2. Qualify the [Web host](nitro-ui-platform-plan.md#web-host) with an
    independent editable list. Mount a React root beside a Swift control.
-   Change a label, reorder rows, edit text and detach the root. Check
-   layout and events on native and Web. Exercise suspension, reload and
-   device loss. Verify a TypeScript error maps to its source in release.
+   Replay the same TypeScript on installed Hermes and the browser engine.
+   Change Unicode labels, reorder rows and edit text during composition.
+   Compare layout, event order, focus, accessibility and synchronous
+   reads from callbacks. Check portable built-ins, locale and time-zone
+   changes. Grow Wasm memory, detach and remount, reject stale callbacks
+   and verify cleanup independently of garbage collection. Exercise
+   suspension, reload, device loss and debugger pause and resume. Verify
+   a release error maps back to its TypeScript source.
 3. Build a clean external consumer with `nucleus build --platform web`
    from versioned SDK inputs. Test mismatched assets, a missing binding
    and rollback. Document supported APIs, browser requirements and
@@ -306,7 +313,9 @@ Phase 6 supplies the loader, browser host and versioned SDK inputs.
 
 Record compressed bytes, cold and warm first interaction, peak and
 retained memory, collection pauses and release after repeated mounts.
-Measure input through commit and submission under load. Use the
+Measure input through commit and submission under load, including
+synchronous stalls. Separate JS execution, binding calls, bytes copied,
+string readback, layout and drawing. Use the
 [browser presentation rules](../../graphics/rendering-architecture.md#browser-execution)
 for frame evidence. Require the integrated consumer to pass before
 advertising NitroUI support on the Web.

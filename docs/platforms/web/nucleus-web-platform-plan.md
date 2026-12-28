@@ -50,15 +50,19 @@ Nucleus Web. Run portable consumers there against native references,
 starting with the Phase 1 controls in Phase 2. Keep browser scheduling,
 storage, networking, permissions, input, text composition and accessibility
 in the Web host. Use JavaScriptKit for application interop and WebGPU for
-drawing. Batch work across the Swift and JS boundary and measure crossings.
+drawing. Measure calls, data conversion and synchronous reads across
+the Swift and JS boundary. Batch work where measurements justify it
+and callers still observe the required order and values.
 
 Keep the Swift Web product independent of NitroUI, Hermes and JSI.
 The [optional NitroUI SDK](../../frameworks/nitro-ui/nitro-ui-sdk-plan.md#optional-web-delivery)
-adds Hermes compiled to Wasm for application JavaScript. The browser
-continues to run the loader and JavaScriptKit bindings in both products.
-Use the same single-threaded host, NucleusUI hierarchy and WebGPU path.
-Qualify the addition separately after Phase 6. Changes confined to
-NitroUI must leave the Swift-only build reusable and its downloads unchanged.
+runs the application, React and the shared mutation renderer in the
+browser's JavaScript engine. Its [generated bindings](../../frameworks/nitro-ui/nitro-ui-platform-plan.md#web-host)
+call Swift NucleusUI in Wasm. Both products retain the same loader,
+JavaScriptKit browser services, single-threaded host, NucleusUI hierarchy
+and WebGPU path. Qualify NitroUI separately after Web Phase 6 and
+NitroUI SDK Phase 4. Changes confined to NitroUI must leave the
+Swift-only build reusable and its downloads unchanged.
 
 | Decision | Owner | Independence proof |
 | --- | --- | --- |

@@ -27,16 +27,17 @@ inside the phases below.
 
 ## Invariant
 
-Nucleus is a [NitroUI](https://github.com/margelo/nitro-ui) platform. A
-NitroUI application, the same TypeScript that runs on NitroUI's iOS and
-Android platforms, runs on Nucleus with React updating NucleusUI views
-directly through Nitro. No React Native, shadow tree, or second view
-hierarchy exists.
+Nucleus is a [NitroUI](https://github.com/margelo/nitro-ui) platform.
+Run the same TypeScript application, React reconciler and mutation
+renderer on installed hosts and the [Web](#web-host). Share Nitro
+specifications, Swift control implementations and behavioral tests.
+React updates the one NucleusUI hierarchy directly. No React Native,
+shadow tree or second widget implementation is required.
 
-Share the React reconciler, mutation renderer, Nitro specs and Hermes
-runtime contract across native and [Web hosts](#web-host). Phases 1
-through 9 qualify the native implementation. The Web host has its own
-delivery checks.
+Installed hosts use Hermes and Nitro through JSI. The Web uses the
+browser's JavaScript engine and generated bindings to Swift in Wasm.
+Phases 1 through 9 and the runtime requirements below apply to installed
+hosts. The Web host has separate delivery checks.
 
 - **React runs on the main actor.** NitroUI's renderer is a mutation-mode
   React reconciler whose host instances are Nitro hybrid views. A React
@@ -118,29 +119,71 @@ delivery checks.
 
 ## Web host
 
-Run React in [Hermes compiled to Wasm](hermes-runtime-plan.md#webassembly-target).
-Use JSI and the runtime's Nitro registry to mutate the same Swift
-NucleusUI hierarchy as a Swift-authored root. Keep layout, control
-behavior and rendering in NucleusUI and its host. Declare each supported
-binding and report unavailable capabilities before mounting. Keep browser
-JavaScript at the host boundary. Reconsider running React there only if
-profiling a representative Web client attributes a missed performance
-budget to Hermes in Wasm.
+Run the application, React and NitroUI's renderer in the browser's
+JavaScript engine. Generate the browser class registry and calls into
+Swift/Wasm from the shared Nitro specs and layout declarations. Resolve
+the renderer's existing class lookups in each application. Supply the
+browser bootstrap before importing the renderer. Report missing bindings
+before mounting. Keep control behavior, Aufbau layout and drawing on the
+same Swift path as a Swift-authored root.
 
-The browser owns the event loop. Schedule the UI runtime on the Swift
-host's main actor, drain its microtasks at task boundaries and use the
-host's animation callbacks. Return control to the browser between turns.
-Keep timers, networking, input composition and accessibility in the
-[Web host adapters](../../platforms/web/nucleus-web-platform-plan.md#swift-and-javascript).
-Do not spin a nested inspector loop or assume a worker, shared memory
-or an independent render thread. Measure delays to both input and
-animation when a synchronous callback stalls.
+Start with direct synchronous calls. Preserve identity, property resets,
+child order, read-after-write behavior and synchronous event decisions.
+Resolve opaque handles against the live owner and generation. Release
+listeners and invalidate handles on detach. Follow the [Web host rules](../../platforms/web/nucleus-web-platform-plan.md#swift-and-javascript)
+for reentry, string conversion and memory growth. Avoid reading a string
+back across the boundary when JavaScript already owns the current value.
+Combine writes only where a measured cost warrants it and no intervening
+read or callback can observe a different state.
 
-For [optional Web delivery](nitro-ui-sdk-plan.md#optional-web-delivery),
-replay the native view cases with the same TypeScript and expected
-behavior. Check event order, focus, text composition, disposal and late
-callbacks after remount. Verify pause and resume in development without
-blocking browser progress. Record differences in host capabilities.
+The browser owns the event loop, microtasks and debugger. Use the
+single-threaded Swift host's UI turn and frame callbacks. Leave timers,
+networking, text composition and accessibility with the Web adapters.
+Return control between turns. Assume neither a nested inspector loop
+nor a worker or shared memory. Run the [Web SDK checks](nitro-ui-sdk-plan.md#optional-web-delivery)
+before claiming support.
+
+### Why use the browser engine
+
+Embedding Hermes in Wasm would let the Web reuse the installed runtime
+and JSI bindings. We chose a generated Web adapter because the browser
+engine ran React faster even with thousands of synchronous calls into
+Swift. Maintain one Web implementation and test the shared contract
+across engines.
+
+On 28 December 2026 both paths ran React 19.3.0, NitroUI renderer
+0.6.1 and the same Swift object code in Wasm. The Hermes build linked
+JSI and the Static Hermes framework into that module and loaded app
+bytecode at the [selected pin](nitro-ui-upstream-compatibility-plan.md#phase-1--reproduce-the-dependency-set).
+Times are median warm updates in milliseconds across ten matched pairs
+of fresh processes per browser on Linux with a Core i9-13900KF.
+
+| 1,000 rows | Chrome 159 JS | Chrome Hermes/Wasm | Firefox 162 JS | Firefox Hermes/Wasm |
+| --- | ---: | ---: | ---: | ---: |
+| Numeric update | 0.280 | 3.226 | 0.440 | 4.070 |
+| Seven properties including a Unicode title, frame and insets | 1.049 | 6.063 | 1.280 | 6.895 |
+| Same update with synchronous amount and title reads | 1.680 | 6.943 | 1.580 | 7.490 |
+| Seven properties combined per row | 1.066 | 6.059 | 1.240 | 6.515 |
+
+In a second ten pairs per browser, the seven-property update took
+0.393 ms longer in Chrome and 0.320 ms longer in Firefox than with an
+equivalent JS-only store. Reading back each amount and title raised
+those paired median differences to 0.926 and 0.570 ms. The measurements
+include data conversion, allocation and storage.
+
+An untimed Chrome check counted 8,001 calls for separate writes and
+1,001 for combined writes. Combining them changed median browser time
+little but lowered the median within-run 95th percentile from 1.50 to
+1.32 ms in Chrome and 2.33 to 1.34 ms in Firefox. Check both typical
+and slow commits before choosing a more complex binding.
+
+The trial used experimental generated wrappers, retained Swift objects,
+a simple vertical pass and synchronous callbacks in headless browsers.
+It establishes CPU costs for that fixture. Real NucleusUI controls,
+input, accessibility, isolation and frame delivery remain unqualified.
+Revisit the engine choice only if an integrated consumer demonstrates
+a material compatibility or performance problem attributable to the
+execution path. Compare alternatives under the same host constraints.
 
 ## Phase 1 — Lay out NucleusUI in Swift
 

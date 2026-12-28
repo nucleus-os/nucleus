@@ -481,9 +481,11 @@ consumer before verifying published packages.
 
 After NitroUI SDK Phase 4 and [Web Phase 6](platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk),
 qualify [optional Web delivery](frameworks/nitro-ui/nitro-ui-sdk-plan.md#optional-web-delivery).
-Build Hermes and JSI for Wasm, run the shared renderer against NucleusUI
-and check an external browser consumer. Keep the Swift-only Web SDK,
-native SDK phases and first-party shell qualification independent.
+Run React in the [browser's JavaScript engine](frameworks/nitro-ui/nitro-ui-platform-plan.md#web-host).
+Generate bindings from the shared specs to Swift NucleusUI in Wasm.
+Check the same TypeScript on installed Hermes and in an external Web
+consumer. Keep the Swift-only Web SDK, native SDK phases and first-party
+shell qualification independent.
 
 ### First-party shell qualification
 
