@@ -1,8 +1,8 @@
 # Shared rendering and presentation
 
 Status: active. Phases 1 to 6 are complete, and
-[Phase 7](#phase-7--qualify-hardware-observations-and-recovery) is
-next. Nobody has watched a native window resize, change displays or
+[Phase 7](#phase-7--schedule-and-report-from-one-timeline) is
+under way. Nobody has watched a native window resize, change displays or
 move glass on a Mac's display. That is deferred and holds nothing up: all
 three are [taken to work](native-render-qualification.md#mac-windows-on-metal).
 The [desktop](native-render-qualification.md#vulkan-composition-on-the-desktop)
@@ -541,38 +541,15 @@ each backend has one frame path. The first frame after an install or a driver
 update takes the desktop [about 50 ms longer](native-render-qualification.md#vulkan-composition-on-the-desktop)
 than with Graphite.
 
-## Phase 7 — Qualify hardware observations and recovery
+## Phase 7 — Schedule and report from one timeline
 
-Keep the scheduler fixed. Require the patched driver for physical
-NVIDIA scanout. Follow the [driver qualification](../desktop/compositor/compositor-hardware-qualification.md#driver-qualification)
-and [observation contract](../desktop/compositor/compositor-hardware-qualification.md#image-observation-contract).
-Replace build-specific feature selection with negotiated semantics.
-Validate on join and rebind. Keep driver construction, signing and
-recovery outside application and renderer builds.
-
-1. Match per-layer starts to applied images through slot reuse,
-   interleaved cursor changes, promotion, mixed planes, VRR and multiple
-   outputs. Preserve unknown results where no unique match exists.
-2. Qualify [retrace after idle](../desktop/compositor/compositor-hardware-qualification.md#retrace-continuity-and-idle-power)
-   against an independent reference. Bound clock conversion, wrap and
-   discontinuities. Measure interrupts, wakeups and energy. Keep automatic
-   clocks and no persistent polling.
-3. Verify [earliest-time enforcement](../desktop/compositor/compositor-hardware-qualification.md#timed-presentation)
-   with independent readiness, replacement and refusal. Follow the
-   exported render fence to its owner. Establish whether a useful
-   deadline arrives before changing driver behavior. Separate queue
-   delay, execution, signal delivery, atomic admission and hardware latch.
-4. Repeat handoff, stale color state, suspend, hotplug, compositor
-   death, loss, rollback and cold boot. Remove obsolete probes from
-   production. Keep diagnostics separately reproducible.
-
-**Exit.** Publish the capability matrix and exact qualified artifacts.
-Every admitted path preserves completion, release and recovery with
-observations late or absent. Require physical evidence before enabling
-a new timing capability. Leave unsupported configurations explicitly
-outside its scope.
-
-## Phase 8 — Schedule and report from one timeline
+Schedule by observations that are qualified. On the patched driver those are
+the clock, the image and the earliest time of
+[one primary at fixed 4K 120 Hz](native-render-qualification.md#candidate-5-compositor-integration).
+Elsewhere the timeline reports an unknown phase and scheduling stays as it
+is: at another mode, under variable refresh, on several displays and after
+idle. [Phase 8](#phase-8--qualify-hardware-display-paths-and-hosts) qualifies
+those, and the timeline takes each up without a change of its own.
 
 Use [one display timeline](rendering-architecture.md#one-display-timeline)
 per binding. Evaluate predictions against observations at the original
@@ -596,28 +573,55 @@ and a GPU producer alongside the native clients. Deliver the qualified samples t
 [desktop foundations](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time).
 
 **Exit.** Compare on the same driver and physical workload, including
-first input after idle, CPU and GPU contention, independent refresh
-rates and stalled clients. Report prediction coverage, missed eligible
-slots, latency tails and power. Reject gains from deferred input, deeper
-queues or selective attribution. No unqualified timestamp becomes a
-presentation claim.
+first input after idle, CPU and GPU contention and stalled clients.
+Report prediction coverage, missed eligible slots, latency tails and
+power. Reject gains from deferred input, deeper queues or selective
+attribution. No unqualified timestamp becomes a presentation claim. An
+output whose driver reports nothing runs as before.
 
-## Phase 9 — Qualify display paths and hosts
+## Phase 8 — Qualify hardware, display paths and hosts
 
-Use ordered contributors to propose [plane assignments](../desktop/compositor/direct-scanout.md#plane-eligibility)
-only on capable hardware. Preserve whole-image composition on refusal.
-Check client release, cursor, capture, HDR, lock and revocation under
-contention. Keep uncovered direct scanout free of composition work.
-Exercise renderer and display loss during these transitions.
+The driver's remaining observations, its recovery and the use of more planes
+need the same displays, modes and restarts, so qualify them together. Keep
+the timeline's policy fixed meanwhile. Require the patched driver for
+physical NVIDIA scanout. Follow the [driver qualification](../desktop/compositor/compositor-hardware-qualification.md#driver-qualification)
+and [observation contract](../desktop/compositor/compositor-hardware-qualification.md#image-observation-contract).
+Replace build-specific feature selection with negotiated semantics.
+Validate on join and rebind. Keep driver construction, signing and
+recovery outside application and renderer builds.
 
-Run the [application matrix](application-render-qualification.md#shared-renderer-matrix)
-on each supported host, the browser included.
-Reconcile the runtime, SDK, diagnostics and platform contracts. Carry
-repeatable checks and per-device gaps in qualification. Keep unavailable
-evidence open and bound capability claims to measured configurations.
+1. Verify [earliest-time enforcement](../desktop/compositor/compositor-hardware-qualification.md#timed-presentation)
+   on both sides of a refresh, with independent readiness, replacement and
+   refusal. Follow the exported render fence to its owner. Establish whether
+   a useful deadline arrives before changing driver behavior. Separate queue
+   delay, execution, signal delivery, atomic admission and hardware latch.
+2. Qualify [retrace after idle](../desktop/compositor/compositor-hardware-qualification.md#retrace-continuity-and-idle-power)
+   against an independent reference. Bound clock conversion, wrap and
+   discontinuities. Measure interrupts, wakeups and energy. Keep automatic
+   clocks and no persistent polling.
+3. Use ordered contributors to propose [plane assignments](../desktop/compositor/direct-scanout.md#plane-eligibility)
+   only on capable hardware. Preserve whole-image composition on refusal.
+   Check client release, cursor, capture, HDR, lock and revocation under
+   contention. Keep uncovered direct scanout free of composition work.
+4. Match per-layer starts to applied images through slot reuse,
+   interleaved cursor changes, promotion, mixed planes, VRR and multiple
+   outputs. Preserve unknown results where no unique match exists. Compare
+   the timeline with today's scheduling on each configuration before it
+   takes effect there, independent refresh rates included.
+5. Repeat handoff, stale color state, suspend, hotplug, compositor
+   death, loss, rollback and cold boot, with frames in flight on each path.
+   Remove obsolete probes from production. Keep diagnostics separately
+   reproducible.
+6. Run the [application matrix](application-render-qualification.md#shared-renderer-matrix)
+   on each supported host, the browser included. Reconcile the runtime, SDK,
+   diagnostics and platform contracts.
 
-**Exit.** Every supported route has one implementation owner and named
-correctness, lifetime and recovery evidence. Every performance claim
-has a physical control. No stale resources, idle work or duplicate
+**Exit.** Publish the capability matrix and exact qualified artifacts.
+Every supported route has one implementation owner and named correctness,
+lifetime and recovery evidence, and keeps completion, release and recovery
+with observations late or absent. Every performance claim has a physical
+control, and no timing capability is enabled without physical evidence.
+Configurations that could not be tested stay outside the claims, with their
+gaps recorded in qualification. No stale resources, idle work or duplicate
 outcomes remain after teardown. Update the index and downstream owners,
 then retire this plan.

@@ -9,7 +9,7 @@ follows the completed Phase 2 of the
 trackpad gesture events it recognizes, and precedes Phase 4 of the
 [NitroUI platform plan](../nitro-ui/nitro-ui-platform-plan.md).
 Phase 3 follows [window frame timing](../../graphics/application-render-qualification.md#window-frame-timing)
-in [rendering Phase 8](../../graphics/rendering-plan.md#phase-8--schedule-and-report-from-one-timeline),
+in [rendering Phase 7](../../graphics/rendering-plan.md#phase-7--schedule-and-report-from-one-timeline),
 macOS host Phase 4 and Linux host Phase 2.
 Phase 4 also requires macOS host Phase 7. Phase 5 follows Phase 4.
 The [Nucleus terminal](../../desktop/nucleus-terminal-plan.md) and downstream editors build on this plan.

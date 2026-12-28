@@ -18,7 +18,7 @@ node, virtual KMS and applications running under another compositor
 do not own that display. Other physical drivers must meet the same
 behavioral contract. Qualify each independently.
 
-The [hardware observation gate](../../graphics/rendering-plan.md#phase-7--qualify-hardware-observations-and-recovery) defines
+The [hardware observation gate](../../graphics/rendering-plan.md#phase-8--qualify-hardware-display-paths-and-hosts) defines
 the remaining gates. Admission is enforced. The [research baseline](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 qualifies specific paths on one mode. Keep the pre-enforcement build
 for comparison. There is no runtime override.

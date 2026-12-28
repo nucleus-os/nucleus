@@ -156,13 +156,15 @@ verification below.
     - **Phase 5** is complete: every renderer draws [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials).
     - **Phase 6** is complete: frames reuse filtered content, and every host
       and the browser compose natively.
-    - **Phases 7–8** qualify driver observations and recovery, then
-      use [one display timeline](graphics/rendering-architecture.md#one-display-timeline)
-      for scheduling and feedback. Physical NVIDIA scanout requires
-      the [patched driver](desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
-      throughout. The driver owns observations and Nucleus owns policy.
-    - **Phase 9** qualifies [plane eligibility](desktop/compositor/direct-scanout.md#plane-eligibility)
+    - **Phase 7** is under way: scheduling and feedback use
+      [one display timeline](graphics/rendering-architecture.md#one-display-timeline),
+      on the observations the driver is already qualified for.
+    - **Phase 8** qualifies the driver's other observations, recovery,
+      [plane eligibility](desktop/compositor/direct-scanout.md#plane-eligibility)
       and the [host matrix](graphics/application-render-qualification.md#shared-renderer-matrix).
+      Physical NVIDIA scanout requires the
+      [patched driver](desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
+      throughout. The driver owns observations and Nucleus owns policy.
 11. Shutdown, revocation, the lock and device loss hold in combination.
     Preserve the [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
 12. Views, borders, rules and text lie on whole pixels at every scale.
@@ -440,7 +442,7 @@ consumer before verifying published packages.
 2. The [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) are complete.
    Phase 1 of the [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md) establishes commands and the keymap in the [shell order](#desktop-shell-parity).
    Build the [per-window report](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
-   after [rendering Phase 8](graphics/rendering-plan.md#phase-8--schedule-and-report-from-one-timeline) qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
+   after [rendering Phase 7](graphics/rendering-plan.md#phase-7--schedule-and-report-from-one-timeline) qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
    on the macOS Phase 4 and Linux Phase 2 hosts. This work can proceed
    independently of macOS Phase 7.
 3. Phase 7 of the [macOS Metal app host plan](platforms/macos/macos-metal-app-host-plan.md):
@@ -553,7 +555,7 @@ and the following work independent of each other.
    Phases 1 through 5 passed with native Swift views, disposable emulator
    coverage and Pixel 7 Pro presentation at 120 Hz. NitroUI integration
    remains deferred.
-4. Complete the [rendering host gate](graphics/rendering-plan.md#phase-9--qualify-display-paths-and-hosts)
+4. Complete the [rendering host gate](graphics/rendering-plan.md#phase-8--qualify-hardware-display-paths-and-hosts)
    with repair, lifetimes and recovery evidence for each supported path.
 5. Complete the [distributed actors plan](desktop/session/distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
@@ -564,7 +566,7 @@ and the following work independent of each other.
 ## Deferred infrastructure plans
 
 - Revisit [Collider project isolation](collider/collider-project-architecture-plan.md)
-  after [rendering Phase 9](graphics/rendering-plan.md#phase-9--qualify-display-paths-and-hosts).
+  after [rendering Phase 8](graphics/rendering-plan.md#phase-8--qualify-hardware-display-paths-and-hosts).
   Start with an independent SDK consumer and the current build and reuse
   baselines. No active platform phase depends on this work.
 - Resume [product-store collection](collider/product-store-collection-plan.md)
