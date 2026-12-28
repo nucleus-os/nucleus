@@ -269,6 +269,7 @@ jobs:
         if: runner.os == 'macOS'
       - uses: ./.github/actions/planning
       - name: Retrieve only the attested releases from this plan
+        shell: bash
         env:
           KEYS: ${{ needs.plan.outputs.keys }}
           ROLE: ${{ fromJSON(needs.plan.outputs.fetch-jobs)[matrix.part].role }}
