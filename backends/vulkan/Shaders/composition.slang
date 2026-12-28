@@ -37,6 +37,7 @@ static const uint hasEdges = 4;
 static const uint hasMask = 8;
 static const uint tintsImage = 16;
 static const uint isHollow = 32;
+static const uint isLimited = 64;
 
 bool has(uint features, uint feature) { return (features & feature) != 0; }
 
@@ -285,6 +286,56 @@ float shadowCoverage(float2 p, float4 rect, float4 radii, float4 scale) {
 float4 shadowFragment(Quad quad) : SV_Target {
     return quad.color
         * shadowCoverage(quad.position.xy, quad.edges, quad.radii, quad.texels);
+}
+
+// MARK: - Materials
+
+// What lies beneath a material goes down through halved sizes and back up. Each
+// step averages samples around the pixel, `edges.xy` away along both diagonals.
+
+float4 spot(Quad quad, float2 at, float2 size) {
+    return sampled(clamp(at, quad.texels.xy, quad.texels.zw), size);
+}
+
+float4 diagonals(Quad quad, float2 at, float2 size) {
+    float2 down = quad.edges.xy;
+    float2 up = float2(down.x, -down.y);
+    return spot(quad, at - down, size) + spot(quad, at + down, size)
+        + spot(quad, at - up, size) + spot(quad, at + up, size);
+}
+
+[shader("fragment")]
+float4 descendFragment(Quad quad) : SV_Target {
+    float2 at = quad.texel(quad.position.xy);
+    float2 size = imageSize();
+    return (4 * spot(quad, at, size) + diagonals(quad, at, size)) / 8;
+}
+
+float4 ascended(Quad quad) {
+    float2 at = quad.texel(quad.position.xy);
+    float2 size = imageSize();
+    float2 across = float2(2 * quad.edges.x, 0);
+    float2 down = float2(0, 2 * quad.edges.y);
+    float4 straight = spot(quad, at - across, size) + spot(quad, at + across, size)
+        + spot(quad, at - down, size) + spot(quad, at + down, size);
+    return (straight + 2 * diagonals(quad, at, size)) / 12;
+}
+
+[shader("fragment")]
+float4 ascendFragment(Quad quad) : SV_Target { return ascended(quad); }
+
+// The last step, with what makes it a material: saturation, a grain that stays
+// where it is on the display, the tint above it and the opacity of it all.
+[shader("fragment")]
+float4 glassFragment(Quad quad) : SV_Target {
+    float2 p = quad.position.xy;
+    float4 color = ascended(quad);
+    float light = dot(color.rgb, float3(0.213, 0.715, 0.072));
+    color.rgb = light + (color.rgb - light) * quad.edges.z;
+    color.rgb += (threshold(int2(p)) - 0.5) * quad.row.w * color.a;
+    if (has(uint(quad.column.w), isLimited)) color.rgb = clamp(color.rgb, 0, color.a);
+    color = quad.color + color * (1 - quad.color.a);
+    return color * (quad.edges.w * roundedRectCoverage(p, quad.mask, quad.radii));
 }
 
 // MARK: - Styled rectangles

@@ -40,7 +40,7 @@ import Testing
     }
 
     @Test func clearBackdropIncludesNeighboringPixelsInDamage() {
-        var plan = FramePlan()
+        var plan = FramePlan(FrameInfo(width: 200, height: 160))
         let region = PlanRect(x: 30, y: 40, w: 60, h: 80)
         let spec = ExecSpec(
             clearBlurSigma: 4, layerId: 1, groupId: 0, blendingMode: .withinWindow,
@@ -52,10 +52,13 @@ import Testing
                     operation: 0, reads: RegionRect(x: 18, y: 28, width: 84, height: 104),
                     writes: RegionRect(x: 30, y: 40, width: 60, height: 80))
             ])
-        // One that is off reads nothing.
+        // One that is off reads nothing, and neither does one beside the output.
         var off = spec
         off.enabled = false
         plan.appendBackdropExecSpec(off)
+        var beside = spec
+        beside.region.x = 200
+        plan.appendBackdropExecSpec(beside)
         #expect(plan.resourceSummary.backdrops.count == 1)
     }
 

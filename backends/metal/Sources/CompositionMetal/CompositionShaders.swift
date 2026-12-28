@@ -55,7 +55,9 @@ enum CompositionShaders {
             return amount.x * amount.y;
         }
 
-        enum Features : uint { image = 1, exact = 2, edges = 4, mask = 8, tint = 16, hollow = 32 };
+        enum Features : uint {
+            image = 1, exact = 2, edges = 4, mask = 8, tint = 16, hollow = 32, limited = 64
+        };
         constexpr sampler linearFilter(coord::pixel, address::clamp_to_edge, filter::linear);
         // A record is a `const device Quad*` that each pixel looks up, or a
         // `constant Quad*` that a whole draw shares.
@@ -274,6 +276,47 @@ enum CompositionShaders {
             float4 above = (s.top*w.x + s.right*w.y + s.bottom*w.z + s.left*w.w)
                          * (outer * (1 - inner) / (w.x+w.y+w.z+w.w));
             return above + background * outer * (1 - above.a);
+        }
+
+        // The steps of a material's blur. A record's edges begin with how far the
+        // diagonal samples lie from the pixel.
+        half4 spot(constant Quad& q, texture2d<half> src, float2 at) {
+            return src.sample(linearFilter, clamp(at, q.texels.xy, q.texels.zw));
+        }
+        half4 diagonals(constant Quad& q, texture2d<half> src, float2 at) {
+            float2 down = q.edges.xy, up(down.x, -down.y);
+            return spot(q, src, at - down) + spot(q, src, at + down)
+                 + spot(q, src, at - up) + spot(q, src, at + up);
+        }
+        float4 ascended(constant Quad& q, texture2d<half> src, float2 pixel) {
+            float2 at = mapped(&q, pixel), across(2*q.edges.x, 0), down(0, 2*q.edges.y);
+            half4 straight = spot(q, src, at - across) + spot(q, src, at + across)
+                           + spot(q, src, at - down) + spot(q, src, at + down);
+            return (float4(straight) + 2*float4(diagonals(q, src, at))) / 12;
+        }
+        fragment half4 descendFragment(float4 position [[position]], constant Quad& q [[buffer(1)]],
+                                       texture2d<half> src [[texture(0)]]) {
+            float2 at = mapped(&q, position.xy);
+            return half4((4*float4(spot(q, src, at)) + float4(diagonals(q, src, at))) / 8);
+        }
+        fragment half4 ascendFragment(float4 position [[position]], constant Quad& q [[buffer(1)]],
+                                      texture2d<half> src [[texture(0)]]) {
+            return half4(ascended(q, src, position.xy));
+        }
+        // The last step, with what makes it a material: saturation, a grain that
+        // stays where it is on the display, the tint above it and the opacity of
+        // it all.
+        fragment half4 glassFragment(float4 position [[position]], constant Quad& q [[buffer(1)]],
+                                     texture2d<half> src [[texture(0)]],
+                                     texture2d<float> noise [[texture(4)]]) {
+            float4 color = ascended(q, src, position.xy);
+            float light = dot(color.rgb, float3(0.213f, 0.715f, 0.072f));
+            color.rgb = light + (color.rgb - light) * q.edges.z;
+            uint side = noise.get_width() - 1;
+            color.rgb += (noise.read(uint2(position.xy) & side).r - 0.5f) * q.row.w * color.a;
+            if (uint(q.column.w) & limited) color.rgb = clamp(color.rgb, 0.f, color.a);
+            color = q.color + color * (1 - q.color.a);
+            return half4(color * (q.edges.w * rounded(position.xy, q.mask, q.radii)));
         }
 
         """ + conversion

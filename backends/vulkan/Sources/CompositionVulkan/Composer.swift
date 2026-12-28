@@ -69,6 +69,8 @@ package import VulkanC
     /// One pixel, for a shader that takes an image it does not read.
     private let unused: CompositionImage
     private let noise: CompositionImage
+    /// The threshold map where a conversion has it, for the grain of materials.
+    private let grain: ImageBinding
 
     /// The longest side an image can have.
     let longestSide: Int32
@@ -139,6 +141,8 @@ package import VulkanC
         let noise = try make(.noise)
         self.unused = unused.image
         self.noise = noise.image
+        let none = unused.image.view
+        grain = try tables.bind([none, none, none, noise.image.view])
         uploads = [unused, noise]
         counted.allocations = 2
     }
@@ -543,6 +547,10 @@ package import VulkanC
             if converts, let conversion {
                 for table in conversion.tables { move(table, to: .sampled) }
             }
+            if draws.batches[run.batches].contains(where: { $0.program == .glass }) {
+                move(unused, to: .sampled)
+                move(noise, to: .sampled)
+            }
             // What is beside the area stays, unless it is an earlier
             // submission's scratch.
             let isWhole =
@@ -565,10 +573,15 @@ package import VulkanC
                     fill(recording, draws.quads[batch.first..<batch.first + batch.count])
                     continue
                 }
+                let tables: ImageBinding? =
+                    switch batch.program {
+                    case .convert: conversion?.binding
+                    case .glass: grain
+                    default: nil
+                    }
                 draw(
-                    recording, batch, pipeline, resolved.image ?? fallback,
-                    batch.program == .convert ? conversion : nil, constants, slot, placement,
-                    &bound)
+                    recording, batch, pipeline, resolved.image ?? fallback, tables, constants,
+                    slot, placement, &bound)
             }
             unsafe commands.vkCmdEndRendering(recording.commandBuffer.raw)
             timer?.endPass(index, in: recording.commandBuffer)
@@ -669,7 +682,7 @@ package import VulkanC
 
     private func draw(
         _ recording: borrowing VulkanRecording, _ batch: FrameDraws.Batch,
-        _ pipeline: VK.Pipeline, _ image: CompositionImage, _ conversion: OutputConversion?,
+        _ pipeline: VK.Pipeline, _ image: CompositionImage, _ tables: ImageBinding?,
         _ constants: CompositionPipelines.Constants, _ slot: FrameSlot, _ placement: Placement,
         _ bound: inout Bound
     ) {
@@ -694,9 +707,9 @@ package import VulkanC
             bind(buffer, binding.set, at: 0)
             bound.images = binding.set
         }
-        if let conversion, bound.tables != conversion.binding.set {
-            bind(buffer, conversion.binding.set, at: 1)
-            bound.tables = conversion.binding.set
+        if let tables, bound.tables != tables.set {
+            bind(buffer, tables.set, at: 1)
+            bound.tables = tables.set
         }
         let records = batch.program == .styled ? placement.styled : placement.quads
         if bound.records != records {
@@ -767,6 +780,7 @@ extension FrameGraph.Resource {
         case .pointerBlend: "pointer_blend"
         case .target: "target"
         case .copy: "copy"
+        case .level(let level, beneath: _): "glass_level_\(level)"
         }
     }
 }

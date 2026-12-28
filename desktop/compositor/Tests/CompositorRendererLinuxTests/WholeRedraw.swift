@@ -18,11 +18,14 @@ import SkiaGraphiteBridge
     private let context: nucleus.skia.GraphiteContext
     private let recorder: nucleus.skia.Recorder
     private let producer: PaintProducer
+    private let materials: MaterialPass?
 
     init(context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder) {
         unsafe self.context = context
         unsafe self.recorder = recorder
         producer = unsafe PaintProducer(recorder: recorder)
+        materials = unsafe MaterialPass(
+            recorder: recorder, storage: ImageStorage(limits: .init(deviceBytes: 0)))
     }
 
     /// What `snapshot` looks like on `target`, where the client surfaces show
@@ -52,6 +55,7 @@ import SkiaGraphiteBridge
             unsafe submitGraphiteAndWait(
                 context: context, recording: recorder.snapRecording(), serial: serial),
             "redraw \(serial) failed")
+        materials?.settle()
         return try requireValue(
             unsafe readGraphiteSurfaceRGBA(context: context, surface: read),
             "no readback of redraw \(serial)")
@@ -89,7 +93,8 @@ import SkiaGraphiteBridge
                 continue
             }
             _ = unsafe FramePlanRenderer.composite(
-                ops: [op], onto: surface, resolveTexture: { unsafe clients[$0] })
+                ops: [op], onto: surface, materials: materials,
+                resolveTexture: { unsafe clients[$0] })
         }
     }
 

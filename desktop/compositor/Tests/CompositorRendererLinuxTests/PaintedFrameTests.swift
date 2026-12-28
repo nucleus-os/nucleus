@@ -185,7 +185,7 @@ import Vulkan
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
-            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.edit(RepairPixelTests.show(false))
             try frames.commit(RepairPixelTests.ClientImage().rgba)
             let labels = try Labels(frames)
             try labels.add(20, x: 20, y: 24)
@@ -221,7 +221,8 @@ import Vulkan
                     try labels.edit(update)
                 default:
                     try frames.edit(
-                        RepairPixelTests.edit(step, &random, backdrops: false, scalesMasks: true))
+                        RepairPixelTests.edit(
+                            step, &random, absent: RepairPixelTests.backdrops, scalesMasks: true))
                 }
                 let slot = Int(random.next(2))
                 _ = try frames.render(frames.prepare(), into: images[slot], history: history)

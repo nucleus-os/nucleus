@@ -26,10 +26,30 @@ struct CompositionPipelines {
         case copy
         /// One quad of a color that nothing cuts.
         case fill
-        case shrunk, shape, shadow, styled, convert
+        case shrunk, shape, shadow, styled, descend, ascend, glass, convert
 
         /// Whether it draws a single quad, whose record it is given.
-        var isAlone: Bool { self == .lone || self == .fill }
+        var isAlone: Bool {
+            switch self {
+            case .lone, .fill, .descend, .ascend, .glass: true
+            case .quad, .copy, .shrunk, .shape, .shadow, .styled, .convert: false
+            }
+        }
+
+        /// What it draws the batches of.
+        var program: FrameDraws.Program {
+            switch self {
+            case .quad, .lone, .copy, .fill: .quad
+            case .shrunk: .shrunk
+            case .shape: .shape
+            case .shadow: .shadow
+            case .styled: .styled
+            case .descend: .descend
+            case .ascend: .ascend
+            case .glass: .glass
+            case .convert: .convert
+            }
+        }
     }
 
     private struct Key: Hashable {
@@ -66,9 +86,10 @@ struct CompositionPipelines {
             color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             for format in [MTLPixelFormat.bgra8Unorm, .rgba16Float] {
                 color.pixelFormat = format
-                for replaces in [true, false] where replaces || shader != .convert {
+                for replaces in [true, false] where shader.program.draws(replacing: replaces) {
                     color.blendingState = replaces ? .disabled : .enabled
-                    let hasOwn = replaces && (shader == .quad || shader.isAlone)
+                    let hasOwn =
+                        replaces && (shader == .quad || shader == .lone || shader == .fill)
                     descriptor.fragmentFunctionDescriptor = function(
                         shader.rawValue + (hasOwn ? "ReplacingFragment" : "Fragment"))
                     let key = Key(format: format, shader: shader, replaces: replaces)

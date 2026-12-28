@@ -4,9 +4,9 @@ internal import NucleusGraphics
 import SkiaGraphiteBridge
 
 /// A Graphite surface that compositions are drawn into, confined to its
-/// recorder. Backdrops read it through filter scratch or an independent prefix
-/// copy, and presentation reads it finished, in queue order. Skia keeps the
-/// backing for submitted uses after its last owner lets go.
+/// recorder. Backdrops read it into images of their own, and presentation reads
+/// it finished, in queue order. Skia keeps the backing for submitted uses after
+/// its last owner lets go.
 @safe struct CompositionSurface {
     private let surface: nucleus.skia.Surface
 

@@ -115,8 +115,8 @@ import Darwin
 
     /// One accumulator in `range`: every composite op, with and without a
     /// rounded mask, opaque and faded, whole and subset images, at whole and
-    /// fractional positions, with and without a damage clip; the backdrop at
-    /// every blur size; shadows; text, as paint content draws it; and the
+    /// fractional positions, with and without a damage clip; clear blurs of
+    /// every size; a material; shadows; text, as paint content draws it; and the
     /// present into each scanout color type.
     /// Snaps while every surface is alive: a surface released first drops its
     /// draws.
@@ -164,6 +164,12 @@ import Darwin
             if case .textureQuad(let quad) = $0 { return quad.role == .content }
             return false
         }
+        // The images and tables that this recording fills go with it, before any
+        // frame counts its own.
+        let storage = ImageStorage(limits: .init(deviceBytes: 0))
+        let materials = unsafe MaterialPass(recorder: recorder, storage: storage)
+        defer { withExtendedLifetime(materials) {} }
+        if materials == nil { ops.removeLast() }
         var composited: [nucleus.skia.Image] = unsafe []
         for unsafe (index, (image, damage)) in unsafe sources.enumerated() {
             let isTagged = unsafe index >= images.count
@@ -197,7 +203,7 @@ import Darwin
                 black.a = 1
                 unsafe canvas.clear(black)
                 _ = unsafe FramePlanRenderer.composite(
-                    ops: isTagged ? contentOps : ops, onto: accumulator,
+                    ops: isTagged ? contentOps : ops, onto: accumulator, materials: materials,
                     resolveTexture: { _ in unsafe image })
                 for (cell, alpha) in zip(textCells, [Float(1), 0.5]) where !isTagged {
                     var white = nucleus.skia.Color()
@@ -227,8 +233,6 @@ import Darwin
         }
         // The final pass onto every scanout color type: one program, whose
         // pipeline follows its target and the composition's format.
-        // Its tables go with this recording, before any frame counts its own.
-        let storage = ImageStorage(limits: .init(deviceBytes: 0))
         if let pass = unsafe FinalPass(recorder: recorder, storage: storage),
             let image = unsafe composited.first
         {
@@ -281,8 +285,8 @@ import Darwin
         .parametric(primaries: .displayP3, transfer: .curve(.power(2.2)))
     ]
 
-    /// Blur sigmas spanning every kernel Graphite's blur picks, and its
-    /// downsampled passes.
+    /// Sigmas of clear blurs spanning every kernel Graphite's blur picks, and
+    /// its downsampled passes.
     private static let blurSigmas: [Float] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64]
 
     /// Masks inside, equal to, around, and crossing the content: Graphite
@@ -391,27 +395,31 @@ import Darwin
         return ops
     }
 
-    /// The backdrop at every blur size, over each shape, tinted and not, opaque
-    /// and faded, from cell `firstCell` on.
+    /// Clear blurs of every size over each shape, opaque and faded, and a
+    /// material last, from cell `firstCell` on. The programs of a material take
+    /// its size and look as values.
     private static func backdropOps(firstCell: Int) -> [PlanOp] {
         var ops: [PlanOp] = []
+        func append(sigma: Float?, isRounded: Bool, alpha: Float) {
+            let at = origin(firstCell + ops.count)
+            let region = placed(PlanRect(x: 4, y: 4, w: 56, h: 56), at)
+            let rect: Float4 = (region.x, region.y, region.w, region.h)
+            ops.append(
+                .backdrop(
+                    ExecSpec(
+                        clearBlurSigma: sigma, layerId: 1, groupId: 1, region: region,
+                        shape: isRounded
+                            ? .rrect(rect: rect, radii: (12, 12, 12, 12)) : .rect(rect),
+                        mask: .none, alpha: alpha)))
+        }
         for sigma in blurSigmas {
-            for rounded in [false, true] {
-                for (tintBlend, alpha): (Float, Float) in [(0, 1), (0.5, 1), (0.5, 0.75)] {
-                    let at = origin(firstCell + ops.count)
-                    let region = placed(PlanRect(x: 4, y: 4, w: 56, h: 56), at)
-                    let rect: Float4 = (region.x, region.y, region.w, region.h)
-                    ops.append(
-                        .backdrop(
-                            ExecSpec(
-                                layerId: 1, groupId: 1, region: region,
-                                shape: rounded
-                                    ? .rrect(rect: rect, radii: (12, 12, 12, 12)) : .rect(rect),
-                                mask: .none, tintRgba: (0.9, 0.9, 0.9, 1),
-                                tintBlend: tintBlend, alpha: alpha, materialSigma: sigma)))
+            for isRounded in [false, true] {
+                for alpha: Float in [1, 0.75] {
+                    append(sigma: sigma, isRounded: isRounded, alpha: alpha)
                 }
             }
         }
+        append(sigma: nil, isRounded: true, alpha: 1)
         return ops
     }
 

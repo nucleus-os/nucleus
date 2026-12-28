@@ -1,4 +1,4 @@
-"""Replay Nucleus encoder, native frame, repair, painting and backdrop captures with RenderDoc's Python API."""
+"""Replay Nucleus encoder, native frame, repair and painting captures with RenderDoc's Python API."""
 
 import json
 import os
@@ -257,34 +257,6 @@ def readback(controller, textures, chunks, events, targets, a):
     if not data or len(data) != width * height * 4:
         raise ValueError("incomplete replay image")
     return source, data, (width, height)
-
-
-def backdrop(controller, name, events, textures, chunks):
-    """Backdrop captures end before readback. Compare the final FP16 attachment directly."""
-    import renderdoc as rd
-    import struct
-
-    draw = next(a for a in reversed(events) if a.flags & rd.ActionFlags.Drawcall)
-    target = textures[draw.outputs[0]]
-    if (target.width, target.height, target.format.Name()) != (1024, 160, "R16G16B16A16_FLOAT"):
-        raise ValueError(f"{name}: unexpected backdrop target {target.format.Name()}")
-    copies = sum(c.name == "vkCmdCopyImage" for c in chunks)
-    print(f"{name.name}: {copies} image copies")
-    # Both draws in a reference take independent prefixes. The optimized
-    # cases need one only for the unblurred saturation draw in cold-11.
-    expected = 2 if name.name.startswith("backdrop-full-") else int(name.name == "backdrop-cold-11")
-    if copies != expected:
-        raise ValueError(f"{name}: expected {expected} image copies, got {copies}")
-    if "NUCLEUS_REPLAY_BINDINGS" in os.environ:
-        describe_bindings(controller, events, textures, len(chunks))
-    controller.SetFrameEvent(events[-1].eventId, True)
-    data = bytes(controller.GetTextureData(target.resourceId, rd.Subresource()))
-    if len(data) != target.width * target.height * 8:
-        raise ValueError(f"{name}: incomplete backdrop image")
-    red, = struct.unpack_from("<e", data, (100 * target.width + 511) * 8)
-    if not 0 < red < 1:
-        raise ValueError(f"{name}: missing blurred edge at (511, 100)")
-    return data
 
 
 def sampled_images(controller, events, destination, stop):
@@ -546,10 +518,6 @@ def analyze(controller, name, stacks):
     chunks = structured.chunks
     textures = {t.resourceId: t for t in controller.GetTextures()}
     events = list(actions(controller.GetRootActions()))
-    if name.name.startswith("backdrop-"):
-        if "NUCLEUS_REPLAY_PASSES" in os.environ:
-            describe_passes(chunks, events, structured)
-        return backdrop(controller, name, events, textures, chunks)
     meta = json.loads((name.parent / (name.name + ".json")).read_text())
     if meta["work"]:
         return native(controller, name, events, textures, chunks, meta)
@@ -691,19 +659,8 @@ def report(directory):
     # The test itself compares a whole native frame with its redraw.
     frames = {file[:-len("_capture.rdc")] for file in files if file.startswith("native-")}
     pairs = {file.rsplit("-", 1)[0] for file in files if not file.startswith("native-")}
-    if any(directory.glob("backdrop-*_capture.rdc")):
-        cases = [("full-1", "cold-4", "primed-7"), ("full-2", "cold-5", "primed-8"),
-                 ("full-3", "cold-6", "primed-9"), ("full-10", "cold-11")]
-        for reference, *variants in cases:
-            expected = replay(directory / ("backdrop-" + reference))
-            for variant in variants:
-                if replay(directory / ("backdrop-" + variant)) != expected:
-                    raise ValueError(f"backdrop {variant} differs from {reference}")
-            print(f"  backdrop {reference} matches {', '.join(variants)} byte for byte")
-        if not files:
-            return
     if not files:
-        raise ValueError("no painting, repair, encoder, backdrop or native captures in " + str(directory))
+        raise ValueError("no painting, repair, encoder or native captures in " + str(directory))
     print("fixture                           repair written  pass  draw barriers copy_px  upload   area_px  temps temp_bytes")
     stacks = {}
     for pair in sorted(pairs):

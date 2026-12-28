@@ -368,6 +368,10 @@ final class HeldProducer {
                 .scene(.clear(whole)), reads: [], write: .init(.init(.composition, 1), whole)),
             of: plan, over: ground, into: composed)
         for index in plan.ops.indices {
+            if case .backdrop(let spec) = plan.ops[index] {
+                try filter(spec, at: index, of: plan, over: ground, in: composed)
+                continue
+            }
             guard let area = plan.ops[index].footprint?.intersection(output) else { continue }
             let region = Region(area)
             var isPainting = false
@@ -381,6 +385,58 @@ final class HeldProducer {
                 of: plan, over: ground, showing: content[index], into: composed)
         }
         return composed
+    }
+
+    /// Draw the material `spec` over `image`. All of the image goes through
+    /// every step, each into images of its own, however little of it the
+    /// material shows.
+    private func filter(
+        _ spec: ExecSpec, at index: Int, of plan: FramePlan, over ground: Float4,
+        in image: CompositionImage
+    ) throws {
+        guard spec.enabled, spec.alpha > 0 else { return }
+        try requireTrue(spec.clearBlurSigma == nil, "a redraw has no clear blur")
+        let pyramid = spec.blur.pyramid(
+            writing: output, width: output.width, height: output.height)
+        var storage: [FrameGraph.Resource: FrameGraph.Storage] = [
+            .composition: .init(bounds: output, held: Region(output))
+        ]
+        var images: [FrameGraph.Resource: CompositionImage] = [.composition: image]
+        func resource(_ level: Int) -> FrameGraph.Resource {
+            level == 0 ? .composition : .level(level, beneath: index)
+        }
+        // Whether colors can go past the display's decides what a material
+        // clamps, and follows from the image it is drawn into.
+        let range: ContentRange = pipeline == nil ? .standard : .extended
+        for (level, grid) in pyramid.grids.enumerated().dropFirst() {
+            storage[resource(level)] = .init(bounds: grid, range: range, isTransient: true)
+            images[resource(level)] = try composer.makeImage(
+                width: grid.width, height: grid.height, format: image.format, isScratch: true)
+        }
+        var passes: [FrameGraph.Pass] = []
+        for (step, pass) in pyramid.steps.enumerated() {
+            let isLast = step == pyramid.steps.count - 1
+            passes.append(
+                .init(
+                    isLast
+                        ? .scene(
+                            .backdrop(
+                                .init(
+                                    operation: index, reads: output, writes: output,
+                                    pyramid: pyramid)))
+                        : .blur(step: step, of: pyramid),
+                    reads: [.init(.init(resource(pass.from), step), Region(pass.reads), .sample)],
+                    write: .init(.init(resource(pass.to), step + 1), Region(pass.writes))))
+        }
+        var draws = FrameDraws()
+        try draws.draw(
+            FrameGraph(storage: storage, passes: passes), of: plan, paints: [:],
+            scale: target.fractionalScale, over: ground
+        ) { _ in nil }
+        try composer.submit(draws, as: nextSerial()) {
+            guard case .image(let resource) = $0 else { return nil }
+            return images[resource]
+        }
     }
 
     /// What the display is given of `composed`.

@@ -812,6 +812,68 @@ import Testing
                 == [.content(.texture(.init(role: .paint, handle: .init(raw: 4))))])
     }
 
+    // MARK: - Materials
+
+    /// Each step samples the pixels of the last where the pyramid says they
+    /// lie, though the images hold only a part of every size.
+    @Test func aMaterialGoesDownAndUpThroughImagesOfItsOwn() throws {
+        var plan = FramePlan(FrameInfo(outputId: 1, width: 200, height: 120))
+        plan.appendTextureQuad(Self.window(1, 0, 0))
+        plan.appendBackdropExecSpec(
+            ExecSpec(
+                layerId: 9, groupId: 9, region: PlanRect(x: 90.5, y: 40, w: 40, h: 30),
+                shape: .rrect(rect: (90.5, 40, 40, 30), radii: (4, 5, 6, 7)), mask: .none,
+                tintRgba: (1, 0.5, 0, 0.5), tintBlend: 0.5, alpha: 0.75,
+                blur: DualKawase(levels: 2, offset: 3), saturation: 1.25, noise: 0.03))
+        plan.appendFillQuad(
+            FillQuad(dst: PlanRect(x: 95, y: 45, w: 9, h: 9), color: (1, 0, 0, 0.5)))
+        let draws = try Self.draws(plan).draws
+        let filter = try #require(plan.resourceSummary.backdrops.first)
+        let pyramid = try #require(filter.pyramid)
+
+        #expect(
+            draws.runs.map(\.image) == [
+                .target, .level(1, beneath: 1), .level(2, beneath: 1), .level(1, beneath: 1),
+                .target,
+            ])
+        let steps = draws.batches.filter {
+            [.descend, .ascend, .glass].contains($0.program)
+        }
+        #expect(steps.map(\.program) == [.descend, .descend, .ascend, .glass])
+        #expect(steps.map(\.replaces) == [true, true, true, false])
+        #expect(
+            steps.map(\.source) == [
+                .image(.target), .image(.level(1, beneath: 1)), .image(.level(2, beneath: 1)),
+                .image(.level(1, beneath: 1)),
+            ])
+        for (step, batch) in zip(pyramid.steps, steps) {
+            #expect(batch.count == 1)
+            let quad = draws.quads[batch.first]
+            let source = step.from == 0 ? pyramid.grids[0] : pyramid.held(at: step.from)
+            let target = step.to == 0 ? pyramid.grids[0] : pyramid.held(at: step.to)
+            let from = SIMD2<Float>(Float(source.x), Float(source.y))
+            let left = Float(step.writes.x - target.x)
+            let top = Float(step.writes.y - target.y)
+            let size = SIMD2<Float>(Float(step.writes.width), Float(step.writes.height))
+            #expect(quad.area == SIMD4(left, top, left + size.x, top + size.y))
+            let first = Self.texel(quad, left, top) + from
+            let center = SIMD2<Float>(Float(step.writes.x) + 0.5, Float(step.writes.y) + 0.5)
+            let expected = center * pyramid.ratio(of: step)
+            #expect(abs(first.x - expected.x) < 1e-3 && abs(first.y - expected.y) < 1e-3)
+            #expect(SIMD2(quad.edges.x, quad.edges.y) == pyramid.reach(of: step))
+            #expect(
+                quad.texels
+                    == SIMD4(0.5, 0.5, Float(source.width) - 0.5, Float(source.height) - 0.5))
+        }
+
+        let glass = draws.quads[steps[3].first]
+        #expect(glass.color == SIMD4(0.25, 0.125, 0, 0.25))
+        #expect(glass.edges.z == 1.25 && glass.edges.w == 0.75 && glass.row.w == 0.03)
+        #expect(glass.mask == SIMD4(90.5, 40, 130.5, 70))
+        #expect(glass.radii == SIMD4(4, 5, 6, 7))
+        #expect(glass.features.contains(.limited))
+    }
+
     // MARK: - What it refuses
 
     @Test func workItCannotDrawIsRefusedByName() {
@@ -827,7 +889,7 @@ import Testing
             ExecSpec(
                 clearBlurSigma: 2, layerId: 9, groupId: 9,
                 region: PlanRect(x: 10, y: 10, w: 20, h: 20), shape: .rect((10, 10, 20, 20)),
-                mask: .none, materialSigma: 2))
-        #expect(throws: FrameDraws.Refusal.backdrop) { try Self.draws(backdrop) }
+                mask: .none))
+        #expect(throws: FrameDraws.Refusal.clearBlur) { try Self.draws(backdrop) }
     }
 }

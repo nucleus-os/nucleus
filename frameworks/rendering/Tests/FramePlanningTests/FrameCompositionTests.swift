@@ -349,10 +349,11 @@ import Testing
         #expect(composition.violation(in: plan) == nil)
     }
 
-    @Test func brokenCompositionsAreNamed() {
+    @Test func brokenCompositionsAreNamed() throws {
         var plan = FramePlan(FrameInfo(width: 100, height: 100))
         plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))
-        plan.appendBackdropExecSpec(Self.backdrop(Self.rect(0, 0, 50, 50)))
+        let glass = Self.backdrop(Self.rect(0, 0, 50, 50))
+        plan.appendBackdropExecSpec(glass)
         plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 10, 10)))
         let whole = Region(Self.output)
         let sampled = RegionRect(x: 0, y: 0, width: 50, height: 50)
@@ -368,7 +369,7 @@ import Testing
             ).violation(in: plan)
         }
         let backdrop = FrameComposition.Pass.backdrop(
-            BackdropDependency(operation: 1, reads: sampled, writes: sampled))
+            try #require(BackdropDependency(glass, at: 1, in: Self.output)))
         let under = Self.piece(0, 0, 0, 100, 100)
         let over = Self.piece(2, 0, 0, 10, 10)
         let first = FrameComposition.Pass.draw([under])

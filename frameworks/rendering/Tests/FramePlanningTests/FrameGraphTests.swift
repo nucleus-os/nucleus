@@ -150,6 +150,64 @@ import Testing
         #expect(direct.storage[.target]?.root == Self.inner)
     }
 
+    /// A material goes down through its sizes and back up through the same
+    /// images, and only its last step writes the composition.
+    @Test func aMaterialGoesThroughImagesOfItsOwn() throws {
+        var plan = Self.plan(glass: false)
+        for (layer, x) in [(UInt64(90), Float(40)), (91, 44)] {
+            plan.beginAppearance(of: UInt64(plan.ops.count) + 1)
+            plan.appendBackdropExecSpec(
+                ExecSpec(
+                    layerId: layer, groupId: layer, region: PlanRect(x: x, y: 20, w: 20, h: 20),
+                    shape: .rect((x, 20, 20, 20)), mask: .none,
+                    blur: DualKawase(levels: 2, offset: 1)))
+        }
+        for converts in [false, true] {
+            let graph = Self.graph(plan, converts: converts, pointer: Self.pointer)
+            #expect(graph.violation == nil)
+            func versions(beneath operation: Int) -> [Version] {
+                [
+                    Version(.level(1, beneath: operation), 1),
+                    Version(.level(2, beneath: operation), 1),
+                    Version(.level(1, beneath: operation), 2),
+                ]
+            }
+            // The second material reads what the first left.
+            #expect(
+                graph.passes.prefix(10).map(\.write.version)
+                    == [Version(.composition, 1), Version(.composition, 2)]
+                    + versions(beneath: 2) + [Version(.composition, 3)]
+                    + versions(beneath: 3) + [Version(.composition, 4)])
+            #expect(graph.passes[6].reads.map(\.version) == [Version(.composition, 3)])
+            #expect(
+                graph.passes[5].reads.map(\.version)
+                    == [Version(.level(1, beneath: 2), 2), Version(.composition, 2)])
+            // Both go through the same images, one for each size.
+            let levels = graph.levels
+            #expect(
+                levels.map(\.resources) == [
+                    [.level(1, beneath: 2), .level(1, beneath: 3)],
+                    [.level(2, beneath: 2), .level(2, beneath: 3)],
+                ])
+            var bytes: UInt64 = 0
+            for level in levels {
+                for resource in level.resources {
+                    let held = try #require(graph.storage[resource])
+                    #expect(held.isTransient && held.root == nil && held.held.isEmpty)
+                    #expect(held.bounds.width <= level.storage.bounds.width)
+                    #expect(held.bounds.height <= level.storage.bounds.height)
+                }
+                bytes += level.storage.bounds.pixelCount * (converts ? 8 : 4)
+            }
+            #expect(graph.intermediateBytes == bytes + (converts ? 16 * 16 * 8 : 0))
+        }
+        // A frame that repairs elsewhere leaves both out.
+        let elsewhere = Self.graph(
+            plan, repair: Region(RegionRect(x: 0, y: 70, width: 10, height: 10)))
+        #expect(elsewhere.violation == nil)
+        #expect(elsewhere.intermediateBytes == 0)
+    }
+
     /// Each write makes the image's next version, a filter samples the one
     /// before it, and the display and the copies read the last.
     @Test func eachPassReadsTheVersionBeforeIt() throws {

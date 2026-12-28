@@ -91,7 +91,7 @@ import VulkanC
             let frames = try unsafe NativeFrames(
                 gpu, context, recorder, showing: RepairPixelTests.scene(),
                 side: RepairPixelTests.side, scale: 1.25)
-            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.edit(RepairPixelTests.show(false))
             let sampled = Set(gpu.dmaBufFormats(.sampled))
             let modifiers = gpu.dmaBufFormats(.renderTarget)
                 .filter { $0.format == DrmFourcc.argb8888 && sampled.contains($0) }.map(\.modifier)
@@ -117,7 +117,7 @@ import VulkanC
                         isCommitted
                         ? RepairPixelTests.editCells(&client, sizes: sizes, step: step, &random)
                         : RepairPixelTests.edit(
-                            step, &random, backdrops: false, scalesMasks: true)
+                            step, &random, absent: RepairPixelTests.backdrops, scalesMasks: true)
                     for update in edit.propertyUpdates {
                         if let bounds = update.bounds { sizes[update.nodeId] = bounds }
                     }
@@ -150,15 +150,15 @@ import VulkanC
                 let cursor = Self.arrow(Int32(random.next(140)), Int32(random.next(140)))
                 let drawn = try signal(gpu)
                 if step == 6 {
-                    try frames.edit(RepairPixelTests.showBackdrops(true))
+                    try frames.edit(RepairPixelTests.show(true))
                     let before = screen.drawn.use
-                    #expect(throws: FrameRenderer.Failure.refused(.backdrop)) {
+                    #expect(throws: FrameRenderer.Failure.refused(.clearBlur)) {
                         try frames.render(
                             frames.prepare(), into: screen.drawn, history: history,
                             signals: [drawn.point])
                     }
                     #expect(screen.drawn.use == before)
-                    try frames.edit(RepairPixelTests.showBackdrops(false))
+                    try frames.edit(RepairPixelTests.show(false))
                 }
                 let rendered = try frames.render(
                     frames.prepare(cursor: cursor, isCopied: true), into: screen.drawn,

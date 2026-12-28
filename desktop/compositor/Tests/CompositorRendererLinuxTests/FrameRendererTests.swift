@@ -54,10 +54,13 @@ import VulkanC
     private func compareWithRedraws(seed: UInt64, steps: Int, isDirect: Bool) throws {
         let copied = 12
         let converted = 82..<88
+        // Whatever a material reads is drawn again with it, which is most of
+        // the output, so it shows in some of the steps.
+        let materials = isDirect ? 50..<60 : 14..<26
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
-            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.edit(RepairPixelTests.show(false))
             frames.isDirect = isDirect
             let half = frames.output.width / 2
             // The images one display cycles through, and those of two copies:
@@ -82,17 +85,24 @@ import VulkanC
             var disjoint = 0
             var blended = 0
             var painted = 0
+            var filtered = 0
             for step in 0..<steps {
                 if isDirect {
                     frames.pipeline = converted.contains(step) ? FinalPassTests.sRGB8 : nil
                 }
+                if step == materials.lowerBound || step == materials.upperBound {
+                    try frames.edit(
+                        RepairPixelTests.show(
+                            materials.contains(step), RepairPixelTests.materials))
+                }
                 if step > 0 {
+                    var absent = RepairPixelTests.backdrops
+                    if materials.contains(step) { absent.subtract(RepairPixelTests.materials) }
                     let edit =
                         step % 3 == 0
                         ? RepairPixelTests.editCells(
                             &client, sizes: sizes, step: step, &random)
-                        : RepairPixelTests.edit(
-                            step, &random, backdrops: false, scalesMasks: true)
+                        : RepairPixelTests.edit(step, &random, absent: absent, scalesMasks: true)
                     if step % 3 == 0 { try frames.commit(client.rgba) }
                     for update in edit.propertyUpdates {
                         if let bounds = update.bounds { sizes[update.nodeId] = bounds }
@@ -127,6 +137,7 @@ import VulkanC
                 if rendered.written != nil { reused += 1 }
                 if frame.damage.repair.rectangleCount > 1 { disjoint += 1 }
                 if rendered.graph.storage[.pointerBlend] != nil { blended += 1 }
+                if !rendered.graph.levels.isEmpty { filtered += 1 }
                 let paintsInPlace = rendered.scene.composition.passes.contains {
                     if case .draw(let pieces) = $0 {
                         pieces.contains(where: \.inPlace)
@@ -159,6 +170,7 @@ import VulkanC
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(disjoint > 5, "only \(disjoint) frames repaired separate areas")
             #expect(painted > 3, "only \(painted) frames drew a painting's commands")
+            #expect(filtered > 3, "only \(filtered) frames drew a material")
             #expect(isDirect ? direct > 20 : direct == 0, "\(direct) frames were drawn directly")
             if frames.pipeline != nil || isDirect { #expect(blended > 0) }
         }
@@ -253,7 +265,7 @@ import VulkanC
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
-            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.edit(RepairPixelTests.show(false, RepairPixelTests.clearBlurs))
             try frames.commit(RepairPixelTests.ClientImage().rgba)
             func copy(_ bounds: RegionRect) -> FrameGraph.Copy {
                 .init(id: 1, source: bounds, width: bounds.width, height: bounds.height)
@@ -301,7 +313,7 @@ import VulkanC
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
-            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.edit(RepairPixelTests.show(false, RepairPixelTests.clearBlurs))
             try frames.commit(RepairPixelTests.ClientImage().rgba)
             frames.pipeline = FinalPassTests.sRGB8
             let image = try frames.makeImage()
@@ -451,7 +463,7 @@ import VulkanC
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
-            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.edit(RepairPixelTests.show(false))
             try frames.commit(RepairPixelTests.ClientImage().rgba)
             let image = try frames.makeImage()
             // What was uploaded for it is not what the frame waits for.
@@ -482,7 +494,7 @@ import VulkanC
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
-            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.edit(RepairPixelTests.show(false))
             try frames.commit(RepairPixelTests.ClientImage().rgba)
             let producer = try HeldProducer(frames.gpu)
             frames.inputs.acquires[UInt64(RepairPixelTests.client)] = producer.isDone
@@ -514,13 +526,13 @@ import VulkanC
 
     /// Work the native renderer does not draw yet is refused by name, before
     /// anything of it is submitted.
-    @Test func gpuHeadless_aBackdropIsRefused() throws {
+    @Test func gpuHeadless_aClearBlurIsRefused() throws {
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
             try frames.commit(RepairPixelTests.ClientImage().rgba)
             let image = try frames.makeImage()
-            #expect(throws: FrameRenderer.Failure.refused(.backdrop)) {
+            #expect(throws: FrameRenderer.Failure.refused(.clearBlur)) {
                 try frames.render(frames.prepare(), into: image)
             }
             #expect(image.use == .untouched)
@@ -533,7 +545,7 @@ import VulkanC
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
-            try frames.edit(RepairPixelTests.showBackdrops(false))
+            try frames.edit(RepairPixelTests.show(false))
             try frames.commit(RepairPixelTests.ClientImage().rgba)
             let image = try frames.makeImage()
             _ = try frames.render(frames.prepare(), into: image)

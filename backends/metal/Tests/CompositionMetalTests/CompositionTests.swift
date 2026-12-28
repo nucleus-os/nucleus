@@ -678,6 +678,87 @@ import Testing
             """)
     }
 
+    /// A material goes through images of its own that hold more than it needs,
+    /// and what it leaves in each is the reference's step.
+    @Test(arguments: MaterialReference.cases + [MaterialReference.flat])
+    func aMaterialIsWhatTheReferenceMakesOfIt(_ test: MaterialReference.Case) throws {
+        let area = test.output
+        var plan = FramePlan(FrameInfo(width: UInt32(area.width), height: UInt32(area.height)))
+        for fill in test.ground { plan.appendFillQuad(fill) }
+        for material in test.materials { plan.appendBackdropExecSpec(material) }
+        let graph = FrameGraph(
+            .init(
+                .replayed(FrameComposition(plan, output: area, repair: nil, paints: [:])),
+                range: test.isExtended ? .extended : .standard,
+                route: test.isExtended
+                    ? .composed(repair: nil, converts: true, copies: []) : .direct,
+                target: area),
+            of: plan)
+        try #require(graph.violation == nil)
+        var draws = FrameDraws()
+        try draws.draw(graph, of: plan, paints: [:], scale: 1, over: (0, 0, 0, 1)) { _ in nil }
+
+        let format: MTLPixelFormat = test.isExtended ? .rgba16Float : .bgra8Unorm
+        let target = try texture(covering: area)
+        let composed = try texture(.rgba16Float, covering: area)
+        var levels: [FrameGraph.Resource: any MTLTexture] = [:]
+        for level in graph.levels {
+            var bounds = level.storage.bounds
+            bounds.width += 13
+            bounds.height += 7
+            let image = try texture(format, covering: bounds)
+            for resource in level.resources { levels[resource] = image }
+        }
+        var conversion: OutputConversion?
+        if test.isExtended {
+            let parameters = FinalPassParameters(.init(color: .sRGBDefault, targetBits: 8))
+            conversion = try composer.makeConversion(parameters, tables: parameters.makeTables())
+        }
+        try composer.submit(
+            draws, as: composer.submitted + 1, into: .image(target), conversion: conversion
+        ) {
+            guard case .image(let resource) = $0 else { return nil }
+            return resource == .composition ? composed : levels[resource]
+        }
+        try composer.drain()
+
+        func check(
+            _ image: any MTLTexture, _ wanted: [SIMD4<Double>], width: Int, within: Double,
+            _ name: String
+        ) {
+            let found = read(image)
+            var largest = (apart: 0.0, pixel: 0)
+            for (pixel, color) in wanted.enumerated() {
+                let shown = SIMD4<Double>(found[pixel / width * image.width + pixel % width])
+                // Blue is first.
+                let apart = SIMD4(shown.z, shown.y, shown.x, shown.w) - color
+                // What is no number was made with a pixel nobody drew.
+                let most = max(apart.max(), -apart.min())
+                if most > largest.apart || (apart.x + apart.w).isNaN { largest = (most, pixel) }
+            }
+            #expect(
+                largest.apart <= within,
+                """
+                \(name) is \(largest.apart) off at \(largest.pixel % width), \
+                \(largest.pixel / width)
+                """)
+        }
+        check(target, test.colors, width: test.width, within: test.tolerance, test.name)
+        guard !test.isExtended, test.materials.count == 1, let material = test.materials.first,
+            material.region == PlanRect(area)
+        else { return }
+        let images = KawaseReference.images(
+            of: test.beneath, levels: material.blur.levels, offset: Double(material.blur.offset))
+        for (resource, image) in levels {
+            guard case .level(let level, beneath: _) = resource else { continue }
+            // The smallest size is drawn once, the others last on the way back.
+            let steps = 2 * material.blur.levels - level
+            check(
+                image, images[steps].pixels.map { $0 * 255 }, width: images[steps].width,
+                within: Double(steps), "level \(level) of \(test.name)")
+        }
+    }
+
     private struct Generator: RandomNumberGenerator {
         var state: UInt64
 

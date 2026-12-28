@@ -4,16 +4,6 @@ internal import RenderModel
 import SkiaGraphiteBridge
 
 extension RenderCore {
-    #if os(Linux)
-    /// Prepare the compositor's narrow backdrop passes on the frame recorder.
-    /// The pipeline worker has its own scratch cache. Applications need neither
-    /// this allocation nor a second owner for the textures.
-    package func prepareBackdropScratch() {
-        backdropScratchRequested = true
-        _ = unsafe frameDriver?.recorder.warmBackdropScratch()
-    }
-    #endif
-
     /// What draws in `gpu`'s Graphite context: a driver and, with
     /// `makeComposer`, the composer over it. Nil when either cannot be made.
     static func makeRenderer(
@@ -81,9 +71,6 @@ extension RenderCore {
         self.composer = composer
         frameDriver = driver
         restoreClientSurfaces(into: driver)
-        #if os(Linux)
-        if backdropScratchRequested { prepareBackdropScratch() }
-        #endif
         pipelineWarmup = unsafe PipelineWarmup(
             context: driver.context, after: composer?.warmup())
         admission.oweEveryOutput()
@@ -152,9 +139,6 @@ extension RenderCore {
         self.composer = composer
         frameDriver = driver
         submissions.contextReplaced()
-        #if os(Linux)
-        if backdropScratchRequested { prepareBackdropScratch() }
-        #endif
         pipelineWarmup = unsafe PipelineWarmup(
             context: driver.context, after: composer?.warmup())
         admission.oweEveryOutput()

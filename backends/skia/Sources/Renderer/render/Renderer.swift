@@ -67,18 +67,21 @@ struct RenderResult {
     }
 
     /// Composite `ops` onto the surface in order. A backdrop samples
-    /// exactly the content composited before it. Returns the draws and the
-    /// backdrop draws made.
+    /// exactly the content composited before it, and one that is a material
+    /// takes `materials`. Returns the draws and the backdrop draws made.
     static func composite(
-        ops: [PlanOp], onto surface: nucleus.skia.Surface,
+        ops: [PlanOp], onto surface: nucleus.skia.Surface, materials: MaterialPass? = nil,
         resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?
     ) -> (drawn: Int, backdropDraws: Int) {
         var drawn = 0
         let canvas = unsafe surface.getCanvas()
+        let whole = RegionRect(
+            x: 0, y: 0, width: unsafe surface.width(), height: unsafe surface.height())
         var backdropDraws = 0
-        for op in ops {
+        for (index, op) in ops.enumerated() {
             if case .backdrop(let spec) = op {
-                backdropDraws += unsafe Backdrop.draw(spec, on: surface, onto: canvas)
+                guard let filter = BackdropDependency(spec, at: index, in: whole) else { continue }
+                backdropDraws += unsafe Backdrop.draw(spec, filter, onto: surface, with: materials)
             } else {
                 drawn += unsafe composite(op: op, onto: canvas, resolveTexture: resolveTexture)
             }
@@ -164,7 +167,7 @@ struct RenderResult {
         case .backdrop(let filter):
             guard case .backdrop(let spec) = plan.ops[filter.operation] else { return (0, 0) }
             return (
-                0, unsafe Backdrop.draw(spec, reading: filter.reads, on: surface, onto: canvas)
+                0, unsafe Backdrop.draw(spec, filter, onto: surface, with: resources.materials)
             )
         case .draw(let pieces):
             var drawn = 0
@@ -334,7 +337,7 @@ struct RenderResult {
     }
 
     /// Composite one non-effect command; `.backdrop` composites through
-    /// `composite(ops:…)`, which snapshots the accumulator at its z point.
+    /// `composite(ops:…)`, which reads the accumulator at its z point.
     static func composite(
         op: PlanOp, onto canvas: nucleus.skia.Canvas,
         resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?

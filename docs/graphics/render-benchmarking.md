@@ -564,10 +564,10 @@ response. Using the last flip would have reported 107.145 ms.
   `paint_requests` and `unique_textures` what those
   operations read, `passes` the passes that composed the frame and took it
   to its target and copies, and `intermediate_bytes` the logical bytes
-  of what is set aside for that recording alone: backdrop inputs, the
+  of what is set aside for that recording alone: the smaller images that
+  materials blur through, counted once however many use them, the
   whole image a pointer is blended in and each image a copy is read back
-  from. Backdrops can read a shared view. Use RenderDoc to count actual
-  image copies and inspect filter scratch textures. A covered client can
+  from. Use RenderDoc to count actual image copies. A covered client can
   still draw an overlay. Check `direct` and `covered` before requiring
   compositor GPU times.
 - Compare `clear_pixels` with `damage_pixels` to identify explicit

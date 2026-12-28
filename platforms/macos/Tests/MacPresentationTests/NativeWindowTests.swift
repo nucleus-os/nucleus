@@ -221,8 +221,9 @@ import Testing
             output.gate.usage
         }
 
-        /// A ground, a curve that only Graphite can paint and a rounded plate
-        /// with a shadow. The plate cuts the corners of the piece at its end.
+        /// A ground, a curve that only Graphite can paint, a rounded plate with
+        /// a shadow, and glass over some of each. The plate cuts the corners of
+        /// the piece at its end.
         init(_ script: Script?, step: Int = 0, ground: Color = Color(0.1, 0.2, 0.3, 1)) throws {
             services = try #require(
                 MacApplicationServices(wakeSink: Wake(), composer: script?.composer))
@@ -248,11 +249,18 @@ import Testing
                 .init(
                     frame: .init(x: 28, y: 0, width: 20, height: 40),
                     initialContent: .paint(try Self.end(step, in: context))))
+            let glass = creation.createLayer(
+                .init(
+                    frame: .init(x: 30, y: 36, width: 44, height: 30),
+                    backdropMaterial: BackdropMaterial(
+                        material: .popover, blendingMode: .withinWindow, cornerRadius: 8,
+                        opacity: 1, tint: Color(0.9, 0.9, 1, 0.3))))
             try creation.insert(root)
             try creation.insert(floor, into: root)
             try creation.insert(sketch, into: root)
             try creation.insert(plate, into: root)
             try creation.insert(end, into: plate)
+            try creation.insert(glass, into: root)
             try creation.setProperties(
                 .init(
                     clip: .set(

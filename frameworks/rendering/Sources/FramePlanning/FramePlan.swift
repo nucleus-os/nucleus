@@ -278,19 +278,8 @@ package enum PlanOp: Sendable {
 
 /// A fully resolved backdrop execution spec. Mirrors `ExecSpec`.
 package struct ExecSpec: Sendable {
+    /// The sigma of a clear blur, in target pixels; nil for a material.
     package var clearBlurSigma: Float?
-    /// The whole pixels the filter reads, wherever they lie; nil when it draws
-    /// nothing. A clear blur reads a halo around its region, also where an
-    /// opaque sibling covers it later. A material reads its region alone.
-    package var reads: RegionRect? {
-        guard enabled, region.w > 0, region.h > 0 else { return nil }
-        guard let sigma = clearBlurSigma else { return region.outwardRect }
-        let padding = (3 * sigma).rounded(.up)
-        return PlanRect(
-            x: region.x - padding, y: region.y - padding,
-            w: region.w + 2 * padding, h: region.h + 2 * padding
-        ).outwardRect
-    }
     package var layerId: UInt64
     package var zBand: Int32 = 0
     package var groupId: UInt64
@@ -302,24 +291,24 @@ package struct ExecSpec: Sendable {
     package var tintBlend: Float = 0
     package var alpha: Float = 1
     package var enabled: Bool = true
-    /// How far the material blurs, as a Gaussian sigma in target pixels. A
-    /// clear blur uses `clearBlurSigma` instead.
-    package var materialSigma: Float
+    /// How the material blurs, in target pixels. A clear blur uses
+    /// `clearBlurSigma` instead.
+    package var blur: DualKawase
     package var saturation: Float = 1.5
     package var noise: Float = 0.02
     package var solidFallbackRgba: Float4 = (0, 0, 0, 0)
     package var foregroundVariant: ForegroundVibrancyVariant = .light
 
-    /// The material's sigma in points, which the output's scale turns into
-    /// pixels: a material blurs equally at every scale.
-    package static let materialSigmaPoints: Float = 9
+    /// How a material blurs where a pixel shows a point. `scaled(by:)` has it
+    /// blur equally at every scale.
+    package static let materialBlur = DualKawase(levels: 2, offset: 3)
 
     package init(
         clearBlurSigma: Float? = nil,
         layerId: UInt64, zBand: Int32 = 0, groupId: UInt64,
         blendingMode: BackdropBlendingMode = .behindWindow, region: PlanRect, shape: EffectShape,
         mask: BackdropMask, tintRgba: Float4 = (0, 0, 0, 0), tintBlend: Float = 0, alpha: Float = 1,
-        enabled: Bool = true, materialSigma: Float = ExecSpec.materialSigmaPoints,
+        enabled: Bool = true, blur: DualKawase = ExecSpec.materialBlur,
         saturation: Float = 1.5, noise: Float = 0.02, solidFallbackRgba: Float4 = (0, 0, 0, 0),
         foregroundVariant: ForegroundVibrancyVariant = .light
     ) {
@@ -335,7 +324,7 @@ package struct ExecSpec: Sendable {
         self.tintBlend = tintBlend
         self.alpha = alpha
         self.enabled = enabled
-        self.materialSigma = materialSigma
+        self.blur = blur
         self.saturation = saturation
         self.noise = noise
         self.solidFallbackRgba = solidFallbackRgba
@@ -474,30 +463,46 @@ package struct BackdropDependency: Equatable, Sendable {
     /// The backdrop's own place in the operation stream.
     package let operation: Int
     package let reads: RegionRect
-    /// The filter writes here, even when it samples a wider halo.
+    /// The filter writes here, and samples a wider halo.
     package let writes: RegionRect
+    /// The steps of a material's blur, the last of which draws `writes`. Nil
+    /// for a clear blur.
+    package let pyramid: DualKawase.Pyramid?
 
-    package init(operation: Int, reads: RegionRect, writes: RegionRect) {
+    package init(
+        operation: Int, reads: RegionRect, writes: RegionRect, pyramid: DualKawase.Pyramid? = nil
+    ) {
         self.operation = operation
         self.reads = reads
         self.writes = writes
+        self.pyramid = pyramid
     }
 
-    /// Nil for a backdrop that draws nothing.
-    init?(_ spec: ExecSpec, at operation: Int) {
-        guard let reads = spec.reads, let writes = spec.region.outwardRect else { return nil }
+    /// What `spec` takes on `output`, whose first pixel is (0, 0) and past whose
+    /// edges its outermost pixels go on. Nil where it draws nothing there.
+    package init?(_ spec: ExecSpec, at operation: Int, in output: RegionRect) {
+        guard spec.enabled, spec.alpha > 0, spec.region.w > 0, spec.region.h > 0,
+            let writes = spec.region.outwardRect?.intersection(output)
+        else { return nil }
+        precondition(output.x == 0 && output.y == 0, "an output that begins elsewhere")
+        guard let sigma = spec.clearBlurSigma else {
+            let pyramid = spec.blur.pyramid(
+                writing: writes, width: output.width, height: output.height)
+            self.init(
+                operation: operation, reads: pyramid.reads, writes: writes, pyramid: pyramid)
+            return
+        }
+        let padding = (3 * sigma).rounded(.up)
+        let halo = PlanRect(
+            x: spec.region.x - padding, y: spec.region.y - padding,
+            w: spec.region.w + 2 * padding, h: spec.region.h + 2 * padding
+        ).outwardRect
+        guard let reads = halo?.intersection(output) else { return nil }
         self.init(operation: operation, reads: reads, writes: writes)
     }
 
     /// The operations whose result it samples.
     package var prefix: Range<Int> { 0..<operation }
-
-    /// The part inside `output`; nil when it shows nothing there.
-    package func inside(_ output: RegionRect) -> BackdropDependency? {
-        guard let writes = writes.intersection(output), let reads = reads.intersection(output)
-        else { return nil }
-        return BackdropDependency(operation: operation, reads: reads, writes: writes)
-    }
 }
 
 /// Ordered, deduplicated resource dependencies for the final operation stream.
@@ -527,7 +532,8 @@ package struct FrameResourceSummary: Sendable {
     }
 
     /// Record what `op`, the operation at `index` of the stream, reads.
-    mutating func record(_ op: PlanOp, at index: Int) {
+    /// `output` holds all the pixels there are.
+    mutating func record(_ op: PlanOp, at index: Int, in output: RegionRect) {
         switch op {
         case .textureQuad(let quad):
             guard let handle = quad.texture else { return }
@@ -550,7 +556,7 @@ package struct FrameResourceSummary: Sendable {
                         localDamage: quad.localPaintDamage))
             }
         case .backdrop(let spec):
-            if let dependency = BackdropDependency(spec, at: index) {
+            if let dependency = BackdropDependency(spec, at: index, in: output) {
                 backdrops.append(dependency)
             }
         case .fillQuad, .visualStyle, .shadowQuad:
@@ -622,6 +628,12 @@ package struct FramePlan: Sendable {
 
     package init(_ frame: FrameInfo = FrameInfo()) {
         self.frame = frame
+    }
+
+    /// All the output's pixels.
+    private var bounds: RegionRect {
+        RegionRect(
+            x: 0, y: 0, width: Int32(clamping: frame.width), height: Int32(clamping: frame.height))
     }
 
     /// Record that the frame emits a color beyond sRGB.
@@ -698,10 +710,7 @@ package struct FramePlan: Sendable {
     mutating func cullOccludedOps(sampleTime: (() -> UInt64)? = nil) {
         var opaque = Region()
         var backdropInputs = Region()
-        let output = Region(
-            RegionRect(
-                x: 0, y: 0, width: Int32(clamping: frame.width),
-                height: Int32(clamping: frame.height)))
+        let output = Region(self.bounds)
         clientDraws.removeAll(keepingCapacity: true)
         var kept: [PlanOp] = []
         kept.reserveCapacity(ops.count)
@@ -737,11 +746,13 @@ package struct FramePlan: Sendable {
                         path: .sampled)
                     clientDraws.append(ClientDraw(operation: kept.count, view: view))
                 }
-                if case .backdrop(let effect) = op, let taps = effect.reads {
+                if case .backdrop(let effect) = op,
+                    let filter = BackdropDependency(effect, at: 0, in: self.bounds)
+                {
                     // A live prefix is sampled before later opaque draws.
                     // Preserve all potential taps until an earlier opaque
                     // draw proves they cannot reach this filter.
-                    backdropInputs.formUnion(taps)
+                    backdropInputs.formUnion(filter.reads)
                 }
             }
             kept.append(op)
@@ -765,7 +776,7 @@ package struct FramePlan: Sendable {
         resourceSummary.reset()
         let summaryStart = sampleTime?()
         for (index, op) in ops.enumerated() {
-            resourceSummary.record(op, at: index)
+            resourceSummary.record(op, at: index, in: self.bounds)
             switch op {
             case .textureQuad: counters.textureQuads += 1
             case .fillQuad: counters.fillQuads += 1
@@ -781,7 +792,7 @@ package struct FramePlan: Sendable {
 
     mutating func appendTextureQuad(_ quad: TextureQuad) {
         let op = PlanOp.textureQuad(quad)
-        resourceSummary.record(op, at: ops.count)
+        resourceSummary.record(op, at: ops.count, in: bounds)
         append(op)
         counters.textureQuads += 1
     }
@@ -805,7 +816,7 @@ package struct FramePlan: Sendable {
     /// commands, never a side list executed after unrelated foreground content.
     mutating func appendBackdropExecSpec(_ draw: ExecSpec) {
         let op = PlanOp.backdrop(draw)
-        resourceSummary.record(op, at: ops.count)
+        resourceSummary.record(op, at: ops.count, in: bounds)
         append(op)
         counters.backdropDraws += 1
     }

@@ -228,16 +228,13 @@ package struct FrameComposition: Sendable {
         }
         var needed = started
         var reached: [Reached] = []
-        var filters = plan.resourceSummary.backdrops[...]
         for index in operations.reversed() {
             if needed.isEmpty { break }
             let op = plan.ops[index]
             guard op.reaches(needed) else { continue }
             var use = Reached(operation: index, visible: started)
-            if case .backdrop = op {
-                while let last = filters.last, last.operation > index { filters.removeLast() }
-                guard let filter = filters.last, filter.operation == index,
-                    let shown = filter.inside(output)
+            if case .backdrop(let spec) = op {
+                guard let shown = BackdropDependency(spec, at: index, in: output)
                 else { continue }
                 use.filter = shown
                 needed.formUnion(shown.reads)
@@ -503,7 +500,7 @@ package struct FrameComposition: Sendable {
                 if !cleared.contains(filter.reads) { return .finishedRead(filter.operation) }
                 // An encoder clips the filter to its shape alone.
                 guard case .backdrop(let spec) = plan.ops[filter.operation],
-                    BackdropDependency(spec, at: filter.operation)?.inside(output) == filter,
+                    BackdropDependency(spec, at: filter.operation, in: output) == filter,
                     area.contains(filter.writes)
                 else { return .misplacedFilter(filter.operation) }
             }

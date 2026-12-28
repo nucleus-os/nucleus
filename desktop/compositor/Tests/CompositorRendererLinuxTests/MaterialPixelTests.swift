@@ -1,0 +1,178 @@
+import FramePlanningTestSupport
+import NucleusGraphics
+import RenderModel
+import Testing
+
+@testable import FrameExecution
+@testable import FramePlanning
+
+/// Graphite and the native composer each take a material through its steps and
+/// give it its look, as a scalar reference does.
+@Suite struct MaterialPixelTests {
+    typealias Case = MaterialReference.Case
+
+    private static func plan(_ test: Case) -> FramePlan {
+        var plan = FramePlan(
+            FrameInfo(width: UInt32(test.width), height: UInt32(test.height)))
+        for fill in test.ground { plan.appendFillQuad(fill) }
+        for material in test.materials { plan.appendBackdropExecSpec(material) }
+        return plan
+    }
+
+    private func withComparison(_ body: (EncoderComparison) throws -> Void) throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "MaterialPixelTests", labelPasses: true
+        ) { gpu, context, recorder in
+            let report = try requireValue(gpu.instance.validation, "no Vulkan validation")
+            try body(unsafe EncoderComparison(gpu, context, recorder))
+            #expect(report.errorCount == 0)
+        }
+    }
+
+    /// The largest distance between a channel of `shown` and `wanted`, both
+    /// from 0 to 255, and where it is.
+    private static func difference(
+        _ shown: [UInt8], _ wanted: [SIMD4<Double>], channels: Int = 4
+    ) -> (largest: Double, pixel: Int) {
+        var result = (largest: 0.0, pixel: 0)
+        for (pixel, color) in wanted.enumerated() {
+            for channel in 0..<channels {
+                let apart = abs(Double(shown[pixel * 4 + channel]) - color[channel])
+                // What is no number was made with a pixel nobody drew.
+                if apart > result.largest || apart.isNaN { result = (apart, pixel) }
+            }
+        }
+        return result
+    }
+
+    private static func check(
+        _ shown: [UInt8], _ wanted: [SIMD4<Double>], within tolerance: Double, width: Int,
+        channels: Int = 4, _ name: String, sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let (largest, pixel) = difference(shown, wanted, channels: channels)
+        #expect(
+            largest <= tolerance,
+            """
+            \(name) is \(largest) off at \(pixel % width), \(pixel / width): \
+            \(shown[(pixel * 4)..<(pixel * 4 + 4)]) for \(wanted[pixel])
+            """, sourceLocation: sourceLocation)
+    }
+
+    @Test func gpuHeadless_aMaterialIsWhatTheReferenceMakesOfIt() throws {
+        try withComparison { comparison in
+            for test in MaterialReference.cases {
+                let plan = Self.plan(test)
+                let expected = test.colors
+                for encoder in EncoderComparison.Encoder.allCases {
+                    let shown = try comparison.pixels(
+                        of: plan, by: encoder,
+                        route: test.isExtended ? .converted(FinalPassTests.sRGB8) : .direct,
+                        on: test.output, named: "material-\(test.name)")
+                    Self.check(
+                        shown, expected, within: test.tolerance, width: test.width,
+                        "\(test.name) by \(encoder)")
+                }
+            }
+        }
+    }
+
+    /// The images on the way hold what the reference's do. The smallest is
+    /// drawn once, and the others last on the way back.
+    @Test func gpuHeadless_everyStepIsWhatTheReferenceMakesOfIt() throws {
+        try withComparison { comparison in
+            for test in MaterialReference.blurred {
+                _ = try comparison.pixels(of: Self.plan(test), by: .vulkan, on: test.output)
+                let blur = test.materials[0].blur
+                let images = KawaseReference.images(
+                    of: test.beneath, levels: blur.levels, offset: Double(blur.offset))
+                for (resource, image) in comparison.levels {
+                    guard case .level(let level, beneath: _) = resource else { continue }
+                    // The steps that led there, each of which rounds once and
+                    // filters once.
+                    let steps = 2 * blur.levels - level
+                    let wanted = images[steps]
+                    try requireTrue(
+                        image.width == Int32(wanted.width) && image.height == Int32(wanted.height),
+                        "level \(level) has another size")
+                    Self.check(
+                        try comparison.pixels(of: image), wanted.pixels.map { $0 * 255 },
+                        within: Double(steps), width: wanted.width,
+                        "level \(level) of \(test.name)")
+                }
+            }
+        }
+    }
+
+    /// Nothing is lost or gained of one color, however far it goes.
+    @Test func gpuHeadless_oneColorStaysAsItIs() throws {
+        try withComparison { comparison in
+            let test = MaterialReference.flat
+            for encoder in EncoderComparison.Encoder.allCases {
+                let shown = try comparison.pixels(
+                    of: Self.plan(test), by: encoder, on: test.output)
+                Self.check(
+                    shown, test.colors, within: 0.5, width: test.width,
+                    "\(test.name) by \(encoder)")
+            }
+        }
+    }
+
+    /// The grain is the threshold map's, whose pixels are the output's. It
+    /// lies still while a material moves over it, and takes nothing from the
+    /// lightness.
+    @Test func gpuHeadless_theGrainStaysWhereItIs() throws {
+        let test = MaterialReference.flat
+        let thresholds = BlueNoise.thresholds
+        try withComparison { comparison in
+            for encoder in EncoderComparison.Encoder.allCases {
+                for x: Float in [5, 6, 11] {
+                    var material = test.materials[0]
+                    material.region.x = x
+                    material.shape = .rect((x, 4, 80, 55))
+                    material.noise = 0.05
+                    var plan = FramePlan(FrameInfo(width: 96, height: 64))
+                    for fill in test.ground { plan.appendFillQuad(fill) }
+                    plan.appendBackdropExecSpec(material)
+                    let shown = try comparison.pixels(of: plan, by: encoder)
+                    var expected = test.colors
+                    for y in 4..<59 {
+                        for x in Int(x)..<Int(x) + 80 {
+                            let threshold = Double(
+                                thresholds[y % BlueNoise.size * BlueNoise.size + x % BlueNoise.size]
+                            )
+                            let grain = (threshold - 0.5) * 0.05 * 255
+                            expected[y * 96 + x] += SIMD4(grain, grain, grain, 0)
+                        }
+                    }
+                    Self.check(
+                        shown, expected, within: 0.75, width: 96, "at \(x) by \(encoder)")
+                }
+            }
+        }
+    }
+
+    /// Both cut a material to its corners alike, and fade all of it, the tint
+    /// too.
+    @Test func gpuHeadless_bothEncodersCutAndFadeAlike() throws {
+        try withComparison { comparison in
+            let test = try requireValue(
+                MaterialReference.cases.first { $0.name == "tinted and fading" }, "no such case")
+            for alpha: Float in [1, 0.5, 0] {
+                var material = test.materials[0]
+                material.region = PlanRect(x: 12.4, y: 8.7, w: 61.3, h: 44.6)
+                material.shape = .rrect(rect: (12.4, 8.7, 61.3, 44.6), radii: (14, 3, 0, 9.5))
+                material.noise = 0.02
+                material.alpha = alpha
+                var plan = FramePlan(FrameInfo(width: 96, height: 64))
+                for fill in test.ground { plan.appendFillQuad(fill) }
+                let beneath = try comparison.pixels(of: plan, by: .vulkan)
+                plan.appendBackdropExecSpec(material)
+                let native = try comparison.pixels(of: plan, by: .vulkan)
+                let graphite = try comparison.pixels(of: plan, by: .graphite)
+                let largest = zip(native, graphite).map { abs(Int($0) - Int($1)) }.max() ?? 0
+                #expect(largest <= 2, "\(largest) apart at \(alpha)")
+                #expect((native == beneath) == (alpha == 0))
+            }
+        }
+    }
+}

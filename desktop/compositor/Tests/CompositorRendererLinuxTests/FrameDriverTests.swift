@@ -202,6 +202,7 @@ extension FrameDriver {
             case .scene(.restore): "restore"
             case .scene(.draw(let pieces)): "draw \(pieces.map(\.operation))"
             case .scene(.backdrop(let filter)): "filter \(filter.operation)"
+            case .blur(let step, of: _): "blur \(step)"
             case .copy: "copy"
             case .scale: "scale"
             case .blendPointer: "pointer"
@@ -370,7 +371,10 @@ extension FrameDriver {
             // The same in a process that records a trace.
             #expect(
                 Self.order(of: result.encoded.graph) == [
-                    "clear", "filter 0", "draw [1, 2]", "copy",
+                    // A display that shows a point as two pixels takes three
+                    // levels, which are six steps with the last.
+                    "clear", "blur 0", "blur 1", "blur 2", "blur 3", "blur 4", "filter 0",
+                    "draw [1, 2]", "copy",
                 ])
 
             // A second frame reuses the persistent accumulator (no re-create).

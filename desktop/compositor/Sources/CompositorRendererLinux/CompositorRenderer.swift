@@ -309,7 +309,6 @@ package struct RenderDeviceIdentity: Sendable {
             rendererDrmLog.error("no Vulkan device matched the selected DRM node")
             return nil
         }
-        core.prepareBackdropScratch()
         return CompositorRenderer(
             core: core, device: device, nodeID: deviceID, enableValidation: enableValidation,
             samplesLinearOnly: samplesLinearOnly)

@@ -33,11 +33,19 @@ struct DrawDivision {
             case .shape: draws.append(Draw(shader: .shape, records: all))
             case .shadow: draws.append(Draw(shader: .shadow, records: all))
             case .styled: draws.append(Draw(shader: .styled, records: all))
+            // These cover many pixels, and hardly ever share a batch.
+            case .descend: alone(.descend, all)
+            case .ascend: alone(.ascend, all)
+            case .glass: alone(.glass, all)
             case .convert: draws.append(Draw(shader: .convert, records: all))
             case .fill, .quad: divide(all, of: frame.quads)
             }
             ends.append(draws.count)
         }
+    }
+
+    private mutating func alone(_ shader: CompositionPipelines.Shader, _ all: Range<Int>) {
+        for index in all { draws.append(Draw(shader: shader, records: index..<(index + 1))) }
     }
 
     private mutating func divide(_ all: Range<Int>, of quads: [FrameDraws.Quad]) {

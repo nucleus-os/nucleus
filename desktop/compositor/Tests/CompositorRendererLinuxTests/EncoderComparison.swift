@@ -44,6 +44,8 @@ import VulkanC
     private let context: nucleus.skia.GraphiteContext
     private let recorder: nucleus.skia.Recorder
     private var native: [FrameComposition.Content: CompositionImage] = [:]
+    /// The smaller sizes of the materials that the native composer drew last.
+    private(set) var levels: [FrameGraph.Resource: CompositionImage] = [:]
     private var resources = FrameResources()
     /// What Graphite draws the images of paintings from.
     private var pictures: [UInt64: nucleus.skia.Image] = unsafe [:]
@@ -58,6 +60,10 @@ import VulkanC
         unsafe self.recorder = recorder
         composer = try Composer(gpu)
         try requireTrue(composer.labelPasses(), "no Vulkan capture labels")
+        resources.materials = try requireValue(
+            unsafe MaterialPass(
+                recorder: recorder, storage: ImageStorage(limits: .init(deviceBytes: 0))),
+            "Graphite makes no materials")
         for (reference, plan) in [
             Self.client: Self.pattern(1, alpha: 0.75), Self.other: Self.pattern(2, alpha: 1),
             Self.gradient: Self.ramp(),
@@ -79,24 +85,24 @@ import VulkanC
         }
     }
 
-    /// What `plan` shows, a red, green, blue and alpha byte per pixel. A
-    /// `repair` is drawn alone, into an image of `before`.
+    /// What `plan` shows on `output`, a red, green, blue and alpha byte per
+    /// pixel. A `repair` is drawn alone, into an image of `before`.
     func pixels(
         of plan: FramePlan, paints: Paints = [:], by encoder: Encoder, repair: Region? = nil,
-        route: Route = .direct, named name: String? = nil
+        route: Route = .direct, on output: RegionRect = EncoderComparison.output,
+        named name: String? = nil
     ) throws -> [UInt8] {
-        let display = try ComparisonImage(
-            gpu, extent: Self.extent, format: VK_FORMAT_B8G8R8A8_UNORM)
+        let extent = VkExtent2D(width: UInt32(output.width), height: UInt32(output.height))
+        let display = try ComparisonImage(gpu, extent: extent, format: VK_FORMAT_B8G8R8A8_UNORM)
         let composition =
             route == .direct
             ? display
-            : try ComparisonImage(
-                gpu, extent: Self.extent, format: VK_FORMAT_R16G16B16A16_SFLOAT)
+            : try ComparisonImage(gpu, extent: extent, format: VK_FORMAT_R16G16B16A16_SFLOAT)
         defer { withExtendedLifetime((display, composition)) {} }
         // Both encoders start from what the composer clears to.
         var ground = FramePlan()
-        ground.appendFillQuad(.init(dst: PlanRect(Self.output), color: Self.before))
-        let target = try adopt(display, home: Self.shared, isSampled: false)
+        ground.appendFillQuad(.init(dst: PlanRect(output), color: Self.before))
+        let target = try adopt(display, home: Self.shared, isSampled: true)
         try submit(ground, into: target)
         let composed: CompositionImage
         if route == .direct {
@@ -113,20 +119,20 @@ import VulkanC
             let before = composer.work
             switch encoder {
             case .vulkan:
-                try drawNative(plan, paints, repair, route, composed: composed, target: target)
+                try drawNative(
+                    plan, paints, repair, route, on: output, composed: composed, target: target)
             case .graphite:
                 try unsafe drawGraphite(
-                    plan, paints, repair, route, composition: composition, onto: shown)
+                    plan, paints, repair, route, on: output, composition: composition, onto: shown)
             }
             let pixels = try requireValue(
                 unsafe readGraphiteSurfaceRGBA(context: context, surface: shown),
                 "readback failed")
             try requireTrue(
-                pixels.count == Int(Self.output.width * Self.output.height) * 4,
-                "unexpected readback size")
+                pixels.count == Int(output.width * output.height) * 4, "unexpected readback size")
             if let title {
                 try VulkanFrameCapture.save(
-                    title, shown: pixels, repair: repair ?? Region(Self.output), written: repair,
+                    title, shown: pixels, repair: repair ?? Region(output), written: repair,
                     work: encoder == .vulkan ? composer.work.since(before) : [:])
             }
             return pixels
@@ -147,13 +153,14 @@ import VulkanC
         _ image: ComparisonImage, home: ImageUse, isSampled: Bool
     ) throws -> CompositionImage {
         try composer.adopt(
-            image.image.borrowed, of: image, width: Self.output.width,
-            height: Self.output.height, format: image.format, use: .untouched, home: home,
-            isSampled: isSampled)
+            image.image.borrowed, of: image, width: Int32(image.extent.width),
+            height: Int32(image.extent.height), format: image.format, use: .untouched,
+            home: home, isSampled: isSampled)
     }
 
     static func graph(
-        _ plan: FramePlan, paints: Paints = [:], repair: Region? = nil, converts: Bool = false
+        _ plan: FramePlan, paints: Paints = [:], repair: Region? = nil, converts: Bool = false,
+        on output: RegionRect = output
     ) -> FrameGraph {
         FrameGraph(
             .init(
@@ -183,7 +190,8 @@ import VulkanC
 
     /// Draw `plan` into `image`.
     func submit(_ plan: FramePlan, into image: CompositionImage) throws {
-        let draws = try draws(Self.graph(plan), of: plan)
+        let bounds = RegionRect(x: 0, y: 0, width: image.width, height: image.height)
+        let draws = try draws(Self.graph(plan, on: bounds), of: plan)
         try composer.submit(draws, as: nextSerial()) {
             $0 == .image(.target) ? image : self.image($0)
         }
@@ -197,23 +205,52 @@ import VulkanC
 
     private func drawNative(
         _ plan: FramePlan, _ paints: Paints, _ repair: Region?, _ route: Route,
-        composed: CompositionImage, target: CompositionImage
+        on output: RegionRect, composed: CompositionImage, target: CompositionImage
     ) throws {
         var conversion: OutputConversion?
         if case .converted(let pipeline) = route {
             let parameters = FinalPassParameters(pipeline)
             conversion = try composer.makeConversion(parameters, parameters.makeTables())
         }
-        let draws = try draws(
-            Self.graph(plan, paints: paints, repair: repair, converts: conversion != nil),
-            of: plan, paints: paints)
+        let graph = Self.graph(
+            plan, paints: paints, repair: repair, converts: conversion != nil, on: output)
+        levels = [:]
+        for level in graph.levels {
+            let bounds = level.storage.bounds
+            let image = try composer.makeImage(
+                width: bounds.width, height: bounds.height, format: composed.format)
+            for resource in level.resources { levels[resource] = image }
+        }
+        let draws = try draws(graph, of: plan, paints: paints)
         try composer.submit(draws, as: nextSerial(), conversion: conversion) {
             switch $0 {
             case .image(.composition): composed
             case .image(.target): target
+            case .image(let resource): levels[resource]
             default: image($0)
             }
         }
+    }
+
+    /// What `image`, which holds 8 bits of each channel, does.
+    func pixels(of image: CompositionImage) throws -> [UInt8] {
+        let bounds = RegionRect(x: 0, y: 0, width: image.width, height: image.height)
+        let copy = FrameGraph.Copy(
+            id: 1, source: bounds, width: bounds.width, height: bounds.height)
+        var draws = FrameDraws()
+        try draws.draw(
+            FrameGraph([copy], of: .composition(bounds, .standard)), of: FramePlan(), paints: [:],
+            scale: 1, over: Self.background, copies: [copy]
+        ) { _ in nil }
+        let read = try ComparisonImage(
+            gpu, extent: VkExtent2D(width: UInt32(image.width), height: UInt32(image.height)),
+            format: VK_FORMAT_B8G8R8A8_UNORM)
+        let target = try adopt(read, home: Self.shared, isSampled: false)
+        try composer.submit(draws, as: nextSerial()) {
+            $0 == .image(.composition) ? image : target
+        }
+        return try requireValue(
+            unsafe readGraphiteSurfaceRGBA(context: context, surface: wrap(read)), "no readback")
     }
 
     // MARK: - Graphite
@@ -226,7 +263,7 @@ import VulkanC
 
     private func drawGraphite(
         _ plan: FramePlan, _ paints: Paints, _ repair: Region?, _ route: Route,
-        composition: ComparisonImage, onto shown: nucleus.skia.Surface
+        on output: RegionRect, composition: ComparisonImage, onto shown: nucleus.skia.Surface
     ) throws {
         for (handle, content) in paints {
             unsafe resources.paintings[handle] = .init(content: content, images: pictures)
@@ -234,7 +271,7 @@ import VulkanC
         let composed = unsafe route == .direct ? shown : wrap(composition)
         try requireTrue(unsafe shown.isValid() && composed.isValid(), "target wrap failed")
         let recorded = unsafe FramePlanRenderer.draw(
-            FrameComposition(plan, output: Self.output, repair: repair, paints: paints), of: plan,
+            FrameComposition(plan, output: output, repair: repair, paints: paints), of: plan,
             onto: composed, background: FramePlanRenderer.color(Self.background),
             resources: resources)
         try requireTrue(recorded.drawn > 0, "empty reference")
@@ -255,6 +292,7 @@ import VulkanC
         try requireTrue(
             unsafe submitGraphiteAndWait(context: context, recording: recording, serial: serial),
             "reference did not retire")
+        resources.materials?.settle()
     }
 
     // MARK: - Images

@@ -1,5 +1,5 @@
 package import FramePlanning
-internal import NucleusGraphics
+package import NucleusGraphics
 package import RenderModel
 
 /// The draws of a frame's passes as a device's own encoder takes them: records
@@ -28,14 +28,30 @@ package struct FrameDraws: Sendable {
         case shadow
         /// A rounded rectangle with a border, and a background within.
         case styled
+        /// A step of a material's blur into the next smaller image.
+        case descend
+        /// One into the next larger image.
+        case ascend
+        /// The last step, given the material's look and laid over the scene.
+        case glass
         /// Composed colors converted into the display's.
         case convert
+
+        /// Whether any batch of it replaces what it covers, or else whether any
+        /// blends over that.
+        package func draws(replacing: Bool) -> Bool {
+            switch self {
+            case .descend, .ascend, .convert: replacing
+            case .glass: !replacing
+            case .fill, .quad, .shrunk, .shape, .shadow, .styled: true
+            }
+        }
     }
 
     /// Why a frame cannot be drawn this way.
     package enum Refusal: Error, Equatable, Sendable {
-        /// A backdrop filters what lies beneath it.
-        case backdrop
+        /// A backdrop blurs what lies beneath it by a sigma of its own.
+        case clearBlur
         /// A painting's text is to be drawn among the operations.
         case text
         /// Something translucent replaces pixels it covers in part, which
@@ -113,6 +129,8 @@ package struct FrameDraws: Sendable {
         package static let tint = Features(rawValue: 16)
         /// Leave out what lies inside a shape's inner rectangle.
         package static let hollow = Features(rawValue: 32)
+        /// No color lies beyond white, however a material's look changes it.
+        package static let limited = Features(rawValue: 64)
     }
 
     /// One instance of any program but `styled`. Rectangles are left, top,
@@ -127,6 +145,11 @@ package struct FrameDraws: Sendable {
     /// A `shadow` blurs the rectangle `edges` with the corners `radii`. Along
     /// each axis, `texels` takes a pixel to deviations of the blur in its first
     /// two components, and a unit of the radii in its last two.
+    ///
+    /// A step of a blur has in `edges` how far its diagonal samples lie from the
+    /// center along each axis, in pixels of the image. `glass` is also cut by
+    /// `mask`. There `color` is the tint, `edges.z` the saturation, `edges.w`
+    /// the material's opacity and `row.w` how far its grain goes.
     package struct Quad: BitwiseCopyable, Equatable, Sendable {
         /// The whole pixels to draw.
         package var area = SIMD4<Float>()
@@ -248,7 +271,7 @@ package struct FrameDraws: Sendable {
             while end < graph.passes.count, graph.passes[end].write.version.resource == image {
                 let pass = graph.passes[end]
                 for read in pass.reads where read.version.resource == image {
-                    if read.access == .sample { throw .backdrop }
+                    if read.access == .sample { throw .clearBlur }
                     isReplaced = isReplaced && read.region.subtracting(written).isEmpty
                 }
                 written.formUnion(pass.write.region)
@@ -277,6 +300,16 @@ package struct FrameDraws: Sendable {
                     try draw(
                         part, of: plan, paints: paints, scale: scale, bounds: graph.storage,
                         over: ground, within: area, after: first, load: &load, shown: shown)
+                case .blur(let index, let pyramid):
+                    let step = pyramid.steps[index]
+                    guard let read = pass.reads.first,
+                        let source = graph.storage[read.version.resource]
+                    else { preconditionFailure("a blur of nothing") }
+                    append(
+                        Self.blur(
+                            taking: step, of: pyramid, from: source.bounds, into: storage.bounds),
+                        by: step.isDescent ? .descend : .ascend, replaces: true,
+                        source: .image(read.version.resource))
                 case .copy, .scale, .convert, .blendPointer:
                     fillBare(with: ground)
                     drawImage(of: pass, in: graph, copies: copies, over: ground, shown: shown)
@@ -363,8 +396,69 @@ package struct FrameDraws: Sendable {
                     append(draw, in: piece.area)
                 }
             }
-        case .backdrop: throw .backdrop
+        case .backdrop(let filter):
+            guard let pyramid = filter.pyramid, let step = pyramid.steps.last,
+                case .backdrop(let spec) = plan.ops[filter.operation]
+            else { throw .clearBlur }
+            let source = FrameGraph.Resource.level(step.from, beneath: filter.operation)
+            append(
+                Self.glass(spec, of: pyramid, in: bounds[source]?.range ?? .standard), by: .glass,
+                replaces: false, source: .image(source))
         }
+    }
+
+    /// `step` of a blur, drawn into an image that holds the pixels `target` of
+    /// its size and sampling one that holds the pixels `source` of the other.
+    package static func blur(
+        taking step: DualKawase.Step, of pyramid: DualKawase.Pyramid, from source: RegionRect,
+        into target: RegionRect
+    ) -> Quad {
+        let ratio = pyramid.ratio(of: step)
+        let writes = step.writes
+        var quad = Quad(color: SIMD4())
+        quad.area = edges(
+            RegionRect(
+                x: writes.x - target.x, y: writes.y - target.y, width: writes.width,
+                height: writes.height))
+        quad.edges = SIMD4(lowHalf: pyramid.reach(of: step), highHalf: SIMD2())
+        quad.column = SIMD4(ratio.x, 0, Float(target.x) * ratio.x - Float(source.x), 0)
+        quad.row = SIMD4(0, ratio.y, Float(target.y) * ratio.y - Float(source.y), 0)
+        // The image holds all that the samples blend. Where it ends sooner,
+        // the source does, whose outermost pixels go on.
+        quad.texels = SIMD4(0.5, 0.5, Float(source.width) - 0.5, Float(source.height) - 0.5)
+        quad.features = .image
+        return quad
+    }
+
+    /// The last step of `pyramid`, with the look of `spec`. It is drawn into an
+    /// image that begins where the output does, and samples one that holds just
+    /// what the pyramid has of that size.
+    package static func glass(
+        _ spec: ExecSpec, of pyramid: DualKawase.Pyramid, in range: ContentRange
+    ) -> Quad {
+        let step = pyramid.steps[pyramid.steps.count - 1]
+        var quad = blur(
+            taking: step, of: pyramid, from: pyramid.held(at: step.from), into: pyramid.grids[0])
+        if range == .standard { quad.features.insert(.limited) }
+        switch spec.shape {
+        case .rect(let rect):
+            setMask(
+                RRectMask(
+                    rect: PlanRect(x: rect.0, y: rect.1, w: rect.2, h: rect.3),
+                    radii: (0, 0, 0, 0)),
+                of: &quad)
+        case .rrect(let rect, let radii):
+            setMask(
+                RRectMask(
+                    rect: PlanRect(x: rect.0, y: rect.1, w: rect.2, h: rect.3), radii: radii),
+                of: &quad)
+        }
+        let tint = spec.tintRgba
+        quad.color = premultiplied((tint.0, tint.1, tint.2, tint.3 * unit(spec.tintBlend)))
+        quad.edges.z = spec.saturation
+        quad.edges.w = unit(spec.alpha)
+        quad.row.w = spec.noise
+        return quad
     }
 
     /// How one operation, a tile of what it shows or one command of a painting
@@ -499,7 +593,7 @@ package struct FrameDraws: Sendable {
                 setMask(RRectMask(rect: rect, radii: style.cornerRadii), of: &quad)
             }
             draws.append(.quad(quad, .quad, nil, clip: nil, opaque: op.opaqueArea))
-        case .backdrop: throw .backdrop
+        case .backdrop: preconditionFailure("a backdrop has a pass of its own")
         }
     }
 

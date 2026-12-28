@@ -1271,8 +1271,8 @@ Each piece keeps its operation's whole
 A mapping with no source rectangle shows all of the image. One whose
 rectangle is empty shows nothing. A backdrop's pixel reads and writes come from one
 [dependency record](../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift),
-which culling, damage, direct scanout, composition and the filter's copy
-share. Initialize the repair with a clear unless its first
+which culling, damage, direct scanout, composition and the filter's own
+steps share. Initialize the repair with a clear unless its first
 draw is a solid fill or style background that covers the entire repair
 unconditionally. Keep the clear for external images even with opaque
 coverage, since a texture lookup can fail.
@@ -1465,14 +1465,15 @@ its backing directly with `SkSurfaces::AsImage`. Record the read into a
 different target and submit it before the next frame writes the source.
 A software cursor blends onto a separate surface whose finished pixels
 the shader reads under the same rule. The image handle retains the surface
-but does not freeze its pixels. Backdrops and capture use independent
-`SkSurfaces::AsImageCopy` images. Capture copies the full output. Each
-[sampled backdrop](../../backends/skia/Sources/Renderer/render/Backdrop.swift)
-copies its source region immediately before drawing, including pixels
-outside the damage clip. Round the copy bounds outward to whole pixels
-and intersect them with the surface. Subtract the copy origin from the
-fractional source rectangle. Keep the destination, shape and tint in
-output coordinates. Clear blur uses the canvas backdrop filter directly.
+but does not freeze its pixels. Capture copies the full output into an
+independent `SkSurfaces::AsImageCopy` image. A
+[material](../../backends/skia/Sources/Renderer/render/MaterialPass.swift)
+samples the backing in the first of its steps, which draws into an image of
+its own, and only the last step writes the composition again. Its reads
+include pixels outside the damage clip. The images of the
+[smaller sizes](../graphics/rendering-architecture.md#backdrop-materials)
+stay for later frames, and every material of a frame goes through the same
+ones in turn. Clear blur uses the canvas backdrop filter directly.
 Keep legacy cached snapshots off these surfaces.
 
 An application window keeps no composition while its frames need none.
@@ -1727,12 +1728,11 @@ No frame waits on a GPU pipeline compile:
   `PipelineWarmup`'s catalog of the frame path's draws on a worker recorder
   and snaps it unsubmitted, which compiles their pipelines into the
   context's cache. A frame that finds the warm-up running waits for it.
-- **Backdrop storage.** The Linux compositor primes the frame recorder's
-  scratch textures and the context's shareable depth attachments for
-  [narrow blur passes](../graphics/native-render-qualification.md#backdrop-scratch-storage)
-  at bring-up and after renderer replacement. Graphite owns and can evict
-  these resources. No frame depends on their residence. The pipeline
-  worker uses a separate recorder with its own scratch cache.
+- **Material storage.** The images a material blurs through are rounded up to
+  steps of 256 pixels in Graphite and 64 in the native renderers, so one that
+  grows or moves by fractions of a pixel allocates nothing new most of the
+  time. [Images that later frames reuse](../../frameworks/rendering/Sources/FrameExecution/KeptImages.swift)
+  go once 60 frames in a row do without them, or when memory is short.
 - **Coverage.** A change that adds a draw to the frame path (a paint, blend,
   shader, mask, or effect shape) adds its catalog entry in the same change.
   Client buffers in a declared SDR color space are catalogued too: Graphite

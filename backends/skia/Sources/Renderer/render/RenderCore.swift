@@ -75,11 +75,6 @@ import Tracy
     /// waits on a compile; dropped before the context goes.
     var pipelineWarmup: PipelineWarmup?
 
-    #if os(Linux)
-    /// Remember the compositor's request across replacement of the context.
-    var backdropScratchRequested = false
-    #endif
-
     /// Releasing the core releases its render resources and reports each
     /// client surface whose import released.
     deinit {

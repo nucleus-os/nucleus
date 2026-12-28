@@ -222,13 +222,16 @@ import Vulkan
         return transaction
     }
 
-    /// Whether `layer` blurs what lies behind it.
-    private static func isBackdrop(_ layer: UInt64) -> Bool { layer % 4 == 0 }
+    /// The layers that filter what lies behind them: two materials, one of
+    /// which holds the other, and a clear blur.
+    static let materials: Set<UInt64> = [4, 12]
+    static let clearBlurs: Set<UInt64> = [8]
+    static let backdrops = materials.union(clearBlurs)
 
-    /// Put the blurred layers into the scene, or take them out.
-    static func showBackdrops(_ shown: Bool) -> Transaction {
+    /// Put `layers` into the scene, or take them out.
+    static func show(_ shown: Bool, _ layers: Set<UInt64> = backdrops) -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
-        for id in layers.filter(isBackdrop) {
+        for id in layers.sorted() {
             if shown {
                 transaction.inserted.append(
                     LayerInserted(nodeId: id, parentId: id > 9 ? id - 8 : 0, index: .max))
@@ -239,13 +242,14 @@ import Vulkan
         return transaction
     }
 
-    /// `scalesMasks` has the layers of `unscaled` scale too.
+    /// `absent` names the backdrops that are not in the scene. `scalesMasks`
+    /// has the layers of `unscaled` scale too.
     static func edit(
-        _ step: Int, _ random: inout Random, backdrops: Bool = true, scalesMasks: Bool = false
+        _ step: Int, _ random: inout Random, absent: Set<UInt64> = [], scalesMasks: Bool = false
     ) -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
         var id = 1 + random.next(UInt64(layers.count))
-        if !backdrops, isBackdrop(id) { id -= 1 }
+        if absent.contains(id) { id -= 1 }
         var update = LayerPropertyUpdate(nodeId: id)
         switch random.next(7) {
         case 0, 1:
@@ -560,7 +564,7 @@ import Vulkan
         let converted = 104..<109
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         try store.ingest(Self.scene()).get()
-        if isDirect { try store.ingest(Self.showBackdrops(false)).get() }
+        if isDirect { try store.ingest(Self.show(false)).get() }
         let target = RenderTargetAssembly.make(
             .init(
                 outputId: 1, logicalRect: .init(width: 128, height: 128),
@@ -714,14 +718,14 @@ import Vulkan
                 if isDirect {
                     pipeline = converted.contains(step) ? FinalPassTests.sRGB8 : nil
                     if step == blurred.lowerBound || step == blurred.upperBound {
-                        try store.ingest(Self.showBackdrops(hasBackdrops)).get()
+                        try store.ingest(Self.show(hasBackdrops)).get()
                     }
                 }
                 if step > 0 {
                     let edit =
                         step % 3 == 0
                         ? Self.editCells(&image, sizes: sizes, step: step, &random)
-                        : Self.edit(step, &random, backdrops: hasBackdrops)
+                        : Self.edit(step, &random, absent: hasBackdrops ? [] : Self.backdrops)
                     for update in edit.propertyUpdates {
                         if let bounds = update.bounds { sizes[update.nodeId] = bounds }
                     }

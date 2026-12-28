@@ -103,6 +103,9 @@ import Glibc
     /// Made at the first output frame with a color pipeline, and again after
     /// a discarded recording took its uploads.
     private var finalPass: FinalPass?
+    /// Made at the first frame that shows a material, and again as `finalPass`
+    /// is.
+    private var materials: MaterialPass?
     /// The pointer image composed into frames and drawn over captures.
     private var cursorTexture: CursorTexture
 
@@ -152,6 +155,7 @@ import Glibc
         stores.removeAll()
         compiledEffects.removeAll()
         finalPass = nil
+        materials = nil
         cursorTexture.discard()
     }
 
@@ -265,9 +269,11 @@ import Glibc
         fillsImages = false
         if isSubmitted {
             imageResources.recordingSubmitted()
+            materials?.settle()
         } else {
             imageResources.recordingDiscarded()
             finalPass = nil
+            materials = nil
             cursorTexture.discard()
         }
     }
@@ -403,6 +409,20 @@ import Glibc
         return unsafe surface
     }
 
+    /// What draws the materials of `graph`; nil when it shows none. Returns
+    /// false when there is no room for their images.
+    private func prepareMaterials(of graph: FrameGraph, for resources: inout FrameResources) -> Bool
+    {
+        let levels = graph.levels
+        if levels.isEmpty { return true }
+        if materials == nil {
+            materials = unsafe MaterialPass(recorder: recorder, storage: stores.storage)
+        }
+        guard let materials, materials.prepare(levels) else { return false }
+        resources.materials = materials
+        return true
+    }
+
     /// A surface that the recording being made draws a copy into. Captures hold
     /// 8-bit sRGB, so it does too. Nil when there is no room or no memory for
     /// it.
@@ -429,9 +449,10 @@ import Glibc
         let composition = draft.repair.composition
         let graph = FrameGraph(composition, of: draft.plan, for: copies.map(\.copy))
         guard
-            let resources = resolveTextures(
+            var resources = resolveTextures(
                 composition, of: draft.plan, content: draft.content, target: draft.target,
                 resolver: resolver),
+            prepareMaterials(of: graph, for: &resources),
             let surface = unsafe scratch(
                 width: composition.output.width, height: composition.output.height,
                 range: .standard)
@@ -440,11 +461,14 @@ import Glibc
         transparent.a = 0
         var copying = CopyWork(copies)
         for pass in graph.passes {
-            if case .scene(let part) = pass.work {
+            switch pass.work {
+            case .scene(let part):
                 _ = unsafe FramePlanRenderer.draw(
                     part, of: composition, in: draft.plan, onto: surface, background: transparent,
                     resources: resources)
-            } else {
+            // A material's last step takes the others with it.
+            case .blur: continue
+            case .copy, .scale, .blendPointer, .convert:
                 unsafe serve(pass, from: surface.imageView(), with: &copying)
             }
         }
@@ -571,7 +595,7 @@ import Glibc
         let scene = drawing.scene
         let composition = scene.composition
         guard
-            let resources = resolveTextures(
+            var resources = resolveTextures(
                 composition, of: plan, content: frame.content, target: target, resolver: resolver)
         else {
             discardRecording()
@@ -591,6 +615,11 @@ import Glibc
                 unsafe resources.textures[$0] != nil || inputs.textures[$0] != nil
                     || resolver.texture(for: $0) != nil
             }, hasPendingAcquire: { resolver.hasPendingAcquire(forClientSurfaceID: $0) })
+        guard prepareMaterials(of: graph, for: &resources) else {
+            discardRecording()
+            return nil
+        }
+        inputs.materials = resources.materials
 
         var work = unsafe GraphWork(
             frame: frame, drawing: drawing, target: scanout, resources: resources,
@@ -706,6 +735,9 @@ import Glibc
                 guard draw(part, into: resource, with: &work) else { return false }
                 continue
             }
+            // A material's last step, which is a part of the scene, takes the
+            // others with it.
+            if case .blur = pass.work { continue }
             if work.composedAt == nil { work.composedAt = ContinuousClock.now }
             let drawn: Bool
             switch (pass.work, resource) {

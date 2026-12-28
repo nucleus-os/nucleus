@@ -247,9 +247,10 @@ of Niri's source. Keep backend implementations under the shared pixel
 contract.
 
 - Specify level count and offset independently. Start visual qualification
-  with three levels and offset three at unit scale. Define the logical
-  strength across backing scales against reference images. Never collapse
-  the parameters into a Gaussian sigma.
+  with three levels and offset three at unit scale. Each doubling of the
+  backing scale adds a level, and the offset makes up the rest, so the blur
+  reaches equally far in points at every scale. Never collapse the
+  parameters into a Gaussian sigma.
 - Anchor each level to a stable grid in the source coordinate space.
   Halve each full extent with floor and a minimum of one, then return
   through those exact extents. A regional allocation retains its offset
@@ -262,7 +263,10 @@ contract.
   four diagonals weighted two, divided by twelve. The step now uses
   half a **source** texel. Fuse the last pass with material treatment,
   clip and composition when their dependencies and precision permit.
-  Keep the noise pattern stable for unchanged content.
+  Saturate the filtered color, add the grain, lay the tint over both and
+  apply the material's opacity to all of it.
+  Fix the noise pattern to the output's pixels, so it neither moves with
+  the material nor changes under unchanged content.
 
 Cache the filtered source separately from tint and foreground. Share
 levels only across compatible prefix versions, transforms, grids,

@@ -40,6 +40,8 @@ package protocol FrameResourceResolver: AnyObject {
     var paintings: [PaintContentHandle: Painting] = [:]
     /// Present only when a restore pass reads a materialized prefix.
     var prefix: nucleus.skia.Image?
+    /// Present only when the frame shows a material.
+    var materials: MaterialPass?
     /// The headroom images with a gain map draw at.
     var headroom: Float = 1
     /// The output's pixels per logical unit.

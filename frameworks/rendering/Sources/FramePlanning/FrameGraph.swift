@@ -28,6 +28,9 @@ package struct FrameGraph: Sendable {
         /// The picture of the pointer that copy shows, which can be another
         /// than the display's. No pass writes it.
         case copyPointer(UInt64)
+        /// A smaller size of what lies beneath the backdrop at an operation,
+        /// halved that often.
+        case level(Int, beneath: Int)
     }
 
     /// What a resource holds between two writes. A write makes the next
@@ -76,8 +79,11 @@ package struct FrameGraph: Sendable {
     }
 
     package enum Work: Sendable, Equatable {
-        /// Draw a part of the scene, or filter what is drawn of it.
+        /// Draw a part of the scene, or filter what is drawn of it. For a
+        /// material this is the last step of its blur, and its treatment.
         case scene(FrameComposition.Pass)
+        /// Take that step of a material's blur, which is not its last.
+        case blur(step: Int, of: DualKawase.Pyramid)
         /// Copy pixels as they are.
         case copy
         /// Stretch pixels over the destination, filtering between them.
@@ -483,10 +489,29 @@ package struct FrameGraph: Sendable {
                         scene.area)
                 case .backdrop(let filter):
                     let writes = Region(filter.writes)
+                    var source = (image: image, reads: Region(filter.reads))
+                    if let pyramid = filter.pyramid, let last = pyramid.steps.last {
+                        /// The image that holds `level` of the pyramid.
+                        func resource(_ level: Int) -> Resource {
+                            level == 0 ? image : .level(level, beneath: filter.operation)
+                        }
+                        for level in 1..<pyramid.grids.count {
+                            storage[resource(level)] = Storage(
+                                bounds: pyramid.held(at: level), range: storage[image]?.range,
+                                isTransient: true)
+                        }
+                        for (index, step) in pyramid.steps.dropLast().enumerated() {
+                            add(
+                                .blur(step: index, of: pyramid),
+                                reading: [(resource(step.from), Region(step.reads), .sample)],
+                                to: resource(step.to), Region(step.writes))
+                        }
+                        source = (resource(last.from), Region(last.reads))
+                    }
                     add(
                         .scene(pass),
                         reading: [
-                            (image, Region(filter.reads), .sample), (image, writes, .blend),
+                            (source.image, source.reads, .sample), (image, writes, .blend),
                         ], to: image, writes)
                 }
             }
@@ -498,18 +523,50 @@ package struct FrameGraph: Sendable {
         imports.compactMap { $0.role == .content ? $0.handle.raw : nil }
     }
 
+    /// An image that holds the same size of every material's blur.
+    package struct Level: Sendable, Equatable {
+        /// What it stands for, in the order of the materials.
+        package fileprivate(set) var resources: [Resource]
+        /// As large as the largest of them. Each begins at its first pixel.
+        package fileprivate(set) var storage: Storage
+    }
+
+    /// The images that the materials' blurs go through, the largest size first.
+    /// A material is done with them before the next one begins, so they share.
+    package var levels: [Level] {
+        var levels: [Int: Level] = [:]
+        for pass in passes {
+            let resource = pass.write.version.resource
+            guard case .level(let level, beneath: _) = resource, let image = storage[resource],
+                levels[level]?.resources.contains(resource) != true
+            else { continue }
+            var resources = levels[level]?.resources ?? []
+            resources.append(resource)
+            let other = levels[level]?.storage.bounds
+            let bounds = RegionRect(
+                x: 0, y: 0, width: max(image.bounds.width, other?.width ?? 0),
+                height: max(image.bounds.height, other?.height ?? 0))
+            levels[level] = Level(
+                resources: resources,
+                storage: Storage(bounds: bounds, range: image.range, isTransient: true))
+        }
+        return levels.sorted { $0.key < $1.key }.map(\.value)
+    }
+
     /// What is set aside for this recording alone: the images made for it, at
-    /// their whole size, and what each filter samples of the image it draws
+    /// their whole size, and what each clear blur samples of the image it draws
     /// into, in that image's format.
     package var intermediateBytes: UInt64 {
         func bytes(_ pixels: UInt64, _ range: ContentRange?) -> UInt64 {
             pixels * (range ?? .standard).bytesPerPixel
         }
-        let images = storage.values.reduce(UInt64(0)) {
+        let own = storage.filter { if case .level = $0.key { false } else { true } }
+        let images = (own.values + levels.map(\.storage)).reduce(UInt64(0)) {
             $1.isTransient ? $0 + bytes($1.bounds.pixelCount, $1.range) : $0
         }
         return passes.reduce(images) {
-            guard case .scene(.backdrop(let filter)) = $1.work else { return $0 }
+            guard case .scene(.backdrop(let filter)) = $1.work, filter.pyramid == nil
+            else { return $0 }
             return $0
                 + bytes(filter.reads.pixelCount, storage[$1.write.version.resource]?.range)
         }

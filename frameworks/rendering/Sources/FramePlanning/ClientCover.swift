@@ -39,7 +39,7 @@ extension FramePlan {
         var composed = area.map { Region($0) } ?? Region()
         // A backdrop drawn at all needs everything it samples drawn first,
         // which can reach another.
-        var samples = resourceSummary.backdrops.compactMap { $0.reads.intersection(output) }
+        var samples = resourceSummary.backdrops.map(\.reads)
         while let next = samples.firstIndex(where: {
             !Region($0).intersection(composed).isEmpty
         }) {

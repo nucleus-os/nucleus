@@ -36,6 +36,8 @@ package final class Composer {
     private var division = DrawDivision()
     /// The textures of the frame being encoded, each once.
     private var used: [any MTLTexture] = []
+    /// The drawable of the frame being encoded, which its layer's own set holds.
+    private var drawable: (any MTLTexture)?
     /// Those of the last one submitted. An idle slot keeps no others.
     private var latest: [any MTLTexture] = []
     package private(set) var submitted: UInt64 = 0
@@ -86,8 +88,9 @@ package final class Composer {
         for slot in idle { slot.empty() }
     }
 
-    /// Compose ready images. A source names the same texture throughout the
-    /// frame, with the extent used to lower the draws. `waits` are the points
+    /// Compose ready images. `image` is asked for all but the target. A source
+    /// names the same texture throughout the frame, with the extent used to
+    /// lower the draws. `waits` are the points
     /// at which work on other queues has finished what this reads. An error
     /// consumes neither the serial nor the drawable.
     package func submit(
@@ -113,7 +116,9 @@ package final class Composer {
         let slot =
             try idle.popLast() ?? CompositionSlot(device: queue.device, pipelines: pipelines)
         var isSubmitted = false
+        drawable = drawables == nil ? nil : destination
         defer {
+            drawable = nil
             used.removeAll(keepingCapacity: true)
             if !isSubmitted { idle.append(slot) }
         }
@@ -125,17 +130,21 @@ package final class Composer {
         let records = Records(
             quads: quads, styled: slot.write(draws.styled),
             conversion: conversion.map { slot.write([$0.values]) })
+        // A material reads what the target holds by then.
+        func texture(_ source: FrameDraws.Source) -> (any MTLTexture)? {
+            source == .image(.target) ? destination : image(source)
+        }
         slot.begin(using: drawables)
         do {
             defer { slot.command.endCommandBuffer() }
             for run in draws.runs {
-                guard let texture = run.image == .target ? destination : image(.image(run.image))
-                else { throw CompositionError.missingImage }
-                // The layer's own set holds a drawable.
-                if run.image != .target || drawables == nil { use(texture) }
+                guard let into = texture(.image(run.image)) else {
+                    throw CompositionError.missingImage
+                }
+                use(into)
                 try encode(
-                    run, of: draws, into: texture, in: slot, records: records,
-                    conversion: conversion, image: image)
+                    run, of: draws, into: into, in: slot, records: records,
+                    conversion: conversion, image: texture)
             }
         }
         var frame: PresentedFrame?
@@ -161,7 +170,7 @@ package final class Composer {
     }
 
     private func use(_ texture: any MTLTexture) {
-        guard !used.contains(where: { $0 === texture }) else { return }
+        guard texture !== drawable, !used.contains(where: { $0 === texture }) else { return }
         used.append(texture)
     }
 
@@ -203,7 +212,16 @@ package final class Composer {
         // Metal attachment actions apply to the entire texture. Even a
         // discard must preserve everything outside a partial repair.
         let whole = Self.whole(area, texture)
-        if whole {
+        var extent = SIMD2(texture.width, texture.height)
+        if case .level = run.image {
+            // Nothing reads what a smaller size holds beside the area, so it
+            // is neither loaded nor stored.
+            precondition(run.load == .discard, "a step that adds to another")
+            color.loadAction = .dontCare
+            extent = SIMD2(Int(area.x + area.width), Int(area.y + area.height))
+            pass.renderTargetWidth = extent.x
+            pass.renderTargetHeight = extent.y
+        } else if whole {
             switch run.load {
             case .discard: color.loadAction = .dontCare
             case .keep: color.loadAction = .load
@@ -226,7 +244,11 @@ package final class Composer {
         let (vertex, fragment) = (slot.vertex, slot.fragment)
         encoder.setArgumentTable(vertex, stages: .vertex)
         encoder.setArgumentTable(fragment, stages: .fragment)
-        let scale = SIMD4(2 / Float(texture.width), -2 / Float(texture.height), 0, 0)
+        encoder.setViewport(
+            MTLViewport(
+                originX: 0, originY: 0, width: Double(extent.x), height: Double(extent.y),
+                znear: 0, zfar: 1))
+        let scale = SIMD4(2 / Float(extent.x), -2 / Float(extent.y), 0, 0)
         vertex.setAddress(slot.write([scale]), index: 1)
         let format = texture.pixelFormat
         if !whole, let clear = run.clearQuad {
@@ -265,6 +287,7 @@ package final class Composer {
                 bind(noise, to: fragment, at: 4)
                 hasTables = true
             }
+            if batch.program == .glass { bind(noise, to: fragment, at: 4) }
             if let source = batch.source {
                 guard let input = image(source) else { throw CompositionError.missingImage }
                 guard input.device.registryID == queue.device.registryID,

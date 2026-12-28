@@ -102,6 +102,49 @@ FROM nucleus_render_controls c JOIN nucleus_stages s USING(upid,output,generatio
 WHERE c.evidence='producer';
 ```
 
+## Materials
+
+Every renderer blurs what lies beneath a [material](rendering-architecture.md#backdrop-materials)
+in the same steps, whose footprints come from [one place](../../frameworks/rendering/Sources/FramePlanning/DualKawase.swift).
+Check each against the [reference](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/KawaseReference.swift),
+which works every step out over the whole output in double precision and
+follows the rules in the architecture, not the shaders. Its
+[cases](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/MaterialReference.swift)
+cover single bright pixels, edges and small squares under one to four levels,
+translucent and extended colors, odd extents, outputs of one row or column,
+materials in a corner and past the edges, and one over another.
+
+The bound was set before the first comparison. A step can be off by half a
+code value for rounding and by half for the precision of a bilinear sample,
+so a pixel may differ by one for each step before it. Saturation widens that
+by as much as it widens a color's distance from its lightness.
+
+| Check | Requirement |
+| --- | --- |
+| [Vulkan and Graphite](../../desktop/compositor/Tests/CompositorRendererLinuxTests/MaterialPixelTests.swift) in `gpu-headless.linux-x86_64` | Both lie within the bound for every case, and so does what each native step leaves behind. One flat color stays exactly that color. The grain belongs to the output's pixels. Rounded and fading materials differ by at most two between the renderers |
+| [Metal](../../backends/metal/Tests/CompositionMetalTests/CompositionTests.swift) in `apple-gpu.CompositionMetalTests.macos-arm64` | The same cases, steps and bounds |
+| [Mac window](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) in `apple-gpu.MacPresentationTests.macos-arm64` | A window with glass over a painting and a shadow lies within two of Graphite, also after a repair |
+| [Native frames](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameRendererTests.swift) and [Graphite repairs](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift) | A repaired frame equals a whole redraw byte for byte, with nested and moving materials, also in extended color |
+| [Pyramid](../../frameworks/rendering/Tests/FramePlanningTests/DualKawaseTests.swift) | Drawing a part gives the pixels of drawing everything. Its reads hold all it samples. The strength stays the same across scales |
+
+Only a blur whose sigma the application chose is
+[refused](../../frameworks/rendering/Sources/FrameExecution/FrameDraws.swift)
+by the native renderers. It stays an exact Gaussian in Graphite.
+
+**Appearance.** These changes are intended and are no part of encoder parity:
+
+- The blur reads what lies past the material's edges. The Gaussian before it
+  read the material's own rectangle and faded toward its edges.
+- A material that fades takes its tint and grain along. Before, a tint kept
+  its full strength until the material was gone.
+- The grain of 2% shows. It was planned before and never drawn.
+- Colors brighter than white keep their brightness in extended color.
+
+Two levels at an offset of three have a standard deviation of 9.4 points,
+close to the nine-point Gaussian they replace. The three levels that the
+architecture [starts from](rendering-architecture.md#backdrop-materials)
+have one of 19.2. Which of them ships is judged on a display.
+
 ## Shadows
 
 Every renderer works a [shadow](rendering-architecture.md#shadows) out pixel
@@ -237,7 +280,9 @@ pixel checks. Perf skipped 19 and 17 samples respectively. The
 those diagnostic captures.
 
 The [titlebar](../../desktop/compositor/Sources/CompositorWindowScene/WindowSceneAuthor.swift)
-uses a [backdrop image filter](../../backends/skia/Sources/Renderer/render/Backdrop.swift).
+used Skia's image filter then, whose scratch images Graphite sizes and
+evicts itself. A [material's own images](#materials) are kept between frames
+instead, so what follows describes the filter alone.
 In the installed shell replay the sigma-9 clip grew from 782 × 28
 to 786 × 29. The first 29-pixel clip in both processes coincided
 with a new 512 × 32 RGBA16F color image and D16 depth attachment.
@@ -359,10 +404,6 @@ it when the capture closes and leaves a `.ngfx-capture` under
 for RenderDoc or Perfetto.
 
 ```sh
-for frame in backdrop-full-2 backdrop-cold-5
-do
-    collider test gpu-headless.linux-x86_64 --filter gpuHeadless_fractionalBackdropScratchPreservesPixels --nsight "$frame"
-done
 collider test gpu-headless.linux-x86_64 --filter RepairPixelTests --nsight repair-composed-6-partial
 ```
 
@@ -373,17 +414,9 @@ submitted commands under each queue submission. Compare render areas
 and shader hashes across files. Handles and event indices are local
 to one capture. Close each file before opening the next.
 
-On the RTX 4090 with Nsight Graphics 2026.4.1 the full-copy and cold
-captures of the middle fractional position each submitted once and
-recorded 13 render passes and 14 draws. The render areas and all eight
-vertex and eight fragment shader hashes matched. The cold path removed
-both image copies and reduced pipeline barrier commands from 15 to 13.
-The two blur stages at 352 × 16 and the two at 199 × 20 remained.
-
-For `repair-composed-9-partial`, count the first submission alone.
-Nsight and RenderDoc agreed on 17 render passes, 29 draws, 18 barrier
-commands and no image-to-image copies. The two later submissions each
-convert and read back one output. The [fixture's wait loop](../../desktop/compositor/Tests/CompositorRendererLinuxTests/GraphiteAsyncTestSupport.swift)
+For a `repair-composed` capture, count the first submission alone. Nsight
+and RenderDoc agree on its passes, draws and barriers. The two later
+submissions each convert and read back one output. The [fixture's wait loop](../../desktop/compositor/Tests/CompositorRendererLinuxTests/GraphiteAsyncTestSupport.swift)
 polls completion before readback. Exclude that polling when reasoning
 about compositor scheduling. Use the physical display and a separate
 profiling run to attribute cost.
@@ -399,8 +432,7 @@ and set `RENDERDOC` to its root. Select the display GPU through
 `NUCLEUS_TEST_DRM_RENDER_NODE` as for the ordinary GPU lanes.
 
 ```sh
-collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuHeadless_fractionalBackdropScratchPreservesPixels
-collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuDRM_backdropMatchesFullCopy
+collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter RepairPixelTests
 collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuDRM_aBufferWithoutAlphaCoversWhatIsBehindIt
 ```
 
@@ -410,24 +442,16 @@ manifest. A filter that records nothing fails. Open the `.rdc` files in
 RenderDoc or export the commands with
 `"$RENDERDOC/bin/renderdoccmd" convert -f "$CAPTURE" -c xml -o "$CAPTURE.xml"`.
 
-Run `python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings` on each
-backdrop directory. Compare the final FP16 attachment of each full
-copy (1–3) with its cold (4–6) and primed (7–9) counterparts. The
-blur must sample the composition into a different texture before
-writing back. Inspect the blurred edge at (511, 100). Compare full
-copy 10 with cold 11 for a sigma-one blur followed by zero blur.
-The second effect needs an independent source for saturation. Expect
-two image copies per full reference, zero in 4–9 and one in 11.
-Use `--baseline` for the encoder, painting and repair readbacks below.
+Run `python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings` on
+the directory. A material must sample the composition into an image of its
+own before it writes back. Use `--baseline` for the encoder, painting and
+repair readbacks below.
 
 With `--passes`, require one capture label enclosing each rendering
 pass. Check its context, recording, pass index and render extent and
 inspect the attached color resource. Use the reporter from the recording
-revision for captures made before labeling. On the RTX 4090, RenderDoc
-1.47 replayed all eleven backdrop captures with 127 labeled passes.
-The reference and optimized images matched byte for byte. Two successive
-512×16 passes of the first reference wrote different scratch images.
-An extent cannot identify a resource or a pass.
+revision for captures made before labeling. An extent cannot identify a
+resource or a pass.
 
 Capture the retained stack and a full replay of the same scene at first
 use, at reuse, on a second output while the first keeps the stack, and
@@ -513,8 +537,8 @@ validation errors, one submission for each frame, and that:
 - A frame that finds no room submits nothing, and the next one is whole. A
   copy without room for its pointer fails alone.
 - A frame waits for its clients' acquires and keeps no stack meanwhile.
-- A backdrop is refused by name until Phase 5, and a lost device fails the
-  frame.
+- A blur with a sigma of its own is refused by name, and a lost device fails
+  the frame.
 - A replaced display image, and the semaphore signaled for it, stay until
   the frame that uses them completes, and go then.
 
@@ -527,8 +551,9 @@ a refused frame and buffers of another size. Also require the exact number
 of ownership transfers in every frame. Pixels and validation do not
 show a missing one: on the RTX 4090 both passed with every transfer left out.
 
-The scenes leave out backdrops. One painting draws its commands in place
-in every sequence, and every shadow is drawn natively.
+Two materials, one over the other, show for part of every sequence. One
+painting draws its commands in place throughout, and every shadow is drawn
+natively.
 
 ```sh
 collider test gpu-headless.linux-x86_64 --filter FrameRendererTests
@@ -2332,54 +2357,6 @@ Keep the clock replay diagnostic until an independent observation ties
 the specific submitted image to a retrace. Recheck the calibration and
 the fallback separately when the driver changes.
 
-### Backdrop scratch storage
-
-Run `gpuHeadless_fractionalBackdropScratchPreservesPixels` in
-`gpu-headless.linux-x86_64`. Compare the full readback of a blurred
-black and white edge for three consecutive fractional titlebar positions
-with and without priming the recorder. Require the edge to blur and the
-two results to match byte for byte on each frame. Replay
-`nativeFrameResponse` with tracing and run the
-[allocation query](#allocation-cost-at-window-opening). Check the first
-transition to 29 covered rows for new image allocations. Count the cost
-before the first output request on its dispatch thread separately.
-
-```sql
-WITH start AS (
-  SELECT s.upid,w.utid,min(w.ts) AS first_request FROM nucleus_stages s
-  JOIN nucleus_dispatch_windows w USING(request_id) GROUP BY 1,2
-)
-SELECT a.upid,count(*),sum(z.dur),max(z.ts+z.dur)-min(z.ts) AS span_ns
-FROM start a JOIN thread_track t USING(utid) JOIN slice z ON z.track_id=t.id
-WHERE z.name GLOB '*allocateImageMemory*' AND z.ts<a.first_request
-GROUP BY a.upid;
-SELECT upid,submission,operations,frame_snap_ns,ready_margin_ns
-FROM nucleus_stages WHERE damage_pixels=682520;
-```
-
-Graphite can use two 16-row color targets concurrently and needs an
-additional 32-row target when fractional coverage grows. Depth is
-shareable across passes of the same size. Prime these backing sizes
-at widths 256, 512 and 1024, covering the observed 512-wide transition
-and its neighboring power-of-two widths. Nine RGBA16F and six D16
-images total 1,089,536 bytes of texels before driver padding and
-allocation granularity. The compositor requests these once per context.
-The caches retain their normal budgets and eviction rules. Larger
-bands, other formats and cache pressure can still require allocations.
-Recheck the keys when changing Skia or the backdrop filter.
-
-On December 19 the 220942 UTC replay on the shared RTX 4090 with
-virtual KMS and concurrent builds recorded 15 image allocations on
-each compositor dispatch thread before the first request. They spanned
-0.797 and 0.798 ms from first start to last return. No dispatch after
-the initial window draw (fixture submission 2, installed shell 6)
-allocated an image. The matching 682,520-pixel frame snapped in 0.041 ms
-and was ready 2.807 ms before target. All 107 timed frames were ready by
-target. Two initial flips remained unresolved. All 46 application pixel
-checks and the three readback comparisons passed. Perf skipped 14 samples
-with no reported trace loss. This verifies reuse in the opening workload.
-Driver contention during other allocations remains open.
-
 ## Graphics launch and packaging
 
 Launch an external Swift application from a clean environment without the
@@ -2844,15 +2821,9 @@ pixels per resize. Slice duration measures CPU recording only.
 
 ##### Regional backdrop copies
 
-Compare [regional sampling](../../backends/skia/Sources/Renderer/render/Backdrop.swift)
-against a full copy byte for byte. The headless and RTX 4090
-[backdrop tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/BackdropTests.swift)
-cover the 28/29/28-row sequence with overlapping effects, a damage clip,
-output edges and cold and primed scratch. Compute the far edges in output
-coordinates before translating. Recomputing the height in local coordinates
-changed one pixel by one RGB level in the third headless frame. The corrected
-draw matched both references. The 4K capture and accumulator ordering
-checks passed.
+Each backdrop then copied only the region it read, which matched a full
+copy byte for byte. A [material](#materials) copies nothing now: it samples
+the composition into the first of its own images.
 
 The December 20 run at 041013 UTC repeated the 034728 physical test with
 the same output, shader, automatic clocks and staging reuse. All 65 flips

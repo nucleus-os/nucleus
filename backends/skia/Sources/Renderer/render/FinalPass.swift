@@ -20,7 +20,7 @@ import SkiaGraphiteBridge
         [UInt64: (pipeline: OutputColorPipeline, parameters: FinalPassParameters, tables: Tables)] =
             [:]
 
-    @safe private struct Table {
+    @safe struct Table {
         let image: nucleus.skia.Image
         /// The entries along each axis; 0 when nothing looks it up.
         let size: Int
@@ -120,7 +120,8 @@ import SkiaGraphiteBridge
         return (parameters, made)
     }
 
-    private static func table(
+    /// Upload `table` with the recording being made.
+    static func table(
         _ recorder: nucleus.skia.Recorder, _ storage: ImageStorage,
         _ table: FinalPassParameters.Table
     ) -> Table? {

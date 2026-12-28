@@ -169,7 +169,7 @@ package struct PipelinePreparation: Sendable {
         var count = 0
         for program in FrameDraws.Program.allCases
         where program != .convert && Self.stages(of: program) != nil {
-            for replaces in [true, false] {
+            for replaces in [true, false] where program.draws(replacing: replaces) {
                 let key = Key(
                     program: program, replaces: replaces, format: VK.bits(format), steps: nil)
                 if prepare(key) { count += 1 }
@@ -259,6 +259,9 @@ package struct PipelinePreparation: Sendable {
         case .shrunk: ("quadVertex", "shrunkFragment")
         case .shape: ("quadVertex", "shapeFragment")
         case .shadow: ("quadVertex", "shadowFragment")
+        case .descend: ("quadVertex", "descendFragment")
+        case .ascend: ("quadVertex", "ascendFragment")
+        case .glass: ("quadVertex", "glassFragment")
         case .styled: ("styledVertex", "styledFragment")
         case .convert: ("quadVertex", "convertFragment")
         }
@@ -299,11 +302,11 @@ package struct PipelinePreparation: Sendable {
         defer { withExtendedLifetime(nested) {} }
         let main = unsafe nested.array("main".utf8CString.map { $0 })
         var specialization: UnsafePointer<VkSpecializationInfo>?
-        if let steps = key.steps {
+        if key.steps != nil || key.program == .glass {
             // In the order of the shader's constants, each of which takes four
-            // bytes.
+            // bytes. A material knows only the last.
             let values = [
-                steps.encoding.rawValue, steps.hasRamp ? 1 : 0,
+                key.steps?.encoding.rawValue ?? 0, key.steps?.hasRamp == true ? 1 : 0,
                 UInt32(FinalPassParameters.Table.noise.width),
             ]
             let entries = values.indices.map {

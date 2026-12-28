@@ -47,6 +47,7 @@ import Testing
         /// The painting that keeps a texture, and the one drawn in place.
         private static let paintedLayers: [UInt64] = [5, 6]
         private static let backdrops: [UInt64] = [10, 11]
+        private static let material: UInt64 = 10
         private static let top: UInt64 = 12
 
         let bench: FrameBench
@@ -57,6 +58,11 @@ import Testing
         private var cells = [UInt64](repeating: 1, count: 16 * 16)
         private var paintings: [UInt64: [PaintCommand]] = [:]
         private var sizes: [UInt64: Bounds] = [:]
+        /// How far from the output's corner a layer can begin, in points.
+        private let reach: UInt64
+        /// Whether the material always shows. It comes and goes otherwise.
+        private let keepsMaterial: Bool
+        private var showsMaterial: Bool
         private var isLocked = false
         private var lockGeneration: UInt64 = 0
         private var converts = false
@@ -66,12 +72,18 @@ import Testing
         /// Frames are drawn into the display's images where `isDirect`, as far
         /// as they can be.
         init(
-            seed: UInt64, isDirect: Bool, limits: ImageStorage.Limits, sharesPages: Bool = false
+            seed: UInt64, isDirect: Bool, side: UInt32 = 64, limits: ImageStorage.Limits,
+            sharesPages: Bool = false, keepsMaterial: Bool = false
         ) throws {
             self.isDirect = isDirect
+            self.keepsMaterial = keepsMaterial
+            showsMaterial = keepsMaterial
             random = Random(state: seed)
+            reach = UInt64(side) * 4 / 5 - 15
             bench = try FrameBench(
-                side: 64, scale: 1.25, limits: limits, sharesPages: sharesPages)
+                side: side, scale: 1.25, limits: limits, sharesPages: sharesPages)
+            let whole = Bounds(w: Float(side), h: Float(side))
+            sizes[1] = whole
             device = SymbolicDevice(bench)
             device.commit(Self.client, cells, width: 16)
             for id in Self.paintedLayers {
@@ -83,7 +95,7 @@ import Testing
             }
             try publish { change in
                 var base = LayerPropertyUpdate(nodeId: 1)
-                base.contentSample = Self.sample(over: Bounds(w: 64, h: 64))
+                base.contentSample = Self.sample(over: whole)
                 change.propertyUpdates = [base]
                 for id in 4...Self.top where !isDirect || !Self.backdrops.contains(id) {
                     add(id, to: &change)
@@ -122,6 +134,7 @@ import Testing
                     materialRole: .default, clearBlurSigma: id == 11 ? 2 : nil,
                     blendingMode: .behindWindow, state: .active, appearance: .auto,
                     emphasized: false, mask: .none, shape: .rect((0, 0, 26, 22)))
+                if id == Self.material { style.opacity = showsMaterial ? 1 : 0 }
             default:
                 layer.visualStyle = VisualStyle(
                     backgroundColor: Color(0.1, Float(id) / 16, 0.8, 0.5))
@@ -149,6 +162,17 @@ import Testing
             try publish()
         }
 
+        /// The material takes in most of a small output, where nothing can be
+        /// repaired by itself while it shows.
+        private func toggleMaterial() throws {
+            showsMaterial.toggle()
+            try publish { change in
+                var update = LayerPropertyUpdate(nodeId: Self.material)
+                update.opacity = showsMaterial ? 1 : 0
+                change.propertyUpdates = [update]
+            }
+        }
+
         /// Two opposite cells of the client's surface change.
         private func editClient() throws {
             let x = Int(random.next(16))
@@ -158,7 +182,7 @@ import Testing
             device.commit(Self.client, cells, width: 16)
             try publish { change in
                 change.propertyUpdates = Self.clientLayers.map { layer in
-                    let size = sizes[layer] ?? Bounds(w: 64, h: 64)
+                    guard let size = sizes[layer] else { preconditionFailure("no such layer") }
                     var update = LayerPropertyUpdate(nodeId: layer)
                     update.content = .external(ClientSurfaceID(raw: UInt32(Self.client)))
                     // With the neighbors that filtering blends in.
@@ -203,7 +227,7 @@ import Testing
             func length(_ bound: UInt64) -> Float { Float(random.next(bound * 10)) / 10 }
             // Most often only the topmost layer moves, over a stack that stays.
             if random.next(4) != 0 {
-                let position = Point2D(x: length(36), y: length(36))
+                let position = Point2D(x: length(reach), y: length(reach))
                 try publish { change in
                     var update = LayerPropertyUpdate(nodeId: Self.top)
                     update.position = position
@@ -216,7 +240,7 @@ import Testing
             var update = LayerPropertyUpdate(nodeId: id)
             var change = Transaction(contextId: compositorContextId)
             switch random.next(6) {
-            case 0: update.position = Point2D(x: length(36), y: length(36))
+            case 0: update.position = Point2D(x: length(reach), y: length(reach))
             case 1: update.opacity = Float(random.next(5)) / 4
             case 2:
                 change.detached = [LayerDetached(nodeId: id)]
@@ -284,7 +308,13 @@ import Testing
             let storage = bench.content.storage
             #expect(device.existingBytes() <= storage.takenBytes)
             #expect(storage.takenBytes <= storage.limits.ceiling)
-            try edit()
+            // What a material reads takes in all of a small output, which is
+            // drawn whole for as long as one shows.
+            if !isDirect, !keepsMaterial, random.next(showsMaterial ? 2 : 32) == 0 {
+                try toggleMaterial()
+            } else {
+                try edit()
+            }
             if random.next(6) == 0 {
                 let ways = FrameGenerations.Staleness.allCases
                 let way = ways[Int(random.next(UInt64(ways.count)))]
@@ -430,6 +460,18 @@ import Testing
         } else {
             #expect(met.stacked > met.reused && met.reused > 0)
         }
+    }
+
+    /// Where a material takes in only a part of the output, a frame repairs
+    /// that part, the rest or both.
+    @Test(arguments: [3, 4] as [UInt64])
+    func aFrameRepairsBesideAMaterial(seed: UInt64) throws {
+        let lane = try Lane(
+            seed: seed, isDirect: false, side: 192,
+            limits: .init(budget: 1 << 20, ceiling: 2 << 20, stackSaving: 1),
+            keepsMaterial: true)
+        for _ in 0..<48 { try lane.step() }
+        #expect(lane.met.repaired > 4)
     }
 
     /// A frame of what has moved on is not drawn, and the one after it shows

@@ -2,7 +2,8 @@
 
 Status: active. Phases 1, 2 and 4 are complete.
 [Phase 3](#phase-3--own-submission-and-native-output) lacks only checks that
-need a window on a Mac's display.
+need a window on a Mac's display. [Phase 5](#phase-5--implement-material-filtering)
+is implemented and lacks its judgment on a display.
 The [Vulkan composer](native-render-qualification.md#composition-encoders)
 and [Metal composer](native-render-qualification.md#painted-frames-on-metal)
 run in tests alone. Production still composes through Graphite. The
@@ -398,20 +399,24 @@ than Graphite on an RTX 4090 and 2% more GPU time on an M2 Ultra.
 
 ## Phase 5 — Implement material filtering
 
-Encode [Dual Kawase](rendering-architecture.md#backdrop-materials)
-from a shared sequence of levels and footprints. Start with a full
-reference pyramid. Derive regional reads and writes from it. Implement
-material treatment and final composition together where equivalent.
-Keep the clear Gaussian API exact. Qualify both native backends with
-the same inputs and independent filter oracles.
+Vulkan, Metal and Graphite each encode [Dual Kawase](rendering-architecture.md#backdrop-materials)
+from [one sequence](../../frameworks/rendering/Sources/FramePlanning/DualKawase.swift)
+of levels and footprints, and draw the last step with the material's look
+and clip straight into the composition. Production draws through Graphite
+and has the new material already. The clear Gaussian stays exact there, and
+the native renderers refuse it: adoption needs a native one.
 
-**Exit.** Verify the actual taps, intermediate extents, blend order,
-edge extension, color range and clipping. Match regional replay to the
-full pyramid through motion and nested glass. Check scale, temporal
-stability, visual strength and accessibility on a physical display.
-Record intentional material appearance changes separately from encoder
-parity. A frame with glass and conversion stays in one composition
-submission with ready inputs.
+**Evidence.** Every step of both native renderers, and the result of all
+three, lies within the bounds set for an
+[independent reference](native-render-qualification.md#materials), with odd
+and one-pixel extents, edges, transparency and extended color. Repairs match
+whole frames exactly through motion and nested glass. The intended changes
+of appearance are recorded there. A frame with glass and conversion is one
+composition submission.
+
+**Exit.** Choose the strength, and check temporal stability and
+accessibility, on a physical display. Measure the cost there against the
+Gaussian it replaces.
 
 ## Phase 6 — Reuse filtered content and adopt native composition
 
@@ -432,13 +437,17 @@ capture and final conversion. Compare full replay with reuse and the
 complete path with the shipping renderer. Apply the
 [adoption record](native-render-qualification.md#adoption-record)
 per backend. Resolve regressions before replacing production composition.
-Remove replaced Graphite composition, obsolete scratch warm-up, duplicate
-caches and handoff code at adoption. Keep paint producers and independent
+Remove replaced Graphite composition, duplicate caches and handoff code at
+adoption. Keep paint producers and independent
 test controls. Windows takes the Vulkan composer with Linux and Android.
 For browser WebGPU, lower supported composition operations through its own
 device owner. Qualify every shared operation it exposes, preserving the
 browser's single callback. Do not make that host depend on Vulkan
 or Metal. Verify staged SDK clients with the same scene inputs.
+
+Before adoption the native renderers draw the clear Gaussian of
+`BackdropView` too, as exactly as Graphite does. They refuse a frame that
+has one until then.
 
 **Exit.** A label update over resident, unchanged glass executes no filter passes.
 Moving content underneath repairs the affected samples. Eviction changes

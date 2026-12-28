@@ -123,9 +123,9 @@ package final class FrameRenderer {
     private var conversions: [UInt64: Conversion] = [:]
     /// The pointer's pictures. Outputs of different scales show different ones,
     /// and one that moves shows the same few again and again.
-    private var pointers = KeptImages<OutputCursor>()
+    private var pointers = KeptImages<OutputCursor, CompositionImage>()
     /// What one submission alone draws into and reads.
-    private var scratch = KeptImages<Void>()
+    private var scratch = KeptImages<CompositionFormat, CompositionImage>()
 
     // A submission's own, kept for their storage.
     private var draws = FrameDraws()
@@ -469,6 +469,11 @@ package final class FrameRenderer {
         }
         for image in graph.images { lend(.image(image), from: inputs) }
         if let unsupported { throw discarded(.unsupported(unsupported)) }
+        var work = work
+        for level in graph.levels {
+            guard let image = scratchImage(level.storage) else { throw discarded(.unavailable) }
+            for resource in level.resources { work.images[resource] = image }
+        }
         let started = clock.now
         do throws(FrameDraws.Refusal) {
             try draws.draw(
@@ -578,26 +583,18 @@ package final class FrameRenderer {
     /// and that nothing else in the submission uses. Its size is rounded up, so
     /// that one of nearly the same size can take its place.
     private func scratchImage(_ storage: FrameGraph.Storage) -> CompositionImage? {
-        let (width, height) = (storage.bounds.width, storage.bounds.height)
-        let range = storage.range ?? .standard
-        let format = Self.format(of: range)
-        let kept = scratch.use { _, image, isUsed in
-            !isUsed && image.format == format && image.width >= width && image.height >= height
-        }
-        if let kept { return kept }
-        func rounded(_ length: Int32) -> Int32 {
-            max(length, min((length + 63) & ~63, composer.longestSide))
-        }
-        let size = CompositionFormat(width: rounded(width), height: rounded(height), range: range)
-        let made = stores.storage.make(.scratch, bytes: size.bytes, need: .required) {
-            self.made { () throws(CompositionError) in
+        scratch.scratch(
+            CompositionFormat(
+                width: storage.bounds.width, height: storage.bounds.height,
+                range: storage.range ?? .standard),
+            longestSide: composer.longestSide, in: stores.storage
+        ) { size in
+            made { () throws(CompositionError) in
                 try composer.makeImage(
-                    width: size.width, height: size.height, format: format, isScratch: true)
+                    width: size.width, height: size.height, format: Self.format(of: size.range),
+                    isScratch: true)
             }
         }
-        guard let (image, lease) = made.image else { return nil }
-        scratch.add(image, for: (), ImageStorage.Hold(lease, in: stores.storage))
-        return image
     }
 
     /// The image of `cursor`'s pixels, wherever it lies.

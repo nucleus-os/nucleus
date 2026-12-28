@@ -1,28 +1,14 @@
-@testable import FramePlanning
+import Foundation
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
-import Vulkan
-import VulkanC
 
+@testable import FramePlanning
 @testable import Renderer
 
-// Converted from BackdropFixture: vibrancy-strength
-// derivation and the chroma-preserving vibrancy runtime shader (hardware-
-// independent via a raster content image) assert directly; backdrop-band
-// execution (capture → blur+saturate → tint, .behindWindow vs .withinWindow
-// source) runs in the mandatory headless Graphite lane.
+/// Vibrancy, and the clear blurs that applications ask for by their sigma.
+/// `MaterialPixelTests` has the materials.
 @Suite struct BackdropTests {
-    static func spec(blending: BackdropBlendingMode, shape: EffectShape) -> ExecSpec {
-        ExecSpec(
-            layerId: 1, groupId: 7,
-            blendingMode: blending,
-            region: PlanRect(x: 10, y: 10, w: 80, h: 60),
-            shape: shape, mask: .none,
-            tintRgba: (0.2, 0.2, 0.3, 1), tintBlend: 0.25,
-            alpha: 1, enabled: true, materialSigma: 12, saturation: 1.5, noise: 0.02)
-    }
-
     @Test func pureDerivationsAndVibrancyShader() {
         // --- Pure derivations ---
         #expect(
@@ -59,167 +45,60 @@ import VulkanC
         #expect(!badIsValid, "vibrancy-no-child-fails")
     }
 
-    @Test func gpuHeadless_fractionalBackdropScratchPreservesPixels() throws {
+    /// Beneath a clear blur lies the edge between black and white. It comes out
+    /// as the Gaussian of that sigma, which reads past the blur's own edges.
+    @Test func gpuHeadless_aClearBlurIsItsGaussian() throws {
+        let (width, height, edge) = (96, 64, 50)
+        let region = PlanRect(x: 24, y: 10, w: 40, h: 44)
         try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "BackdropScratch"
-        ) { device, context, cold in
-            try unsafe Self.checkCopies(device, context, cold)
-        }
-    }
-
-    @Test func gpuDRM_backdropMatchesFullCopy() throws {
-        try unsafe ScanoutBufferTests.withScanoutDevice { _, device, context, recorder in
-            try unsafe Self.checkCopies(device, context, recorder)
-        }
-    }
-
-    private static func checkCopies(
-        _ device: VulkanDeviceLifetime, _ context: nucleus.skia.GraphiteContext,
-        _ cold: nucleus.skia.Recorder
-    ) throws {
-        enum Variant: String { case full, cold, primed }
-        func render(
-            _ recorder: nucleus.skia.Recorder, region: PlanRect, serial: UInt64, variant: Variant,
-            minimumBlur: Bool = false
-        ) throws -> [UInt8] {
-            let surface = unsafe recorder.makeOffscreenSurface(1024, 160, .extended)
-            try requireTrue(unsafe surface.isValid(), "backdrop target")
-            let canvas = unsafe surface.getCanvas()
-            unsafe canvas.clear(nucleus.skia.Color())
-            var white = nucleus.skia.Paint()
-            white.color = nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1)
-            unsafe canvas.drawRect(
-                nucleus.skia.RectF(x: 512, y: 0, width: 512, height: 160), white)
-            var spec = ExecSpec(
-                layerId: 1, groupId: 1, region: region,
-                shape: .rrect(
-                    rect: (region.x, region.y, region.w, region.h), radii: (8, 8, 0, 0)),
-                mask: .none)
-            if minimumBlur {
-                // No fractional edges or color filter to force a separate pass.
-                spec.materialSigma = 1
-                spec.saturation = 1
-            }
-            func draw(_ effect: ExecSpec) {
-                let draws: Int
-                if variant != .full {
-                    draws = unsafe Backdrop.draw(effect, on: surface, onto: canvas)
-                } else {
-                    let prefix = unsafe surface.imageCopy()
-                    draws = unsafe Backdrop.execute(
-                        effect, liveSnapshot: prefix, prefix: prefix, onto: canvas)
-                }
-                #expect(draws == 1)
-            }
-            draw(spec)
-            // The second effect reads the first across a damage clip.
-            unsafe canvas.clipRect(nucleus.skia.RectF(x: 8, y: 96, width: 980, height: 64), false)
-            var overlap = Self.spec(
-                blending: .withinWindow, shape: .rect((-4.5, 107.25, 600, 64)))
-            overlap.region = PlanRect(x: -4.5, y: 107.25, w: 600, h: 64)
-            if minimumBlur { overlap.materialSigma = 0 }
-            draw(overlap)
-            try VulkanFrameCapture.record("backdrop-\(variant.rawValue)-\(serial)", device: device)
-            {
+            presentation: .headless, applicationName: "BackdropTests"
+        ) { _, context, recorder in
+            var serial: UInt64 = 0
+            for (sigma, alpha, enabled) in [
+                (Float(2), Float(1), true), (5, 1, true), (5, 0.5, true), (5, 1, false),
+            ] {
+                let surface = unsafe recorder.makeOffscreenSurface(
+                    Int32(width), Int32(height), .standard)
+                try requireTrue(unsafe surface.isValid(), "backdrop target")
+                let canvas = unsafe surface.getCanvas()
+                unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 1))
+                var white = nucleus.skia.Paint()
+                white.color = nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1)
+                unsafe canvas.drawRect(
+                    nucleus.skia.RectF(
+                        x: Float(edge), y: 0, width: Float(width - edge), height: Float(height)),
+                    white)
+                let spec = ExecSpec(
+                    clearBlurSigma: sigma, layerId: 1, groupId: 1, region: region,
+                    shape: .rect((region.x, region.y, region.w, region.h)), mask: .none,
+                    alpha: alpha, enabled: enabled)
+                let drawn = unsafe FramePlanRenderer.composite(
+                    ops: [.backdrop(spec)], onto: surface, resolveTexture: { _ in nil })
+                #expect(drawn.backdropDraws == (enabled ? 1 : 0))
+                serial += 1
                 try requireTrue(
                     unsafe submitGraphiteAndWait(
                         context: context, recording: recorder.snapRecording(), serial: serial),
                     "backdrop submission")
+                let pixels = try requireValue(
+                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
+                    "backdrop readback")
+                for y in [2, 12, 30, 52, 60] {
+                    for x in 0..<width {
+                        let sharp = x < edge ? 0.0 : 255.0
+                        var wanted = sharp
+                        if enabled, (10..<54).contains(y), (24..<64).contains(x) {
+                            let away = (Double(x) + 0.5 - Double(edge)) / Double(sigma)
+                            let blurred = 127.5 * (1 + erf(away / 2.0.squareRoot()))
+                            wanted += (blurred - sharp) * Double(alpha)
+                        }
+                        let shown = Double(pixels[(y * width + x) * 4])
+                        #expect(
+                            abs(shown - wanted) <= 3,
+                            "\(shown) for \(wanted) at \(x), \(y) with a sigma of \(sigma)")
+                    }
+                }
             }
-            return try requireValue(
-                unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                "backdrop readback")
-        }
-
-        // Adjacent opening frames cover 28, 29 and 28 rows. The blur
-        // crosses the black/white boundary in each one.
-        let regions = [
-            PlanRect(x: 121.660, y: 91.583, w: 780.680, h: 27.324),
-            PlanRect(x: 119.256, y: 89.696, w: 785.488, h: 27.492),
-            PlanRect(x: 115.885, y: 87.050, w: 792.230, h: 27.728),
-        ]
-        var reference: [[UInt8]] = []
-        for (index, region) in regions.enumerated() {
-            let pixels = try unsafe render(
-                cold, region: region, serial: UInt64(index + 1), variant: .full)
-            let edge = pixels[(100 * 1024 + 511) * 4]
-            #expect(edge > 0 && edge < 255)
-            reference.append(pixels)
-        }
-        for (index, region) in regions.enumerated() {
-            let pixels = try unsafe render(
-                cold, region: region, serial: UInt64(index + 4), variant: .cold)
-            #expect(pixels.elementsEqual(reference[index]), "cold region \(index)")
-        }
-        let warm = unsafe context.makeRecorder()
-        try requireTrue(unsafe warm.warmBackdropScratch(), "prime backdrop scratch")
-        for (index, region) in regions.enumerated() {
-            let pixels = try unsafe render(
-                warm, region: region, serial: UInt64(index + 7), variant: .primed)
-            #expect(pixels.elementsEqual(reference[index]), "warm region \(index)")
-        }
-        // The first blur needs scratch. The second can disappear entirely,
-        // leaving the saturation draw to read an independent prefix.
-        let integral = PlanRect(x: 480, y: 90, w: 64, h: 40)
-        let full = try unsafe render(
-            cold, region: integral, serial: 10, variant: .full, minimumBlur: true)
-        let edge = full[(100 * 1024 + 511) * 4]
-        #expect(edge > 0 && edge < 255)
-        let actual = try unsafe render(
-            cold, region: integral, serial: 11, variant: .cold, minimumBlur: true)
-        #expect(actual.elementsEqual(full))
-    }
-
-    @Test func gpuHeadless_bandExecution() throws {
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless,
-            applicationName: "BackdropTests"
-        ) { _, context, recorder in
-            let surface = unsafe recorder.makeOffscreenSurface(200, 120, .standard)
-            let surfaceIsValid = unsafe surface.isValid()
-            try requireTrue(
-                surfaceIsValid,
-                "could not create the backdrop output surface")
-
-            // Compose a background, snapshot the prefix (the .behindWindow source).
-            let canvas = unsafe surface.getCanvas()
-            var bg = nucleus.skia.Color()
-            bg.r = 0.3
-            bg.g = 0.5
-            bg.b = 0.7
-            bg.a = 1
-            unsafe canvas.clear(bg)
-            let prefix = unsafe surface.snapshotImage()
-            let live = unsafe surface.snapshotImage()
-
-            // A .behindWindow rrect command draws once.
-            let command1 = Self.spec(
-                blending: .behindWindow,
-                shape: .rrect(rect: (10, 10, 80, 60), radii: (8, 8, 8, 8)))
-            let behindDraws = unsafe Backdrop.execute(
-                command1, liveSnapshot: live, prefix: prefix, onto: canvas)
-
-            // A .withinWindow rect command samples the live accumulator.
-            let command2 = Self.spec(
-                blending: .withinWindow, shape: .rect((100, 40, 60, 60)))
-            let withinDraws = unsafe Backdrop.execute(
-                command2, liveSnapshot: live, prefix: nil, onto: canvas)
-
-            // A disabled draw is skipped.
-            var disabled = Self.spec(blending: .behindWindow, shape: .rect((0, 0, 10, 10)))
-            disabled.enabled = false
-            let disabledDraws = unsafe Backdrop.execute(
-                disabled, liveSnapshot: live, prefix: prefix, onto: canvas)
-
-            let recording = unsafe recorder.snapRecording()
-            let submissionCompleted = unsafe submitGraphiteAndWait(
-                context: context, recording: recording, serial: 1)
-            try requireTrue(
-                submissionCompleted,
-                "backdrop Graphite submission did not complete")
-            #expect(behindDraws == 1)
-            #expect(withinDraws == 1)
-            #expect(disabledDraws == 0)
         }
     }
 }

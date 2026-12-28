@@ -28,6 +28,10 @@ import SkiaGraphiteBridge
         let hold: ImageStorage.Hold
     }
     private var conversions: [UInt64: Conversion] = [:]
+    /// What one submission alone draws into and reads.
+    private var scratch = KeptImages<CompositionFormat, any MTLTexture>()
+    /// What a texture can have at most, on every GPU that this runs on.
+    private static let longestSide: Int32 = 16_384
 
     package init?(_ gpu: MetalRenderGPU, _ driver: FrameDriver) {
         guard let queue = CompositionQueue(device: gpu.device),
@@ -63,6 +67,7 @@ import SkiaGraphiteBridge
             contents.removeAll(keepingCapacity: true)
             if submitted == nil { painter.discard() }
             let full = stores.storage.deviceIsFull
+            scratch.settle(submitted: submitted != nil, isShort: stores.storage.isShort)
             stores.settle(
                 submitted: submitted == nil ? nil : serial,
                 painted: painted == serial ? serial : nil, drawing: submitted)
@@ -117,6 +122,17 @@ import SkiaGraphiteBridge
             waits.append((client.event, client.readyValue))
         }
         let conversion = try conversion(for: frame)
+        var levels: [FrameGraph.Resource: any MTLTexture] = [:]
+        for level in graph.levels {
+            let size = CompositionFormat(
+                width: level.storage.bounds.width, height: level.storage.bounds.height,
+                range: level.storage.range ?? .standard)
+            guard
+                let image = scratch.scratch(
+                    size, longestSide: Self.longestSide, in: stores.storage, make: painter.make)
+            else { throw ComposerFailure(.exhausted, isPainted: false) }
+            for resource in level.resources { levels[resource] = image }
+        }
         let resolved = ContinuousClock.now
         do throws(FrameDraws.Refusal) {
             try draws.draw(
@@ -142,7 +158,7 @@ import SkiaGraphiteBridge
                 switch input {
                 case .image(.composition): drawing.composition
                 case .image(.retained): drawing.retained
-                case .image: nil
+                case .image(let resource): levels[resource]
                 case .page(let number): stores.paintings.page(number)?.texture
                 case .content(let content, let tile):
                     contents[content].flatMap {
@@ -276,6 +292,7 @@ import SkiaGraphiteBridge
         painter.discard()
         painter.retire(through: .max)
         conversions.removeAll()
+        scratch.removeAll()
         stores.removeAll()
         composer.trim()
     }

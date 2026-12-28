@@ -158,6 +158,9 @@ import Testing
                         target.symbols[index] = converts ? Self.converted(symbol) : symbol
                     }
                 }
+            // The material's last step stands for all of them: it takes in
+            // everything the first one reads, which nothing changes between.
+            case (.blur, .level): continue
             default: Issue.record("no pass does \(pass.work) into \(pass.write.version.resource)")
             }
         }
@@ -419,7 +422,9 @@ import Testing
         case .backdrop(let spec):
             return mix(
                 5, symbol(spec.region), symbol(spec.tintRgba),
-                Self.symbol(spec.clearBlurSigma ?? -1, spec.materialSigma, spec.alpha))
+                Self.symbol(
+                    spec.clearBlurSigma ?? -1, Float(spec.blur.levels), spec.blur.offset,
+                    spec.alpha))
         }
     }
 
@@ -608,10 +613,8 @@ import Testing
         image.symbols = [UInt64](repeating: Self.background, count: Int(side) * Int(side))
         for op in plan.ops {
             if case .backdrop(let spec) = op {
-                guard let reads = spec.reads?.intersection(bounds),
-                    let writes = Self.area(spec.region)?.intersection(bounds)
-                else { continue }
-                Self.blur(spec, reads: reads, writes: writes, in: image)
+                guard let filter = BackdropDependency(spec, at: 0, in: bounds) else { continue }
+                Self.blur(spec, reads: filter.reads, writes: filter.writes, in: image)
                 continue
             }
             let (shown, source) = try self.source(of: op, on: target)
