@@ -127,10 +127,6 @@ by as much as it widens a color's distance from its lightness.
 | [Native frames](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameRendererTests.swift) and [Graphite repairs](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift) | A repaired frame equals a whole redraw byte for byte, with nested and moving materials and the glass of a moving window, also in extended color |
 | [Pyramid](../../frameworks/rendering/Tests/FramePlanningTests/DualKawaseTests.swift) | Drawing a part gives the pixels of drawing everything. Its reads hold all it samples. The strength stays the same across scales |
 
-Only a blur whose sigma the application chose is
-[refused](../../frameworks/rendering/Sources/FrameExecution/FrameDraws.swift)
-by the native renderers. It stays an exact Gaussian in Graphite.
-
 **Appearance.** These changes are intended and are no part of encoder parity:
 
 - The blur reads what lies past the material's edges. The Gaussian before it
@@ -151,6 +147,36 @@ another from one frame to the next. The planner and shaders take levels and
 offset as data, and a test that needs a certain strength names it, so
 changing the constant changes nothing else. Measure the cost of
 [moving glass](#moving-glass) again with it.
+
+### Clear blurs
+
+A [clear blur](../frameworks/ui/nucleus-ui-graphics-contract.md#procedural-paint-and-backdrop-sampling)
+is the Gaussian of the sigma an application chose. The native renderers take
+it in [steps](../../frameworks/rendering/Sources/FramePlanning/GaussianBlur.swift):
+they halve the source until the sigma is at most four pixels, blur along rows
+and then columns, and enlarge the result with a cubic B-spline. Halving and
+enlarging spread the source by a known variance, which the two passes leave
+out. Every size is a grid that begins where the output does, so a repair and a
+whole redraw take the same samples. Skia lays its smaller images out from what
+one draw samples. Graphite blurs with Skia's filter until adoption.
+
+Check the steps in double precision first, then each renderer against the
+[Gaussian itself](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/GaussianReference.swift).
+The cases run from half a pixel to 40, with the sources of the materials and
+clear blurs over a material and over each other.
+
+| Check | Requirement |
+| --- | --- |
+| [Steps](../../frameworks/rendering/Tests/FramePlanningTests/GaussianBlurTests.swift) | Without rounding they lie within 0.2 code values of the Gaussian, up to a sigma of 64 pixels, and a part gives the pixels of the whole |
+| [Vulkan](../../desktop/compositor/Tests/CompositorRendererLinuxTests/MaterialPixelTests.swift) in `gpu-headless.linux-x86_64` | Within 1.7 code values, on top of the bound of what lies beneath. In extended color, within half of that and one more for the display. Rounded and fading ones differ from Graphite's by at most two at a sigma of two |
+| [Metal](../../backends/metal/Tests/CompositionMetalTests/CompositionTests.swift) in `apple-gpu.CompositionMetalTests.macos-arm64` | The same cases and bounds |
+| Graphite in `gpu-headless.linux-x86_64` | Within six |
+| [Native frames](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameRendererTests.swift) | A repaired frame equals a whole redraw byte for byte, with clear blurs over nested and moving materials |
+
+The bounds for the native renderers and Graphite were set after the first
+comparison on an RTX 4090, on December 28, 2026. The largest errors were 1.6
+on Vulkan and 5.4 on Graphite. Metal then met the same bounds unchanged on
+an M2 Ultra.
 
 ## Shadows
 
@@ -544,8 +570,7 @@ validation errors, one submission for each frame, and that:
 - A frame that finds no room submits nothing, and the next one is whole. A
   copy without room for its pointer fails alone.
 - A frame waits for its clients' acquires and keeps no stack meanwhile.
-- A blur with a sigma of its own is refused by name, and a lost device fails
-  the frame.
+- A lost device fails the frame.
 - A replaced display image, and the semaphore signaled for it, stay until
   the frame that uses them completes, and go then.
 

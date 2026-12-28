@@ -414,7 +414,7 @@ import Glibc
     private func prepareMaterials(of graph: FrameGraph, for resources: inout FrameResources) -> Bool
     {
         guard graph.storage[.filtered] != nil else { return true }
-        let levels = graph.levels
+        let levels = graph.materialLevels
         if materials == nil {
             materials = unsafe MaterialPass(recorder: recorder, storage: stores.storage)
         }
@@ -471,6 +471,8 @@ import Glibc
                 guard step == 0 else { continue }
                 guard unsafe resources.filter(surface, by: pyramid, of: composition.output)
                 else { return nil }
+            // Skia blurs with the backdrop itself.
+            case .spread: continue
             case .copy, .scale, .blendPointer, .convert:
                 unsafe serve(pass, from: surface.imageView(), with: &copying)
             }
@@ -750,6 +752,8 @@ import Glibc
                 else { return false }
                 continue
             }
+            // Skia blurs with the backdrop itself.
+            if case .spread = pass.work { continue }
             if work.composedAt == nil { work.composedAt = ContinuousClock.now }
             let drawn: Bool
             switch (pass.work, resource) {

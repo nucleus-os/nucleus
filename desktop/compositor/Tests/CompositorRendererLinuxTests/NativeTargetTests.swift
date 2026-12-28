@@ -149,16 +149,22 @@ import VulkanC
                 let captured = screens[2]
                 let cursor = Self.arrow(Int32(random.next(140)), Int32(random.next(140)))
                 let drawn = try signal(gpu)
-                if step == 6 {
-                    try frames.edit(RepairPixelTests.show(true))
+                if step == 7 {
+                    // An image that no frame can sample stops this one late.
+                    let shown = attached[0].sampled
+                    frames.commit(
+                        try frames.composer.adopt(
+                            shown.image, of: shown.owner, width: shown.width,
+                            height: shown.height, format: shown.format, use: shown.use,
+                            isSampled: false))
                     let before = screen.drawn.use
-                    #expect(throws: FrameRenderer.Failure.refused(.clearBlur)) {
+                    #expect(throws: FrameRenderer.Failure.device(.missingImage)) {
                         try frames.render(
-                            frames.prepare(), into: screen.drawn, history: history,
+                            frames.prepare(isWhole: true), into: screen.drawn, history: history,
                             signals: [drawn.point])
                     }
                     #expect(screen.drawn.use == before)
-                    try frames.edit(RepairPixelTests.show(false))
+                    frames.commit(shown)
                 }
                 let rendered = try frames.render(
                     frames.prepare(cursor: cursor, isCopied: true), into: screen.drawn,

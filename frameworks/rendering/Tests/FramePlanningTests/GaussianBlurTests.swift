@@ -1,3 +1,4 @@
+import Foundation
 import FramePlanningTestSupport
 import RenderModel
 import Testing
@@ -64,6 +65,32 @@ import Testing
         #expect(GaussianBlur(sigma: 0) == nil)
         #expect(GaussianBlur(sigma: -1) == nil)
         #expect(GaussianBlur(sigma: .nan) == nil)
+    }
+
+    /// Blended between two pixels, each sample weighs both as the Gaussian
+    /// does, and a record has room for all of them.
+    @Test func theSamplesWeighEveryPixelAsTheGaussianDoes() throws {
+        for sigma in [0.04, 0.2] + Self.sigmas {
+            let blur = try #require(GaussianBlur(sigma: sigma))
+            let samples = blur.samples
+            #expect(samples.pairs.count <= 7)
+            var weights = [Int: Double]()
+            weights[0] = Double(samples.center)
+            for (index, pair) in samples.pairs.enumerated() {
+                let near = 2 * index + 1
+                let part = Double(pair.x) - Double(near)
+                #expect(part >= 0 && part <= 0.5, "σ \(sigma) samples \(pair)")
+                weights[near] = Double(pair.y) * (1 - part)
+                weights[near + 1] = Double(pair.y) * part
+            }
+            let total = weights.reduce(0) { $0 + ($1.key == 0 ? 1 : 2) * $1.value }
+            #expect(abs(total - 1) < 1e-6)
+            let center = try #require(weights[0])
+            for at in 1...Int(blur.radius) {
+                let exact = exp(-Double(at * at) / (2 * blur.remainder * blur.remainder))
+                #expect(abs(weights[at, default: 0] / center - exact) < 1e-6, "σ \(sigma), \(at)")
+            }
+        }
     }
 
     /// A part drawn alone has the pixels that drawing everything gives it, from

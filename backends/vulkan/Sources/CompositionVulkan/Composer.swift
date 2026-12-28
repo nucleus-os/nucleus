@@ -781,7 +781,7 @@ extension FrameGraph.Resource {
         case .target: "target"
         case .copy: "copy"
         case .filtered: "filtered"
-        case .level(let level, beneath: _): "glass_level_\(level)"
+        case .level(let level, beneath: _): "blur_level_\(level)"
         }
     }
 }

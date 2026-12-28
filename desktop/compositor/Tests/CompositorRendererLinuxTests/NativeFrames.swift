@@ -370,12 +370,17 @@ final class HeldProducer {
         /// What each material shows, filtered once all that it samples is drawn.
         var filtered: [Int: CompositionImage] = [:]
         for index in plan.ops.indices {
-            for material in plan.resourceSummary.backdrops where material.source == index {
+            for material in plan.resourceSummary.backdrops
+            where material.source == index && material.blur != nil {
                 filtered[material.operation] = try filter(composed, for: material)
             }
             if case .backdrop = plan.ops[index] {
-                guard let material = filtered[index] else { continue }
-                try show(material, at: index, of: plan, over: ground, in: composed)
+                let clear = plan.resourceSummary.backdrops.first { $0.operation == index }?.clear
+                if let clear {
+                    try spread(composed, by: clear, at: index, of: plan, over: ground)
+                } else if let material = filtered[index] {
+                    try show(material, at: index, of: plan, over: ground, in: composed)
+                }
                 continue
             }
             guard let area = plan.ops[index].footprint?.intersection(output) else { continue }
@@ -478,6 +483,54 @@ final class HeldProducer {
         try composer.submit(draws, as: nextSerial()) {
             guard case .image(let resource) = $0 else { return nil }
             return resource == .filtered ? filtered : image
+        }
+    }
+
+    /// Draw all of the clear blur at `index` over `image`, all of which goes
+    /// through every step, however little of it the blur shows.
+    private func spread(
+        _ image: CompositionImage, by blur: GaussianBlur, at index: Int, of plan: FramePlan,
+        over ground: Float4
+    ) throws {
+        let range: ContentRange = pipeline == nil ? .standard : .extended
+        let whole = Region(output)
+        var storage: [FrameGraph.Resource: FrameGraph.Storage] = [
+            .composition: .init(bounds: output, range: range, held: whole)
+        ]
+        var images: [FrameGraph.Resource: CompositionImage] = [.composition: image]
+        var passes: [FrameGraph.Pass] = []
+        var last = FrameGraph.Version(.composition, 0)
+        var held = whole
+        for (number, step) in blur.steps(drawing: output, of: output).enumerated() {
+            let level = FrameGraph.Resource.level(number + 1, beneath: index)
+            storage[level] = .init(bounds: step.writes, range: range, isTransient: true)
+            images[level] = try composer.makeImage(
+                width: step.writes.width, height: step.writes.height, format: image.format,
+                isScratch: true)
+            passes.append(
+                .init(
+                    .spread(step, of: blur),
+                    reads: [.init(last, Region(step.reads), .sample)],
+                    write: .init(.init(level, 1), Region(step.writes))))
+            (last, held) = (.init(level, 1), Region(step.writes))
+        }
+        let backdrop = FrameComposition.Backdrop(
+            whole: .init(operation: index, reads: output, writes: output, clear: blur),
+            on: output)
+        passes.append(
+            .init(
+                .scene(.backdrop(backdrop)),
+                reads: [
+                    .init(last, held, .sample), .init(.init(.composition, 0), whole, .blend),
+                ], write: .init(.init(.composition, 1), whole)))
+        var draws = FrameDraws()
+        try draws.draw(
+            FrameGraph(storage: storage, passes: passes), of: plan, paints: [:],
+            scale: target.fractionalScale, over: ground
+        ) { _ in nil }
+        try composer.submit(draws, as: nextSerial()) {
+            guard case .image(let resource) = $0 else { return nil }
+            return images[resource]
         }
     }
 

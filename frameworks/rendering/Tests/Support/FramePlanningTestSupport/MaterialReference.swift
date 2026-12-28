@@ -3,7 +3,8 @@ package import RenderModel
 
 /// What materials look like, worked out apart from any renderer: all of what
 /// lies beneath one goes through every step, and a material shows its part of
-/// that with its look.
+/// that with its look. A clear blur shows the Gaussian itself, whatever steps a
+/// renderer takes to it.
 package enum MaterialReference {
     package struct Case: Sendable {
         package let name: String
@@ -40,9 +41,15 @@ package enum MaterialReference {
         /// of one again. No step makes an error larger, since its weights add
         /// up to one, but more saturation does: a channel moves by its own
         /// error and by how far that takes it from its lightness.
+        ///
+        /// A clear blur averages many texels, whose errors all but cancel. What
+        /// is left is the rounding of its last two steps, what blending them
+        /// adds to that, and how far the steps are from the Gaussian, which is a
+        /// fifth of one.
         package var tolerance: Double {
             let steps = materials.reduce(0.0) {
-                ($0 + Double(2 * $1.blur.levels)) * max(1, 2 * Double($1.saturation) - 1)
+                if $1.clearBlurSigma != nil { return $0 + 1.7 }
+                return ($0 + Double(2 * $1.blur.levels)) * max(1, 2 * Double($1.saturation) - 1)
             }
             // What is composed with more range is rounded and dithered once,
             // for the display.
@@ -70,6 +77,12 @@ package enum MaterialReference {
         package var colors: [SIMD4<Double>] {
             var image = beneath
             for material in materials {
+                if let sigma = material.clearBlurSigma {
+                    draw(
+                        material, GaussianReference.blurred(image, sigma: Double(sigma)),
+                        over: &image)
+                    continue
+                }
                 let blur = material.blur
                 let blurred = KawaseReference.images(
                     of: image, levels: blur.levels, offset: Double(blur.offset))
@@ -91,6 +104,11 @@ package enum MaterialReference {
                 Double(material.tintRgba.2) * share, share)
             for y in max(Int(region.y), 0)..<min(Int(region.y + region.h), height) {
                 for x in max(Int(region.x), 0)..<min(Int(region.x + region.w), width) {
+                    if material.clearBlurSigma != nil {
+                        let color = blurred[x, y] * Double(material.alpha)
+                        image[x, y] = color + image[x, y] * (1 - color.w)
+                        continue
+                    }
                     var color = blurred[x, y]
                     let alpha = color.w
                     let light = (color * SIMD4(0.213, 0.715, 0.072, 0)).sum()
@@ -226,6 +244,49 @@ package enum MaterialReference {
                 ]),
             Case(
                 "brighter than white", impulses(brightness: 6), [material(4, 0, 90, 62)],
+                isExtended: true),
+        ]
+
+    /// A clear blur over a part of the output.
+    private static func clear(
+        _ x: Float, _ y: Float, _ w: Float, _ h: Float, _ sigma: Float, alpha: Float = 1
+    ) -> ExecSpec {
+        ExecSpec(
+            clearBlurSigma: sigma, layerId: 1, groupId: 1,
+            region: PlanRect(x: x, y: y, w: w, h: h), shape: .rect((x, y, w, h)), mask: .none,
+            alpha: alpha)
+    }
+
+    /// Clear blurs from one that takes in its neighbors to one that sees little
+    /// but the edges, whose sources are halved up to four times.
+    package static let clear: [Case] =
+        ([0.5, 2, 4, 5, 9, 17, 40] as [Float]).flatMap { sigma in
+            [
+                Case("impulses, σ \(sigma)", impulses(), [clear(0, 0, 96, 64, sigma)]),
+                Case("squares, σ \(sigma)", squares(96, 64), [clear(0, 0, 96, 64, sigma)]),
+            ]
+        } + [
+            Case(
+                "translucent, clear", squares(96, 64, isOpaque: false),
+                [clear(0, 0, 96, 64, 5)]),
+            Case(
+                "odd extents, clear", width: 95, height: 61, squares(95, 61),
+                [clear(0, 0, 95, 61, 9)]),
+            Case("one row, clear", width: 97, height: 1, squares(97, 1), [clear(0, 0, 97, 1, 9)]),
+            Case(
+                "one column, clear", width: 1, height: 59, squares(1, 59),
+                [clear(0, 0, 1, 59, 9)]),
+            Case("a part, clear", squares(96, 64), [clear(21, 13, 40, 31, 6)]),
+            Case("in a corner, clear", squares(96, 64), [clear(61, 39, 35, 25, 9)]),
+            Case("past the edges, clear", squares(96, 64), [clear(-10, -6, 41, 30, 6)]),
+            Case(
+                "over a material, clear", squares(96, 64),
+                [
+                    material(8, 6, 50, 40), clear(30, 20, 60, 40, 3), clear(40, 10, 20, 44, 7),
+                ]),
+            Case("fading, clear", squares(96, 64), [clear(12, 8, 70, 50, 5, alpha: 0.75)]),
+            Case(
+                "brighter than white, clear", impulses(brightness: 6), [clear(4, 0, 90, 62, 5)],
                 isExtended: true),
         ]
 

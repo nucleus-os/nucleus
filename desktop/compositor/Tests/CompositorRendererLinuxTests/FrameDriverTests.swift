@@ -204,6 +204,7 @@ extension FrameDriver {
             case .scene(.filter(let filtering)): "filter \(filtering.material.operation)"
             case .scene(.backdrop(let backdrop)): "backdrop \(backdrop.operation)"
             case .blur(let step, of: _): "blur \(step)"
+            case .spread(let step, of: _): "spread \(step.kind)"
             case .copy: "copy"
             case .scale: "scale"
             case .blendPointer: "pointer"

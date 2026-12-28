@@ -274,8 +274,7 @@ by name:
 - pixels that a client leaves in memory, YCbCr buffers, and client colors
   other than premultiplied sRGB;
 - pictures with a gain map, and snapshots;
-- copies of a window, which the application launch check takes;
-- materials, which are [Phase 5](#phase-5--implement-material-filtering).
+- copies of a window, which the application launch check takes.
 
 The composer's pipelines are made on the
 [warm-up's](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)
@@ -403,8 +402,9 @@ Complete. Vulkan, Metal and Graphite each encode [Dual Kawase](rendering-archite
 from [one sequence](../../frameworks/rendering/Sources/FramePlanning/DualKawase.swift)
 of levels and footprints, and draw the last step with the material's look
 and clip straight into the composition. Production draws through Graphite
-and has the new material already. The clear Gaussian stays exact there, and
-the native renderers refuse it: adoption needs a native one.
+and has the new material already. A clear Gaussian is no material and keeps
+its sigma. [Phase 6](#phase-6--reuse-filtered-content-and-adopt-native-composition)
+gives the native renderers theirs.
 
 **Evidence.** Every step of both native renderers, and the result of all
 three, lies within the bounds set for an
@@ -470,9 +470,11 @@ device owner. Qualify every shared operation it exposes, preserving the
 browser's single callback. Do not make that host depend on Vulkan
 or Metal. Verify staged SDK clients with the same scene inputs.
 
-Before adoption the native renderers draw the clear Gaussian of
-`BackdropView` too, as exactly as Graphite does. They refuse a frame that
-has one until then.
+The native renderers draw the clear Gaussian of `BackdropView` too, in
+[steps](../../frameworks/rendering/Sources/FramePlanning/GaussianBlur.swift)
+on a grid fixed to the output. They lie closer to an
+[independent Gaussian](native-render-qualification.md#clear-blurs) than
+Graphite does, and repairs match whole frames exactly.
 
 **Exit.** A label update over resident, unchanged glass executes no filter passes.
 Moving content underneath repairs the affected samples. Eviction changes

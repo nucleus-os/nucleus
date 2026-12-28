@@ -50,7 +50,7 @@ import Testing
                 mask: .none))
         let cover = try #require(plan.clientCover)
         #expect(cover.area == Self.rect(40, 40, 20, 20))
-        #expect(cover.composed.bounds == Self.rect(28, 28, 44, 44))
+        #expect(cover.composed.bounds == Self.rect(26, 26, 48, 48))
     }
 
     /// A display shows a buffer's pixels where they are, whole and opaque.

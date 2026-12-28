@@ -34,6 +34,12 @@ package struct FrameDraws: Sendable {
         case ascend
         /// The last step, given the material's look and laid over the scene.
         case glass
+        /// A step of a clear blur into an image half as large.
+        case halve
+        /// Its pass along one axis.
+        case gaussian
+        /// Its last step, enlarged and laid over the scene.
+        case enlarge
         /// Composed colors converted into the display's.
         case convert
 
@@ -41,7 +47,8 @@ package struct FrameDraws: Sendable {
         /// blends over that.
         package func draws(replacing: Bool) -> Bool {
             switch self {
-            case .descend, .ascend, .convert: replacing
+            case .descend, .ascend, .halve, .gaussian, .convert: replacing
+            case .enlarge: !replacing
             case .fill, .quad, .shrunk, .shape, .shadow, .styled, .glass: true
             }
         }
@@ -49,8 +56,6 @@ package struct FrameDraws: Sendable {
 
     /// Why a frame cannot be drawn this way.
     package enum Refusal: Error, Equatable, Sendable {
-        /// A backdrop blurs what lies beneath it by a sigma of its own.
-        case clearBlur
         /// A painting's text is to be drawn among the operations.
         case text
         /// Something translucent replaces pixels it covers in part, which
@@ -149,6 +154,12 @@ package struct FrameDraws: Sendable {
     /// center along each axis, in pixels of the image. `glass` is also cut by
     /// `mask`. There `color` is the tint, `edges.z` the saturation, `edges.w`
     /// the material's opacity and `row.w` how far its grain goes.
+    ///
+    /// `halve` has how far its samples lie as those steps do. A `gaussian` goes
+    /// along `edges.xy` and weighs its own pixel by `row.w`. The pairs of
+    /// `GaussianBlur.samples` begin with `edges.zw` and go on through `mask`,
+    /// `radii` and `color`, up to the first without a weight. `enlarge` is cut
+    /// by `mask` and scaled by the color.
     @frozen package struct Quad: BitwiseCopyable, Equatable, Sendable {
         /// The whole pixels to draw.
         package var area = SIMD4<Float>()
@@ -270,7 +281,7 @@ package struct FrameDraws: Sendable {
             while end < graph.passes.count, graph.passes[end].write.version.resource == image {
                 let pass = graph.passes[end]
                 for read in pass.reads where read.version.resource == image {
-                    if read.access == .sample { throw .clearBlur }
+                    precondition(read.access == .blend, "a pass samples what it draws into")
                     isReplaced = isReplaced && read.region.subtracting(written).isEmpty
                 }
                 written.formUnion(pass.write.region)
@@ -298,7 +309,8 @@ package struct FrameDraws: Sendable {
                 case .scene(let part):
                     try draw(
                         part, of: plan, paints: paints, scale: scale, bounds: graph.storage,
-                        over: ground, within: area, after: first, load: &load, shown: shown)
+                        sampling: pass.reads.first?.version.resource, over: ground, within: area,
+                        after: first, load: &load, shown: shown)
                 case .blur(let index, let pyramid):
                     let step = pyramid.steps[index]
                     guard let read = pass.reads.first,
@@ -308,6 +320,14 @@ package struct FrameDraws: Sendable {
                         Self.blur(
                             taking: step, of: pyramid, from: source.bounds, into: storage.bounds),
                         by: step.isDescent ? .descend : .ascend, replaces: true,
+                        source: .image(read.version.resource))
+                case .spread(let step, let blur):
+                    guard let read = pass.reads.first,
+                        let source = graph.storage[read.version.resource]
+                    else { preconditionFailure("a blur of nothing") }
+                    append(
+                        Self.spread(taking: step, of: blur, from: source.bounds),
+                        by: step.kind == .halve ? .halve : .gaussian, replaces: true,
                         source: .image(read.version.resource))
                 case .copy, .scale, .convert, .blendPointer:
                     fillBare(with: ground)
@@ -325,8 +345,8 @@ package struct FrameDraws: Sendable {
     private mutating func draw(
         _ pass: FrameComposition.Pass, of plan: FramePlan,
         paints: [PaintContentHandle: PaintContentStore.Content], scale: Double,
-        bounds: [FrameGraph.Resource: FrameGraph.Storage], over ground: SIMD4<Float>,
-        within area: RegionRect, after first: Int, load: inout Load,
+        bounds: [FrameGraph.Resource: FrameGraph.Storage], sampling source: FrameGraph.Resource?,
+        over ground: SIMD4<Float>, within area: RegionRect, after first: Int, load: inout Load,
         shown: (FrameComposition.Content) -> Shown?
     ) throws(Refusal) {
         switch pass {
@@ -398,9 +418,23 @@ package struct FrameDraws: Sendable {
         case .filter:
             preconditionFailure("a graph has a pass for each step of a filter")
         case .backdrop(let backdrop):
-            guard case .backdrop(let spec) = plan.ops[backdrop.operation],
+            guard case .backdrop(let spec) = plan.ops[backdrop.operation] else {
+                preconditionFailure("no backdrop to draw")
+            }
+            if let blur = backdrop.filter.clear {
+                guard let source, let held = bounds[source]?.bounds else {
+                    preconditionFailure("a clear blur of nothing")
+                }
+                fillBare(with: ground)
+                append(
+                    Self.clear(spec, as: backdrop, by: blur, from: held),
+                    by: blur.levels == 0 ? .quad : .enlarge, replaces: false,
+                    source: .image(source))
+                return
+            }
+            guard
                 var quad = Self.glass(spec, as: backdrop, in: bounds[.filtered]?.range ?? .standard)
-            else { throw .clearBlur }
+            else { preconditionFailure("a backdrop without a blur") }
             // Its middle first, which needs nothing drawn beneath it.
             let replaced = backdrop.replaces
             for rect in replaced.rectangles {
@@ -454,19 +488,7 @@ package struct FrameDraws: Sendable {
         var quad = blur(
             taking: pyramid.steps[0], of: pyramid, from: pyramid.grids[1], into: pyramid.grids[0])
         if range == .standard { quad.features.insert(.limited) }
-        switch spec.shape {
-        case .rect(let rect):
-            setMask(
-                RRectMask(
-                    rect: PlanRect(x: rect.0, y: rect.1, w: rect.2, h: rect.3),
-                    radii: (0, 0, 0, 0)),
-                of: &quad)
-        case .rrect(let rect, let radii):
-            setMask(
-                RRectMask(
-                    rect: PlanRect(x: rect.0, y: rect.1, w: rect.2, h: rect.3), radii: radii),
-                of: &quad)
-        }
+        setMask(spec.shape, of: &quad)
         let tint = spec.tintRgba
         quad.color = premultiplied((tint.0, tint.1, tint.2, tint.3 * unit(spec.tintBlend)))
         quad.edges.z = spec.saturation
@@ -475,6 +497,63 @@ package struct FrameDraws: Sendable {
         return quad
     }
 
+    /// `step` of the clear `blur`, drawn into an image that holds the pixels it
+    /// writes and sampling one that holds the pixels `source`.
+    private static func spread(
+        taking step: GaussianBlur.Step, of blur: GaussianBlur, from source: RegionRect
+    ) -> Quad {
+        let writes = step.writes
+        let halves = step.kind == .halve
+        var quad = Quad(color: SIMD4())
+        quad.area = edges(RegionRect(x: 0, y: 0, width: writes.width, height: writes.height))
+        setSamples(
+            of: source, asManyAs: halves ? 2 : 1, from: (writes.x, writes.y), for: &quad)
+        if halves {
+            // There the filter weighs the nearer of two pixels three to one.
+            quad.edges = SIMD4(0.75, 0.75, 0, 0)
+            return quad
+        }
+        let samples = blur.samples
+        func pair(_ index: Int) -> SIMD2<Float> {
+            samples.pairs.indices.contains(index) ? samples.pairs[index] : SIMD2()
+        }
+        precondition(samples.pairs.count <= 7, "a record has no room for the samples")
+        quad.row.w = samples.center
+        quad.edges = SIMD4(
+            lowHalf: step.kind == .alongRows ? SIMD2(1, 0) : SIMD2(0, 1), highHalf: pair(0))
+        quad.mask = SIMD4(lowHalf: pair(1), highHalf: pair(2))
+        quad.radii = SIMD4(lowHalf: pair(3), highHalf: pair(4))
+        quad.color = SIMD4(lowHalf: pair(5), highHalf: pair(6))
+        return quad
+    }
+
+    /// The last step of `backdrop`'s clear `blur`, over all that it writes. It
+    /// is drawn into an image that begins where the output does, and samples
+    /// one that holds the pixels `source` of the smallest size.
+    private static func clear(
+        _ spec: ExecSpec, as backdrop: FrameComposition.Backdrop, by blur: GaussianBlur,
+        from source: RegionRect
+    ) -> Quad {
+        var quad = Quad(color: SIMD4(repeating: unit(spec.alpha)))
+        quad.area = edges(backdrop.filter.writes)
+        setSamples(of: source, asManyAs: 1 / Float(1 << blur.levels), from: (0, 0), for: &quad)
+        if blur.levels == 0 { quad.features.insert(.exact) }
+        setMask(spec.shape, of: &quad)
+        return quad
+    }
+
+    /// Have `quad` sample an image that holds the pixels `source` of its size,
+    /// `count` of which lie along a pixel that is drawn. The image drawn into
+    /// holds pixels from `origin` on.
+    private static func setSamples(
+        of source: RegionRect, asManyAs count: Float, from origin: (x: Int32, y: Int32),
+        for quad: inout Quad
+    ) {
+        quad.column = SIMD4(count, 0, Float(origin.x) * count - Float(source.x), 0)
+        quad.row = SIMD4(0, count, Float(origin.y) * count - Float(source.y), 0)
+        quad.texels = SIMD4(0.5, 0.5, Float(source.width) - 0.5, Float(source.height) - 0.5)
+        quad.features = .image
+    }
     /// How one operation, a tile of what it shows or one command of a painting
     /// is drawn wherever it shows.
     enum Draw {
@@ -812,6 +891,17 @@ package struct FrameDraws: Sendable {
         quad.mask = edges(mask.rect)
         quad.radii = fitted(mask.radii, to: mask.rect)
         quad.features.insert(.mask)
+    }
+
+    private static func setMask(_ shape: EffectShape, of quad: inout Quad) {
+        let (rect, radii): (Float4, Float4) =
+            switch shape {
+            case .rect(let rect): (rect, (0, 0, 0, 0))
+            case .rrect(let rect, let radii): (rect, radii)
+            }
+        setMask(
+            RRectMask(rect: PlanRect(x: rect.0, y: rect.1, w: rect.2, h: rect.3), radii: radii),
+            of: &quad)
     }
 
     // MARK: - Values

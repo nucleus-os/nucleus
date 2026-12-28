@@ -138,6 +138,8 @@ import Testing
             drawing.scene.composition.violation(in: frame.plan, paints: frame.content.paints)
                 == nil)
         #expect(drawing.scene.group?.materialize.violation(in: frame.plan) == nil)
+        // What the steps of the clear blurs draw.
+        var levels: [FrameGraph.Resource: Image] = [:]
         for pass in graph.passes {
             let region = pass.write.region
             switch (pass.work, pass.write.version.resource) {
@@ -146,7 +148,8 @@ import Testing
             case (.scene(let part), .composition):
                 draw(
                     part, of: frame.plan, into: try #require(drawing.composition), from: sources,
-                    over: drawing.retained, filtered: drawing.filtered)
+                    over: drawing.retained, filtered: drawing.filtered,
+                    spread: pass.reads.first.flatMap { levels[$0.version.resource] })
             case (.scene(let part), .target):
                 draw(part, of: frame.plan, into: target, from: sources)
             case (.copy, .target), (.convert, .target):
@@ -158,6 +161,14 @@ import Testing
                         target.symbols[index] = converts ? Self.converted(symbol) : symbol
                     }
                 }
+            case (.spread(let step, of: _), .level):
+                let from = try #require(pass.reads.first).version.resource
+                let source = try #require(
+                    from == .composition ? drawing.composition : levels[from])
+                let held = try #require(graph.storage[from]).bounds
+                let level = level(of: step)
+                levels[pass.write.version.resource] = level
+                recording.append { Self.spread(step, from: source, holding: held, into: level) }
             // The step into the half size stands for all before it: it takes in
             // everything the first one reads, which nothing changes between.
             case (.blur, .level): continue
@@ -329,7 +340,8 @@ import Testing
 
     private func draw(
         _ pass: FrameComposition.Pass, of plan: FramePlan, into image: Image,
-        from sources: Sources, over stack: Image? = nil, filtered: Image? = nil
+        from sources: Sources, over stack: Image? = nil, filtered: Image? = nil,
+        spread: Image? = nil
     ) {
         recording.append {
             switch pass {
@@ -353,8 +365,8 @@ import Testing
             case .backdrop(let backdrop):
                 guard case .backdrop(let spec) = plan.ops[backdrop.operation] else { return }
                 guard let blur = backdrop.filter.blur else {
-                    let filter = backdrop.filter
-                    Self.blur(spec, reads: filter.reads, writes: filter.writes, in: image)
+                    guard let spread else { preconditionFailure("no step of a clear blur") }
+                    Self.blur(spec, as: backdrop.filter, through: spread, in: image)
                     return
                 }
                 guard let filtered else { preconditionFailure("nothing filtered to show") }
@@ -396,13 +408,37 @@ import Testing
         image.symbols = symbols
     }
 
-    /// Everything the filter reads shows in all it writes.
-    private static func blur(
-        _ spec: ExecSpec, reads: RegionRect, writes: RegionRect, in image: Image
+    /// An image for what `step` draws.
+    private func level(of step: GaussianBlur.Step) -> Image {
+        filled(
+            Image(
+                CompositionFormat(
+                    width: step.writes.width, height: step.writes.height, range: .standard)))
+    }
+
+    /// All that `step` reads shows in all it writes, which `level` has room
+    /// for. `source` holds the pixels `held` of its size.
+    private static func spread(
+        _ step: GaussianBlur.Step, from source: Image, holding held: RegionRect, into level: Image
     ) {
-        let look = look(of: .backdrop(spec))
-        let below = indices(of: reads, in: image).reduce(look) { mix($0, image.symbols[$1]) }
-        for index in indices(of: writes, in: image) {
+        let reads = Region(step.reads).translated(x: -held.x, y: -held.y)
+        let below = indices(of: reads, in: source).reduce(UInt64(step.level)) {
+            mix($0, source.symbols[$1])
+        }
+        for index in level.symbols.indices { level.symbols[index] = mix(UInt64(index), below) }
+    }
+
+    /// Everything the filter reads shows in all it writes. One renderer blurs
+    /// `image` itself, and others show the last of the steps, `level`. Both
+    /// take part, so what either reads has to be right.
+    private static func blur(
+        _ spec: ExecSpec, as filter: BackdropDependency, through level: Image, in image: Image
+    ) {
+        let stepped = level.symbols.reduce(look(of: .backdrop(spec))) { mix($0, $1) }
+        let below = indices(of: filter.reads, in: image).reduce(stepped) {
+            mix($0, image.symbols[$1])
+        }
+        for index in indices(of: filter.writes, in: image) {
             image.symbols[index] = mix(image.symbols[index], UInt64(index), below)
         }
     }
@@ -710,8 +746,14 @@ import Testing
                 else { continue }
                 if let blur = filter.blur, let shown = filtered[index] {
                     Self.glass(spec, by: blur, inside: filter.writes, from: shown, onto: image)
-                } else {
-                    Self.blur(spec, reads: filter.reads, writes: filter.writes, in: image)
+                } else if let clear = filter.clear {
+                    var (source, held) = (image, bounds)
+                    for step in clear.steps(drawing: filter.writes, of: bounds) {
+                        let level = level(of: step)
+                        Self.spread(step, from: source, holding: held, into: level)
+                        (source, held) = (level, step.writes)
+                    }
+                    Self.blur(spec, as: filter, through: source, in: image)
                 }
                 continue
             }

@@ -481,24 +481,28 @@ package struct BackdropDependency: Equatable, Sendable {
     /// How a material blurs where a pixel is one of the output's; nil for a
     /// clear blur.
     package let blur: DualKawase?
+    /// How a clear blur does; nil for a material.
+    package let clear: GaussianBlur?
     /// The pixels among those it writes that it replaces. Nothing beneath them
     /// is drawn unless the filter samples it.
     package let replaces: RegionRect?
 
     package init(
         operation: Int, source: Int? = nil, reads: RegionRect, writes: RegionRect,
-        blur: DualKawase? = nil, replaces: RegionRect? = nil
+        blur: DualKawase? = nil, clear: GaussianBlur? = nil, replaces: RegionRect? = nil
     ) {
+        precondition(blur == nil || clear == nil, "two blurs in one")
         self.operation = operation
         self.source = source ?? operation
         self.reads = reads
         self.writes = writes
         self.blur = blur
+        self.clear = clear
         self.replaces = replaces
     }
 
     /// What `spec` takes on `output`, whose first pixel is (0, 0) and past whose
-    /// edges its outermost pixels go on. Nil where it draws nothing there.
+    /// edges its outermost pixels go on. Nil where it changes nothing there.
     /// `source` is the first operation a material does not sample; nil for its
     /// own place. A clear blur samples what it is drawn over.
     package init?(
@@ -518,13 +522,18 @@ package struct BackdropDependency: Equatable, Sendable {
                 replaces: spec.replacedArea?.intersection(output))
             return
         }
+        guard let clear = GaussianBlur(sigma: Double(sigma)) else { return nil }
+        // Graphite takes three deviations around the shape, and the steps of
+        // the native renderers about as many.
         let padding = (3 * sigma).rounded(.up)
         let halo = PlanRect(
             x: spec.region.x - padding, y: spec.region.y - padding,
             w: spec.region.w + 2 * padding, h: spec.region.h + 2 * padding
         ).outwardRect
         guard let reads = halo?.intersection(output) else { return nil }
-        self.init(operation: operation, reads: reads, writes: writes)
+        self.init(
+            operation: operation, reads: reads.union(clear.reads(for: writes, of: output)),
+            writes: writes, clear: clear)
     }
 
     /// The operations whose result it samples.

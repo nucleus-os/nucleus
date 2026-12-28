@@ -26,12 +26,13 @@ struct CompositionPipelines {
         case copy
         /// One quad of a color that nothing cuts.
         case fill
-        case shrunk, shape, shadow, styled, descend, ascend, glass, convert
+        case shrunk, shape, shadow, styled, descend, ascend, glass, halve, gaussian, enlarge
+        case convert
 
         /// Whether it draws a single quad, whose record it is given.
         var isAlone: Bool {
             switch self {
-            case .lone, .fill, .descend, .ascend, .glass: true
+            case .lone, .fill, .descend, .ascend, .glass, .halve, .gaussian, .enlarge: true
             case .quad, .copy, .shrunk, .shape, .shadow, .styled, .convert: false
             }
         }
@@ -47,6 +48,9 @@ struct CompositionPipelines {
             case .descend: .descend
             case .ascend: .ascend
             case .glass: .glass
+            case .halve: .halve
+            case .gaussian: .gaussian
+            case .enlarge: .enlarge
             case .convert: .convert
             }
         }

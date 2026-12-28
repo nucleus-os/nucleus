@@ -37,6 +37,9 @@ struct DrawDivision {
             case .descend: alone(.descend, all)
             case .ascend: alone(.ascend, all)
             case .glass: alone(.glass, all)
+            case .halve: alone(.halve, all)
+            case .gaussian: alone(.gaussian, all)
+            case .enlarge: alone(.enlarge, all)
             case .convert: draws.append(Draw(shader: .convert, records: all))
             case .fill, .quad: divide(all, of: frame.quads)
             }

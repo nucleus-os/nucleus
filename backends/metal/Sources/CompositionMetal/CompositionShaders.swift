@@ -325,5 +325,47 @@ enum CompositionShaders {
             return half4(color * (q.edges.w * rounded(position.xy, q.mask, q.radii)));
         }
 
+        // A Gaussian an application chose. What lies beneath is halved until the
+        // Gaussian is narrow, takes one pass along each axis, and is enlarged
+        // again.
+        fragment half4 halveFragment(float4 position [[position]], constant Quad& q [[buffer(1)]],
+                                     texture2d<half> src [[texture(0)]]) {
+            #pragma METAL fp math_mode(fast)
+            return half4(float4(diagonals(q, src, mapped(&q, position.xy))) / 4);
+        }
+        fragment half4 gaussianFragment(float4 position [[position]],
+                                        constant Quad& q [[buffer(1)]],
+                                        texture2d<half> src [[texture(0)]]) {
+            #pragma METAL fp math_mode(fast)
+            float2 at = mapped(&q, position.xy);
+            // How far away each pair of samples lies, and its weight.
+            const float2 pairs[7] = { q.edges.zw, q.mask.xy, q.mask.zw, q.radii.xy, q.radii.zw,
+                                      q.color.xy, q.color.zw };
+            float4 sum = q.row.w * float4(spot(q, src, at));
+            for (int i = 0; i < 7 && pairs[i].y > 0; ++i) {
+                float2 away = q.edges.xy * pairs[i].x;
+                sum += pairs[i].y * float4(spot(q, src, at - away) + spot(q, src, at + away));
+            }
+            return half4(sum);
+        }
+        // The last step: a cubic B-spline over the four nearest pixels along each
+        // axis, which the linear filter blends two at a time.
+        fragment half4 enlargeFragment(float4 position [[position]],
+                                       constant Quad& q [[buffer(1)]],
+                                       texture2d<half> src [[texture(0)]]) {
+            #pragma METAL fp math_mode(fast)
+            float2 at = mapped(&q, position.xy) - 0.5f, before = floor(at);
+            float2 t = at - before, rest = 1 - t;
+            float2 second = (4 + t*t*(3*t - 6)) / 6, last = t*t*t / 6;
+            float2 low = rest*rest*rest / 6 + second, high = 1 - low;
+            float2 near = before - 0.5f + second/low, far = before + 1.5f + last/high;
+            float4 color =
+                low.y * (low.x * float4(spot(q, src, near))
+                    + high.x * float4(spot(q, src, float2(far.x, near.y))))
+                + high.y * (low.x * float4(spot(q, src, float2(near.x, far.y)))
+                    + high.x * float4(spot(q, src, far)));
+            return half4(color * q.color * rounded(position.xy, q.mask, q.radii));
+        }
+
         """ + conversion
 }

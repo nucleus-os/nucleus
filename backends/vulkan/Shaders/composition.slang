@@ -338,6 +338,56 @@ float4 glassFragment(Quad quad) : SV_Target {
     return color * (quad.edges.w * roundedRectCoverage(p, quad.mask, quad.radii));
 }
 
+// MARK: - Clear blurs
+
+// A Gaussian an application chose. What lies beneath is halved until the
+// Gaussian is narrow, takes one pass along each axis, and is enlarged again.
+
+[shader("fragment")]
+float4 halveFragment(Quad quad) : SV_Target {
+    return diagonals(quad, quad.texel(quad.position.xy), imageSize()) / 4;
+}
+
+[shader("fragment")]
+float4 gaussianFragment(Quad quad) : SV_Target {
+    float2 at = quad.texel(quad.position.xy);
+    float2 size = imageSize();
+    // How far away each pair of samples lies, and its weight.
+    float2 pairs[7] = {
+        quad.edges.zw, quad.mask.xy, quad.mask.zw, quad.radii.xy, quad.radii.zw,
+        quad.color.xy, quad.color.zw
+    };
+    float4 sum = quad.row.w * spot(quad, at, size);
+    for (int i = 0; i < 7 && pairs[i].y > 0; ++i) {
+        float2 away = quad.edges.xy * pairs[i].x;
+        sum += pairs[i].y * (spot(quad, at - away, size) + spot(quad, at + away, size));
+    }
+    return sum;
+}
+
+// The last step: a cubic B-spline over the four nearest pixels along each axis,
+// which the linear filter blends two at a time.
+[shader("fragment")]
+float4 enlargeFragment(Quad quad) : SV_Target {
+    float2 p = quad.position.xy;
+    float2 at = quad.texel(p) - 0.5;
+    float2 before = floor(at);
+    float2 t = at - before;
+    float2 rest = 1 - t;
+    float2 second = (4 + t * t * (3 * t - 6)) / 6;
+    float2 last = t * t * t / 6;
+    float2 low = rest * rest * rest / 6 + second;
+    float2 high = 1 - low;
+    float2 near = before - 0.5 + second / low;
+    float2 far = before + 1.5 + last / high;
+    float2 size = imageSize();
+    float4 color = low.y * (low.x * spot(quad, near, size)
+            + high.x * spot(quad, float2(far.x, near.y), size))
+        + high.y * (low.x * spot(quad, float2(near.x, far.y), size)
+            + high.x * spot(quad, far, size));
+    return color * quad.color * roundedRectCoverage(p, quad.mask, quad.radii);
+}
+
 // MARK: - Styled rectangles
 
 struct Styled {

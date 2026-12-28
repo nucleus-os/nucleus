@@ -55,7 +55,7 @@ import VulkanC
         let copied = 12
         let converted = 82..<88
         // They take the scene from the display's images while they show.
-        let materials = isDirect ? 40..<70 : 8..<38
+        let backdrops = isDirect ? 40..<70 : 8..<38
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
@@ -86,18 +86,16 @@ import VulkanC
             var blended = 0
             var painted = 0
             var filters: [RepairPixelTests.Filter: Int] = [:]
+            var spread = 0
             for step in 0..<steps {
                 if isDirect {
                     frames.pipeline = converted.contains(step) ? FinalPassTests.sRGB8 : nil
                 }
-                if step == materials.lowerBound || step == materials.upperBound {
-                    try frames.edit(
-                        RepairPixelTests.show(
-                            materials.contains(step), RepairPixelTests.materials))
+                if step == backdrops.lowerBound || step == backdrops.upperBound {
+                    try frames.edit(RepairPixelTests.show(backdrops.contains(step)))
                 }
                 if step > 0 {
-                    var absent = RepairPixelTests.backdrops
-                    if materials.contains(step) { absent.subtract(RepairPixelTests.materials) }
+                    let absent = backdrops.contains(step) ? [] : RepairPixelTests.backdrops
                     let edit =
                         step % 3 == 0
                         ? RepairPixelTests.editCells(
@@ -140,7 +138,10 @@ import VulkanC
                 let composition = rendered.scene.composition
                 for case .backdrop(let backdrop) in composition.passes {
                     guard let filter = RepairPixelTests.filter(of: backdrop, in: composition)
-                    else { continue }
+                    else {
+                        spread += 1
+                        continue
+                    }
                     filters[filter, default: 0] += 1
                 }
                 let paintsInPlace = rendered.scene.composition.passes.contains {
@@ -176,6 +177,7 @@ import VulkanC
             #expect(disjoint > 5, "only \(disjoint) frames repaired separate areas")
             #expect(painted > 3, "only \(painted) frames drew a painting's commands")
             #expect(filters[.whole] != nil && filters[.mended] != nil, "materials were \(filters)")
+            #expect(spread > 2, "only \(spread) frames drew a clear blur")
             #expect(isDirect ? direct > 20 : direct == 0, "\(direct) frames were drawn directly")
             if frames.pipeline != nil || isDirect { #expect(blended > 0) }
         }
@@ -329,7 +331,6 @@ import VulkanC
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
-            try frames.edit(RepairPixelTests.show(false, RepairPixelTests.clearBlurs))
             try frames.commit(RepairPixelTests.ClientImage().rgba)
             func copy(_ bounds: RegionRect) -> FrameGraph.Copy {
                 .init(id: 1, source: bounds, width: bounds.width, height: bounds.height)
@@ -377,7 +378,8 @@ import VulkanC
         try withNativeFrames(
             RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
         ) { frames in
-            try frames.edit(RepairPixelTests.show(false, RepairPixelTests.clearBlurs))
+            // A scene's first snapshot has every frame drawn whole.
+            try frames.edit(Self.moving(3, to: Point2D(x: 10, y: 8)))
             try frames.commit(RepairPixelTests.ClientImage().rgba)
             frames.pipeline = FinalPassTests.sRGB8
             let image = try frames.makeImage()
@@ -585,22 +587,6 @@ import VulkanC
             producer.finish()
             try frames.finish()
             #expect(image == nil && signal == nil)
-        }
-    }
-
-    /// Work the native renderer does not draw yet is refused by name, before
-    /// anything of it is submitted.
-    @Test func gpuHeadless_aClearBlurIsRefused() throws {
-        try withNativeFrames(
-            RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
-        ) { frames in
-            try frames.commit(RepairPixelTests.ClientImage().rgba)
-            let image = try frames.makeImage()
-            #expect(throws: FrameRenderer.Failure.refused(.clearBlur)) {
-                try frames.render(frames.prepare(), into: image)
-            }
-            #expect(image.use == .untouched)
-            #expect(frames.composer.work.submissions == 0)
         }
     }
 

@@ -49,10 +49,15 @@ import Testing
         #expect(
             plan.resourceSummary.backdrops == [
                 BackdropDependency(
-                    operation: 0, reads: RegionRect(x: 18, y: 28, width: 84, height: 104),
-                    writes: RegionRect(x: 30, y: 40, width: 60, height: 80))
+                    operation: 0, reads: RegionRect(x: 16, y: 26, width: 88, height: 108),
+                    writes: RegionRect(x: 30, y: 40, width: 60, height: 80),
+                    clear: GaussianBlur(sigma: 4))
             ])
-        // One that is off reads nothing, and neither does one beside the output.
+        // One that is off reads nothing, and neither does one beside the output
+        // or one too narrow to change anything.
+        var sharp = spec
+        sharp.clearBlurSigma = 0
+        plan.appendBackdropExecSpec(sharp)
         var off = spec
         off.enabled = false
         plan.appendBackdropExecSpec(off)

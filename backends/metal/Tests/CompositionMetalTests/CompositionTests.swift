@@ -680,7 +680,8 @@ import Testing
 
     /// A material goes through images of its own that hold more than it needs,
     /// and what it leaves in each is the reference's step.
-    @Test(arguments: MaterialReference.cases + [MaterialReference.flat])
+    @Test(
+        arguments: MaterialReference.cases + MaterialReference.clear + [MaterialReference.flat])
     func aMaterialIsWhatTheReferenceMakesOfIt(_ test: MaterialReference.Case) throws {
         let area = test.output
         var plan = FramePlan(FrameInfo(width: UInt32(area.width), height: UInt32(area.height)))
@@ -747,7 +748,7 @@ import Testing
         }
         check(target, test.colors, width: test.width, within: test.tolerance, test.name)
         guard !test.isExtended, test.materials.count == 1, let material = test.materials.first,
-            material.region == PlanRect(area)
+            material.clearBlurSigma == nil, material.region == PlanRect(area)
         else { return }
         let images = KawaseReference.images(
             of: test.beneath, levels: material.blur.levels, offset: Double(material.blur.offset))

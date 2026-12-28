@@ -883,6 +883,83 @@ import Testing
         #expect(glass.features.contains(.limited))
     }
 
+    /// A clear blur takes its steps through images that hold only what each
+    /// draws, and is cut and faded where it is laid over the scene. A narrow one
+    /// is not halved, and shows the last image pixel for pixel.
+    @Test func aClearBlurGoesThroughImagesOfItsOwn() throws {
+        for (sigma, programs) in [
+            (2, [.gaussian, .gaussian, .quad]),
+            (10, [.halve, .halve, .gaussian, .gaussian, .enlarge]),
+        ] as [(Float, [FrameDraws.Program])] {
+            var plan = FramePlan(FrameInfo(outputId: 1, width: 200, height: 120))
+            plan.appendTextureQuad(Self.window(1, 0, 0))
+            plan.appendBackdropExecSpec(
+                ExecSpec(
+                    clearBlurSigma: sigma, layerId: 9, groupId: 9,
+                    region: PlanRect(x: 90.5, y: 40, w: 40, h: 30),
+                    shape: .rrect(rect: (90.5, 40, 40, 30), radii: (4, 5, 6, 7)), mask: .none,
+                    alpha: 0.75))
+            plan.appendFillQuad(
+                FillQuad(dst: PlanRect(x: 95, y: 45, w: 9, h: 9), color: (1, 0, 0, 0.5)))
+            let draws = try Self.draws(plan).draws
+            let filter = try #require(plan.resourceSummary.backdrops.first)
+            let blur = try #require(filter.clear)
+            let steps = blur.steps(drawing: filter.writes, of: Self.output)
+            let levels = steps.indices.map { FrameGraph.Resource.level($0 + 1, beneath: 1) }
+            #expect(draws.runs.map(\.image) == [.target] + levels + [.target])
+            let made = draws.runs.dropFirst().prefix(steps.count).map {
+                draws.batches[$0.batches]
+            }
+            #expect(made.allSatisfy { $0.count == 1 && $0.first?.replaces == true })
+            // It begins what is drawn over the scene once more.
+            let above = try #require(draws.runs.last)
+            let end = try #require(draws.batches[above.batches].first)
+            #expect(!end.replaces)
+            let batches = made.compactMap(\.first) + [end]
+            #expect(batches.map(\.program) == programs)
+            #expect(batches.map(\.source) == ([.target] + levels).map { .image($0) })
+
+            var held = Self.output
+            for (step, batch) in zip(steps, batches) {
+                let quad = draws.quads[batch.first]
+                #expect(
+                    quad.area
+                        == SIMD4(0, 0, Float(step.writes.width), Float(step.writes.height)))
+                let ratio: Float = step.kind == .halve ? 2 : 1
+                let first = Self.texel(quad, 0, 0)
+                #expect(first.x == (Float(step.writes.x) + 0.5) * ratio - Float(held.x))
+                #expect(first.y == (Float(step.writes.y) + 0.5) * ratio - Float(held.y))
+                #expect(
+                    quad.texels
+                        == SIMD4(0.5, 0.5, Float(held.width) - 0.5, Float(held.height) - 0.5))
+                switch step.kind {
+                case .halve: #expect(quad.edges == SIMD4(0.75, 0.75, 0, 0))
+                case .alongRows, .alongColumns:
+                    let along = step.kind == .alongRows ? SIMD2<Float>(1, 0) : SIMD2(0, 1)
+                    #expect(quad.edges.lowHalf == along)
+                    let pairs = [
+                        quad.edges.highHalf, quad.mask.lowHalf, quad.mask.highHalf,
+                        quad.radii.lowHalf, quad.radii.highHalf, quad.color.lowHalf,
+                        quad.color.highHalf,
+                    ]
+                    #expect(quad.row.w == blur.samples.center)
+                    #expect(Array(pairs.prefix { $0.y > 0 }) == blur.samples.pairs)
+                }
+                held = step.writes
+            }
+            let last = draws.quads[end.first]
+            #expect(last.area == FrameDraws.edges(filter.writes))
+            #expect(last.mask == SIMD4(90.5, 40, 130.5, 70))
+            #expect(last.radii == SIMD4(4, 5, 6, 7))
+            #expect(last.color == SIMD4(repeating: 0.75))
+            #expect(last.features.contains(.exact) == (sigma == 2))
+            #expect(last.features.isSuperset(of: [.image, .mask]))
+            let ratio = Float(1 << blur.levels)
+            let first = Self.texel(last, 0, 0)
+            #expect(first == SIMD2(0.5 / ratio - Float(held.x), 0.5 / ratio - Float(held.y)))
+        }
+    }
+
     /// A material that finds all it samples filtered is drawn with the rest of
     /// the scene, beneath what follows. Its middle replaces what is there, and
     /// its rounded rim blends over the background.
@@ -935,12 +1012,5 @@ import Testing
         #expect(throws: FrameDraws.Refusal.partialReplacement) {
             try Self.draws(replacement)
         }
-        var backdrop = Self.plan(Self.window(1, 0, 0))
-        backdrop.appendBackdropExecSpec(
-            ExecSpec(
-                clearBlurSigma: 2, layerId: 9, groupId: 9,
-                region: PlanRect(x: 10, y: 10, w: 20, h: 20), shape: .rect((10, 10, 20, 20)),
-                mask: .none))
-        #expect(throws: FrameDraws.Refusal.clearBlur) { try Self.draws(backdrop) }
     }
 }

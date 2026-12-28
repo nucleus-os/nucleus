@@ -298,19 +298,20 @@ import Testing
         var plan = FramePlan(FrameInfo(width: 100, height: 100))
         plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))
         plan.appendBackdropExecSpec(Self.backdrop(Self.rect(40, 40, 20, 20), sigma: 2))
-        plan.appendTextureQuad(Self.texture(.content, 2, Self.rect(34, 34, 6, 32), opaque: true))
-        let repair = Self.region(34, 34, 32, 32)
+        plan.appendTextureQuad(Self.texture(.content, 2, Self.rect(33, 33, 7, 34), opaque: true))
+        let repair = Self.region(33, 33, 34, 34)
         let composition = FrameComposition(plan, output: Self.output, repair: repair)
         #expect(
             composition.passes == [
-                .clear(repair), .draw([Self.piece(0, 34, 34, 32, 32)]),
+                .clear(repair), .draw([Self.piece(0, 33, 33, 34, 34)]),
                 .backdrop(
                     .init(
                         BackdropDependency(
-                            operation: 1, reads: RegionRect(x: 34, y: 34, width: 32, height: 32),
-                            writes: RegionRect(x: 40, y: 40, width: 20, height: 20)),
+                            operation: 1, reads: RegionRect(x: 33, y: 33, width: 34, height: 34),
+                            writes: RegionRect(x: 40, y: 40, width: 20, height: 20),
+                            clear: GaussianBlur(sigma: 2)),
                         draws: Self.region(40, 40, 20, 20), on: Self.output)),
-                .draw([Self.piece(2, 34, 34, 6, 32)]),
+                .draw([Self.piece(2, 33, 33, 7, 34)]),
             ])
         #expect(composition.drawnOperationCount == 3)
         #expect(composition.violation(in: plan) == nil)

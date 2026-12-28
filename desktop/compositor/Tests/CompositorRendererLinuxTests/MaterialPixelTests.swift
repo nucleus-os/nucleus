@@ -76,6 +76,26 @@ import Testing
         }
     }
 
+    /// The native composer's steps come out as the Gaussian that was asked for.
+    /// Skia has steps of its own, which come close to it.
+    @Test func gpuHeadless_aClearBlurIsItsGaussian() throws {
+        try withComparison { comparison in
+            for test in MaterialReference.clear {
+                let expected = test.colors
+                for encoder in EncoderComparison.Encoder.allCases {
+                    let shown = try comparison.pixels(
+                        of: Self.plan(test), by: encoder,
+                        route: test.isExtended ? .converted(FinalPassTests.sRGB8) : .direct,
+                        on: test.output, named: "material-\(test.name)")
+                    Self.check(
+                        shown, expected, within: encoder == .vulkan ? test.tolerance : 6,
+                        width: test.width,
+                        "\(test.name) by \(encoder)")
+                }
+            }
+        }
+    }
+
     /// The images on the way hold what the reference's do, down to the half
     /// size that the output keeps.
     @Test func gpuHeadless_everyStepIsWhatTheReferenceMakesOfIt() throws {
@@ -192,27 +212,30 @@ import Testing
         }
     }
 
-    /// Both cut a material to its corners alike, and fade all of it, the tint
-    /// too.
+    /// Both cut a material and a clear blur to their corners alike, and fade all
+    /// of either, the tint too. Neither halves the source of so narrow a blur.
     @Test func gpuHeadless_bothEncodersCutAndFadeAlike() throws {
         try withComparison { comparison in
-            let test = try requireValue(
-                MaterialReference.cases.first { $0.name == "tinted and fading" }, "no such case")
-            for alpha: Float in [1, 0.5, 0] {
-                var material = test.materials[0]
-                material.region = PlanRect(x: 12.4, y: 8.7, w: 61.3, h: 44.6)
-                material.shape = .rrect(rect: (12.4, 8.7, 61.3, 44.6), radii: (14, 3, 0, 9.5))
-                material.noise = 0.02
-                material.alpha = alpha
-                var plan = FramePlan(FrameInfo(width: 96, height: 64))
-                for fill in test.ground { plan.appendFillQuad(fill) }
-                let beneath = try comparison.pixels(of: plan, by: .vulkan)
-                plan.appendBackdropExecSpec(material)
-                let native = try comparison.pixels(of: plan, by: .vulkan)
-                let graphite = try comparison.pixels(of: plan, by: .graphite)
-                let largest = zip(native, graphite).map { abs(Int($0) - Int($1)) }.max() ?? 0
-                #expect(largest <= 2, "\(largest) apart at \(alpha)")
-                #expect((native == beneath) == (alpha == 0))
+            let cases = MaterialReference.cases + MaterialReference.clear
+            for name in ["tinted and fading", "squares, σ 2.0"] {
+                let test = try requireValue(cases.first { $0.name == name }, "no \(name)")
+                for alpha: Float in [1, 0.5, 0] {
+                    var material = test.materials[0]
+                    material.region = PlanRect(x: 12.4, y: 8.7, w: 61.3, h: 44.6)
+                    material.shape = .rrect(
+                        rect: (12.4, 8.7, 61.3, 44.6), radii: (14, 3, 0, 9.5))
+                    if material.clearBlurSigma == nil { material.noise = 0.02 }
+                    material.alpha = alpha
+                    var plan = FramePlan(FrameInfo(width: 96, height: 64))
+                    for fill in test.ground { plan.appendFillQuad(fill) }
+                    let beneath = try comparison.pixels(of: plan, by: .vulkan)
+                    plan.appendBackdropExecSpec(material)
+                    let native = try comparison.pixels(of: plan, by: .vulkan)
+                    let graphite = try comparison.pixels(of: plan, by: .graphite)
+                    let largest = zip(native, graphite).map { abs(Int($0) - Int($1)) }.max() ?? 0
+                    #expect(largest <= 2, "\(name): \(largest) apart at \(alpha)")
+                    #expect((native == beneath) == (alpha == 0), "\(name) at \(alpha)")
+                }
             }
         }
     }

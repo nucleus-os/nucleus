@@ -33,6 +33,10 @@ import Testing
                 mask: .none, enabled: true))
     }
 
+    /// The pixels its blur goes through: 20 columns with seven more pixels at
+    /// both ends, then those it shows.
+    private static let blurred: UInt64 = 20 * 34 + 20 * 20
+
     /// Client 1 everywhere, painting 2 over it, and with `glass` a backdrop
     /// that samples both under the client shown once more.
     private static func plan(glass: Bool = true) -> FramePlan {
@@ -94,7 +98,12 @@ import Testing
 
     /// The passes after the scene's.
     private static func output(of graph: FrameGraph) -> [FrameGraph.Pass] {
-        graph.passes.filter { if case .scene = $0.work { false } else { true } }
+        graph.passes.filter {
+            switch $0.work {
+            case .scene, .blur, .spread: false
+            case .copy, .scale, .blendPointer, .convert: true
+            }
+        }
     }
 
     /// Every pass reads the newest version of pixels that show the frame, and
@@ -324,43 +333,59 @@ import Testing
         #expect(partial.drawn.count == 1 && all.drawn.count == 1)
     }
 
-    /// Each write makes the image's next version, a filter samples the one
-    /// before it, and the display and the copies read the last.
+    /// Each write makes the image's next version, a clear blur starts from the
+    /// one before it, and the display and the copies read the last.
     @Test func eachPassReadsTheVersionBeforeIt() throws {
         let graph = Self.graph(
             copies: [FrameGraph.Copy(id: 7, source: Self.output, width: 100, height: 80)])
+        let first = FrameGraph.Resource.level(1, beneath: 2)
+        let second = FrameGraph.Resource.level(2, beneath: 2)
         #expect(
             graph.passes.map(\.write.version) == [
-                Version(.composition, 1), Version(.composition, 2), Version(.composition, 3),
-                Version(.composition, 4), Version(.target, 1), Version(.copy(7), 1),
+                Version(.composition, 1), Version(.composition, 2), Version(first, 1),
+                Version(second, 1), Version(.composition, 3), Version(.composition, 4),
+                Version(.target, 1), Version(.copy(7), 1),
             ])
         #expect(graph.passes[0].reads.isEmpty)
         let whole = Region(Self.output)
         #expect(graph.passes[1].reads == [.init(Version(.composition, 1), whole, .blend)])
+        // Along the rows, then the columns, and over the scene.
+        let shown = Region(RegionRect(x: 40, y: 20, width: 20, height: 20))
+        let rows = Region(RegionRect(x: 40, y: 13, width: 20, height: 34))
         #expect(
             graph.passes[2].reads == [
                 .init(
                     Version(.composition, 2),
-                    Region(RegionRect(x: 34, y: 14, width: 32, height: 32)), .sample),
-                .init(
-                    Version(.composition, 2),
-                    Region(RegionRect(x: 40, y: 20, width: 20, height: 20)), .blend),
+                    Region(RegionRect(x: 33, y: 13, width: 34, height: 34)), .sample)
             ])
-        for pass in graph.passes[4...] {
+        #expect(graph.passes[2].write.region == rows)
+        #expect(graph.passes[3].reads == [.init(Version(first, 1), rows, .sample)])
+        #expect(graph.passes[3].write.region == shown)
+        #expect(
+            graph.passes[4].reads == [
+                .init(Version(second, 1), shown, .sample),
+                .init(Version(.composition, 2), shown, .blend),
+            ])
+        for pass in graph.passes[6...] {
             #expect(pass.reads == [.init(Version(.composition, 4), whole, .sample)])
         }
 
-        #expect(graph.lastReader(of: Version(.composition, 2)) == 2)
-        #expect(graph.lastReader(of: Version(.composition, 4)) == 5)
+        #expect(graph.lastReader(of: Version(.composition, 2)) == 4)
+        #expect(graph.lastReader(of: Version(.composition, 4)) == 7)
         #expect(graph.lastReader(of: Version(.target, 1)) == nil)
-        #expect(graph.passes.indices.map(graph.dependencies) == [[], [0], [1], [2], [3], [3]])
+        #expect(
+            graph.passes.indices.map(graph.dependencies)
+                == [[], [0], [1], [2], [1, 2, 3], [4], [5], [5]])
+        // They are the native renderers' own, which Graphite makes no image for.
+        #expect(graph.levels.map(\.resources) == [[first], [second]])
+        #expect(graph.materialLevels.isEmpty)
 
         // The client shows under the glass and over it, and is one import.
         let client = Self.texture(.content, 1)
         let painting = Self.texture(.paint, 2)
         #expect(graph.passes[1].contents == [client, painting])
-        #expect(graph.passes[3].contents == [client])
-        #expect(graph.lastReader(of: client) == .pass(3))
+        #expect(graph.passes[5].contents == [client])
+        #expect(graph.lastReader(of: client) == .pass(5))
         #expect(graph.lastReader(of: painting) == .pass(1))
         #expect(graph.clientSurfaceIDs == [1])
     }
@@ -413,8 +438,9 @@ import Testing
         #expect(graph.storage[.copy(9)]?.range == nil)
         #expect(graph.storage[.copy(9)]?.isTransient == false)
 
-        // The filter's samples and the image to read back, in their formats.
-        #expect(graph.intermediateBytes == 32 * 32 * 8 + 50 * 40 * 4)
+        // What the blur goes through and the image to read back, in their
+        // formats.
+        #expect(graph.intermediateBytes == Self.blurred * 8 + 50 * 40 * 4)
         #expect(graph.lastReader(of: composed) == graph.passes.count - 2)
     }
 
@@ -440,7 +466,7 @@ import Testing
         #expect(scene.violation == nil)
         #expect(scene.storage[.composition]?.root == nil)
         #expect(scene.storage[.target] == nil)
-        #expect(scene.intermediateBytes == (100 * 80 + 32 * 32 + 50 * 40) * 4)
+        #expect(scene.intermediateBytes == (100 * 80 + Self.blurred + 50 * 40) * 4)
     }
 
     /// What a copy samples holds every pixel that bilinear filtering takes
@@ -615,11 +641,11 @@ import Testing
         let graph = Self.graph(plan, converts: true, pointer: Self.pointer)
         #expect(graph.intermediateBytes == 16 * 16 * 8)
         #expect(Self.graph(plan, pointer: Self.pointer).intermediateBytes == 0)
-        // A filter's samples count too, in the format of what it samples.
-        #expect(Self.graph().intermediateBytes == 32 * 32 * 4)
+        // What a blur goes through counts too, in the format of what it samples.
+        #expect(Self.graph().intermediateBytes == Self.blurred * 4)
         #expect(
             Self.graph(converts: true, pointer: Self.pointer).intermediateBytes
-                == (32 * 32 + 16 * 16) * 8)
+                == (Self.blurred + 16 * 16) * 8)
         #expect(graph.storage[.pointerBlend]?.bounds == Self.pointer)
         #expect(graph.storage[.pointerBlend]?.range == .extended)
         let passes = Self.output(of: graph)

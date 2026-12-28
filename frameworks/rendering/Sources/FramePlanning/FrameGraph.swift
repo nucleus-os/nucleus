@@ -28,8 +28,9 @@ package struct FrameGraph: Sendable {
         /// The picture of the pointer that copy shows, which can be another
         /// than the display's. No pass writes it.
         case copyPointer(UInt64)
-        /// A smaller size of what lies beneath the backdrop at an operation,
-        /// halved that often.
+        /// An image that a blur of what lies beneath the backdrop at an
+        /// operation goes through. A material numbers them by how often each is
+        /// halved, a clear blur by the step that draws each, from 1 on.
         case level(Int, beneath: Int)
         /// The half size of the output with the filtered source of every
         /// material, each where it lies: the one the output keeps, or one made
@@ -83,11 +84,14 @@ package struct FrameGraph: Sendable {
     }
 
     package enum Work: Sendable, Equatable {
-        /// Draw a part of the scene, or filter what is drawn of it. For a
-        /// material this is the last step of its blur, and its treatment.
+        /// Draw a part of the scene. For a backdrop this is the last step of its
+        /// blur, and its treatment.
         case scene(FrameComposition.Pass)
         /// Take that step of filtering what lies beneath a material.
         case blur(step: Int, of: DualKawase.Pyramid)
+        /// Take that step of a clear blur. Graphite takes all of it with the
+        /// backdrop itself.
+        case spread(GaussianBlur.Step, of: GaussianBlur)
         /// Copy pixels as they are.
         case copy
         /// Stretch pixels over the destination, filtering between them.
@@ -502,6 +506,8 @@ package struct FrameGraph: Sendable {
                     if backdrop.filter.blur != nil {
                         prepareFiltered(for: scene, range: storage[image]?.range)
                         source = (.filtered, backdrop.shows)
+                    } else if let clear = backdrop.filter.clear {
+                        source = spread(backdrop, by: clear, from: image)
                     }
                     add(
                         .scene(pass),
@@ -510,6 +516,26 @@ package struct FrameGraph: Sendable {
                         ], to: image, backdrop.draws)
                 }
             }
+        }
+
+        /// Blur for `backdrop` what `image` shows by now. Returns the image that
+        /// the last step ends in, and all the pixels it has.
+        private mutating func spread(
+            _ backdrop: FrameComposition.Backdrop, by blur: GaussianBlur, from image: Resource
+        ) -> (image: Resource, reads: Region) {
+            var last = image
+            var held = Region()
+            let steps = blur.steps(drawing: backdrop.filter.writes, of: backdrop.output)
+            for (index, step) in steps.enumerated() {
+                let next = Resource.level(index + 1, beneath: backdrop.operation)
+                storage[next] = Storage(
+                    bounds: step.writes, range: storage[image]?.range, isTransient: true)
+                add(
+                    .spread(step, of: blur), reading: [(last, Region(step.reads), .sample)],
+                    to: next, Region(step.writes))
+                (last, held) = (next, Region(step.writes))
+            }
+            return (last, held)
         }
 
         /// The image that every material of `scene` is filtered into.
@@ -555,25 +581,33 @@ package struct FrameGraph: Sendable {
         imports.compactMap { $0.role == .content ? $0.handle.raw : nil }
     }
 
-    /// An image that holds the same size of every material's blur.
+    /// An image that holds the same level of every backdrop's blur.
     package struct Level: Sendable, Equatable {
-        /// What it stands for, in the order of the materials.
+        /// What it stands for, in the order of the backdrops.
         package fileprivate(set) var resources: [Resource]
         /// As large as the largest of them. Each begins at its first pixel.
         package fileprivate(set) var storage: Storage
     }
 
-    /// The images made for this recording that the materials' blurs go through,
-    /// the largest size first. A material is done with them before the next one
-    /// begins, so they share.
-    package var levels: [Level] {
+    /// The images made for this recording that the backdrops' blurs go through,
+    /// in the order of their levels. A backdrop is done with them before the
+    /// next one begins, so they share.
+    package var levels: [Level] { levels { _ in true } }
+
+    /// Those of the materials alone, for a renderer that takes a clear blur
+    /// without its steps.
+    package var materialLevels: [Level] {
+        levels { if case .blur = $0 { true } else { false } }
+    }
+
+    private func levels(drawnBy isDrawing: (Work) -> Bool) -> [Level] {
         var levels: [Int: Level] = [:]
-        for pass in passes {
+        for pass in passes where isDrawing(pass.work) {
             let resource = pass.write.version.resource
             guard let image = storage[resource], image.isTransient else { continue }
             let level: Int
             switch resource {
-            case .level(let size, beneath: _): level = size
+            case .level(let number, beneath: _): level = number
             // What the steps end in, where the output keeps none.
             case .filtered: level = 0
             default: continue
@@ -593,8 +627,8 @@ package struct FrameGraph: Sendable {
     }
 
     /// What is set aside for this recording alone: the images made for it, at
-    /// their whole size, and what each clear blur samples of the image it draws
-    /// into, in that image's format.
+    /// their whole size. Graphite makes others for a clear blur, whose size it
+    /// does not tell.
     package var intermediateBytes: UInt64 {
         func bytes(_ pixels: UInt64, _ range: ContentRange?) -> UInt64 {
             pixels * (range ?? .standard).bytesPerPixel
@@ -605,15 +639,8 @@ package struct FrameGraph: Sendable {
             default: true
             }
         }
-        let images = (own.values + levels.map(\.storage)).reduce(UInt64(0)) {
+        return (own.values + levels.map(\.storage)).reduce(UInt64(0)) {
             $1.isTransient ? $0 + bytes($1.bounds.pixelCount, $1.range) : $0
-        }
-        return passes.reduce(images) {
-            guard case .scene(.backdrop(let backdrop)) = $1.work, backdrop.filter.blur == nil
-            else { return $0 }
-            return $0
-                + bytes(
-                    backdrop.filter.reads.pixelCount, storage[$1.write.version.resource]?.range)
         }
     }
 

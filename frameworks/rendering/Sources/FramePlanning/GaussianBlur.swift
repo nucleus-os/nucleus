@@ -1,5 +1,17 @@
 package import RenderModel
 
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Android)
+import Android
+#elseif canImport(Darwin)
+import Darwin
+#elseif os(Windows)
+import CRT
+#elseif arch(wasm32)
+import WasmLibc
+#endif
+
 /// A Gaussian blur whose deviation an application chose, in the output's
 /// pixels.
 ///
@@ -50,6 +62,25 @@ package struct GaussianBlur: Hashable, Sendable {
 
     /// How many pixels to each side of its own a pixel of the two passes takes.
     package var radius: Int32 { Int32((Self.reach * remainder).rounded(.up)) }
+
+    /// What a pixel of the two passes samples through a linear filter: itself,
+    /// weighted by `center`, and up to seven `pairs` of the pixels to both
+    /// sides. Each has how far away it lies, between two pixels that it blends
+    /// as the Gaussian does, and the weight of them both. All the weights add
+    /// up to one.
+    package var samples: (center: Float, pairs: [SIMD2<Float>]) {
+        let variance = remainder * remainder
+        let weights = (0...Int(radius)).map { exp(-Double($0 * $0) / (2 * variance)) }
+        let total = 2 * weights.reduce(0, +) - weights[0]
+        let pairs = stride(from: 1, to: weights.count, by: 2).compactMap { near in
+            let far = near + 1 < weights.count ? weights[near + 1] : 0
+            let both = weights[near] + far
+            // One too light to matter ends them.
+            return both / total < 1e-9
+                ? nil : SIMD2(Float(Double(near) + far / both), Float(both / total))
+        }
+        return (Float(weights[0] / total), pairs)
+    }
 
     /// One pass, from an image into the next.
     package struct Step: Equatable, Sendable {
