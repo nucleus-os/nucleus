@@ -283,10 +283,13 @@ package final class ImageStorage {
         shortRecordings = Self.shortSpan
     }
 
+    /// Whether the recording being made still needs this image.
+    func isRecorded(_ lease: Lease) -> Bool { recorded.contains(lease.id) }
+
     /// The recording being made reads the image.
     package func read(_ lease: Lease) {
         // Many paintings lie on one page, and each reads it.
-        guard !recorded.contains(lease.id), var image = held[lease.id] else { return }
+        guard !isRecorded(lease), var image = held[lease.id] else { return }
         reads += 1
         image.readAt = reads
         image.worth = worth(of: image.use)

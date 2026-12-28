@@ -412,7 +412,11 @@ package struct FrameDraws: Sendable {
                     quad.row.z += y
                     source = .page(place.page)
                 }
-                setEdges(edges, of: &quad)
+                // A tile's own edges can be whole even when the painting's
+                // outer edges are fractional.
+                if !shown.tiles.isEmpty || !quad.features.contains(.exact) {
+                    setEdges(edges, of: &quad)
+                }
                 setMask(texture.maskRRect, of: &quad)
                 var opaque = try opaqueArea(
                     of: op, replacing: texture.blendMode == .src, by: quad, isOpaque: false)
@@ -641,6 +645,17 @@ package struct FrameDraws: Sendable {
         let source = mapping.source ?? whole
         let shown = mapping.destination
         guard source.w > 0, source.h > 0, shown.w > 0, shown.h > 0 else { return nil }
+        // A painting usually shows all its pixels one for one. Its texel
+        // coordinates are a translation, including when a repair cuts it.
+        if mapping.source == nil, mapping.transform == .none,
+            shown.w == whole.w, shown.h == whole.h, shown.exactPixels != nil
+        {
+            quad.column = SIMD4(1, 0, -shown.x, 0)
+            quad.row = SIMD4(0, 1, -shown.y, 0)
+            quad.texels = SIMD4(0.5, 0.5, whole.w - 0.5, whole.h - 0.5)
+            quad.features = [.image, .exact]
+            return false
+        }
         // Where the destination's corners lie in the source, each taken as a
         // unit square. Between them it is linear.
         let transform = mapping.transform

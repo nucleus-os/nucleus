@@ -600,6 +600,60 @@ import Testing
         #expect(bench.images.takeWork() == PaintWork(partial: 1))
     }
 
+    /// A full page has room for an edit, even while its last reader is queued.
+    /// If the edit is discarded the next recording must draw it again.
+    @Test func anEditKeepsItsPlaceOnAFullPage() throws {
+        let bench = PageBench(budget: 256 * 256 * 4)
+        var originals: [PageBench.Shown] = []
+        for layer in 1...4 as ClosedRange<UInt64> {
+            originals.append(try #require(bench.paint(1, layer: layer, width: 128, height: 128)))
+        }
+        bench.settle()
+        let old = originals[2]
+        _ = bench.images.takeWork()
+        for submit in [false, true] {
+            let edit = try #require(bench.paint(2, layer: 3, width: 128, height: 128))
+            #expect(edit.page === old.page && edit.area == old.area)
+            #expect(bench.images.takeWork() == PaintWork(whole: 1))
+            bench.settle(submitted: submit)
+            for (index, original) in originals.enumerated() {
+                let expected = submit && index == 2 ? edit.mark : original.mark
+                #expect(original.page.values(original.area) == [expected])
+            }
+        }
+        #expect(bench.storage.refusals == 0)
+    }
+
+    @Test func anEditPreservesAnEarlierReadInTheSameRecording() throws {
+        let bench = PageBench()
+        _ = try #require(bench.paint(1, layer: 1))
+        bench.settle()
+        let read = try #require(bench.paint(1, layer: 1))
+        let edit = try #require(bench.paint(2, layer: 1))
+        bench.settle()
+        for shown in [read, edit] {
+            #expect(shown.page.values(shown.area) == [shown.mark])
+        }
+    }
+
+    /// The encoder resolves a page by number after all paintings have been
+    /// requested. Moving the last painting off it must not hide that number.
+    @Test func aPageCanStillBeBoundAfterItsLastPaintingMoves() throws {
+        let bench = PageBench()
+        _ = try #require(bench.paint(1, layer: 1, width: 256, height: 256))
+        bench.settle()
+        let read = try #require(bench.paint(1, layer: 1, width: 256, height: 256))
+        let number = try #require(read.number)
+        let edit = try #require(bench.paint(2, layer: 1, width: 256, height: 256))
+        #expect(edit.page !== read.page)
+        let canBind = bench.images.page(number) === read.page
+        #expect(canBind)
+        bench.settle()
+        #expect(bench.images.page(number) == nil)
+        #expect(read.page.values(read.area) == [read.mark])
+        #expect(edit.page.values(edit.area) == [edit.mark])
+    }
+
     /// The recording being made can still show what a painting replaces, so its
     /// place is drawn into only in the next one.
     @Test func aPlaceIsGivenAwayAfterTheRecordingThatReadsIt() throws {

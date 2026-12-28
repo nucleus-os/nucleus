@@ -5887,12 +5887,32 @@ still requires a gain on the integrated path with effects.
 The [comparison](../../integration-tests/session/Tests/SessionIntegrationTests/RendererComparisonTests.swift)
 shows one full-screen application window under each renderer in turn, Graphite
 first and last. Each of five scenes takes 250 steps, and every step changes
-what is shown. Both renderers must present every step, and show the same
-pixels before, and after a stop partway.
+what is shown. The fixture checks the step marker and compares captures
+before motion and at rest afterward, allowing three levels per channel.
+On the physical display it requires at least 98 presentations per 100
+steps. The count includes settling frames and cannot identify individual
+skipped steps.
 
 ```sh
 collider test session-seat.linux-x86_64 --interrupt-desktop --trace --trace-gpu-state --filter RendererComparisonTests
 ```
+
+Use the application's PID and motion interval in each `Scene` record.
+Match submissions in that interval to completions by process, context and
+serial. Estimate GPU kcycles as the frame's GPU nanoseconds times the
+last sampled graphics clock in MHz at submission, divided by a million.
+Check sample coverage and clock changes. This estimate includes paint
+and composition and can miss a clock change during execution. Compare
+elapsed GPU time too.
+
+Measure CPU recording with `swift.renderer.frame.record_total_ns`. For
+native paint, `swift.producer.paint.hit_ns` and `miss_ns` sum the time to
+resolve requests that reused existing images and requests that drew any
+pixels, respectively. The latter includes `swift.producer.paint.draw_ns`,
+the time inside the painter. These are per-composition totals, emitted
+only for nonzero work. Divide the sum over the interval by the repaint
+count for a mean cost per changed label in the table. A request for
+several tiles can repaint more than once.
 
 Both presented 252 to 254 frames for the 250 steps of each scene. Medians on
 3840×2160 with driver 620.85.02, memory at 10501 MHz, automatic GPU clocks and

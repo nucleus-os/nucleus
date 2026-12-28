@@ -174,6 +174,23 @@ package final class PaintedImages<Image> {
         case refused
     }
 
+    /// A place outlives the revisions drawn into it. Keep its sampling data
+    /// with it so a frame can use it without finding the page or allocating.
+    private final class Spot {
+        let page: PaintPages<Image>.Page
+        let area: RegionRect
+        let parts: [Part]
+        /// The last recording that asked for these pixels.
+        var read: UInt64
+
+        init(_ page: PaintPages<Image>.Page, _ area: RegionRect, recording: UInt64) {
+            self.page = page
+            self.area = area
+            read = recording
+            parts = [Part(image: page.image, place: .init(page: page.number, x: area.x, y: area.y))]
+        }
+    }
+
     /// A painting, or a tile of one, that is drawn.
     private struct Entry {
         /// Its image can pass on to the next painting.
@@ -182,13 +199,9 @@ package final class PaintedImages<Image> {
         /// The image's, which all that lies on a page has in common.
         let lease: ImageStorage.Lease
         /// Where on which page it lies; nil in an image of its own.
-        var spot: (page: UInt64, area: RegionRect)?
+        var spot: Spot?
         /// Whether a submitted recording drew it.
         var isDrawn = false
-
-        var place: FrameDraws.Place? {
-            spot.map { .init(page: $0.page, x: $0.area.x, y: $0.area.y) }
-        }
     }
 
     /// What there is of one layer's painting. A frame asks for that of every
@@ -267,6 +280,8 @@ package final class PaintedImages<Image> {
     private var layers: [UInt64: Layer] = [:]
     /// The pages that small paintings share; nil where none do.
     private var pages: PaintPages<Image>?
+    /// Two drawings in one recording may still need different revisions.
+    private var recording: UInt64 = 1
     /// The layers with something that no submitted recording has drawn yet.
     private var undrawnLayers: [UInt64] = []
     private var undrawnShadows: Set<ShadowKey> = []
@@ -310,11 +325,12 @@ package final class PaintedImages<Image> {
             Int(painting.width) * Int(painting.height) <= PaintProduction.maximumWholePixels,
             let entry = layer.whole.first(where: { $0.key == painting })
         else { return nil }
-        if let spot = entry.spot, pages?.isSparse(spot.page) == true { return nil }
+        if entry.spot?.page.isSparse == true { return nil }
+        entry.spot?.read = recording
         storage.read(entry.lease)
         return Shown(
             width: painting.width, height: painting.height,
-            parts: [Part(image: entry.image, place: entry.place)])
+            parts: entry.spot?.parts ?? [Part(image: entry.image)])
     }
 
     /// The images `outputID` draws `production` from: one, or those of a large
@@ -341,7 +357,11 @@ package final class PaintedImages<Image> {
             let shares = production.content.isPlain && PaintPages<Image>.takes(key)
             switch entry(of: key, damage: damage, shares: shares, draw: draw) {
             case .drawn(let entry):
-                parts.append(Part(image: entry.image, tile: tile, place: entry.place))
+                if let spot = entry.spot {
+                    parts = spot.parts
+                } else {
+                    parts.append(Part(image: entry.image, tile: tile))
+                }
             case .failed: break
             case .refused: return .refused
             }
@@ -363,6 +383,7 @@ package final class PaintedImages<Image> {
         let entries = layers[key.layerID]?.entries(of: key.area) ?? []
         if let entry = entries.first(where: { $0.key == key }) {
             storage.read(entry.lease)
+            entry.spot?.read = recording
             return .drawn(movedOffSparsePage(entry, draw: draw) ?? entry)
         }
         if layers[key.layerID]?.failed.contains(key) == true { return .failed }
@@ -419,6 +440,10 @@ package final class PaintedImages<Image> {
         if isWhole { work.whole += 1 } else { work.partial += 1 }
         let layerID = entry.key.layerID
         layers[layerID, default: Layer()].update(entry.key.area) { $0.append(entry) }
+        markUndrawn(layerID)
+    }
+
+    private func markUndrawn(_ layerID: UInt64) {
         if layers[layerID]?.isUndrawn == false {
             layers[layerID]?.isUndrawn = true
             undrawnLayers.append(layerID)
@@ -446,13 +471,13 @@ package final class PaintedImages<Image> {
 
     private func vacate(_ entry: Entry) {
         guard let spot = entry.spot else { return storage.release(entry.lease) }
-        if let lease = pages?.vacate(spot.area, of: spot.page) { storage.release(lease) }
+        pages?.vacate(spot.area, of: spot.page, in: storage)
     }
 
     // MARK: - Pages
 
     /// The page of that number, which a painting the recording shows lies on.
-    package func page(_ number: UInt64) -> Image? { pages?.image(of: number) }
+    package func page(_ number: UInt64) -> Image? { pages?.page(number)?.image }
 
     /// Draw all of `key` on a page that has room, or on a new one. Nil when it
     /// takes an image of its own instead.
@@ -460,8 +485,22 @@ package final class PaintedImages<Image> {
         _ key: PaintKey, draw: (Drawing) -> MadeImage<Image>
     ) -> Outcome<Entry>? {
         guard pages != nil else { return nil }
+        // An edit of a label usually fits exactly where it was. Keep neighbors
+        // together and spare the search for another place. Earlier submissions
+        // read before this one writes. A read or draw in this recording still
+        // needs the old place, as does another output showing the same revision
+        // at a different scale.
+        if let index = layers[key.layerID]?.whole.firstIndex(where: { entry in
+            guard let spot = entry.spot, spot.read != recording else { return false }
+            return !entry.key.showsSame(as: key) && entry.key.range == key.range
+                && entry.key.width == key.width && entry.key.height == key.height
+        }),
+            let spot = layers[key.layerID]?.whole[index].spot
+        {
+            return drawOnPage(key, spot, replacing: index, draw: draw)
+        }
         if let (page, area) = pages?.place(key) {
-            return drawOnPage(key, page, area, draw: draw)
+            return drawOnPage(key, Spot(page, area, recording: recording), draw: draw)
         }
         // A page takes more room than there may be.
         guard !storage.isShort, let new = pages?.newPage(for: key) else { return nil }
@@ -481,7 +520,7 @@ package final class PaintedImages<Image> {
         else { return nil }
         let entry = Entry(
             key: key, image: made.image, lease: made.lease,
-            spot: (page: page.number, area: new.area))
+            spot: Spot(page, new.area, recording: recording))
         hold(entry)
         return .drawn(entry)
     }
@@ -493,23 +532,29 @@ package final class PaintedImages<Image> {
     }
 
     private func drawOnPage(
-        _ key: PaintKey, _ page: PaintPages<Image>.Page, _ area: RegionRect,
+        _ key: PaintKey, _ spot: Spot, replacing index: Int? = nil,
         draw: (Drawing) -> MadeImage<Image>
     ) -> Outcome<Entry> {
+        let page = spot.page
         storage.read(page.lease)
-        let entry = Entry(
-            key: key, image: page.image, lease: page.lease,
-            spot: (page: page.number, area: area))
-        switch draw(Drawing(key: key, place: pages?.start(at: area, of: page))) {
+        let entry = Entry(key: key, image: page.image, lease: page.lease, spot: spot)
+        switch draw(Drawing(key: key, place: page.start(at: spot.area))) {
         case .made:
-            hold(entry)
+            if let index {
+                spot.read = recording
+                layers[key.layerID]?.update(nil) { $0[index] = entry }
+                work.whole += 1
+                markUndrawn(key.layerID)
+            } else {
+                hold(entry)
+            }
             return .drawn(entry)
         case .unsupported:
-            vacate(entry)
+            if index == nil { vacate(entry) }
             layers[key.layerID, default: Layer()].failed.insert(key)
             return .failed
         case .unavailable:
-            vacate(entry)
+            if index == nil { vacate(entry) }
             storage.deviceRefused()
             return .refused
         }
@@ -520,9 +565,10 @@ package final class PaintedImages<Image> {
     private func movedOffSparsePage(
         _ entry: Entry, draw: (Drawing) -> MadeImage<Image>
     ) -> Entry? {
-        guard let spot = entry.spot, pages?.isSparse(spot.page) == true,
-            let (page, area) = pages?.place(entry.key, before: spot.page),
-            case .drawn(let moved) = drawOnPage(entry.key, page, area, draw: draw)
+        guard let spot = entry.spot, spot.page.isSparse,
+            let (page, area) = pages?.place(entry.key, before: spot.page.number),
+            case .drawn(let moved) = drawOnPage(
+                entry.key, Spot(page, area, recording: recording), draw: draw)
         else { return nil }
         release(ofLayer: entry.key.layerID) { $0.key == entry.key && $0.lease == entry.lease }
         return moved
@@ -543,6 +589,12 @@ package final class PaintedImages<Image> {
         }
         if let failed = layers[layerID]?.failed, !failed.isEmpty {
             layers[layerID]?.failed = failed.filter { $0.showsSame(as: painting) }
+        }
+        // A painting in its usual place has nothing else to let go of.
+        if let layer = layers[layerID], layer.tiles.isEmpty, layer.whole.count == 1,
+            showing.contains(layer.whole[0].key)
+        {
+            return
         }
         releaseUnshown(layerID: layerID, of: painting)
     }
@@ -650,6 +702,7 @@ package final class PaintedImages<Image> {
     /// one. The content an image replaced went when it was made, so one that
     /// was never drawn is next drawn whole.
     package func settle(submitted: Bool) {
+        recording += 1
         for layer in undrawnLayers {
             layers[layer]?.isUndrawn = false
             guard submitted else {

@@ -22,7 +22,7 @@ package struct PaintPlace<Image> {
 /// place is given away only after that. An earlier recording reads the place
 /// before a later one draws there, as both run on one queue.
 struct PaintPages<Image> {
-    struct Page {
+    final class Page {
         let number: UInt64
         let image: Image
         let lease: ImageStorage.Lease
@@ -31,6 +31,27 @@ struct PaintPages<Image> {
         fileprivate var count = 1
         fileprivate var vacated: [RegionRect] = []
         fileprivate var isNew = true
+
+        fileprivate init(
+            number: UInt64, image: Image, lease: ImageStorage.Lease, range: ContentRange,
+            shelves: PageShelves
+        ) {
+            self.number = number
+            self.image = image
+            self.lease = lease
+            self.range = range
+            self.shelves = shelves
+        }
+
+        /// Whether the few paintings left here should move to an older page.
+        var isSparse: Bool {
+            let side = UInt64(shelves.side)
+            return !isNew && shelves.taken * 8 < side * side
+        }
+
+        func start(at area: RegionRect) -> PaintPlace<Image> {
+            PaintPlace(page: image, side: shelves.side, area: area, isClear: isNew)
+        }
     }
 
     /// The most pixels a painting on a page has, and the longest it is. A
@@ -43,9 +64,15 @@ struct PaintPages<Image> {
     /// Oldest first. A painting goes to the first that has room, so later ones
     /// empty.
     private var pages: [Page] = []
+    /// The encoder binds these by number after their last painting leaves.
+    /// They can no longer take paintings. Storage accounts for their leases
+    /// as retiring until the queue finishes with them.
+    private var closing: [Page] = []
     private var made: UInt64 = 0
 
-    func image(of number: UInt64) -> Image? { pages.first { $0.number == number }?.image }
+    func page(_ number: UInt64) -> Page? {
+        pages.first { $0.number == number } ?? closing.first { $0.number == number }
+    }
 
     static func takes(_ key: PaintKey) -> Bool {
         let held = key.held
@@ -66,12 +93,6 @@ struct PaintPages<Image> {
             return (pages[index], area)
         }
         return nil
-    }
-
-    /// What drawing into `area` of `page` starts from.
-    func start(at area: RegionRect, of page: Page) -> PaintPlace<Image> {
-        PaintPlace(
-            page: page.image, side: page.shelves.side, area: area, isClear: page.isNew)
     }
 
     /// The page to be made for `key`, and its place there. Each is larger than
@@ -98,23 +119,16 @@ struct PaintPages<Image> {
         return page
     }
 
-    /// Whether so little is left on page `number` that what is there had better
-    /// go to another.
-    func isSparse(_ number: UInt64) -> Bool {
-        guard let page = pages.first(where: { $0.number == number }), !page.isNew
-        else { return false }
-        let side = UInt64(page.shelves.side)
-        return page.shelves.taken * 8 < side * side
-    }
-
-    /// A painting leaves `area` of page `number`. Returns the page's lease when
-    /// that was the last, and the page is gone.
-    mutating func vacate(_ area: RegionRect, of number: UInt64) -> ImageStorage.Lease? {
-        guard let index = pages.firstIndex(where: { $0.number == number }) else { return nil }
-        pages[index].count -= 1
-        guard pages[index].count > 0 else { return pages.remove(at: index).lease }
-        pages[index].vacated.append(area)
-        return nil
+    /// A painting leaves `area`. The last one takes the page out of use.
+    mutating func vacate(_ area: RegionRect, of page: Page, in storage: ImageStorage) {
+        page.count -= 1
+        guard page.count == 0 else {
+            page.vacated.append(area)
+            return
+        }
+        pages.removeAll { $0 === page }
+        if storage.isRecorded(page.lease) { closing.append(page) }
+        storage.release(page.lease)
     }
 
     /// The page gave way with all it held.
@@ -124,6 +138,7 @@ struct PaintPages<Image> {
 
     /// The recording being made was submitted, or came to nothing.
     mutating func settle() {
+        closing.removeAll(keepingCapacity: true)
         for index in pages.indices {
             for area in pages[index].vacated { pages[index].shelves.vacate(area) }
             pages[index].vacated.removeAll(keepingCapacity: true)
@@ -131,7 +146,10 @@ struct PaintPages<Image> {
         }
     }
 
-    mutating func removeAll() { pages.removeAll() }
+    mutating func removeAll() {
+        pages.removeAll()
+        closing.removeAll()
+    }
 }
 
 /// Lays rectangles out on a square, in shelves of about their height. Text

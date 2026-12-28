@@ -233,7 +233,9 @@ them all over in one step of its own commands, so the handoff takes no
 semaphore, copy or host wait, and the frame's time covers it. A frame with
 nothing new to paint submits once.
 Small paintings share [pages](../../frameworks/rendering/Sources/FrameExecution/PaintedImages.swift),
-and so an allocation, a render target and a draw. Images go back to a
+and so an allocation, a render target and a draw. Same-sized edits keep
+their place when earlier readers are ordered before the write. A page
+opens one canvas per recording. Images go back to a
 [pool](../../backends/vulkan/Sources/CompositionVulkan/PaintSurfaces.swift)
 once nothing shows or reads them, so changing content allocates none. The
 image budget limits their count as well as their bytes.

@@ -153,14 +153,39 @@ internal import FramePlanning
             unsafe canvas.drawImage(
                 image, scaledRect(command, deviceScaleX, deviceScaleY), paint)
         case .textLayout:
-            unsafe canvas.drawTextLayout(
-                command.textLayoutHandle,
-                scaledRect(command, deviceScaleX, deviceScaleY), paintColor(command.color),
-                command.overridesForeground,
-                command.overridesForeground ? command.alpha : command.alpha * command.color.a)
+            unsafe drawText(
+                command, in: scaledRect(command, deviceScaleX, deviceScaleY), on: canvas)
         case .clipPath, .save, .restore:
             break
         }
+    }
+
+    /// One layout on a page. Its caller owns the save and restore. Fold the
+    /// place into the transform, leaving Skia to scale the layout as usual.
+    static func drawLabel(
+        _ command: PaintCommand, at place: nucleus.skia.RectF, scale: Float,
+        on canvas: nucleus.skia.Canvas
+    ) {
+        if let transform = command.transform {
+            var matrix = deviceMatrix(transform, scaleX: scale, scaleY: scale)
+            matrix[2] += place.x
+            matrix[5] += place.y
+            unsafe canvas.concat(matrix.span)
+            unsafe drawText(command, in: scaledRect(command, 1, 1), on: canvas)
+        } else {
+            var rect = scaledRect(command, scale, scale)
+            rect.x += place.x
+            rect.y += place.y
+            unsafe drawText(command, in: rect, on: canvas)
+        }
+    }
+
+    private static func drawText(
+        _ command: PaintCommand, in rect: nucleus.skia.RectF, on canvas: nucleus.skia.Canvas
+    ) {
+        unsafe canvas.drawTextLayout(
+            command.textLayoutHandle, rect, paintColor(command.color), command.overridesForeground,
+            command.overridesForeground ? command.alpha : command.alpha * command.color.a)
     }
 
     private static func deviceMatrix(

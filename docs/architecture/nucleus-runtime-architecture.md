@@ -696,10 +696,20 @@ size, so a raster of only the corners and edges would not match it.
 See the [shadow cache checks](../graphics/native-render-qualification.md#shadow-cache).
 
 Publish a paint or shadow cache entry as an image view after its last
-write. The view keeps the Graphite surface alive. A replacement draws
-into a fresh surface, even when it samples the preceding revision to
-preserve pixels outside a local edit. No writer returns to the old
-backing while another layer, output or queued submission can sample it.
+write. The view keeps the Graphite surface alive. A partial repaint
+samples the preceding revision into a fresh surface. No writer returns
+to a backing before its previous readers finish.
+
+The native composer packs small, simple paintings onto shared
+[pages](../../frameworks/rendering/Sources/FrameExecution/PaintPages.swift).
+Each place owns its clip and sampling bounds. A whole repaint of the
+same size and color range can keep the place of a superseded revision.
+The graphics queue orders the write after earlier submissions' reads.
+A reader in the current recording still needs the old pixels, so the
+new revision takes another place. When the last painting leaves a page,
+the encoder can still bind it by number until that recording ends.
+Discarding a recording invalidates its new entries. A painting leaving
+a page is redrawn whole.
 The [paired captures](../graphics/native-render-qualification.md#paired-painting-and-repair)
 check the resulting copies and pixels.
 

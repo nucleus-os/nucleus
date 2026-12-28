@@ -362,8 +362,8 @@ import Vulkan
         }
     }
 
-    /// Texts on one page change, and take each other's old places, while the
-    /// frames that show those are still to come. Each frame shows them as they
+    /// Texts on one page change in place while earlier frames are still
+    /// queued. Each frame shows them as they
     /// were when it was made, in one image and one batch.
     @Test func gpuHeadless_textsOnAPageChangeWhileEarlierFramesShowThem() throws {
         try withNativeFrames(Self.client(), side: 160, scale: 1.25) { frames in
@@ -397,6 +397,38 @@ import Vulkan
             try frames.finish()
             for (step, pair) in shown.enumerated() {
                 #expect(try frames.compare(pair.image, pair.wanted, "held \(step)"))
+            }
+        }
+    }
+
+    /// A page draws one layout directly under the place's clip. Compare it
+    /// with replay into an image of its own, including overhanging ink.
+    @Test func gpuHeadless_aLabelKeepsItsTransformAndOpacityOnAPage() throws {
+        try withNativeFrames(Self.client(), side: 160, scale: 1.25) { frames in
+            frames.isDirect = true
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            let labels = try Labels(frames)
+            let image = try frames.makeImage()
+            for layer in 20...22 as ClosedRange<UInt64> {
+                try labels.add(layer, x: 8, y: 4 + Float(layer - 20) * 36, isPlain: true)
+            }
+            for step in 0...2 {
+                for layer in 20...22 as ClosedRange<UInt64> {
+                    var words = labels.words(Float(step * 6 - 4), 3.5)
+                    if layer != 20 {
+                        words.transform = PaintTransform(
+                            a: 1, b: 0, c: 0.125, d: 1, tx: 0.5, ty: 1)
+                    }
+                    if layer == 22 { words.alpha = 0.6 }
+                    var update = LayerPropertyUpdate(nodeId: layer)
+                    update.content = .paint(
+                        labels.register(.init(commands: [words], width: 48, height: 30)))
+                    try labels.edit(update)
+                }
+                _ = try frames.render(frames.prepare(isWhole: true), into: image)
+                frames.answer()
+                #expect(frames.renderer.stores.storage.bytes(of: .painting) == 256 * 256 * 4)
+                #expect(try frames.compare(image, frames.redraw(), "layout \(step)"))
             }
         }
     }

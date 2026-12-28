@@ -48,7 +48,8 @@ extension PaintedImages {
         /// What there is to draw from.
         package var layout: FrameDraws.Shown {
             .init(
-                width: width, height: height, tiles: parts.compactMap(\.tile),
+                width: width, height: height,
+                tiles: parts.first?.tile == nil ? [] : parts.compactMap(\.tile),
                 place: parts.first?.place)
         }
     }
@@ -83,7 +84,11 @@ extension PaintedImages {
             }
         }
         var times = ProducerTimes()
-        defer { times.plot() }
+        var drawingNs: UInt64 = 0
+        defer {
+            times.plot()
+            if drawingNs > 0 { Trace.plot("swift.producer.paint.draw_ns", drawingNs) }
+        }
         images.reserveCapacity(images.count + composition.producers.count)
         var isComplete = true
         for producer in composition.producers {
@@ -115,6 +120,10 @@ extension PaintedImages {
                         range: painter.range(of: content), shown: request.shown, outputID: output
                     ) { drawing in
                         drew = true
+                        let start = Trace.enabled ? ContinuousClock.now : nil
+                        defer {
+                            if let start { drawingNs += elapsedNanoseconds(start, .now) }
+                        }
                         return painter.image(of: production, as: drawing)
                     }.map {
                         Shown(width: production.width, height: production.height, parts: $0)

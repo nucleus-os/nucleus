@@ -52,7 +52,9 @@ import VulkanC
     /// that is done, so that one pass draws all that changes on it.
     @safe private struct OpenPage {
         let image: CompositionImage
-        let surface: nucleus.skia.Surface
+        // getCanvas allocates a wrapper that retains its surface. Keep one
+        // for the recording, with the same lifetime as the open page.
+        let canvas: nucleus.skia.Canvas
     }
 
     private struct Untaken {
@@ -104,7 +106,7 @@ import VulkanC
             let page = try page(image, isNew: place.page == nil)
             unsafe PaintProducer.draw(
                 production, as: drawing.key, at: place.area, isClear: place.isClear,
-                from: sources, on: page.surface.getCanvas())
+                from: sources, on: page.canvas)
             return
         }
         var previous: (image: SampledImage, damage: PlanRect)?
@@ -162,11 +164,12 @@ import VulkanC
     ) throws(CompositionError) -> OpenPage {
         if let page = pages.first(where: { $0.image === image }) { return page }
         let surface = try unsafe open(image)
+        let canvas = unsafe surface.getCanvas()
         if isNew {
-            unsafe surface.getCanvas().clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
+            unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
         }
         try unsafe willFill(image, surface)
-        let page = unsafe OpenPage(image: image, surface: surface)
+        let page = unsafe OpenPage(image: image, canvas: canvas)
         pages.append(page)
         return page
     }

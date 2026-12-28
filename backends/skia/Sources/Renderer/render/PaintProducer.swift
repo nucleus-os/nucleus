@@ -150,6 +150,17 @@ import SkiaGraphiteBridge
             height: Float(area.height))
         unsafe canvas.clipRect(bounds, false)
         if !isClear { unsafe canvas.drawRect(bounds, clearing) }
+        if production.content.commands.count == 1, let command = production.content.commands.first,
+            command.kind == .textLayout
+        {
+            // The page has already saved and clipped the canvas. A layout
+            // uses its own paint and never snaps to a painting's far edges.
+            unsafe PaintRasterizer.drawLabel(
+                command, at: bounds, scale: Float(production.scale), on: canvas)
+            return
+        }
+        // Headroom belongs to the wrapper, outside Skia's save stack.
+        defer { if key.pictures.headroom != nil { unsafe canvas.setHeadroom(1) } }
         unsafe rasterize(
             production, as: key, within: nil, movedBy: (area.x, area.y), from: sources,
             on: canvas)
