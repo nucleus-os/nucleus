@@ -52,6 +52,14 @@ storage, networking, permissions, input, text composition and accessibility
 in the Web host. Use JavaScriptKit for application interop and WebGPU for
 drawing. Batch work across the Swift and JS boundary and measure crossings.
 
+Keep the Swift Web product independent of NitroUI, Hermes and JSI.
+The [optional NitroUI SDK](../../frameworks/nitro-ui/nitro-ui-sdk-plan.md#optional-web-delivery)
+adds Hermes compiled to Wasm for application JavaScript. The browser
+continues to run the loader and JavaScriptKit bindings in both products.
+Use the same single-threaded host, NucleusUI hierarchy and WebGPU path.
+Qualify the addition separately after Phase 6. Changes confined to
+NitroUI must leave the Swift-only build reusable and its downloads unchanged.
+
 | Decision | Owner | Independence proof |
 | --- | --- | --- |
 | Execution target | Swift toolchain, Wasm ABI, runtime imports, memory and linking | Run portable Swift in Chromium without application bindings or GPU access |

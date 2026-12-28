@@ -6,7 +6,9 @@ Status: active. Phase 1 follows Phase 9 of the
 Phases 2 through 4 follow it in order and publish the platform with a sample.
 Phase 5, WebGPU, Phase 6, Web Audio through `nitro-audio-api`, Phase 7,
 three.js and React Three Fiber, and Phase 8, `nitro-mmkv`, follow Phase 4 in
-order; the plan is complete only with all eight.
+order. All eight phases qualify native delivery. [Optional Web delivery](#optional-web-delivery)
+is deferred until Phase 4 and [Web Phase 6](../../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
+pass. It proceeds independently of native Phases 5 through 8.
 
 This plan superseded the React Native SDK plan.
 
@@ -165,10 +167,8 @@ check passes on macOS and Linux x86_64 after the next publication.
 ## Phase 5 — WebGPU
 
 This phase serves JavaScript applications embedded in native Nucleus.
-The [Swift Web target](../../platforms/web/nucleus-web-platform-plan.md)
-uses the browser's own JS environment. Keep Hermes, JSI and this SDK
-outside its dependency graph. Compare native Dawn device ownership and
-loss behavior before sharing any provider. Neither track gates the other.
+The Web host uses browser WebGPU. Keep native Dawn outside the Web
+dependency graph. Qualify device ownership and loss on each host.
 
 Applications run GPU compute and custom rendering through WebGPU, so TypeGPU
 and three.js's `WebGPURenderer` run on Nucleus.
@@ -280,3 +280,33 @@ Gate: on macOS and Linux x86_64, the consumer fixture stores and reads
 strings, numbers, booleans, and `ArrayBuffer`s in the default store and in a
 store with its own ID, lists, removes, and clears keys, and reads its values
 back after the application restarts.
+
+## Optional Web delivery
+
+Let an application select NitroUI for a Web build through its SDK
+dependencies. Keep the ordinary Swift Web product usable on its own.
+The native sample establishes the bundling and binding contract. Web
+Phase 6 supplies the loader, browser host and versioned SDK inputs.
+
+1. Build the [Wasm runtime](hermes-runtime-plan.md#webassembly-target)
+   and run its consumer. Reuse the SDK's compiler and package checks.
+   Compile the release framework with Static Hermes to Wasm and package
+   the application's Hermes bytecode separately. Verify the runtime,
+   framework, bindings and application belong together before startup.
+2. Qualify the [Web host](nitro-ui-platform-plan.md#web-host) with an
+   independent editable list. Mount a React root beside a Swift control.
+   Change a label, reorder rows, edit text and detach the root. Check
+   layout and events on native and Web. Exercise suspension, reload and
+   device loss. Verify a TypeScript error maps to its source in release.
+3. Build a clean external consumer with `nucleus build --platform web`
+   from versioned SDK inputs. Test mismatched assets, a missing binding
+   and rollback. Document supported APIs, browser requirements and
+   diagnostics. Compare the Swift-only consumer's build graph, linked
+   symbols and fetched assets to confirm it acquires no NitroUI inputs.
+
+Record compressed bytes, cold and warm first interaction, peak and
+retained memory, collection pauses and release after repeated mounts.
+Measure input through commit and submission under load. Use the
+[browser presentation rules](../../graphics/rendering-architecture.md#browser-execution)
+for frame evidence. Require the integrated consumer to pass before
+advertising NitroUI support on the Web.

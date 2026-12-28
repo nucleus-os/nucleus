@@ -33,6 +33,11 @@ Android platforms, runs on Nucleus with React updating NucleusUI views
 directly through Nitro. No React Native, shadow tree, or second view
 hierarchy exists.
 
+Share the React reconciler, mutation renderer, Nitro specs and Hermes
+runtime contract across native and [Web hosts](#web-host). Phases 1
+through 9 qualify the native implementation. The Web host has its own
+delivery checks.
+
 - **React runs on the main actor.** NitroUI's renderer is a mutation-mode
   React reconciler whose host instances are Nitro hybrid views. A React
   commit creates, updates, and reorders NucleusUI views in the same turn,
@@ -66,18 +71,18 @@ hierarchy exists.
   `ReadableStream`) and `nitro-networking`'s `WebSocket`, and installs no
   other web API. Animation frames follow NucleusUI's frame callbacks for the
   window.
-- **JavaScript off the main actor runs in Worklets runtimes.**
+- **Native JavaScript off the main actor runs in Worklets runtimes.**
   `react-native-worklets` runs on the Nucleus host without React Native:
   worker runtimes for TypeScript computation, and runtimes bound to a
   thread their creator drains, such as an engine's render thread. Nitro
   installs into each.
 - **Release builds compile the framework.** As NitroUI's do, release builds
-  compile React, its reconciler, and NitroUI's renderer to native code with
-  Static Hermes, and load the application's own code as Hermes bytecode.
+  compile React, its reconciler and NitroUI's renderer with Static Hermes
+  for the destination and load the application's own code as Hermes bytecode.
   Development builds load from NitroUI's dev server with Fast Refresh.
 - **Development builds carry an inspector.** Hermes is built with its
   debugger in development builds, and every runtime is a Chrome DevTools
-  Protocol target. A runtime paused at a breakpoint stops only JavaScript:
+  Protocol target. On native hosts a breakpoint stops only JavaScript:
   a paused main runtime runs a nested loop on the main actor that serves the
   inspector, keeps windows presenting and resizing, and delivers input to
   native views, and it queues input for NitroUI views and every task bound for
@@ -89,10 +94,9 @@ hierarchy exists.
   shadow tree, diffs it, and mounts through a host view tree from a separate
   JavaScript thread. On Nucleus it also brought Yoga beside NucleusUI's
   layout, TurboModules beside Nitro, and Reanimated beside NucleusUI's
-  animation. NitroUI's renderer calls native views directly, so an update
-  reaches the screen in the frame that commits it, one copy of the UI
-  exists, and the framework compiles ahead of time. Nucleus owns its
-  renderer, so animations and momentum scrolling run on the render executor
+  animation. NitroUI's renderer mutates NucleusUI views directly during
+  commit. The host schedules presentation. On native hosts, animations
+  and momentum scrolling run on the render executor
   under the [presentation rules](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
   and keep moving while React renders on the main actor.
 - **NucleusUI owns the view hierarchy.** The [internal Aufbau engine](../ui/native-layout-qualification.md#retained-engine-baseline)
@@ -102,8 +106,8 @@ hierarchy exists.
   to those same views. Compare shared behavior with NitroUI's default
   Starlight provider in a separate validation executable. Route each
   mutation through NucleusUI once.
-- **Input waits for the main actor.** AppKit delivers events only on the main
-  thread, so on every host input reaches views through the main actor. A
+- **Native input waits for the main actor.** AppKit delivers events only
+  on the main thread. Native input reaches views through the main actor. A
   long main-actor task delays new input but not the animations and momentum
   already moving. React work that may run long renders in a transition,
   which React can time-slice. Measure synchronous commits, callbacks and
@@ -111,6 +115,32 @@ hierarchy exists.
 - **Bundling is NitroUI's.** NitroUI's Rolldown bundler, with the React
   Compiler and Fast Refresh, runs on Bun. Worklets' Babel plugin runs as a
   Rolldown plugin through NitroUI's bundler plugin list.
+
+## Web host
+
+Run React in [Hermes compiled to Wasm](hermes-runtime-plan.md#webassembly-target).
+Use JSI and the runtime's Nitro registry to mutate the same Swift
+NucleusUI hierarchy as a Swift-authored root. Keep layout, control
+behavior and rendering in NucleusUI and its host. Declare each supported
+binding and report unavailable capabilities before mounting. Keep browser
+JavaScript at the host boundary. Reconsider running React there only if
+profiling a representative Web client attributes a missed performance
+budget to Hermes in Wasm.
+
+The browser owns the event loop. Schedule the UI runtime on the Swift
+host's main actor, drain its microtasks at task boundaries and use the
+host's animation callbacks. Return control to the browser between turns.
+Keep timers, networking, input composition and accessibility in the
+[Web host adapters](../../platforms/web/nucleus-web-platform-plan.md#swift-and-javascript).
+Do not spin a nested inspector loop or assume a worker, shared memory
+or an independent render thread. Measure delays to both input and
+animation when a synchronous callback stalls.
+
+For [optional Web delivery](nitro-ui-sdk-plan.md#optional-web-delivery),
+replay the native view cases with the same TypeScript and expected
+behavior. Check event order, focus, text composition, disposal and late
+callbacks after remount. Verify pause and resume in development without
+blocking browser progress. Record differences in host capabilities.
 
 ## Phase 1 — Lay out NucleusUI in Swift
 

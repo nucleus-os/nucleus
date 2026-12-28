@@ -473,7 +473,15 @@ consumer before verifying published packages.
 10. Phase 7 of the NitroUI SDK plan: three.js and React Three Fiber
     applications with native texture and compressed-asset decoding,
     positional audio, and pointer events from NitroUI's gestures.
-11. Complete the NitroUI SDK plan with Phase 8: `nitro-mmkv` on Nucleus.
+11. Complete native NitroUI SDK delivery with Phase 8: `nitro-mmkv` on Nucleus.
+
+### NitroUI on the Web
+
+After NitroUI SDK Phase 4 and [Web Phase 6](platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk),
+qualify [optional Web delivery](frameworks/nitro-ui/nitro-ui-sdk-plan.md#optional-web-delivery).
+Build Hermes and JSI for Wasm, run the shared renderer against NucleusUI
+and check an external browser consumer. Keep the Swift-only Web SDK,
+native SDK phases and first-party shell qualification independent.
 
 ### First-party shell qualification
 
