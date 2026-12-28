@@ -68,6 +68,8 @@ import Glibc
     package var hasPendingStorage: Bool {
         accounts.used[.operations] > 0 || accounts.used[.fileJobs] > 0
     }
+    /// Whether events still wait for a turn or for room in a client's socket.
+    package var hasUnsentOutput: Bool { accounts.used[.output] > 0 }
     package var hasRunnableWork: Bool { scheduler.hasRunnableWork }
     package func nextSerial() -> UInt32 { serial() }
 

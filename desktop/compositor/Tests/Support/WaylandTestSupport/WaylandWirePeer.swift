@@ -205,8 +205,15 @@ package final class WaylandTestClient: WaylandSocketPeer {
 
     /// Descriptors can precede their event. Preserve their stream order
     /// separately and let tests consume them according to the event schema.
+    ///
+    /// A flush ends with its turn, which can pass before the first write when
+    /// the machine takes the processor away. The server then sends the rest
+    /// on later turns, so take several.
     package func receiveEvents() throws -> (messages: [WireMessage], rights: [OwnedTestFD]) {
-        display.flushClients()
+        for _ in 0..<32 {
+            display.flushClients()
+            if !display.hasUnsentOutput { break }
+        }
         return try readAvailable()
     }
 
