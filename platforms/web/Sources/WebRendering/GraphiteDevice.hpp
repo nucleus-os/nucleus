@@ -1,22 +1,17 @@
 #pragma once
-#include "include/core/SkSurface.h"
+#include "DrawingPriv.hpp"
 #include <webgpu/webgpu.h>
 
-class SkPictureRecorder;
-namespace skgpu::graphite {
-class Recorder;
-}
-
+// Graphite on the page's device. It draws paintings and nothing else, so a
+// recording never touches the canvas.
 namespace web {
-bool openDevice();
-// Borrowed until retirement. A recording-only host has no device.
-skgpu::graphite::Recorder *currentRecorder();
+// What paintings are recorded with, or null between devices.
+std::shared_ptr<nucleus::skia::Recorder::Impl> currentRecorder();
 // The WGPUDevice the recorder draws on, borrowed, or null between devices.
 WGPUDevice currentDevice();
-sk_sp<SkSurface> wrapTarget();
-bool insert();
-bool playRegions(SkSurface *, SkPictureRecorder &, int tileHeight);
-bool submit();
-// Release caller-owned GPU resources after completion and before device teardown.
-int pollDevice(bool close, void (*release)() = nullptr);
+// Give the queue what was recorded since the last recording, or drop it.
+bool submitRecording();
+void discardRecording();
+// Let go of what is kept for reuse.
+void freeUnusedResources();
 } // namespace web

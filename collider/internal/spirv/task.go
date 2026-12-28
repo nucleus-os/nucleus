@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -36,8 +37,10 @@ type Set struct {
 	// Metal is the Metal source of the same entry points, embedded for the
 	// device to compile. It includes only MetalHeader, from Include.
 	Metal, MetalHeader string
-	// WGSL also builds each entry for the browser.
-	WGSL bool
+	// SPIRV builds each entry for Vulkan, and WGSL for the browser.
+	SPIRV, WGSL bool
+	// Defines are what the preprocessor takes as defined.
+	Defines []string
 }
 
 // Composition are the shaders CompositionVulkan draws a frame's records with.
@@ -46,6 +49,19 @@ var Composition = Set{
 	Type:    "CompositionShaders",
 	Source:  "backends/vulkan/Shaders/composition.slang",
 	Entries: []string{"quadVertex", "quadFragment", "shrunkFragment", "decodedVertex", "decodedFragment", "videoFragment", "shapeFragment", "shadowFragment", "descendFragment", "ascendFragment", "glassFragment", "halveFragment", "gaussianFragment", "enlargeFragment", "styledVertex", "styledFragment", "convertFragment"},
+	SPIRV:   true,
+}
+
+// BrowserComposition are those of them that CompositionWebGPU draws with. What
+// a page lends and shows has the working space's colors, so nothing decodes or
+// converts any.
+var BrowserComposition = Set{
+	Output:  "backends/webgpu/Sources/CompositionWebGPU/CompositionShaders.swift",
+	Type:    "CompositionShaders",
+	Source:  Composition.Source,
+	Entries: []string{"quadVertex", "quadFragment", "shrunkFragment", "shapeFragment", "shadowFragment", "descendFragment", "ascendFragment", "glassFragment", "halveFragment", "gaussianFragment", "enlargeFragment", "styledVertex", "styledFragment"},
+	WGSL:    true,
+	Defines: []string{"WEBGPU"},
 }
 
 // GPUView are the shaders of the GPU view's tests. They include the header
@@ -56,8 +72,8 @@ var GPUView = Set{
 	Source:  "integration-tests/gpu-view/Shaders/view.slang",
 	Entries: []string{"fillVertex", "fillFragment"},
 	Include: "sdk/package/Shaders",
-	WGSL:    true,
-	Metal:   "integration-tests/gpu-view/Shaders/view.metal", MetalHeader: "NucleusGPUView.h",
+	SPIRV:   true, WGSL: true,
+	Metal: "integration-tests/gpu-view/Shaders/view.metal", MetalHeader: "NucleusGPUView.h",
 }
 
 const recipe = identity.Module + "/internal/spirv"
@@ -80,7 +96,8 @@ func Generate(name string, set Set) task.Task {
 				return identity.Inputs{}, err
 			}
 			digest, err := env.Digest(slang.Linux, "archive")
-			arguments := append([]string{set.Output, set.Type, set.Source, set.Include, set.Metal, set.MetalHeader, strconv.FormatBool(set.WGSL)}, set.Entries...)
+			arguments := []string{set.Output, set.Type, set.Source, set.Include, set.Metal, set.MetalHeader, strconv.FormatBool(set.SPIRV), strconv.FormatBool(set.WGSL), strings.Join(set.Defines, " ")}
+			arguments = append(arguments, set.Entries...)
 			return identity.Inputs{Arguments: arguments, Sources: found, Consumed: map[string]string{"slang": digest}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -98,7 +115,10 @@ func Generate(name string, set Set) task.Task {
 				return nil, err
 			}
 			var actions []task.Action
-			targets := map[string][]string{".spv": {"-target", "spirv", "-profile", "spirv_1_5"}}
+			targets := map[string][]string{}
+			if set.SPIRV {
+				targets[".spv"] = []string{"-target", "spirv", "-profile", "spirv_1_5"}
+			}
 			if set.WGSL {
 				targets[".wgsl"] = []string{"-target", "wgsl"}
 			}
@@ -108,6 +128,9 @@ func Generate(name string, set Set) task.Task {
 					arguments = append(arguments, "-matrix-layout-column-major")
 					if set.Include != "" {
 						arguments = append(arguments, "-I", set.Include)
+					}
+					for _, name := range set.Defines {
+						arguments = append(arguments, "-D"+name)
 					}
 					actions = append(actions, task.Action{
 						Name: name + "." + entry + extension, Class: task.Compile,
@@ -123,17 +146,18 @@ func Generate(name string, set Set) task.Task {
 			}
 			modules, wgsl := map[string][]byte{}, map[string]string{}
 			for _, entry := range set.Entries {
-				if modules[entry], err = os.ReadFile(filepath.Join(objects, entry+".spv")); err != nil {
-					return nil, err
+				if set.SPIRV {
+					if modules[entry], err = os.ReadFile(filepath.Join(objects, entry+".spv")); err != nil {
+						return nil, err
+					}
 				}
-				if !set.WGSL {
-					continue
+				if set.WGSL {
+					text, err := os.ReadFile(filepath.Join(objects, entry+".wgsl"))
+					if err != nil {
+						return nil, err
+					}
+					wgsl[entry] = valid(string(text))
 				}
-				text, err := os.ReadFile(filepath.Join(objects, entry+".wgsl"))
-				if err != nil {
-					return nil, err
-				}
-				wgsl[entry] = string(text)
 			}
 			metal, err := metalSource(env.Workspace, set)
 			if err != nil {
@@ -178,6 +202,22 @@ func metalSource(workspace string, set Set) (string, error) {
 	return strings.Replace(string(source), include, string(header), 1), nil
 }
 
+// valid is WGSL that browsers take. Slang says how the members of a stage's
+// input are interpolated once more on the plain structure it hands to
+// functions, where nothing is, and a browser refuses the module.
+func valid(text string) string {
+	var out strings.Builder
+	for line := range strings.Lines(text) {
+		if !strings.Contains(line, "@location(") {
+			line = interpolation.ReplaceAllString(line, "$1")
+		}
+		out.WriteString(line)
+	}
+	return out.String()
+}
+
+var interpolation = regexp.MustCompile(`^(\s*)@interpolate\([^)]*\)\s*`)
+
 // indent writes text's lines after prefix, leaving blank ones empty.
 func indent(out *strings.Builder, prefix, text string) {
 	for line := range strings.Lines(text) {
@@ -194,6 +234,8 @@ func Swift(name string, set Set, modules map[string][]byte, wgsl map[string]stri
 	var out strings.Builder
 	fmt.Fprintf(&out, "// Generated by collider generate %s. Do not edit.\n", strings.TrimSuffix(name, ".generate"))
 	fmt.Fprintf(&out, "\n/// The shaders of %s.\npackage enum %s {\n", filepath.Dir(set.Source), set.Type)
+	// A set in several languages embeds the one its platform compiles.
+	isShared := set.SPIRV && (set.WGSL || set.Metal != "")
 	if set.Metal != "" {
 		out.WriteString("    #if os(macOS)\n    package static let metal = #\"\"\"\n")
 		indent(&out, "        ", metal)
@@ -202,7 +244,7 @@ func Swift(name string, set Set, modules map[string][]byte, wgsl map[string]stri
 	if set.WGSL {
 		if set.Metal != "" {
 			out.WriteString("    #elseif arch(wasm32)\n")
-		} else {
+		} else if isShared {
 			out.WriteString("    #if arch(wasm32)\n")
 		}
 		out.WriteString("    /// WGSL modules by entry point.\n")
@@ -214,29 +256,31 @@ func Swift(name string, set Set, modules map[string][]byte, wgsl map[string]stri
 		}
 		out.WriteString("    ]\n")
 	}
-	if set.Metal != "" || set.WGSL {
+	if isShared {
 		out.WriteString("    #else\n")
 	}
-	out.WriteString("    /// SPIR-V modules by entry point.\n")
-	out.WriteString("    package static let spirv: [String: [UInt32]] = [\n")
-	for _, entry := range set.Entries {
-		module := modules[entry]
-		if len(module) == 0 || len(module)%4 != 0 {
-			return "", fmt.Errorf("%s compiled to %d bytes, which is no SPIR-V module", entry, len(module))
-		}
-		fmt.Fprintf(&out, "        %q: [", entry)
-		for i := 0; i < len(module); i += 4 {
-			if i%32 == 0 {
-				out.WriteString("\n            ")
-			} else {
-				out.WriteString(" ")
+	if set.SPIRV {
+		out.WriteString("    /// SPIR-V modules by entry point.\n")
+		out.WriteString("    package static let spirv: [String: [UInt32]] = [\n")
+		for _, entry := range set.Entries {
+			module := modules[entry]
+			if len(module) == 0 || len(module)%4 != 0 {
+				return "", fmt.Errorf("%s compiled to %d bytes, which is no SPIR-V module", entry, len(module))
 			}
-			fmt.Fprintf(&out, "0x%08x,", binary.LittleEndian.Uint32(module[i:]))
+			fmt.Fprintf(&out, "        %q: [", entry)
+			for i := 0; i < len(module); i += 4 {
+				if i%32 == 0 {
+					out.WriteString("\n            ")
+				} else {
+					out.WriteString(" ")
+				}
+				fmt.Fprintf(&out, "0x%08x,", binary.LittleEndian.Uint32(module[i:]))
+			}
+			out.WriteString("\n        ],\n")
 		}
-		out.WriteString("\n        ],\n")
+		out.WriteString("    ]\n")
 	}
-	out.WriteString("    ]\n")
-	if set.Metal != "" || set.WGSL {
+	if isShared {
 		out.WriteString("    #endif\n")
 	}
 	out.WriteString("}\n")

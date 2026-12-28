@@ -1,32 +1,21 @@
+internal import FramePlanning
 import NucleusApp
+import NucleusGeometry
+internal import NucleusGraphics
+import NucleusPresentation
 import NucleusUI
 import NucleusWindowing
 import RenderHost
-import RenderModel
-import SkiaGraphiteBridge
-import WebImages
+internal import RenderModel
 import WebHost
 
-// The scene outlives individual Graphite devices. Only decoded images
-// belong to a device generation.
+// The page's window, from its first frame until the application closes.
 @MainActor
 private final class ApplicationScene {
     let store: RetainedTreeStore
     let scene: WindowScene
     let window: Window
-    let painter = RetainedPaint()
-    var textures: [UInt64: nucleus.skia.Image] = [:]
-
-    private func image(_ id: UInt64, source: ImageSource?) -> nucleus.skia.Image? {
-        if let texture = textures[id] { return texture }
-        guard case .encoded(let bytes) = source?.content else {
-            return nil
-        }
-        let texture = decodeWebPNG(bytes.span)
-        guard texture.isValid() else { return nil }
-        textures[id] = texture
-        return texture
-    }
+    let renderer: WindowRenderer
 
     init() throws {
         guard let application, application.ready, let active = application.scene,
@@ -35,11 +24,14 @@ private final class ApplicationScene {
         store = application.store
         scene = active
         self.window = window
+        renderer = WindowRenderer(store: store, lent: externalImages)
     }
 
-    func render(_ canvas: nucleus.skia.Canvas, frame: Rect, scale: Double, time: UInt64) throws
-        -> Int32
+    func draw(_ size: OutputTargetMetadata, isOwed: Bool, time: UInt64) throws
+        -> WindowRenderer.Outcome
     {
+        let frame = Rect(
+            x: 0, y: 0, width: size.logicalRect.width, height: size.logicalRect.height)
         if window.frame != frame { window.setFrame(frame) }
         // The canvas is the window's one surface.
         window.setSurfaceAssociation(
@@ -47,40 +39,26 @@ private final class ApplicationScene {
                 surfaceID: PresentationSurfaceID(rawValue: 1),
                 transform: WindowSurfaceTransform(
                     windowOriginInSurface: .zero, surfaceOriginInOutput: .zero,
-                    backingScaleFactor: BackingScaleFactor(Float(scale)))))
-        let result = try unsafe painter.render(
-            scene: scene, store: store, frame: frame, time: time, onto: canvas,
-            prepareImages: {
-                for change in self.store.resourceHost.images.takeMutations() {
-                    switch change {
-                    case .retry(let id), .replace(let id, _), .evict(let id):
-                        self.textures[id] = nil
-                    }
-                }
-            },
-            resolveImage: { self.image($0, source: $1) },
-            resolveSurface: { externalImages.image($0) })
-        if result == 0 { application?.publish() }
-        return result
+                    backingScaleFactor: BackingScaleFactor(Float(size.fractionalScale)))))
+        _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: time))
+        // Nothing but this turn draws, so what moves needs the next one.
+        if store.evaluateAnimations(atPresentationNs: time) { scene.uiContext.requestFrame() }
+        let outcome = renderer.draw(size, isOwed: isOwed)
+        if outcome.rawValue >= 0 { application?.publish() }
+        return outcome
     }
 }
 
 @MainActor private var host: ApplicationScene?
 
 // Before the first frame there are no outstanding leases. Later frames
-// use a single synchronous publisher between this check and paintUI.
+// use a single synchronous publisher between this check and uiFrame.
 @MainActor @c(prepareUIFrame)
-public func prepareUIFrame() -> Bool {
-    guard let host else { return true }
-    if host.store.canPublish() { return true }
-    if host.store.snapshotUsage.pending == 0 { host.painter.reset() }
-    return false
-}
+public func prepareUIFrame() -> Bool { host?.renderer.hasRoom() ?? true }
 
 @MainActor @c(releaseWebImages)
 public func releaseWebImages() {
-    host?.textures.removeAll()
-    host?.painter.reset()
+    host?.renderer.deviceWasLost()
     externalImages.deviceWasLost()
 }
 
@@ -91,20 +69,23 @@ public func closeUI() -> Int32 {
     return 1
 }
 
-// WebFrame owns the canvas for this call. Document events arrive through
-// webEvent independently of frame submission.
-@MainActor @c(paintUI)
-public func paintUI(
-    _ target: UnsafeRawPointer, _ width: Double, _ height: Double, _ milliseconds: Double,
-    _ scale: Double
+// Shows the window on a canvas of `width` by `height` points, whose texture is
+// asked for only once there is something to draw into it. `isOwed` says that the
+// canvas was cleared. Document events arrive through webEvent independently.
+@MainActor @c(uiFrame)
+public func uiFrame(
+    _ width: Double, _ height: Double, _ scale: Double, _ pixelWidth: UInt32,
+    _ pixelHeight: UInt32, _ isOwed: Bool, _ milliseconds: Double
 ) -> Int32 {
     do {
-        let frame = Rect(x: 0, y: 0, width: width, height: height)
         if host == nil { host = try ApplicationScene() }
         guard let host else { return -1 }
-        let canvas = unsafe target.assumingMemoryBound(to: nucleus.skia.Canvas.self).pointee
-        return try unsafe host.render(
-            canvas, frame: frame, scale: scale, time: UInt64(milliseconds * 1_000_000))
+        let size = OutputTargetMetadata(
+            outputId: 1, logicalRect: GlobalLogicalRect(width: width, height: height),
+            pixelSize: OutputPixelSize(width: pixelWidth, height: pixelHeight),
+            fractionalScale: scale)
+        return try host.draw(size, isOwed: isOwed, time: UInt64(milliseconds * 1_000_000))
+            .rawValue
     } catch {
         print("Scene failed", error)
         return -1

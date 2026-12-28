@@ -48,6 +48,11 @@ package struct PaintProduction {
     /// changing a part of it costs that part.
     package static let maximumWholePixels = 2048 * 2048
     package static let tileSide: Int32 = 1024
+    /// Smaller tiles save nothing of a painting that shows whole and changes
+    /// everywhere, and each command is drawn again in every tile it reaches.
+    /// Its tiles are as large as this allows, and alike. An image of all of it
+    /// would have the painter keep several samples of as many pixels.
+    package static let largeTileSide: Int32 = 2048
 
     /// One tile of a large painting, in the painting's pixels.
     package struct Tile: Hashable, Sendable {
@@ -86,31 +91,40 @@ package struct PaintProduction {
     }
 
     /// The tiles that hold `shown`, a part of the painting as fractions of its
-    /// size; nil where one texture holds the painting whole.
-    package func tiles(showing shown: PlanRect?) -> [Tile]? {
+    /// size; nil where one texture holds the painting whole. They are `large`
+    /// for a painting that changes everywhere.
+    package func tiles(showing shown: PlanRect?, large: Bool = false) -> [Tile]? {
         guard let shown, Int(width) * Int(height) > Self.maximumWholePixels else { return nil }
-        func range(_ start: Float, _ length: Float, _ extent: Int32) -> ClosedRange<Int32> {
-            let last = (extent - 1) / Self.tileSide
+        func side(_ extent: Int32) -> Int32 {
+            guard large else { return Self.tileSide }
+            let count = (extent - 1) / Self.largeTileSide + 1
+            return (extent - 1) / count + 1
+        }
+        let (tileWidth, tileHeight) = (side(width), side(height))
+        func range(
+            _ start: Float, _ length: Float, _ extent: Int32, _ side: Int32
+        ) -> ClosedRange<Int32> {
+            let last = (extent - 1) / side
             // A pixel more on each side, for a painting between pixels.
             let from = Double(start) * Double(extent) - 1
             let to = Double(start + length) * Double(extent) + 1
-            let side = Double(Self.tileSide)
+            let side = Double(side)
             let first = Int32(min(max((from / side).rounded(.down), 0), Double(last)))
             let end = Int32(min(max((to / side).rounded(.down), 0), Double(last)))
             return first...max(first, end)
         }
         let bounds = RegionRect(x: 0, y: 0, width: width, height: height)
         var tiles: [Tile] = []
-        for row in range(shown.y, shown.h, height) {
-            for column in range(shown.x, shown.w, width) {
-                let x = column * Self.tileSide
-                let y = row * Self.tileSide
-                let side = Self.tileSide
+        for row in range(shown.y, shown.h, height, tileHeight) {
+            for column in range(shown.x, shown.w, width, tileWidth) {
+                let x = column * tileWidth
+                let y = row * tileHeight
                 guard
-                    let area = RegionRect(x: x, y: y, width: side, height: side)
+                    let area = RegionRect(x: x, y: y, width: tileWidth, height: tileHeight)
                         .intersection(bounds),
-                    let held = RegionRect(x: x - 1, y: y - 1, width: side + 2, height: side + 2)
-                        .intersection(bounds)
+                    let held = RegionRect(
+                        x: x - 1, y: y - 1, width: tileWidth + 2, height: tileHeight + 2
+                    ).intersection(bounds)
                 else { continue }
                 tiles.append(Tile(area: area, held: held))
             }

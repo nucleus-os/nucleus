@@ -60,7 +60,6 @@ struct Surface::Impl {
 struct Canvas::Impl {
     std::shared_ptr<Surface::Impl> surface;
     SkCanvas *canvas = nullptr;  // owned by the surface
-    bool readsBackdrop = false;
     // The headroom gain-mapped images render to.
     float headroom = 1;
 

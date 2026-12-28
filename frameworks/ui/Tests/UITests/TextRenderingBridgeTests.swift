@@ -112,46 +112,41 @@ struct TextRenderingBridgeTests {
         let original = try makeLayout(in: system, text: text)
         let colored = try makeLayout(in: system, text: text, color: Color(1, 0, 0, 128 / 255))
         func pixels(
-            _ layout: TextLayoutResult, override: Bool, opacity: Float = 1,
-            externalLayer: Bool = false
+            _ layout: TextLayoutResult, override: Bool, opacity: Float = 1
         ) throws -> [UInt8] {
             let handle = try #require(layout.storage?.handle.rawValue)
             let surface = unsafe nucleus.skia.makeRasterSurface(180, 64)
             let canvas = unsafe surface.getCanvas()
             unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
-            if externalLayer {
-                unsafe canvas.saveLayerAlpha(
-                    nucleus.skia.RectF(x: 0, y: 0, width: 180, height: 64), opacity)
-            }
             // The destination scales the paragraph by width. Its height
             // must not clip descenders or combining marks in the group.
             unsafe canvas.drawTextLayout(
                 handle, nucleus.skia.RectF(x: 7, y: 5, width: 162, height: 8),
-                nucleus.skia.Color(r: 1, g: 0, b: 0, a: 128 / 255), override,
-                externalLayer ? 1 : opacity)
-            if externalLayer { unsafe canvas.restore() }
+                nucleus.skia.Color(r: 1, g: 0, b: 0, a: 128 / 255), override, opacity)
             var bytes = [UInt8](repeating: 0, count: 180 * 64 * 4)
             var span = bytes.mutableSpan
             let read = unsafe surface.readPixelsRGBA(&span, 180 * 4)
             try #require(read)
             return bytes
         }
+        /// Every premultiplied channel is half of what it was.
+        func isHalf(_ faded: [UInt8], of whole: [UInt8]) -> Bool {
+            zip(faded, whole).allSatisfy { abs(2 * Int($0) - Int($1)) <= 2 }
+        }
         let result = try pixels(original, override: true)
         let reference = try pixels(colored, override: false)
         let white = try pixels(original, override: false)
         #expect(result == reference)
         #expect(result != white)
-        let faded = try pixels(colored, override: false, opacity: 0.5, externalLayer: true)
-        #expect(faded != reference)
-        #expect(try pixels(original, override: true, opacity: 0.5) == faded)
-        #expect(try pixels(colored, override: false, opacity: 0.5) == faded)
+        #expect(isHalf(try pixels(original, override: true, opacity: 0.5), of: reference))
+        #expect(isHalf(try pixels(colored, override: false, opacity: 0.5), of: reference))
         #expect(try pixels(original, override: true, opacity: 0).allSatisfy { $0 == 0 })
 
         // Run backgrounds and glyphs overlap. Fading each paint separately
         // would leave the background visible through opaque glyph interiors.
         let rich = try makeLayout(in: system, text: text, background: Color(0, 0, 1, 1))
-        let grouped = try pixels(rich, override: false, opacity: 0.5, externalLayer: true)
-        #expect(try pixels(rich, override: false, opacity: 0.5) == grouped)
+        let opaque = try pixels(rich, override: false)
+        #expect(isHalf(try pixels(rich, override: false, opacity: 0.5), of: opaque))
     }
 
     @Test

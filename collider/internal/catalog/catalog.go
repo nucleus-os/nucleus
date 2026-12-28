@@ -41,9 +41,9 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/wasm/check"
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
+	"github.com/nucleus-os/nucleus/collider/internal/webcheck"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 	"github.com/nucleus-os/nucleus/collider/internal/webframework"
-	"github.com/nucleus-os/nucleus/collider/internal/webgpuview"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
 	"github.com/nucleus-os/nucleus/collider/internal/webrender"
@@ -66,6 +66,7 @@ var Generators = []generated.Generator{
 	{Name: "windows", Producer: "windows.generate", Roots: windowsapi.Outputs()},
 	{Name: "gpu-view-shaders", Producer: "gpu-view-shaders.generate", Role: role.Linux, Roots: []string{spirv.GPUView.Output}},
 	{Name: "composition-shaders", Producer: "composition-shaders.generate", Role: role.Linux, Roots: []string{spirv.Composition.Output}},
+	{Name: "browser-composition-shaders", Producer: "browser-composition-shaders.generate", Role: role.Linux, Roots: []string{spirv.BrowserComposition.Output}},
 }
 
 // StressTests identifies exhaustive cases by their runner filter. The full
@@ -278,6 +279,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		windowsapi.Generate("windows.generate"),
 		spirv.Generate("gpu-view-shaders.generate", spirv.GPUView),
 		spirv.Generate("composition-shaders.generate", spirv.Composition),
+		spirv.Generate("browser-composition-shaders.generate", spirv.BrowserComposition),
 	}
 	for _, generator := range Generators {
 		tasks = append(tasks, generator.Check())
@@ -401,7 +403,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		tasks = append(tasks, webcompiler.Task(), websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
 			webkitbindings.Task(), webskia.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(web), webapp.Task(web), webgpuview.Task(), webapp.Package(packageOf(WebTarget)))
+			webrender.Task(web), webapp.Task(web), webapp.Package(packageOf(WebTarget)))
+		tasks = append(tasks, webcheck.Tasks()...)
 	}
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {

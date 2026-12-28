@@ -749,19 +749,6 @@ void Canvas::restore() const noexcept {
     });
 }
 
-void Canvas::saveLayerAlpha(RectF bounds, float alpha) const noexcept {
-    interopVoid([&] {
-        if (!isValid()) return;
-        const uint8_t a = static_cast<uint8_t>(SkTPin(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
-        if (bounds.width > 0 && bounds.height > 0) {
-            const SkRect r = SkRect::MakeXYWH(bounds.x, bounds.y, bounds.width, bounds.height);
-            impl_->canvas->saveLayerAlpha(&r, a);
-        } else {
-            impl_->canvas->saveLayerAlpha(nullptr, a);
-        }
-    });
-}
-
 void Canvas::clipRect(RectF rect, bool antialias) const noexcept {
     interopVoid([&] {
         if (!isValid()) return;
@@ -773,7 +760,6 @@ void Canvas::clipRect(RectF rect, bool antialias) const noexcept {
 void Canvas::blurBackdrop(float sigma, float opacity) const noexcept {
     interopVoid([&] {
         if (!isValid() || !(sigma > 0) || !std::isfinite(sigma) || !(opacity > 0)) return;
-        impl_->readsBackdrop = true;
         SkAutoCanvasRestore restore(impl_->canvas, false);
         auto filter = SkImageFilters::Blur(sigma, sigma, nullptr);
         SkPaint paint;

@@ -32,7 +32,7 @@ final class CheckView: View {
 @MainActor
 private final class Checks {
     private let root: View
-    private let page = JSObject.global.gpuViewCheck.object!
+    private let page = JSObject.global.browserCheck.object!
     private var failures: [String] = []
     private var check = ""
 
@@ -40,6 +40,7 @@ private final class Checks {
 
     func run() async {
         await drawsOnceFollowsItsSizeAndRests()
+        await shownSmallerThanItDrew()
         await animationEndsOnItsLastFrame()
         await framesBindAnyNumberOfTimes()
         await softEdgesBlendAsTheWindowDoes()
@@ -72,6 +73,27 @@ private final class Checks {
         root.setNeedsLayout()
         await settle(test)
         expect(test.submitted.count == 2, "layout at the same size draws nothing")
+        end(test)
+    }
+
+    /// The window reads what a view drew at another size.
+    private func shownSmallerThanItDrew() async {
+        let test = begin("shown smaller")
+        await settle(test)
+        var shrunk = Transform.identity
+        (shrunk.m00, shrunk.m11) = (0.25, 0.25)
+        test.view.transform = shrunk
+        await settle(test)
+        // Around the middle of its frame, or from its corner.
+        let (middle, corner) = (await pixel(40, 40), await pixel(14, 14))
+        expect(
+            middle == [255, 0, 0, 255] || corner == [255, 0, 0, 255],
+            "shows \(middle) and \(corner)")
+        await expectPixel(66, 66, [0, 0, 255, 255])
+        let drew = page.shaders!().object!
+        expect(
+            (0..<Int(drew.length.number!)).contains { drew[$0].string == "shrunkFragment" },
+            "was not averaged")
         end(test)
     }
 
@@ -236,11 +258,15 @@ private final class Checks {
         if !condition { failures.append("\(check): \(message)") }
     }
 
-    private func expectPixel(_ x: Double, _ y: Double, _ expected: [Int]) async {
+    private func pixel(_ x: Double, _ y: Double) async -> [Int] {
         guard let promise = page.pixel!(x, y).object.flatMap({ JSPromise($0) }),
             let pixel = try? await promise.value()
-        else { return expect(false, "no pixel at \(x), \(y)") }
-        let actual = (0..<4).map { Int(pixel[$0].number ?? -1) }
+        else { return [-9, -9, -9, -9] }
+        return (0..<4).map { Int(pixel[$0].number ?? -9) }
+    }
+
+    private func expectPixel(_ x: Double, _ y: Double, _ expected: [Int]) async {
+        let actual = await pixel(x, y)
         expect(
             zip(actual, expected).allSatisfy { abs($0 - $1) <= 2 },
             "(\(x), \(y)) is \(actual), not \(expected)")

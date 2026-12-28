@@ -4,6 +4,7 @@ package webapp
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -35,8 +36,21 @@ type application struct {
 	webframework.Modules
 }
 
-func raster(m webframework.Modules) string {
-	return m.Path("Renderer") + "/render/PaintRasterizer.swift"
+// sources are the Swift files of the module that draws the page's window. It
+// has the renderer's own paint files, whose module needs a native device.
+func (a application) sources() []string {
+	var files []string
+	for directory, names := range map[string]string{
+		assembly:                        "Launch ApplicationScene WebExternalImages",
+		rendering:                       "WebPainter WebFrameComposer WindowRenderer",
+		a.Path("Renderer") + "/render/": "PaintProducer PaintRasterizer CompiledEffects",
+	} {
+		for _, name := range strings.Fields(names) {
+			files = append(files, directory+name+".swift")
+		}
+	}
+	slices.Sort(files)
+	return files
 }
 
 func Task(m webframework.Modules) task.Task {
@@ -47,10 +61,8 @@ func Task(m webframework.Modules) task.Task {
 	return fonts.Reads(webtools.Reads(task.Task{Name: Distribution, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webapp", Needs: needs, Outputs: []string{"tree", "archive", "descriptor"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			bridge := webrender.Bridge(m)
-			files := []string{raster(m), bridge + "/include", bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
-			files = append(files, assembly+"Launch.swift", assembly+"ApplicationScene.swift", assembly+"WebExternalImages.swift", assembly+"ApplicationFrame.cpp", assembly+"ApplicationFrame.hpp",
-				rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", rendering+"WebImage.hpp", rendering+"WebImage.cpp",
-				webrender.TextBridge(m)+"/include")
+			files := append(a.sources(), bridge+"/include", bridge+"/DrawingPriv.hpp", webrender.TextBridge(m)+"/include",
+				rendering+"GraphiteDevice.cpp", rendering+"GraphiteDevice.hpp", rendering+"WebGraphite.cpp", rendering+"WebGraphite.hpp")
 			files = append(files, m.Headers()...)
 			files = append(files, distributionInputs()...)
 			in, err := webframework.Inputs(ctx, env, needs, files)
@@ -108,7 +120,6 @@ func (a application) hostFlags() []string {
 
 func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Workspace) error {
 	run := func(args []string) error { return w.Run(task.Compile, "/work", webframework.Compiler, args...) }
-	flags := append(a.hostFlags(), "/repo/"+assembly+"Launch.swift")
 	render, err := env.Tree(ctx, webrender.Name)
 	if err != nil {
 		return err
@@ -119,17 +130,18 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 	}
 	// The map moves from /render/include to /work. Resolve the
 	// original headers there regardless of private module names.
-	// Keep the image extension in the same Clang module.
+	// Keep what the page adds in the same Clang module.
 	mod := strings.NewReplacer(
 		`header "../`, `header "/render/`,
 		`header "`, `header "/render/include/`,
-		"    export *", "    header \"/repo/"+rendering+"WebImage.hpp\"\n    export *",
+		"    export *", "    header \"/repo/"+rendering+"WebGraphite.hpp\"\n    export *",
 	).Replace(string(data))
 	if err = os.WriteFile(w.Dir+"/Application.modulemap", []byte(mod), 0644); err != nil {
 		return err
 	}
-	mapping := "/work/Application.modulemap"
-	flags = append(flags, "/repo/"+assembly+"ApplicationScene.swift", "/repo/"+assembly+"WebExternalImages.swift", "-Xcc", "-I/render/include")
-	flags = append(flags, "/repo/"+rendering+"RetainedPaint.swift")
-	return run(append(flags, "-module-name", "WebApplication", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+webrender.Include, "-Xcc", "-fmodule-map-file="+mapping, "/repo/"+raster(a.Modules), "-o", "Paint.o"))
+	flags := a.hostFlags()
+	for _, file := range a.sources() {
+		flags = append(flags, "/repo/"+file)
+	}
+	return run(append(flags, "-module-name", "WebApplication", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I/render/include", "-Xcc", "-I"+webrender.Include, "-Xcc", "-fmodule-map-file=/work/Application.modulemap", "-o", "Paint.o"))
 }

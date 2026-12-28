@@ -7,6 +7,8 @@ import Glibc
 import Darwin
 #elseif os(Windows)
 import CRT
+#elseif arch(wasm32)
+import WasmLibc
 #endif
 
 /// Everything one output's final pass converts its composition with: the

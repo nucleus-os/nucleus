@@ -209,6 +209,26 @@ package final class PaintedImages<Image> {
             return candidate
         }
 
+        /// Whether `painting` takes `large` tiles, those that hold what shows of
+        /// it: it has them, or it shows whole and is drawn anew where an older
+        /// one was. `isRedrawn` when none of an older one's pixels hold for it.
+        /// A first drawing does not tell that every later one changes it all.
+        func takes(
+            _ large: [PaintProduction.Tile], of painting: PaintKey, isRedrawn: Bool
+        ) -> Bool {
+            func holds(_ tile: PaintProduction.Tile) -> Bool {
+                entries(of: tile.held).contains { $0.key.isPart(of: painting) }
+            }
+            if large.contains(where: holds) { return true }
+            let shown = large.reduce(0) { $0 + Int($1.area.width) * Int($1.area.height) }
+            guard isRedrawn, shown == Int(painting.width) * Int(painting.height) else {
+                return false
+            }
+            let held = whole.map(\.key) + tiles.values.joined().map(\.key)
+            return held.contains { !$0.showsSame(as: painting) }
+                && !held.contains { $0.isPart(of: painting) }
+        }
+
         /// Update an output and say whether anything might have fallen
         /// out of use. The usual edit has a single image and keeps it.
         mutating func show(_ showing: Showing) -> Bool {
@@ -347,7 +367,12 @@ package final class PaintedImages<Image> {
         let damage = production.localDamage.flatMap { since in
             production.pixels(damagedBy: since.rect).map { (pixels: $0, since: since) }
         }
-        let tiles = production.tiles(showing: shown)
+        var tiles = production.tiles(showing: shown)
+        if let large = tiles == nil ? nil : production.tiles(showing: shown, large: true),
+            layers[painting.layerID]?.takes(large, of: painting, isRedrawn: damage == nil) == true
+        {
+            tiles = large
+        }
         var parts: [Part] = []
         for index in 0..<(tiles?.count ?? 1) {
             let tile = tiles?[index]

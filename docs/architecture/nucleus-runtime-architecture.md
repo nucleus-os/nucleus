@@ -146,11 +146,12 @@ APIs and their structural ownership rules.
 | Browser application | WebGPU | Bind browser GPU objects to a canvas generation and submit within its presentation opportunity |
 | Chromium portability checks | None | Run full Swift with explicit runtime imports and no application bindings |
 
-Graphite paints on Metal and Vulkan. The
+Graphite paints on Metal, Vulkan and WebGPU. The
 [Vulkan composer](../graphics/native-render-qualification.md#vulkan-composition-on-the-desktop)
 composes the frames of the desktop and of applications on Linux, Android and
 Windows, and the [Metal composer](../graphics/native-render-qualification.md#metal-composition-of-applications)
-those of applications on a Mac.
+those of applications on a Mac. A page's are composed by its
+[WebGPU composer](../graphics/native-render-qualification.md#webgpu-composition-in-the-browser).
 The [browser qualification](../platforms/web/browser-graphite-qualification.md)
 demonstrated shared WebGPU textures with full Swift. See the [Web rendering decision](../platforms/web/web-platform-qualification.md#rendering-decision).
 Keep the code that knows
@@ -667,7 +668,7 @@ filtering blends in. A client's damage has its own filter margin already.
 New content alone repairs the pixels that show it and leaves the layer's
 shadow as it is.
 
-Each native frame driver and browser painter owns one disposable
+Each native frame driver and browser window renderer owns one disposable
 [compiled scene](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift).
 Its index maps layer identities to local geometry, scroll offsets, effect
 groups and the local portions of damage signatures. It retains scaled
@@ -686,7 +687,10 @@ existing owners.
 decides which paintings are drawn into images of their own, what of an older
 image still holds and when each goes. It names no device.
 The [Graphite producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
-draws what it asks for.
+draws what it asks for. A painting of more than 2048×2048 pixels is kept in
+tiles of 1024, so showing or changing some of it costs that part. One that
+shows whole and is drawn anew everywhere takes as few tiles of up to 2048 as
+cover it, because each tile replays the commands that reach it.
 
 A shadow has no image. The planner resolves its shape, radii, blur and
 color at output density (`ShadowQuad`), with the layer's scale applied to

@@ -316,8 +316,12 @@ capabilities clearly. Keep presentation policy with each host.
 ### Browser execution
 
 The single-threaded Swift Wasm host samples, prepares, records and
-submits inside a callback. Acquire the canvas texture late and release it
-before returning. A fresh texture requires complete contents. Retain
+submits inside a callback. It plans, keeps and repairs a frame as other hosts
+do and encodes it with WebGPU itself. A canvas gives every frame a new
+texture that holds none of the last one, so the composition is an image the
+host owns: a frame draws what changed into it, then all of it into the
+canvas. Acquire the canvas texture late, only for a frame that has something
+new, and release it before returning. Retain
 only owned intermediates across turns. Coalesce suspended demand. Never
 wait on a worker, promise or fence inside the callback. Leave deadlines
 and actual presentation unknown when the browser supplies no evidence.

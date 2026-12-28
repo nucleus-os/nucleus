@@ -11,11 +11,11 @@ export async function startGraphite(module, device, fail, options = {}) {
     return app
 }
 
-// Emdawn borrows the texture during the synchronous recording call. The
-// submitted commands hold their own references after the slot is cleared.
-export function drawInto(app, texture, draw) {
-    if (app.target) throw Error("Nested Graphite target")
-    app.target = texture
+// The application calls `acquire` for the texture it draws a frame into, during
+// `draw` alone. The submitted commands hold references of their own.
+export function drawInto(app, acquire, draw) {
+    if (app.target) throw Error("Nested frame")
+    app.target = acquire
     try {
         return draw()
     } finally {

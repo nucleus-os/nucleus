@@ -9,7 +9,8 @@ The [desktop](native-render-qualification.md#vulkan-composition-on-the-desktop)
 and the [applications](native-render-qualification.md#vulkan-composition-of-applications)
 on Linux, Android and Windows compose through the Vulkan composer, and a Mac's
 through the [Metal composer](native-render-qualification.md#metal-composition-of-applications).
-The shared renderer no longer composes with Graphite. The browser's still does.
+A page composes through its own [WebGPU composer](native-render-qualification.md#webgpu-composition-in-the-browser).
+Nothing composes with Graphite any longer.
 The [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
 is the display control.
 
@@ -494,8 +495,14 @@ on Linux, Android and Windows compose with it too, and
 with the Metal composer. The shared renderer has no other frame path. It
 keeps Graphite as the paint producer, and tests keep a Graphite encoder of
 their own as a control. Graphite gets nothing that only frames show: clients'
-images reach the composers without it. The browser, which still composes with
-Graphite, comes next.
+images reach the composers without it.
+
+[Pages](native-render-qualification.md#webgpu-composition-in-the-browser)
+share the planning, reuse and draw lists, and have a WebGPU encoder of their
+own. Glass works there, only what changed is drawn, and a turn that changes
+nothing leaves the canvas alone. On the RTX 4090's display every sample holds
+120 frames per second. A painting that changes everywhere costs a page more
+than before.
 
 Sweep the saving limit again with filtered content near its threshold. The
 repair still grows to filter again for glass that the stack holds finished
@@ -513,10 +520,9 @@ complete path with the shipping renderer. Apply the
 [adoption record](native-render-qualification.md#adoption-record)
 per backend. Resolve regressions before replacing production composition.
 Remove duplicate caches and handoff code. Keep paint producers and
-independent test controls. For browser WebGPU, lower supported composition
-operations through its own device owner. Qualify every shared operation it
-exposes, preserving the browser's single callback. Do not make that host depend on Vulkan
-or Metal. Verify staged SDK clients with the same scene inputs.
+independent test controls. Keep the browser's composer behind its own device
+owner and single callback, independent of Vulkan and Metal, and qualify there
+every shared operation it exposes.
 
 The native renderers draw the clear Gaussian of `BackdropView` too, in
 [steps](../../frameworks/rendering/Sources/FramePlanning/GaussianBlur.swift)

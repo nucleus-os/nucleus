@@ -33,6 +33,9 @@ func Resolve(declared framework.Declarations) Modules {
 	declared.Modules = append(declared.Modules,
 		framework.Module{Name: "GPUWebGPU", Path: "backends/webgpu/Sources/GPUWebGPU", Imports: framework.Imports("GPUCore"),
 			Upcoming: []string{"InternalImportsByDefault", "ExistentialAny", "MemberImportVisibility"}, Experimental: []string{"Lifetimes"}},
+		framework.Module{Name: "CompositionWebGPU", Path: "backends/webgpu/Sources/CompositionWebGPU",
+			Imports:  framework.Imports("FrameExecution", "FramePlanning", "NucleusGraphics", "RenderModel"),
+			Upcoming: []string{"InternalImportsByDefault", "ExistentialAny", "MemberImportVisibility"}},
 		framework.Module{Name: "WebImages", Path: "platforms/web/Sources/WebImages", Imports: framework.Imports("NucleusUI"),
 			Upcoming: []string{"InternalImportsByDefault"}},
 		framework.Module{Name: "JavaScriptKit"},
@@ -44,31 +47,30 @@ func Resolve(declared framework.Declarations) Modules {
 	if err != nil {
 		panic(err)
 	}
-	roots := []string{"FramePlanning", "NucleusRendering", "NucleusTextMetrics"}
-	m := Modules{Graph: graph, Frame: graph.Closure(roots, "")}
-	for _, name := range graph.Closure([]string{"NucleusUI", "RenderHost", "AppHostBundle"}, "") {
-		if !slices.Contains(m.Frame, name) && name != "NucleusUI" && !slices.Contains(cModules, name) {
-			m.UI = append(m.UI, name)
-		}
+	// The browser recipes compile C libraries themselves.
+	swift := func(roots ...string) []string {
+		return slices.DeleteFunc(graph.Closure(roots, ""), func(name string) bool {
+			return graph.Module(name).Kind == framework.CLibrary
+		})
 	}
-	built := slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, cModules)
-	for _, name := range graph.Closure([]string{"NucleusApp"}, "") {
-		if !slices.Contains(built, name) {
-			m.App = append(m.App, name)
-		}
+	m := Modules{Graph: graph, Frame: swift("CompositionWebGPU", "NucleusRendering", "NucleusTextMetrics")}
+	built := append(slices.Clone(m.Frame), "NucleusUI", "Nucleus")
+	add := func(roots ...string) []string {
+		added := slices.DeleteFunc(swift(roots...), func(name string) bool { return slices.Contains(built, name) })
+		built = append(built, added...)
+		return added
 	}
-	built = append(built, m.App...)
-	for _, name := range graph.Closure([]string{"NucleusGPUView"}, "") {
-		if !slices.Contains(built, name) && name != "Nucleus" && graph.Module(name).Kind == framework.Library {
-			m.GPU = append(m.GPU, name)
-		}
-	}
+	m.UI = add("NucleusUI", "RenderHost", "AppHostBundle")
+	m.App = add("NucleusApp")
+	m.GPU = add("NucleusGPUView")
 	return m
 }
 
-// The C modules NucleusUI imports, through one module map.
-// browserImports are what the public GPU modules stand on in a browser.
+// browserImports are what modules import in a browser beside what they declare:
+// what the public GPU modules stand on, and Tracy, which NucleusUI imports
+// wherever it finds it.
 var browserImports = map[string][]string{
+	"NucleusUI":      {"Tracy"},
 	"NucleusGPU":     {"GPUWebGPU"},
 	"NucleusGPUView": {"WebImages"},
 }
@@ -77,6 +79,7 @@ var browserImports = map[string][]string{
 // the browser build replaces, and compile without it here.
 var cxxDeclared = []string{"GPUProfile", "NucleusGPU", "NucleusGPUView"}
 
+// The C modules NucleusUI imports, through one module map.
 var cModules = []string{"SecureMemoryC", "ObjectLivenessC"}
 
 // Headers are the include directories a browser consumer of NucleusUI reads.

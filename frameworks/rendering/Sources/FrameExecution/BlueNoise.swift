@@ -6,6 +6,8 @@ import Glibc
 import Darwin
 #elseif os(Windows)
 import CRT
+#elseif arch(wasm32)
+import WasmLibc
 #endif
 
 /// A tileable blue-noise threshold map: `size`² ranks spread so that every

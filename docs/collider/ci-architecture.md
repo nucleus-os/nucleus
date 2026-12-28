@@ -724,7 +724,8 @@ against its manifest, and `web.distribution` seals the browser's.
 
 A framework's own test may need the package to compile: the browser has no
 Swift Testing, so `test.gpu-view.web` builds the GPUView scenarios with the
-browser SDK. It tests GPUView, needs a hardware GPU and runs only by name.
+browser SDK, and `test.rendering.web` a page of everything a window composes.
+Both need a hardware GPU and run only by name.
 
 No hosted task starts an emulator, or a browser to draw in. Both draw in
 software there, which judges no phone and no GPU. The WebAssembly

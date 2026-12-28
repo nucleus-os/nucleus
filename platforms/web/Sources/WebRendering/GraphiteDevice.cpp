@@ -1,32 +1,24 @@
 #include "GraphiteDevice.hpp"
-#include "include/core/SkCanvas.h"
-#include "include/core/SkPicture.h"
-#include "include/core/SkPictureRecorder.h"
-#include "include/core/SkSurface.h"
-#include "include/gpu/graphite/BackendTexture.h"
 #include "include/gpu/graphite/Context.h"
 #include "include/gpu/graphite/ContextOptions.h"
 #include "include/gpu/graphite/Recorder.h"
 #include "include/gpu/graphite/Recording.h"
-#include "include/gpu/graphite/Surface.h"
 #include "include/gpu/graphite/dawn/DawnBackendContext.h"
-#include "include/gpu/graphite/dawn/DawnGraphiteTypes.h"
 #include <emscripten.h>
 
-// One device generation per single-threaded Wasm instance. The application
-// and the rendering controls each link exactly one device owner.
+// One device generation per single-threaded Wasm instance.
 namespace web {
 using namespace skgpu::graphite;
 static std::unique_ptr<Context> context;
-static std::unique_ptr<Recorder> recorder;
+static std::shared_ptr<nucleus::skia::Recorder::Impl> recorder;
 static wgpu::Device device;
 
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned recorderBytes(unsigned limit) {
     if (!recorder)
         return 0;
     if (limit)
-        recorder->setMaxBudgetedBytes(limit);
-    return recorder->currentBudgetedBytes();
+        recorder->recorder->setMaxBudgetedBytes(limit);
+    return recorder->recorder->currentBudgetedBytes();
 }
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned contextBytes(unsigned limit) {
     if (!context)
@@ -36,12 +28,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned contextBytes(unsigned limit) {
     return context->currentBudgetedBytes();
 }
 
-EM_JS(WGPUTexture, acquireTexture, (), { return WebGPU.importJsTexture(Module['target']); });
 // emscripten_webgpu_get_device caches the first device for the module's
 // lifetime. Import a reference per context so the Swift scene can survive loss.
 EM_JS(WGPUDevice, acquireDevice, (), { return WebGPU.importJsDevice(Module['preinitializedWebGPUDevice']); });
 
-bool openDevice() {
+extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing() {
     if (context)
         return false;
     DawnBackendContext backend;
@@ -53,77 +44,59 @@ bool openDevice() {
     context = ContextFactory::MakeDawn(backend, options);
     if (!context)
         return false;
-    recorder = context->makeRecorder();
-    if (!recorder) {
+    auto made = std::make_shared<nucleus::skia::Recorder::Impl>();
+    made->recorder = context->makeRecorder();
+    if (!made->recorder) {
         context.reset();
         return false;
     }
+    recorder = std::move(made);
     device = backend.fDevice;
     return true;
 }
 
-Recorder *currentRecorder() { return recorder.get(); }
-
-WGPUDevice currentDevice() { return device.Get(); }
-
-sk_sp<SkSurface> wrapTarget() {
-    auto texture = wgpu::Texture::Acquire(acquireTexture());
-    if (!texture || !recorder)
-        return nullptr;
-    auto target = BackendTextures::MakeDawn(texture.Get());
-    return SkSurfaces::WrapBackendTexture(recorder.get(), target, nullptr, nullptr);
-}
-
-bool submit() { return context->submit(); }
-
-bool insert() {
-    auto recording = recorder->snap();
-    if (!recording)
-        return false;
-    InsertRecordingInfo info;
-    info.fRecording = recording.get();
-    return context->insertRecording(info) == InsertStatus::kSuccess;
-}
-
-// Replay a single pointwise recording under disjoint device clips. Snap
-// between regions so Graphite can reuse smaller multisample attachments.
-bool playRegions(SkSurface *surface, SkPictureRecorder &group, int tileHeight) {
-    constexpr int tileWidth = 1920;
-    auto c = surface->getCanvas();
-    auto matrix = c->getLocalToDevice();
-    auto picture = group.finishRecordingAsPicture();
-    if (!picture || !picture->approximateOpCount())
-        return false;
-    if (!insert())
-        return false;
-    for (int y = 0; y < surface->height(); y += tileHeight) {
-        for (int x = 0; x < surface->width(); x += tileWidth) {
-            c->save();
-            c->resetMatrix();
-            c->clipIRect(SkIRect::MakeXYWH(x, y, tileWidth, tileHeight));
-            c->setMatrix(matrix);
-            picture->playback(c);
-            c->restore();
-            if (!insert())
-                return false;
-        }
-    }
-    return true;
-}
-
-int pollDevice(bool close, void (*release)()) {
+// Whether the queue has finished everything. `close` then retires the device,
+// whose images the page has released.
+extern "C" EMSCRIPTEN_KEEPALIVE int pollDrawing(int close) {
     if (!context)
         return 1;
     context->checkAsyncWorkCompletion();
     if (context->hasUnfinishedGpuWork())
         return 0;
     if (close) {
-        if (release)
-            release();
+        // An image that outlived its frame still holds what it was made with.
+        recorder->recorder.reset();
         recorder.reset();
         context.reset();
         device = nullptr;
     }
     return 1;
+}
+
+std::shared_ptr<nucleus::skia::Recorder::Impl> currentRecorder() { return recorder; }
+
+WGPUDevice currentDevice() { return device.Get(); }
+
+bool submitRecording() {
+    if (!context)
+        return false;
+    auto recording = recorder->recorder->snap();
+    if (!recording)
+        return false;
+    InsertRecordingInfo info;
+    info.fRecording = recording.get();
+    return context->insertRecording(info) == InsertStatus::kSuccess && context->submit();
+}
+
+void discardRecording() {
+    if (recorder)
+        recorder->recorder->snap();
+}
+
+void freeUnusedResources() {
+    if (!context)
+        return;
+    recorder->recorder->freeGpuResources();
+    context->freeGpuResources();
 }
 } // namespace web

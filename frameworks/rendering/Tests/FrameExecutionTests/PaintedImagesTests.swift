@@ -449,6 +449,80 @@ import Testing
         #expect(bench.images.takeWork() == PaintWork(whole: UInt64(count)))
     }
 
+    /// A large painting that shows whole and changes everywhere takes larger
+    /// tiles from its second drawing on. It stays in them while it keeps still,
+    /// however little of it shows, and leaves with a change to some of it.
+    @Test func aLargePaintingThatChangesEverywhereTakesLargeTiles() throws {
+        let side: Float = 2100
+        let bench = Bench()
+        let all = PlanRect(x: 0, y: 0, w: 1, h: 1)
+        let corner = PlanRect(x: 0, y: 0, w: 0.2, h: 0.2)
+        let large = PaintWork(whole: 4)
+        func paint(
+            _ revision: UInt64, shown: PlanRect, changed: RenderRect? = nil
+        ) throws -> (images: Int, work: PaintWork) {
+            let production = Self.production(
+                revision, side: side, changed: changed, since: [revision - 1])
+            let images = try #require(bench.paint(production, shown: shown))
+            for image in images { #expect(Set(image.revisions).max() == revision) }
+            bench.settle()
+            bench.finish()
+            return (images.count, bench.images.takeWork())
+        }
+        let count = try paint(1, shown: all).images
+        #expect(count == 9)
+        #expect(try paint(1, shown: all) == (count, PaintWork()))
+        #expect(try paint(2, shown: all) == (4, large))
+        // Damage that covers it is a change everywhere.
+        #expect(
+            try paint(3, shown: all, changed: RenderRect(x: 0, y: 0, w: side, h: side))
+                == (4, large))
+        #expect(bench.images.count == 4)
+        #expect(try paint(3, shown: corner) == (1, PaintWork()))
+        #expect(bench.images.count == 1)
+        #expect(try paint(3, shown: all) == (4, PaintWork(whole: 3)))
+
+        let spot = RenderRect(x: 10, y: 10, w: 4, h: 4)
+        #expect(
+            try paint(4, shown: all, changed: spot) == (count, PaintWork(whole: UInt64(count))))
+        #expect(
+            try #require(
+                bench.paint(
+                    Self.production(5, side: side, changed: spot, since: [4]), shown: all)
+            ).count == count)
+        #expect(bench.images.takeWork() == PaintWork(partial: 1))
+        // Some of it alone shows, and is drawn.
+        #expect(try paint(6, shown: corner) == (1, PaintWork(whole: 1)))
+        #expect(bench.images.count == 1)
+        #expect(try paint(6, shown: all) == (count, PaintWork(whole: UInt64(count - 1))))
+    }
+
+    /// Tiles of either size cover the painting once, each with its neighbors'
+    /// nearest pixels.
+    @Test(arguments: [(3840, 2160), (2100, 2100), (9000, 500), (700, 6200), (7680, 4320)])
+    func tilesCoverTheirPainting(width: Int32, height: Int32) throws {
+        let production = PaintProduction(
+            layerID: 1, revision: 1,
+            content: .init(commands: [], width: Float(width), height: Float(height)), scale: 1,
+            localDamage: nil)
+        let bounds = RegionRect(x: 0, y: 0, width: width, height: height)
+        let all = PlanRect(x: 0, y: 0, w: 1, h: 1)
+        for (large, longest) in [(false, 1024), (true, 2048)] as [(Bool, Int32)] {
+            let tiles = try #require(production.tiles(showing: all, large: large))
+            var covered = Region()
+            for tile in tiles {
+                #expect(max(tile.area.width, tile.area.height) <= longest)
+                #expect(Region(tile.area).intersection(covered).isEmpty)
+                covered.formUnion(Region(tile.area))
+                let around = RegionRect(
+                    x: tile.area.x - 1, y: tile.area.y - 1, width: tile.area.width + 2,
+                    height: tile.area.height + 2)
+                #expect(tile.held == around.intersection(bounds))
+            }
+            #expect(covered == Region(bounds))
+        }
+    }
+
     /// Whatever gave way, was refused or came to nothing, each image shows its
     /// painting: every pixel is of the last revision that changed it.
     @Test(arguments: 0..<8) func imagesShowTheirPaintingsUnderPressure(seed: UInt64) throws {

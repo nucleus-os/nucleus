@@ -590,9 +590,6 @@ public:
     // --- Save / clip stack ---
     void save() const noexcept;
     void restore() const noexcept;
-    /// Begin a transparency layer bounded by `bounds` (whole canvas if
-    /// `bounds.width <= 0`), composited at `alpha` on `restore`.
-    void saveLayerAlpha(RectF bounds, float alpha) const noexcept;
     void clipRect(RectF rect, bool antialias) const noexcept;
     /// Filter the prior contents under the current clip, in local units.
     void blurBackdrop(float sigma, float opacity) const noexcept;

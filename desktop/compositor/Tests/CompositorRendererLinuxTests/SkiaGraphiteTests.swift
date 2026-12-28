@@ -158,7 +158,6 @@ import VulkanC
             unsafe canvas.drawRRect(rect, radii, paint)
             unsafe canvas.restore()
 
-            unsafe canvas.saveLayerAlpha(rect, 0.5)
             var blurred = nucleus.skia.Paint()
             blurred.alpha = 1
             blurred.blurSigma = 3
@@ -173,7 +172,6 @@ import VulkanC
             dstRect.width = 64
             dstRect.height = 64
             unsafe canvas.drawImageRect(textureImage, srcRect, dstRect, blurred)
-            unsafe canvas.restore()
 
             let emptyUniforms: [Float] = []
             let source = Array(

@@ -1,4 +1,4 @@
-import RenderModel
+internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 

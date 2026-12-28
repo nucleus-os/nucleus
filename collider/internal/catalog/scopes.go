@@ -76,6 +76,10 @@ var scopes = map[string]task.Scope{
 	"gpu-view-shaders.generated-check":    everyTarget,
 	"composition-shaders.generate":        everyTarget,
 	"composition-shaders.generated-check": everyTarget,
+
+	"browser-composition-shaders.generate":        everyTarget,
+	"browser-composition-shaders.generated-check": everyTarget,
+
 	// The packages every target's frameworks compile.
 	"package.swift-argument-parser": everyTarget,
 	"package.swift-binary-parsing":  everyTarget,

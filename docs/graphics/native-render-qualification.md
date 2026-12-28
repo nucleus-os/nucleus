@@ -537,8 +537,9 @@ writer. Require zero validation errors and check that:
 - A refused frame leaves images, uploads and counts as they were.
 
 The [Slang program](../../backends/vulkan/Shaders/composition.slang)
-belongs to the composer. Regenerate its embedded SPIR-V with
-`collider generate composition-shaders`.
+belongs to the composer, and the browser's compiles the same file to WGSL.
+Regenerate the embedded code of both with `collider generate composition-shaders`
+and `collider generate browser-composition-shaders`.
 
 ##### Native frames
 
@@ -596,7 +597,9 @@ Require zero validation errors to the end of the Graphite context, and that:
   beneath, over and inside other layers equal the control, byte for byte.
   Name only the changed square as damage, with none of its antialiasing.
 - A painting too large for one image draws only the tiles that show, and
-  then only the one that changed.
+  then only the one that changed. One that shows whole and changes everywhere
+  takes [fewer, larger tiles](../../frameworks/rendering/Tests/FrameExecutionTests/PaintedImagesTests.swift)
+  from its second drawing on.
 - A run of 40 equal layouts fills one page. Changing one column repaints
   five layouts. Refusing the recording after the queue drains evicts the
   page, and the retry restores all 40. Compare every submitted image with
@@ -6030,12 +6033,83 @@ validation, and the nine scenes on the Mac's own display took every step.
 Apple silicon other than an M2 Ultra is unmeasured. Reopen the decision if a
 smaller GPU loses.
 
+### WebGPU composition in the browser
+
+**Decision.** Adopted on December 28, 2026. A page plans, keeps and repairs
+its frames as every other host does, and its
+[composer](../../backends/webgpu/Sources/CompositionWebGPU/Composer.swift)
+draws them with the browser's WebGPU. Graphite paints into images on the same
+device, in a submission before the composer's. The page's single callback
+does all of it and waits for nothing.
+
+**Correctness.** Run both browser checks on a machine with hardware WebGPU:
+
+```sh
+collider test rendering.web.linux-x86_64 gpu-view.web.linux-x86_64
+```
+
+The [rendering check](../../integration-tests/rendering/Web) builds a page
+with the browser's SDK and opens it in headless Chrome. It changes shapes,
+opacity, shadows, clear blurs, glass, pictures, text, scrolling, the window's
+size and an animation. After each change it takes the device away and has the
+next one draw the scene from nothing. The two canvases must be equal, except
+that at most eight pixels may be one level apart, where a color lies halfway
+between two. Edges of shadows and clear blurs must follow the Gaussian's
+integral within three levels. A turn that changes nothing must not ask for
+the canvas's texture. Every shader that a view can reach must have drawn. The
+[GPU view check](../../integration-tests/gpu-view/Web) also shows a view
+smaller than it was drawn.
+
+Compare a renderer change with the one before it in all six
+[samples](https://github.com/nucleus-os/samples) too. That showed the first
+version of this one drawing black where a window draws nothing. The page's
+color belongs there, and the rendering check now covers it.
+
+**Comparison.** The renderer of `aa4589428` and this one drew each sample for
+four seconds in one Chrome 159.0.8154.58 window on the RTX 4090's display,
+3840×2160 at 120 Hz, with a 3840×2076 canvas. Driver 620.85.02 used automatic
+clocks. Chrome used Vulkan ANGLE and WebGPU with exact timestamps. The load
+average was about 8. Each sample ran once. Page time is the median of the
+animation callback. GPU time is the mean sum of a frame's render passes, times
+the median clock:
+
+| Sample | Page, ms | New | GPU, thousand cycles | New | Frames per second | New |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pelagia | 2.7 | 3.8 | 858 | 1,062 | 120 | 120 |
+| UI Basics | 0.9 | 0.5 | 250 | 248 | 120 | 120 |
+| Landscape | 1.1 | 0.8 | 1,630 | 1,541 | 81 | 120 |
+| Cape Solis | 1.5 | 0.5 | 509 | 362 | 120 | 120 |
+
+Field Notes and Orbit Studio change nothing, and drew nothing in either.
+Clocks lay between 705 and 2805 MHz and often differed within a pair, so take
+the cycles as a guide.
+
+Pelagia changes all of a window-sized painting in every frame. It is the
+sample that keeping work cannot help, and it pays for images of its own. How
+it is divided decides what that costs. In headless Chrome at 3840×2160:
+
+| Pelagia's painting | Page, ms | Textures, MiB |
+| --- | ---: | ---: |
+| Drawn into the canvas in regions, before | 2.8 | 100 |
+| In tiles of 1024 pixels | 7.9 | 200 |
+| In one image | 2.3 | 453 |
+| In [large tiles](../../frameworks/rendering/Sources/FramePlanning/PaintProduction.swift), adopted | 4.0 | 296 |
+
+Small tiles draw most of its long curves again in each one. For one image
+Graphite keeps four samples of color and depth at its full size.
+
+**Open.** The page's module is 5% larger, 14.9 MB against 14.1 before
+compression. Its pipelines compile with the first frame, which came 20 to
+200 ms later in single headless runs. Compiling them while the application
+starts could win that back. Integrated GPUs, phones and other browsers are
+unmeasured. Reopen the decision if a page that changes everywhere misses its
+display's rate on one of them.
+
 ### Graphite composition
 
-The shared renderer no longer composes with Graphite. Tests keep its
+No renderer composes with Graphite any longer. Tests keep its
 [drawing of a plan](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FramePlanRenderer.swift)
-as a control for the encoders, and the browser draws through it until it has
-[a composer](rendering-plan.md#phase-6--reuse-filtered-content-and-adopt-native-composition).
+as a control for the encoders.
 These are the findings that led away from it.
 The [paired captures](#recorded-commands) showed the Vulkan composer doing the
 same work in as many passes, draws and submissions, conversion included.

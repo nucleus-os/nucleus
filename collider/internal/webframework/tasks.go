@@ -60,7 +60,7 @@ func Inputs(ctx context.Context, env *task.Env, needs, paths []string) (identity
 
 func (m Modules) Task(name string) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name}
-	names := slices.Concat(m.Frame, []string{"Tracy"}, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"}, m.GPU)
+	names := slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"}, m.GPU)
 	needs = append(needs, webport.Name)
 	secure, trace := m.Path("SecureMemoryC"), m.Trace()
 	paths := append(m.Headers(), secure, trace)
@@ -70,10 +70,7 @@ func (m Modules) Task(name string) task.Task {
 		paths = m.Headers()
 	}
 	sources := func(root, n string) ([]string, error) {
-		switch n {
-		case "Tracy":
-			return []string{root + "/" + m.Path(n) + "/Trace.swift"}, nil
-		case "Nucleus":
+		if n == "Nucleus" {
 			return []string{root + "/" + m.Path(n) + "/Nucleus.swift"}, nil
 		}
 		return m.Sources(root, n)

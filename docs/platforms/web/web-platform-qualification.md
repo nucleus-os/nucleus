@@ -68,9 +68,10 @@ contract.
    [returning application](#returning-application). Require native agreement
    and the expected imports for each fixture. Extend the affected fixture
    when a new shared stage would otherwise go unexercised.
-2. For changes to drawing, device lifetime or browser assembly, build
-   [the browser distribution](#browser-build-products) and exercise the
-   [external SDK](#external-browser-sdk) in Chromium with WebGPU. Verify
+2. For changes to drawing, device lifetime or browser assembly, run the
+   [browser checks](../../graphics/native-render-qualification.md#webgpu-composition-in-the-browser),
+   which build an application with the [external SDK](#external-browser-sdk)
+   and draw it in Chromium with WebGPU. Verify
    pixels on a fresh target and after resize. For lifetime changes, replace
    the target with work outstanding and verify recovery after device loss.
    A recording target alone cannot establish GPU behavior.
@@ -782,7 +783,7 @@ frameworks, host, drawing objects and browser runtime. Application sources,
 recording entry points and the fixture pages stay outside the package.
 
 [WebApplication](../../../platforms/web/Sources/WebApplication/ApplicationScene.swift)
-binds the installed scene to [WebRendering](../../../platforms/web/Sources/WebRendering/RetainedPaint.swift).
+binds the installed scene to [WebRendering](../../../platforms/web/Sources/WebRendering/WindowRenderer.swift).
 Deliver input through the document binding independently of presentation.
 Keep dependency patches for [Skia](../../../platforms/web/patches/emdawn.patch)
 and [Emdawn](../../../platforms/web/patches/device-loss.patch) with the browser port.
@@ -815,14 +816,6 @@ That repository owns application source, SDK pins, build instructions and
 serving. Use the Nucleus CLI for preview and headless inspection.
 
 ### Retained controls
-
-Apply fractional opacity to each completed paint quad. The browser draws
-its commands into one Skia layer inside the destination clip, then blends
-the layer once. Opaque quads draw directly and transparent quads skip drawing.
-The staged Counter draws overlapping white fills at half opacity over black.
-Require equal half-brightness pixels in the single and overlapping regions
-and an unchanged black pixel outside. This caught frame error `-7` before
-the fix and passed in headless Chromium after it.
 
 For a scroll interaction, use a viewport shorter than the document and
 test both line and pixel wheel events over a scrollable view. At each

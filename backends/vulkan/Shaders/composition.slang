@@ -21,6 +21,15 @@ struct Pass {
     float rampSize;
 };
 
+#ifdef WEBGPU
+// WebGPU has no push constants and keeps samplers apart from images, and its
+// clip space goes up. A browser takes the working space's colors, so nothing
+// converts them for a display.
+[[vk::binding(0, 0)]] Texture2D<float4> image;
+[[vk::binding(1, 0)]] SamplerState between;
+[[vk::binding(0, 1)]] Texture2D<float4> noise;
+[[vk::binding(0, 2)]] ConstantBuffer<Pass> pass;
+#else
 [[vk::push_constant]] ConstantBuffer<Pass> pass;
 
 [[vk::binding(0, 0)]] Sampler2D<float4> image;
@@ -29,6 +38,7 @@ struct Pass {
 [[vk::binding(1, 1)]] Sampler2D<float4> cube;
 [[vk::binding(2, 1)]] Sampler2D<float4> ramp;
 [[vk::binding(3, 1)]] Sampler2D<float4> noise;
+#endif
 
 // The features of a record, as `FrameDraws.Features` numbers them.
 static const uint readsImage = 1;
@@ -44,7 +54,11 @@ bool has(uint features, uint feature) { return (features & feature) != 0; }
 // The corner of `area` that vertex `id` of a strip of two triangles is.
 float4 place(uint id, float4 area) {
     float2 corner = float2(has(id, 1) ? area.z : area.x, has(id, 2) ? area.w : area.y);
+#ifdef WEBGPU
+    return float4(corner * pass.scale + float2(-1, 1), 0, 1);
+#else
     return float4(corner * pass.scale - 1, 0, 1);
+#endif
 }
 
 // MARK: - Shapes
@@ -110,7 +124,11 @@ Quad quadVertex(
 }
 
 float4 sampled(float2 texel, float2 size) {
+#ifdef WEBGPU
+    return image.SampleLevel(between, texel / size, 0);
+#else
     return image.SampleLevel(texel / size, 0);
+#endif
 }
 
 float2 imageSize() {
@@ -462,6 +480,11 @@ float4 ascended(Quad quad) {
 [shader("fragment")]
 float4 ascendFragment(Quad quad) : SV_Target { return ascended(quad); }
 
+// The side of the threshold map, a power of two.
+[[vk::constant_id(2)]] const int noiseSize = 1;
+
+float threshold(int2 pixel) { return noise.Load(int3(pixel & (noiseSize - 1), 0)).r; }
+
 // The last step, with what makes it a material: saturation, a grain that stays
 // where it is on the display, the tint above it and the opacity of it all.
 [shader("fragment")]
@@ -590,6 +613,7 @@ float4 styledFragment(Styled style) : SV_Target {
     return above + style.background * outer * (1 - above.a);
 }
 
+#ifndef WEBGPU
 // MARK: - Conversion
 
 // `FinalPassParameters` describes the steps. A pipeline knows those that stay
@@ -597,8 +621,6 @@ float4 styledFragment(Styled style) : SV_Target {
 // the display, and asking each time made that slower.
 [[vk::constant_id(0)]] const uint encoding = 0;
 [[vk::constant_id(1)]] const bool hasRamp = false;
-// The side of the threshold map, a power of two.
-[[vk::constant_id(2)]] const int noiseSize = 1;
 
 float encodePQ(float v) {
     float p = pow(max(v, 0), 0.1593017578125);
@@ -652,8 +674,6 @@ float3 tetrahedral(float3 v) {
         + corner(i + float3(1, 1, 0)) * (f.r - f.b) + c111 * f.b;
 }
 
-float threshold(int2 pixel) { return noise.Load(int3(pixel & (noiseSize - 1), 0)).r; }
-
 [shader("fragment")]
 float4 convertFragment(Quad quad) : SV_Target {
     float2 p = quad.position.xy;
@@ -694,3 +714,4 @@ float4 convertFragment(Quad quad) : SV_Target {
         threshold(pixel), threshold(pixel + int2(21, 37)), threshold(pixel + int2(43, 11)));
     return float4(encoded + (dither - 0.5) / pass.levels, 1);
 }
+#endif
