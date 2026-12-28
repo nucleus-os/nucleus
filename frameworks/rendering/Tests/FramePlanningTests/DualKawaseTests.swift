@@ -94,6 +94,83 @@ import Testing
         }
     }
 
+    /// Repairing the filtered half size where a change shows, from a source
+    /// drawn only where that is read, gives what filtering everything does.
+    @Test(arguments: [
+        (64, 48, DualKawase(levels: 3, offset: 3)), (61, 37, DualKawase(levels: 2, offset: 3)),
+        (90, 70, DualKawase(levels: 2, offset: 3.75)), (97, 53, DualKawase(levels: 1, offset: 3)),
+        (33, 1, DualKawase(levels: 3, offset: 3)), (1, 29, DualKawase(levels: 5, offset: 1)),
+        (40, 30, DualKawase(levels: 2, offset: 0)), (400, 300, DualKawase(levels: 2, offset: 3)),
+    ])
+    func aChangeShowsOnlyWhereItIsFollowedTo(width: Int, height: Int, blur: DualKawase) {
+        let offset = Double(blur.offset)
+        /// The half size once it has been filtered, by the reference alone.
+        func filtered(_ source: ReferenceImage) -> ReferenceImage {
+            let images = KawaseReference.images(of: source, levels: blur.levels, offset: offset)
+            return images[images.count - 2]
+        }
+        let all = RegionRect(x: 0, y: 0, width: Int32(width), height: Int32(height))
+        let before = Self.noise(width, height)
+        let old = filtered(before)
+        for change in [
+            RegionRect(x: 0, y: 0, width: 1, height: 1),
+            RegionRect(x: all.width / 2, y: all.height / 3, width: 7, height: 2),
+            RegionRect(x: all.width - 1, y: all.height - 1, width: 1, height: 1),
+        ].compactMap({ $0.intersection(all) }) {
+            var after = before
+            for y in change.y..<change.y + change.height {
+                for x in change.x..<change.x + change.width {
+                    after[Int(x), Int(y)] = SIMD4(repeating: 1) - before[Int(x), Int(y)]
+                }
+            }
+            let new = filtered(after)
+            let area = blur.filtered(from: change, width: all.width, height: all.height)
+            let pyramid = blur.pyramid(filtering: area, width: all.width, height: all.height)
+            #expect(pyramid.steps.last?.writes == area && pyramid.steps.last?.to == 1)
+
+            var images = pyramid.grids.map {
+                ReferenceImage(undrawn: Int($0.width), Int($0.height))
+            }
+            for y in pyramid.reads.y..<pyramid.reads.y + pyramid.reads.height {
+                for x in pyramid.reads.x..<pyramid.reads.x + pyramid.reads.width {
+                    images[0][Int(x), Int(y)] = after[Int(x), Int(y)]
+                }
+            }
+            for step in pyramid.steps {
+                if step.isDescent {
+                    KawaseReference.descend(
+                        images[step.from], into: &images[step.to], area: step.writes,
+                        offset: offset)
+                } else {
+                    KawaseReference.ascend(
+                        images[step.from], into: &images[step.to], area: step.writes,
+                        offset: offset)
+                }
+            }
+            var (missed, wrong) = (0, 0)
+            for y in 0..<new.height {
+                for x in 0..<new.width {
+                    let pixel = RegionRect(x: Int32(x), y: Int32(y), width: 1, height: 1)
+                    if area.intersection(pixel) != nil {
+                        if images[1][x, y] != new[x, y] { wrong += 1 }
+                    } else if old[x, y] != new[x, y] {
+                        missed += 1
+                    }
+                }
+            }
+            #expect(missed == 0, "\(change) of \(width)x\(height) shows outside \(area)")
+            #expect(wrong == 0, "\(change) of \(width)x\(height)")
+        }
+    }
+
+    /// A small change under a large material leaves most of it alone.
+    @Test func aChangeReachesNoFartherThanTheBlur() {
+        let area = DualKawase(levels: 2, offset: 3).filtered(
+            from: RegionRect(x: 1000, y: 500, width: 20, height: 20), width: 3840, height: 2160)
+        #expect(area.intersection(RegionRect(x: 505, y: 255, width: 1, height: 1)) != nil)
+        #expect(area.width <= 60 && area.height <= 60, "\(area)")
+    }
+
     @Test func aFlatColorStaysAsItIs() throws {
         let color = SIMD4(0.25, 0.5, 0.125, 0.75)
         let source = ReferenceImage(

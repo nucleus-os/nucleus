@@ -92,6 +92,33 @@ package struct DualKawase: Hashable, Sendable {
     package func pyramid(
         writing writes: RegionRect, width: Int32, height: Int32
     ) -> Pyramid {
+        pyramid(writing: writes, at: 0, of: grids(width: width, height: height))
+    }
+
+    /// What bringing `area` of the filtered half size up to date takes. It is
+    /// all the last step samples, whatever that step draws and wherever.
+    package func pyramid(
+        filtering area: RegionRect, width: Int32, height: Int32
+    ) -> Pyramid {
+        pyramid(writing: area, at: 1, of: grids(width: width, height: height))
+    }
+
+    /// The pixels of the filtered half size that `area` of the source shows in.
+    package func filtered(from area: RegionRect, width: Int32, height: Int32) -> RegionRect {
+        let grids = grids(width: width, height: height)
+        precondition(
+            !area.isEmpty && area.intersection(grids[0]) == area, "a part outside of the source")
+        var changed = area
+        func follow(from: Int, to: Int) {
+            changed = showing(changed, of: grids[from], in: grids[to], isDescent: to > from)
+        }
+        for level in 0..<levels { follow(from: level, to: level + 1) }
+        for level in (1..<levels).reversed() { follow(from: level + 1, to: level) }
+        return changed
+    }
+
+    /// The pixels of each size, the source's own first.
+    private func grids(width: Int32, height: Int32) -> [RegionRect] {
         var grids = [RegionRect(x: 0, y: 0, width: width, height: height)]
         for level in 0..<levels {
             var half = grids[level]
@@ -99,10 +126,17 @@ package struct DualKawase: Hashable, Sendable {
             half.height = max(half.height / 2, 1)
             grids.append(half)
         }
+        return grids
+    }
+
+    /// The steps that end with drawing `writes` of the size `last`.
+    private func pyramid(
+        writing writes: RegionRect, at last: Int, of grids: [RegionRect]
+    ) -> Pyramid {
         precondition(
-            !writes.isEmpty && writes.intersection(grids[0]) == writes,
+            !writes.isEmpty && writes.intersection(grids[last]) == writes,
             "a part outside of the source")
-        // Back from what shows to what that takes.
+        // Back from what is drawn to what that takes.
         var steps: [Step] = []
         var wanted = writes
         func add(from: Int, to: Int) {
@@ -110,9 +144,36 @@ package struct DualKawase: Hashable, Sendable {
             steps.append(Step(from: from, to: to, reads: reads, writes: wanted))
             wanted = reads
         }
-        for level in 0..<levels { add(from: level + 1, to: level) }
+        for level in last..<levels { add(from: level + 1, to: level) }
         for level in (0..<levels).reversed() { add(from: level, to: level + 1) }
         return Pyramid(blur: self, grids: grids, steps: steps.reversed())
+    }
+
+    /// The pixels of `destination` that sample any of `area` of `source`. The
+    /// samples of later pixels never lie before those of earlier ones, so the
+    /// first and the last are found along each axis by halving.
+    private func showing(
+        _ area: RegionRect, of source: RegionRect, in destination: RegionRect, isDescent: Bool
+    ) -> RegionRect {
+        func reads(_ x: Int32, _ y: Int32) -> RegionRect {
+            samples(
+                for: RegionRect(x: x, y: y, width: 1, height: 1), of: destination, from: source,
+                isDescent: isDescent)
+        }
+        /// The first of `count` pixels that `holds`, which all after it do.
+        func first(_ count: Int32, _ holds: (Int32) -> Bool) -> Int32 {
+            var (low, high) = (Int32(0), count)
+            while low < high {
+                let middle = low + (high - low) / 2
+                if holds(middle) { high = middle } else { low = middle + 1 }
+            }
+            return low
+        }
+        let left = first(destination.width) { reads($0, 0).x + reads($0, 0).width > area.x }
+        let right = first(destination.width) { reads($0, 0).x >= area.x + area.width }
+        let top = first(destination.height) { reads(0, $0).y + reads(0, $0).height > area.y }
+        let bottom = first(destination.height) { reads(0, $0).y >= area.y + area.height }
+        return RegionRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 
     /// The pixels of `source` that drawing `area` of `destination` samples.
