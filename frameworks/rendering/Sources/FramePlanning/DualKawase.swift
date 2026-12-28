@@ -117,6 +117,19 @@ package struct DualKawase: Hashable, Sendable {
         return changed
     }
 
+    /// The pixels of the filtered half size that the last step samples to draw
+    /// `area` of the result.
+    package func filtered(under area: RegionRect, width: Int32, height: Int32) -> RegionRect {
+        let grids = grids(width: width, height: height)
+        return samples(for: area, of: grids[0], from: grids[1], isDescent: false)
+    }
+
+    /// The pixels of the result that `area` of the filtered half size shows in.
+    package func result(from area: RegionRect, width: Int32, height: Int32) -> RegionRect {
+        let grids = grids(width: width, height: height)
+        return showing(area, of: grids[1], in: grids[0], isDescent: false)
+    }
+
     /// The pixels of each size, the source's own first.
     private func grids(width: Int32, height: Int32) -> [RegionRect] {
         var grids = [RegionRect(x: 0, y: 0, width: width, height: height)]

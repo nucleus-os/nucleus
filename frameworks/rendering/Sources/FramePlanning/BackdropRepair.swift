@@ -1,0 +1,185 @@
+package import RenderModel
+
+/// One of the backdrops an output shows, from frame to frame.
+package struct BackdropID: Hashable, Sendable {
+    package let layer: LayerAppearance
+    /// Its place among the backdrops of that appearance.
+    package let index: Int
+
+    package init(layer: LayerAppearance, index: Int = 0) {
+        self.layer = layer
+        self.index = index
+    }
+}
+
+/// A backdrop of a frame, and where it stands among what the frame draws.
+package struct PlacedBackdrop: Sendable, Equatable {
+    package enum Filter: Sendable, Equatable {
+        case material(DualKawase)
+        /// A clear blur, which samples these pixels and keeps nothing.
+        case clear(reads: RegionRect)
+    }
+
+    package let id: BackdropID
+    /// The place of its layer in the drawing order.
+    package let order: Int
+    /// Whether its own layer drew something before it, which it then samples.
+    package let coversOwnLayer: Bool
+    package let filter: Filter
+    /// The pixels it draws, inside the output.
+    package let writes: RegionRect
+
+    package init(
+        id: BackdropID, order: Int, coversOwnLayer: Bool = false, filter: Filter,
+        writes: RegionRect
+    ) {
+        self.id = id
+        self.order = order
+        self.coversOwnLayer = coversOwnLayer
+        self.filter = filter
+        self.writes = writes
+    }
+
+    /// Whether `change` lies beneath it.
+    fileprivate func covers(_ change: PlacedChange) -> Bool {
+        change.order < order || change.order == order && coversOwnLayer && !change.isContent
+    }
+}
+
+/// Pixels that a frame changes, and the layer it changes them in.
+package struct PlacedChange: Sendable, Equatable {
+    package var area: RegionRect
+    /// The place of the layer in the drawing order. One that is gone has that
+    /// of the layer it lay right above, or -1 if it lay above none.
+    package var order: Int
+    /// Whether only the layer's content changed, which it draws last, above
+    /// every backdrop of its own.
+    package var isContent: Bool
+
+    package init(_ area: RegionRect, order: Int, isContent: Bool = false) {
+        self.area = area
+        self.order = order
+        self.isContent = isContent
+    }
+}
+
+/// What an output keeps of its materials' blurs: the half size of the filtered
+/// source, which the last step of each samples. One image holds that of every
+/// material, each where it lies on the output, so a material that moves finds
+/// what it still shows where it was.
+package struct FilteredSources: Sendable, Equatable {
+    package struct Held: Sendable, Equatable {
+        package var blur: DualKawase
+        /// Where the image holds the material's own, in pixels of the half
+        /// size.
+        package var valid: Region
+
+        package init(blur: DualKawase, valid: Region) {
+            self.blur = blur
+            self.valid = valid
+        }
+    }
+
+    package var held: [BackdropID: Held]
+
+    package init(_ held: [BackdropID: Held] = [:]) { self.held = held }
+}
+
+/// What a frame draws again because of its backdrops.
+///
+/// The composition holds the finished frame, so a filter can sample only what
+/// the frame first draws again beneath it. A material therefore filters just
+/// what it lacks, and is drawn over the rest from what the output kept.
+package struct BackdropRepair: Sendable, Equatable {
+    /// What the composition must draw again, with all that is filtered.
+    package private(set) var repair: Region
+    /// What can differ once shown: the changes, and where backdrops show them.
+    package private(set) var presented: Region
+    /// What each material can use of the kept image when its turn comes, in
+    /// pixels of the half size. One that the repair does not reach is here too:
+    /// it keeps no more than this, whatever it held before.
+    package private(set) var usable: [BackdropID: Region] = [:]
+
+    /// `backdrops` come in the order they are drawn in, and every area lies
+    /// inside `output`. No region has more rectangles than `limit`.
+    package init(
+        changes: [PlacedChange], backdrops: [PlacedBackdrop], kept: FilteredSources,
+        output: RegionRect, limit: Int = FrameDamage.maximumRectangles
+    ) {
+        let (width, height) = (output.width, output.height)
+        presented = Region(rectangles: changes.map(\.area)).bounded(to: limit)
+
+        /// What the backdrops below the next one change of what they show.
+        var shown = Region()
+        var valid: [BackdropID: Region] = [:]
+        for backdrop in backdrops {
+            var beneath = Region(
+                rectangles: changes.filter(backdrop.covers).map(\.area))
+            beneath.formUnion(shown)
+            beneath = beneath.bounded(to: limit)
+            switch backdrop.filter {
+            case .clear(let reads):
+                if beneath.rectangles.contains(where: { $0.intersection(reads) != nil }) {
+                    shown.formUnion(backdrop.writes)
+                }
+            case .material(let blur):
+                let stale = Region(
+                    rectangles: beneath.rectangles.map {
+                        blur.filtered(from: $0, width: width, height: height)
+                    })
+                for area in stale.rectangles {
+                    let result = blur.result(from: area, width: width, height: height)
+                    if let seen = result.intersection(backdrop.writes) { shown.formUnion(seen) }
+                }
+                if let held = kept.held[backdrop.id], held.blur == blur {
+                    valid[backdrop.id] = held.valid.subtracting(stale)
+                }
+            }
+        }
+        presented.formUnion(shown)
+        presented = presented.bounded(to: limit)
+
+        // What a filter samples is drawn again up to it, which can reach other
+        // backdrops, so this repeats until none is. It only ever grows.
+        repair = presented
+        while true {
+            let current = repair
+            usable.removeAll(keepingCapacity: true)
+            var overwritten = Region()
+            for backdrop in backdrops {
+                let isReached = backdrop.isReached(by: current)
+                switch backdrop.filter {
+                case .clear(let reads): if isReached { repair.formUnion(reads) }
+                case .material(let blur):
+                    let own = (valid[backdrop.id] ?? Region()).subtracting(overwritten)
+                    usable[backdrop.id] = own
+                    guard isReached,
+                        let lacking = blur.lacking(own, for: backdrop.writes, in: output)
+                    else { continue }
+                    overwritten.formUnion(lacking)
+                    repair.formUnion(
+                        blur.pyramid(filtering: lacking, width: width, height: height).reads)
+                }
+            }
+            repair = repair.bounded(to: limit)
+            if repair == current { break }
+        }
+    }
+}
+
+extension PlacedBackdrop {
+    fileprivate func isReached(by region: Region) -> Bool {
+        region.rectangles.contains { $0.intersection(writes) != nil }
+    }
+}
+
+extension DualKawase {
+    /// What drawing `writes` samples of the filtered half size beyond `held`,
+    /// as one rectangle; nil when that has it all.
+    package func lacking(
+        _ held: Region, for writes: RegionRect, in output: RegionRect
+    ) -> RegionRect? {
+        Region(filtered(under: writes, width: output.width, height: output.height))
+            .subtracting(held).bounds
+    }
+}
