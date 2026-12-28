@@ -1567,7 +1567,9 @@ uint64_t Recording::bindAttachment(FrameAttachment role, const Surface &surface)
     return 0;
 #else
     return interopOr(uint64_t{0}, [&]() -> uint64_t {
-        if (!isValid() || role == FrameAttachment::unknown || role > FrameAttachment::filtered) return 0;
+        // The role is the binding's place, so one without a place is refused.
+        const auto place = static_cast<uint32_t>(role);
+        if (!isValid() || place == 0 || place > namedFrameAttachments) return 0;
         auto *source = GraphiteInternalAccess::get(surface);
         if (!source || !source->surface || !source->recorder ||
             source->recorder->context != impl_->recorder->context) return 0;
@@ -1586,7 +1588,7 @@ uint64_t Recording::bindAttachment(FrameAttachment role, const Surface &surface)
         if (!impl_->bindings) impl_->bindings = std::make_unique<PassTimer::Bindings>();
         static std::atomic<uint64_t> next{1};
         if (!source->resource) source->resource = next.fetch_add(1, std::memory_order_relaxed);
-        (*impl_->bindings)[static_cast<uint32_t>(role) - 1] = {view->imageView(), role, source->resource};
+        (*impl_->bindings)[place - 1] = {view->imageView(), role, source->resource};
         return source->resource;
     });
 #endif

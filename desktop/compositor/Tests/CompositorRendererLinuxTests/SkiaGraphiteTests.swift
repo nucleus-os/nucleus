@@ -471,11 +471,15 @@ import VulkanC
                     unsafe surfaces[index].getCanvas().clear(color)
                 }
                 let recording = unsafe recorder.snapRecording()
-                // Reuse the same framebuffers, reversing the roles of the
-                // equal-sized surfaces. Leave the middle surface unbound.
-                let roles: [nucleus.skia.FrameAttachment] =
-                    serial.isMultiple(of: 2)
-                    ? [.composition, .unknown, .target] : [.target, .unknown, .composition]
+                // Reuse the same framebuffers, and give the equal-sized surfaces
+                // every role in turn. Leave the middle surface unbound.
+                let named: [nucleus.skia.FrameAttachment] = [
+                    .composition, .target, .pointerBlend, .retained, .filtered,
+                ]
+                let turn = Int(serial) % named.count
+                let roles: [nucleus.skia.FrameAttachment] = [
+                    named[turn], .unknown, named[(turn + 1) % named.count],
+                ]
                 let resources = sizes.indices.map { i -> UInt64 in
                     if i == 1 { return 0 }
                     return unsafe recording.bindAttachment(roles[i], surfaces[i])

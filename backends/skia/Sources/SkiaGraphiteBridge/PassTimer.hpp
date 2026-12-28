@@ -151,7 +151,8 @@ public:
         FrameAttachment role = FrameAttachment::unknown;
         uint64_t resource = 0;
     };
-    using Bindings = std::array<Binding, 4>;
+    /// One for each named role, in their order.
+    using Bindings = std::array<Binding, namedFrameAttachments>;
 
     /// Owned by one Graphite context. Submissions without a completion
     /// token still have distinct recordings in a capture.

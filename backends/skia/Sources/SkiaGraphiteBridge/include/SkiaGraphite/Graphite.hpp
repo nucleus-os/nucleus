@@ -860,6 +860,10 @@ enum class FrameAttachment : uint32_t {
     unknown, composition, target, pointerBlend, retained, filtered
 };
 
+/// How many destinations have a name. The last one above sets it.
+inline constexpr uint32_t namedFrameAttachments =
+    static_cast<uint32_t>(FrameAttachment::filtered);
+
 /// An immutable recorded sequence of GPU work, produced by `Recorder::snap`.
 class Recording {
 public:
