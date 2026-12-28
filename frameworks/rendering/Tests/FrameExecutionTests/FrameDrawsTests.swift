@@ -408,7 +408,9 @@ import Testing
     }
 
     @Test func aCutChangesNothingButTheArea() throws {
-        let mask = RRectMask(rect: PlanRect(x: 10.5, y: 8, w: 90, h: 70), radii: (9, 9, 9, 9))
+        // Its middle is too small to be drawn apart.
+        let mask = RRectMask(
+            rect: PlanRect(x: 10.5, y: 8, w: 90, h: 70), radii: (30, 30, 30, 30))
         let plan = Self.plan(Self.window(1, 10.5, 8.25, w: 91.5, h: 61, mask: mask))
         let whole = try #require(try Self.draws(plan).draws.quads.first)
         #expect(whole.features == [.image, .edges, .mask])
@@ -425,6 +427,40 @@ import Testing
             piece.area = whole.area
             #expect(piece == whole)
         }
+    }
+
+    /// Only pixels near a rounded window's edges are tested against its mask.
+    /// The rest hide what lies beneath where the window is opaque.
+    @Test(arguments: [false, true])
+    func theMiddleOfARoundedWindowIsDrawnWithoutItsMask(isOpaque: Bool) throws {
+        let place = PlanRect(x: 20, y: 10, w: 100, h: 80)
+        let mask = RRectMask(rect: place, radii: (0, 0, 9, 6))
+        let draws = try Self.draws(
+            Self.plan(
+                Self.window(
+                    1, 20, 10, w: 100, h: 80, src: nil, alpha: isOpaque ? 1 : 0.5, mask: mask,
+                    opaque: isOpaque ? mask.middle(of: place) : nil))
+        ).draws
+        let pieces = draws.batches.filter { $0.source != nil }
+            .flatMap { batch in
+                draws.quads[batch.first..<batch.first + batch.count].map { (batch.replaces, $0) }
+            }
+            .filter { $0.1.features.contains(.image) }
+        let plain = pieces.filter { !$0.1.features.contains(.mask) }
+        #expect(plain.map(\.1.area) == [SIMD4(27, 11, 110, 89)])
+        #expect(plain.map(\.0) == [isOpaque])
+        let masked = pieces.filter { $0.1.features.contains(.mask) }
+        #expect(masked.allSatisfy { !$0.0 && $0.1.mask == SIMD4(20, 10, 120, 90) })
+        // Together they are the window, and no pixel is drawn twice.
+        var covered = Region()
+        for (_, quad) in pieces {
+            let area = RegionRect(
+                x: Int32(quad.area.x), y: Int32(quad.area.y),
+                width: Int32(quad.area.z - quad.area.x), height: Int32(quad.area.w - quad.area.y))
+            #expect(covered.intersection(Region(area)).isEmpty)
+            covered.formUnion(area)
+        }
+        #expect(covered == Region(RegionRect(x: 20, y: 10, width: 100, height: 80)))
     }
 
     @Test func onlyWholePixelsShownOneForOneAreReadUnfiltered() throws {
@@ -581,8 +617,9 @@ import Testing
             localDamage: nil)
         let place = PlanRect(
             x: offset - 1000, y: offset - 1000, w: Float(width), h: Float(height))
+        // Its middle is too small to be drawn apart.
         let mask = RRectMask(
-            rect: PlanRect(x: offset, y: offset, w: 150, h: 100), radii: (9, 9, 9, 9))
+            rect: PlanRect(x: offset, y: offset, w: 130, h: 100), radii: (50, 50, 50, 50))
         let plan = Self.plan(
             TextureQuad(
                 role: .paint, texture: .init(raw: 4), dst: place, src: nil, alpha: 0.5,

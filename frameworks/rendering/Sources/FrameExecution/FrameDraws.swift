@@ -601,6 +601,43 @@ package struct FrameDraws: Sendable {
                 opaque?.intersection(area) == area
             }
         }
+
+        /// The part of `area` it draws.
+        func clipped(to area: RegionRect) -> RegionRect? {
+            switch self {
+            case .quad(_, _, _, let clip?, opaque: _), .decoded(_, _, let clip?, opaque: _):
+                clip.intersection(area)
+            case .quad, .decoded, .styled: area
+            }
+        }
+
+        /// The middle of `area`, which its mask takes nothing from, and how to
+        /// draw that without one. Nil where it has no mask, or takes nothing
+        /// from too few pixels to draw them apart.
+        func unmasked(in area: RegionRect) -> (draw: Draw, middle: RegionRect)? {
+            func middle(of quad: inout Quad) -> RegionRect? {
+                guard quad.features.contains(.mask) else { return nil }
+                quad.features.remove(.mask)
+                let (mask, radii) = (quad.mask, quad.radii)
+                (quad.mask, quad.radii) = (SIMD4(), SIMD4())
+                let rect = PlanRect(
+                    x: mask.x, y: mask.y, w: mask.z - mask.x, h: mask.w - mask.y)
+                let middle = RRectMask(rect: rect, radii: (radii.x, radii.y, radii.z, radii.w))
+                    .middle(of: PlanRect(area))?.inwardRect
+                return middle.flatMap { $0.isWorthHiding ? $0 : nil }
+            }
+            switch self {
+            case .quad(var quad, let program, let source, let clip, let opaque):
+                return middle(of: &quad).map {
+                    (.quad(quad, program, source, clip: clip, opaque: opaque), $0)
+                }
+            case .decoded(var record, let source, let clip, let opaque):
+                return middle(of: &record.quad).map {
+                    (.decoded(record, source, clip: clip, opaque: opaque), $0)
+                }
+            case .styled: return nil
+            }
+        }
     }
 
     /// Append how `op` is drawn: nothing when there is no image of what it
@@ -833,16 +870,28 @@ package struct FrameDraws: Sendable {
             replaces: true, source: nil)
     }
 
+    /// Append the part of `draw` in `area`. Each pixel pays for a mask it is
+    /// tested against, and blends where any of its record does, so the middle
+    /// of a large rounded rectangle is drawn as the plain one it is.
     private mutating func append(_ draw: Draw, in area: RegionRect) {
+        guard let area = draw.clipped(to: area) else { return }
+        guard let (unmasked, middle) = draw.unmasked(in: area) else {
+            return append(draw, over: area)
+        }
+        append(unmasked, over: middle)
+        for rect in Region(area).subtracting(Region(middle)).rectangles {
+            append(draw, over: rect)
+        }
+    }
+
+    private mutating func append(_ draw: Draw, over area: RegionRect) {
         switch draw {
-        case .quad(var quad, let program, let source, let clip, opaque: _):
-            guard let area = clip.map({ $0.intersection(area) }) ?? area else { return }
+        case .quad(var quad, let program, let source, clip: _, opaque: _):
             let isHiding = draw.isHiding(area)
             if isHiding, source == nil { return fill(area, with: quad.color) }
             quad.area = Self.edges(area)
             append(quad, by: program, replaces: isHiding, source: source)
-        case .decoded(var record, let source, let clip, opaque: _):
-            guard let area = clip.map({ $0.intersection(area) }) ?? area else { return }
+        case .decoded(var record, let source, clip: _, opaque: _):
             record.quad.area = Self.edges(area)
             append(record, replaces: draw.isHiding(area), source: source)
         case .styled(var record, opaque: _):
